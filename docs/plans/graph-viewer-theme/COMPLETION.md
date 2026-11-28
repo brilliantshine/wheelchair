@@ -86,6 +86,20 @@ Running 178 tests using 2 workers
   178 passed (1.3m)
 ```
 
+### Full suite run (`bash test-support/full-run.sh`, exit 0)
+
+```text
+commit 1ea362cefa15e0d0e3d7d15e000439b81ef7ff89
+suite viewer-browser exit 0 seconds 513
+suite viewer-node exit 0 seconds 119
+suite machine exit 0 seconds 130
+suite test-support exit 0 seconds 28
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 23
+suite install exit 0 seconds 50
+suite sudo-helper exit 0 seconds 9
+```
+
 ## Known gaps / residual risks
 
 - Observed during T3 phone screenshot capture (not introduced by this change): on a 390px-wide **run** picture, the pre-existing "updated N min ago" header text squeezes the breadcrumb title to a few characters. This is layout geometry, explicitly out of scope for this color/theme plan (§5 Non-goals).
