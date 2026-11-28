@@ -287,6 +287,20 @@ Targeted unit and browser checks (the pusher's full run covers the whole reposit
 | mechanics | major | Skip + PR readiness fast-forward conflict between Spec 3.1 and Spec 5.1 | upheld | Clarified in Spec 3.1 & 5.1 that `skip` keeps `verification: 'skip'` even after fast-forward (omitting applies only to `quick`). |
 | mechanics | minor | `verifier.md` `## Quick verification` should explicitly override conflicting parts of `## How to check` | upheld | Stated explicit override in Spec 5.3 (matching `## Steps only`). |
 
+### Round 4 — 2026-11-28
+
+**Lanes:** *(pending)*
+
+**Changed since Round 3:**
+- Spec 1.4 & 1.5: Replaced `hub.withThreadLock` with `hub.withThread(id, ...)` and replaced cached `thread.last_status` with live `views.currentStatus(hub, thread)`.
+- Spec 3.1 & 5.1: Clarified `skip` keeps `verification: 'skip'` after a PR fast-forward; tied Step 10 (normal and restart) solely to `done.verification`; explicitly included "fixing someone else's PR" in Spec 5.1.
+- Spec 5.2: Added rule that once `PLAN.md` is at `status: verifying`, a restarted sub-lead never switches to `skip`.
+- Spec 5.3: Stated explicitly that `## Quick verification` overrides conflicting parts of `## How to check`.
+- Spec 5.4: Reworded `repo-law.md` full-run change as scope (`full` threads only) rather than a waiver.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
