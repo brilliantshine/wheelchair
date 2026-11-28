@@ -2,7 +2,13 @@
 slug: graph-viewer-theme
 date: 2026-11-28
 implemented-by: standard / gpt-6.1-terra (T1), standard / claude-sonnet-5-5 (T2, T3)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1), standard / claude-sonnet-5-5 (T2, T3)
+  - round: 1
+    lane: gpt / gpt-6.2-sol
+    checks: standard / gpt-6.1-terra (T1), standard / claude-sonnet-5-5 (T2, T3)
 ---
 
 # Completion Report — Theme the graph viewer and its PNG export
@@ -27,7 +33,7 @@ Written for a hostile reviewer: every claim checkable, no claim without evidence
 
 ## Deviations from plan
 
-- **Literal Default Dark contrast exemptions in `viewer/test/theme.test.js`:** Preserving literal Default Dark colors verbatim (`#8b929e` `--dim`, `#5b9dd9` `--graph-status-in-progress`, and `#4ea87b` `--graph-status-done` on `#2b3140` `--graph-node-selected-bg`) yields 4.15:1, 4.50:1 (4.4983), and 4.46:1 respectively. Per lead direction during T1, exact Default Dark preservation takes precedence, and `viewer/test/theme.test.js:84` exempts those three pairs only for literal Default Dark while enforcing >= 4.5:1 on every other preset, mode, and accent combination.
+- **Literal Default Dark contrast exemptions in `viewer/test/theme.test.js`:** Preserving literal Default Dark colors verbatim (`#8b929e` `--dim`, `#5b9dd9` `--graph-status-in-progress`, and `#4ea87b` `--graph-status-done` on `#2b3140` `--graph-node-selected-bg`) yields 4.15:1, 4.50:1 (4.4983), and 4.46:1 respectively. Per lead direction during T1, exact Default Dark preservation takes precedence, and `viewer/test/theme.test.js:63` exempts those three pairs only for literal Default Dark while enforcing >= 4.5:1 on every other preset, mode, and accent combination.
 
 ## Routers
 
