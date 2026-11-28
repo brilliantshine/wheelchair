@@ -1,6 +1,30 @@
-Antigravity CLI 1.5.19
 
-────────────────────────────────────────────────────────────────────────────────
-> [wc:role] Role: worker
-────────────────────────────────────────────────────────────────────────────────
-auto · Gemini 3.8 Flash · high
+      ▄▀▀▄        Antigravity CLI 1.5.19
+     ▀▀▀▀▀▀       user@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)    
+   ▄▀▀    ▀▀▄     /tmp/agy-fixture
+  ▄▀▀      ▀▀▄
+
+
+ ┃ Introducing Gemini 4 Neon    
+ ┃ Our best balance of intelligence, cost, and latency. Get building today with Neon.               
+ ┃ esc to dismiss                                                                                   
+────────────────────────────────────────────────────────────────────────────────────────────────────
+> Reply with the single word ok.
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                         auto · Gemini 4 Neon · high
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
