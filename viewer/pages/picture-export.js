@@ -32,8 +32,8 @@
   }
 
   // ---- graph ----
-  // The graph frame keeps its own palette whatever this page's theme is, so the canvas behind it
-  // must come from the frame.
+  // The graph frame is its own themed document, which can differ from this page's theme for a
+  // moment, so the canvas behind the graph must come from the frame.
   function graphBackground(doc, svg) {
     const view = doc.defaultView;
     const own = view.getComputedStyle(svg).backgroundColor;

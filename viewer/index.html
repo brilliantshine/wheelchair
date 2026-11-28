@@ -3,11 +3,29 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>graph viewer</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231f6feb'/><g fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'><path d='M14 10v8h7l3 7'/><path d='M14 13.5h5'/><path d='M10.5 15.5a6.5 6.5 0 1 0 9.5 7'/></g><circle cx='14' cy='6' r='2.6' fill='white'/></svg>">
+<script src="/wheelchair/assets/pages/theme-palette.js"></script>
+<script src="/wheelchair/assets/pages/theme.js"></script>
 <style>
+  /* Default Dark, for a first load with no cached theme; theme.js overrides these on :root. */
   :root {
-    --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --line: #2a2f38;
-    --ink: #e6e8ec; --dim: #8b929e;
-    --graph-stroke: #6b7280; --success: #4ea87b; --danger: #c4645f; --accent: #5b9dd9;
+    --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --line: #2a2f38; --line-2: #3a3f48;
+    --ink: #e6e8ec; --dim: #8b929e; --idle: #6b7280;
+    --accent: #5b9dd9; --accent-ink: #0e1114; --accent-hover: #a9cdf0; --accent-hover-ink: #0e1114;
+    --accent-vis: #5b9dd9; --accent-text: #7fb4e6; --accent-soft: #1a2230; --accent-chip: #1f2b3a;
+    --good: #4ea87b; --good-text: #8fd0ad; --warn: #d9a441; --warn-bg: #241f15; --warn-line: #5c4a24;
+    --bad: #c4645f; --bad-text: #e09a96; --bad-bg: #2a1a19;
+    --graph-stroke: #6b7280; --graph-node-bg: #21252c; --graph-node-selected-bg: #2b3140;
+    --graph-child-bg: #2c3340; --graph-child-stroke: #5b9dd9; --graph-child-text: #5b9dd9;
+    --graph-child-disabled-bg: #2c3340; --graph-warn: #d8b45f; --graph-btn-hover: #2b3542;
+    --graph-select-active-ink: #14161a; --graph-select-active-border: #5b9dd9;
+    --graph-select-active-hover-bg: #2b3542; --graph-select-active-hover-ink: #14161a;
+    --graph-select-active-hover-border: #5b9dd9;
+    --graph-err-bg: #3a1f1f; --graph-err-ink: #f2d4d1;
+    --graph-poll-bg: #2a2a1f; --graph-poll-line: #8a8a4a; --graph-poll-ink: #e6e4c8;
+    --graph-marquee-bg: rgba(91, 157, 217, .12);
+    --graph-seq-opacity: .85; --graph-handle-opacity: .9; --graph-leader-opacity: .8;
+    --graph-edge-leader-opacity: .6; --graph-detail-shadow: rgba(0, 0, 0, .7);
+    --graph-status-in-progress: #5b9dd9; --graph-status-done: #4ea87b; --graph-group-border: #2a2f38;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow-x: hidden; background: var(--bg); color: var(--ink);
@@ -28,12 +46,15 @@
   #controls { margin-left: auto; display: flex; gap: 8px; flex-shrink: 0; }
   #controls button { background: var(--panel-2); border: 1px solid var(--line); color: var(--ink);
     border-radius: 4px; padding: 5px 10px; font: inherit; font-size: 12px; cursor: pointer; }
-  #controls button:hover:not(:disabled) { background: #2b3542; }
+  #controls button:hover:not(:disabled) { background: var(--graph-btn-hover); }
   #controls button:disabled { opacity: .4; cursor: default; }
   /* Only ever shown by JS (see updateSelectToggleVisibility): touch is detected per pointer, not
      by device, so CSS alone (`(pointer: coarse)`) can't cover the "a touch pointer has been seen"
      half of Decision Log #30. `hidden` is the resting state; JS clears it. */
-  #select-toggle.active { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  #select-toggle.active { background: var(--accent); color: var(--graph-select-active-ink);
+    border-color: var(--graph-select-active-border); }
+  #controls #select-toggle.active:hover:not(:disabled) { background: var(--graph-select-active-hover-bg);
+    color: var(--graph-select-active-hover-ink); border-color: var(--graph-select-active-hover-border); }
 
   /* Decision Log #35: below 600px the source is dropped rather than squeezed, and the
      controls become the one thing in the bar that scrolls — sideways, inside the bar's own fixed
@@ -52,11 +73,11 @@
   }
 
   #error-banner { position: fixed; left: 14px; right: 14px; top: 56px; z-index: 6;
-    padding: 8px 12px; border-radius: 6px; font-size: 12px; background: #3a1f1f;
-    border: 1px solid var(--danger); color: #f2d4d1; }
+    padding: 8px 12px; border-radius: 6px; font-size: 12px; background: var(--graph-err-bg);
+    border: 1px solid var(--bad); color: var(--graph-err-ink); }
   #poll-status { position: fixed; left: 14px; bottom: 14px; z-index: 6; padding: 6px 10px;
-    border-radius: 6px; font-size: 12px; background: #2a2a1f; border: 1px solid #8a8a4a;
-    color: #e6e4c8; }
+    border-radius: 6px; font-size: 12px; background: var(--graph-poll-bg);
+    border: 1px solid var(--graph-poll-line); color: var(--graph-poll-ink); }
   #fatal { position: fixed; inset: 48px 0 0 0; z-index: 7; display: flex; align-items: center;
     justify-content: center; color: var(--dim); font-size: 14px; padding: 40px; text-align: center;
     background: var(--bg); }
@@ -92,7 +113,7 @@
   /* The only visual difference from surrounding prose: the brackets, the parens and the id are
      never shown (see buildExplainBody), so the dotted underline is what tells a reader these
      particular words point at boxes. */
-  .group-ref { text-decoration: underline dotted var(--accent); cursor: pointer; }
+  .group-ref { text-decoration: underline dotted var(--accent-vis); cursor: pointer; }
 
   /* An <svg> left with height:auto falls back to its 150px intrinsic size and
      silently clips everything below it, while the markup stays perfect — a DOM
@@ -102,13 +123,13 @@
     display: block; background: var(--bg); }
   svg#canvas.panning { cursor: grabbing; }
 
-  .node .node-box { fill: #21252c; stroke: var(--graph-stroke); stroke-width: 1.5; }
+  .node .node-box { fill: var(--graph-node-bg); stroke: var(--graph-stroke); stroke-width: 1.5; }
   .node .node-label { fill: var(--ink); font-size: 12.5px; pointer-events: none; }
   .node .node-kind { fill: var(--dim); font-size: 9.5px; letter-spacing: .03em;
     pointer-events: none; text-transform: uppercase; }
-  .node .node-fork { fill: #d8b45f; font-size: 9.5px; pointer-events: none;
+  .node .node-fork { fill: var(--graph-warn); font-size: 9.5px; pointer-events: none;
     text-transform: uppercase; letter-spacing: .03em; }
-  .node.selected .node-box { fill: #2b3140; stroke: var(--accent); stroke-width: 2.5; }
+  .node.selected .node-box { fill: var(--graph-node-selected-bg); stroke: var(--accent-vis); stroke-width: 2.5; }
   .node { cursor: move; }
 
   /* Quiet, not alarming: this is information ("an agent reset this"), not an error.
@@ -116,24 +137,24 @@
      colour for "worth a second look", not a new warning colour. */
 
   .open-child { cursor: pointer; }
-  .open-child .open-child-bg { fill: #2c3340; stroke: var(--accent); stroke-width: 1; }
-  .open-child .open-child-label { fill: var(--accent); font-size: 9px; pointer-events: none; }
+  .open-child .open-child-bg { fill: var(--graph-child-bg); stroke: var(--graph-child-stroke); stroke-width: 1; }
+  .open-child .open-child-label { fill: var(--graph-child-text); font-size: 9px; pointer-events: none; }
   .open-child.disabled { cursor: default; }
-  .open-child.disabled .open-child-bg { stroke: var(--dim); stroke-dasharray: 2 2; }
+  .open-child.disabled .open-child-bg { fill: var(--graph-child-disabled-bg); stroke: var(--dim); stroke-dasharray: 2 2; }
   .open-child.disabled .open-child-label { fill: var(--dim); }
 
   /* Run-picture content and status styling. */
   .status-tag { font-size: 10.5px; letter-spacing: .02em; pointer-events: none; }
   .status-tag.status-not-started { fill: var(--dim); }
-  .status-tag.status-in-progress { fill: var(--accent); }
-  .status-tag.status-done { fill: var(--success); }
-  .status-tag.status-needs-you { fill: var(--danger); font-weight: 600; }
-  .needs-text { fill: var(--danger); font-size: 11px; pointer-events: none; }
+  .status-tag.status-in-progress { fill: var(--graph-status-in-progress); }
+  .status-tag.status-done { fill: var(--graph-status-done); }
+  .status-tag.status-needs-you { fill: var(--bad-text); font-weight: 600; }
+  .needs-text { fill: var(--bad-text); font-size: 11px; pointer-events: none; }
   .socket-name { fill: var(--dim); font-size: 10px; pointer-events: none; }
   .socket-dot { fill: var(--dim); }
-  .node.run-status-in-progress .node-box { stroke: var(--accent); stroke-dasharray: 6 3; }
-  .node.run-status-done .node-box { stroke: var(--success); stroke-width: 2; }
-  .node.run-status-needs-you .node-box { stroke: var(--danger); stroke-width: 2.5; stroke-dasharray: 2 2; }
+  .node.run-status-in-progress .node-box { stroke: var(--accent-vis); stroke-dasharray: 6 3; }
+  .node.run-status-done .node-box { stroke: var(--good); stroke-width: 2; }
+  .node.run-status-needs-you .node-box { stroke: var(--bad); stroke-width: 2.5; stroke-dasharray: 2 2; }
 
   #notify-banner { position: fixed; right: 14px; left: auto; top: 56px; z-index: 6; max-width: 360px;
     padding: 8px 12px; border-radius: 6px; font-size: 12px; background: var(--panel-2);
@@ -143,7 +164,7 @@
     border-radius: 4px; padding: 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
 
   .edge .edge-line { fill: none; stroke: var(--graph-stroke); stroke-width: 1.5; }
-  .edge[data-kind="sequence"] .edge-line { stroke-dasharray: 3 3; opacity: .85; }
+  .edge[data-kind="sequence"] .edge-line { stroke-dasharray: 3 3; opacity: var(--graph-seq-opacity); }
   .edge .edge-band { stroke: transparent; fill: none; cursor: pointer; }
   .edge .edge-handle { fill: var(--graph-stroke); opacity: 0; cursor: pointer; }
   /* The label used to be one of the three ways an edge is reachable through a plain CSS
@@ -153,9 +174,9 @@
      that descendant match stopped firing. .edge.label-hover is what keeps the handles appearing
      on hover regardless: the label toggles it on this edge's own group from its
      pointerenter/pointerleave (see renderEdgeGroup). */
-  .edge:hover .edge-handle, .edge.selected .edge-handle, .edge.label-hover .edge-handle { opacity: .9; }
-  .edge.selected .edge-line { stroke: var(--accent); stroke-width: 3; }
-  .edge.selected .edge-handle { fill: var(--accent); }
+  .edge:hover .edge-handle, .edge.selected .edge-handle, .edge.label-hover .edge-handle { opacity: var(--graph-handle-opacity); }
+  .edge.selected .edge-line { stroke: var(--accent-vis); stroke-width: 3; }
+  .edge.selected .edge-handle { fill: var(--accent-vis); }
 
   /* One of the three ways an edge is reachable is its label; pointer-events:none here would
      silently remove that again — a click on the label would fall through to the canvas and start
@@ -165,7 +186,7 @@
      rather than letting it inherit from an ancestor. */
   .edge-label, .label-metric { font-size: 11px; }
   .edge-label { fill: var(--dim); cursor: pointer; text-anchor: middle; }
-  .edge-label-bg { fill: #14161a; stroke: var(--line); stroke-width: 1; cursor: pointer; }
+  .edge-label-bg { fill: var(--bg); stroke: var(--line); stroke-width: 1; cursor: pointer; }
 
   /* The one hidden element that measures real glyph widths (see measureLabelWidth) instead of
      estimating them. visibility:hidden, never display:none — the latter zeroes
@@ -178,7 +199,7 @@
      down, so a leader reads as belonging to its edge rather than as new chrome. Drawn before the
      label's opaque background in renderEdgeGroup so its dashes never cross the text. */
   .edge-leader { fill: none; stroke: var(--graph-stroke); stroke-width: 1.5; stroke-dasharray: 3 3;
-    opacity: .6; pointer-events: none; }
+    opacity: var(--graph-edge-leader-opacity); pointer-events: none; }
 
   /* Dim elements outside a hovered marked group without changing selection. */
   .node.group-dim, .edge.group-dim, .edge-label.group-dim, .edge-label-bg.group-dim,
@@ -192,9 +213,9 @@
      across the boundary. The hover class is set from JS on the specific rect a header points at
      (see attachGroupHeaderGesture) — the header and its boundary are siblings under different
      layers, too far apart in the DOM for a CSS sibling selector to bridge them. */
-  .group-region { fill: var(--accent); fill-opacity: .06; stroke: var(--line); stroke-width: 1;
+  .group-region { fill: var(--accent); fill-opacity: .06; stroke: var(--graph-group-border); stroke-width: 1;
     pointer-events: none; }
-  .group-region.group-region-hover { stroke: var(--accent); stroke-width: 2; }
+  .group-region.group-region-hover { stroke: var(--accent-vis); stroke-width: 2; }
 
   .group-header-label { fill: var(--ink); font-size: 13px; pointer-events: none; }
   .group-header-note { fill: var(--dim); font-size: 11px; pointer-events: none; }
@@ -205,18 +226,18 @@
   .detail .detail-bg { fill: var(--panel); stroke: var(--line); }
   .detail text { fill: var(--ink); font-size: 11px; }
   .detail .detail-ref { fill: var(--dim); font-family: ui-monospace, SFMono-Regular, monospace; }
-  .detail .detail-inferred { fill: #d8b45f; font-style: italic; }
+  .detail .detail-inferred { fill: var(--graph-warn); font-style: italic; }
   /* Nothing cleared inside the bounded search, so the panel sits on whatever
      it landed on. It is already opaque and already painted last (see render,
      where renderDetail runs after every node and edge is appended) — this is
      the "read as a layer, not tangled geometry" half: a stroke and shadow
      strong enough that the boundary is unambiguous at a glance. */
-  .detail.overlapping .detail-bg { stroke: var(--accent); stroke-width: 2;
-    filter: drop-shadow(0 2px 8px rgba(0, 0, 0, .7)); }
-  .detail-leader { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 2 3;
-    opacity: .8; pointer-events: none; }
+  .detail.overlapping .detail-bg { stroke: var(--accent-vis); stroke-width: 2;
+    filter: drop-shadow(0 2px 8px var(--graph-detail-shadow)); }
+  .detail-leader { stroke: var(--accent-vis); stroke-width: 1.5; stroke-dasharray: 2 3;
+    opacity: var(--graph-leader-opacity); pointer-events: none; }
 
-  #marquee { fill: rgba(91, 157, 217, .12); stroke: var(--accent); stroke-width: 1;
+  #marquee { fill: var(--graph-marquee-bg); stroke: var(--accent-vis); stroke-width: 1;
     stroke-dasharray: 3 3; }
 </style>
 
