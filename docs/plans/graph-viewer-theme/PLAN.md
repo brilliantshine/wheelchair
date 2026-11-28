@@ -304,6 +304,9 @@ npm --prefix viewer run test:browser -- test/theme-rendering.spec.js test/app-pi
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Implement `buildGraphVars()` and `--graph-*` tokens (Spec §1) and unit + WCAG 2.1 contrast tests (Spec §4.1) | `viewer/pages/theme-palette.js`, `viewer/test/theme.test.js` | standard / gpt-6.1-terra | `wc-1934178a609d-worker` | `node --test viewer/test/theme.test.js`, `node --test machine/test/name-guard.test.js` | in-progress |
+| T2 | Load theme scripts pre-paint, add complete `:root` fallbacks and tokenized flat CSS rules in `viewer/index.html` (Spec §2), and update stale comment in `viewer/pages/picture-export.js` (Spec §3.2) | `viewer/index.html`, `viewer/pages/picture-export.js` | standard / claude-sonnet-5-5 | `wc-1934178a609d-worker-2` | `node --test machine/test/name-guard.test.js`, `npm --prefix viewer run test:browser -- test/app-picture-download.spec.js test/browser.spec.js` | in-progress |
+| T3 | Update and expand `viewer/test/theme-rendering.spec.js` (Spec §4.2) and capture light-mode desktop (1280×900) and phone (390×844) visual verification screenshots | `viewer/test/theme-rendering.spec.js` | standard (TBD after T1+T2) | — | `npm --prefix viewer run test:browser -- test/theme-rendering.spec.js test/app-picture-download.spec.js test/browser.spec.js` | pending |
 
 ## Log
 
