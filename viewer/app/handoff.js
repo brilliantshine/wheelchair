@@ -20,7 +20,8 @@ function validateHandoffFile(bytesOrString) {
   if (file.format !== 'wheelchair-handoff' || ![1, 2, 3].includes(file.version)) return fail('unknown format or version');
   if (Object.hasOwn(file, 'lessons') && !Array.isArray(file.lessons)) return fail('invalid lessons');
   if (!iso(file.exported_at)) return fail('invalid export time');
-  if (!keys(file.thread, ['id', 'title', 'slug']) || typeof file.thread.id !== 'string' || !/^[0-9a-f]{12}$/.test(file.thread.id)
+  if (!keys(file.thread, ['id', 'title', 'slug'], ['verification']) || typeof file.thread.id !== 'string' || !/^[0-9a-f]{12}$/.test(file.thread.id)
+    || (file.thread.verification != null && !['full', 'quick', 'skip'].includes(file.thread.verification))
     || typeof file.thread.title !== 'string' || file.thread.title.length > 120 || typeof file.thread.slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(file.thread.slug)) return fail('invalid thread');
   if (typeof file.repository !== 'string' || !/^github\.com\/[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(file.repository)) return fail('invalid repository');
   if (file.branch !== `wc/${file.thread.id}`) return fail('invalid branch');
@@ -73,7 +74,7 @@ function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {
   history.sort((a, b) => String(a.at).localeCompare(String(b.at)));
   for (const entry of history) if (typeof entry.text === 'string' && entry.text.length > 20000) entry.text = `${entry.text.slice(0, 19990)}… (cut)`;
   const carried = Object.entries(lessons).flatMap(([role, items]) => items.filter((item) => item.thread === thread.id && (!item.project || item.project === thread.project)).map((item) => ({ role, text: item.text, ...(item.provider !== undefined ? { provider: item.provider } : {}), ...(item.project ? { project: true } : {}), saved_by: item.saved_by, saved_at: item.saved_at, ...(item.kept_at !== undefined ? { kept_at: item.kept_at } : {}) })));
-  const file = { format: 'wheelchair-handoff', version: 3, exported_at: new Date().toISOString(), thread: { id: thread.id, title: thread.title || '', slug: thread.slug }, repository, branch: `wc/${thread.id}`, head, stage, ...(stage === 'done' ? { pr_url } : {}), history, lessons: carried };
+  const file = { format: 'wheelchair-handoff', version: 3, exported_at: new Date().toISOString(), thread: { id: thread.id, title: thread.title || '', slug: thread.slug, ...(thread.verification != null ? { verification: thread.verification } : {}) }, repository, branch: `wc/${thread.id}`, head, stage, ...(stage === 'done' ? { pr_url } : {}), history, lessons: carried };
   let dropped = 0;
   let size = Buffer.byteLength(JSON.stringify(file));
   const omission = () => ({ at: history[0].at, who: 'app', kind: 'message', text: `${dropped} earlier entries were left out` });

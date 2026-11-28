@@ -255,3 +255,18 @@ test('target PR check does not merge, notify, or delete its branch', async () =>
     assert.ok(!result.cards.some(c => c.auto_merge));
   } finally { f.restore(); }
 });
+
+test('quick and skip done cards stop auto-merge silently', async () => {
+  for (const verification of ['quick', 'skip']) {
+    const f = await fixture();
+    try {
+      const t = await f.hub.thread('one');
+      t.cards[0].verification = verification; delete t.cards[0].verified;
+      await f.hub.save(t);
+      const result = await f.run();
+      assert.equal(result.auto_merge_attempts, undefined);
+      assert.equal(result.cards.some(c => c.kind === 'needs'), false);
+      assert.deepEqual(await f.calls(), []);
+    } finally { f.restore(); }
+  }
+});

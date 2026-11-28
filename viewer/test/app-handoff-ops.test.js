@@ -41,7 +41,7 @@ test('operation applies carried state after reopening, and restarts after comple
   const path = require('node:path');
   const dir = await makeTemp('handoff-ops-');
   const hub = new Hub({ stateDir: dir }); await hub.state.init();
-  const file = { thread: { id, title: 'Title', slug: 'plan' }, head: parent, stage: 'approved', exported_at: 'date', history: [] };
+  const file = { thread: { id, title: 'Title', slug: 'plan', verification: 'full' }, head: parent, stage: 'approved', exported_at: 'date', history: [] };
   const calls = [];
   hub.client.handoff = async (_, input) => {
     calls.push(input.action);
@@ -54,7 +54,7 @@ test('operation applies carried state after reopening, and restarts after comple
   assert.deepEqual(await hub.withThread(id, () => ops.createLocked(hub, { file, machine: 'hub', project: '/repo' })), { outcome: 'created', id });
   assert.equal(started, false); await hub.restartLead(id);
   const thread = await hub.thread(id);
-  assert.equal(thread.checkout_sha, sha); assert.equal(thread.imported.stage, 'approved'); assert.equal(started, true);
+  assert.equal(thread.checkout_sha, sha); assert.equal(thread.verification, 'full'); assert.equal(thread.imported.stage, 'approved'); assert.equal(started, true);
   assert.ok(calls.indexOf('reopen') > calls.indexOf('set-branch'));
   await assert.rejects(fs.stat(path.join(dir, 'handoffs', `${id}.json`)), { code: 'ENOENT' });
 });
@@ -63,9 +63,9 @@ test('failed reopen preserves operation and retry uses the original imported cut
   const { makeTemp } = require('../../test-support/run-dir.js');
   const { Hub } = require('../app/hub.js');
   const hub = new Hub({ stateDir: await makeTemp('handoff-retry-') }); await hub.state.init();
-  const file = { stage: 'approved', exported_at: 'date', history: [{ text: 'old' }] };
+  const file = { thread: { verification: 'quick' }, stage: 'approved', exported_at: 'date', history: [{ text: 'old' }] };
   const op = ops.operation('advance', parent, file);
-  const thread = { id, machine: 'hub', project: '/repo', slug: 'plan', handoff_op: op, sessions: [], cards: [{ id: 'a' }], pinned: { question: {} }, handed_off: { head: parent }, archived: true };
+  const thread = { id, machine: 'hub', project: '/repo', slug: 'plan', verification: 'skip', handoff_op: op, sessions: [], cards: [{ id: 'a' }], pinned: { question: {} }, handed_off: { head: parent }, archived: true };
   await hub.save(thread);
   let reopen = 0, commits = 0, starts = 0;
   hub.client.handoff = async (_, input) => {
@@ -75,9 +75,9 @@ test('failed reopen preserves operation and retry uses the original imported cut
   };
   hub.restartLead = async () => { starts++; };
   await assert.rejects(ops.runOperation(hub, id), /reopen failed/);
-  let saved = await hub.thread(id); assert.equal(saved.imported, undefined); assert.equal(saved.handed_off.head, parent); assert.equal(starts, 0);
+  let saved = await hub.thread(id); assert.equal(saved.imported, undefined); assert.equal(saved.verification, 'skip'); assert.equal(saved.handoff_op.carried.verification, 'quick'); assert.equal(saved.handed_off.head, parent); assert.equal(starts, 0);
   await ops.runOperation(hub, id);
-  saved = await hub.thread(id); assert.equal(saved.imported.at, op.started_at); assert.equal(saved.cards[0].retracted_by, 'import'); assert.deepEqual(saved.pinned, {}); assert.equal(commits, 1); assert.equal(starts, 1);
+  saved = await hub.thread(id); assert.equal(saved.verification, 'quick'); assert.equal(saved.imported.at, op.started_at); assert.equal(saved.cards[0].retracted_by, 'import'); assert.deepEqual(saved.pinned, {}); assert.equal(commits, 1); assert.equal(starts, 1);
 });
 
 test('cancelled claim is retained after revoke and dismissed only after failure', async () => {
@@ -325,4 +325,15 @@ test('first Undo saves inspect repository before its claim', async () => {
   hub.client.handoff = async (_, input) => ({ inspect: { worktree_exists: false, repository: 'github.com/o/r' }, known: { checked_out: [] }, 'claim-commit': { result: 'failed', error: 'offline' } })[input.action];
   await assert.rejects(ops.undo(hub, id), /offline/);
   assert.equal((await hub.thread(id)).handoff_op.repository, 'github.com/o/r');
+});
+
+
+test('cancelled advance keeps existing verification', async () => {
+  const { makeTemp } = require('../../test-support/run-dir.js');
+  const { Hub } = require('../app/hub.js');
+  const hub = new Hub({ stateDir: await makeTemp('handoff-cancel-verification-') }); await hub.state.init();
+  const op = ops.operation('advance', parent, { thread: { verification: 'skip' }, stage: 'approved', history: [] });
+  await hub.save({ id, machine: 'hub', project: '/repo', verification: 'full', handoff_op: op });
+  await ops.cancel(hub, id);
+  const saved = await hub.thread(id); assert.equal(saved.verification, 'full'); assert.equal(saved.handoff_op, undefined);
 });

@@ -13,7 +13,7 @@ async function revokes(hub) {
 function revokeLock(hub, fn) { return hub.state.queued(revokePath(hub), fn); }
 async function writeRevokes(hub, entries) { await atomicWrite(revokePath(hub), `${JSON.stringify(entries, null, 2)}\n`); }
 function operation(kind, parent, file) {
-  return { kind, repository: file?.repository || null, carried: file ? { stage: file.stage, exported_at: file.exported_at, history: file.history, pr_url: file.pr_url || null } : null, parent, claim_sha: null, last_error: null, claim_landed: false, applied: false, started_at: new Date().toISOString() };
+  return { kind, repository: file?.repository || null, carried: file ? { stage: file.stage, exported_at: file.exported_at, history: file.history, pr_url: file.pr_url || null, verification: file.thread?.verification || null } : null, parent, claim_sha: null, last_error: null, claim_landed: false, applied: false, started_at: new Date().toISOString() };
 }
 function request(hub, thread, action, fields = {}) {
   return hub.client.handoff(thread.machine, { action, thread_id: thread.id, project: thread.project, ...fields });
@@ -99,7 +99,7 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
       if (inspect.worktree_exists) await checked(hub, thread, 'fast-forward', { worktree: thread.worktree, branch, head: op.claim_sha });
       else { thread.worktree = null; await hub.save(thread); await checked(hub, thread, 'set-branch', { branch, sha: op.claim_sha }); }
       await checked(hub, thread, 'reopen');
-      if (op.carried) thread.imported = { at: op.started_at, ...op.carried };
+      if (op.carried) { thread.imported = { at: op.started_at, ...op.carried }; thread.verification = op.carried.verification || null; }
       if (op.kind === 'advance') {
         require('./peer-log.js').dropHeld(thread);
         for (const card of thread.cards || []) require('./cards.js').retractCard(card, 'import', 'Replaced by an import');

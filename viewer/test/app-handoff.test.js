@@ -436,3 +436,16 @@ test('export download includes exactly the saved lessons for the thread', async 
   ]);
   assert.deepEqual(downloaded.bytes, result.bytes);
 });
+
+test('handoff carries only explicit valid verification overrides', () => {
+  const options = { head: 'a'.repeat(40), stage: 'approved', repository: 'github.com/owner/repo' };
+  const thread = { id, title: 'Title', slug: 'plan' };
+  for (const value of [undefined, null, 'full', 'quick', 'skip']) {
+    const file = buildHandoffFile({ ...thread, verification: value }, options);
+    assert.equal(Object.hasOwn(file.thread, 'verification'), value != null);
+    if (value != null) assert.equal(file.thread.verification, value);
+    assert.equal(valid(file), true);
+  }
+  const file = sample(); file.thread.verification = null; assert.equal(valid(file), true);
+  for (const value of ['other', '', 1, true, {}, []]) { file.thread.verification = value; assert.equal(valid(file), false); }
+});
