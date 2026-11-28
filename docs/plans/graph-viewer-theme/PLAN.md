@@ -232,6 +232,7 @@ npm --prefix viewer run test:browser -- test/theme-rendering.spec.js test/app-pi
 | Literal Default Dark selected-node text pairs (`--dim` 4.15:1, `--graph-status-in-progress` 4.498:1, `--graph-status-done` 4.462:1 on `--graph-node-selected-bg` `#2b3140`) are exempted in `viewer/test/theme.test.js:63` | Lead directed preserving literal Default Dark colors verbatim during T1; all other presets, modes, and accents enforce >= 4.5:1. | verification-1 |
 | Desktop approved mockup shows `reset`/`fit` controls and a simultaneous selected node + selected edge + overlapping detail panel | Pre-existing graph viewer controls and single-selection detail panel behavior explicitly preserved by Spec §5 Non-goals (Claude verifier confirmed not a gap). | verification-1 |
 | Phone approved mockup shows different polling notice wording and no run-age breadcrumb truncation | Pre-existing graph viewer polling copy (`viewer/index.html:2422`) and phone run-age header layout explicitly preserved by Spec §5 Non-goals (Claude verifier confirmed not a gap). | verification-1 |
+| `viewer/test/browser.spec.js:2446` Firefox "legacy verdict fields have no visual effect" intermittent `route.fetch: connect ECONNREFUSED` under heavy parallel load | Rare teardown race in untouched pre-existing test file; passed 178/178 in Claude verifier, 12/12 reruns on this branch, and 12/12 on comparison commit. | verification-2 |
 
 ## Check Once Built
 
