@@ -201,7 +201,7 @@ async function newThread(hub, machine) {
   if (!known) throw appError(404, `unknown machine: ${machine}`);
   const names = ['hub', ...Object.keys(machines).filter((name) => !resolved || machines[name] !== resolved)];
   const value = await settings.load(hub);
-  const result = { machines: [...new Set(names)], machine, default_folder: value.default_project_folder };
+  const result = { machines: [...new Set(names)], machine, default_folder: value.default_project_folder, project_verification: value.project_verification || {} };
   result.saved = value.saved_dirs.filter((entry) => entry.machine === machine);
   result.found = [];
   if (value.default_project_folder) {
@@ -260,6 +260,15 @@ async function dismissEmptyLeadNotice(hub, value) {
   if (!value.lead_tier_notice_dismissed && !settings.legacyLeadDiffs(value, await settings.models(hub)).length) value.lead_tier_notice_dismissed = true;
 }
 async function handleSettings(hub, request, response, url, bits, body) {
+  if (bits[1] === 'project-verification' && bits.length === 2 && request.method === 'PUT') {
+    const { project, verification } = body || {};
+    if (typeof project !== 'string' || !project || !settings.VERIFICATION_LEVELS.includes(verification)) throw appError(400, 'invalid project or verification level');
+    const value = await settings.update(hub, current => {
+      if (verification === 'full') delete current.project_verification[project];
+      else Object.defineProperty(current.project_verification, project, { value: verification, writable: true, enumerable: true, configurable: true });
+    });
+    return send(response, 200, { project, verification, project_verification: value.project_verification });
+  }
   if (bits[1] === 'diagram-sensitivity' && bits.length === 2) {
     if (request.method === 'GET') return send(response, 200, await diagramSensitivity.read(hub));
     if (request.method === 'POST') { const result = await diagramSensitivity.write(hub, body); return send(response, result.status, result.body); }
@@ -657,6 +666,29 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (!bits[1]) throw appError(404, 'route not found');
   const id = bits[1];
+  if (bits[2] === 'verification' && bits.length === 3 && request.method === 'PUT') {
+    const verification = body?.verification;
+    if (verification !== null && verification !== '' && !settings.VERIFICATION_LEVELS.includes(verification)) throw appError(400, 'invalid verification level');
+    const result = await hub.withThread(id, async () => {
+      const thread = await hub.thread(id);
+      const handoff = require('./handoff.js');
+      if (special(thread) || thread.archived || handoff.frozen(hub, thread)) throw appError(422, 'verification cannot be changed for this thread');
+      if (await require('./views.js').readStatus(thread) === 'verifying' || (thread.sessions || []).some(s => s.role === 'verifier' && s.live === true)) throw appError(422, "can't change verification while verification is running");
+      const config = await settings.load(hub);
+      const before = settings.effectiveVerification(thread, config);
+      thread.verification = verification || null;
+      thread.updated_at = new Date().toISOString();
+      const effective = settings.effectiveVerification(thread, config);
+      if (before !== effective) {
+        const notice = `[wc:from app] Verification level changed to ${effective} (${thread.verification ? 'override' : 'project default'}).`;
+        for (const session of (thread.sessions || []).filter(s => s.live && ['lead', 'sub-lead'].includes(s.role))) await require('./sessions.js').enqueue(hub, thread, session.name, notice, 'app', false, { save: false, deliver: false });
+      }
+      await hub.save(thread);
+      if (before !== effective) for (const session of (thread.sessions || []).filter(s => s.live && ['lead', 'sub-lead'].includes(s.role))) await require('./sessions.js').deliver(hub, thread, session);
+      return { verification: thread.verification, project_verification: settings.projectVerificationFor(config, thread.project), effective_verification: effective, verification_locked: false };
+    });
+    return send(response, 200, result);
+  }
   if (bits[2] === 'try' && bits.length === 3 && ['GET', 'POST'].includes(request.method)) {
     const thread = await hub.thread(id);
     const machines = await hub.state.machines();

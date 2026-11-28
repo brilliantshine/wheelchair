@@ -117,6 +117,7 @@ async function findSlug(hub, thread) {
 }
 
 async function readStatus(thread) {
+  if (!thread.worktree || !thread.slug) return thread.last_status;
   const file = path.join(thread.worktree, 'docs', 'plans', thread.slug, 'PLAN.md');
   const contents = await fs.readFile(file, 'utf8').catch(() => '');
   return contents.match(/^status:\s*([^\s#]+)/m)?.[1] || thread.last_status;
