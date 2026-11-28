@@ -29,7 +29,33 @@
   }
 
   function isFence(line) {
-    return line.match(/^( *)(`{3,}|~{3,})(.*)$/);
+    const m = line.match(/^( *)(`{3,}|~{3,})(.*)$/);
+    if (!m) return null;
+    if (m[2].charAt(0) === '`' && m[3].indexOf('`') !== -1) return null;
+    return m;
+  }
+
+  function stripIndent(line, maxSpaces) {
+    if (!maxSpaces) return line;
+    let n = 0;
+    while (n < maxSpaces && n < line.length && line.charAt(n) === ' ') n++;
+    return line.slice(n);
+  }
+
+  function readFencedCode(lines, startIdx, fence) {
+    const fenceIndent = fence[1].length;
+    const fenceChar = fence[2].charAt(0);
+    const fenceLen = fence[2].length;
+    const lang = fence[3].trim();
+    const closeRe = new RegExp('^ *' + (fenceChar === '`' ? '`' : '~') + '{' + fenceLen + ',} *$');
+    const codeLines = [];
+    let i = startIdx + 1;
+    while (i < lines.length && !closeRe.test(lines[i])) {
+      codeLines.push(stripIndent(lines[i], fenceIndent));
+      i++;
+    }
+    if (i < lines.length) i++; // consume closing fence
+    return { node: { type: 'code', lang: lang, text: codeLines.join('\n') }, next: i };
   }
 
   function isTableSeparator(line) {
@@ -92,9 +118,26 @@
           i = res.next;
           continue;
         }
+        const fence = isFence(lines[i]);
+        if (fence && fence[1].length > indent) {
+          const res = readFencedCode(lines, i, fence);
+          children.push(res.node);
+          i = res.next;
+          continue;
+        }
         if (!inner && leadingSpaces(lines[i]) > indent) {
-          text += ' ' + lines[i].trim();
-          i++;
+          if (children.length) {
+            const paraLines = [];
+            while (i < lines.length && !isBlank(lines[i]) && leadingSpaces(lines[i]) > indent &&
+                   !matchListItem(lines[i]) && !isFence(lines[i])) {
+              paraLines.push(lines[i].trim());
+              i++;
+            }
+            children.push({ type: 'paragraph', text: paraLines.join(' ') });
+          } else {
+            text += ' ' + lines[i].trim();
+            i++;
+          }
           continue;
         }
         break;
@@ -116,15 +159,9 @@
 
       const fence = isFence(line);
       if (fence) {
-        const fenceChar = fence[2].charAt(0);
-        const fenceLen = fence[2].length;
-        const lang = fence[3].trim();
-        const closeRe = new RegExp('^ *' + (fenceChar === '`' ? '`' : '~') + '{' + fenceLen + ',} *$');
-        const codeLines = [];
-        i++;
-        while (i < lines.length && !closeRe.test(lines[i])) { codeLines.push(lines[i]); i++; }
-        if (i < lines.length) i++; // consume closing fence
-        blocks.push({ type: 'code', lang: lang, text: codeLines.join('\n') });
+        const res = readFencedCode(lines, i, fence);
+        blocks.push(res.node);
+        i = res.next;
         continue;
       }
 
