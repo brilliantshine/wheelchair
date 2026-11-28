@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: How should submit verification and retries work when Antigravity drops a message?
-- **Context:** On this machine, 6 of 369 Antigravity submits vanished silently: `tmux paste-buffer -p` + `send-keys Enter` succeeded, the hub shifted the queue and marked `turn_ended = false`, but Antigravity never called `HandleUserInput` and sat at an empty `>` prompt.
-- **Options:**
-  1. **Verify and retry inside `/submit` (recommended):** After pasting and pressing Enter, check for ~2–3s whether Antigravity accepted the message (new `USER_INPUT` in transcript or pane left the idle prompt). Re-send Enter if text is stuck in the input box, or re-paste if the box is empty and transcript did not advance (up to 2 retries). Return an error if still unaccepted so the hub keeps the message in the queue for its 5s retry timer.
-  2. **Fail fast and rely on hub's 5s queue timer:** One attempt + brief check (~1.5s), then return an error immediately so the hub retries every 5 seconds.
-  3. **Fire-and-forget submit + idle-only recovery:** Keep `/submit` unverified and only unstick the session after an idle timeout (drops the lost message unless the hub re-queues it).
-- **Recommendation:** Option 1 — transparent ~2–3s self-healing with zero lost messages and clean fallback to the hub's queue retry.
-
 ### Q2: How should wheelchair recover if an Antigravity session sits idle at `>` while still marked working (missed `Stop` hook)?
 - **Context:** Even after fixing dropped submits, if a `Stop` hook ever fails to fire or gets lost after a real turn, the hub keeps `turn_ended = false` and holds all queued messages indefinitely.
 - **Options:**
@@ -49,6 +41,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 5 | Keep all Antigravity-specific detection in `connectors/agy/machine.js` behind optional connector members declared in `connectors/contract.js` and documented in `connectors/README.md`. | Required by `connectors/README.md` and enforced by `machine/test/name-guard.test.js` and `machine/test/connectors-contract.test.js`. | defaulted |
 | 6 | Preserve `pending_initial` on `submit()` failure during readiness (`machine/service.js:1265`) instead of clearing it before submit succeeds. | Prevents losing the initial `[wc:role]` prompt if its submit fails and needs retry on the next readiness tick. | defaulted |
 | 7 | Before `source_transcript` is bound (first `[wc:role]` submit), verify submit acceptance via the tmux pane leaving the idle prompt; once bound, check both transcript `USER_INPUT` growth past the pre-submit offset and pane state. | `agy` only binds `source_transcript` on the first `Stop` hook, so the first turn cannot use transcript offset yet. | defaulted |
+| 8 | Verify and retry Antigravity submits inside `machine/service.js` `/submit`: after pasting + settle pause + Enter, poll for ~2–3s for acceptance (new `USER_INPUT` in transcript or pane leaving idle prompt). Re-send Enter if text is stuck in the input box, or re-paste + Enter if the box is empty and transcript did not advance (up to 2 retries). Return 503/409 if still unaccepted so the hub keeps the message queued for its 5s retry timer. | Collin picked "Verify and retry on submit" on Q1. | user |
 
 ## Spec
 
