@@ -470,3 +470,5 @@ New test file `machine/test/agy-submit-recovery.test.js` (using `test-support/ru
 - 2026-11-28 — T3 accepted (band: self): merged `wc-4d34a3580cd0-w3` (`1519a930`); `connectors-contract.test.js` (6/6), `name-guard.test.js` (2/2), `service.test.js` (132/132), and `agy-submit-recovery.test.js` (11/11) passed.
 - 2026-11-28 — Dispatched T4 to `wc-4d34a3580cd0-worker-4` (light / gpt-6-luna, branch `wc-4d34a3580cd0-w4`) to cover remaining Spec §6 edge-case tests.
 - 2026-11-28 — T4 accepted (band: scout): merged `wc-4d34a3580cd0-w4` (`86f4dcfe`); `agy-submit-recovery.test.js` (12/12) and `name-guard.test.js` (2/2) passed. Wrote `COMPLETION.md` and set `status: verifying`.
+- 2026-11-28 — Verification attempt 1 (`wc-4d34a3580cd0-verifier`, `claude / claude-opus-5-5`) returned `FAIL` on 1 gap (hand-written fixtures + unchanged `fixtures/agy/README.md`).
+- 2026-11-28 — R1-1 accepted (band: scout): merged `wc-4d34a3580cd0-w5` (`4b9636ad`); replaced `working.txt` and `pasted-pending.txt` with byte-exact live `agy` 1.5.19 tmux captures and updated `machine/test/fixtures/agy/README.md`; all 4 machine suites passed.
