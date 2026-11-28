@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const http = require('node:http');
 const { MachineService } = require('../service');
 const { makeTemp } = require('../../test-support/run-dir');
 const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures/agy', name + '.txt'), 'utf8');
@@ -96,6 +97,9 @@ test('idle timer resets for busy, drafts, prompts, submits and incomplete turns'
 test('scrollback working text and unrecognized baselines do not imply acceptance', async () => {
   const e = await setup(); e.pane('esc to cancel\n' + idle);
   await assert.rejects(e.service.submit('wc-test', 'x'), { status: 503 }); assert.equal(count(e, 'paste-buffer'), 2);
+  const unrecognized = await setup(); unrecognized.pane('unrecognized screen');
+  unrecognized.handler(a => { if (a[0] === 'send-keys') unrecognized.pane(idle); return { ok: true }; });
+  await assert.rejects(unrecognized.service.submit('wc-test', 'x'), { status: 503 }); assert.equal(count(unrecognized, 'paste-buffer'), 2);
 });
 test('unreadable and shrinking bound transcripts return inconclusive', async () => {
   const e = await setup(); const transcript = path.join(e.root, 'transcript'); e.session.source_transcript = transcript;
@@ -103,4 +107,39 @@ test('unreadable and shrinking bound transcripts return inconclusive', async () 
   fs.writeFileSync(transcript, 'old contents'); e.calls.length = 0;
   e.handler(a => { if (a[0] === 'send-keys') fs.truncateSync(transcript, 0); return { ok: true }; });
   await e.service.submit('wc-test', 'shrunk'); assert.equal(count(e, 'paste-buffer'), 1);
+  fs.writeFileSync(transcript, 'baseline'); e.calls.length = 0;
+  e.handler(a => { if (a[0] === 'send-keys') fs.appendFileSync(transcript, 'new bytes'); return { ok: true }; });
+  const openSync = fs.openSync;
+  fs.openSync = function(file, ...args) { if (file === transcript) throw Object.assign(new Error('denied'), { code: 'EACCES' }); return openSync.call(this, file, ...args); };
+  try { assert.deepEqual(await e.service.submit('wc-test', 'denied'), { ok: true }); }
+  finally { fs.openSync = openSync; }
+  assert.equal(count(e, 'paste-buffer'), 1);
+});
+
+test('unbound role scrollback accepts and submit HTTP route resumes pending Enter', async () => {
+  const unbound = await setup();
+  unbound.handler(a => { if (a[0] === 'send-keys') unbound.pane('> [wc:role] hello\n' + idle); return { ok: true }; });
+  assert.deepEqual(await unbound.service.submit('wc-test', '[wc:role] hello'), { ok: true });
+  assert.equal(count(unbound, 'paste-buffer'), 1);
+
+  const e = await setup(), secretFile = path.join(e.root, 'machine-secret');
+  fs.writeFileSync(secretFile, 'test-secret'); e.service.config.secret_file = secretFile;
+  const server = http.createServer((req, res) => e.service.handle(req, res));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = async () => {
+    const response = await fetch(`${base}/v1/sessions/wc-test/submit`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': 'test-secret' }, body: JSON.stringify({ text: 'hello', submit_id: 'route-id' }) });
+    return { status: response.status, body: await response.json() };
+  };
+  try {
+    e.handler(a => { if (a[0] === 'send-keys') e.pane(pending); return { ok: true }; });
+    assert.deepEqual(await post(), { status: 503, body: { error: 'session did not accept submitted message' } });
+    e.calls.length = 0;
+    e.handler(a => { if (a[0] === 'send-keys') e.pane(working); return { ok: true }; });
+    assert.deepEqual(await post(), { status: 200, body: { ok: true } });
+    assert.equal(count(e, 'paste-buffer'), 0);
+    const before = e.calls.length;
+    assert.deepEqual(await post(), { status: 200, body: { ok: true, duplicate: true } });
+    assert.equal(e.calls.length, before);
+  } finally { await new Promise(resolve => server.close(resolve)); }
 });
