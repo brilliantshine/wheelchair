@@ -87,6 +87,20 @@ test('contract rejects missing and inconsistent members and fields', () => {
   duplicated[0].capabilities.preflight = false; duplicated[0].capabilities.spend = true; assert.throws(() => contract.validateRegistry(duplicated), /capabilities.spend/); duplicated[0].capabilities.spend = false;
   duplicated[0].capabilities.preflight = false; duplicated[2].install.sensitivity = true; assert.throws(() => contract.validateRegistry(duplicated), /sensitivity/);
 });
+test('submit hooks are paired and idle turn state is a function', () => {
+  const manifest = manifests.find(m => m.cli === 'agy');
+  const base = { ...connectors.machine(manifest.cli) };
+  delete base.submitBaseline; delete base.submitCheck; delete base.idleTurnState;
+  for (const member of ['submitBaseline', 'submitCheck']) {
+    assert.throws(() => contract.validate(manifest, 'machine', { ...base, [member]: () => {} }), /submitBaseline\/submitCheck/);
+    assert.throws(() => contract.validate(manifest, 'machine', { ...base, submitBaseline: () => {}, submitCheck: () => {}, [member]: null }), /submitBaseline\/submitCheck/);
+    assert.ok(contract.OPTIONAL.machine.includes(member));
+  }
+  assert.doesNotThrow(() => contract.validate(manifest, 'machine', { ...base, submitBaseline: () => {}, submitCheck: () => {} }));
+  assert.throws(() => contract.validate(manifest, 'machine', { ...base, idleTurnState: null }), /idleTurnState/);
+  assert.doesNotThrow(() => contract.validate(manifest, 'machine', { ...base, idleTurnState: () => {} }));
+  assert.ok(contract.OPTIONAL.machine.includes('idleTurnState'));
+});
 test('provider snapshot remains unchanged', () => {
   const snapshot = Object.freeze({"PROVIDERS":{"claude":{"cli":"claude","label":"Claude","effort":true,"preflight":false,"typesRoleMessage":false,"asideFork":true,"singleAccount":false},"gpt":{"cli":"codex","label":"GPT","effort":true,"preflight":true,"typesRoleMessage":true,"asideFork":true,"singleAccount":false},"gemini":{"cli":"agy","label":"Antigravity","effort":true,"preflight":false,"typesRoleMessage":true,"asideFork":false,"singleAccount":true},"kimi":{"cli":"kimi","label":"Kimi Code","effort":false,"preflight":false,"typesRoleMessage":true,"asideFork":false,"singleAccount":false},"openrouter":{"cli":"pi","label":"OpenRouter","effort":true,"preflight":false,"typesRoleMessage":false,"asideFork":true,"singleAccount":false}},"DISPLAY_NAMES":{"claude":"Claude Code","gpt":"Codex","gemini":"Antigravity","kimi":"Kimi Code","openrouter":"Pi (OpenRouter)"}});
   const actual = require('../../viewer/app/providers'); assert.deepEqual({ PROVIDERS: actual.PROVIDERS, DISPLAY_NAMES: actual.DISPLAY_NAMES }, snapshot);
