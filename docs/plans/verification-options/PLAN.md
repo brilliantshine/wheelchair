@@ -12,14 +12,6 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q2: Where and when can a thread's verification override be set or changed?
-- **Context:** Projects will have a default level in Settings. Individual threads can override it.
-- **Options:**
-  - On New Thread AND in the thread page (changeable before verification runs).
-  - On New Thread only (locked once the thread is created).
-  - On New Thread + by asking the lead in chat (no thread-page control).
-- **Recommendation:** On New Thread and in the thread page before verification runs.
-
 ### Q3: Should Quick and Skip apply to small fixes, after-done fixes, and repo full-runs?
 - **Context:** Projects like wheelchair have a `Test picker and full run` heading that runs the whole test suite before every push. Small fixes and after-done fixes also run a verifier today.
 - **Options:**
@@ -53,6 +45,7 @@ get buried as this file grows.
 | D2 | Store per-project verification defaults in hub `settings.json` under `project_verification` (object mapping exact project path to `'quick'` or `'skip'`; `'full'` removes the key). | Matches how `templates[].scope` and `lessons[].project` key projects by exact path in `settings.json`, keeping defaults compact and backward-compatible. | defaulted |
 | D3 | Propagate the thread's effective verification level to `lead`, `sub-lead`, and `verifier` sessions via hub `role_layers` and expose it in thread views / `session list`. | Agents need the effective level in their starting instructions and when starting sub-leads or verifiers without guessing. | defaulted |
 | D4 | Hold auto-merge for both Quick and Skip threads. Auto-merge stays strictly for Full verification; Quick and Skip PRs remain open for the user to test and merge manually. | Quick and Skip are meant for changes the user tests directly; keeping auto-merge off prevents untested work from merging unexpectedly. | user |
+| D5 | Allow setting a thread's verification override on the New Thread screen and changing it on the thread page (when not archived/read-only and before verification starts on the current work). | Easy to pick at creation and lets the user adjust mid-thread if a change turns out trickier or simpler than expected. | user |
 
 ## Spec
 
