@@ -8,6 +8,7 @@
 #new-form select, #new-form textarea, #new-form input { width: 100%; min-width: 0; }
 #new-form .hint, .saved .hint { font-size: 12px; color: var(--dim); line-height: 1.5; }
 #new-form .hint.warn { color: var(--warn); }
+#nt-verification-hint + a { text-decoration: none; }
 #nt-path { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
 #nt-go { align-self: flex-start; }
 #nt-attach { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }

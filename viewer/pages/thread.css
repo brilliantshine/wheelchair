@@ -13,6 +13,11 @@
 .thread-head .meta { font-family: var(--mono); font-size: 11px; color: var(--dim); overflow-wrap: anywhere; }
 .head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .head-actions .confirm-note { font-size: 12px; }
+.head-actions .verify-select { width: auto; max-width: 100%; field-sizing: content; cursor: pointer; }
+.head-actions .verify-select.amber { color: var(--warn); border-color: var(--warn-line); background-color: var(--warn-bg); }
+.head-actions .verify-select:disabled { cursor: default; opacity: .6; }
+.verify-select option { color: var(--ink); background: var(--panel); }
+.verify-error { flex-basis: 100%; font-size: 12px; color: var(--bad-text); overflow-wrap: anywhere; }
 .head-files { display: none; gap: 6px; flex-wrap: wrap; padding: 10px 12px 0; }
 .head-files .btn, .head-files button { font-family: var(--mono); font-size: 11px; }
 #error { margin: 12px 24px 0; }
@@ -179,6 +184,10 @@ button.picked { border-color: var(--good-line); }
 .card-done .done-body .eyebrow { margin: 6px 0 0; }
 .card-done .done-body .md { margin: 0; }
 .card-done .done-body .actions { margin-top: 4px; }
+.done-status { margin-top: 4px; padding: 10px 12px; border: 1px solid var(--warn-line); border-radius: 8px;
+  background: var(--warn-bg); color: var(--warn); font-size: 13px; }
+.done-status strong { font-weight: 600; }
+.done-status span { display: block; margin-top: 3px; font-size: 12px; color: var(--ink-2); }
 .card-done .bullet { padding: 4px 0; font-size: 14px; }
 .card-done .bullet-text::before { content: '\2022'; margin-right: 10px; color: var(--ink); }
 .card-done .left-as-is { margin: 12px 0 0; padding: 12px 14px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); }
