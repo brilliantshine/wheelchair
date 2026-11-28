@@ -12,13 +12,6 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q4: Amend `CONTRIBUTING.md` for `Skip` mode's `PLAN.md` status transition?
-- **Context:** `CONTRIBUTING.md:36-38` states `planning -> ready-for-review -> approved -> implementing -> verifying -> done` ("Do not edit it to skip a stage"). When a planned build runs with verification set to `Skip`, it skips the `verifying` stage (`implementing -> done`). Per `repo-law.md`, changing a rule in `CONTRIBUTING.md` requires the user's explicit agreement and a Spec item editing it.
-- **Options:**
-  - Update `CONTRIBUTING.md` to document that `Skip` verification transitions `implementing -> done` directly.
-  - Keep `CONTRIBUTING.md` unchanged and have `Skip` still pass through `verifying` immediately (no verifier started).
-- **Recommendation:** Update `CONTRIBUTING.md` so the documented state machine matches reality cleanly.
-
 ### Q5: Agree the mockups
 - **Context:** Designer started for Settings (per-project verification defaults), New Thread (per-thread verification override), and Thread page (override control and Quick/Skipped done-card display) at phone and desktop sizes.
 - **Options:** Agree the mockups or request revisions.
@@ -39,6 +32,7 @@ get buried as this file grows.
 | D4 | Hold auto-merge for both Quick and Skip threads. Auto-merge stays strictly for Full verification; Quick and Skip PRs remain open for the user to test and merge manually. | Quick and Skip are meant for changes the user tests directly; keeping auto-merge off prevents untested work from merging unexpectedly. | user |
 | D5 | Allow setting a thread's verification override on the New Thread screen and changing it on the thread page (when not archived/read-only and before verification starts on the current work). | Easy to pick at creation and lets the user adjust mid-thread if a change turns out trickier or simpler than expected. | user |
 | D6 | Quick and Skip apply to all flows (planned builds, small fixes, after-done fixes, PR repairs), and both skip the repo's `Test picker and full run` whole-suite run. | Keeps fast-moving projects consistently fast across small fixes, follow-ups, and planned builds. | user |
+| D7 | Update `CONTRIBUTING.md` to document that `Skip` verification transitions `PLAN.md` `status:` directly from `implementing` to `done` (bypassing `verifying`). | Keeps the documented state machine honest instead of writing an unused `verifying` stage. | user |
 
 ## Spec
 
