@@ -1,0 +1,106 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { MachineService } = require('../service');
+const { makeTemp } = require('../../test-support/run-dir');
+const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures/agy', name + '.txt'), 'utf8');
+const idle = fixture('idle'), working = fixture('working'), pending = fixture('pasted-pending');
+async function setup(options = {}) {
+  const root = await makeTemp('agy-recovery-');
+  const service = new MachineService({ stateDir: root, pasteSettleMs: 0, submitVerifyTimeoutMs: 0, submitMaxRetries: 1, idleTurnGraceMs: 0, ...options });
+  const session = { name: 'wc-test', cli: 'agy', status: 'ready', thread_id: 't', created_at: new Date().toISOString() };
+  service.sessions[session.name] = session;
+  service.persistSessions = async () => {}; service.emitEvent = async event => events.push(event);
+  let pane = idle, handler = () => ({ ok: true }); const calls = [], events = [];
+  service.pane = () => pane;
+  service.tmux = args => { calls.push(args); return handler(args); };
+  return { root, service, session, calls, events, pane: value => { pane = value; }, handler: value => { handler = value; } };
+}
+const count = (e, cmd) => e.calls.filter(c => c[0] === cmd).length;
+test('paste cleanup and failed Enter preserve ownership', async () => {
+  const e = await setup(); e.pane(working); await e.service.submit('wc-test', 'x');
+  assert.deepEqual(e.calls.find(c => c[0] === 'paste-buffer').slice(0, 4), ['paste-buffer', '-p', '-d', '-b']);
+  e.calls.length = 0; e.handler(a => ({ ok: a[0] !== 'paste-buffer' }));
+  await assert.rejects(e.service.submit('wc-test', 'x'), { status: 409 });
+  assert.equal(count(e, 'delete-buffer'), 1); assert.equal(count(e, 'send-keys'), 0);
+  e.handler(a => ({ ok: a[0] !== 'send-keys' }));
+  await assert.rejects(e.service.submit('wc-test', 'x'), { status: 409 }); assert.equal(e.service.pendingPastes.get('wc-test'), 'x');
+});
+test('working footer, transcript and turn hook confirm acceptance', async () => {
+  const e = await setup(); e.handler(a => { if (a[0] === 'send-keys') e.pane(working); return { ok: true }; });
+  await e.service.submit('wc-test', 'a'); assert.equal(e.session.turn_active, true);
+  const transcript = path.join(e.root, 'transcript'); fs.writeFileSync(transcript, ''); e.session.source_transcript = transcript; e.pane(idle);
+  e.handler(a => { if (a[0] === 'send-keys') fs.appendFileSync(transcript, '{"type":"USER_INPUT"}\n'); return { ok: true }; });
+  await e.service.submit('wc-test', 'b'); assert.equal(e.session.turn_transcript_offset, 0);
+  e.session.agy_conversation_id = 'c'; e.pane(idle); let hook;
+  e.handler(a => { if (a[0] === 'send-keys') hook = e.service.hook('wc-test', { type: 'turn-ended', conversation_id: 'c' }); return { ok: true }; });
+  await e.service.submit('wc-test', 'c'); await hook; assert.equal(e.session.turn_active, false);
+});
+test('pending paste retries Enter and resumes only matching text', async () => {
+  const e = await setup(); e.handler(a => { if (a[0] === 'send-keys') e.pane(pending); return { ok: true }; });
+  await assert.rejects(e.service.submit('wc-test', 'a'), { status: 503 }); assert.equal(count(e, 'paste-buffer'), 1); assert.equal(count(e, 'send-keys'), 2);
+  e.calls.length = 0; e.handler(a => { if (a[0] === 'send-keys') e.pane(working); return { ok: true }; });
+  await e.service.submit('wc-test', 'a'); assert.equal(count(e, 'paste-buffer'), 0);
+  e.pane(pending); e.calls.length = 0; await e.service.submit('wc-test', 'different'); assert.equal(count(e, 'paste-buffer'), 1);
+});
+test('dropped retry, exhaustion, inconclusive and idempotency', async () => {
+  const e = await setup(); let pastes = 0; e.handler(a => { if (a[0] === 'paste-buffer' && ++pastes === 2) e.pane(working); return { ok: true }; });
+  await e.service.submit('wc-test', 'x', { submitId: 'id' }); assert.equal(pastes, 2);
+  const before = e.calls.length; assert.deepEqual(await e.service.submit('wc-test', 'x', { submitId: 'id' }), { ok: true, duplicate: true }); assert.equal(e.calls.length, before);
+  e.pane(idle); e.handler(() => ({ ok: true })); await assert.rejects(e.service.submit('wc-test', 'y'), { status: 503 });
+  e.pane('unreadable'); e.calls.length = 0; await e.service.submit('wc-test', 'z'); assert.equal(count(e, 'paste-buffer'), 1);
+});
+test('readiness serializes, retains startup prompt and recovers from stuck', async () => {
+  const e = await setup(); e.session.status = 'starting'; e.session.pending_initial = 'initial'; e.session.created_at = new Date(Date.now() - 31_000).toISOString();
+  await e.service.checkReady(e.session); assert.equal(e.session.status, 'stuck'); assert.equal(e.session.pending_initial, 'initial');
+  e.service.pendingPastes.set('wc-test', 'initial'); e.pane(pending);
+  e.handler(a => { if (a[0] === 'send-keys') e.pane(working); return { ok: true }; });
+  const [one, two] = await Promise.all([e.service.checkReady(e.session), e.service.checkReady(e.session)]);
+  assert.equal(one, true); assert.equal(two, false); assert.equal(e.session.status, 'ready'); assert.equal(e.session.pending_initial, '');
+});
+test('busy shortcut and serialized queue survive failures', async () => {
+  const e = await setup(); e.pane(working); await e.service.submit('wc-test', 'x'); assert.equal(count(e, 'paste-buffer'), 1);
+  let first = true; e.handler(a => { if (a[0] === 'load-buffer' && first) { first = false; return { ok: false }; } return { ok: true }; });
+  const [a, b] = await Promise.allSettled([e.service.submit('wc-test', 'a'), e.service.submit('wc-test', 'b')]); assert.equal(a.status, 'rejected'); assert.equal(b.status, 'fulfilled');
+});
+test('raw Enter tracks only a nonempty input', async () => {
+  const e = await setup(); e.service.raw('wc-test', 'Enter'); assert.equal(e.session.turn_active, undefined);
+  e.pane(pending); e.service.raw('wc-test', 'C-m'); assert.equal(e.session.turn_active, true);
+});
+test('idle recovery claims a finished turn and ignores duplicate stop', async () => {
+  const e = await setup(); const transcript = path.join(e.root, 'transcript');
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'USER_INPUT' }) + '\n' + JSON.stringify({ type: 'PLANNER_RESPONSE', text: 'a'.repeat(70000) }) + '\n');
+  Object.assign(e.session, { source_transcript: transcript, agy_conversation_id: 'c', turn_active: true, turn_transcript_offset: 0 });
+  await e.service.pollReadiness(); assert.equal(e.events.length, 0); await e.service.pollReadiness(); assert.equal(e.events.length, 1); assert.equal(e.session.turn_active, false);
+  assert.deepEqual(await e.service.hook('wc-test', { type: 'turn-ended', conversation_id: 'c' }), { ignored: true });
+});
+test('idle timer resets for busy, drafts, prompts, submits and incomplete turns', async () => {
+  const e = await setup({ idleTurnGraceMs: 60_000 }); const transcript = path.join(e.root, 'transcript');
+  const user = JSON.stringify({ type: 'USER_INPUT' }) + '\n', reply = JSON.stringify({ type: 'PLANNER_RESPONSE' }) + '\n';
+  fs.writeFileSync(transcript, user + reply);
+  Object.assign(e.session, { source_transcript: transcript, agy_conversation_id: 'c', turn_active: true, turn_transcript_offset: 0 });
+  await e.service.pollReadiness(); await e.service.pollReadiness(); assert.equal(e.events.length, 0);
+  for (const change of [
+    () => e.pane(working), () => e.pane(pending),
+    () => { e.pane(idle); e.session.prompt_open = true; },
+    () => { e.session.prompt_open = false; e.service.submitting.add('wc-test'); },
+    () => { e.service.submitting.clear(); fs.writeFileSync(transcript, reply + user); },
+    () => { fs.writeFileSync(transcript, user + reply); e.session.turn_transcript_offset = Buffer.byteLength(user + reply); },
+  ]) {
+    e.service.idleSince.set('wc-test', Date.now() - 100_000); change(); await e.service.pollReadiness();
+    assert.equal(e.events.filter(event => event.type === 'turn-ended').length, 0); assert.equal(e.service.idleSince.has('wc-test'), false);
+  }
+});
+test('scrollback working text and unrecognized baselines do not imply acceptance', async () => {
+  const e = await setup(); e.pane('esc to cancel\n' + idle);
+  await assert.rejects(e.service.submit('wc-test', 'x'), { status: 503 }); assert.equal(count(e, 'paste-buffer'), 2);
+});
+test('unreadable and shrinking bound transcripts return inconclusive', async () => {
+  const e = await setup(); const transcript = path.join(e.root, 'transcript'); e.session.source_transcript = transcript;
+  await e.service.submit('wc-test', 'missing'); assert.equal(count(e, 'paste-buffer'), 1);
+  fs.writeFileSync(transcript, 'old contents'); e.calls.length = 0;
+  e.handler(a => { if (a[0] === 'send-keys') fs.truncateSync(transcript, 0); return { ok: true }; });
+  await e.service.submit('wc-test', 'shrunk'); assert.equal(count(e, 'paste-buffer'), 1);
+});
