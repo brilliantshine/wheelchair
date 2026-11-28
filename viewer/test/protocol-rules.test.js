@@ -147,3 +147,38 @@ test('sub-lead posts screenshots as image cards', () => {
   assert.match(text, /post one `image` card per screenshot/);
   assert.ok(!text.includes('pass them on to the lead'));
 });
+
+test('verification levels carry the build outcome across roles', () => {
+  const lead = read('lead');
+  const sub = read('sub-lead');
+  const verifier = read('verifier');
+  for (const text of [lead, sub, verifier]) assert.ok(text.includes('Quick verification'));
+  for (const phrase of ['Quick verification passed', 'Verification skipped']) {
+    assert.ok(lead.includes(phrase));
+    assert.ok(sub.includes(phrase));
+  }
+  assert.match(sub, /`implementing` -> `done` directly/);
+  assert.match(sub, /never switch to `skip`/);
+  assert.match(verifier, /overrides the\s+conflicting parts of How to check/);
+  assert.match(verifier, /`COMMIT:` \/ `VERDICT:` \/ `GAP:`/);
+});
+
+test('done and check rules preserve verification evidence', () => {
+  const lead = read('lead');
+  const cards = read('cards-lead').split('### `done`')[1].split('### `check`')[0];
+  for (const phrase of ['<that commit> <done head>', 'no surviving gap', 'fast-forward', 'latest repair cycle']) {
+    assert.ok(lead.includes(phrase), phrase);
+  }
+  assert.match(lead, /normal path, skip this step whenever the work cycle ran as `quick` or `skip`/);
+  assert.match(lead, /decide solely from the latest current `done` card/);
+  assert.match(lead, /resuming PR readiness before `done` with no passing check result/);
+  assert.match(cards, /Cannot be combined with `verified: true`/);
+  assert.match(cards, /including after a PR readiness fast-forward/);
+});
+
+test('full-run scope is consistent with repo law', () => {
+  for (const text of [read('repo-law'), fs.readFileSync(path.join(root, 'CONTRIBUTING.md'), 'utf8'), fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8')]) {
+    assert.match(text, /pre-push full.run[^\n]*`full` verification threads/);
+    assert.match(text, /`quick` and `skip` threads do not run/);
+  }
+});
