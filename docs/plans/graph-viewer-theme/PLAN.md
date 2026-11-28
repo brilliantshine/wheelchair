@@ -1,6 +1,6 @@
 ---
 slug: graph-viewer-theme
-status: ready-for-review
+status: approved
 created: 2026-11-28
 ---
 
@@ -33,6 +33,15 @@ get buried as this file grows.
 | 8 | Keep `--accent-vis` in `deriveAccent` untouched and derive a graph-only `--graph-child-stroke` token inside `buildGraphVars`; keep a single `var(--graph-stroke)` arrowhead marker (no selected-arrowhead marker switch). | Keeps main app pages completely untouched per IDEA non-goals while guaranteeing >= 3.0:1 stroke contrast on `.open-child-bg` and avoiding JS marker-switching scope creep. | review-round-1 |
 
 ## Spec
+
+```mermaid
+flowchart LR
+  A[Saved theme in browser cache or hub] --> B[Palette builds surface, accent, and graph tokens]
+  B --> C[Graph viewer loads tokens before first paint]
+  C --> D[Graph SVG renders with flat CSS selectors]
+  D --> E[Picture download snapshots frame background and SVG styles]
+  E --> F[Exported PNG matches the active graph theme]
+```
 
 ### Mockups
 
@@ -86,7 +95,7 @@ Note on mockup details: the mockups illustrate the agreed light-mode hierarchy a
      Let `nodeBg = resolvedMode === 'dark' ? surfaces['--panel-2'] : surfaces['--panel']`.
      - `--graph-stroke`: `surfaces['--idle']`
      - `--graph-node-bg`: `nodeBg`
-     - `--graph-node-selected-bg`: `derived['--accent-soft']`
+     - `--graph-node-selected-bg`: `derived['--accent-soft'] === nodeBg ? (resolvedMode === 'dark' ? surfaces['--panel'] : surfaces['--panel-2']) : derived['--accent-soft']` (guarantees selected nodes stay visually distinct from unselected nodes even with a `#ffffff` custom accent in light mode, including `done` and `needs-you` nodes whose status strokes override the selection stroke)
      - `--graph-child-bg`: `derived['--accent-chip']`
      - `--graph-child-stroke`: `accessible(effectiveAccent, [surfaces['--bg'], nodeBg, derived['--accent-chip']], 3, resolvedMode, surfaces['--ink'])`
      - `--graph-child-text`: `derived['--accent-text']`
@@ -180,7 +189,8 @@ Note on mockup details: the mockups illustrate the agreed light-mode hierarchy a
    - Assert literal Default Dark (`default`, `dark`, `null` and `#5b9dd9`) matches every Default Dark `--graph-*` value and opacity (`.85`, `.9`, `.8`, `.6`), including `--graph-select-active-hover-bg: #2b3542`, `--graph-select-active-hover-ink: #14161a`, and `--graph-select-active-hover-border: #5b9dd9`.
    - Assert Default Dark with a custom accent (`#ffffff`, `#000000`, `#10b981`) does not take the literal Default Dark special case (uses computed `--graph-marquee-bg`, `--graph-select-active-border: --accent-vis`, and `1` opacities).
    - Assert WCAG 2.1 contrast across all 6 presets × `dark`/`light` × all 13 `edges` accents:
-     - `--ink`, `--dim`, `--graph-warn`, `--graph-status-in-progress`, `--graph-status-done`, `--bad-text` >= 4.5:1 on `--graph-node-bg`.
+     - `--ink`, `--dim`, `--graph-warn`, `--graph-status-in-progress`, `--graph-status-done`, `--bad-text` >= 4.5:1 on `--graph-node-bg` and `--graph-node-selected-bg`.
+     - `--graph-node-selected-bg !== --graph-node-bg` for every preset × mode × accent combination.
      - `--dim` >= 4.5:1 on `--graph-child-disabled-bg` for every non-Default-Dark combination (literal Default Dark preserves `#8b929e` on `#2c3340` verbatim at 4.05:1 and is checked by the exact-color assertion above).
      - `--graph-child-text` >= 4.5:1 on `--graph-child-bg` and `--graph-child-stroke` >= 3.0:1 on `--bg`, `--graph-node-bg`, and `--graph-child-bg` (for literal Default Dark, `--graph-child-text` `#5b9dd9` on `#2c3340` is preserved verbatim at 4.39:1).
      - `--accent-vis` >= 3.0:1 on `--bg`, `--graph-node-bg`, `--graph-node-selected-bg`, and `--panel`.
@@ -189,15 +199,17 @@ Note on mockup details: the mockups illustrate the agreed light-mode hierarchy a
      - `--graph-stroke`, `--good`, `--bad` >= 3.0:1 on `--bg` and `--graph-node-bg`.
 
 2. **Browser tests (`viewer/test/theme-rendering.spec.js` — runs in both Chromium and Firefox via `viewer/test/firefox-specs.js`):**
+   - Update the file header comment (`viewer/test/theme-rendering.spec.js:5`) and the light Picture + graph PNG export test title (`viewer/test/theme-rendering.spec.js:472`) so neither claims graph frames or graph exports stay dark.
    - Update the cross-page Picture iframe assertion (`viewer/test/theme-rendering.spec.js:155-158`) so it verifies the embedded graph iframe now renders in light mode (`data-theme-mode="light"` and light `--bg` matching `LIGHT_BG`, rather than dark luminance `< 0.05`).
    - Update the light Picture + graph PNG export test (`viewer/test/theme-rendering.spec.js:472-491`) so it asserts:
-     - The embedded graph iframe on a light-mode Picture page renders with the saved light theme (`data-theme-mode="light"`, light `--bg` on `svg#canvas`, `--panel` node fill, `--accent-vis` stroke on selected node/edge/detail-leader, `--accent-vis` fill on selected edge handle, `--graph-stroke` stroke on edge leader, and `opacity: 1` on selected edge handle, detail leader, and edge leader).
+     - The embedded graph iframe on a light-mode Picture page renders with the saved light theme (`data-theme-mode="light"`, light `--bg` on `svg#canvas`, `--panel` node fill).
+     - Using separate node-only and edge-only selections (since selecting both suppresses the detail panel) and fixture geometry that renders both an edge label leader (`.edge-leader`) and an overlapping detail panel whose anchor falls outside the panel (`.detail-leader`), assert `--accent-vis` stroke on selected node/edge/detail-leader, `--accent-vis` fill on selected edge handle, `--graph-stroke` stroke on edge leader, and `opacity: 1` on selected edge handle, detail leader, and edge leader.
      - Exporting the graph PNG paints the light theme's `--bg` canvas background and light node artwork (pixel check).
-   - Seed/open a run-graph fixture containing a `needs-you` node (with both unselected and `.selected` states) to verify `--bad-text` fill on `.status-tag.status-needs-you` / `.needs-text`, and verify `.node.run-status-needs-you .node-box` stroke (`--bad`) still wins over `.node.selected .node-box` stroke (`--accent-vis`) in light mode (confirming flat selector specificity).
+   - Seed/open a run-graph fixture containing `done` and `needs-you` nodes (with both unselected and `.selected` states) to verify `--bad-text` fill on `.status-tag.status-needs-you` / `.needs-text`, verify `.node.run-status-needs-you .node-box` stroke (`--bad`) still wins over `.node.selected .node-box` stroke (`--accent-vis`) in light mode (confirming flat selector specificity), and verify a selected `done` or `needs-you` node has a distinct fill (`--graph-node-selected-bg !== --graph-node-bg`) even with a `#ffffff` custom accent in light mode.
    - Add an explicit iframe-ownership PNG export regression test where the parent Picture page and the graph iframe hold deliberately different themes (e.g., light Picture page while the graph iframe is dark) and verify the exported PNG background matches the graph iframe's `--bg`, not the parent Picture page's background.
    - Verify Default Dark graph rendering preserves exact Default Dark colors (`#21252c` node fill, `#2b3140` selected node fill, `#2c3340` child badge fill, `#d8b45f` fork/inferred amber, `#2b3542`/`#14161a`/`#5b9dd9` active Select hover pair, `.85`/`.9`/`.8`/`.6` opacities) and uses `#e09a96` (`--bad-text`) for `needs-you` text.
-   - Verify Default Light with `#ffffff` and `#000000` custom accents keeps selected node stroke, selected edge + handle (`opacity: 1`), detail leader (`opacity: 1`), edge leader (`opacity: 1`), disabled child badge (`--dim` on `--graph-child-disabled-bg`), and `#select-toggle.active` + `:hover` (border >= 3.0:1 against `--panel`, text >= 4.5:1) readable/visible.
-   - Verify standalone `/wheelchair/?path=...` pre-paint bootstrap avoids a dark flash on reload in light mode, uncached first load with empty `localStorage` and blocked `/api/settings/theme` falls back cleanly to Default Dark `:root` tokens, and saving a new theme updates an open graph viewer and its subsequent PNG export without reload.
+   - Verify Default Light with `#ffffff` and `#000000` custom accents keeps selected node stroke and distinct selected fill, selected edge + handle (`opacity: 1`), detail leader (`opacity: 1`), edge leader (`opacity: 1`), disabled child badge (`--dim` on `--graph-child-disabled-bg`), and `#select-toggle.active` + `:hover` (border >= 3.0:1 against `--panel`, text >= 4.5:1) readable/visible.
+   - Verify standalone `/wheelchair/?path=...` pre-paint bootstrap avoids a dark flash on reload in light mode, uncached first load with empty `localStorage` and blocked `/api/settings/theme` falls back cleanly to Default Dark `:root` tokens, and saving a new theme through Settings while a Picture page stays open updates its graph iframe and subsequent PNG download without reloading the Picture page.
 
 ### 5. Non-goals
 
@@ -268,7 +280,7 @@ npm --prefix viewer run test:browser -- test/theme-rendering.spec.js test/app-pi
 
 ### Round 3 — 2026-11-28
 
-**Lanes:** *(pending Round 3 reviewer results)*
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 2:**
 - Noted in §1.2 that `--graph-*` vars set by `theme.js` on non-graph pages are inert.
@@ -277,6 +289,10 @@ npm --prefix viewer run test:browser -- test/theme-rendering.spec.js test/app-pi
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | `viewer/test/theme-rendering.spec.js:5` header and `:472` test title still claim graph frames and export stay dark | upheld | Added explicit header comment and test-title update to §4.2 |
+| mechanics | blocking | In light mode with `#ffffff` custom accent, selected and unselected `done`/`needs-you` nodes share `#ffffff` fill and status stroke | downgraded (minor) | Only affects visual selection fill on `done`/`needs-you` nodes when a user picks pure `#ffffff` accent in light mode (no lost work or blocked worker per severity ladder); fixed anyway in §1.2 & §4 by falling back `--graph-node-selected-bg` to `--panel-2` (light) / `--panel` (dark) whenever `--accent-soft === nodeBg`, and surfaced on the approval card |
+| mechanics | minor | Selecting node and edge together suppresses the detail panel, and `.detail-leader` only appears when the panel overlaps with its anchor outside | upheld | Specified separate node-only and edge-only selections plus overlapping fixture geometry in §4.2 |
+| mechanics | minor | Live-update PNG check should save through Settings while Picture is open, then download from Picture after iframe updates | upheld | Updated §4.2 live-update test to save through Settings with Picture open and download from Picture |
 
 ## Prior Work
 
@@ -295,3 +311,4 @@ npm --prefix viewer run test:browser -- test/theme-rendering.spec.js test/app-pi
 - 2026-11-28 — Open questions Q1, overlap with 28980f4e8feb, and Q2 (mockups) settled; Spec finalized and moved to `ready-for-review`.
 - 2026-11-28 — Round 1 triaged (3 blocking, 9 minor upheld; 1 minor declined); all 12 counted findings resolved in Spec and Round 2 launched.
 - 2026-11-28 — Round 2 triaged (1 blocking, 3 minor upheld); all 4 counted findings resolved in Spec and Round 3 launched.
+- 2026-11-28 — Round 3 triaged (1 blocking downgraded to minor and fixed, 3 minor upheld and fixed); round clean, Mermaid diagram added, status set to `approved`.
