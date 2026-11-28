@@ -32,7 +32,7 @@ get buried as this file grows.
 | D7 | Update `CONTRIBUTING.md` to document that `Skip` verification transitions `PLAN.md` `status:` directly from `implementing` to `done` (bypassing `verifying`). | Keeps the documented state machine honest instead of writing an unused `verifying` stage. | user |
 | D8 | Agreed the 8 mockups from `design-1` (`mockup-settings-phone.html`, `mockup-settings-desktop.html`, `mockup-new-thread-phone.html`, `mockup-new-thread-desktop.html`, `mockup-thread-quick-phone.html`, `mockup-thread-quick-desktop.html`, `mockup-thread-skip-phone.html`, `mockup-thread-skip-desktop.html`). | User approved all phone and desktop mockups for Settings, New Thread, and Thread page states. | user |
 | D9 | Persist optional `verification: 'quick' \| 'skip'` on each `done` card when posted, and render the done-card status panel from `card.verification` rather than the mutable thread setting. Use a single-project `PUT /settings/project-verification` endpoint to avoid lost concurrent edits. | Prevents later verification overrides from relabeling earlier `done` cards, prevents failed/fast-forwarded heads from showing `Quick-checked`, and eliminates whole-map write races in Settings. | review-round-1 |
-| D10 | Lock `PUT /threads/:id/verification` only while verifying (`views.currentStatus(hub, thread) === 'verifying'` or a live `verifier`), archived, special, or handoff-frozen (not during `implementing`); keep the standard 2-attempt remediation budget in Quick; omit `verification` from handoff export when `null`. | Honors D5 during implementation, simplifies Quick remediation/restart by reusing existing rules, and keeps default handoff exports backward-compatible with older destinations. | review-round-2 |
+| D10 | Lock `PUT /threads/:id/verification` only while verifying (`views.readStatus(thread) === 'verifying'` or a live `verifier`), archived, special, or handoff-frozen (not during `implementing`); keep the standard 2-attempt remediation budget in Quick; omit `verification` from handoff export when `null`. | Honors D5 during implementation, simplifies Quick remediation/restart by reusing existing rules, and keeps default handoff exports backward-compatible with older destinations. | review-round-2 |
 
 ## Spec
 
@@ -79,7 +79,7 @@ get buried as this file grows.
   - Run the read, guard checks, mutation, and save inside `hub.withThread(id, ...)` so an active handoff cannot interleave with the write.
   - Returns `404` if the thread does not exist.
   - Returns `422` if `special(thread)`, `thread.archived`, or `handoff.frozen(hub, thread)` (covers both `handed_off` and any active/unfinished `handoff_op`).
-  - Returns `422` (`can't change verification while verification is running`) if `views.currentStatus(hub, thread) === 'verifying'` or any session in `thread.sessions` with `role === 'verifier'` has `live === true`. (Changing the override while a `sub-lead` is still in `implementing` is allowed per D5.)
+  - Returns `422` (`can't change verification while verification is running`) if `await views.readStatus(thread) === 'verifying'` or any session in `thread.sessions` with `role === 'verifier'` has `live === true`. (Export `readStatus` from `viewer/app/views.js` with a guard `if (!thread.worktree || !thread.slug) return thread.last_status;` so it is lock-safe inside `hub.withThread` and safe for small-fix threads without a plan slug. Changing the override while a `sub-lead` is still in `implementing` is allowed per D5.)
   - Updates `thread.verification`, bumps `thread.updated_at`, saves the thread.
   - If the effective verification level changed, enqueue a hidden system notice `[wc:from app] Verification level changed to <effective> (<"override" | "project default">).` to any live `lead` session and any live `sub-lead` session in `thread.sessions`.
   - Returns `200` `{ verification: thread.verification, project_verification: projectDefault, effective_verification: effective, verification_locked: false }`.
@@ -89,7 +89,7 @@ get buried as this file grows.
   - `verification`: `thread.verification || null`
   - `project_verification`: `projectVerificationFor(settings, thread.project)`
   - `effective_verification`: `effectiveVerification(thread, settings)`
-  - `verification_locked`: `Boolean(special(thread) || thread.archived || handoff.frozen(hub, thread) || views.currentStatus(hub, thread) === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier'))`
+  - `verification_locked`: `Boolean(special(thread) || thread.archived || handoff.frozen(hub, thread) || (await views.readStatus(thread)) === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier'))`
 
 1.6 **Handoff export/import (`viewer/app/handoff.js`, `viewer/app/handoff-ops.js`):**
 - Export (`buildHandoffFile`): include `verification: thread.verification` inside `file.thread` **only** when `thread.verification` is non-null (inheriting threads emit the exact existing key set so older destination apps still import them; threads with an explicit override require an updated destination).
@@ -169,7 +169,8 @@ All UI changes follow the 8 agreed mockups under `docs/plans/verification-option
     - Skip starting any verifier and do not run any repo `Test picker and full run` whole-suite run.
     - Small fixes, after-done fixes, PR repairs, and fixing someone else's PR: commit the fix (for a small fix, post `progress` `stage: build`, `done: 1`, `total: 1`), push, open/update PR, wait for PR readiness, and post `done` with `verification: 'skip'`, omitting `verified`, and with a `note` saying verification was skipped and the PR is ready for the user to test and merge (even if PR readiness fast-forwarded during the wait).
     - Planned builds: after the sub-lead sends `result` (`task: build`, `outcome: done`, summary naming `Verification skipped`, `commit: <HEAD>`), commit `status: done` directly from `implementing`, push, open PR, wait for PR readiness, and post `done` with `verification: 'skip'`, omitting `verified`, and with a `note` saying verification was skipped and the PR is ready for the user to test and merge.
-  - **Step 10 (`Check it yourself`) — both normal path and `[wc:context restart]`:** Decide solely from the current `done` card's `verification` field: if `verification` is `'quick'` or `'skip'`, skip Step 10 (post no `check` card); if absent, run Step 10 as usual.
+  - **Step 10 (`Check it yourself`):** On the normal path, skip Step 10 whenever the work cycle ran as `quick` or `skip` (even if `done.verification` was omitted after a failed Quick push-as-is or fast-forward). On `[wc:context restart]`, decide Step 10 solely from the latest current `done` card's `verification` field: if `verification` is `'quick'` or `'skip'`, skip Step 10; if absent, run Step 10 as usual.
+  - **Restart during PR readiness (before `done` is posted):** When a restarted lead resumes PR readiness (`Making the pull request mergeable` step 9) with no passing check result in its context, check `wc.js session list` (`verification`): if `'skip'`, post `done` with `verification: 'skip'` (omitting `verified`) and note that verification was skipped; otherwise omit both `verified` and `verification` as usual.
 
 5.2 **`protocol/app/sub-lead.md`:**
 - In `## Starting, and resuming after a restart` and `## Finishing and verifying`, read `verification` from `wc.js session list` right when implementation tasks finish (absent means `full`):
@@ -212,6 +213,8 @@ Targeted unit and browser checks (the pusher's full run covers the whole reposit
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | Rare path: a failed Quick check is pushed as-is (omitting `done.verification`), the user then changes the thread from Quick to Full, and the lead crashes/restarts before Step 10, causing restart recovery to run Step 10 for that head. | Requires three independent events together (failed Quick push-as-is + level switch to Full + lead crash before Step 10); worst outcome is a harmless Check it yourself card. | review-round-2 |
+| Rare path: on a remote machine thread, the user changes the thread's verification override during the brief window after remote `PLAN.md` enters `verifying` and before the verifier session starts (while cached `last_status` has not refreshed yet). | Requires a remote thread plus a narrow timing window before verifier launch; verifiers follow their explicit brief, so verification correctness is unaffected. | review-round-4 |
+| Rare path: a project default in Settings is changed while an inheriting planned build is already in `verifying`, AND the sub-lead crashes and restarts during `verifying`, resuming with the updated project default (`quick` vs `full`). | Requires both a concurrent Settings change and a sub-lead crash during `verifying`; `skip` is still forbidden once at `status: verifying`. | review-round-4 |
 
 ## Check Once Built
 
@@ -289,7 +292,7 @@ Targeted unit and browser checks (the pusher's full run covers the whole reposit
 
 ### Round 4 — 2026-11-28
 
-**Lanes:** *(pending)*
+**Lanes:** intent: `claude / claude-opus-5-5`; mechanics: `gpt / gpt-6.2-sol`; cross-family: yes.
 
 **Changed since Round 3:**
 - Spec 1.4 & 1.5: Replaced `hub.withThreadLock` with `hub.withThread(id, ...)` and replaced cached `thread.last_status` with live `views.currentStatus(hub, thread)`.
@@ -297,6 +300,25 @@ Targeted unit and browser checks (the pusher's full run covers the whole reposit
 - Spec 5.2: Added rule that once `PLAN.md` is at `status: verifying`, a restarted sub-lead never switches to `skip`.
 - Spec 5.3: Stated explicitly that `## Quick verification` overrides conflicting parts of `## How to check`.
 - Spec 5.4: Reworded `repo-law.md` full-run change as scope (`full` threads only) rather than a waiver.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Tying Step 10 solely to `done.verification` runs Step 10 on normal path after a failed Quick push-as-is or fast-forward | upheld | Normal path now skips Step 10 whenever the work cycle ran as `quick` or `skip`; restart still decides from `done.verification` (Spec 5.1). |
+| mechanics | blocking | `currentStatus` inside `hub.withThread` deadlocks on re-entrant thread lock | upheld | Switched Spec 1.4 & 1.5 to pure read-only `views.readStatus(thread)`. |
+| mechanics | blocking | `readStatus` fails when `thread.slug` is missing (small-fix threads) | upheld | Added `if (!thread.worktree \|\| !thread.slug) return thread.last_status;` guard to exported `views.readStatus` (Spec 1.4, 1.5). |
+| mechanics | major | Remote worktree `readStatus` falls back to cached `last_status` during brief window before verifier starts | accepted-risk | Rare path per `realism.md`; recorded in Accepted Risks. |
+| mechanics | major | Sub-lead crash/restart during `verifying` after concurrent Settings default change could switch between `quick` and `full` | accepted-risk | Rare path per `realism.md`; recorded in Accepted Risks (`skip` remains forbidden once at `verifying`). |
+| mechanics | major | Lead restart during PR readiness (after Skip push, before `done`) had no recovery rule for `done.verification: 'skip'` | upheld | Added restart-during-readiness rule in Spec 5.1 checking `session list` (`skip` -> `done.verification: 'skip'`). |
+| mechanics | minor | Quick PR fast-forward omitting `done.verification` triggered Step 10 on normal path | upheld | Fixed alongside Intent #1 (normal path skips Step 10 for `quick`/`skip` work cycles). |
+
+### Round 5 — 2026-11-28
+
+**Lanes:** *(pending)*
+
+**Changed since Round 4:**
+- Spec 1.4 & 1.5: Replaced `views.currentStatus(hub, thread)` with lock-safe, slug-guarded `views.readStatus(thread)` exported from `viewer/app/views.js`.
+- Spec 5.1: Clarified Step 10 normal path skips whenever work cycle ran as `quick` or `skip` (restart decides from `done.verification`); added restart-during-PR-readiness recovery for `skip`.
+- Accepted Risks: Added two rare paths (remote worktree `last_status` window before verifier launch; concurrent Settings default change + sub-lead crash during `verifying`).
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
