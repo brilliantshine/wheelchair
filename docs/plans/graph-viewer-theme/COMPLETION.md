@@ -86,4 +86,8 @@ Running 178 tests using 2 workers
 
 ## Remediation rounds
 
-*(None yet.)*
+### Remediation 1
+
+- **R1-1 (`viewer/pages/theme-palette.js:299`, `viewer/test/theme.test.js:56-66`, standard / `gpt-6.1-terra`):** Replaced strict `derived['--accent-soft'] === nodeBg` check with `contrast(derived['--accent-soft'], nodeBg) < 1.05` so near-background custom accents like `#f8ffff` in Default Light fall back to `surfaces['--panel-2']` (`#edf0f4`, 1.14:1) instead of `#feffff` (1.002:1). Added `#f8ffff` to `graph token and contrast matrix` and asserted `>= 1.05` contrast between `--graph-node-selected-bg` and `--graph-node-bg` for every non-literal preset × mode × accent combination.
+- **R1-2 (`docs/plans/graph-viewer-theme/COMPLETION.md`):** Fixed the Default Dark exemption line citation from `viewer/test/theme.test.js:84` to `viewer/test/theme.test.js:63`.
+- **Validation re-run:** `node --test viewer/test/theme.test.js` (6/6 pass, exit 0) and `node --test machine/test/name-guard.test.js` (2/2 pass, exit 0).
