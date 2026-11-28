@@ -17,6 +17,7 @@
 #content code { background: var(--code-bg); border-radius: 3px; padding: 1px 4px; font-size: .92em; overflow-wrap: anywhere; }
 #content pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px;
   padding: 10px 12px; overflow-x: auto; max-width: 100%; }
+#content li pre { margin: .4em 0; }
 #content pre code { background: none; padding: 0; overflow-wrap: normal; }
 #content .table-wrap { overflow-x: auto; max-width: 100%; margin: .8em 0; border: 1px solid var(--line); border-radius: 6px; }
 #content table { border-collapse: collapse; font-size: 13px; width: max-content; }
