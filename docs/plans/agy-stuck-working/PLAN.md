@@ -1,6 +1,6 @@
 ---
 slug: agy-stuck-working
-status: implementing
+status: verifying
 created: 2026-11-28
 ---
 
@@ -452,7 +452,7 @@ New test file `machine/test/agy-submit-recovery.test.js` (using `test-support/ru
 | T1 | Connector contract, README, Antigravity `submitBaseline`/`submitCheck`/`idleTurnState` + duplicate-Stop guard, live fixtures, contract unit test | `connectors/contract.js`, `connectors/README.md`, `connectors/agy/machine.js`, `machine/test/connectors-contract.test.js`, `machine/test/fixtures/agy/{working,pasted-pending}.txt`, `machine/test/fixtures/agy/README.md` | standard / gpt-6.1-terra | `wc-4d34a3580cd0-worker` | `node --test machine/test/connectors-contract.test.js` && `node --test machine/test/name-guard.test.js` | done |
 | T2 | Hub `/submit` stable `submit_id` and 10 s timeout + retry test | `viewer/app/sessions.js`, `viewer/test/app-hub.test.js` | standard / gpt-6.1-terra | `wc-4d34a3580cd0-worker-2` | `node --test viewer/test/app-hub.test.js` && `node --test machine/test/name-guard.test.js` | done |
 | T3 | `tricky` Machine service hardened `submit()`, durable `checkReady()`, `raw()` Enter tracking, `hook()` `turn_active`/`turnEndSeq`, `pollReadiness()` idle recovery, `service.test.js` fixture updates, and `agy-submit-recovery.test.js` | `machine/service.js`, `machine/test/service.test.js`, `machine/test/agy-submit-recovery.test.js` | standard / gpt-6.1-terra | `wc-4d34a3580cd0-worker-3` | `node --test machine/test/connectors-contract.test.js` && `node --test machine/test/name-guard.test.js` && `node --test machine/test/service.test.js` && `node --test machine/test/agy-submit-recovery.test.js` | done |
-| T4 | Add remaining Spec §6 edge-case tests (bound transcript read error, unrecognized baseline, unbound `[wc:role]` scrollback, HTTP `/submit` resume + duplicate `submit_id`) | `machine/test/agy-submit-recovery.test.js` | light / gpt-6-luna | `wc-4d34a3580cd0-worker-4` | `node --test machine/test/agy-submit-recovery.test.js` && `node --test machine/test/name-guard.test.js` | in_progress |
+| T4 | Add remaining Spec §6 edge-case tests (bound transcript read error, unrecognized baseline, unbound `[wc:role]` scrollback, HTTP `/submit` resume + duplicate `submit_id`) | `machine/test/agy-submit-recovery.test.js` | light / gpt-6-luna | `wc-4d34a3580cd0-worker-4` | `node --test machine/test/agy-submit-recovery.test.js` && `node --test machine/test/name-guard.test.js` | done |
 
 ## Log
 
@@ -469,3 +469,4 @@ New test file `machine/test/agy-submit-recovery.test.js` (using `test-support/ru
 - 2026-11-28 — Choice: T3, `machine/service.js`: treat an absent idle timestamp explicitly (`since === undefined`) rather than treating zero as absent.
 - 2026-11-28 — T3 accepted (band: self): merged `wc-4d34a3580cd0-w3` (`1519a930`); `connectors-contract.test.js` (6/6), `name-guard.test.js` (2/2), `service.test.js` (132/132), and `agy-submit-recovery.test.js` (11/11) passed.
 - 2026-11-28 — Dispatched T4 to `wc-4d34a3580cd0-worker-4` (light / gpt-6-luna, branch `wc-4d34a3580cd0-w4`) to cover remaining Spec §6 edge-case tests.
+- 2026-11-28 — T4 accepted (band: scout): merged `wc-4d34a3580cd0-w4` (`86f4dcfe`); `agy-submit-recovery.test.js` (12/12) and `name-guard.test.js` (2/2) passed. Wrote `COMPLETION.md` and set `status: verifying`.
