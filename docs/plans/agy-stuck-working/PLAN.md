@@ -1,6 +1,6 @@
 ---
 slug: agy-stuck-working
-status: ready-for-review
+status: approved
 created: 2026-11-28
 ---
 
@@ -41,6 +41,25 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 14 | Treat `'inconclusive'` as non-retryable (return 200 and mark `turn_active` rather than 503), add per-message `submit_id` idempotency between hub and machine, gate Enter-only resume on `pendingPastes.get(name) === text`, and scope working/idle marker checks strictly to the status footer below the input box. | Eliminates cross-request duplicate pastes after inconclusive checks, lost HTTP replies, or unrelated user terminal drafts, and prevents scrollback text from spoofing footer state. | review-round-2 |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A["Hub sends message (10s timeout, stable submit_id)"] --> B{"Already accepted submit_id?"}
+  B -- yes --> C["Return duplicate ok"]
+  B -- no --> D["Capture pane & transcript baseline"]
+  D --> E{"Pending paste matches this text?"}
+  E -- yes --> F["Send Enter only"]
+  E -- no --> G["Paste with -d, pause 50ms, send Enter"]
+  F --> H["Poll up to 1s for acceptance"]
+  G --> H
+  H -- accepted or inconclusive --> I["Mark turn active & return ok"]
+  H -- pending-enter, retries left --> F
+  H -- dropped, retries left --> G
+  H -- retries exhausted --> J["Return 503; hub keeps message queued"]
+  I --> K{"Idle prompt + response after watermark for 20s?"}
+  K -- yes --> L["Emit synthetic turn-ended"]
+  K -- no --> M["Wait for real Stop hook"]
+```
 
 ### 1. Overview & Boundaries
 
@@ -225,7 +244,7 @@ In `viewer/app/sessions.js:deliver()` (`viewer/app/sessions.js:567-588`):
      - Attempt loop (`attempt = 0` to `this.submitMaxRetries`, inclusive):
        - On `attempt === 0`:
          - If `baseline.hasPendingText && this.pendingPastes.get(name) === text`: send `Enter` only (`send-keys -t <name> Enter`, throwing 409 on failure) — resumes **only** a pending paste that wheelchair itself left for this exact message, never an unrelated user draft!
-         - Else: run `await pasteAndEnter()`.
+         - Else: run `await pasteAndEnter()` (preserving existing wheelchair behavior if an unrelated draft happens to sit in the raw terminal).
        - Verification poll (`const deadline = Date.now() + this.submitVerifyTimeoutMs;`):
          - `do { ... } while (Date.now() < deadline)` (always runs at least once, even when `submitVerifyTimeoutMs === 0`):
            - `assertLive()`.
@@ -299,7 +318,6 @@ In `pollReadiness()`, for every session where `adapters[s.cli]?.idleTurnState`:
 ### 5. Non-Goals & Scope Notes
 
 - **Hub behavior (`viewer/app/sessions.js`):** `deliver()` (`viewer/app/sessions.js:583`) stamps `next.submit_id ||= crypto.randomUUID()`, sends `{ text: submitted, submit_id: next.submit_id }`, and raises the `/submit` request timeout to `10_000` ms. Note that `deliver()` holds the per-thread lock while waiting on `/submit` (~150 ms normally, up to ~3.2 s on a 3-attempt failure). Queue retry and `turn-ended` handling in `viewer/app/sessions.js` remain unchanged.
-- **Pre-upgrade stuck sessions:** Sessions already stuck with `turn_active === undefined` before upgrading the machine service recover on their next submit / **Send now** (or restart); all turns submitted after upgrade are tracked.
 - **Existing fixture updates (`machine/test/service.test.js`):**
   - Update line 231's assertion from `/paste-buffer -p -b .* -t wc-t-lead/` to `/paste-buffer -p -d -b .* -t wc-t-lead/`.
   - Update line 1385's static Antigravity startup test (`Antigravity start, prompt polling, status and login completion`) so its fake tmux transitions the pane (e.g. showing `esc to cancel` in the footer after `send-keys ... Enter`) so startup submission verifies cleanly under `submitCheck`.
@@ -335,6 +353,9 @@ New test file `machine/test/agy-submit-recovery.test.js` (using `test-support/ru
 | Missed `Stop` hook on the very first `[wc:role]` turn before `agy_conversation_id` and `source_transcript` are bound cannot be auto-recovered by `idleTurnState`. | Antigravity only exposes its conversation ID and transcript path in the `Stop` hook payload (0 missed `Stop` hooks observed across 21 live sessions); the first turn's submit itself is still verified via pane/scrollback. | review-round-1 |
 | Mid-turn **Send now** submits while Antigravity is actively working (`esc to cancel` in footer) paste once with the 50 ms settle pause and do not retry. | Antigravity queues mid-turn input locally without immediately writing `USER_INPUT` to the transcript; retrying a paste mid-turn would risk duplicating an accepted message. | review-round-1 |
 | A real `Stop` hook delayed by >20 s arriving *after* synthetic recovery already closed that turn AND a subsequent turn has already started could end the new turn early. | Rare path per `realism.md`: requires both a >20 s hung `Stop` hook and a queued turn starting before it arrives. A duplicate `Stop` arriving while no new turn has started is ignored by `onTurnEnded`. | review-round-1 |
+| Sessions already stuck with `turn_active === undefined` before upgrading the machine service require a manual **Send now** or restart to clear once; all turns submitted after upgrade are tracked. | One-time upgrade transition cost for already-wedged sessions; avoids guessing whether an unknown pre-upgrade session is mid-turn. | review-round-3 |
+| A real drop coinciding with an unreadable transcript or malformed pane borders (`'inconclusive'`) returns 200 and will not auto-recover via `idleTurnState` because no `USER_INPUT`/`PLANNER_RESPONSE` was written. | Rare path per `realism.md`: requires both a dropped paste and an unreadable transcript/screen at the same moment on a healthy machine; returning 200 preserves the no-duplicate guarantee. | review-round-3 |
+| A lost localhost HTTP reply on `/submit` followed by `turn-ended` before retry, or a hub/machine restart inside the sub-second window between Antigravity accepting a paste and `hub.save()`, or a `tmux capture-pane` / retry `send-keys Enter` failure on a live session right after paste succeeded. | Rare paths per `realism.md`: each requires a localhost transport drop, a sub-second mid-request restart, or tmux failing mid-operation on a healthy machine. | review-round-3 |
 
 ## Check Once Built
 
@@ -396,7 +417,7 @@ New test file `machine/test/agy-submit-recovery.test.js` (using `test-support/ru
 
 ### Round 3 — 2026-11-28
 
-**Lanes:** pending launch
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 2:**
 - Made `'inconclusive'` return 200 (non-retryable) and added per-message `submit_id` idempotency (`viewer/app/sessions.js:deliver` + `MachineService.acceptedSubmits` map) so lost HTTP replies or inconclusive checks never double-paste (Spec §4.1–4.3, §5, §6; Decision 14).
@@ -409,6 +430,15 @@ New test file `machine/test/agy-submit-recovery.test.js` (using `test-support/ru
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | `'inconclusive'` returning 200 on a real drop deadlocks because `idleTurnState` requires `USER_INPUT` + `PLANNER_RESPONSE` | accepted-risk | Rare path per `realism.md` (requires dropped paste + unreadable transcript/borders simultaneously); recorded in Accepted Risks |
+| intent | minor | Unrelated terminal draft still gets appended to on attempt 0 `pasteAndEnter()` | upheld | Clarified in Spec §4.3 that this preserves existing wheelchair behavior while never sending Enter-only on an unrelated draft |
+| intent | minor | Pre-upgrade stuck sessions better listed in Accepted Risks than §5 prose | upheld | Moved to Accepted Risks |
+| mechanics | blocking | Lost HTTP reply + `turn-ended` before retry + `submit_id` duplicate return sets `turn_ended = false` again | accepted-risk | Rare path per `realism.md` (requires lost localhost HTTP reply after 200 + turn ending before retry); recorded in Accepted Risks |
+| mechanics | blocking | Returning 200 on `'inconclusive'` on a real drop deadlocks | accepted-risk | Rare path per `realism.md` (same as intent major finding); recorded in Accepted Risks |
+| mechanics | blocking | Unrelated terminal draft gets submitted with queued text on attempt 0 `pasteAndEnter()` | downgraded | Downgraded to minor: pre-existing tmux behavior across all CLIs, not a regression, and normal app use does not leave drafts in managed tmux panes; clarified in Spec §4.3 |
+| mechanics | major | `this.pane()` throwing after Enter bypasses `'inconclusive'` before recording `submit_id` | accepted-risk | Rare path per `realism.md` (requires tmux capture-pane to fail on a live session right after paste+Enter succeeded); recorded in Accepted Risks |
+| mechanics | major | Failed `send-keys Enter` on Enter-only retry throws before `pendingPastes.set()` | accepted-risk | Rare path per `realism.md` (requires tmux send-keys to fail on a live session right after paste+first Enter succeeded); recorded in Accepted Risks |
+| mechanics | major | `submit_id` not persisted across hub/machine restart mid-HTTP-request | accepted-risk | Rare path per `realism.md` (requires restart inside sub-second window between paste and `hub.save()`); recorded in Accepted Risks |
 
 ## Prior Work
 
@@ -426,3 +456,4 @@ New test file `machine/test/agy-submit-recovery.test.js` (using `test-support/ru
 - 2026-11-28: Re-checked `session leads` before setting `ready-for-review`: `1934178a609d` is `done`, no overlapping active threads.
 - 2026-11-28: Round 1 triaged (21 counted findings resolved + 1 rare-path accepted risk). Verified live `agy` 1.5.19 pane behavior with pasted text (`? for shortcuts` hides while text sits in the input box).
 - 2026-11-28: Round 2 triaged (11 counted findings resolved). Added `submit_id` idempotency, footer-scoped pane checks, `pendingPastes` ownership guard, serialized `checkReady`, and streaming forward transcript read from `watermark`.
+- 2026-11-28: Round 3 clean (0 blocking/major upheld; 3 minor/downgraded resolved, 6 rare-path accepted risks recorded). Drew Spec Mermaid diagram, ran Ready check (`wc.js session list` ok, `codex/preflight.sh` fresh with 120h remaining), set `status: approved`.
