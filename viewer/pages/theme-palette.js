@@ -282,6 +282,30 @@
     const vis=accessible(accent,[surfaces['--bg'],surfaces['--panel'],surfaces['--panel-2'],surfaces['--panel-3'],surfaces['--figure'],surfaces['--line-2'],soft],3,mode,surfaces['--ink']);
     return {'--accent':accent,'--accent-ink':pickContrastInk(accent),'--accent-hover':hover,'--accent-hover-ink':pickContrastInk(hover),'--accent-soft':soft,'--accent-line':mix(accent,surfaces['--line'],dark?0.42:0.38),'--accent-chip':chip,'--accent-vis':vis,'--human':human,'--accent-text':text,'--accent-hi':hi};
   }
+  function buildGraphVars(presetId, resolvedMode, effectiveAccent, surfaces, semantic, derived) {
+    if (presetId === 'default' && resolvedMode === 'dark' && effectiveAccent === '#5b9dd9') return {
+      '--graph-stroke':'#6b7280', '--graph-node-bg':'#21252c', '--graph-node-selected-bg':'#2b3140',
+      '--graph-child-bg':'#2c3340', '--graph-child-stroke':'#5b9dd9', '--graph-child-text':'#5b9dd9', '--graph-child-disabled-bg':'#2c3340',
+      '--graph-warn':'#d8b45f', '--graph-btn-hover':'#2b3542', '--graph-select-active-ink':'#14161a', '--graph-select-active-border':'#5b9dd9',
+      '--graph-select-active-hover-bg':'#2b3542', '--graph-select-active-hover-ink':'#14161a', '--graph-select-active-hover-border':'#5b9dd9',
+      '--graph-err-bg':'#3a1f1f', '--graph-err-ink':'#f2d4d1', '--graph-poll-bg':'#2a2a1f', '--graph-poll-line':'#8a8a4a', '--graph-poll-ink':'#e6e4c8',
+      '--graph-marquee-bg':'rgba(91, 157, 217, .12)', '--graph-seq-opacity':'.85', '--graph-handle-opacity':'.9', '--graph-leader-opacity':'.8', '--graph-edge-leader-opacity':'.6',
+      '--graph-detail-shadow':'rgba(0, 0, 0, .7)', '--graph-status-in-progress':'#5b9dd9', '--graph-status-done':'#4ea87b', '--graph-group-border':'#2a2f38',
+    };
+    const dark = resolvedMode === 'dark', nodeBg = surfaces[dark ? '--panel-2' : '--panel'];
+    const [r, g, b] = rgb(derived['--accent']);
+    return {
+      '--graph-stroke':surfaces['--idle'], '--graph-node-bg':nodeBg,
+      '--graph-node-selected-bg':derived['--accent-soft'] === nodeBg ? surfaces[dark ? '--panel' : '--panel-2'] : derived['--accent-soft'],
+      '--graph-child-bg':derived['--accent-chip'], '--graph-child-stroke':accessible(effectiveAccent,[surfaces['--bg'],nodeBg,derived['--accent-chip']],3,resolvedMode,surfaces['--ink']),
+      '--graph-child-text':derived['--accent-text'], '--graph-child-disabled-bg':nodeBg, '--graph-warn':semantic['--warn'], '--graph-btn-hover':surfaces['--line'],
+      '--graph-select-active-ink':derived['--accent-ink'], '--graph-select-active-border':derived['--accent-vis'],
+      '--graph-select-active-hover-bg':derived['--accent-hover'], '--graph-select-active-hover-ink':derived['--accent-hover-ink'], '--graph-select-active-hover-border':derived['--accent-vis'],
+      '--graph-err-bg':semantic['--bad-bg'], '--graph-err-ink':semantic['--bad-text'], '--graph-poll-bg':semantic['--warn-bg'], '--graph-poll-line':semantic['--warn-line'], '--graph-poll-ink':semantic['--warn'],
+      '--graph-marquee-bg':`rgba(${r}, ${g}, ${b}, 0.12)`, '--graph-seq-opacity':'1', '--graph-handle-opacity':'1', '--graph-leader-opacity':'1', '--graph-edge-leader-opacity':'1',
+      '--graph-detail-shadow':dark ? 'rgba(0, 0, 0, .7)' : 'rgba(0, 0, 0, .18)', '--graph-status-in-progress':derived['--accent-text'], '--graph-status-done':semantic['--good-text'], '--graph-group-border':surfaces[dark ? '--line' : '--line-2'],
+    };
+  }
   function buildSpinnerUrls(ink,idle,accentVis) {
     const encode=c=>c.replace('#','%23'); const [i,d,a]=[ink,idle,accentVis].map(encode);
     function build(wheel,caster) { return `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E %3Cstyle%3E @keyframes spin { to { transform: rotate(360deg) } } .wheel { transform-box: view-box; transform-origin: 26px 42px; animation: spin ${wheel}s linear infinite } .caster { transform-box: view-box; transform-origin: 52px 57px; animation: spin ${caster}s linear infinite } @media (prefers-reduced-motion: reduce) { .wheel { animation-duration: 4s } .caster { animation-duration: 1.3s } } %3C/style%3E %3Cg class='wheel'%3E %3Ccircle cx='26' cy='42' r='17' stroke='${i}' stroke-width='3.5'/%3E %3Cpath d='M26 25v34M11.3 33.5l29.4 17M11.3 50.5l29.4-17' stroke='${d}' stroke-width='1.8'/%3E %3Cpath d='M26 25A17 17 0 0 1 43 42' stroke='${a}' stroke-width='4'/%3E %3Ccircle cx='26' cy='42' r='2.6' fill='${i}'/%3E %3C/g%3E %3Cg class='caster'%3E %3Ccircle cx='52' cy='57' r='3.6' stroke='${i}' stroke-width='2.4'/%3E %3Cpath d='M52 53.4v1.4' stroke='${a}' stroke-width='2.4'/%3E %3C/g%3E %3Cpath d='M13 6l4 2 5 22h22l2 16h8M46 46l5 7.5' stroke='${i}' stroke-width='3.5'/%3E %3C/svg%3E")`; }
@@ -290,7 +314,8 @@
   function resolveTheme(theme, prefersLight) {
     theme=theme || {}; const mode=['dark','light','system'].includes(theme.mode)?theme.mode:'dark', preset=PRESETS.find(p=>p.id===theme.preset)||PRESETS[0], accent=theme.accent===null?null:(parseHexColor(theme.accent)||null), resolvedMode=mode==='system'?(prefersLight?'light':'dark'):mode, effectiveAccent=accent||preset.defaultAccent;
     const surfaces=preset[resolvedMode], semantic=Object.fromEntries(statusKeys.map((k,i)=>['--'+k,status[resolvedMode][i]||surfaces['--figure']]));
-    const vars={...surfaces,...semantic,...deriveAccent(effectiveAccent,resolvedMode,surfaces,preset.id)}; Object.assign(vars,buildSpinnerUrls(vars['--ink'],vars['--idle'],vars['--accent-vis']));
+    const derived=deriveAccent(effectiveAccent,resolvedMode,surfaces,preset.id);
+    const vars={...surfaces,...semantic,...derived,...buildGraphVars(preset.id,resolvedMode,effectiveAccent,surfaces,semantic,derived)}; Object.assign(vars,buildSpinnerUrls(vars['--ink'],vars['--idle'],vars['--accent-vis']));
     return {mode,preset:preset.id,accent,resolvedMode,effectiveAccent,vars};
   }
   return { PRESETS, QUICK_ACCENTS, parseHexColor, pickContrastInk, deriveAccent, buildSpinnerUrls, resolveTheme, luminance, contrast };

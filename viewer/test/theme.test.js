@@ -30,6 +30,48 @@ test('default dark tokens and spinner colors', () => {
   for (const [k,value] of Object.entries(expected)) assert.equal(v[k],value);
   for (const k of ['--spinner-svg','--spinner-svg-reduced']) for (const c of [v['--ink'],v['--idle'],v['--accent-vis']]) assert.ok(v[k].includes(c.replace('#','%23')));
 });
+const defaultGraph = {
+  '--graph-stroke':'#6b7280', '--graph-node-bg':'#21252c', '--graph-node-selected-bg':'#2b3140',
+  '--graph-child-bg':'#2c3340', '--graph-child-stroke':'#5b9dd9', '--graph-child-text':'#5b9dd9', '--graph-child-disabled-bg':'#2c3340',
+  '--graph-warn':'#d8b45f', '--graph-btn-hover':'#2b3542', '--graph-select-active-ink':'#14161a', '--graph-select-active-border':'#5b9dd9',
+  '--graph-select-active-hover-bg':'#2b3542', '--graph-select-active-hover-ink':'#14161a', '--graph-select-active-hover-border':'#5b9dd9',
+  '--graph-err-bg':'#3a1f1f', '--graph-err-ink':'#f2d4d1', '--graph-poll-bg':'#2a2a1f', '--graph-poll-line':'#8a8a4a', '--graph-poll-ink':'#e6e4c8',
+  '--graph-marquee-bg':'rgba(91, 157, 217, .12)', '--graph-seq-opacity':'.85', '--graph-handle-opacity':'.9', '--graph-leader-opacity':'.8', '--graph-edge-leader-opacity':'.6',
+  '--graph-detail-shadow':'rgba(0, 0, 0, .7)', '--graph-status-in-progress':'#5b9dd9', '--graph-status-done':'#4ea87b', '--graph-group-border':'#2a2f38',
+};
+test('graph default dark tokens and custom accents', () => {
+  for (const accent of [null, '#5b9dd9']) {
+    const v=palette.resolveTheme({preset:'default',mode:'dark',accent}).vars;
+    for (const [key,value] of Object.entries(defaultGraph)) assert.equal(v[key],value,key);
+  }
+  for (const accent of ['#ffffff','#000000','#10b981']) {
+    const v=palette.resolveTheme({preset:'default',mode:'dark',accent}).vars;
+    const rgb=[1,3,5].map(i=>parseInt(accent.slice(i,i+2),16));
+    assert.equal(v['--graph-marquee-bg'],`rgba(${rgb.join(', ')}, 0.12)`);
+    assert.equal(v['--graph-select-active-border'],v['--accent-vis']);
+    for (const key of ['--graph-seq-opacity','--graph-handle-opacity','--graph-leader-opacity','--graph-edge-leader-opacity']) assert.equal(v[key],'1');
+  }
+});
+test('graph token and contrast matrix', () => {
+  for (const preset of palette.PRESETS) for (const mode of ['dark','light']) for (const accent of edges) {
+    const v=palette.resolveTheme({preset:preset.id,mode,accent}).vars;
+    const literal=preset.id==='default' && mode==='dark' && accent==='#5b9dd9';
+    for (const key of Object.keys(defaultGraph)) assert.ok(Object.hasOwn(v,key),`${preset.id} ${mode} ${accent} missing ${key}`);
+    const check=(fg,bg,floor=4.5)=>assert.ok(palette.contrast(v[fg],v[bg])>=floor,`${preset.id} ${mode} ${accent} ${fg} on ${bg}: ${palette.contrast(v[fg],v[bg])}`);
+    for (const fg of ['--ink','--dim','--graph-warn','--graph-status-in-progress','--graph-status-done','--bad-text']) {
+      check(fg,'--graph-node-bg');
+      if (!literal || !['--dim','--graph-status-in-progress','--graph-status-done'].includes(fg)) check(fg,'--graph-node-selected-bg');
+    }
+    assert.notEqual(v['--graph-node-selected-bg'],v['--graph-node-bg']);
+    if (!literal) { check('--dim','--graph-child-disabled-bg'); check('--graph-child-text','--graph-child-bg'); }
+    for (const bg of ['--bg','--graph-node-bg','--graph-child-bg']) check('--graph-child-stroke',bg,3);
+    for (const bg of ['--bg','--graph-node-bg','--graph-node-selected-bg','--panel']) check('--accent-vis',bg,3);
+    check('--ink','--graph-btn-hover'); check('--graph-select-active-ink','--accent'); check('--graph-select-active-border','--panel',3);
+    if (!literal) { check('--graph-select-active-hover-ink','--graph-select-active-hover-bg'); check('--graph-select-active-hover-border','--panel',3); }
+    check('--graph-err-ink','--graph-err-bg'); check('--graph-poll-ink','--graph-poll-bg');
+    for (const fg of ['--graph-stroke','--good','--bad']) for (const bg of ['--bg','--graph-node-bg']) check(fg,bg,3);
+  }
+});
 test('theme API saves, conflicts, validates and preserves settings', async () => {
   const ctx=await startServer(), file=path.join(ctx.stateDir,'settings.json');
   async function call(method='GET', body) { const url=new URL(`${ctx.url}/api/settings/theme`); if(method==='GET') url.searchParams.set('token',ctx.token); return fetch(url,{method,headers:{'x-graph-token':ctx.token,origin:new URL(ctx.url).origin,'content-type':'application/json'},body}); }
