@@ -293,6 +293,14 @@ class MachineService {
     this.config = {};
     this.asideTurns = new AsideTurns(this.stateDir, atomicWrite, accountDir, { problem: async cli => { await this.checkVersion(cli); const status = this.cliStatus(cli), manifest = connectors.manifest(cli); return status.installed ? status.problem : `${manifest.shortName || manifest.displayName} is not installed`; } });
     this.sessions = {};
+    this.pasteSettleMs = options.pasteSettleMs ?? 50;
+    this.submitVerifyTimeoutMs = options.submitVerifyTimeoutMs ?? 1000;
+    this.submitVerifyPollMs = options.submitVerifyPollMs ?? 100;
+    this.submitMaxRetries = options.submitMaxRetries ?? 2;
+    this.idleTurnGraceMs = options.idleTurnGraceMs ?? 20_000;
+    this.submitQueues = new Map(); this.submitting = new Set(); this.idleSince = new Map();
+    this.turnEndSeq = new Map(); this.pendingPastes = new Map(); this.readyChecks = new Set();
+    this.acceptedSubmits = new Map();
     this.toolRuns = new Map();
     this.projectToolsBoot = crypto.randomUUID();
     this.projectToolsState = new Map();
@@ -1181,7 +1189,11 @@ class MachineService {
     catch (error) { this.log(error); }
   }
   abortToolRuns(name) { for (const controller of this.toolRuns?.get(name) || []) controller.abort(); }
+  clearSubmitState(name) {
+    for (const state of [this.submitQueues, this.submitting, this.idleSince, this.turnEndSeq, this.pendingPastes, this.readyChecks, this.acceptedSubmits]) state.delete(name);
+  }
   async stopFatal(session) {
+    this.clearSubmitState(session.name);
     this.abortToolRuns(session.name);
     await this.removeMcpConfig(session.name);
     this.win?.onStop(session);
@@ -1251,6 +1263,9 @@ class MachineService {
     if (!spoolOnly) await this.drainSpool('events');
   }
   async checkReady(session) {
+    if (this.readyChecks.has(session.name)) return false;
+    this.readyChecks.add(session.name);
+    try {
     if (session.status === 'ready') return true;
     if (session.status === 'switching') return false;
     let pane;
@@ -1262,19 +1277,19 @@ class MachineService {
       if (prompt.step === 'trust') { session.trust_answered = true; await this.persistSessions(); }
       return false;
     }
-    if (this.readyText(session, pane)) {
-      const changed = session.status !== 'ready';
-      session.status = 'ready'; session.ready_at = new Date().toISOString();
-      await this.persistSessions();
+    if (this.readyText(session, pane) || (session.pending_initial && this.pendingPastes.get(session.name) === session.pending_initial)) {
+      let submitted = true;
       if (session.pending_initial) {
-        const initial = session.pending_initial;
-        session.pending_initial = '';
-        await this.persistSessions();
-        await this.submit(session.name, initial);
+        try { await this.submit(session.name, session.pending_initial, { allowStarting: true }); session.pending_initial = ''; }
+        catch (error) { this.log(error); submitted = false; }
       }
-      if (changed) await this.emitEvent({ type: 'ready', session: session.name, thread_id: session.thread_id, ...(session.relaunched_at ? { project_tools: session.project_tools, created_at: session.created_at } : {}), ...(session.active_switch ? { switch_id: session.active_switch } : {}) });
-      if (session.active_switch) { session.switches[session.active_switch].state = 'done'; delete session.active_switch; await this.persistSessions(); }
-      return true;
+      if (submitted) {
+        session.status = 'ready'; session.ready_at = new Date().toISOString();
+        await this.persistSessions();
+        await this.emitEvent({ type: 'ready', session: session.name, thread_id: session.thread_id, ...(session.relaunched_at ? { project_tools: session.project_tools, created_at: session.created_at } : {}), ...(session.active_switch ? { switch_id: session.active_switch } : {}) });
+        if (session.active_switch) { session.switches[session.active_switch].state = 'done'; delete session.active_switch; await this.persistSessions(); }
+        return true;
+      }
     }
     const age = Date.now() - new Date(session.relaunched_at || session.created_at).getTime();
     if (age >= 30_000 && session.active_switch) { await this.failedResume(session); return false; }
@@ -1283,12 +1298,25 @@ class MachineService {
       await this.emitEvent({ type: 'stuck', session: session.name, thread_id: session.thread_id, ...(adapters[session.cli]?.failureNote?.(session) ? { note: adapters[session.cli].failureNote(session) } : {}) });
     }
     return false;
+    } finally { this.readyChecks.delete(session.name); }
   }
   // Only a session still coming up (or stuck coming up) is watched: a stopped one shutting down
   // never shows the ready screen and would otherwise be reported stuck.
   async pollReadiness() {
     const watched = Object.values(this.sessions);
     await Promise.all([
+      ...watched.filter(s => adapters[s.cli]?.idleTurnState).map(async s => {
+        if (s.status !== 'ready' || s.prompt_open || s.end_reason || this.submitting.has(s.name) || !s.turn_active) { this.idleSince.delete(s.name); return; }
+        let check;
+        try { check = adapters[s.cli].idleTurnState(s, this.pane(s.name)); } catch { this.idleSince.delete(s.name); return; }
+        if (check?.state !== 'idle-finished' || !check.event) { this.idleSince.delete(s.name); return; }
+        const now = Date.now(), since = this.idleSince.get(s.name);
+        if (since === undefined) this.idleSince.set(s.name, now);
+        else if (now - since >= this.idleTurnGraceMs) {
+          s.turn_active = false; this.idleSince.delete(s.name);
+          await this.hook(s.name, check.event);
+        }
+      }),
       ...watched.filter(s => s.status === 'starting' || s.status === 'stuck').map(s => this.checkReady(s)),
       ...watched.filter(s => s.prompt_open && s.status === 'ready').map(s => this.checkPrompt(s)),
       ...watched.filter(s => s.status === 'ready' && !s.prompt_open && adapters[s.cli]?.promptText).map(async s => {
@@ -1331,26 +1359,100 @@ class MachineService {
     };
     retry.timer = setTimeout(check, 500); retry.timer.unref();
   }
-  async submit(name, text) {
-    const session = this.managed(name);
-    if (session.end_reason) throw Object.assign(new Error(session.end_reason), { status: 409 });
-    if (session.status !== 'ready') throw Object.assign(new Error('session is not ready'), { status: 409 });
-    const buffer = `wc-${crypto.randomUUID()}`;
-    const loaded = this.tmux(['load-buffer', '-b', buffer, '-'], { input: text });
-    if (!loaded.ok) throw Object.assign(new Error('tmux buffer failed'), { status: 409 });
-    const pasted = this.tmux(['paste-buffer', '-p', '-b', buffer, '-t', name]);
-    const enter = this.tmux(['send-keys', '-t', name, 'Enter']);
-    if (!pasted.ok || !enter.ok) throw Object.assign(new Error('tmux submit failed'), { status: 409 });
-    if (adapters[session.cli]?.retryStartupEnter) this.retryPiStartupEnter(session);
+  async submit(name, text, { allowStarting = false, submitId = null } = {}) {
+    this.managed(name);
+    const prev = this.submitQueues.get(name) || Promise.resolve();
+    const next = prev.catch(() => {}).then(() => this.runSubmit(name, text, { allowStarting, submitId }));
+    this.submitQueues.set(name, next);
+    try { return await next; } finally { if (this.submitQueues.get(name) === next) this.submitQueues.delete(name); }
+  }
+  async runSubmit(name, text, { allowStarting, submitId }) {
+    const session = this.managed(name), adapter = adapters[session.cli];
+    const assertLive = () => {
+      if (this.sessions[name] !== session || session.end_reason || !(allowStarting ? ['starting', 'stuck'].includes(session.status) : session.status === 'ready'))
+        throw Object.assign(new Error('session is not ready'), { status: 409 });
+    };
+    assertLive();
+    if (submitId && this.acceptedSubmits.get(name)?.has(submitId)) return { ok: true, duplicate: true };
+    const recordAccepted = () => {
+      if (!submitId) return;
+      if (!this.acceptedSubmits.has(name)) this.acceptedSubmits.set(name, new Set());
+      const ids = this.acceptedSubmits.get(name); ids.add(submitId);
+      if (ids.size > 20) ids.delete(ids.values().next().value);
+    };
+    const enter = () => {
+      if (!this.tmux(['send-keys', '-t', name, 'Enter']).ok) throw Object.assign(new Error('tmux submit failed'), { status: 409 });
+    };
+    const pasteAndEnter = async () => {
+      assertLive();
+      const buffer = `wc-${crypto.randomUUID()}`;
+      if (!this.tmux(['load-buffer', '-b', buffer, '-'], { input: text }).ok) throw Object.assign(new Error('tmux buffer failed'), { status: 409 });
+      if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', name]).ok) {
+        this.tmux(['delete-buffer', '-b', buffer]);
+        throw Object.assign(new Error('tmux submit failed'), { status: 409 });
+      }
+      if (this.pasteSettleMs > 0) { await new Promise(resolve => setTimeout(resolve, this.pasteSettleMs)); assertLive(); }
+      try { enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; }
+    };
+    this.submitting.add(name); this.idleSince.delete(name);
+    const endSeqBefore = this.turnEndSeq.get(name) || 0;
+    try {
+      if (!adapter?.submitBaseline || !adapter?.submitCheck) {
+        await pasteAndEnter(); this.pendingPastes.delete(name);
+        if (adapter?.retryStartupEnter) this.retryPiStartupEnter(session);
+        recordAccepted();
+        if ((this.turnEndSeq.get(name) || 0) === endSeqBefore) { session.turn_active = true; await this.persistSessions(); }
+        return { ok: true };
+      }
+      const baseline = adapter.submitBaseline(session, this.pane(name));
+      if (!baseline.hasPendingText) this.pendingPastes.delete(name);
+      let verdict = 'inconclusive';
+      for (let attempt = 0; attempt <= this.submitMaxRetries; attempt++) {
+        if (attempt === 0) {
+          if (baseline.hasPendingText && this.pendingPastes.get(name) === text) enter();
+          else await pasteAndEnter();
+        }
+        const deadline = Date.now() + this.submitVerifyTimeoutMs;
+        do {
+          assertLive();
+          if ((this.turnEndSeq.get(name) || 0) !== endSeqBefore) { verdict = 'accepted'; break; }
+          verdict = adapter.submitCheck(session, this.pane(name), baseline, text);
+          if (verdict === 'accepted') break;
+          if (Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, Math.min(this.submitVerifyPollMs, Math.max(0, deadline - Date.now()))));
+        } while (Date.now() < deadline);
+        if (verdict === 'accepted' || verdict === 'inconclusive') {
+          this.pendingPastes.delete(name); recordAccepted();
+          if ((this.turnEndSeq.get(name) || 0) === endSeqBefore) {
+            session.turn_active = true; session.turn_transcript_offset = baseline.transcriptSize ?? 0; await this.persistSessions();
+          }
+          return { ok: true };
+        }
+        if (attempt < this.submitMaxRetries) {
+          if (verdict === 'pending-enter') { assertLive(); enter(); }
+          else if (verdict === 'dropped') await pasteAndEnter();
+        }
+      }
+      if (verdict === 'pending-enter') this.pendingPastes.set(name, text); else this.pendingPastes.delete(name);
+      throw Object.assign(new Error('session did not accept submitted message'), { status: 503 });
+    } finally { this.submitting.delete(name); }
   }
   raw(name, keys) {
     const session = this.managed(name);
     if (session.end_reason) throw Object.assign(new Error(session.end_reason), { status: 409 });
+    let pre = null; const adapter = adapters[session.cli];
+    if ((keys === 'Enter' || keys === 'C-m') && session.status === 'ready' && adapter?.idleTurnState && adapter?.submitBaseline) {
+      try { pre = adapter.submitBaseline(session, this.pane(name)); } catch {}
+    }
     const result = this.tmux(['send-keys', '-t', name, keys]);
     if (!result.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
+    if (pre?.hasPendingText) {
+      session.turn_active = true; session.turn_transcript_offset = pre.transcriptSize ?? 0; this.idleSince.delete(name);
+      this.persistSessions().catch(() => {});
+    }
   }
   async stop(name) {
     const session = this.managed(name);
+    this.clearSubmitState(name);
     this.abortToolRuns(name);
     if (session.end_reason) return this.stopFatal(session);
     await this.removeMcpConfig(name);
@@ -1675,7 +1777,10 @@ class MachineService {
         current.last_reading = reading;
         event = { ...event, reading };
       }
-      await this.persistSessions();
+    }
+    if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type)) {
+      this.turnEndSeq.set(session, (this.turnEndSeq.get(session) || 0) + 1);
+      this.idleSince.delete(session); current.turn_active = false; await this.persistSessions();
     }
     if (event.type === 'usage-source') {
       const reading = connectors.manifest(current.cli).capabilities.usageEvents ? adapter.usageFrom(event.payload) : null;
@@ -2354,7 +2459,7 @@ class MachineService {
         }
         if (request.method === 'GET' && pathBits[3] === 'transcript') return send(response, 200, await this.transcript(name, url.searchParams.get('offset') || 0, url.searchParams.get('known')));
         if (request.method === 'POST' && pathBits[3] === 'switch' && pathBits.length === 4) return send(response, 202, await this.switchSession(name, await bodyOf(request)));
-        if (request.method === 'POST' && pathBits[3] === 'submit') { const input = await bodyOf(request); await this.submit(name, String(input.text || '')); return send(response, 200, { ok: true }); }
+        if (request.method === 'POST' && pathBits[3] === 'submit') { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id }); return send(response, 200, result); }
         if (request.method === 'POST' && pathBits[3] === 'keys') { const input = await bodyOf(request); this.raw(name, String(input.keys || '')); return send(response, 200, { ok: true }); }
       }
       if (request.method === 'POST' && pathBits[0] === 'v1' && pathBits[1] === 'sudo' && pathBits.length === 4 && pathBits[3] === 'cancel' && /^[0-9a-f]{32}$/.test(pathBits[2])) {
