@@ -12,14 +12,6 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q1: How should auto-merge behave when verification is Quick or Skip?
-- **Context:** Today, auto-merge only runs after a post-done `check` card arrives with at least one `matched` step and every `done` card has `verified: true`. Both Quick and Skip skip the post-done agent check, and Skip has no verifier at all.
-- **Options:**
-  - Hold auto-merge for both Quick and Skip (PR stays open for the user to test and merge).
-  - Allow auto-merge for Quick (1 verifier passed), hold for Skip.
-  - Allow auto-merge for both Quick and Skip once GitHub checks pass.
-- **Recommendation:** Hold auto-merge for both Quick and Skip, since the user is opting into testing directly.
-
 ### Q2: Where and when can a thread's verification override be set or changed?
 - **Context:** Projects will have a default level in Settings. Individual threads can override it.
 - **Options:**
@@ -60,10 +52,20 @@ get buried as this file grows.
 | D1 | Internal verification level values are `'full'`, `'quick'`, and `'skip'` (UI labels: `Full`, `Quick`, `Skip`). Absent project default means `'full'`; absent thread override means inherit the project default. | Preserves existing behavior for all existing projects and threads with zero migration. | defaulted |
 | D2 | Store per-project verification defaults in hub `settings.json` under `project_verification` (object mapping exact project path to `'quick'` or `'skip'`; `'full'` removes the key). | Matches how `templates[].scope` and `lessons[].project` key projects by exact path in `settings.json`, keeping defaults compact and backward-compatible. | defaulted |
 | D3 | Propagate the thread's effective verification level to `lead`, `sub-lead`, and `verifier` sessions via hub `role_layers` and expose it in thread views / `session list`. | Agents need the effective level in their starting instructions and when starting sub-leads or verifiers without guessing. | defaulted |
+| D4 | Hold auto-merge for both Quick and Skip threads. Auto-merge stays strictly for Full verification; Quick and Skip PRs remain open for the user to test and merge manually. | Quick and Skip are meant for changes the user tests directly; keeping auto-merge off prevents untested work from merging unexpectedly. | user |
 
 ## Spec
 
-*(In progress — will be fleshed out as Open Questions are settled.)*
+### Verification levels and storage
+- Internal values: `'full'` (default), `'quick'`, `'skip'`.
+- Hub `settings.json` stores per-project defaults in `project_verification` (`{ [exactProjectPath]: 'quick' | 'skip' }`; `'full'` deletes the key).
+- Thread records store optional `verification` (`'full' | 'quick' | 'skip'`, absent means inherit from project default).
+
+### Auto-merge and `done` cards
+- Auto-merge stays strictly for `full` verification: neither `quick` nor `skip` triggers auto-merge or posts a post-done `check` card.
+- In `quick` and `skip` modes, the lead omits `verified: true` on the `done` card (or the hub/auto-merge refuses to auto-merge any thread whose effective verification is not `full`) and includes a clear note stating whether verification was quick-checked or skipped and that the PR is ready for the user to test and merge.
+
+*(Remaining Spec sections will be filled in as Open Questions settle.)*
 
 ## Accepted Risks
 
