@@ -24,6 +24,11 @@ get buried as this file grows.
 - **Options:** Approve the mockups or request visual changes.
 - **Recommendation:** Review once the designer posts them.
 
+### Overlap with 28980f4e8feb (Fix squished composer text and accent): both touch `viewer/test/theme-rendering.spec.js`
+- **Context:** That small fix edits `viewer/pages/thread.css` and `viewer/test/theme-rendering.spec.js` (currently verified, awaiting PR). No production-code overlap with `viewer/index.html` or `viewer/pages/picture-export.js`.
+- **Options:** Keep the plan as it is (reconcile test file at merge if needed), or wait/split test updates.
+- **Recommendation:** Keep the plan as it is (check if finished before posting).
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
