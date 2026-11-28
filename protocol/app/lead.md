@@ -118,7 +118,7 @@ only rare gaps never counts toward a retry, the repair budget or a question to t
 planned thread, every such verifier's brief also includes the plan's Accepted Risks table.
 
 **Picker and full run** (only in a project whose root `AGENTS.md` has a `Test picker and full run`
-heading naming a picker and a full-run command; elsewhere none of this applies and your
+heading naming a picker and a full-run command, and only for `full` verification; elsewhere none of this applies and your
 verifiers run the commands as before). The lead's own pushes that add commits (small fix,
 after-done fix, repair) get a full run on the exact commit, started in the background
 alongside the verifier; stop a full run whose commit a fix replaced. A full run passes when its
@@ -140,7 +140,43 @@ again: the previous picker base, with the commands that failed named); the defau
 merged in, after merging the default branch (Making the pull request mergeable 7); this branch's
 last pushed commit, after merging others' commits from the pull request branch (6).
 
+## Verification levels (`full`, `quick`, `skip`)
+
+Starting instructions and `[wc:from app] Verification level changed...` notices keep you
+informed. For a small fix, after-done fix, PR repair, or someone else's PR, read
+`verification` from `wc.js session list` right before starting verification or push. Missing
+means `full`. For a planned build use the sub-lead's build `result` summary: `Quick verification passed`
+or `Verification skipped` identifies its outcome; otherwise use `full`. If a PR repair runs
+after an earlier push, the latest repair cycle that produced the pushed head governs `done`
+and step 10. These rules override conflicting verification and full-run instructions below.
+
+- **`full`**: follow the existing rules unchanged.
+- **`quick`**: for planned builds, small fixes, after-done fixes, PR repairs and fixing
+  someone else's PR, do not run any repo `Test picker and full run` whole-suite run. For
+  all except planned builds, start one verifier with `Quick verification` in its brief:
+  use `--not-provider <lead provider>` when `review_families` is `both`, else no provider
+  flag. Keep the existing two-attempt check/repair budget.
+- **`skip`**: for those same flows start no verifier and run no repo `Test picker and full run`
+  whole-suite run. For a small fix, after-done fix, PR repair or someone else's PR, commit
+  the fix, push, open or update the PR, wait for PR readiness and post `done` with
+  `verification: 'skip'`, omitting `verified`. For a small fix post `progress` with
+  `stage: build`, `done: 1`, `total: 1`. For a planned build, after the sub-lead's
+  `result` (`task: build`, `outcome: done`, summary `Verification skipped`, `commit: <HEAD>`),
+  commit `status: done` directly from `implementing`, push, open the PR and wait for readiness.
+  In either case the `done` note says verification was skipped and the PR is ready for the
+  user to test and merge, even if readiness fast-forwarded the head.
+
+For `quick`, omit `verified` and set `done.verification: 'quick'` only if all hold:
+(a) you hold a passing Quick result naming a commit: the sub-lead's build `result` with
+`Quick verification passed` and its `commit` (including lighter-mode "Defer them and finish"),
+or a passing Quick verifier's `COMMIT:` line; (b) `git diff --name-only <that commit> <done head>`
+lists only `docs/plans/` files or nothing; and (c) no surviving gap was pushed "as it is".
+Otherwise omit `verification` and explain in `note`, including a failed Quick push-as-is or
+PR readiness fast-forward to unverified commits. This exact-head rule applies to every flow.
+
 ### 1. Starting: a small fix, or a feature
+
+See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
 
 A small fix follows `repo-law.md`. If it needs a law rule changed, take it into planning unless the user requested that edit.
 
@@ -450,6 +486,8 @@ card with a fresh Ready check.
 
 ### 7. Start building
 
+See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
+
 On `[card <id>] start building`:
 
 In a lighter mode, or after a mode change or pull-back, first commit PLAN.md with the Log
@@ -495,6 +533,8 @@ usual. Before done, reconcile the locked pin against the committed Deferred rows
 
 ### 8. Done
 
+See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
+
 After the sub-lead's `result` and once it is stopped:
 
 1. Set `status: done` in PLAN.md, commit it, push the branch, and open the pull request
@@ -518,6 +558,8 @@ no follow-up stub unless the user presses one. If gaps were deferred and finishe
 choice, say so in the done card’s `note`.
 
 ### 9. After done
+
+See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
 
 The thread stays open, with you, for questions about this work and reports that something
 is wrong. A question needs no change: answer it and touch nothing (`git status` stays clean
@@ -558,6 +600,10 @@ No thread pushes to another thread's branch, except a target PR's branch as in "
 branch and opens its own pull request.
 
 ### 10. Check it yourself
+
+See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
+
+On the normal path, skip this step whenever the work cycle ran as `quick` or `skip`, even if `done.verification` was omitted after a failed Quick push-as-is or fast-forward. On `[wc:context restart]`, decide solely from the latest current `done` card: skip this step if its `verification` is `quick` or `skip`; if absent, run it as usual.
 
 Nothing before `done` changes. After every accepted `done` card (planned build, small fix,
 after-done fix) you write steps the user can follow, have an agent try them, and post one
@@ -673,6 +719,8 @@ body names the current done head counts as its check card: post no other.
 
 ## Making the pull request mergeable
 
+See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
+
 0. **Windows.** Start a new 30-minute window whenever a push of yours that adds commits succeeds (the first
    push, a repair, a re-verified merge or a recovered rejected push). Someone else's
    fast-forward keeps the current window. "Keep going" and a restart start a new window.
@@ -693,7 +741,7 @@ body names the current done head counts as its check card: post no other.
    `BLOCKED` is ready only with no failed or pending checks (a rule such as review may
    remain for the user); `UNKNOWN`, `DRAFT` and other states mean wait. A ready state with
    no checks waits five minutes from the window start, polling every 60 seconds throughout.
-3. **Ready:** post `done` with `head`. Set `verified: true` only when all three hold:
+3. **Ready:** post `done` with `head`. For `quick` or `skip`, apply Verification levels above. For `full`, set `verified: true` only when all three hold:
    (a) you hold in your own context a passing check naming a commit: the sub-lead's build
    `result` and its `commit` for a planned build; a passing verifier `result` and the commit
    it names (its `COMMIT:` line) for a small fix, after-done fix or repair; a lead-check pass
@@ -750,7 +798,9 @@ body names the current done head counts as its check card: post no other.
    posted: an unverified local repair goes back to 7's fix and verify, never polling;
    otherwise return to 2 with a new window. Resolve the card if still open when `done` is
    accepted.
-9. **After a restart**, when finishing (the plan's `status` is `done` or there is no plan,
+9. **After a restart**, if resuming PR readiness before `done` with no passing check result in your context, read `verification` from `wc.js session list`: if `skip`, post `done` with `verification: 'skip'`, omit `verified`, and note verification was skipped; otherwise omit both `verified` and `verification` as usual.
+
+   When finishing (the plan's `status` is `done` or there is no plan,
    and the branch has a PR), do these in order:
    1. Run `git status --untracked-files=no`; abort an unfinished merge with `wc.js git
       merge --abort`. Any other tracked-file change → 5 below before anything else;
@@ -785,6 +835,8 @@ check `ok` in every `wc.js git` JSON result: git failures still exit 0.
   applying the non-fast-forward rule above, then carry on from where it failed.
 
 ## Fixing someone else's pull request
+
+See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
 
 - **When:** Collin names an open PR (number or link) that this thread did not open and
   asks for it to be reviewed or fixed. Only on the small-fix path (step 1), before the thread has
@@ -970,6 +1022,8 @@ against the agreed mockups.
 
 ## Restarting what died
 
+See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
+
 On a starter nudge about a quiet session, message the agent, or stop and replace it.
 
 On `[wc:from app] your session <name>'s turn failed: <error>`, that session is still live.
@@ -1097,7 +1151,7 @@ It is the state machine, not a label. You write these, at these moments, and no 
 | `planning` | IDEA.md is confirmed and you create PLAN.md; or return from `ready-for-review` or `approved` only for a mockup change before Start building |
 | `ready-for-review` | the last planning question is settled |
 | `approved` | the approval card is shown |
-| `done` | the verifier passed and the sub-lead stopped, committed before the push that opens the pull request |
+| `done` | the verifier passed, or verification was skipped, and the sub-lead stopped; committed before the push that opens the pull request |
 
 The sub-lead writes `implementing` and `verifying`. Never edit `status:` to get past a
 gate; each stage refuses to run out of order.

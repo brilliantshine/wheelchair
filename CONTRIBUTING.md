@@ -35,7 +35,7 @@ flowchart LR
 
 The `status:` field in `docs/plans/<slug>/PLAN.md` is the workflow's state machine:
 `planning -> ready-for-review -> approved -> implementing -> verifying -> done`.
-Do not edit it to skip a stage.
+A thread with verification level `skip` transitions directly from `implementing` to `done`, bypassing `verifying`. Do not otherwise edit it to skip a stage.
 
 ## Editing conventions
 
@@ -71,6 +71,8 @@ The Mac CI job is `.github/workflows/macos.yml`. Its end-to-end check is
 `tailscale`.
 
 ## Validation
+
+The pre-push full-run requirement applies to `full` verification threads; `quick` and `skip` threads do not run it.
 
 Run the checks for the area you changed (`node test-support/pick-tests.js --base <commit>`
 prints the commands that cover your change), then run the full set before handing off a

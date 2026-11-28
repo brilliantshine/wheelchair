@@ -81,6 +81,15 @@ font rendering and sub-pixel differences are not gaps. If either half has no cap
 the comparison is not a gap and does not change the verdict. After the verdict say “visual
 comparison not tried for <mockup>: <reason>”.
 
+## Quick verification
+
+When the brief says `Quick verification` and not `steps only`, this section overrides the
+conflicting parts of How to check: exhaustive edge-case and regression checks, `Test picker
+and full run` picker expansion, and mockup pixel screenshots unless the request is purely
+visual. Run the Spec or request build and targeted test commands, confirm the main requested
+behavior is implemented and works, and flag obvious broken wiring, missing core behavior,
+or repo-law violations. Report in the standard `COMMIT:` / `VERDICT:` / `GAP:` format.
+
 ## Steps only
 
 When your brief says "steps only", this section replaces "How to check" above and the
