@@ -1190,7 +1190,7 @@ class MachineService {
   }
   abortToolRuns(name) { for (const controller of this.toolRuns?.get(name) || []) controller.abort(); }
   clearSubmitState(name) {
-    for (const state of [this.submitQueues, this.submitting, this.idleSince, this.turnEndSeq, this.pendingPastes, this.readyChecks, this.acceptedSubmits]) state.delete(name);
+    for (const state of [this.submitQueues, this.submitting, this.idleSince, this.turnEndSeq, this.pendingPastes, this.readyChecks, this.acceptedSubmits]) state?.delete(name);
   }
   async stopFatal(session) {
     this.clearSubmitState(session.name);
@@ -1263,6 +1263,7 @@ class MachineService {
     if (!spoolOnly) await this.drainSpool('events');
   }
   async checkReady(session) {
+    this.readyChecks ||= new Set();
     if (this.readyChecks.has(session.name)) return false;
     this.readyChecks.add(session.name);
     try {
@@ -1277,7 +1278,7 @@ class MachineService {
       if (prompt.step === 'trust') { session.trust_answered = true; await this.persistSessions(); }
       return false;
     }
-    if (this.readyText(session, pane) || (session.pending_initial && this.pendingPastes.get(session.name) === session.pending_initial)) {
+    if (this.readyText(session, pane) || (session.pending_initial && this.pendingPastes?.get(session.name) === session.pending_initial)) {
       let submitted = true;
       if (session.pending_initial) {
         try { await this.submit(session.name, session.pending_initial, { allowStarting: true }); session.pending_initial = ''; }
@@ -1303,16 +1304,17 @@ class MachineService {
   // Only a session still coming up (or stuck coming up) is watched: a stopped one shutting down
   // never shows the ready screen and would otherwise be reported stuck.
   async pollReadiness() {
+    this.idleSince ||= new Map();
     const watched = Object.values(this.sessions);
     await Promise.all([
       ...watched.filter(s => adapters[s.cli]?.idleTurnState).map(async s => {
-        if (s.status !== 'ready' || s.prompt_open || s.end_reason || this.submitting.has(s.name) || !s.turn_active) { this.idleSince.delete(s.name); return; }
+        if (s.status !== 'ready' || s.prompt_open || s.end_reason || this.submitting?.has(s.name) || !s.turn_active) { this.idleSince.delete(s.name); return; }
         let check;
         try { check = adapters[s.cli].idleTurnState(s, this.pane(s.name)); } catch { this.idleSince.delete(s.name); return; }
         if (check?.state !== 'idle-finished' || !check.event) { this.idleSince.delete(s.name); return; }
         const now = Date.now(), since = this.idleSince.get(s.name);
         if (since === undefined) this.idleSince.set(s.name, now);
-        else if (now - since >= this.idleTurnGraceMs) {
+        else if (now - since >= (this.idleTurnGraceMs ?? 20_000)) {
           s.turn_active = false; this.idleSince.delete(s.name);
           await this.hook(s.name, check.event);
         }
@@ -1361,15 +1363,23 @@ class MachineService {
   }
   async submit(name, text, { allowStarting = false, submitId = null } = {}) {
     this.managed(name);
+    this.submitQueues ||= new Map();
     const prev = this.submitQueues.get(name) || Promise.resolve();
     const next = prev.catch(() => {}).then(() => this.runSubmit(name, text, { allowStarting, submitId }));
     this.submitQueues.set(name, next);
     try { return await next; } finally { if (this.submitQueues.get(name) === next) this.submitQueues.delete(name); }
   }
   async runSubmit(name, text, { allowStarting, submitId }) {
+    this.submitting ||= new Set();
+    this.idleSince ||= new Map();
+    this.turnEndSeq ||= new Map();
+    this.pendingPastes ||= new Map();
+    this.acceptedSubmits ||= new Map();
     const session = this.managed(name), adapter = adapters[session.cli];
     const assertLive = () => {
-      if (this.sessions[name] !== session || session.end_reason || !(allowStarting ? ['starting', 'stuck'].includes(session.status) : session.status === 'ready'))
+      if (this.sessions[name] !== session) throw Object.assign(new Error('session is not ready'), { status: 409 });
+      if (session.end_reason) throw Object.assign(new Error(session.end_reason), { status: 409 });
+      if (!(allowStarting ? ['starting', 'stuck'].includes(session.status) : session.status === 'ready'))
         throw Object.assign(new Error('session is not ready'), { status: 409 });
     };
     assertLive();
@@ -1391,7 +1401,7 @@ class MachineService {
         this.tmux(['delete-buffer', '-b', buffer]);
         throw Object.assign(new Error('tmux submit failed'), { status: 409 });
       }
-      if (this.pasteSettleMs > 0) { await new Promise(resolve => setTimeout(resolve, this.pasteSettleMs)); assertLive(); }
+      if ((this.pasteSettleMs ?? 50) > 0) { await new Promise(resolve => setTimeout(resolve, this.pasteSettleMs ?? 50)); assertLive(); }
       try { enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; }
     };
     this.submitting.add(name); this.idleSince.delete(name);
@@ -1407,18 +1417,18 @@ class MachineService {
       const baseline = adapter.submitBaseline(session, this.pane(name));
       if (!baseline.hasPendingText) this.pendingPastes.delete(name);
       let verdict = 'inconclusive';
-      for (let attempt = 0; attempt <= this.submitMaxRetries; attempt++) {
+      for (let attempt = 0; attempt <= (this.submitMaxRetries ?? 2); attempt++) {
         if (attempt === 0) {
           if (baseline.hasPendingText && this.pendingPastes.get(name) === text) enter();
           else await pasteAndEnter();
         }
-        const deadline = Date.now() + this.submitVerifyTimeoutMs;
+        const deadline = Date.now() + (this.submitVerifyTimeoutMs ?? 1000);
         do {
           assertLive();
           if ((this.turnEndSeq.get(name) || 0) !== endSeqBefore) { verdict = 'accepted'; break; }
           verdict = adapter.submitCheck(session, this.pane(name), baseline, text);
           if (verdict === 'accepted') break;
-          if (Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, Math.min(this.submitVerifyPollMs, Math.max(0, deadline - Date.now()))));
+          if (Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, Math.min(this.submitVerifyPollMs ?? 100, Math.max(0, deadline - Date.now()))));
         } while (Date.now() < deadline);
         if (verdict === 'accepted' || verdict === 'inconclusive') {
           this.pendingPastes.delete(name); recordAccepted();
@@ -1427,7 +1437,7 @@ class MachineService {
           }
           return { ok: true };
         }
-        if (attempt < this.submitMaxRetries) {
+        if (attempt < (this.submitMaxRetries ?? 2)) {
           if (verdict === 'pending-enter') { assertLive(); enter(); }
           else if (verdict === 'dropped') await pasteAndEnter();
         }
@@ -1446,7 +1456,7 @@ class MachineService {
     const result = this.tmux(['send-keys', '-t', name, keys]);
     if (!result.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
     if (pre?.hasPendingText) {
-      session.turn_active = true; session.turn_transcript_offset = pre.transcriptSize ?? 0; this.idleSince.delete(name);
+      session.turn_active = true; session.turn_transcript_offset = pre.transcriptSize ?? 0; this.idleSince?.delete(name);
       this.persistSessions().catch(() => {});
     }
   }
@@ -1757,6 +1767,7 @@ class MachineService {
     }
   }
   async hook(session, event, { spooled = false } = {}) {
+    this.turnEndSeq ||= new Map();
     const current = this.managed(session);
     if (current.status === 'switching') return { ignored: true };
     const adapter = adapters[current.cli];
@@ -1780,7 +1791,7 @@ class MachineService {
     }
     if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type)) {
       this.turnEndSeq.set(session, (this.turnEndSeq.get(session) || 0) + 1);
-      this.idleSince.delete(session); current.turn_active = false; await this.persistSessions();
+      this.idleSince?.delete(session); current.turn_active = false; await this.persistSessions();
     }
     if (event.type === 'usage-source') {
       const reading = connectors.manifest(current.cli).capabilities.usageEvents ? adapter.usageFrom(event.payload) : null;
