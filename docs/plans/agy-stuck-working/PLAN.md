@@ -1,6 +1,6 @@
 ---
 slug: agy-stuck-working
-status: approved
+status: implementing
 created: 2026-11-28
 ---
 
