@@ -28,11 +28,11 @@ get buried as this file grows.
 | D3 | Propagate the thread's effective verification level to `lead` and `sub-lead` sessions via hub `role_layers` and expose it in thread views / `session list`; verifiers get `Quick verification` explicitly in their brief (matching `steps only`). | Agents need the effective level without guessing, and briefing verifiers explicitly prevents Settings edits from altering an in-flight Full verifier. | defaulted |
 | D4 | Hold auto-merge for both Quick and Skip threads. Auto-merge stays strictly for Full verification; Quick and Skip PRs remain open for the user to test and merge manually. | Quick and Skip are meant for changes the user tests directly; keeping auto-merge off prevents untested work from merging unexpectedly. | user |
 | D5 | Allow setting a thread's verification override on the New Thread screen and changing it on the thread page (when not archived/read-only and before verification starts on the current work). | Easy to pick at creation and lets the user adjust mid-thread if a change turns out trickier or simpler than expected. | user |
-| D6 | Quick and Skip apply to all flows (planned builds, small fixes, after-done fixes, PR repairs), and both skip the repo's `Test picker and full run` whole-suite run. | Keeps fast-moving projects consistently fast across small fixes, follow-ups, and planned builds. | user |
+| D6 | Quick and Skip apply to all flows (planned builds, small fixes, after-done fixes, PR repairs, and fixing someone else's PR), and both skip the repo's `Test picker and full run` whole-suite run. | Keeps fast-moving projects consistently fast across small fixes, follow-ups, and planned builds. | user |
 | D7 | Update `CONTRIBUTING.md` to document that `Skip` verification transitions `PLAN.md` `status:` directly from `implementing` to `done` (bypassing `verifying`). | Keeps the documented state machine honest instead of writing an unused `verifying` stage. | user |
 | D8 | Agreed the 8 mockups from `design-1` (`mockup-settings-phone.html`, `mockup-settings-desktop.html`, `mockup-new-thread-phone.html`, `mockup-new-thread-desktop.html`, `mockup-thread-quick-phone.html`, `mockup-thread-quick-desktop.html`, `mockup-thread-skip-phone.html`, `mockup-thread-skip-desktop.html`). | User approved all phone and desktop mockups for Settings, New Thread, and Thread page states. | user |
 | D9 | Persist optional `verification: 'quick' \| 'skip'` on each `done` card when posted, and render the done-card status panel from `card.verification` rather than the mutable thread setting. Use a single-project `PUT /settings/project-verification` endpoint to avoid lost concurrent edits. | Prevents later verification overrides from relabeling earlier `done` cards, prevents failed/fast-forwarded heads from showing `Quick-checked`, and eliminates whole-map write races in Settings. | review-round-1 |
-| D10 | Lock `PUT /threads/:id/verification` only while verifying (`thread.last_status === 'verifying'` or a live `verifier`), archived, special, or handoff-frozen (not during `implementing`); keep the standard 2-attempt remediation budget in Quick; omit `verification` from handoff export when `null`. | Honors D5 during implementation, simplifies Quick remediation/restart by reusing existing rules, and keeps default handoff exports backward-compatible with older destinations. | review-round-2 |
+| D10 | Lock `PUT /threads/:id/verification` only while verifying (`views.currentStatus(hub, thread) === 'verifying'` or a live `verifier`), archived, special, or handoff-frozen (not during `implementing`); keep the standard 2-attempt remediation budget in Quick; omit `verification` from handoff export when `null`. | Honors D5 during implementation, simplifies Quick remediation/restart by reusing existing rules, and keeps default handoff exports backward-compatible with older destinations. | review-round-2 |
 
 ## Spec
 
@@ -76,10 +76,10 @@ get buried as this file grows.
 1.4 **Updating a thread's verification override (`viewer/app/routes.js`, `viewer/app/threads.js`):**
 - Add `PUT /threads/:id/verification` accepting `{ verification }`:
   - `null` or `''` clears the override (inherits project default); `'full'`, `'quick'`, `'skip'` sets the override; anything else returns `400`.
-  - Run the read, guard checks, mutation, and save inside `hub.withThreadLock(id, ...)` so an active handoff cannot interleave with the write.
+  - Run the read, guard checks, mutation, and save inside `hub.withThread(id, ...)` so an active handoff cannot interleave with the write.
   - Returns `404` if the thread does not exist.
   - Returns `422` if `special(thread)`, `thread.archived`, or `handoff.frozen(hub, thread)` (covers both `handed_off` and any active/unfinished `handoff_op`).
-  - Returns `422` (`can't change verification while verification is running`) if `thread.last_status === 'verifying'` or any session in `thread.sessions` with `role === 'verifier'` has `live === true`. (Changing the override while a `sub-lead` is still in `implementing` is allowed per D5.)
+  - Returns `422` (`can't change verification while verification is running`) if `views.currentStatus(hub, thread) === 'verifying'` or any session in `thread.sessions` with `role === 'verifier'` has `live === true`. (Changing the override while a `sub-lead` is still in `implementing` is allowed per D5.)
   - Updates `thread.verification`, bumps `thread.updated_at`, saves the thread.
   - If the effective verification level changed, enqueue a hidden system notice `[wc:from app] Verification level changed to <effective> (<"override" | "project default">).` to any live `lead` session and any live `sub-lead` session in `thread.sessions`.
   - Returns `200` `{ verification: thread.verification, project_verification: projectDefault, effective_verification: effective, verification_locked: false }`.
@@ -89,7 +89,7 @@ get buried as this file grows.
   - `verification`: `thread.verification || null`
   - `project_verification`: `projectVerificationFor(settings, thread.project)`
   - `effective_verification`: `effectiveVerification(thread, settings)`
-  - `verification_locked`: `Boolean(special(thread) || thread.archived || handoff.frozen(hub, thread) || thread.last_status === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier'))`
+  - `verification_locked`: `Boolean(special(thread) || thread.archived || handoff.frozen(hub, thread) || views.currentStatus(hub, thread) === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier'))`
 
 1.6 **Handoff export/import (`viewer/app/handoff.js`, `viewer/app/handoff-ops.js`):**
 - Export (`buildHandoffFile`): include `verification: thread.verification` inside `file.thread` **only** when `thread.verification` is non-null (inheriting threads emit the exact existing key set so older destination apps still import them; threads with an explicit override require an updated destination).
@@ -99,7 +99,7 @@ get buried as this file grows.
 ### 2. Propagation to agent sessions and `wc.js session list`
 
 2.1 **Authoritative source:**
-- `wc.js session list` (`verification`) is the live authoritative level whenever an agent starts a verification decision (a sub-lead finishing implementation tasks, or a lead starting verification/push for a small fix, after-done fix, or PR repair), superseding any older starting-instruction line or notice.
+- `wc.js session list` (`verification`) is the live authoritative level whenever an agent starts a verification decision (a sub-lead finishing implementation tasks, or a lead starting verification/push for a small fix, after-done fix, PR repair, or someone else's PR), superseding any older starting-instruction line or notice.
 - For verifiers, the starter's brief is authoritative (`Quick verification` in the brief, matching `steps only`), never live Settings — so a Settings edit during a repair never turns a Full verifier into a Quick verifier.
 
 2.2 **`wc.js session list` (`viewer/app/sessions.js`, `viewer/app/wc.js`):**
@@ -115,7 +115,10 @@ get buried as this file grows.
 ### 3. `done` card `verification` field and auto-merge safeguards
 
 3.1 **`done` card `verification` field (`viewer/app/card.js`, `viewer/app/cards.js`, `protocol/app/cards-lead.md`):**
-- Allow an optional `verification` field on `done` cards: `'quick' | 'skip'` (rejected by `card.js` CLI validation and by `cards.js` hub validation with its standard `422` status for any other value; omitted for Full verification or when a check failed and was pushed at the user's request, or when PR readiness fast-forwarded to unverified commits).
+- Allow an optional `verification` field on `done` cards: `'quick' | 'skip'` (rejected by `card.js` CLI validation and by `cards.js` hub validation with its standard `422` status for any other value).
+  - `'quick'` is set only when Quick verification passed for the exact `done` head (omitted if a Quick check failed and was pushed as-is, or if PR readiness fast-forwarded to unverified commits).
+  - `'skip'` is set whenever verification was skipped (including if PR readiness fast-forwarded during the wait, since no verification was run).
+  - Omitted for Full verification.
 - Reject (same `card.js` / `cards.js` `422` validation) a `done` card that sets both `verified: true` and `verification: 'quick'` or `verification: 'skip'`.
 - `done.verification` is immutable once stored on the card, so later changes to the thread's verification override never relabel earlier `done` cards.
 
@@ -153,40 +156,38 @@ All UI changes follow the 8 agreed mockups under `docs/plans/verification-option
 ### 5. Protocol rules and repo law
 
 5.1 **`protocol/app/lead.md`:**
-- Add a **Verification levels (`full`, `quick`, `skip`)** section (and cross-reference it in steps 1, 7, 8, 9, 10, Making the pull request mergeable, and Restart):
-  - Read the live level from `wc.js session list` (`verification`) right before starting verification/push for a small fix, after-done fix, or PR repair; for a planned build, use the verification outcome reported in the sub-lead's `result` `summary` (`Quick verification passed` or `Verification skipped`). Starting instructions and `[wc:from app] Verification level changed...` notices keep the lead informed. Missing means `full`.
+- Add a **Verification levels (`full`, `quick`, `skip`)** section (and cross-reference it in steps 1, 7, 8, 9, 10, Making the pull request mergeable, Fixing someone else's pull request, and Restart):
+  - Read the live level from `wc.js session list` (`verification`) right before starting verification/push for a small fix, after-done fix, PR repair, or someone else's PR; for a planned build, use the verification outcome reported in the sub-lead's `result` `summary` (`Quick verification passed` or `Verification skipped`). Starting instructions and `[wc:from app] Verification level changed...` notices keep the lead informed. Missing means `full`.
   - **`full`**: existing rules unchanged.
   - **`quick`**:
-    - Applies to planned builds, small fixes, after-done fixes, and PR repairs.
-    - Skip any repo `Test picker and full run` whole-suite run.
-    - Small fixes, after-done fixes, and PR repairs: start **one** verifier using the existing provider rule (`--not-provider <lead provider>` when `review_families` is `both`, else no flag), with `"Quick verification"` in its brief; keep the existing 2-attempt check/repair budget.
-    - Exact-head rule for `done.verification: 'quick'` (applies uniformly to planned builds, small fixes, after-done fixes, and PR repairs): omit `verified`, and set `verification: 'quick'` **only** when all three hold: (a) lead holds a passing Quick result naming a commit (sub-lead's build `result` stating Quick verification passed — including lighter-mode "Defer them and finish" — with its `commit`, or a passing Quick verifier's `COMMIT:` line), (b) `git diff --name-only <that commit> <done head>` lists only `docs/plans/` or nothing, and (c) no surviving gap was pushed "as it is". Otherwise (pushed as-is after failure, or PR readiness fast-forwarded to unverified commits), omit `verification` and explain in `note`.
-    - Step 10 (`Check it yourself`): **skip** (do not start a steps-only verifier or post a `check` card).
+    - Applies to planned builds, small fixes, after-done fixes, PR repairs, and fixing someone else's PR.
+    - Do not run any repo `Test picker and full run` whole-suite run.
+    - Small fixes, after-done fixes, PR repairs, and fixing someone else's PR: start **one** verifier using the existing provider rule (`--not-provider <lead provider>` when `review_families` is `both`, else no flag), with `"Quick verification"` in its brief; keep the existing 2-attempt check/repair budget.
+    - Exact-head rule for `done.verification: 'quick'` (applies uniformly to all flows): omit `verified`, and set `verification: 'quick'` **only** when all three hold: (a) lead holds a passing Quick result naming a commit (sub-lead's build `result` stating `Quick verification passed` — including lighter-mode "Defer them and finish" — with its `commit`, or a passing Quick verifier's `COMMIT:` line), (b) `git diff --name-only <that commit> <done head>` lists only `docs/plans/` or nothing, and (c) no surviving gap was pushed "as it is". Otherwise (pushed as-is after failure, or PR readiness fast-forwarded to unverified commits), omit `verification` and explain in `note`.
   - **`skip`**:
-    - Applies to planned builds, small fixes, after-done fixes, and PR repairs.
-    - Skip starting any verifier and skip any repo `Test picker and full run` whole-suite run.
-    - Small fixes, after-done fixes, and PR repairs: commit the fix (for a small fix, post `progress` `stage: build`, `done: 1`, `total: 1`), push, open/update PR, wait for PR readiness, and post `done` with `verification: 'skip'`, omitting `verified`, and with a `note` saying verification was skipped and the PR is ready for the user to test and merge.
+    - Applies to planned builds, small fixes, after-done fixes, PR repairs, and fixing someone else's PR.
+    - Skip starting any verifier and do not run any repo `Test picker and full run` whole-suite run.
+    - Small fixes, after-done fixes, PR repairs, and fixing someone else's PR: commit the fix (for a small fix, post `progress` `stage: build`, `done: 1`, `total: 1`), push, open/update PR, wait for PR readiness, and post `done` with `verification: 'skip'`, omitting `verified`, and with a `note` saying verification was skipped and the PR is ready for the user to test and merge (even if PR readiness fast-forwarded during the wait).
     - Planned builds: after the sub-lead sends `result` (`task: build`, `outcome: done`, summary naming `Verification skipped`, `commit: <HEAD>`), commit `status: done` directly from `implementing`, push, open PR, wait for PR readiness, and post `done` with `verification: 'skip'`, omitting `verified`, and with a `note` saying verification was skipped and the PR is ready for the user to test and merge.
-    - Step 10 (`Check it yourself`): **skip**.
-  - **Restart (Step 10):** On `[wc:context restart]`, do **not** run Step 10 (`Check it yourself`) if the latest current `done` card has `verification: 'quick'` or `verification: 'skip'`, or if `session list` shows `verification` is `quick` or `skip`.
+  - **Step 10 (`Check it yourself`) — both normal path and `[wc:context restart]`:** Decide solely from the current `done` card's `verification` field: if `verification` is `'quick'` or `'skip'`, skip Step 10 (post no `check` card); if absent, run Step 10 as usual.
 
 5.2 **`protocol/app/sub-lead.md`:**
-- In `## Starting, and resuming after a restart` and `## Finishing and verifying`, read `verification` from `wc.js session list` right when implementation tasks finish (and when resuming `status: verifying` after a restart; absent means `full`):
+- In `## Starting, and resuming after a restart` and `## Finishing and verifying`, read `verification` from `wc.js session list` right when implementation tasks finish (absent means `full`):
   - **`full`**: unchanged.
   - **`quick`**: after tasks finish and task checks pass, write `COMPLETION.md`, set `status: verifying` in `PLAN.md`, commit both, and start **one** top-tier verifier (never two: use `--not-provider <builder>` if `review_families` is `both` and one family built, else no provider flag). Do **not** run the repo `Test picker and full run` command. Brief the verifier with `"Quick verification"`, `PLAN.md`, `COMPLETION.md`, `Accepted Risks`, and `Check Once Built` (plus `Deferred` in lighter plan modes). Remediation, surviving-gap escalation (2 attempts), lighter-mode deferrals, and restart recovery work identically to Full (except still 1 Quick verifier and no full-run). On `PASS` (or lighter-mode "Defer them and finish"), post `phase: clean` and send `result` (`task: build`, `outcome: done`, `report: COMPLETION.md`, `commit: <HEAD>`, summary explicitly stating `Quick verification passed`).
-  - **`skip`**: after tasks finish and task checks pass, write `COMPLETION.md` and commit it (leave `PLAN.md` at `status: implementing`, do **not** set `status: verifying`, do **not** start any verifier, do **not** run the repo full-run). Immediately send `result` (`task: build`, `outcome: done`, `report: COMPLETION.md`, `commit: <HEAD>`, summary explicitly stating `Verification skipped`). On restart, never enter `verifying` or start verifiers.
+  - **`skip`**: after tasks finish and task checks pass, write `COMPLETION.md` and commit it (leave `PLAN.md` at `status: implementing`, do **not** set `status: verifying`, do **not** start any verifier, do **not** run the repo full-run). Immediately send `result` (`task: build`, `outcome: done`, `report: COMPLETION.md`, `commit: <HEAD>`, summary explicitly stating `Verification skipped`).
+  - **Restart while `status: verifying`:** Once `PLAN.md` is already at `status: verifying`, a restarted sub-lead never switches to `skip` (even if a project default was later changed to `skip`); it finishes verification as `quick` if `session list` is `quick`, otherwise `full`.
 
 5.3 **`protocol/app/verifier.md`:**
 - Add a `## Quick verification` section (before `## Steps only`):
-  - Applies when the brief says `Quick verification` (and not `steps only`).
+  - Applies when the brief says `Quick verification` (and not `steps only`), and explicitly overrides the conflicting parts of `## How to check` (exhaustive edge-case/regression checks, `Test picker and full run` picker expansion, and mockup pixel screenshots unless the request is purely visual).
   - Focus on essentials: run the Spec/request build and targeted test commands, confirm the main requested behavior is implemented and works, and flag obvious broken wiring, missing core behavior, or repo-law violations.
-  - Skip exhaustive regression/edge-case hunts, skip `Test picker and full run` picker expansion, and skip mockup pixel screenshots unless the request is purely visual.
   - Report using the standard `COMMIT:` / `VERDICT:` / `GAP:` format.
 
 5.4 **Repo law amendments (`protocol/app/repo-law.md`, `CONTRIBUTING.md`, `AGENTS.md`, per D6 and D7):**
-- `protocol/app/repo-law.md`: note under the `Test picker and full run` paragraph that threads running at `quick` or `skip` verification waive the pre-push full-run requirement.
+- `protocol/app/repo-law.md`: clarify under the `Test picker and full run` paragraph that the pre-push full-run coverage rule applies to `full` verification threads (`quick` and `skip` threads do not run the pre-push full run), phrased as the rule's scope rather than a waiver so it does not conflict with `"There are no waivers."`.
 - `CONTRIBUTING.md:36-38`: document that `PLAN.md` `status:` transitions `planning -> ready-for-review -> approved -> implementing -> verifying -> done`, except when a thread's verification level is `skip`, which transitions directly from `implementing` to `done` (bypassing `verifying`).
-- `CONTRIBUTING.md:73-78` and `AGENTS.md:80-88`: document that threads running with `quick` or `skip` verification waive the pre-push full-run requirement.
+- `CONTRIBUTING.md:73-78` and `AGENTS.md:80-88`: document that the pre-push full-run requirement applies to `full` verification threads (`quick` and `skip` threads do not run it).
 
 ### 6. Non-goals
 
@@ -269,19 +270,22 @@ Targeted unit and browser checks (the pusher's full run covers the whole reposit
 
 ### Round 3 — 2026-11-28
 
-**Lanes:** *(pending)*
+**Lanes:** intent: `claude / claude-opus-5-5`; mechanics: `gpt / gpt-6.2-sol`; cross-family: yes.
 
-**Changed since Round 2:**
-- Spec 1.4 & 1.5: Fixed `handoff.frozen(hub, thread)` signature, wrapped `PUT /threads/:id/verification` in `hub.withThreadLock`, and narrowed lock to `verifying` / live `verifier` (allowing changes during `implementing` and notifying live `sub-lead`).
-- Spec 1.6: Export `file.thread.verification` only when non-null for backward compatibility with older destinations.
-- Spec 2.1–2.3 & 5.3: Removed `build_verification` and `verifier` `roleLayers` injection; `verifier.md` triggers Quick solely from `"Quick verification"` in its brief.
-- Spec 3.1 & 3.2: Aligned `done.verification` hub rejection with `cards.js` `422`; removed mutable `effectiveVerification` from `auto-merge.js` Gate 1 (gating solely on `currentDone(thread)?.verification`).
-- Spec 5.1 & 5.2: Cut custom 1-attempt Quick limit (reusing standard 2-attempt remediation/restart flow); required sub-lead `result` `summary` to state `Quick verification passed` or `Verification skipped`; applied exact-head rule uniformly to all flows.
-- Spec 5.4: Added `protocol/app/repo-law.md` full-run waiver amendment.
-- Spec 7: Added rendered prompt (`composeRolePrompt`/`roleLayers`) and stage-handoff assertions.
+**Changed since Round 2:** Narrowed lock to verifying/verifier, omitted null verification from handoff export, removed `build_verification` and verifier `roleLayers` injection, simplified Quick to standard 2-attempt remediation, added `repo-law.md` amendment, tightened `done.verification` and `auto-merge.js`.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Outside restarts, Spec 5.1 didn't tie Step 10 strictly to `done.verification` | upheld | Tied Step 10 (normal and restart) solely to `done.verification` (Spec 5.1). |
+| intent | minor | `repo-law.md` "waive" wording clashed with "There are no waivers." | upheld | Reworded Spec 5.4 as the rule's scope (`full` threads only) rather than a waiver. |
+| intent | minor | "Fixing someone else's pull request" flow omitted from Spec 5.1 | upheld | Explicitly included "fixing someone else's PR" in Spec 5.1 (matching D6). |
+| intent | minor | Lock used cached `thread.last_status` instead of `views.currentStatus` | upheld | Switched Spec 1.4 & 1.5 to `views.currentStatus(hub, thread)`. |
+| mechanics | blocking | Spec 1.4 named `hub.withThreadLock` instead of existing `hub.withThread` | upheld | Fixed Spec 1.4 to use `hub.withThread(id, ...)`. |
+| mechanics | major | Cached `last_status` can be stale during `verifying`/remediation or after completion | upheld | Switched Spec 1.4 & 1.5 to `views.currentStatus(hub, thread)`. |
+| mechanics | major | Restarting sub-lead while `status: verifying` if project default changed to `skip` | upheld | Added 1-sentence rule in Spec 5.2: once at `status: verifying`, a restarted sub-lead never switches to `skip` (finishes as `quick` or `full`). |
+| mechanics | major | Step 10 restart rule consulting live `session list` could suppress Step 10 for a Full `done` card | upheld | Tied Step 10 (normal and restart) solely to `done.verification` (Spec 5.1). |
+| mechanics | major | Skip + PR readiness fast-forward conflict between Spec 3.1 and Spec 5.1 | upheld | Clarified in Spec 3.1 & 5.1 that `skip` keeps `verification: 'skip'` even after fast-forward (omitting applies only to `quick`). |
+| mechanics | minor | `verifier.md` `## Quick verification` should explicitly override conflicting parts of `## How to check` | upheld | Stated explicit override in Spec 5.3 (matching `## Steps only`). |
 
 ## Prior Work
 
@@ -298,4 +302,5 @@ Targeted unit and browser checks (the pusher's full run covers the whole reposit
 - 2026-11-28: IDEA.md confirmed (`thorough` mode). Checked `session leads`: only two unrelated unopened Windows-tools stubs; no overlaps. Started designer (`design-1`) alongside Q1.
 - 2026-11-28: All Open Questions (Q1–Q5) settled, designer stopped, `session leads` rechecked (still no overlaps). Spec finalized and set `status: ready-for-review`.
 - 2026-11-28: Round 1 triaged (14 upheld, 1 declined). All fixes folded into Spec; started Round 2.
-- 2026-11-28: Round 2 triaged (12 upheld, 1 rare-path accepted-risk, 2 declined). Simplified Spec by cutting `build_verification` and custom 1-attempt Quick limit; starting Round 3.
+- 2026-11-28: Round 2 triaged (12 upheld, 1 rare-path accepted-risk, 2 declined). Simplified Spec by cutting `build_verification` and custom 1-attempt Quick limit; started Round 3.
+- 2026-11-28: Round 3 triaged (10 upheld; 3-round review budget reached). All fixes folded into Spec; posted budget `needs` card for user to Keep going or Talk about it.
