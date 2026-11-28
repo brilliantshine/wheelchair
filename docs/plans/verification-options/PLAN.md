@@ -1,6 +1,6 @@
 ---
 slug: verification-options
-status: ready-for-review
+status: approved
 created: 2026-11-28
 ---
 
@@ -35,6 +35,16 @@ get buried as this file grows.
 | D10 | Lock `PUT /threads/:id/verification` only while verifying (`views.readStatus(thread) === 'verifying'` or a live `verifier`), archived, special, or handoff-frozen (not during `implementing`); keep the standard 2-attempt remediation budget in Quick; omit `verification` from handoff export when `null`. | Honors D5 during implementation, simplifies Quick remediation/restart by reusing existing rules, and keeps default handoff exports backward-compatible with older destinations. | review-round-2 |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A["Project default in Settings (Full, Quick, or Skip)"] --> B["New Thread inherits default or sets override"]
+  B --> C["Thread header shows level and allows changes before verification starts"]
+  C --> D{"Effective verification level when work finishes"}
+  D -- "Full" --> E["Full verification, repo full run, done with verified flag, Check it yourself, auto-merge eligible"]
+  D -- "Quick" --> F["One essentials-only verifier, no full run, done marked Quick-checked, no Check it yourself, manual merge"]
+  D -- "Skip" --> G["No verifier or full run, implementing goes straight to done marked Verification skipped, manual merge"]
+```
 
 ### Mockups
 
@@ -157,7 +167,7 @@ All UI changes follow the 8 agreed mockups under `docs/plans/verification-option
 
 5.1 **`protocol/app/lead.md`:**
 - Add a **Verification levels (`full`, `quick`, `skip`)** section (and cross-reference it in steps 1, 7, 8, 9, 10, Making the pull request mergeable, Fixing someone else's pull request, and Restart):
-  - Read the live level from `wc.js session list` (`verification`) right before starting verification/push for a small fix, after-done fix, PR repair, or someone else's PR; for a planned build, use the verification outcome reported in the sub-lead's `result` `summary` (`Quick verification passed` or `Verification skipped`). Starting instructions and `[wc:from app] Verification level changed...` notices keep the lead informed. Missing means `full`.
+  - Read the live level from `wc.js session list` (`verification`) right before starting verification/push for a small fix, after-done fix, PR repair, or someone else's PR; for a planned build, use the verification outcome reported in the sub-lead's `result` `summary` (`Quick verification passed` or `Verification skipped`). When a PR repair runs after an earlier push, the latest repair cycle that produced the pushed head governs `done` and Step 10. Starting instructions and `[wc:from app] Verification level changed...` notices keep the lead informed. Missing means `full`.
   - **`full`**: existing rules unchanged.
   - **`quick`**:
     - Applies to planned builds, small fixes, after-done fixes, PR repairs, and fixing someone else's PR.
@@ -215,6 +225,9 @@ Targeted unit and browser checks (the pusher's full run covers the whole reposit
 | Rare path: a failed Quick check is pushed as-is (omitting `done.verification`), the user then changes the thread from Quick to Full, and the lead crashes/restarts before Step 10, causing restart recovery to run Step 10 for that head. | Requires three independent events together (failed Quick push-as-is + level switch to Full + lead crash before Step 10); worst outcome is a harmless Check it yourself card. | review-round-2 |
 | Rare path: on a remote machine thread, the user changes the thread's verification override during the brief window after remote `PLAN.md` enters `verifying` and before the verifier session starts (while cached `last_status` has not refreshed yet). | Requires a remote thread plus a narrow timing window before verifier launch; verifiers follow their explicit brief, so verification correctness is unaffected. | review-round-4 |
 | Rare path: a project default in Settings is changed while an inheriting planned build is already in `verifying`, AND the sub-lead crashes and restarts during `verifying`, resuming with the updated project default (`quick` vs `full`). | Requires both a concurrent Settings change and a sub-lead crash during `verifying`; `skip` is still forbidden once at `status: verifying`. | review-round-4 |
+| Rare path: the user changes a thread's verification level between Skip and Full during PR readiness AND the lead crashes and restarts before posting `done`. | Requires changing the verification level mid-PR-readiness and a simultaneous lead crash before `done` is posted. | review-round-5 |
+| Rare path: an override is changed on an in-flight thread whose lead or sub-lead started before wheelchair itself was upgraded. | One-time upgrade transition; `CONTRIBUTING.md:67` already documents that role instruction changes apply to sessions started after the edit. | review-round-5 |
+| Rare path: on someone else's PR in Skip mode, the author merges the PR at the pushed head while the lead is crashed/down before posting `done`. | Requires target-PR Skip mode plus an author merge coinciding with a lead crash. | review-round-5 |
 
 ## Check Once Built
 
@@ -313,7 +326,7 @@ Targeted unit and browser checks (the pusher's full run covers the whole reposit
 
 ### Round 5 — 2026-11-28
 
-**Lanes:** *(pending)*
+**Lanes:** intent: `claude / claude-opus-5-5`; mechanics: `gpt / gpt-6.2-sol`; cross-family: yes.
 
 **Changed since Round 4:**
 - Spec 1.4 & 1.5: Replaced `views.currentStatus(hub, thread)` with lock-safe, slug-guarded `views.readStatus(thread)` exported from `viewer/app/views.js`.
@@ -322,6 +335,12 @@ Targeted unit and browser checks (the pusher's full run covers the whole reposit
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Rare path: changing Full to Skip during PR readiness + lead restart before `done` could mark a Full build as Skip | accepted-risk | Rare path per `realism.md`; recorded in Accepted Risks. |
+| mechanics | major | Changing Skip<->Full during PR readiness + lead restart before `done` could drop Skip or mark Full as Skip | accepted-risk | Same rare path as Intent #1 per `realism.md`; recorded in Accepted Risks. |
+| mechanics | major | PR readiness repair after a changed verification level could leave which level controls `done` and Step 10 unclear | downgraded | Downgraded to minor (Spec 5.1 already says PR repairs read live level from `session list`); added 1-sentence clarification that the latest repair cycle governs `done` and Step 10. |
+| mechanics | major | Override on an in-flight thread whose lead/sub-lead started before upgrade keeps old instructions | accepted-risk | Rare path (one-time upgrade transition, already governed by `CONTRIBUTING.md:67`); recorded in Accepted Risks. |
+| mechanics | minor | Target-PR flow merged at pushed Skip head while lead is down | accepted-risk | Rare path per `realism.md`; recorded in Accepted Risks. |
+| mechanics | minor | Planned Quick pass posts `phase: clean` labeled `Verified` during PR readiness before `done` card appears | declined | Transient progress label during PR readiness; Quick did run a passing verifier and the durable `done` card shows `Quick-checked`. |
 
 ## Prior Work
 
@@ -340,3 +359,4 @@ Targeted unit and browser checks (the pusher's full run covers the whole reposit
 - 2026-11-28: Round 1 triaged (14 upheld, 1 declined). All fixes folded into Spec; started Round 2.
 - 2026-11-28: Round 2 triaged (12 upheld, 1 rare-path accepted-risk, 2 declined). Simplified Spec by cutting `build_verification` and custom 1-attempt Quick limit; started Round 3.
 - 2026-11-28: Round 3 triaged (10 upheld; 3-round review budget reached). All fixes folded into Spec; posted budget `needs` card for user to Keep going or Talk about it.
+- 2026-11-28: User chose to keep the full spec and re-check. Round 4 triaged (5 upheld, 2 rare-path accepted-risk). Round 5 clean (0 blocking/major upheld; 1 major downgraded to minor and clarified, 4 rare-path accepted-risk, 1 minor declined). Added Spec Mermaid diagram, passed Ready check (`session list` ok, `codex/preflight.sh` fresh 32h), set `status: approved`, and posted approval card.
