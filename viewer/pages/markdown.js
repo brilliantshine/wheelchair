@@ -16,42 +16,75 @@
     return line.trim() === '';
   }
 
+  function indentWidth(str) {
+    let col = 0;
+    for (let k = 0; k < str.length; k++) {
+      const ch = str.charAt(k);
+      if (ch === ' ') col++;
+      else if (ch === '\t') col += 4 - (col % 4);
+      else break;
+    }
+    return col;
+  }
+
   function leadingSpaces(line) {
-    const m = line.match(/^( *)/);
-    return m[1].length;
+    return indentWidth(line);
+  }
+
+  function columnAfter(prefix, marker, sep) {
+    let col = indentWidth(prefix) + marker.length;
+    for (let k = 0; k < sep.length; k++) {
+      if (sep.charAt(k) === ' ') col++;
+      else if (sep.charAt(k) === '\t') col += 4 - (col % 4);
+    }
+    return col;
   }
 
   function matchListItem(line) {
-    const m = line.match(/^( *)([-*+]|\d+[.)])[ \t]+(.*)$/);
+    const m = line.match(/^([ \t]*)([-*+]|\d+[.)])([ \t]+)(.*)$/);
     if (!m) return null;
-    const contentStart = line.length - m[3].length;
-    return { indent: m[1].length, ordered: /^\d/.test(m[2]), content: m[3], contentStart };
+    const indent = indentWidth(m[1]);
+    const contentStart = columnAfter(m[1], m[2], m[3]);
+    return { indent: indent, ordered: /^\d/.test(m[2]), content: m[4], contentStart: contentStart };
   }
 
   function isFence(line) {
-    const m = line.match(/^( *)(`{3,}|~{3,})(.*)$/);
+    const m = line.match(/^([ \t]*)(`{3,}|~{3,})(.*)$/);
     if (!m) return null;
     if (m[2].charAt(0) === '`' && m[3].indexOf('`') !== -1) return null;
     return m;
   }
 
-  function stripIndent(line, maxSpaces) {
-    if (!maxSpaces) return line;
+  function stripIndentCols(line, maxCols) {
+    if (!maxCols) return line;
+    let col = 0;
     let n = 0;
-    while (n < maxSpaces && n < line.length && line.charAt(n) === ' ') n++;
+    while (n < line.length && col < maxCols) {
+      const ch = line.charAt(n);
+      if (ch === ' ') { col++; n++; }
+      else if (ch === '\t') {
+        const nextCol = col + (4 - (col % 4));
+        if (nextCol > maxCols) return ' '.repeat(nextCol - maxCols) + line.slice(n + 1);
+        col = nextCol;
+        n++;
+      } else break;
+    }
     return line.slice(n);
   }
 
-  function readFencedCode(lines, startIdx, fence) {
-    const fenceIndent = fence[1].length;
+  function readFencedCode(lines, startIdx, fence, minIndent) {
+    const fenceIndent = indentWidth(fence[1]);
     const fenceChar = fence[2].charAt(0);
     const fenceLen = fence[2].length;
     const lang = fence[3].trim();
-    const closeRe = new RegExp('^ *' + (fenceChar === '`' ? '`' : '~') + '{' + fenceLen + ',} *$');
+    const closeRe = new RegExp('^[ \\t]*' + (fenceChar === '`' ? '`' : '~') + '{' + fenceLen + ',}[ \\t]*$');
     const codeLines = [];
     let i = startIdx + 1;
     while (i < lines.length && !closeRe.test(lines[i])) {
-      codeLines.push(stripIndent(lines[i], fenceIndent));
+      if (minIndent && !isBlank(lines[i]) && leadingSpaces(lines[i]) < minIndent) {
+        return { node: { type: 'code', lang: lang, text: codeLines.join('\n') }, next: i };
+      }
+      codeLines.push(stripIndentCols(lines[i], fenceIndent));
       i++;
     }
     if (i < lines.length) i++; // consume closing fence
@@ -108,7 +141,7 @@
           if (j >= lines.length) { i = j; break; }
           const peek = matchListItem(lines[j]);
           if (peek && peek.indent > indent) { i = j; continue; }
-          if (!peek && leadingSpaces(lines[j]) > indent) { i = j; continue; }
+          if (!peek && leadingSpaces(lines[j]) >= info.contentStart) { i = j; continue; }
           break;
         }
         const inner = matchListItem(lines[i]);
@@ -119,13 +152,13 @@
           continue;
         }
         const fence = isFence(lines[i]);
-        if (fence && fence[1].length > indent) {
-          const res = readFencedCode(lines, i, fence);
+        if (fence && indentWidth(fence[1]) >= info.contentStart) {
+          const res = readFencedCode(lines, i, fence, info.contentStart);
           children.push(res.node);
           i = res.next;
           continue;
         }
-        if (!inner && leadingSpaces(lines[i]) > indent) {
+        if (!inner && !fence && leadingSpaces(lines[i]) > indent) {
           if (children.length) {
             const paraLines = [];
             while (i < lines.length && !isBlank(lines[i]) && leadingSpaces(lines[i]) > indent &&
@@ -159,7 +192,7 @@
 
       const fence = isFence(line);
       if (fence) {
-        const res = readFencedCode(lines, i, fence);
+        const res = readFencedCode(lines, i, fence, 0);
         blocks.push(res.node);
         i = res.next;
         continue;

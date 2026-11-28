@@ -175,3 +175,110 @@ test('fenced code block inside a bullet list supports tildes and longer fences',
     assert.equal(pre1.children[0].textContent, 'echo ok');
   });
 });
+
+test('unclosed fence inside a list item stops at the list item boundary', () => {
+  const md = [
+    '1. First item:',
+    '   ```sh',
+    '   echo one',
+    '2. Second item',
+    '',
+    'After list.',
+  ].join('\n');
+
+  const parsed = parseMarkdown(md);
+  assert.deepEqual(parsed.blocks.map((b) => b.type), ['list', 'paragraph']);
+  assert.equal(parsed.blocks[0].items.length, 2);
+  assert.deepEqual(parsed.blocks[0].items[0].children, [{ type: 'code', lang: 'sh', text: 'echo one' }]);
+  assert.equal(parsed.blocks[0].items[1].text, 'Second item');
+  assert.equal(parsed.blocks[1].text, 'After list.');
+
+  withFakeDocument((doc) => {
+    const root = doc.createElement('div');
+    chatMd.render(md, root);
+    assert.deepEqual(root.children.map((c) => c.tagName), ['OL', 'P']);
+    assert.equal(root.children[0].children.length, 2);
+    const pre = root.children[0].children[0].children.find((c) => c.tagName === 'PRE');
+    assert.equal(pre.children[0].textContent, 'echo one');
+    assert.equal(root.children[0].children[1].textContent, 'Second item');
+    assert.equal(root.children[1].textContent, 'After list.');
+  });
+});
+
+test('two-space fence after a blank line under a numbered item stays standalone', () => {
+  const md = [
+    '1. List item',
+    '',
+    '  ```sh',
+    '  echo standalone',
+    '  ```',
+  ].join('\n');
+
+  const parsed = parseMarkdown(md);
+  assert.deepEqual(parsed.blocks.map((b) => b.type), ['list', 'code']);
+  assert.equal(parsed.blocks[0].items[0].children.length, 0);
+  assert.equal(parsed.blocks[1].text, 'echo standalone');
+
+  withFakeDocument((doc) => {
+    const root = doc.createElement('div');
+    chatMd.render(md, root);
+    assert.deepEqual(root.children.map((c) => c.tagName), ['OL', 'PRE']);
+    assert.equal(root.children[1].children[0].textContent, 'echo standalone');
+  });
+});
+
+test('tab-indented fences inside bullets work in both document and chat renderers', () => {
+  const md = [
+    '- Bullet item:',
+    '\t```sh',
+    '\techo tabbed',
+    '\t```',
+  ].join('\n');
+
+  const parsed = parseMarkdown(md);
+  assert.equal(parsed.blocks.length, 1);
+  assert.deepEqual(parsed.blocks[0].items[0].children, [{ type: 'code', lang: 'sh', text: 'echo tabbed' }]);
+
+  withFakeDocument((doc) => {
+    const root = doc.createElement('div');
+    chatMd.render(md, root);
+    assert.equal(root.children.length, 1);
+    const pre = root.children[0].children[0].children.find((c) => c.tagName === 'PRE');
+    assert.ok(pre);
+    assert.equal(pre.children[0].textContent, 'echo tabbed');
+  });
+});
+
+test('nested bullet list with a fenced code block stays nested inside its numbered item', () => {
+  const md = [
+    '1. First',
+    '   - Nested bullet:',
+    '     ```sh',
+    '     echo nested',
+    '     ```',
+    '2. Second',
+  ].join('\n');
+
+  const parsed = parseMarkdown(md);
+  assert.equal(parsed.blocks.length, 1);
+  assert.equal(parsed.blocks[0].items.length, 2);
+  assert.equal(parsed.blocks[0].items[0].children[0].type, 'list');
+  assert.deepEqual(parsed.blocks[0].items[0].children[0].items[0].children, [
+    { type: 'code', lang: 'sh', text: 'echo nested' },
+  ]);
+
+  withFakeDocument((doc) => {
+    const root = doc.createElement('div');
+    chatMd.render(md, root);
+    assert.equal(root.children.length, 1);
+    const ol = root.children[0];
+    assert.equal(ol.tagName, 'OL');
+    assert.equal(ol.children.length, 2);
+    const nestedUl = ol.children[0].children.find((c) => c.tagName === 'UL');
+    assert.ok(nestedUl, 'nested bullet list should stay inside first <li>');
+    const pre = nestedUl.children[0].children.find((c) => c.tagName === 'PRE');
+    assert.ok(pre);
+    assert.equal(pre.children[0].textContent, 'echo nested');
+    assert.equal(ol.children[1].textContent, 'Second');
+  });
+});

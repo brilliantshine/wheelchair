@@ -80,9 +80,38 @@
     return parent;
   }
 
-  const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
   const HEADING = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/;
   const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+  function indentWidth(str) {
+    let col = 0;
+    for (let k = 0; k < str.length; k += 1) {
+      if (str[k] === ' ') col += 1;
+      else if (str[k] === '\t') col += 4 - (col % 4);
+      else break;
+    }
+    return col;
+  }
+
+  function columnAfter(prefix, marker, sep) {
+    let col = indentWidth(prefix) + marker.length;
+    for (let k = 0; k < sep.length; k += 1) {
+      if (sep[k] === ' ') col += 1;
+      else if (sep[k] === '\t') col += 4 - (col % 4);
+    }
+    return col;
+  }
+
+  function matchListItem(line) {
+    const m = line.match(/^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)(.*)$/);
+    if (!m) return null;
+    return {
+      indent: indentWidth(m[1]),
+      contentStart: columnAfter(m[1], m[2], m[3]),
+      ordered: /^\d/.test(m[2]),
+      content: m[4],
+    };
+  }
 
   function matchFence(line) {
     const m = line.match(/^([ \t]*)(`{3,}|~{3,})[ \t]*([^\n]*)$/);
@@ -90,7 +119,7 @@
     const ch = m[2][0];
     const info = m[3].trim();
     if (ch === '`' && info.includes('`')) return null;
-    return { prefix: m[1], indent: m[1].length, ch, len: m[2].length, lang: info.split(/\s+/)[0] || '' };
+    return { indent: indentWidth(m[1]), ch, len: m[2].length, lang: info.split(/\s+/)[0] || '' };
   }
 
   function isTopFence(line) {
@@ -98,19 +127,31 @@
     return !!(f && f.indent <= 3);
   }
 
-  function stripIndent(line, prefix) {
-    if (!prefix) return line;
+  function stripIndentCols(line, maxCols) {
+    if (!maxCols) return line;
+    let col = 0;
     let k = 0;
-    while (k < prefix.length && k < line.length && (line[k] === ' ' || line[k] === '\t')) k += 1;
+    while (k < line.length && col < maxCols) {
+      if (line[k] === ' ') { col += 1; k += 1; }
+      else if (line[k] === '\t') {
+        const nextCol = col + (4 - (col % 4));
+        if (nextCol > maxCols) return ' '.repeat(nextCol - maxCols) + line.slice(k + 1);
+        col = nextCol;
+        k += 1;
+      } else break;
+    }
     return line.slice(k);
   }
 
-  function readFencedCode(rows, startIdx, fence) {
+  function readFencedCode(rows, startIdx, fence, minIndent) {
     const closeRe = new RegExp('^[ \\t]*' + (fence.ch === '`' ? '`' : '~') + '{' + fence.len + ',}[ \\t]*$');
     const body = [];
     let i = startIdx + 1;
     while (i < rows.length && !closeRe.test(rows[i])) {
-      body.push(stripIndent(rows[i], fence.prefix));
+      if (minIndent && rows[i].trim() && indentWidth(rows[i]) < minIndent) {
+        return { text: body.join('\n'), next: i };
+      }
+      body.push(stripIndentCols(rows[i], fence.indent));
       i += 1;
     }
     if (i < rows.length) i += 1; // the closing fence, or the end of an unclosed one
@@ -123,6 +164,84 @@
     if (lang) code.dataset.lang = lang;
     pre.appendChild(code);
     return pre;
+  }
+
+  function renderList(rows, startIdx, listIndent) {
+    let i = startIdx;
+    let ordered = false;
+    let sawFirst = false;
+    let list = null;
+
+    while (i < rows.length) {
+      if (!rows[i].trim()) {
+        let j = i;
+        while (j < rows.length && !rows[j].trim()) j += 1;
+        if (j >= rows.length) { i = j; break; }
+        const peek = matchListItem(rows[j]);
+        if (!peek || peek.indent < listIndent || peek.indent > listIndent || (sawFirst && peek.ordered !== ordered)) {
+          i = j;
+          break;
+        }
+        i = j;
+        continue;
+      }
+
+      const info = matchListItem(rows[i]);
+      if (!info || info.indent !== listIndent) break;
+      if (sawFirst && info.ordered !== ordered) break;
+      if (!sawFirst) {
+        ordered = info.ordered;
+        sawFirst = true;
+        list = el(ordered ? 'ol' : 'ul', 'md-list');
+      }
+
+      const li = list.appendChild(el('li'));
+      const parts = [{ type: 'text', lines: [info.content] }];
+      i += 1;
+
+      while (i < rows.length) {
+        if (!rows[i].trim()) {
+          let j = i;
+          while (j < rows.length && !rows[j].trim()) j += 1;
+          if (j >= rows.length) { i = j; break; }
+          const peek = matchListItem(rows[j]);
+          if (peek && peek.indent > listIndent) { i = j; continue; }
+          if (!peek && indentWidth(rows[j]) >= info.contentStart) { i = j; continue; }
+          break;
+        }
+        const inner = matchListItem(rows[i]);
+        if (inner && inner.indent > listIndent) {
+          const nested = renderList(rows, i, inner.indent);
+          parts.push({ type: 'node', node: nested.list });
+          i = nested.next;
+          continue;
+        }
+        if (inner) break;
+        const innerFence = matchFence(rows[i]);
+        if (innerFence && innerFence.indent >= info.contentStart) {
+          const code = readFencedCode(rows, i, innerFence, info.contentStart);
+          parts.push({ type: 'code', lang: innerFence.lang, text: code.text });
+          i = code.next;
+          continue;
+        }
+        if (indentWidth(rows[i]) > listIndent && !innerFence) {
+          const last = parts[parts.length - 1];
+          if (last && last.type === 'text') last.lines.push(rows[i].trim());
+          else parts.push({ type: 'text', lines: [rows[i].trim()] });
+          i += 1;
+          continue;
+        }
+        break;
+      }
+
+      for (const part of parts) {
+        if (part.type === 'code') li.appendChild(renderCodeBlock(part.lang, part.text));
+        else if (part.type === 'node') li.appendChild(part.node);
+        else lines(part.lines.join('\n'), li);
+      }
+    }
+
+    return { list, next: i };
   }
 
   // A table is a row with a pipe followed by a separator row (|---|---|).
@@ -146,60 +265,17 @@
 
       const fence = matchFence(row);
       if (fence && fence.indent <= 3) {
-        const code = readFencedCode(rows, i, fence);
+        const code = readFencedCode(rows, i, fence, 0);
         parent.appendChild(renderCodeBlock(fence.lang, code.text));
         i = code.next;
         continue;
       }
 
-      const item = row.match(ITEM);
+      const item = matchListItem(row);
       if (item) {
-        const ordered = /\d/.test(item[2]);
-        const listIndent = item[1].length;
-        const list = el(ordered ? 'ol' : 'ul', 'md-list');
-        const entries = [];
-        while (i < rows.length) {
-          if (!rows[i].trim()) {
-            let j = i;
-            while (j < rows.length && !rows[j].trim()) j += 1;
-            if (j >= rows.length) break;
-            const peekItem = rows[j].match(ITEM);
-            if (peekItem && /\d/.test(peekItem[2]) === ordered) {
-              i = j;
-              continue;
-            }
-            if (entries.length && !peekItem && /^[ \t]+\S/.test(rows[j])) {
-              const indent = rows[j].match(/^([ \t]*)/)[1].length;
-              if (indent > listIndent) { i = j; continue; }
-            }
-            break;
-          }
-          const next = rows[i].match(ITEM);
-          if (next && /\d/.test(next[2]) === ordered) {
-            entries.push({ li: list.appendChild(el('li')), parts: [{ type: 'text', lines: [next[3]] }] });
-            i += 1;
-          } else if (entries.length && /^[ \t]+\S/.test(rows[i]) && !next) {
-            const innerFence = matchFence(rows[i]);
-            if (innerFence && innerFence.indent > listIndent) {
-              const code = readFencedCode(rows, i, innerFence);
-              entries[entries.length - 1].parts.push({ type: 'code', lang: innerFence.lang, text: code.text });
-              i = code.next;
-            } else {
-              const parts = entries[entries.length - 1].parts;
-              const last = parts[parts.length - 1];
-              if (last && last.type === 'text') last.lines.push(rows[i].trim());
-              else parts.push({ type: 'text', lines: [rows[i].trim()] });
-              i += 1;
-            }
-          } else break;
-        }
-        for (const entry of entries) {
-          for (const part of entry.parts) {
-            if (part.type === 'code') entry.li.appendChild(renderCodeBlock(part.lang, part.text));
-            else lines(part.lines.join('\n'), entry.li);
-          }
-        }
-        parent.appendChild(list);
+        const res = renderList(rows, i, item.indent);
+        if (res.list) parent.appendChild(res.list);
+        i = res.next;
         continue;
       }
 
@@ -233,7 +309,7 @@
       }
 
       const para = [];
-      while (i < rows.length && rows[i].trim() && !isTopFence(rows[i]) && !ITEM.test(rows[i]) && !HEADING.test(rows[i]) && !startsTable(rows, i)) {
+      while (i < rows.length && rows[i].trim() && !isTopFence(rows[i]) && !matchListItem(rows[i]) && !HEADING.test(rows[i]) && !startsTable(rows, i)) {
         para.push(rows[i]);
         i += 1;
       }
