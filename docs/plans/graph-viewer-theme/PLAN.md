@@ -1,6 +1,6 @@
 ---
 slug: graph-viewer-theme
-status: implementing
+status: verifying
 created: 2026-11-28
 ---
 
@@ -306,7 +306,7 @@ npm --prefix viewer run test:browser -- test/theme-rendering.spec.js test/app-pi
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Implement `buildGraphVars()` and `--graph-*` tokens (Spec §1) and unit + WCAG 2.1 contrast tests (Spec §4.1) | `viewer/pages/theme-palette.js`, `viewer/test/theme.test.js` | standard / gpt-6.1-terra | `wc-1934178a609d-worker` | `node --test viewer/test/theme.test.js`, `node --test machine/test/name-guard.test.js` | done |
 | T2 | Load theme scripts pre-paint, add complete `:root` fallbacks and tokenized flat CSS rules in `viewer/index.html` (Spec §2), and update stale comment in `viewer/pages/picture-export.js` (Spec §3.2) | `viewer/index.html`, `viewer/pages/picture-export.js` | standard / claude-sonnet-5-5 | `wc-1934178a609d-worker-2` | `node --test machine/test/name-guard.test.js`, `npm --prefix viewer run test:browser -- test/app-picture-download.spec.js test/browser.spec.js` | done |
-| T3 | Update and expand `viewer/test/theme-rendering.spec.js` (Spec §4.2) and capture light-mode desktop (1280×900) and phone (390×844) visual verification screenshots | `viewer/test/theme-rendering.spec.js` | standard / claude-sonnet-5-5 (retry 2: sharpened brief after T3-1 hit fails-twice on SVG edge selection) | `wc-1934178a609d-worker-4` | `npm --prefix viewer run test:browser -- test/theme-rendering.spec.js test/app-picture-download.spec.js test/browser.spec.js` | in-progress |
+| T3 | Update and expand `viewer/test/theme-rendering.spec.js` (Spec §4.2) and capture light-mode desktop (1280×900) and phone (390×844) visual verification screenshots | `viewer/test/theme-rendering.spec.js` | standard / claude-sonnet-5-5 (retry 2: sharpened brief after T3-1 hit fails-twice on SVG edge selection) | `wc-1934178a609d-worker-4` | `npm --prefix viewer run test:browser -- test/theme-rendering.spec.js test/app-picture-download.spec.js test/browser.spec.js` | done |
 
 ## Log
 
@@ -320,3 +320,10 @@ npm --prefix viewer run test:browser -- test/theme-rendering.spec.js test/app-pi
 - 2026-11-28 — Choice: T2, `viewer/pages/picture-export.js`: worded the replacement comment to describe the graph frame as its own themed document that can briefly differ from the page's theme.
 - 2026-11-28 — T2 accepted (band: scout): added pre-paint theme bootstrap, complete Default Dark `:root` fallbacks, and flat-specificity tokenized CSS in `viewer/index.html`, and updated the stale comment in `viewer/pages/picture-export.js`; `name-guard.test.js` (2/2) and `app-picture-download.spec.js` + `browser.spec.js` (132/132) pass.
 - 2026-11-28 — T3 attempt 1 (`wc-1934178a609d-worker-3`, `gpt-6.1-terra`) stopped at fails-twice guardrail on SVG edge selection; stopped worker and dispatched fresh attempt T3-2 (`wc-1934178a609d-worker-4`, standard / `claude-sonnet-5-5`) with sharpened Playwright SVG selection/fixture guidance.
+- 2026-11-28 — Choice: T3, `viewer/test/theme-rendering.spec.js`: gave the graph frame Default Dark via `wcTheme.acquire()`/`preview()` in the iframe-ownership test so polling cannot repaint it.
+- 2026-11-28 — Choice: T3, `viewer/test/theme-rendering.spec.js`: unhid `#select-toggle` by clearing `hidden` rather than emulating touch so the same code runs in Firefox.
+- 2026-11-28 — Choice: T3, `viewer/test/theme-rendering.spec.js`: put Default Dark `needs-you` text in its own test because it requires a run graph.
+- 2026-11-28 — Choice: T3, `viewer/test/theme-rendering.spec.js`: compared every `var(--...)` referenced by the viewer stylesheet against the palette's Default Dark values in the uncached fallback test.
+- 2026-11-28 — Choice: T3, `viewer/test/theme-rendering.spec.js`: saved Dark + Forest from a second tab in the same browser context in the live Settings update test.
+- 2026-11-28 — Choice: T3, visual screenshots: desktop screenshot uses a run picture with one selected node (no selected edge since multi-selection suppresses the detail panel); phone screenshot uses a plain graph to match the mockup's vertical layout.
+- 2026-11-28 — T3 accepted (band: bigger-scout): updated and expanded `viewer/test/theme-rendering.spec.js` for all Spec §4.2 cases and posted desktop (1280×900) and phone (390×844) light-mode screenshots paired with their mockups; 178/178 browser tests pass in Chromium and Firefox. Wrote `COMPLETION.md` and set `status: verifying`.
