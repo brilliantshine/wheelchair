@@ -1280,6 +1280,41 @@ test('a failed event submit records its delivery id and leaves its queue for a l
   });
 });
 
+test('submit IDs survive a failed delivery and differ for the next message', async () => {
+  await withContext(async (context) => {
+    const made = await thread(context);
+    const lead = made.sessions[0];
+    await api(context, `/threads/${made.id}/messages`, { method: 'POST', body: { text: 'Retry me.' } });
+    const hub = new Hub({ stateDir: context.state });
+    let stored = await hub.thread(made.id);
+    stored.sessions[0].turn_ended = true;
+    await hub.save(stored);
+    const calls = [];
+    const call = hub.call.bind(hub);
+    hub.call = async (...args) => { calls.push(args); return call(...args); };
+    context.machine.submitOk = false;
+    assert.equal(await hub.deliver(stored, lead.name), false);
+    stored = await hub.thread(made.id);
+    assert.equal(stored.sessions[0].queue[0].submit_id, calls[0][3].submit_id);
+    context.machine.submitOk = true;
+    assert.equal(await hub.deliver(stored, lead.name), true);
+    stored = await hub.thread(made.id);
+    stored.sessions[0].turn_ended = true;
+    stored.sessions[0].queue.push({ text: 'Another message.', source: 'user' });
+    await hub.save(stored);
+    assert.equal(await hub.deliver(stored, lead.name), true);
+    assert.equal(calls.length, 3);
+    for (const [, url, method, body, timeout] of calls) {
+      assert.equal(url, `/v1/sessions/${encodeURIComponent(lead.name)}/submit`);
+      assert.equal(method, 'POST');
+      assert.ok(typeof body.submit_id === 'string' && body.submit_id.length > 0);
+      assert.equal(timeout, 10_000);
+    }
+    assert.equal(calls[0][3].submit_id, calls[1][3].submit_id);
+    assert.notEqual(calls[1][3].submit_id, calls[2][3].submit_id);
+  });
+});
+
 test('a failed result-card submit is accepted, queued, and never rejected', async () => {
   await withContext(async (context) => {
     const made = await thread(context);
