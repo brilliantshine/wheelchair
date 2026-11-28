@@ -49,7 +49,7 @@ Note on mockup details: the mockups illustrate the agreed light-mode hierarchy a
    Do **not** modify `PRESETS`, `status`, or `deriveAccent()`'s existing token formulas or surface lists (including `--accent-vis`), so main app pages are unaffected.
 
 2. **Emit graph-viewer CSS custom properties from `resolveTheme()`:**
-   Add a pure helper `buildGraphVars(presetId, resolvedMode, effectiveAccent, surfaces, semantic, derived)` called inside `resolveTheme()` and merged into `vars`:
+   Add a pure helper `buildGraphVars(presetId, resolvedMode, effectiveAccent, surfaces, semantic, derived)` called inside `resolveTheme()` and merged into `vars`. Because `theme.js` sets every key in `resolved.vars` on `document.documentElement`, non-graph pages also receive these `--graph-*` custom properties as inert variables; nothing in their stylesheets reads them and nothing visible changes on those pages.
 
    - **Literal Default Dark special case** (`presetId === 'default' && resolvedMode === 'dark' && effectiveAccent === '#5b9dd9'`):
      "Default Dark preservation" refers to Wheelchair's default dark theme (Default preset, Dark mode, default `#5b9dd9` accent — the same boundary as `deriveAccent()` at `viewer/pages/theme-palette.js:274`). It preserves every existing Default Dark graph color and opacity verbatim (except `needs-you` text, which uses `--bad-text: #e09a96` per Decision #5):
@@ -181,7 +181,7 @@ Note on mockup details: the mockups illustrate the agreed light-mode hierarchy a
    - Assert Default Dark with a custom accent (`#ffffff`, `#000000`, `#10b981`) does not take the literal Default Dark special case (uses computed `--graph-marquee-bg`, `--graph-select-active-border: --accent-vis`, and `1` opacities).
    - Assert WCAG 2.1 contrast across all 6 presets × `dark`/`light` × all 13 `edges` accents:
      - `--ink`, `--dim`, `--graph-warn`, `--graph-status-in-progress`, `--graph-status-done`, `--bad-text` >= 4.5:1 on `--graph-node-bg`.
-     - `--dim` >= 4.5:1 on `--graph-child-disabled-bg`.
+     - `--dim` >= 4.5:1 on `--graph-child-disabled-bg` for every non-Default-Dark combination (literal Default Dark preserves `#8b929e` on `#2c3340` verbatim at 4.05:1 and is checked by the exact-color assertion above).
      - `--graph-child-text` >= 4.5:1 on `--graph-child-bg` and `--graph-child-stroke` >= 3.0:1 on `--bg`, `--graph-node-bg`, and `--graph-child-bg` (for literal Default Dark, `--graph-child-text` `#5b9dd9` on `#2c3340` is preserved verbatim at 4.39:1).
      - `--accent-vis` >= 3.0:1 on `--bg`, `--graph-node-bg`, `--graph-node-selected-bg`, and `--panel`.
      - `--ink` >= 4.5:1 on `--graph-btn-hover`; `--graph-select-active-ink` >= 4.5:1 on `--accent`; `--graph-select-active-border` >= 3.0:1 on `--panel`; and for all non-Default-Dark combinations, `--graph-select-active-hover-ink` >= 4.5:1 on `--graph-select-active-hover-bg` and `--graph-select-active-hover-border` >= 3.0:1 on `--panel`.
@@ -191,8 +191,9 @@ Note on mockup details: the mockups illustrate the agreed light-mode hierarchy a
 2. **Browser tests (`viewer/test/theme-rendering.spec.js` — runs in both Chromium and Firefox via `viewer/test/firefox-specs.js`):**
    - Update the cross-page Picture iframe assertion (`viewer/test/theme-rendering.spec.js:155-158`) so it verifies the embedded graph iframe now renders in light mode (`data-theme-mode="light"` and light `--bg` matching `LIGHT_BG`, rather than dark luminance `< 0.05`).
    - Update the light Picture + graph PNG export test (`viewer/test/theme-rendering.spec.js:472-491`) so it asserts:
-     - The embedded graph iframe on a light-mode Picture page renders with the saved light theme (`data-theme-mode="light"`, light `--bg` on `svg#canvas`, `--panel` node fill, `--accent-vis` selection/edge/handle/leader strokes, `opacity: 1` on selected edge handle, detail leader, and edge leader, `--bad-text` on `needs-you`, and selected/run-status stroke priority intact).
+     - The embedded graph iframe on a light-mode Picture page renders with the saved light theme (`data-theme-mode="light"`, light `--bg` on `svg#canvas`, `--panel` node fill, `--accent-vis` stroke on selected node/edge/detail-leader, `--accent-vis` fill on selected edge handle, `--graph-stroke` stroke on edge leader, and `opacity: 1` on selected edge handle, detail leader, and edge leader).
      - Exporting the graph PNG paints the light theme's `--bg` canvas background and light node artwork (pixel check).
+   - Seed/open a run-graph fixture containing a `needs-you` node (with both unselected and `.selected` states) to verify `--bad-text` fill on `.status-tag.status-needs-you` / `.needs-text`, and verify `.node.run-status-needs-you .node-box` stroke (`--bad`) still wins over `.node.selected .node-box` stroke (`--accent-vis`) in light mode (confirming flat selector specificity).
    - Add an explicit iframe-ownership PNG export regression test where the parent Picture page and the graph iframe hold deliberately different themes (e.g., light Picture page while the graph iframe is dark) and verify the exported PNG background matches the graph iframe's `--bg`, not the parent Picture page's background.
    - Verify Default Dark graph rendering preserves exact Default Dark colors (`#21252c` node fill, `#2b3140` selected node fill, `#2c3340` child badge fill, `#d8b45f` fork/inferred amber, `#2b3542`/`#14161a`/`#5b9dd9` active Select hover pair, `.85`/`.9`/`.8`/`.6` opacities) and uses `#e09a96` (`--bad-text`) for `needs-you` text.
    - Verify Default Light with `#ffffff` and `#000000` custom accents keeps selected node stroke, selected edge + handle (`opacity: 1`), detail leader (`opacity: 1`), edge leader (`opacity: 1`), disabled child badge (`--dim` on `--graph-child-disabled-bg`), and `#select-toggle.active` + `:hover` (border >= 3.0:1 against `--panel`, text >= 4.5:1) readable/visible.
@@ -248,7 +249,7 @@ npm --prefix viewer run test:browser -- test/theme-rendering.spec.js test/app-pi
 
 ### Round 2 — 2026-11-28
 
-**Lanes:** *(pending Round 2 reviewer results)*
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 1:**
 - Left `deriveAccent()` untouched (§1.1, Decision #8) and added graph-only `--graph-child-stroke` in `buildGraphVars()`.
@@ -257,6 +258,22 @@ npm --prefix viewer run test:browser -- test/theme-rendering.spec.js test/app-pi
 - Clarified Default Dark preservation scope (`default` + `dark` + `#5b9dd9`) in §1.2 and added the Mockups authority note (button hover, detail shadow, single `var(--graph-stroke)` arrowhead marker).
 - Updated §4.2 to cover `viewer/test/theme-rendering.spec.js:155-158`, add a mismatched parent/frame PNG export ownership test, and cover disabled child badge + edge leader + active Select hover.
 - Added `node --test machine/test/name-guard.test.js` to §6 Validation commands.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Merging `--graph-*` tokens into `resolveTheme().vars` sets inert `--graph-*` inline properties on non-graph pages | upheld | Documented in §1.2 that `--graph-*` properties on non-graph pages are inert with no visible effect |
+| mechanics | blocking | `--dim` (`#8b929e`) on `--graph-child-disabled-bg` (`#2c3340`) in literal Default Dark is 4.05:1, so a 4.5:1 assertion would fail on literal Default Dark | upheld | Scoped §4.1's 4.5:1 `--dim` on `--graph-child-disabled-bg` assertion to non-Default-Dark combinations; literal Default Dark is verified by exact-color assertion |
+| mechanics | minor | §4.2 grouped handles and leaders under `--accent-vis` strokes instead of naming exact CSS properties | upheld | Spelled out `--accent-vis` `fill` on selected edge handle, `--accent-vis` `stroke` on detail leader, and `--graph-stroke` `stroke` on edge leader in §4.2 |
+| mechanics | minor | Existing Picture test seeds a plain graph and cannot exercise `needs-you` text or selected run-status stroke override | upheld | Specified a run-graph fixture with a `needs-you` node (selected and unselected) in §4.2 |
+
+### Round 3 — 2026-11-28
+
+**Lanes:** *(pending Round 3 reviewer results)*
+
+**Changed since Round 2:**
+- Noted in §1.2 that `--graph-*` vars set by `theme.js` on non-graph pages are inert.
+- Scoped §4.1's 4.5:1 `--dim` on `--graph-child-disabled-bg` assertion to non-Default-Dark combinations (literal Default Dark stays verified by exact-color assertion at 4.05:1).
+- Spelled out exact computed properties (`fill` vs `stroke`) for selected edge handle, detail leader, and edge leader in §4.2, and added a run-graph fixture with a `needs-you` node for `needs-you` text and selected run-status stroke assertions.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -277,3 +294,4 @@ npm --prefix viewer run test:browser -- test/theme-rendering.spec.js test/app-pi
 - 2026-11-28 — Plan created after `IDEA.md` confirmed and `MAP.md` / `docs/maps/graph-viewer-theme.md` completed.
 - 2026-11-28 — Open questions Q1, overlap with 28980f4e8feb, and Q2 (mockups) settled; Spec finalized and moved to `ready-for-review`.
 - 2026-11-28 — Round 1 triaged (3 blocking, 9 minor upheld; 1 minor declined); all 12 counted findings resolved in Spec and Round 2 launched.
+- 2026-11-28 — Round 2 triaged (1 blocking, 3 minor upheld); all 4 counted findings resolved in Spec and Round 3 launched.
