@@ -25,6 +25,14 @@
       <span id="nt-found-error" class="hint warn" hidden></span>
       <span id="nt-no-folder" class="hint" hidden>Set a default project folder in <a href="/wheelchair/app/settings#threads">Settings</a></span>
       <span id="nt-empty" class="hint" hidden>Nothing to pick yet. Save a directory below.</span></div>
+    <div class="field"><label for="nt-verification">Verification</label>
+      <select id="nt-verification" aria-describedby="nt-verification-hint">
+        <option value="">Project default (Full)</option>
+        <option value="full">Full</option>
+        <option value="quick">Quick</option>
+        <option value="skip">Skip</option>
+      </select>
+      <span class="hint"><span id="nt-verification-hint"></span> <a href="/wheelchair/app/settings#threads">Verification defaults in Settings</a></span></div>
     <div class="field"><label for="nt-message">First message (optional)</label>
       <textarea id="nt-message" rows="4"></textarea>
       <div id="attachments" class="attachments"></div>
