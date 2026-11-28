@@ -53,7 +53,7 @@ test('graph default dark tokens and custom accents', () => {
   }
 });
 test('graph token and contrast matrix', () => {
-  for (const preset of palette.PRESETS) for (const mode of ['dark','light']) for (const accent of edges) {
+  for (const preset of palette.PRESETS) for (const mode of ['dark','light']) for (const accent of [...edges, '#f8ffff']) {
     const v=palette.resolveTheme({preset:preset.id,mode,accent}).vars;
     const literal=preset.id==='default' && mode==='dark' && accent==='#5b9dd9';
     for (const key of Object.keys(defaultGraph)) assert.ok(Object.hasOwn(v,key),`${preset.id} ${mode} ${accent} missing ${key}`);
@@ -63,6 +63,7 @@ test('graph token and contrast matrix', () => {
       if (!literal || !['--dim','--graph-status-in-progress','--graph-status-done'].includes(fg)) check(fg,'--graph-node-selected-bg');
     }
     assert.notEqual(v['--graph-node-selected-bg'],v['--graph-node-bg']);
+    if (!literal) check('--graph-node-selected-bg','--graph-node-bg',1.05);
     if (!literal) { check('--dim','--graph-child-disabled-bg'); check('--graph-child-text','--graph-child-bg'); }
     for (const bg of ['--bg','--graph-node-bg','--graph-child-bg']) check('--graph-child-stroke',bg,3);
     for (const bg of ['--bg','--graph-node-bg','--graph-node-selected-bg','--panel']) check('--accent-vis',bg,3);

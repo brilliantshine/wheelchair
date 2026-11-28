@@ -296,7 +296,7 @@
     const [r, g, b] = rgb(derived['--accent']);
     return {
       '--graph-stroke':surfaces['--idle'], '--graph-node-bg':nodeBg,
-      '--graph-node-selected-bg':derived['--accent-soft'] === nodeBg ? surfaces[dark ? '--panel' : '--panel-2'] : derived['--accent-soft'],
+      '--graph-node-selected-bg':contrast(derived['--accent-soft'], nodeBg) < 1.05 ? (resolvedMode === 'dark' ? surfaces['--panel'] : surfaces['--panel-2']) : derived['--accent-soft'],
       '--graph-child-bg':derived['--accent-chip'], '--graph-child-stroke':accessible(effectiveAccent,[surfaces['--bg'],nodeBg,derived['--accent-chip']],3,resolvedMode,surfaces['--ink']),
       '--graph-child-text':derived['--accent-text'], '--graph-child-disabled-bg':nodeBg, '--graph-warn':semantic['--warn'], '--graph-btn-hover':surfaces['--line'],
       '--graph-select-active-ink':derived['--accent-ink'], '--graph-select-active-border':derived['--accent-vis'],
