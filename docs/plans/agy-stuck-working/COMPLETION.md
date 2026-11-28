@@ -1,8 +1,11 @@
 ---
 slug: agy-stuck-working
 date: 2026-11-28
-implemented-by: standard / gpt-6.1-terra (T1, T2, T3), light / gpt-6-luna (T4)
-verified-by: []
+implemented-by: standard / gpt-6.1-terra (T1, T2, T3), light / gpt-6-luna (T4, R1-1)
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra, light / gpt-6-luna
 ---
 
 # Completion Report — Stop Antigravity sessions from getting stuck working
@@ -59,4 +62,12 @@ All accepted risks from `PLAN.md` Accepted Risks apply as designed:
 
 ## Remediation rounds
 
-*(None yet.)*
+### Remediation 1
+
+- **Attempt 1 verdict:** `FAIL` on commit `ce487bbc28821993271b9d763ec70bc7fbec1aea` (1 gap: `working.txt` and `pasted-pending.txt` were hand-written rather than captured from a live `agy` 1.5.19 session, and `machine/test/fixtures/agy/README.md` was unchanged).
+- **Fix (`R1-1`, `light / gpt-6-luna`, commit `4b9636ad`):** Captured real live `agy` 1.5.19 panes via `tmux capture-pane -p -J` (100×30 pane, email redacted to `user@example.com`, workspace path redacted to `/tmp/agy-fixture`), replaced `machine/test/fixtures/agy/working.txt` and `machine/test/fixtures/agy/pasted-pending.txt` byte-for-byte, and documented both captures in `machine/test/fixtures/agy/README.md`.
+- **Re-validation:**
+  - `node --test machine/test/connectors-contract.test.js`: 6/6 pass (exit 0)
+  - `node --test machine/test/name-guard.test.js`: 2/2 pass (exit 0)
+  - `node --test machine/test/agy-submit-recovery.test.js`: 12/12 pass (exit 0)
+  - `node --test machine/test/service.test.js`: 132/132 pass (exit 0)
