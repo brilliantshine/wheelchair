@@ -1,9 +1,12 @@
 ---
 slug: agy-stuck-working
 date: 2026-11-28
-implemented-by: standard / gpt-6.1-terra (T1, T2, T3), light / gpt-6-luna (T4, R1-1)
+implemented-by: standard / gpt-6.1-terra (T1, T2, T3), light / gpt-6-luna (T4, R1-1, R2-1)
 verified-by:
   - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra, light / gpt-6-luna
+  - round: 2
     lane: claude / claude-opus-5-5
     checks: standard / gpt-6.1-terra, light / gpt-6-luna
 ---
@@ -71,3 +74,15 @@ All accepted risks from `PLAN.md` Accepted Risks apply as designed:
   - `node --test machine/test/name-guard.test.js`: 2/2 pass (exit 0)
   - `node --test machine/test/agy-submit-recovery.test.js`: 12/12 pass (exit 0)
   - `node --test machine/test/service.test.js`: 132/132 pass (exit 0)
+
+### Remediation 2
+
+- **Attempt 2 verdict:** Verifier returned `VERDICT: PASS` (0 gaps) on commit `6cd9d857f483e325dc4a06ff321262ffefc98239`, but `bash test-support/full-run.sh` failed in the `machine` suite (`exit 1`) on existing unit tests that construct `Object.create(MachineService.prototype)` without running the constructor, plus two `kimi-turns.test.js` assertions expecting `session.end_reason` (`'lost'`) from `submit()`.
+- **Fix (`R2-1`, `light / gpt-6-luna`, commit `62711b26`):** Guarded/lazy-initialized runtime submit `Map`/`Set` fields and timing defaults in `machine/service.js` (`clearSubmitState`, `checkReady`, `pollReadiness`, `submit`, `runSubmit`, `raw`, `hook`) and restored throwing `new Error(session.end_reason)` with `{ status: 409 }` in `runSubmit`'s `assertLive()`.
+- **Re-validation:**
+  - `node --test machine/test/kimi-turns.test.js`: 24/24 pass (exit 0)
+  - `node --test machine/test/steps-turn-end.test.js`: 1/1 pass (exit 0)
+  - `node --test machine/test/switch.test.js`: 4/4 pass (exit 0)
+  - `node --test machine/test/agy-submit-recovery.test.js`: 12/12 pass (exit 0)
+  - `node --test machine/test/name-guard.test.js`: 2/2 pass (exit 0)
+  - `bash machine/test/run.sh`: exit 0 (1002/1002 passed, 0 failed)
