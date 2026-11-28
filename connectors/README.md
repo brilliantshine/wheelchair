@@ -73,6 +73,9 @@ These are called only when present; they need no flag in the manifest.
 
 | Member | Signature | Purpose |
 |---|---|---|
+| `submitBaseline` | `submitBaseline(session, pane)` returns `{ bound, transcriptSize, wasBusy, wasIdle, inputBox, hasPendingText }` | Captures pre-submit state before pasting into tmux. |
+| `submitCheck` | `submitCheck(session, pane, baseline, text)` returns `'accepted'`, `'pending-enter'`, `'dropped'`, or `'inconclusive'` | Checks whether the message was accepted, remains in the input box, was dropped, or cannot be determined. |
+| `idleTurnState` | `idleTurnState(session, pane)` returns `{ state: 'idle-finished', event }`, `{ state: 'busy' }`, or `{ state: 'unknown' }` | Checks for a finished active turn during readiness polling; pass its event to `service.hook(session.name, event)`. |
 | `sandboxWrapTool` | `sandboxWrapTool(command, { worktree, toolDir })` returns an argv array | Runs a folder tool inside the tool's sandbox confined to `worktree`, with `toolDir` as its working directory. |
 | `shellToolsOnly` | `shellToolsOnly(session)` returns a boolean | Whether folder scripts require shell calls. |
 | `keyedToolsReason` | `keyedToolsReason(session)` returns text or `null` | Why keyed folder tools cannot run in this session. |
