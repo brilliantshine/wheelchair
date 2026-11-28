@@ -449,6 +449,9 @@ New test file `machine/test/agy-submit-recovery.test.js` (using `test-support/ru
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Connector contract, README, Antigravity `submitBaseline`/`submitCheck`/`idleTurnState` + duplicate-Stop guard, live fixtures, contract unit test | `connectors/contract.js`, `connectors/README.md`, `connectors/agy/machine.js`, `machine/test/connectors-contract.test.js`, `machine/test/fixtures/agy/{working,pasted-pending}.txt`, `machine/test/fixtures/agy/README.md` | standard / gpt-6.1-terra | `wc-4d34a3580cd0-worker` | `node --test machine/test/connectors-contract.test.js` && `node --test machine/test/name-guard.test.js` | in_progress |
+| T2 | Hub `/submit` stable `submit_id` and 10 s timeout + retry test | `viewer/app/sessions.js`, `viewer/test/app-hub.test.js` | standard / gpt-6.1-terra | `wc-4d34a3580cd0-worker-2` | `node --test viewer/test/app-hub.test.js` && `node --test machine/test/name-guard.test.js` | in_progress |
+| T3 | `tricky` Machine service hardened `submit()`, durable `checkReady()`, `raw()` Enter tracking, `hook()` `turn_active`/`turnEndSeq`, `pollReadiness()` idle recovery, `service.test.js` fixture updates, and `agy-submit-recovery.test.js` | `machine/service.js`, `machine/test/service.test.js`, `machine/test/agy-submit-recovery.test.js` | standard (after T1) | — | `node --test machine/test/connectors-contract.test.js` && `node --test machine/test/name-guard.test.js` && `node --test machine/test/service.test.js` && `node --test machine/test/agy-submit-recovery.test.js` | pending |
 
 ## Log
 
