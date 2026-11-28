@@ -1,8 +1,9 @@
 'use strict';
 
 // Theme rendering across the signed-in pages (docs/plans/theme-options, Spec §7.4): the saved
-// theme applied by the real hub, readable contrast on the accent-coloured parts, and the things
-// that stay dark (terminal, graph frames and their export, sign-in).
+// theme applied by the real hub, readable contrast on the accent-coloured parts, the graph viewer and its
+// PNG export (docs/plans/graph-viewer-theme, Spec §4.2), and what the theme leaves alone (terminal,
+// sign-in).
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
@@ -155,7 +156,8 @@ test('a saved light theme with a custom accent applies to every signed-in page',
   await open(page, `/app/picture?thread=${made.id}&card=${graph.id}`, saved);
   const frame = page.frameLocator('iframe.picture-frame');
   await expect(frame.locator('.node').first()).toBeVisible();
-  expect(await frame.locator('body').evaluate((n) => window.__color.luminance(window.__color.parse(getComputedStyle(n).backgroundColor)))).toBeLessThan(0.05);
+  await expect(frame.locator('html')).toHaveAttribute('data-theme-mode', 'light');
+  expect(await tokenRgb(frame, '--bg')).toBe(LIGHT_BG);
   await openAgents(page, saved);
   expect(await cssVar(page, '--accent')).toBe(EMERALD);
   await expect(page.locator('body')).toHaveCSS('background-color', LIGHT_BG);
@@ -469,24 +471,343 @@ test('with a background picture in light mode the content surfaces stay opaque',
   await expect(page.locator('.card-question').first()).toHaveCSS('background-color', panel);
 });
 
-test('a graph exported from a light Picture page keeps the dark canvas of its frame', async ({ page }) => {
-  const { made, graph } = await seedThread(page);
-  const saved = await setTheme(page, { accent: EMERALD });
-  await open(page, `/app/picture?thread=${made.id}&card=${graph.id}`, saved);
-  await expect(page.locator('body')).toHaveCSS('background-color', LIGHT_BG);
+// ---- graph viewer (docs/plans/graph-viewer-theme, Spec §4.2) ----
+
+const node = (id, x, y, extra = {}) => ({ id, label: id, kind: 'step', exclusive: false, ref: null, note: null, graph: null, x, y, ...extra });
+const edge = (from, to, extra = {}) => ({ id: `${from}->${to}`, from, to, label: '', kind: 'data', value: null, inferred: false, note: null, ...extra });
+const graphOf = (nodes, edges, extra = {}) => ({ schema: 1, title: 'Themed', source: 'code-read', source_detail: 'test',
+  explanation: null, groups: [], nodes, edges, ...extra });
+// `mid` is boxed in above and below, so its detail panel overlaps and carries a leader; `mid` and `side`
+// are too close for their label, which therefore sits off its line with an edge leader.
+const THEMED = graphOf(
+  [node('top', 0, 0, { graph: 'child' }),
+    node('mid', 0, 88, { exclusive: true, graph: 'gone', ref: 'a.md:1', note: 'A note.' }),
+    node('low', 0, 176), node('side', 214, 88)],
+  [edge('top', 'mid', { label: 'hands on' }), edge('mid', 'low', { label: 'next', kind: 'sequence' }),
+    edge('mid', 'side', { label: 'a long label that cannot fit between them', value: 'v', inferred: true })]);
+const runNode = (id, x, status, needs = null) => node(id, x, 0, { task: `T-${id}`, status, needs });
+const RUN = graphOf([runNode('finished', 0, 'done'), runNode('blocked', 320, 'needs-you', 'Choose the audience')], [], { run: true });
+const DEFAULT_DARK = { mode: 'dark', preset: 'default', accent: null };
+
+async function seedGraph(graph) {
+  const made = await ctx.make({ cli: 'claude' });
+  const worktree = path.join(ctx.state, 'worktree');
+  const dir = path.join(worktree, 'docs/plans/dark/graphs');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'themed.json'), JSON.stringify(graph));
+  await fs.writeFile(path.join(dir, 'child.json'), JSON.stringify(graphOf([node('inside', 0, 0)], [])));
+  await ctx.patch(made.id, (t) => { t.worktree = worktree; t.slug = 'dark'; });
+  const card = await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'themed', title: 'Themed', format: 'graph' });
+  return { route: `/app/picture?thread=${made.id}&card=${card.id}`, file: path.join(dir, 'themed.json') };
+}
+async function graphFrame(page, saved) {
   const frame = page.frameLocator('iframe.picture-frame');
   await expect(frame.locator('.node').first()).toBeVisible();
-  const frameBg = await frame.locator('html').evaluate((n) => window.__color.parse(getComputedStyle(n).getPropertyValue('--bg').trim()).slice(0, 3));
+  await expect(frame.locator('html')).toHaveAttribute('data-theme-mode', saved.mode);
+  return frame;
+}
+async function openGraph(page, graph, theme) {
+  const saved = await setTheme(page, theme);
+  const seeded = await seedGraph(graph);
+  await open(page, seeded.route, saved);
+  return { saved, ...seeded, frame: await graphFrame(page, saved) };
+}
+
+// `scope` is a page or a frame locator; the colour comes back as the browser's rgb() form.
+const token = (scope, name) => scope.locator('html').evaluate((n, v) => getComputedStyle(n).getPropertyValue(v).trim(), name);
+const tokenRgb = async (scope, name) => scope.locator('html').evaluate((n, v) => {
+  const value = getComputedStyle(n).getPropertyValue(v).trim();
+  if (!value) return `${v} is not set`;
+  const [r, g, b] = window.__color.parse(value);
+  return `rgb(${r}, ${g}, ${b})`;
+}, name);
+// Contrast between two computed colours, each read as [selector, property] or a custom property name.
+const ratioIn = (scope, first, second) => scope.locator('html').evaluate((html, [a, b]) => {
+  const read = (spec) => window.__color.parse(Array.isArray(spec)
+    ? getComputedStyle(document.querySelector(spec[0])).getPropertyValue(spec[1])
+    : getComputedStyle(html).getPropertyValue(spec).trim());
+  return window.__color.ratio(read(a), read(b));
+}, [first, second]);
+
+const nodeBox = (frame, id) => frame.locator(`g.node[data-id="${id}"] rect.node-box`);
+const edgePart = (frame, id, part) => frame.locator(`g.edge[data-id="${id}"] ${part}`);
+async function clickAt(page, locator, dy) {
+  const box = await locator.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + (dy ?? box.height / 2));
+  await page.mouse.move(0, 0);
+}
+// Near the top of the box, clear of its child badge.
+async function selectNode(page, frame, id) {
+  await clickAt(page, nodeBox(frame, id), 12);
+  await expect(frame.locator(`g.node[data-id="${id}"]`)).toHaveClass(/\bselected\b/);
+}
+async function selectEdge(page, frame, id) {
+  await clickAt(page, frame.locator(`rect.edge-label-bg[data-id="${id}"]`));
+  await expect(frame.locator(`g.edge[data-id="${id}"]`)).toHaveClass(/\bselected\b/);
+}
+// The topbar's Select button only shows on touch; its colours are what is under test here.
+async function activeSelect(page, frame) {
+  const button = frame.locator('#select-toggle');
+  await button.evaluate((n) => { n.hidden = false; });
+  await button.click();
+  await expect(button).toHaveClass(/\bactive\b/);
+  await page.mouse.move(0, 0);
+  return button;
+}
+
+// Downloads the PNG and counts the pixels of each rgb() colour asked for; `corner` is the canvas background.
+async function exportPixels(page, colours) {
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#download').click()]);
   const bytes = await fs.readFile(await download.path());
   // The page's CSP blocks fetching a data: URL, so the PNG is decoded from bytes.
-  const corner = await page.evaluate(async (b64) => {
+  return page.evaluate(async ({ b64, colours }) => {
     const raw = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
     const bitmap = await createImageBitmap(new Blob([raw], { type: 'image/png' }));
     const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height;
     const g = canvas.getContext('2d'); g.drawImage(bitmap, 0, 0);
-    return Array.from(g.getImageData(0, 0, 1, 1).data).slice(0, 3);
-  }, bytes.toString('base64'));
-  expect(corner).toEqual(frameBg);
-  expect(Math.max(...corner)).toBeLessThan(64);
+    const data = g.getImageData(0, 0, canvas.width, canvas.height).data;
+    const counts = colours.map(() => 0);
+    for (let p = 0; p < data.length; p += 4) {
+      const at = colours.indexOf(`rgb(${data[p]}, ${data[p + 1]}, ${data[p + 2]})`);
+      if (at !== -1) counts[at]++;
+    }
+    return { corner: `rgb(${data[0]}, ${data[1]}, ${data[2]})`, counts };
+  }, { b64: bytes.toString('base64'), colours });
+}
+// A node box is 200x74 and drawn at 2x, so one box alone leaves far more flat pixels than this.
+const BOX_PIXELS = 5000;
+
+test('a graph on a light Picture page renders and exports in the saved light theme', async ({ page }) => {
+  const { frame } = await openGraph(page, THEMED, { accent: EMERALD });
+  await expect(page.locator('body')).toHaveCSS('background-color', LIGHT_BG);
+  await expect(frame.locator('html')).toHaveAttribute('data-theme-mode', 'light');
+  await expect(frame.locator('svg#canvas')).toHaveCSS('background-color', LIGHT_BG);
+  const panel = await tokenRgb(frame, '--panel');
+  await expect(nodeBox(frame, 'low')).toHaveCSS('fill', panel);
+  const vis = await tokenRgb(frame, '--accent-vis');
+  const leader = frame.locator('line.edge-leader[data-id="mid->side"]');
+  await expect(leader).toHaveCSS('stroke', await tokenRgb(frame, '--graph-stroke'));
+  await expect(leader).toHaveCSS('opacity', '1');
+
+  // A node alone: selecting a node and an edge together would suppress the detail panel.
+  await selectNode(page, frame, 'mid');
+  await expect(nodeBox(frame, 'mid')).toHaveCSS('stroke', vis);
+  await expect(frame.locator('.detail.overlapping')).toHaveCount(1);
+  await expect(frame.locator('.detail-leader')).toHaveCSS('stroke', vis);
+  await expect(frame.locator('.detail-leader')).toHaveCSS('opacity', '1');
+
+  await selectEdge(page, frame, 'mid->side');
+  await expect(edgePart(frame, 'mid->side', '.edge-line')).toHaveCSS('stroke', vis);
+  for (const end of ['from', 'to']) {
+    const handle = edgePart(frame, 'mid->side', `.edge-handle[data-end="${end}"]`);
+    await expect(handle).toHaveCSS('fill', vis);
+    await expect(handle).toHaveCSS('opacity', '1');
+  }
+  await expect(leader).toHaveCSS('stroke', await tokenRgb(frame, '--graph-stroke'));
+  await expect(leader).toHaveCSS('opacity', '1');
+
+  await frame.locator('#clear-selection').click();
+  await expect(frame.locator('.selected')).toHaveCount(0);
+  const png = await exportPixels(page, [LIGHT_BG, panel]);
+  expect(png.corner).toBe(LIGHT_BG);
+  expect(png.counts[0], 'background pixels').toBeGreaterThan(BOX_PIXELS);
+  expect(png.counts[1], 'light node pixels').toBeGreaterThan(BOX_PIXELS);
+});
+
+test('run statuses keep their text colour, status stroke and a distinct selected fill in light mode', async ({ page }) => {
+  const { frame } = await openGraph(page, RUN, { accent: '#ffffff' });
+  const badText = await tokenRgb(frame, '--bad-text');
+  await expect(frame.locator('.status-tag.status-needs-you')).toHaveCSS('fill', badText);
+  await expect(frame.locator('.needs-text').first()).toHaveCSS('fill', badText);
+  const vis = await tokenRgb(frame, '--accent-vis');
+  const plain = await tokenRgb(frame, '--graph-node-bg');
+  const chosen = await tokenRgb(frame, '--graph-node-selected-bg');
+  expect(chosen).not.toBe(plain);
+  for (const [id, stroke] of [['finished', '--good'], ['blocked', '--bad']]) {
+    const status = await tokenRgb(frame, stroke);
+    expect(status, id).not.toBe(vis);
+    await expect(nodeBox(frame, id), id).toHaveCSS('fill', plain);
+    await expect(nodeBox(frame, id), id).toHaveCSS('stroke', status);
+    await selectNode(page, frame, id);
+    await expect(nodeBox(frame, id), id).toHaveCSS('fill', chosen);
+    await expect(nodeBox(frame, id), id).toHaveCSS('stroke', status);
+    if (id === 'blocked') {
+      await expect(frame.locator('.status-tag.status-needs-you')).toHaveCSS('fill', badText);
+      await expect(frame.locator('g.node[data-id="blocked"] .needs-text').first()).toHaveCSS('fill', badText);
+    }
+    await frame.locator('#clear-selection').click();
+  }
+});
+
+test('the PNG background comes from the graph frame when its theme differs from the Picture page', async ({ page }) => {
+  const { frame } = await openGraph(page, THEMED, {});
+  // The frame's own theme controller holds Default Dark; its polling cannot repaint over a preview.
+  await frame.locator('html').evaluate((_, theme) => {
+    window.wcTheme.preview(window.wcTheme.acquire(), theme);
+  }, DEFAULT_DARK);
+  await expect(frame.locator('html')).toHaveAttribute('data-theme-mode', 'dark');
+  await expect(frame.locator('svg#canvas')).toHaveCSS('background-color', 'rgb(20, 22, 26)');
+  await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'light');
+  await expect(page.locator('body')).toHaveCSS('background-color', LIGHT_BG);
+  const png = await exportPixels(page, ['rgb(33, 37, 44)', LIGHT_BG]);
+  expect(png.corner).toBe('rgb(20, 22, 26)');
+  expect(png.counts[0], 'dark node pixels').toBeGreaterThan(BOX_PIXELS);
+  expect(png.counts[1], 'parent page background pixels').toBe(0);
+});
+
+test('Default Dark graphs keep their exact colours and opacities', async ({ page }) => {
+  const { frame } = await openGraph(page, THEMED, DEFAULT_DARK);
+  const accent = 'rgb(91, 157, 217)';
+  const amber = 'rgb(216, 180, 95)';
+  await expect(nodeBox(frame, 'low')).toHaveCSS('fill', 'rgb(33, 37, 44)');
+  await expect(frame.locator('g.node[data-id="top"] .open-child-bg')).toHaveCSS('fill', 'rgb(44, 51, 64)');
+  await expect(frame.locator('g.node[data-id="mid"] .open-child.disabled .open-child-bg')).toHaveCSS('fill', 'rgb(44, 51, 64)');
+  await expect(frame.locator('.node-fork')).toHaveCSS('fill', amber);
+  await expect(edgePart(frame, 'mid->low', '.edge-line')).toHaveCSS('opacity', '0.85');
+  await expect(frame.locator('line.edge-leader[data-id="mid->side"]')).toHaveCSS('opacity', '0.6');
+
+  await selectNode(page, frame, 'mid');
+  await expect(nodeBox(frame, 'mid')).toHaveCSS('fill', 'rgb(43, 49, 64)');
+  await expect(frame.locator('.detail-leader')).toHaveCSS('opacity', '0.8');
+
+  await selectEdge(page, frame, 'mid->side');
+  await expect(edgePart(frame, 'mid->side', '.edge-handle[data-end="to"]')).toHaveCSS('opacity', '0.9');
+  await expect(frame.locator('.detail-inferred').first()).toHaveCSS('fill', amber);
+
+  const select = await activeSelect(page, frame);
+  await expect(select).toHaveCSS('background-color', accent);
+  await expect(select).toHaveCSS('color', 'rgb(20, 22, 26)');
+  await expect(select).toHaveCSS('border-top-color', accent);
+  await select.hover();
+  await expect(select).toHaveCSS('background-color', 'rgb(43, 53, 66)');
+  await expect(select).toHaveCSS('color', 'rgb(20, 22, 26)');
+  await expect(select).toHaveCSS('border-top-color', accent);
+});
+
+test('Default Dark needs-you text uses the readable bad-text colour', async ({ page }) => {
+  const { frame } = await openGraph(page, RUN, DEFAULT_DARK);
+  await expect(frame.locator('.status-tag.status-needs-you')).toHaveCSS('fill', 'rgb(224, 154, 150)');
+  await expect(frame.locator('.needs-text').first()).toHaveCSS('fill', 'rgb(224, 154, 150)');
+});
+
+for (const accent of ['#ffffff', '#000000']) {
+  test(`Default Light graph states stay visible with a ${accent} accent`, async ({ page }) => {
+    const { frame } = await openGraph(page, THEMED, { accent });
+    const vis = await tokenRgb(frame, '--accent-vis');
+    const leader = frame.locator('line.edge-leader[data-id="mid->side"]');
+    await expect(leader).toHaveCSS('opacity', '1');
+    await expect(leader).toHaveCSS('stroke', await tokenRgb(frame, '--graph-stroke'));
+
+    const disabled = 'g.node[data-id="mid"] .open-child.disabled';
+    await expect(frame.locator(`${disabled} .open-child-bg`)).toHaveCSS('fill', await tokenRgb(frame, '--graph-child-disabled-bg'));
+    await expect(frame.locator(`${disabled} .open-child-label`)).toHaveCSS('fill', await tokenRgb(frame, '--dim'));
+    expect(await ratioIn(frame, [`${disabled} .open-child-label`, 'fill'], [`${disabled} .open-child-bg`, 'fill'])).toBeGreaterThanOrEqual(4.5);
+
+    await selectNode(page, frame, 'mid');
+    const chosen = await tokenRgb(frame, '--graph-node-selected-bg');
+    expect(chosen).not.toBe(await tokenRgb(frame, '--graph-node-bg'));
+    await expect(nodeBox(frame, 'mid')).toHaveCSS('fill', chosen);
+    await expect(nodeBox(frame, 'low')).toHaveCSS('fill', await tokenRgb(frame, '--graph-node-bg'));
+    await expect(nodeBox(frame, 'mid')).toHaveCSS('stroke', vis);
+    expect(await ratioIn(frame, ['g.node.selected .node-box', 'stroke'], '--bg')).toBeGreaterThanOrEqual(3);
+    await expect(frame.locator('.detail-leader')).toHaveCSS('stroke', vis);
+    await expect(frame.locator('.detail-leader')).toHaveCSS('opacity', '1');
+
+    await selectEdge(page, frame, 'mid->side');
+    await expect(edgePart(frame, 'mid->side', '.edge-line')).toHaveCSS('stroke', vis);
+    const handle = edgePart(frame, 'mid->side', '.edge-handle[data-end="to"]');
+    await expect(handle).toHaveCSS('fill', vis);
+    await expect(handle).toHaveCSS('opacity', '1');
+
+    const select = await activeSelect(page, frame);
+    for (const state of ['resting', 'hover']) {
+      if (state === 'hover') await select.hover();
+      const background = state === 'hover' ? '--graph-select-active-hover-bg' : '--accent';
+      await expect(select, state).toHaveCSS('background-color', await tokenRgb(frame, background));
+      await expect(select, state).toHaveCSS('border-top-color', vis);
+      expect(await ratioIn(frame, ['#select-toggle', 'border-top-color'], '--panel'), state).toBeGreaterThanOrEqual(3);
+      expect(await ratioIn(frame, ['#select-toggle', 'color'], ['#select-toggle', 'background-color']), state).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+}
+
+// The standalone address needs the remembered session from signIn and a registered graph, which
+// opening its Picture page does.
+async function standalone(page, graph, theme) {
+  const opened = await openGraph(page, graph, theme);
+  const url = `${ctx.server.url}/?path=${encodeURIComponent(opened.file)}`;
+  await page.goto(url);
+  await expect(page.locator('.node').first()).toBeVisible();
+  return { ...opened, url };
+}
+
+test('a standalone graph reload in light mode is light before the body exists', async ({ page }) => {
+  const { saved, url } = await standalone(page, THEMED, { accent: EMERALD });
+  await themed(page, saved);
+  await page.addInitScript(() => {
+    new MutationObserver((_, observer) => {
+      if (!document.body) return;
+      observer.disconnect();
+      window.__firstPaint = { mode: document.documentElement.dataset.themeMode || null, bg: document.documentElement.style.getPropertyValue('--bg') };
+    }).observe(document, { childList: true, subtree: true });
+  });
+  // With the hub silent, only the cached pre-paint script can colour the page.
+  await page.route('**/api/settings/theme', () => {});
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  expect(await page.evaluate(() => window.__firstPaint)).toEqual({ mode: 'light', bg: '#f6f7f9' });
+  await expect(page.locator('svg#canvas')).toHaveCSS('background-color', LIGHT_BG);
+});
+
+test('a standalone graph with no cached theme and no hub answer uses the Default Dark fallbacks', async ({ page }) => {
+  const { url } = await standalone(page, THEMED, { accent: EMERALD });
+  await page.addInitScript(() => localStorage.clear());
+  await page.route('**/api/settings/theme', () => {});
+  await page.goto(url);
+  await expect(page.locator('.node').first()).toBeVisible();
+  expect(await page.locator('html').getAttribute('data-theme-mode')).toBeNull();
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(20, 22, 26)');
+  await expect(nodeBox(page, 'low')).toHaveCSS('fill', 'rgb(33, 37, 44)');
+  const tokens = await page.evaluate(() => {
+    const css = document.querySelector('style').textContent;
+    const referenced = [...new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]))];
+    const expected = window.wcThemePalette.resolveTheme({ mode: 'dark', preset: 'default', accent: null }, false).vars;
+    const computed = getComputedStyle(document.documentElement);
+    return { count: referenced.length,
+      wrong: referenced.map((name) => [name, computed.getPropertyValue(name).trim(), expected[name]]).filter(([, got, want]) => got !== want) };
+  });
+  expect(tokens.count).toBeGreaterThan(30);
+  expect(tokens.wrong).toEqual([]);
+});
+
+test('saving a theme in Settings updates an open Picture graph and its next PNG without a reload', async ({ page }) => {
+  test.setTimeout(60000);
+  const { frame } = await openGraph(page, THEMED, {});
+  const first = await exportPixels(page, []);
+  expect(first.corner).toBe(LIGHT_BG);
+  await page.evaluate(() => { window.__notReloaded = true; });
+  await frame.locator('html').evaluate(() => { window.__notReloaded = true; });
+
+  const settings = await page.context().newPage();
+  await settings.addInitScript(installColorHelpers);
+  await settings.goto(`${ctx.server.url}/app/settings#you`);
+  const editor = settings.locator('.theme-editor');
+  await expect(editor.getByRole('button', { name: 'Dark', exact: true })).toBeEnabled();
+  await editor.getByRole('button', { name: 'Dark', exact: true }).click();
+  await editor.getByRole('button', { name: 'Forest', exact: true }).click();
+  await editor.getByRole('button', { name: 'Save theme', exact: true }).click();
+  await expect(editor.getByRole('status')).toHaveText('Saved');
+  const bg = await tokenRgb(settings, '--bg');
+  const nodeBg = await tokenRgb(settings, '--graph-node-bg');
+  expect(bg).not.toBe(LIGHT_BG);
+  await settings.close();
+
+  await page.bringToFront();
+  await expect(frame.locator('html')).toHaveAttribute('data-theme-preset', 'forest', { timeout: 25000 });
+  await expect(frame.locator('svg#canvas')).toHaveCSS('background-color', bg);
+  await expect(nodeBox(frame, 'low')).toHaveCSS('fill', nodeBg);
+  const png = await exportPixels(page, [nodeBg]);
+  expect(png.corner).toBe(bg);
+  expect(png.counts[0], 'new node pixels').toBeGreaterThan(BOX_PIXELS);
+  expect(await page.evaluate(() => window.__notReloaded)).toBe(true);
+  expect(await frame.locator('html').evaluate(() => window.__notReloaded)).toBe(true);
 });
