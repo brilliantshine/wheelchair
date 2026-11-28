@@ -9,6 +9,12 @@ verified-by:
   - round: 1
     lane: gpt / gpt-6.2-sol
     checks: standard / gpt-6.1-terra (T1), standard / claude-sonnet-5-5 (T2, T3)
+  - round: 2
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1, R1-1), standard / claude-sonnet-5-5 (T2, T3)
+  - round: 2
+    lane: gpt / gpt-6.2-sol
+    checks: standard / gpt-6.1-terra (T1, R1-1), standard / claude-sonnet-5-5 (T2, T3)
 ---
 
 # Completion Report — Theme the graph viewer and its PNG export
@@ -29,7 +35,7 @@ Written for a hostile reviewer: every claim checkable, no claim without evidence
 | §3.2 Update stale comment in `viewer/pages/picture-export.js:35-36` | this run | `viewer/pages/picture-export.js:35-36` | `node --test machine/test/name-guard.test.js` + code inspection |
 | §4.1 Unit and WCAG 2.1 contrast tests across 6 presets × 2 modes × 13 edge accents | this run | `viewer/test/theme.test.js:33-95` | `node --test viewer/test/theme.test.js` (6/6 pass) |
 | §4.2 Browser tests (Chromium + Firefox) covering light Picture + PNG export, separate node/edge selection + `.edge-leader` + `.detail.overlapping`/`.detail-leader`, run-graph `done`/`needs-you` + `#ffffff` accent, iframe-ownership PNG regression, Default Dark exact colors/opacities/`needs-you` `#e09a96`, Default Light `#ffffff`/`#000000` custom accents, standalone pre-paint reload + uncached fallback + live Settings save | this run | `viewer/test/theme-rendering.spec.js:3-6,156-160,474-813` | `npm --prefix viewer run test:browser -- test/theme-rendering.spec.js test/app-picture-download.spec.js test/browser.spec.js` (178/178 pass across Chromium + Firefox) |
-| §5 Non-goals (no changes to main app CSS, Settings editor, `doc.html`, `signin.html`, `theme.js`, terminal, layout geometry, or arrowhead marker) | this run | Verified by `git diff 6fa184ff..HEAD --stat` (only `theme-palette.js`, `index.html`, `picture-export.js`, `theme.test.js`, `theme-rendering.spec.js`, and `docs/plans/graph-viewer-theme/`) | `git diff` + full suite |
+| §5 Non-goals (no changes to main app CSS, Settings editor, `doc.html`, `signin.html`, `theme.js`, terminal, layout geometry, or arrowhead marker) | this run | Verified by `git diff 6fa184ff..HEAD --stat` (only `theme-palette.js`, `index.html`, `picture-export.js`, `theme.test.js`, `theme-rendering.spec.js`, `docs/maps/graph-viewer-theme.md`, and `docs/plans/graph-viewer-theme/`) | `git diff` + full suite |
 
 ## Deviations from plan
 
