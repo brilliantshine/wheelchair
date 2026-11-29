@@ -124,7 +124,11 @@ test('save a directory, pick it, then remove it', async ({ page }) => {
   await expect(page.locator('#nt-project optgroup[label="Saved"] option')).toHaveText(['scratch']);
   await expect(page.locator('#nt-project')).toHaveValue('/home/fake/scratch');
   await expect(page.locator('#nt-path')).toHaveText('/home/fake/scratch');
+  // A saved folder folds the setup card, as Init and Clone do.
+  await expect(page.locator('#setup-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#add-name')).toBeHidden();
   await noSideScroll(page);
+  await openSaved(page);
   // A refused save shows beside the row and keeps what was typed.
   ctx.machine.projects = { bad: { '/home/fake/nope': 'is not a git repository' } };
   await page.locator('#add-name').fill('nope');
