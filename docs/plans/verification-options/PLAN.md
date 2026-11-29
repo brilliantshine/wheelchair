@@ -228,6 +228,7 @@ Targeted unit and browser checks (the pusher's full run covers the whole reposit
 | Rare path: the user changes a thread's verification level between Skip and Full during PR readiness AND the lead crashes and restarts before posting `done`. | Requires changing the verification level mid-PR-readiness and a simultaneous lead crash before `done` is posted. | review-round-5 |
 | Rare path: an override is changed on an in-flight thread whose lead or sub-lead started before wheelchair itself was upgraded. | One-time upgrade transition; `CONTRIBUTING.md:67` already documents that role instruction changes apply to sessions started after the edit. | review-round-5 |
 | Rare path: on someone else's PR in Skip mode, the author merges the PR at the pushed head while the lead is crashed/down before posting `done`. | Requires target-PR Skip mode plus an author merge coinciding with a lead crash. | review-round-5 |
+| Rare path: a user switches a thread's verification override from Quick to Skip during the brief window after the sub-lead reads `session list` and before it commits `status: verifying`. | Requires a concurrent override inside a narrow window while `COMPLETION.md` is being written; Spec 1.4/D10 intentionally leaves `implementing` unlocked until `verifying` begins. | verification-1 |
 
 ## Check Once Built
 
