@@ -386,6 +386,18 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 | mechanics | minor | `createdReadme` recorded after writing `README.md` | upheld | Set `createdReadme = true` before writing `README.md` (§1.8) |
 | mechanics | minor | Validation list omitted `browser.spec.js` selected by `test-map.json` for mockup artifacts | upheld | Added `browser.spec.js` to the Playwright command in §5 |
 
+### Round 6 — 2026-11-29
+
+**Lanes:** pending
+
+**Changed since Round 5:**
+- Excluded `c.real === targetReal` from the origin pass in `findCatalogDuplicate` when `pathFirst` is true (`check-duplicate`) so pinning a `previous`-only GitHub checkout under a saved name never matches itself (§1.4).
+- Returned HTTP 409 directing the user to Save existing folder when Init/Clone hits a disconnected duplicate (`ensureSelectable` returns `false`, §2.4).
+- Updated `isInsideGitMetadata` to check `resolveNearestExistingReal(target)` and its ancestors (§1.1), set `createdReadme = true` before writing `README.md` (§1.8), added `browser.spec.js` to §5, and recorded the hub-drop + different-path retry rare path in Accepted Risks.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
