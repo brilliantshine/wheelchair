@@ -238,3 +238,34 @@ test('an outside visibility save keeps focus on Remove background', async ({ pag
   await expect(page.getByLabel('Visibility')).toHaveValue('70');
   await expect(remove).toBeFocused();
 });
+
+test('choose image box has spacing, shows selected or saved state, and renders no preview inside the box', async ({ page }) => {
+  await open(page);
+  const editor = page.locator('.background-editor');
+  const label = editor.locator('.bg-field-label');
+  const picker = editor.locator('.bg-file');
+  const btn = editor.locator('.bg-file-btn');
+  const name = editor.locator('.bg-file-name');
+  await expect(label).toHaveText('Choose an image');
+  await expect(btn).toHaveText('Browse…');
+  await expect(name).toHaveText('No file selected');
+  const [labelBox, pickerBox, btnBox] = await Promise.all([label.boundingBox(), picker.boundingBox(), btn.boundingBox()]);
+  expect(pickerBox.y).toBeGreaterThanOrEqual(labelBox.y + labelBox.height + 4);
+  expect(btnBox.x - pickerBox.x).toBeGreaterThanOrEqual(8);
+  expect(btnBox.y - pickerBox.y).toBeGreaterThanOrEqual(6);
+  await choose(page, 'sunset.png');
+  await expect(btn).toHaveText('Change…');
+  await expect(name).toContainText('sunset.png');
+  await expect(name).not.toContainText('No file selected');
+  await expect(editor.locator('.box img')).toHaveCount(0);
+  await save(page);
+  await expect(btn).toHaveText('Change…');
+  await expect(name).toHaveText('Current background');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Background Customization' })).toBeVisible();
+  await expect(btn).toHaveText('Change…');
+  await expect(name).toHaveText('Current background');
+  await editor.getByRole('button', { name: 'Remove background' }).click();
+  await expect(btn).toHaveText('Browse…');
+  await expect(name).toHaveText('No file selected');
+});
