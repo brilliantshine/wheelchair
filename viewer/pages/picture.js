@@ -12,9 +12,13 @@
   const messageEl = $('message'); const pictureEl = $('picture'); const titleEl = $('picture-title');
   if (id) { $('back').href = '/wheelchair/app/thread?id=' + encodeURIComponent(id); $('spot-back').href = $('back').href; }
   document.title = 'Picture · wheelchair';
-  // A phone's soft keyboard can shrink only the visual viewport; the page's height follows it.
+  // A phone's soft keyboard can shrink only the visual viewport; a page with a zoom viewport (and so
+  // maybe a spot composer) follows it. Other pictures keep their layout height under a browser pinch.
   const visual = window.visualViewport;
-  if (visual) visual.addEventListener('resize', () => { document.querySelector('.picture-page').style.setProperty('--picture-vh', visual.height + 'px'); });
+  if (visual) visual.addEventListener('resize', () => {
+    const page = document.querySelector('.picture-page.has-viewport');
+    if (page) page.style.setProperty('--picture-vh', visual.height + 'px');
+  });
 
   function say(text) { pictureEl.textContent = ''; messageEl.hidden = false; messageEl.textContent = text; }
   function title(text) { titleEl.textContent = text; document.title = text + ' · wheelchair'; }

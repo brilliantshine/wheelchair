@@ -687,3 +687,59 @@ for (const format of ['form', 'html']) {
     near(download.x + download.width, bar.x + bar.width, 2, 'Download right edge');
   });
 }
+
+// ============================================================================================
+// 8. Only pages with a zoom viewport follow the visual viewport.
+// ============================================================================================
+test.describe('visual viewport shrink', () => {
+  test.use({ viewport: PHONE, hasTouch: true });
+
+  // Records visualViewport resizes; registered after picture.js's own listener, so it has run by then.
+  const watch = (page) => page.evaluate(() => { window.__resizes = 0; window.visualViewport.addEventListener('resize', () => { window.__resizes += 1; }); });
+  const sheetVar = (page) => page.locator('.picture-page').evaluate((el) => el.style.getPropertyValue('--picture-vh'));
+  const bodyHeight = (page) => page.locator('#picture').evaluate((el) => el.offsetHeight);
+  // A resize event everywhere; in Chromium also a real page-scale pinch that shrinks the visual viewport.
+  async function shrink(page, context, browserName) {
+    await watch(page);
+    await page.evaluate(() => window.visualViewport.dispatchEvent(new Event('resize')));
+    if (browserName !== 'chromium') return;
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 4 });
+    await expect.poll(() => page.evaluate(() => window.visualViewport.height)).toBeLessThan(PHONE.height / 2);
+    await expect.poll(() => page.evaluate(() => window.__resizes)).toBeGreaterThan(1);
+    await settled(page);
+  }
+
+  for (const format of ['form', 'html', 'graph']) {
+    test(`a ${format} picture keeps its full height`, async ({ page, context, browserName }) => {
+      await openPicture(page, await seed(format));
+      if (format === 'form') await expect(page.locator('#picture .diagram-form')).toContainText('A form');
+      else await expect(page.frameLocator('#picture iframe.picture-frame').locator(format === 'html' ? '#proof' : 'svg#canvas g.node')).toBeVisible();
+      await expect(page.locator('#download')).toBeVisible();
+      await settled(page);
+      const height = await bodyHeight(page);
+      near(height, 724, 2, '#picture height');
+
+      await shrink(page, context, browserName);
+      expect(await sheetVar(page)).toBe('');
+      expect(await bodyHeight(page)).toBe(height);
+    });
+  }
+
+  test('a mockup spot comment still follows it and scrolls', async ({ page, context, browserName }) => {
+    await openMockup(page);
+    await startSpot(page);
+    const at = await centre(page);
+    await page.touchscreen.tap(at.x, at.y);
+    await expect(page.locator('.spot-pin')).toBeVisible();
+
+    await shrink(page, context, browserName);
+    const visual = await page.evaluate(() => window.visualViewport.height);
+    near(parseFloat(await sheetVar(page)), visual, 0.5, '--picture-vh');
+    if (browserName !== 'chromium') return;
+    const sheet = page.locator('.picture-page');
+    expect(await sheet.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+    await sheet.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    expect(await sheet.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  });
+});
