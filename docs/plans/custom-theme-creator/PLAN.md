@@ -456,7 +456,7 @@ Creator contents:
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Hub storage, validation & API (Spec §1, API.md) | `viewer/app/theme.js`, `viewer/app/settings.js`, `viewer/app/API.md` | standard / gpt-6.1-terra | `wc-d94ac9388a7b-worker` | `node --test viewer/test/theme.test.js && node --test machine/test/name-guard.test.js` | in-progress |
+| T1 | Hub storage, validation & API (Spec §1, API.md) | `viewer/app/theme.js`, `viewer/app/settings.js`, `viewer/app/API.md` | standard / gpt-6.1-terra | `wc-d94ac9388a7b-worker` | `node --test viewer/test/theme.test.js && node --test machine/test/name-guard.test.js` | done |
 | T2 | Palette derivation & client theme controller (Spec §2, §3) | `viewer/pages/theme-palette.js`, `viewer/pages/theme.js` | standard / gpt-6.1-terra | `wc-d94ac9388a7b-worker-2` | `node --test viewer/test/theme.test.js && node --test machine/test/name-guard.test.js` | in-progress |
 | T3 | Settings → You UI, styles & router update (Spec §4, §6) | `viewer/pages/theme-editor.js`, `viewer/pages/settings.css`, `viewer/AGENTS.md` | standard / claude-sonnet-5-5 | — | `npm --prefix viewer run test:browser -- theme-editor.spec.js theme-rendering.spec.js && node --test machine/test/name-guard.test.js` | pending |
 | T4 | Node unit tests for hub API & palette derivation (Spec §7.1) | `viewer/test/theme.test.js` | standard | — | `node --test viewer/test/theme.test.js` | pending |
@@ -472,3 +472,5 @@ Creator contents:
 - 2026-11-29: Collin confirmed Decision #11 (simple flow + readability safeguards), resetting review budget. Round 4 review complete (4 findings: 0 blocking, 3 major upheld and fixed, 1 minor recorded as accepted risk). Starting Round 5.
 - 2026-11-29: Round 5 review complete (5 findings: 0 blocking, 3 major, 2 minor). All 5 upheld and fixed in Spec. Starting Round 6.
 - 2026-11-29: Round 6 review CLEAN (0 blocking, 0 upheld majors; 2 rare-path accepted risks recorded; 2 minor findings upheld and fixed). Added Mermaid flow diagram, ran Ready check (`wc.js session list` ok, `codex/preflight.sh` fresh with 109h remaining), set `status: approved`, and posting approval card.
+- 2026-11-29 — Choice: T1, viewer/app/theme.js: used `JSON.stringify` for `custom` array deep-equality check and a `keysAre` helper for exact key validation.
+- 2026-11-29 — T1 accepted (band: scout): Hub storage, validation, 32 KiB PUT limit, 4/5-key payloads, and API.md updated; `name-guard.test.js` passed (legacy `theme.test.js:80` assertion without `custom` will be updated in T4).
