@@ -70,10 +70,19 @@ test.describe('desktop pages', () => {
     const f = page.locator('#picture iframe');
     await expect(f).toHaveAttribute('sandbox', '');
     await expect(page.frameLocator('#picture iframe').locator('#proof')).toBeVisible();
-    const box = await f.boundingBox(); // the 1px border sits outside the 390x844 viewport
-    expect(Math.round(box.width)).toBe(392); expect(Math.round(box.height)).toBe(846);
+    const viewport = page.locator('.picture-viewport');
+    await expect.poll(async () => Number(await viewport.getAttribute('data-zoom'))).toBeLessThan(1);
+    const box = await f.boundingBox();
+    const bounds = await viewport.boundingBox();
+    expect(box.width).toBeLessThanOrEqual(bounds.width);
+    expect(box.height).toBeLessThanOrEqual(bounds.height);
+    expect(Math.abs(box.x + box.width / 2 - (bounds.x + bounds.width / 2))).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.y + box.height / 2 - (bounds.y + bounds.height / 2))).toBeLessThanOrEqual(1);
     expect(await f.evaluate((n) => [n.clientWidth, n.clientHeight])).toEqual([390, 844]);
-    expect(await page.locator('#picture').evaluate((n) => n.scrollHeight > n.clientHeight)).toBe(true);
+    expect(await page.locator('#picture').evaluate((n) => n.scrollHeight <= n.clientHeight && n.scrollWidth <= n.clientWidth)).toBe(true);
+    await page.locator('[data-action="zoom-reset"]').click();
+    const full = await f.boundingBox(); // the 1px border sits outside the 390x844 viewport
+    expect(Math.round(full.width)).toBe(392); expect(Math.round(full.height)).toBe(846);
     expect(downloads).toBe(0);
     await shot(page, 'picture-page');
   });
