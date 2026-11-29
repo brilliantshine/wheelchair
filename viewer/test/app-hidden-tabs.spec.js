@@ -7,8 +7,9 @@ const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 let ctx;
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.beforeEach(async ({ page }) => {
-  ctx = await startWorld();
+  await ctx.reset();
   await signIn(page, ctx);
   await page.addInitScript(() => {
     window.__vis = 'visible';
@@ -16,7 +17,7 @@ test.beforeEach(async ({ page }) => {
     window.__show = (visible) => { window.__vis = visible ? 'visible' : 'hidden'; document.dispatchEvent(new Event('visibilitychange')); };
   });
 });
-test.afterEach(async () => { await ctx.close(); });
+test.afterAll(async () => { await ctx?.close(); });
 
 // Counts requests by name; `reset` zeroes them.
 function counter(page, names) {

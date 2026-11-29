@@ -8,9 +8,10 @@ const { makeTemp } = require('../../test-support/run-dir');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 let ctx;
-test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.afterAll(async () => { await ctx?.close(); });
+test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {}); });
-test.afterEach(async () => { await ctx.close(); });
 
 async function seed() {
   const made = await ctx.make({ cli: 'claude' });

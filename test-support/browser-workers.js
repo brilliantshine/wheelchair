@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const CAP = 8;
+const CAP = 6;
 
 function chooseWorkers({ full, others, cpus }) {
   if (!full) return 2;
@@ -53,6 +53,7 @@ function decide() {
     return Number(process.env.WHEELCHAIR_BROWSER_WORKERS);
   const dir = path.join(os.tmpdir(), 'wheelchair-browser-tests');
   const others = liveOthers(dir, process.pid);
+  // Sharing remains a fallback without flock or with per-run lock overrides.
   const workers = chooseWorkers({ full, others, cpus: os.cpus().length });
   register(dir, process.pid);
   process.on('exit', () => unregister(dir, process.pid));

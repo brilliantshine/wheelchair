@@ -7,9 +7,10 @@ const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 let ctx;
-test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.afterAll(async () => { await ctx?.close(); });
+test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
 test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
-test.afterEach(async () => { await ctx.close(); });
 
 const node = (id, x, y) => ({ id, label: id, kind: 'step', exclusive: false, ref: null, note: null, graph: null, x, y });
 const WIDE = { schema: 1, title: 'Wide', source: 'code-read', source_detail: 'test', explanation: 'A wide row of nodes.', groups: [],

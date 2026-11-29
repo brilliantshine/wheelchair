@@ -26,7 +26,7 @@ function refresh(hub, snapshot) {
   const s = state(hub), now = Date.now();
   if (s.flight.has(snapshot.id) || (s.attempts.has(snapshot.id) && now - s.attempts.get(snapshot.id) < 30000)) return;
   s.flight.add(snapshot.id); s.attempts.set(snapshot.id, now);
-  (async () => {
+  const promise = (async () => {
     if (!await isRemote(hub, snapshot)) return;
     let slug = snapshot.slug;
     if (!slug) slug = (await call(hub, snapshot, 'discover')).slug;
@@ -41,6 +41,7 @@ function refresh(hub, snapshot) {
       if (changed) await hub.save(current);
       state(hub).files.set(snapshot.id, Array.isArray(result.files) ? result.files.filter((f) => documents.FILES.includes(f)) : []);
     });
-  })().catch(() => {}).finally(() => s.flight.delete(snapshot.id));
+  })().catch(() => {}).finally(() => { s.flight.delete(snapshot.id); hub.remotePlanPromises?.delete(promise); });
+  hub.remotePlanPromises?.add(promise);
 }
 module.exports = { isRemote, cached, call, read, refresh };

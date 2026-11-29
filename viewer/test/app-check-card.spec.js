@@ -31,17 +31,21 @@ const CMD = { where: 'machine', do: 'Run the script', see: 'The word ok', comman
 const NOT = { where: 'app', do: 'Tap the thing', see: 'It turns blue', agent: 'not-tried', note: 'needs a real phone' };
 const BAD = { where: 'app', do: 'Press save', see: 'A saved note', agent: 'broken', note: 'nothing happened' };
 
+let ctx; let ghBin;
+test.beforeAll(async () => {
+  ghBin = await makeTemp('browser-check-gh-');
+  await fs.writeFile(path.join(ghBin, 'gh'), `#!/bin/sh\nprintf '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefOid":"%s"}' "$(cat "$(dirname "$0")/head")"\n`, { mode: 0o755 });
+  await fs.writeFile(path.join(ghBin, 'head'), H1);
+  const oldPath = process.env.PATH; process.env.PATH = `${ghBin}:${oldPath}`;
+  try { ctx = await startWorld({ allowReset: true }); } finally { process.env.PATH = oldPath; }
+});
+test.beforeEach(async () => { await ctx.reset(); });
+test.afterAll(async () => { await ctx?.close(); if (ghBin) await fs.rm(ghBin, { recursive: true, force: true }); });
+
 for (const [label, size] of SIZES) {
   test.describe(label, () => {
     test.use({ viewport: size });
-    let ctx; let ghBin;
     test.beforeEach(async ({ page }) => {
-      const bin = await makeTemp('browser-check-gh-');
-      await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\nprintf '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefOid":"%s"}' "$(cat "$(dirname "$0")/head")"\n`, { mode: 0o755 });
-      await fs.writeFile(path.join(bin, 'head'), H1);
-      ghBin = bin;
-      const oldPath = process.env.PATH; process.env.PATH = `${bin}:${oldPath}`;
-      try { ctx = await startWorld(); } finally { process.env.PATH = oldPath; }
       await page.addInitScript(() => {
         window.__copied = [];
         Object.defineProperty(navigator, 'clipboard', {
@@ -51,7 +55,6 @@ for (const [label, size] of SIZES) {
       });
       await signIn(page, ctx);
     });
-    test.afterEach(async () => { await ctx.close(); });
     const open = (page, id) => page.goto(`${ctx.server.url}/app/thread?id=${id}`);
 
     test('renders the steps, copy, notes and the two buttons', async ({ page }) => {

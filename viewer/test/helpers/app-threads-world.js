@@ -41,9 +41,14 @@ async function post(ctx, id, value) {
   return made.body;
 }
 
-async function startWorld() {
-  const ctx = await setup();
+async function startWorld(options = {}) {
+  const ctx = await setup(options);
+  const appReset = ctx.reset;
   const leads = {};
+  ctx.reset = async () => {
+    for (const key of Object.keys(leads)) delete leads[key];
+    await appReset();
+  };
   ctx.lead = (id) => leads[id];
   ctx.make = async (input) => {
     const made = await thread(ctx, { project: '/tmp/project', ...input });

@@ -188,8 +188,10 @@ async function pass(hub, id) {
   for (const ack of acks) await hub.call(ack.machine, `/v1/aside-turns/${encodeURIComponent(ack.turnId)}/ack`, 'POST').catch(() => {});
   return again;
 }
-const pumps = new Map();
+const pumpStates = new WeakMap();
 function pump(hub, id, { fromTimer = false } = {}) {
+  if (!pumpStates.has(hub)) pumpStates.set(hub, new Map());
+  const pumps = pumpStates.get(hub);
   const existing = pumps.get(id);
   if (existing) { if (!fromTimer) existing.again = true; return fromTimer ? Promise.resolve() : existing.promise; }
   const entry = { again: false };
@@ -203,8 +205,10 @@ function pump(hub, id, { fromTimer = false } = {}) {
   return entry.promise;
 }
 function needsPump(thread) { return !thread.archived && (thread.asides || []).some((aside) => aside.turn || (aside.status === 'open' && aside.pending?.length && aside.failed == null)); }
-const cancelSweeps = new Set();
+const cancelStates = new WeakMap();
 async function sweepCancels(hub, id) {
+  if (!cancelStates.has(hub)) cancelStates.set(hub, new Set());
+  const cancelSweeps = cancelStates.get(hub);
   if (cancelSweeps.has(id)) return;
   cancelSweeps.add(id);
   try {

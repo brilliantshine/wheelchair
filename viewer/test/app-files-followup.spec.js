@@ -10,8 +10,9 @@ const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 let ctx;
-test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-test.afterEach(async () => { await ctx.close(); });
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
+test.afterAll(async () => { await ctx?.close(); });
 
 const T0 = Date.parse('2031-01-01T00:00:00Z');
 const at = (n) => new Date(T0 + n * 1000).toISOString();

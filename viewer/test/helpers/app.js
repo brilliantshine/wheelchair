@@ -21,8 +21,20 @@ async function setup(options = {}) {
     },
   };
   await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify(machines));
-  const server = await startServer({ stateDir: state, env: { ...options.env, WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: models, WHEELCHAIR_MODELS_CACHE: modelsCache } });
-  return { machine, server, state, models, modelsCache };
+  const server = await startServer({ stateDir: state, allowReset: Boolean(options.allowReset), env: { ...options.env, WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: models, WHEELCHAIR_MODELS_CACHE: modelsCache } });
+  const baseState = state;
+  let run = 0;
+  const ctx = { machine, server, state, baseState, models, modelsCache };
+  ctx.reset = async () => {
+    const nextStateDir = path.join(baseState, `run-${++run}`);
+    await fs.mkdir(nextStateDir);
+    await fs.writeFile(path.join(nextStateDir, 'machines.json'), JSON.stringify(machines));
+    await fs.writeFile(modelsCache, JSON.stringify({ models: [] }));
+    await fs.rm(models, { force: true });
+    ctx.state = await server.reset({ stateDir: nextStateDir });
+    machine.reset();
+  };
+  return ctx;
 }
 
 async function close(context) {
