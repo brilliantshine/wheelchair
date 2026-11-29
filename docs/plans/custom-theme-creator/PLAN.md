@@ -456,6 +456,11 @@ Creator contents:
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Hub storage, validation & API (Spec §1, API.md) | `viewer/app/theme.js`, `viewer/app/settings.js`, `viewer/app/API.md` | standard / gpt-6.1-terra | `wc-d94ac9388a7b-worker` | `node --test viewer/test/theme.test.js && node --test machine/test/name-guard.test.js` | in-progress |
+| T2 | Palette derivation & client theme controller (Spec §2, §3) | `viewer/pages/theme-palette.js`, `viewer/pages/theme.js` | standard / gpt-6.1-terra | `wc-d94ac9388a7b-worker-2` | `node --test viewer/test/theme.test.js && node --test machine/test/name-guard.test.js` | in-progress |
+| T3 | Settings → You UI, styles & router update (Spec §4, §6) | `viewer/pages/theme-editor.js`, `viewer/pages/settings.css`, `viewer/AGENTS.md` | standard / claude-sonnet-5-5 | — | `npm --prefix viewer run test:browser -- theme-editor.spec.js theme-rendering.spec.js && node --test machine/test/name-guard.test.js` | pending |
+| T4 | Node unit tests for hub API & palette derivation (Spec §7.1) | `viewer/test/theme.test.js` | standard | — | `node --test viewer/test/theme.test.js` | pending |
+| T5 | Browser tests for creator UI & pre-paint/sync rendering (Spec §7.2, §7.3) | `viewer/test/theme-editor.spec.js`, `viewer/test/theme-rendering.spec.js` | standard | — | `npm --prefix viewer run test:browser -- theme-editor.spec.js theme-rendering.spec.js && npm --prefix viewer run test:browser -- browser.spec.js` | pending |
 
 ## Log
 
