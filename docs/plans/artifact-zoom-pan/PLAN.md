@@ -1,6 +1,6 @@
 ---
 slug: artifact-zoom-pan
-status: implementing
+status: verifying
 created: 2026-11-29
 ---
 
@@ -357,7 +357,7 @@ Targeted commands per Spec item (full-suite run is performed before push per roo
 | T1 | Implement `WCPictureViewport`, picture page toolbar/layout, spot-comment zoom fix & toggle-cancel, and `viewer/AGENTS.md` | `viewer/pages/picture-viewport.js`, `viewer/pages/picture.html`, `viewer/pages/picture.css`, `viewer/pages/picture.js`, `viewer/pages/diagram.js`, `viewer/pages/thread.css`, `viewer/AGENTS.md` | `standard / claude-sonnet-5-5` | `wc-495e9a4cef51-worker` | `npm --prefix viewer run test:browser -- test/app-pictures.spec.js test/app-picture-download.spec.js test/app-mockup-png.spec.js` && `node --test machine/test/name-guard.test.js` | done |
 | T2 | Add `#zoom-center` button in graph viewer calling `fitToView(); render();` | `viewer/index.html` | `light / gpt-6-luna` | `wc-495e9a4cef51-worker-2` | `npm --prefix viewer run test:browser -- test/browser.spec.js test/app-views.spec.js` | done |
 | T3 | Update `app-mockups.spec.js`, `app-screenshot-view.spec.js`, `app-spot-comment.spec.js` for fitted-open viewport | `viewer/test/app-mockups.spec.js`, `viewer/test/app-screenshot-view.spec.js`, `viewer/test/app-spot-comment.spec.js` | `standard / gpt-6.1-terra` (attempt 3: fixed pixel-click formula in brief) | `wc-495e9a4cef51-worker-7` | `npm --prefix viewer run test:browser -- test/app-spot-comment.spec.js test/app-screenshot-view.spec.js test/app-mockups.spec.js` | done |
-| T4 | Add `app-picture-zoom.spec.js` and update `viewer/test/firefox-specs.js` | `viewer/test/app-picture-zoom.spec.js`, `viewer/test/firefox-specs.js` | `standard / claude-sonnet-5-5` (attempt 3: full checklist brief) | `wc-495e9a4cef51-worker-8` | `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js` | in progress |
+| T4 | Add `app-picture-zoom.spec.js` and update `viewer/test/firefox-specs.js` | `viewer/test/app-picture-zoom.spec.js`, `viewer/test/firefox-specs.js` | `standard / claude-sonnet-5-5` (attempt 3: full checklist brief) | `wc-495e9a4cef51-worker-8` | `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js` | done |
 
 ## Log
 
@@ -375,3 +375,5 @@ Targeted commands per Spec item (full-suite run is performed before push per roo
 - 2026-11-29 — T1 accepted (band: bigger-scout): Implemented `WCPictureViewport`, picture page toolbar/layout, spot-comment zoom fix and `toggleCancel`, and `viewer/AGENTS.md` entry; posted 3 mockup-comparison build screenshots.
 - 2026-11-29 — Choice: T3, `viewer/test/app-spot-comment.spec.js`: panned diagonally at 100% zoom so exact target coordinate `(100, 200)` is visible on both axes before clicking.
 - 2026-11-29 — T3 accepted (band: scout): Updated `app-mockups.spec.js`, `app-screenshot-view.spec.js`, and `app-spot-comment.spec.js` for fitted-open viewport; 60/60 browser tests pass in Chromium and Firefox.
+- 2026-11-29 — Choice: T4, `viewer/test/app-picture-zoom.spec.js`: used 600x900 mockup fixture (fitted < 100% on both phone and desktop), 1 design-px / `scale/2 + 1` CSS-px spot tolerances, `1` + three `+` presses (195%) for ~200%, CDP midpoint tolerance 1.5 px with `touchEnd` remaining-point check, synthetic touch drag + dispatched `click`/`dblclick` in touch spot mode, `--picture-vh: 360px` plus 420px viewport resize for keyboard shrink, direct `scrollTop/Left` reset check in focus-scroll test, and middle-button drag for graph pan.
+- 2026-11-29 — T4 accepted (band: bigger-scout): Added `viewer/test/app-picture-zoom.spec.js` covering all 7 Spec §5 groups (53 passed, 1 CDP-only skip in Firefox) and added `app-picture-zoom.spec.js` and `app-mockups.spec.js` to `viewer/test/firefox-specs.js`.
