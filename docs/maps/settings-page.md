@@ -1,5 +1,7 @@
 # Settings page map
 
+**Historical:** covered files changed since the checked commit; use [theme-creator-runtime](theme-creator-runtime.md) for the rechecked theme overlap. Other claims below have not been rechecked.
+
 **Historical map:** covered files changed since the commit below; do not rely on its line references without rechecking. Current Settings repaint and phone details are in `docs/plans/settings-solid/MAP.md`.
 
 ## Current follow-up: Settings repaint and phone layout

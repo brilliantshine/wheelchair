@@ -1,5 +1,7 @@
 # Graph viewer appearance and export
 
+**Historical:** covered files changed since the checked commit; use [theme-creator-runtime](theme-creator-runtime.md) for the rechecked theme overlap. Other claims below have not been rechecked.
+
 Checked against: `6fa184ffe3656cd352910dae8c157bd31b936936` (origin/main).
 Files covered: `viewer/index.html`, `viewer/pages/theme-palette.js`, `viewer/pages/theme.js`, `viewer/pages/picture.html`, `viewer/pages/picture.js`, `viewer/pages/picture-export.js`, `viewer/pages/diagram.js`, `viewer/pages/aside.js`, `viewer/server.js`, `viewer/test/theme-rendering.spec.js`, `viewer/test/theme-editor.spec.js`, `viewer/test/app-picture-download.spec.js`, `viewer/test/browser.spec.js`, `viewer/test/firefox-specs.js`.
 
