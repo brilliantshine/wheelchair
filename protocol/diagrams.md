@@ -72,13 +72,12 @@ queue where a worker writes it to the database" says the same thing. Both, alway
 
 ## Authoring a Spec diagram from a graph
 
-A plan's graph — `docs/plans/<slug>/graphs/<name>.json` — is the input when one exists. Draw
-the Spec's Mermaid from it rather than from scratch.
+A plan's graph — `docs/plans/<slug>/artifacts/<name>.json` — is the input when one exists. Box-and-arrow graphs are JSON files without a top-level `form` field. Older plans use `graphs/`; if an in-progress plan has both copies of a flow, prefer the current copy in `artifacts/`. Draw the Spec's Mermaid from it rather than from scratch.
 
 Show the **top level only**, marking which nodes hold a child graph underneath. Anyone who
 wants the detail opens that graph directly.
 
-Two independent flows — two files in `graphs/` that no `graph` field references — get one
+Two independent flows — two graph files in `artifacts/` or legacy `graphs/` that no `graph` field references — get one
 diagram each. No cap applies beyond the one above: two flows are two pictures.
 
 It is authored, not generated: no merge rule or label escaping. A person

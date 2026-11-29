@@ -455,7 +455,7 @@ test('a reload in light mode is light before the body exists', async ({ page }) 
   await open(page, '/app/threads', saved);
   // With the hub silent, only the cached pre-paint script can colour the page.
   await page.route('**/api/settings/theme', () => {});
-  for (const route of ['/app/threads', '/app/new', '/app/agents', '/app/features', '/app/terminal?name=x',
+  for (const route of ['/app/threads', '/app/new', '/app/agents', '/app/projects', '/app/terminal?name=x',
     '/app/thread?id=x', '/app/doc?thread=x&file=PLAN.md', '/app/file?thread=x&file=y', '/app/picture?thread=x&card=y']) {
     await page.goto(`${ctx.server.url}${route}`, { waitUntil: 'domcontentloaded' });
     expect(await page.evaluate(() => window.__firstPaint), route).toEqual({ mode: 'light', bg: '#f6f7f9' });

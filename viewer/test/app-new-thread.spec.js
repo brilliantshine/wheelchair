@@ -366,3 +366,13 @@ test('failed stub creation restores both buttons', async ({ page }) => {
   await expect(page.locator('#nt-go')).toBeEnabled();
   await expect(page.locator('#nt-save')).toBeEnabled();
 });
+
+
+test('verification settings link follows the selected project and uses Projects copy', async ({ page }) => {
+  await open(page);
+  const link = page.getByRole('link', { name: 'Project verification settings' });
+  await expect(link).toHaveAttribute('href', '/wheelchair/app/projects?machine=hub&project=%2Fhome%2Ffake%2Fcode%2Falpha&tab=settings');
+  await expect(page.getByText(/the thread gets a card on Projects/)).toBeVisible();
+  await page.locator('#nt-project').evaluate(el => { el.replaceChildren(); el.dispatchEvent(new Event('change')); });
+  await expect(link).toHaveAttribute('href', '/wheelchair/app/projects');
+});

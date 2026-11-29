@@ -2,6 +2,7 @@
 
 module.exports = [
   'app-settings-hold.spec.js', // Settings scroll anchoring.
+  'app-project-tools.spec.js', // Horizontal scroll containment and phone layout.
   'app-settings.spec.js', // Horizontal scroll containment.
   'app-harnesses.spec.js', // Horizontal scroll containment.
   'app-accounts.spec.js', // Horizontal scroll containment.
@@ -24,5 +25,6 @@ module.exports = [
   'app-threads.spec.js', // Scrolling and jump to bottom.
   'app-assistant-phone.spec.js', // Scrolling and jump to bottom.
   'app-assistant-popup.spec.js', // Horizontal scroll containment.
+  'app-pictures.spec.js', // Artifact graph drawing.
   'app-verification-options.spec.js', // Horizontal scroll containment.
 ];

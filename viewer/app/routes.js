@@ -776,8 +776,8 @@ async function handleThreads(hub, request, response, url, bits, body) {
     result.body.pipe(response);
     return;
   }
-  if (request.method === 'GET' && bits[2] === 'diagram-html' && bits.length === 3) {
-    const html = await threadsModule.archivedHtml(hub, id, url.searchParams.get('file'));
+  if (request.method === 'GET' && ['artifact-html', 'diagram-html'].includes(bits[2]) && bits.length === 3) {
+    const html = await threadsModule.archivedHtml(hub, id, url.searchParams.get('file'), url.searchParams.has('dir') ? url.searchParams.get('dir') : undefined);
     const download = url.searchParams.get('download') === '1';
     response.writeHead(200, download ? { ...HTML_HEADERS, 'content-disposition': `attachment; filename="${url.searchParams.get('file')}"` } : HTML_HEADERS);
     response.end(download ? require('./html-download.js').htmlDownload(html) : html);
@@ -821,8 +821,8 @@ async function handleThreads(hub, request, response, url, bits, body) {
     }
     return send(response, 200, { content: content.toString('utf8') });
   }
-  if (request.method === 'GET' && bits[2] === 'graph') {
-    return send(response, 200, await require('./threads.js').archivedGraph(hub, id, url.searchParams.get('file')));
+  if (request.method === 'GET' && ['artifact', 'graph'].includes(bits[2])) {
+    return send(response, 200, await require('./threads.js').archivedGraph(hub, id, url.searchParams.get('file'), url.searchParams.has('dir') ? url.searchParams.get('dir') : undefined));
   }
   if (request.method === 'POST' && bits[2] === 'messages') {
     const result = await hub.withThread(id, async () => {

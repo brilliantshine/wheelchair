@@ -1,7 +1,7 @@
 # `viewer/` — the graph viewer: a Node server and the browser pages it serves
 
 Owned by [the repo root](../AGENTS.md). Started by an agent turn, never read as guidance.
-The graph format and the drawing rules live in `protocol/graphs.md`; nothing here carries
+The graph format and the drawing rules live in `protocol/artifacts.md`; nothing here carries
 its own copy of them except the few constants named below.
 
 The organizing idea: **the server is the one place a graph is validated, laid out and
@@ -53,10 +53,10 @@ render and send edits; a rule that decides whether a graph is accepted belongs i
 | `doc.html`, `doc.js` | The plan document page, read from a plan's `docs/plans/<slug>/`; its Markdown renderer is the shared `pages/markdown.js` |
 | `pages/picture-export.js` | The picture page's PNG export: a graph cloned from the graph viewer's SVG (pan/zoom removed, bbox plus 24 px margin, computed styles inlined) and form drawers on a canvas, 2x capped at 8192 px, saved via a blob URL |
 | `pages/file.html`, `file.js`, `file.css` | The sent-file preview page at `/wheelchair/app/file?thread=&file=`: Markdown through `renderMarkdown` (external links only), other text in a `<pre>`, "Too big to preview" past 2 MiB; `file.js` also exposes `window.WCFilePreview.previewable(name, size)` and `.href(thread, stored)` for the thread page |
-| `pages/project-tools.js` | Settings' Project tools section: machine and project picker, tool list and form, keys list, save and remove-key calls, the Add MCP for Unity button, the Runs on Windows switch and its status line. |
+| `pages/project-tools.js` | The Projects page's Settings tab: machine and project picker, tool list and form, keys list, save and remove-key calls, the Add MCP for Unity button, the Runs on Windows switch and its status line. |
 | `pages/aside.js` | Thread-page aside selection, panel, marks and list. |
 | `pages/assistant-popup.js`, `assistant-popup.css` | The conversation pop-up: floating button, sheet / side panel, chat items and cards for the assistant and, on a project thread's page, that project's lead (a switch when both are offered; opening the lead side creates its record), unread dot per conversation (`wc-seen:<thread id>`, also written by the thread page); `nav.js` decides what a page offers from `GET /assistant` and `GET /project-lead` and never offers the conversation whose own thread page it is |
-| `pages/` | The app's pages (threads, thread, doc, features, agents, settings, terminal), served at `/wheelchair/app/<page>` behind the remember cookie; page polls go through `window.wcPoller` (defined in `nav.js`), which pauses while the tab is hidden; their scripts and styles are public assets under `/wheelchair/assets/pages/`. `agents.html`/`agents.js` show the lead sidebar, agent tree, side panel and bottom terminal panel. `term-view.js` is the terminal view (xterm, View only / Typing switch, mouse-report filter, scrollback history) that both the Agents panel and `terminal.html`/`terminal.js` mount. `threads.js` groups by machine plus exact folder path and pins the assistant's row and each project lead's row; `thread.js` shows the assistant and project leads as plain conversation threads (`special`). `doc` opens a thread's MAP/IDEA/PLAN in the app (`doc.html`/`doc.js`/`doc.css`), and `markdown.js` is the Markdown renderer it shares with `doc.js` above, taking a link resolver |
+| `pages/` | The app's pages (threads, thread, doc, projects, agents, settings, terminal); `projects.html`/`projects.js` implement Projects in place of the former `features.html`/`features.js`. Pages are served at `/wheelchair/app/<page>` behind the remember cookie; `/wheelchair/app/features` redirects to `/wheelchair/app/projects`; page polls go through `window.wcPoller` (defined in `nav.js`), which pauses while the tab is hidden; their scripts and styles are public assets under `/wheelchair/assets/pages/`. `agents.html`/`agents.js` show the lead sidebar, agent tree, side panel and bottom terminal panel. `term-view.js` is the terminal view (xterm, View only / Typing switch, mouse-report filter, scrollback history) that both the Agents panel and `terminal.html`/`terminal.js` mount. `threads.js` groups by machine plus exact folder path and pins the assistant's row and each project lead's row; `thread.js` shows the assistant and project leads as plain conversation threads (`special`). `doc` opens a thread's MAP/IDEA/PLAN in the app (`doc.html`/`doc.js`/`doc.css`), and `markdown.js` is the Markdown renderer it shares with `doc.js` above, taking a link resolver |
 | `vendor/` | Vendored browser libraries for the app pages (xterm.js), public assets under `/wheelchair/assets/vendor/`. The app's fonts are not here: `/wheelchair/assets/fonts/<name>.woff2` serves four allowlisted files from `node_modules/@fontsource` (`FONT_FILES` in `server.js`) |
 | `signin.html` | What a browser with no remember cookie gets before it is signed in |
 | `playwright.config.js` | Every spec runs in Chromium; the specs in `viewer/test/firefox-specs.js` also run in Firefox. A spec testing drawing, touch, pixels or scroll belongs on that list. Workers from `test-support/browser-workers.js`: a full run alone gets up to 6, one starting beside n other live full runs gets `max(2, floor(6 / (n + 1)))` (fixed at its start), and non-full runs get 2; `--workers` still overrides |
@@ -65,14 +65,14 @@ render and send edits; a rule that decides whether a graph is accepted belongs i
 
 ## Boundaries
 
-- **A graph path is accepted only inside a plan's `graphs/` directory or the cache root.**
+- **A graph path is accepted only inside a plan's `artifacts/` or legacy `graphs/` directory or the cache root.**
   `server.js` resolves symlinks before checking, so a path that merely looks like one of
   those is refused. A change to path handling is a change to what the server will write.
 - **An agent's `PUT /graph` may not claim a position in its prose.** That check sits in
   `checkAgentProse`, not in `validateGraph`, which also runs on every read: refusing a
   committed graph there would make it unopenable.
 - **Layout constants exist twice and must change together.** `server.js` and `index.html`
-  share no module, and both copy `protocol/graphs.md`. The browser suite is what catches
+  share no module, and both copy `protocol/artifacts.md`. The browser suite is what catches
   them drifting, so a change to one side runs it.
 - **Unknown keys are dropped by canonicalization.** A write carrying a field the running
   build predates returns `200` with the field gone. This is why the root router forbids

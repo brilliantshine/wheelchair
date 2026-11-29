@@ -32,6 +32,7 @@ for (const [label, size] of SIZES) {
   test.describe(label, () => {
     test.use({ viewport: size });
     test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
+    test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
     const open = (page, id) => page.goto(`${ctx.server.url}/app/thread?id=${id}`);
 
@@ -311,9 +312,9 @@ for (const [label, size] of SIZES) {
       await ctx.patch(made.id, (t) => { t.archived = true; t.branch = 'wc/gone'; t.slug = 'dark'; t.project = repo; });
       await open(page, made.id);
       const card = page.locator('.card-diagram');
-      await expect(card).toContainText('Diagram kept on branch wc/gone');
+      await expect(card).toContainText('Artifact kept on branch wc/gone');
       await expect(card.locator('a')).toHaveAttribute('href', /\/app\/picture\?thread=.*&card=/);
-      await expect(card.locator('iframe.diagram')).toHaveAttribute('src', /archive=.*&file=flow\.json$/);
+      await expect(card.locator('iframe.diagram')).toHaveAttribute('src', /archive=.*&file=flow\.json&dir=graphs$/);
       const frame = page.frameLocator('.card-diagram iframe.diagram');
       const box = frame.locator('svg#canvas g.node[data-id="decide"] rect.node-box');
       await expect(box).toBeVisible();
@@ -354,12 +355,13 @@ for (const [label, size] of SIZES) {
       const graphReqs = [];
       page.on('request', (r) => {
         if (r.method() === 'PUT') writes.push(r.url());
-        if (/\/graph\?file=/.test(r.url())) graphReqs.push(decodeURIComponent(r.url().split('file=')[1]));
+        const url = new URL(r.url());
+        if (/\/artifact$/.test(url.pathname)) graphReqs.push(url.searchParams.get('dir') + '/' + url.searchParams.get('file'));
       });
       await frame.locator('svg#canvas g.node[data-id="child-box"] .open-child').first().dispatchEvent('pointerup');
       await expect(frame.locator('svg#canvas g.node[data-id="grand-box"]')).toBeVisible();
       await expect(frame.locator('svg#canvas g.node[data-id="child-box"]')).toHaveCount(0);
-      expect(graphReqs).toContain('child.json');
+      expect(graphReqs).toContain('graphs/child.json');
 
       const crumbs = frame.locator('#breadcrumb .crumb');
       await expect(crumbs).toHaveCount(2);

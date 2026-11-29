@@ -2,14 +2,17 @@
 // Comment on a spot in a mockup (mockup-polish T3): the thread and the picture page.
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { makeTemp } = require('../../test-support/run-dir');
 
 let ctx;
 test.use({ viewport: { width: 390, height: 844 } });
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.afterAll(async () => { await ctx?.close(); });
 test.beforeEach(async ({ page }) => { await ctx.reset(); ctx.machine.uploadsDir = path.join(ctx.state, 'uploads'); await signIn(page, ctx); });
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 const TEXT = (x, y, c) => `Comment on mockup "Home mockup" (docs/plans/dark/graphs/home.html, 600x900) at x=${x}, y=${y}: ${c}`;
 
@@ -424,3 +427,113 @@ test('R9 newest short thread mockup can scroll completely above the box', async 
   const box = await page.locator('.spot-box').boundingBox();
   expect(layer.y + layer.height).toBeLessThanOrEqual(box.y + 1);
 });
+
+// Canonical mockups live under artifacts/, and the comment names that file.
+async function seedArtifacts() {
+  const made = await ctx.make({ cli: 'claude' });
+  const worktree = path.join(ctx.state, 'worktree');
+  const dir = path.join(worktree, 'docs/plans/dark/artifacts'); await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'home.html'), '<body style="margin:0;background:#def"><h1 id="proof" style="margin:0">Mockup home</h1></body>');
+  ctx.machine.uploadsDir = path.join(ctx.state, 'uploads');
+  await ctx.patch(made.id, (t) => { t.worktree = worktree; t.slug = 'dark'; });
+  return made;
+}
+async function sendSpot(page, host, bodies) {
+  await page.locator(host).getByRole('button', { name: 'Comment on a spot' }).click();
+  await page.locator('.spot-layer').evaluate((n) => n.scrollIntoView({ block: 'start' }));
+  const r = await page.locator('.spot-layer').boundingBox();
+  await page.mouse.click(r.x + r.width / 2, 400); // below the sticky header
+  await page.locator('.spot-text').fill('corner');
+  await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+}
+const NAMED = (title) => new RegExp(`^Comment on mockup "${title}" \\(docs/plans/dark/artifacts/home\\.html, 390x844\\) at x=\\d+, y=\\d+: corner$`);
+
+test('an artifact mockup card sends its artifacts/ path from the thread and from the picture page', async ({ page }) => {
+  const made = await seedArtifacts();
+  const card = await ctx.post(made.id, { kind: 'artifact', plan: 'dark', artifact: 'home', title: 'Home mockup', format: 'mockup', width: 390, height: 844 });
+  const bodies = [];
+  await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await sendSpot(page, '.card-artifact', bodies);
+  expect(bodies[0].text).toMatch(NAMED('Home mockup'));
+
+  bodies.length = 0;
+  await openPicture(page, made, card);
+  await sendSpot(page, '#picture-bar', bodies);
+  expect(bodies[0].text).toMatch(NAMED('Home mockup'));
+});
+
+test('an image card with mockup.artifact draws from artifacts/ and names it in comments, on both pages', async ({ page }) => {
+  const made = await seedArtifacts();
+  const up = path.join(ctx.machine.uploadsDir, made.id); await fs.mkdir(up, { recursive: true });
+  const file = path.join(up, '1-shot.png');
+  await fs.writeFile(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+  const card = await ctx.post(made.id, { kind: 'image', path: file, title: 'Home screen', mockup: { artifact: 'home', width: 390, height: 844 } });
+  const bodies = [];
+  await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.frameLocator('.image-half iframe').locator('#proof')).toBeVisible();
+  await sendSpot(page, '.image-half .mockup-links', bodies);
+  expect(bodies[0].text).toMatch(NAMED('Home screen'));
+
+  bodies.length = 0;
+  await openPicture(page, made, card);
+  await expect(page.frameLocator('#picture iframe').locator('#proof')).toBeVisible();
+  await sendSpot(page, '#picture-bar', bodies);
+  expect(bodies[0].text).toMatch(NAMED('Home screen'));
+});
+
+// Rolling upgrade: an already-running lead posts a legacy payload for a mockup that a post-upgrade
+// designer wrote under artifacts/. The hub canonicalizes it, so every later reader uses artifacts/.
+const LEGACY = [
+  { name: 'a legacy diagram mockup card', host: '.card-artifact', box: '.card-artifact',
+    payload: () => ({ kind: 'diagram', plan: 'dark', graph: 'mockup-home', title: 'Home mockup', format: 'mockup', width: 390, height: 844 }) },
+  { name: 'a legacy image card with mockup.graph', host: '.image-half .mockup-links', box: '.image-half',
+    payload: (shot) => ({ kind: 'image', path: shot, title: 'Home mockup', mockup: { graph: 'mockup-home', width: 390, height: 844 } }) },
+];
+for (const legacy of LEGACY) {
+  test(`${legacy.name} uses artifacts/ live, in spot comments and after archive`, async ({ page }) => {
+    const repo = await makeTemp('wc-archived-legacy-');
+    try {
+      const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
+      git('init', '-q', '-b', 'wc/gone');
+      const dir = path.join(repo, 'docs/plans/dark/artifacts'); await fs.mkdir(dir, { recursive: true });
+      const file = path.join(dir, 'mockup-home.html'); // nothing under graphs/
+      await fs.writeFile(file, '<body style="margin:0;background:#def"><h1 id="proof" style="margin:0">Upgraded mockup</h1></body>');
+      git('add', '-A'); git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'mockup');
+
+      const made = await ctx.make({ cli: 'claude' });
+      ctx.machine.uploadsDir = path.join(ctx.state, 'uploads');
+      await ctx.patch(made.id, (t) => { t.worktree = repo; t.slug = 'dark'; });
+      const up = path.join(ctx.machine.uploadsDir, made.id); await fs.mkdir(up, { recursive: true });
+      const shot = path.join(up, '1-shot.png');
+      await fs.writeFile(shot, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+      await ctx.post(made.id, legacy.payload(shot));
+
+      const bodies = [];
+      await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      const iframe = page.locator(`${legacy.box} .mockup-box iframe`);
+      await expect(iframe).toHaveAttribute('src', `/wheelchair/artifact-html?path=${encodeURIComponent(file)}`);
+      const frame = page.frameLocator(`${legacy.box} .mockup-box iframe`);
+      await expect(frame.locator('#proof')).toHaveText('Upgraded mockup');
+      await sendSpot(page, legacy.host, bodies);
+      expect(bodies[0].text).toMatch(/^Comment on mockup "Home mockup" \(docs\/plans\/dark\/artifacts\/mockup-home\.html, 390x844\) at x=\d+, y=\d+: corner$/);
+
+      // With the checkout's copy gone, the archived view can only be reading the branch.
+      await fs.rm(file);
+      const archived = `/wheelchair/api/threads/${made.id}/artifact-html?file=mockup-home.html&dir=artifacts`;
+      const loads = [];
+      page.on('response', (r) => { const u = new URL(r.url()); if (u.pathname + u.search === archived) loads.push(r.status()); });
+      // The hub may still be writing the thread after the send and undo a direct file edit, so edit until it sticks.
+      await expect(async () => {
+        await ctx.patch(made.id, (t) => { t.archived = true; t.branch = 'wc/gone'; t.project = repo; });
+        await page.reload();
+        await expect(iframe).toHaveAttribute('src', archived, { timeout: 2000 });
+      }).toPass({ timeout: 15000 });
+      await expect.poll(() => loads[0]).toBe(200);
+      await expect(frame.locator('#proof')).toHaveText('Upgraded mockup');
+    } finally { await fs.rm(repo, { recursive: true, force: true }); }
+  });
+}

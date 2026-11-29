@@ -13,7 +13,8 @@ missing gets optimized away by the next agent that finds it inconvenient.
 | `app/assistant.md` | The personal assistant's cross-project role and actions |
 | `app/project-lead.md` | The project lead's one-project role and actions |
 | `diagrams.md` | Which diagram a document gets, and what keeps it from lying |
-| `graphs.md` | The graph format: schema, how the viewer starts, the run-picture switch |
+| `artifacts.md` | The graph format: schema, how the viewer starts, the run-picture switch |
+| `graphs.md` | Redirect stub for running sessions |
 | `sensitivity.md` | The diagram-sensitivity dial: the region rendered into present harnesses' always-on files, and what each level draws |
 | `tools.md` | Guide to making, connecting and testing folder tools |
 | `templates/` | The skeletons a plan is written from: `MAP.md`, `IDEA.md`, `PLAN.md`, `COMPLETION.md` |

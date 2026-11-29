@@ -32,7 +32,7 @@ const bareSurfaces = (page, selector) => page.evaluate((css) => {
   return found.filter((element) => !shown(element) || !solid(element)).map((element) => element.outerHTML.slice(0, 120));
 }, selector);
 
-test('all Settings categories keep content solid and outer gutters visible', async ({ page }, testInfo) => {
+test('all Settings categories keep content solid and outer gutters visible', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 850 });
   await page.goto(`${ctx.server.url}/app/settings#you`);
   await expect.poll(() => page.evaluate(() => window.wcBackground.current().metadata !== null)).toBe(true);
@@ -49,7 +49,7 @@ test('all Settings categories keep content solid and outer gutters visible', asy
     ['leads', '.models > section, .cat-head'],
     ['threads', '.models > section, .cat-head'],
     ['behavior', '.tpl-list, .tpl-edit, .cat-head'],
-    ['tools', '.pt > div:visible'],
+    ['shared-tools', '.models > section, .cat-head'],
     ['you', '.writing > section, .writing > .actions, .writing > div:first-child, .background-editor > div, .models > section, .cat-head'],
   ]) {
     await page.locator(`#sections a[data-section="${section}"]`).click();
@@ -59,6 +59,14 @@ test('all Settings categories keep content solid and outer gutters visible', asy
     await expect(page.locator('.background-layer')).toHaveCSS('opacity', '1');
     await expect(page.locator('.settings .panel')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    if (section === 'tools') await page.screenshot({ path: testInfo.outputPath('settings-tools.png') });
+    if (section === 'you') {
+      const sharpBlocks = await page.evaluate(() => [...document.querySelectorAll('.models > section, .writing > section, .writing > .actions')].filter((el) => {
+        const box = el.getBoundingClientRect();
+        if (box.width <= 0 || box.height <= 0) return false;
+        const cs = getComputedStyle(el);
+        return parseFloat(cs.borderTopLeftRadius) <= 0 || parseFloat(cs.paddingTop) <= 0 || parseFloat(cs.paddingLeft) <= 0;
+      }).map((el) => el.outerHTML.slice(0, 120)));
+      expect(sharpBlocks, 'Settings blocks over a background should have padding and rounded corners').toEqual([]);
+    }
   }
 });

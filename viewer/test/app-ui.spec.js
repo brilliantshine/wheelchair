@@ -202,13 +202,13 @@ test.describe('thread page layout', () => {
   });
 });
 
-test.describe('Threads, Features and Agents at phone width', () => {
+test.describe('Threads, Projects and Agents at phone width', () => {
   let context;
   test.beforeAll(async () => { context = await setupViews(); });
   test.afterAll(async () => { await closeViews(context); });
   test.use({ viewport: { width: 390, height: 844 } });
 
-  for (const route of ['/app/features', '/app/threads', '/app/agents']) {
+  for (const route of ['/app/projects', '/app/threads', '/app/agents']) {
     test(`${route} is one column with no sideways scroll`, async ({ page }) => {
       await openPage(page, context, route);
       await expect(page.locator('#app-nav .seg')).toBeVisible();
@@ -217,8 +217,8 @@ test.describe('Threads, Features and Agents at phone width', () => {
     });
   }
 
-  test('Features: Needs you first, then one column per stage down the page', async ({ page }) => {
-    await openPage(page, context, '/app/features');
+  test('Projects: Needs you first, then one column per stage down the page', async ({ page }) => {
+    await openPage(page, context, '/app/projects');
     await expect(page.locator('#needs .need')).toHaveCount(2);
     const needs = await page.locator('#needs').boundingBox();
     const stages = await page.locator('#groups').boundingBox();
@@ -230,16 +230,16 @@ test.describe('Threads, Features and Agents at phone width', () => {
   });
 });
 
-test.describe('Features and Agents at desktop width', () => {
+test.describe('Projects and Agents at desktop width', () => {
   let context;
   test.beforeAll(async () => { context = await setupViews(); });
   test.afterAll(async () => { await closeViews(context); });
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('Features: projects and machines in the sidebar, Done collapsed to a few', async ({ page }) => {
-    await openPage(page, context, '/app/features');
-    await expect(page.locator('#side-projects .side-row', { hasText: 'All projects' })).toContainText('active');
-    await expect(page.locator('#side-projects .side-row', { hasText: 'proj-alpha' })).toBeVisible();
+  test('Projects: projects and machines in the sidebar, Done collapsed to a few', async ({ page }) => {
+    await openPage(page, context, '/app/projects');
+    await expect(page.locator('#side-projects .side-row', { hasText: 'All projects' })).toContainText('5');
+    await expect(page.locator('#side-projects .side-row', { hasText: 'proj-alpha' })).toHaveCount(2);
     await expect(page.locator('#side-machines .side-row', { hasText: 'hub' })).toBeVisible();
     await expect(page.locator('#side-machines .side-row.down', { hasText: 'node-3' })).toBeVisible();
     await expect(page.locator('#app-nav .hubline')).toContainText('hub');

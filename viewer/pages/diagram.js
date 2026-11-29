@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  // How a `diagram` card's picture is found and drawn, shared by the thread page (inline in the
+  // How an `artifact` (or legacy `diagram`) card's picture is found and drawn, shared by the thread page (inline in the
   // card) and the picture page (full size). ctx is {id, archived, worktree}.
   const API = '/wheelchair/api';
   function el(tag, cls, text) {
@@ -9,22 +9,27 @@
     if (text !== undefined) n.textContent = text;
     return n;
   }
+  // Canonical cards name an `artifact` under artifacts/; legacy `diagram` cards and `image.mockup`
+  // name a `graph` under graphs/. The two directories never stand in for each other.
+  function artifactName(card) { return card.artifact || card.graph; }
+  function artifactDir(card) { return card.artifact || card.kind === 'artifact' ? 'artifacts' : 'graphs'; }
   function source(card, ctx) {
+    const name = artifactName(card); const dir = artifactDir(card);
     const T = API + '/threads/' + encodeURIComponent(ctx.id);
     if (card.format === 'form' || card.format === 'html' || card.format === 'mockup') {
       const html = card.format !== 'form';
-      const file = card.graph + (html ? '.html' : '.json');
-      if (ctx.archived) return T + (html ? '/diagram-html?file=' : '/graph?file=') + encodeURIComponent(file);
-      const path = ctx.worktree + '/docs/plans/' + card.plan + '/graphs/' + file;
-      return '/wheelchair/diagram-' + (html ? 'html' : 'form') + '?path=' + encodeURIComponent(path);
+      const file = name + (html ? '.html' : '.json');
+      if (ctx.archived) return T + (html ? '/artifact-html?file=' : '/artifact?file=') + encodeURIComponent(file) + '&dir=' + encodeURIComponent(dir);
+      const path = ctx.worktree + '/docs/plans/' + card.plan + '/' + dir + '/' + file;
+      return '/wheelchair/artifact-' + (html ? 'html' : 'form') + '?path=' + encodeURIComponent(path);
     }
     if (ctx.archived) {
-      return '/wheelchair/?archive=' + encodeURIComponent(ctx.id) + '&file=' + encodeURIComponent(card.graph + '.json');
+      return '/wheelchair/?archive=' + encodeURIComponent(ctx.id) + '&file=' + encodeURIComponent(name + '.json') + '&dir=' + encodeURIComponent(dir);
     }
-    return '/wheelchair/?path=' + encodeURIComponent(ctx.worktree + '/docs/plans/' + card.plan + '/graphs/' + card.graph + '.json');
+    return '/wheelchair/?path=' + encodeURIComponent(ctx.worktree + '/docs/plans/' + card.plan + '/' + dir + '/' + name + '.json');
   }
   // The file a card draws, the key pictures are deduplicated by.
-  function fileKey(card) { return card.plan + '/' + card.graph + (card.format === 'html' || card.format === 'mockup' ? '.html' : '.json'); }
+  function fileKey(card) { return card.plan + '/' + artifactDir(card) + '/' + artifactName(card) + (card.format === 'html' || card.format === 'mockup' ? '.html' : '.json'); }
   function drawForm(value) {
     const str = (v) => typeof v === 'string';
     const optional = (v) => v === undefined || str(v);
@@ -64,17 +69,17 @@
       cache.set(key, promise);
     }
     cache.get(key).then((value) => { target.appendChild(drawForm(value)); }).catch((e) => {
-      target.append(el('strong', '', 'This diagram could not be drawn'), el('div', 'form-detail', e.message));
+      target.append(el('strong', '', 'This artifact could not be drawn'), el('div', 'form-detail', e.message));
     });
   }
   // A mockup: the screen's HTML in an iframe at its true width x height, scaled down (never up) to fit
-  // the box's width, so the whole screen shows with no inner scrolling. spec is {plan, graph, width, height, title}.
+  // the box's width, so the whole screen shows with no inner scrolling. spec is {plan, artifact, graph, width, height, title}.
   function mockup(spec, box, ctx) {
-    const src = source({ format: 'mockup', plan: spec.plan, graph: spec.graph }, ctx);
+    const src = source({ format: 'mockup', plan: spec.plan, artifact: spec.artifact, graph: spec.graph }, ctx);
     const frame = el('div', 'mockup-box');
     frame.style.aspectRatio = spec.width + ' / ' + spec.height; // final height from the first paint
     frame.style.maxWidth = spec.width + 'px'; // the border marks the screen's own edge, not the card's
-    const f = el('iframe', 'mockup-frame'); f.src = src; f.title = spec.title || spec.graph; f.setAttribute('sandbox', '');
+    const f = el('iframe', 'mockup-frame'); f.src = src; f.title = spec.title || artifactName(spec); f.setAttribute('sandbox', '');
     f.style.width = spec.width + 'px'; f.style.height = spec.height + 'px'; f.scrolling = 'no';
     frame.appendChild(f); box.appendChild(frame);
     const fit = () => {
@@ -87,9 +92,9 @@
     return frame;
   }
   // ---- Comment on a spot (mockups only) ----
-  // The text a spot comment is sent as. `plan` and `graph` name the mockup's file, which carries its version.
+  // The text a spot comment is sent as. `plan` and `artifact` (or legacy `graph`) name the mockup's file, which carries its version.
   function spotText(spec, x, y, comment) {
-    return 'Comment on mockup "' + spec.title + '" (docs/plans/' + spec.plan + '/graphs/' + spec.graph + '.html, ' + spec.width + 'x' + spec.height
+    return 'Comment on mockup "' + spec.title + '" (docs/plans/' + spec.plan + '/' + artifactDir(spec) + '/' + artifactName(spec) + '.html, ' + spec.width + 'x' + spec.height
       + ') at x=' + x + ', y=' + y + ': ' + comment;
   }
   // Open drafts live here, outside any card's DOM: key (card id + mockup file) -> {x, y, text, pending, error, paint}.
@@ -161,12 +166,12 @@
   function draw(card, box, ctx, cache, frameClass) {
     const src = source(card, ctx);
     if (card.format === 'form') formInto(box, src, cache, card.id);
-    else if (card.format === 'mockup') mockup({ plan: card.plan, graph: card.graph, width: card.width, height: card.height, title: card.title }, box, ctx);
+    else if (card.format === 'mockup') mockup({ plan: card.plan, artifact: card.artifact, graph: card.graph, width: card.width, height: card.height, title: card.title }, box, ctx);
     else {
       const f = el('iframe', frameClass || 'diagram'); f.src = src; f.title = card.title;
       if (card.format === 'html') f.setAttribute('sandbox', '');
       box.appendChild(f);
     }
   }
-  window.WCDiagram = { source, fileKey, mockup, spot, drawForm, formInto, draw };
+  window.WCDiagram = { artifactName, artifactDir, source, fileKey, mockup, spot, drawForm, formInto, draw };
 })();

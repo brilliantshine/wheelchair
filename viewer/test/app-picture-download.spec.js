@@ -10,6 +10,7 @@ let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.afterAll(async () => { await ctx?.close(); });
 test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 const node = (id, x, y) => ({ id, label: id, kind: 'step', exclusive: false, ref: null, note: null, graph: null, x, y });
 const WIDE = { schema: 1, title: 'Wide', source: 'code-read', source_detail: 'test', explanation: 'A wide row of nodes.', groups: [],
@@ -136,7 +137,7 @@ test.describe('phone', () => {
     const A = { ...FORM, events: [{ when: 'Monday', label: 'VersionOnScreen' }] };
     const B = { ...FORM, events: [{ when: 'Monday', label: 'VersionSavedLater' }] };
     let hits = 0;
-    await page.route(/\/diagram-form\?/, async (route) => {
+    await page.route(/\/artifact-form\?/, async (route) => {
       hits++; await route.fulfill({ contentType: 'application/json', body: JSON.stringify(hits === 1 ? A : B) });
     });
     await open(page, made, { graph: 'steps', title: 'Steps', format: 'form' });

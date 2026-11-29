@@ -270,7 +270,7 @@
   const NS = 'http://www.w3.org/2000/svg';
   const NODE_W = 200, NODE_H = 74;
   // Where an arrow meets a box, and how several arrows meeting one face are told apart. Kept
-  // here rather than in protocol/graphs.md alongside GROUP_PAD and its neighbours, because
+  // here rather than in protocol/artifacts.md alongside GROUP_PAD and its neighbours, because
   // server.js draws no arrows — there is no second copy for these five to drift from.
   const EDGE_FAN_OUT = 18; // pitch for a bundle of departures
   const EDGE_FAN_IN = 32; // pitch for a bundle containing any arrival — an arrowhead needs room
@@ -295,7 +295,7 @@
   // markdown link — `[text](some/path)`, `[text](https://…)` — out of the reference contract on
   // both sides; a link this doesn't match is left as literal text, never a dead marked phrase.
   const GROUP_REFERENCE_RE = /\[([^\[\]]+)\]\(#([a-z0-9_-]+)\)/g;
-  // Copied from protocol/graphs.md, same idiom as GROUP_REFERENCE_RE above and
+  // Copied from protocol/artifacts.md, same idiom as GROUP_REFERENCE_RE above and
   // NODE_LABEL_MAX_LINES: viewer/server.js holds the other copy of these two numbers, and the two
   // files share no module to hold them once.
   const GROUP_PAD = 24;    // clearance on the left, right and bottom
@@ -304,7 +304,7 @@
   const params = new URLSearchParams(location.search);
   // Archived picture (app hub): `?archive=<thread id>&file=<name>.json` reads the graph the hub
   // serves from the thread's branch. It is read-only: no write is ever sent.
-  const ARCHIVE = params.get('archive') ? { thread: params.get('archive'), file: params.get('file') || '' } : null;
+  const ARCHIVE = params.get('archive') ? { thread: params.get('archive'), file: params.get('file') || '', dir: params.get('dir') === 'artifacts' ? 'artifacts' : 'graphs' } : null;
   let currentPath = ARCHIVE ? ARCHIVE.file : (params.get('path') || '');
 
   const svg = document.getElementById('canvas');
@@ -453,7 +453,7 @@
     let res;
     try {
       res = await fetch('/wheelchair/api/threads/' + encodeURIComponent(ARCHIVE.thread)
-        + '/graph?file=' + encodeURIComponent(path || ARCHIVE.file), { cache: 'no-store' });
+        + '/artifact?file=' + encodeURIComponent(path || ARCHIVE.file) + '&dir=' + encodeURIComponent(ARCHIVE.dir), { cache: 'no-store' });
     } catch (err) {
       return { ok: false, network: true, error: 'network', detail: String((err && err.message) || err) };
     }
@@ -1097,7 +1097,7 @@
     return raw.slice(0, Math.max(0, max - 1)) + '…';
   }
 
-  // The reserved names (Spec, D43): `run.json` or `run-*.json` directly under a plan's `graphs/`
+  // The reserved names (Spec, D43): `run.json` or `run-*.json` directly under a plan's `artifacts/` or legacy `graphs/`
   // directory. Checked against the basename alone — the one thing a poll's own currentPath always
   // carries regardless of which plan or OS path separator it was opened with.
   function isReservedRunName(p) {

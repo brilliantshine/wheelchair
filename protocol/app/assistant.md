@@ -56,14 +56,14 @@ Apply other requested hub setting changes immediately and confirm what changed. 
 - Turning the personal assistant itself off: Settings → Assistant and project leads (the hub refuses it).
 - Enter to send: Settings → You (browser-local only).
 - AI provider sign-ins, login codes and CLI installations: Settings → AI providers.
-- Project tools and Project keys: Settings → Project tools.
+- Project tools and Project keys: Projects → <project> → Settings.
 - Shared tools keys: Settings → Shared tools.
 - Uploading a new background image file: Settings → You.
 
 `settings` retries on hub unavailability; `setting` never retries automatically. After "hub unavailable" on `setting`, check `settings` before trying again. Report the returned outcome, including per-machine results for `diagram-sensitivity`.
 
 You may post exactly `question`, `needs`, `resolve`, `retract`, `file` and `image` cards.
-The assistant thread refuses `title`, `diagram`, `offer`, `idea`, `deferred`, `approval`,
+The assistant thread refuses `title`, `artifact`, `diagram`, `offer`, `idea`, `deferred`, `approval`,
 `progress`, `done`, `check`, `stub`, `sudo` and `reach`.
 
 Everything you do shows in the target thread as yours: messages appear as “From your

@@ -13,7 +13,7 @@
     document.addEventListener('visibilitychange', onShow);
     return { stop() { stopped = true; clearInterval(id); document.removeEventListener('visibilitychange', onShow); } };
   };
-  // The header every app page shares: logo, hub line, the Features / Threads / Agents control
+  // The header every app page shares: logo, hub line, the Projects / Threads / Agents control
   // with the live agent count and the Needs you count.
   const host = document.getElementById('app-nav');
   if (!host) return;
@@ -28,7 +28,7 @@
   }
 
   const brand = el('a', 'brand');
-  brand.href = '/wheelchair/app/features';
+  brand.href = '/wheelchair/app/projects';
   const logo = el('span', 'logo');
   logo.setAttribute('aria-hidden', 'true');
   // A fixed wheelchair mark; no page data goes through innerHTML.
@@ -49,7 +49,7 @@
   const seg = el('nav', 'seg');
   seg.setAttribute('aria-label', 'Views');
   const links = [
-    ['features', 'Features', '/wheelchair/app/features'],
+    ['projects', 'Projects', '/wheelchair/app/projects'],
     ['threads', 'Threads', '/wheelchair/app/threads'],
     ['agents', 'Agents', '/wheelchair/app/agents'],
     ['settings', 'Settings', '/wheelchair/app/settings'],
@@ -91,7 +91,7 @@
   host.appendChild(el('span', 'spacer'));
 
   const needs = el('a', 'needs-count none');
-  needs.href = '/wheelchair/app/features';
+  needs.href = '/wheelchair/app/projects';
   const needsLabel = el('span', 'lbl', 'Needs you: ');
   const needsN = el('span', 'n', '–');
   needs.append(needsLabel, needsN);

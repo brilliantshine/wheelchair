@@ -45,62 +45,35 @@ async function postDone(id, extra = {}) {
   });
 }
 
-test.describe('Settings, Threads', () => {
-  const row = (page, project) => page.locator(`.verify-row[data-project="${project}"]`);
-  const choice = (page, project, name) => row(page, project).getByRole('radio', { name });
+test.describe('Projects verification defaults', () => {
+  const openProject = (page, project) => go(page, `projects?machine=hub&project=${encodeURIComponent(project)}&tab=settings`);
+  const choice = (page, name) => page.locator('#verify-levels').getByRole('radio', { name, exact: true });
 
-  test('says so when no project has had a thread, and keeps the legend', async ({ page }) => {
-    await go(page, 'settings#threads');
-    await expect(page.locator('.verify-empty')).toHaveText('Projects appear here once you start a thread in them.');
-    await expect(page.locator('.verify-row')).toHaveCount(0);
-    for (const level of ['Full', 'Quick', 'Skip']) await expect(page.locator('.verify-legend')).toContainText(level);
-  });
-
-  test('saves one project at a time, says Saved, and keeps it across a reload', async ({ page }) => {
-    await ctx.make({ project: STARFALL });
-    await ctx.make({ project: PLAYGROUND });
-    await setDefault(PLAYGROUND, 'skip');
-    await go(page, 'settings#threads');
-    await expect(row(page, STARFALL).locator('strong')).toHaveText('starfall');
-    await expect(row(page, STARFALL)).toContainText(STARFALL);
-    await expect(row(page, STARFALL).getByRole('radio')).toHaveText(['Full', 'Quick', 'Skip']);
-    await expect(choice(page, STARFALL, 'Full')).toHaveAttribute('aria-checked', 'true');
-    await expect(choice(page, PLAYGROUND, 'Skip')).toHaveAttribute('aria-checked', 'true');
-
-    const request = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/settings/project-verification'));
-    await choice(page, STARFALL, 'Quick').click();
-    expect((await request).postDataJSON()).toEqual({ project: STARFALL, verification: 'quick' });
-    await expect(choice(page, STARFALL, 'Quick')).toHaveAttribute('aria-checked', 'true');
-    await expect(row(page, STARFALL).locator('.verify-status')).toHaveText('Saved');
-    await expect(row(page, PLAYGROUND).locator('.verify-status')).toHaveText('');
-    await expect(choice(page, PLAYGROUND, 'Skip')).toHaveAttribute('aria-checked', 'true');
-    expect((await settings()).project_verification).toEqual({ [STARFALL]: 'quick', [PLAYGROUND]: 'skip' });
-
+  test('saves the exact path and retains the default across reload', async ({ page }) => {
+    const project = `${STARFALL}/`;
+    await openProject(page, project);
+    await expect(page.locator('.proj-legend')).toContainText('Full');
+    await expect(choice(page, 'Full')).toHaveAttribute('aria-checked', 'true');
+    const request = page.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith('/api/settings/project-verification'));
+    await choice(page, 'Quick').click();
+    expect((await request).postDataJSON()).toEqual({ project, verification: 'quick' });
+    await expect(page.locator('#verify-status')).toHaveText('Saved');
     await page.reload();
-    await expect(choice(page, STARFALL, 'Quick')).toHaveAttribute('aria-checked', 'true');
-    await choice(page, STARFALL, 'Full').click();
-    await expect(row(page, STARFALL).locator('.verify-status')).toHaveText('Saved');
-    expect((await settings()).project_verification).toEqual({ [PLAYGROUND]: 'skip' });
+    await expect(choice(page, 'Quick')).toHaveAttribute('aria-checked', 'true');
   });
 
-  test('a refused save shows on its row and keeps the old choice', async ({ page }) => {
-    await ctx.make({ project: STARFALL });
-    await go(page, 'settings#threads');
-    await page.route('**/api/settings/project-verification', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ detail: 'disk is full' }) }));
-    await choice(page, STARFALL, 'Skip').click();
-    await expect(row(page, STARFALL).getByRole('alert')).toHaveText('disk is full');
-    await expect(choice(page, STARFALL, 'Full')).toHaveAttribute('aria-checked', 'true');
-    await page.unroute('**/api/settings/project-verification');
-    await choice(page, STARFALL, 'Skip').click();
-    await expect(row(page, STARFALL).locator('.verify-status')).toHaveText('Saved');
-    await expect(row(page, STARFALL).getByRole('alert')).toHaveCount(0);
+  test('a refused save shows an error and restores the old choice', async ({ page }) => {
+    await openProject(page, STARFALL);
+    await page.route('**/api/settings/project-verification', route => route.fulfill({ status: 500, json: { detail: 'disk is full' } }));
+    await choice(page, 'Skip').click();
+    await expect(page.locator('#verify-status')).toHaveText('disk is full');
+    await expect(choice(page, 'Full')).toHaveAttribute('aria-checked', 'true');
   });
 
   test('does not scroll sideways on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await ctx.make({ project: '/home/fake/Projects/a-very-long-project-directory-name-that-has-to-wrap-somewhere' });
-    await go(page, 'settings#threads');
-    await expect(page.locator('.verify-row')).toHaveCount(1);
+    await openProject(page, '/home/fake/Projects/a-very-long-project-directory-name-that-has-to-wrap-somewhere');
+    await expect(choice(page, 'Full')).toBeVisible();
     await noSideScroll(page);
   });
 });
@@ -323,10 +296,8 @@ test.describe('screenshots against the agreed mockups', () => {
       await setDefault(STARFALL, 'quick');
       await setDefault(PLAYGROUND, 'skip');
 
-      await go(page, 'settings#threads');
-      await expect(page.locator('.verify-row')).toHaveCount(3);
-      // The section is what the mockup shows; the real Threads page has more rows above it.
-      await page.locator('.verify-defaults').evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90));
+      await go(page, `projects?machine=hub&project=${encodeURIComponent(STARFALL)}&tab=settings`);
+      await expect(page.locator('.proj-verify')).toBeVisible();
       await shoot(page, `settings-${size}`);
 
       ctx.machine.projects = { found: [{ name: 'Starfall', path: STARFALL }] };
@@ -353,4 +324,78 @@ test.describe('screenshots against the agreed mockups', () => {
       }
     });
   }
+});
+
+test('shared path names the other machine and an active save survives a settings poll', async ({ page }) => {
+  let rev = 1, release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'hearth', hub: true, reachable: true, sessions: [] }, { machine: 'studio', reachable: true, sessions: [] }] }));
+  await page.route('**/api/settings/revision', r => r.fulfill({ json: { settings: `boot:${rev}` } }));
+  await page.route('**/api/settings', r => r.fulfill({ json: { settings_revision: `boot:${rev}`, project_verification: {}, default_project_folder: rev === 1 ? '/old' : '/new', saved_dirs: [{ machine: 'hub', path: STARFALL, name: 'starfall' }, { machine: 'studio', path: STARFALL, name: 'starfall' }, ...(rev === 2 ? [{ machine: 'hub', path: '/new/repo', name: 'new repo' }] : [])] } }));
+  await page.route('**/api/settings/project-verification', async r => { await gate; await r.fulfill({ json: {} }); });
+  try {
+    await go(page, `projects?machine=hub&project=${encodeURIComponent(STARFALL)}&tab=settings`);
+    await expect(page.locator('#verify-shared')).toHaveText('Shared with studio (same path).');
+    await page.locator('#verify-levels').getByRole('radio', { name: 'Quick' }).click();
+    rev = 2;
+    await expect(page.locator('#side-projects')).toContainText('new repo', { timeout: 12000 });
+    await expect(page.locator('#verify-levels').getByRole('radio', { name: 'Quick' })).toHaveAttribute('aria-checked', 'true');
+  } finally { release(); }
+  await expect(page.locator('#verify-status')).toHaveText('Saved');
+});
+
+test('a settings poll spanning a completed verification write cannot restore the old radio', async ({ page }) => {
+  await page.addInitScript(() => { const original = window.setInterval; window.__ticks = []; window.setInterval = (fn, ms, ...args) => { if (ms === 5000) window.__ticks.push(fn); return original(fn, ms, ...args); }; });
+  let revision = 1, calls = 0, release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/settings/revision', r => r.fulfill({ json: { settings: `boot:${revision}` } }));
+  await page.route('**/api/settings', async r => {
+    const n = ++calls;
+    if (n === 2) await held;
+    await r.fulfill({ json: { settings_revision: `boot:${n}`, project_verification: {}, saved_dirs: n === 2 ? [{ machine: 'hub', path: '/new', name: 'new folder' }] : [], default_project_folder: n === 2 ? '/new' : '/old' } });
+  });
+  await page.route('**/api/settings/project-verification', r => r.fulfill({ json: {} }));
+  try {
+    await go(page, `projects?machine=hub&project=${encodeURIComponent(STARFALL)}&tab=settings`);
+    await expect(page.locator('#verify-levels').getByRole('radio', { name: 'Full' })).toBeEnabled();
+    revision = 2;
+    await page.evaluate(() => window.__ticks.forEach(fn => fn()));
+    await expect.poll(() => calls).toBe(2);
+    await page.locator('#verify-levels').getByRole('radio', { name: 'Quick' }).click();
+    await expect(page.locator('#verify-status')).toHaveText('Saved');
+    release();
+    await expect(page.locator('#side-projects')).toContainText('new folder');
+    await expect(page.locator('#verify-levels').getByRole('radio', { name: 'Quick' })).toHaveAttribute('aria-checked', 'true');
+  } finally { release(); }
+});
+
+
+test('a dropped committed verification response reconciles on the next poll', async ({ page }) => {
+  await page.addInitScript(() => { const original = window.setInterval; window.__ticks = []; window.setInterval = (fn, ms, ...args) => { if (ms === 5000) window.__ticks.push(fn); return original(fn, ms, ...args); }; });
+  let revision = 1, settingsCalls = 0, committed = false, release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/settings/revision', r => r.fulfill({ json: { settings: `boot:${revision}` } }));
+  await page.route('**/api/settings', r => { settingsCalls++; return r.fulfill({ json: { settings_revision: `boot:${revision}`, project_verification: committed ? { [STARFALL]: 'quick' } : {}, saved_dirs: [] } }); });
+  await page.route('**/api/settings/project-verification', async r => {
+    expect(r.request().postDataJSON()).toEqual({ project: STARFALL, verification: 'quick' });
+    committed = true; revision = 2;
+    await held;
+    await r.abort();
+  });
+  const radio = name => page.locator('#verify-levels').getByRole('radio', { name, exact: true });
+  try {
+    await go(page, `projects?machine=hub&project=${encodeURIComponent(STARFALL)}&tab=settings`);
+    await expect(radio('Full')).toHaveAttribute('aria-checked', 'true');
+    await radio('Quick').click();
+    await expect.poll(() => committed).toBe(true);
+    await page.evaluate(() => window.__ticks.forEach(fn => fn()));
+    await expect.poll(() => settingsCalls).toBeGreaterThanOrEqual(2);
+    await expect(radio('Quick')).toHaveAttribute('aria-checked', 'true');
+    release();
+    await expect(page.locator('#verify-status')).toHaveText('Could not reach the hub.');
+    await expect(radio('Full')).toHaveAttribute('aria-checked', 'true');
+    await page.evaluate(() => window.__ticks.forEach(fn => fn()));
+    await expect(radio('Quick')).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(() => settingsCalls).toBeGreaterThanOrEqual(3);
+  } finally { release(); }
 });
