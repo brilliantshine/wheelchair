@@ -599,8 +599,15 @@
     });
   }
 
+  // The New thread screen's setup card, on the selected project's machine.
+  function renderNewProjectLink() {
+    $('new-project-link').href = '/wheelchair/app/new?' + new URLSearchParams(
+      selection ? { setup: 'new', machine: selection.machine } : { setup: 'new' });
+  }
+
   function refreshView() {
     dropDisconnected();
+    renderNewProjectLink();
     syncTools();
     const byId = threadIndex();
     const catalog = buildCatalog(byId);

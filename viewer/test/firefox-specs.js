@@ -28,4 +28,6 @@ module.exports = [
   'app-pictures.spec.js', // Artifact graph drawing.
   'app-verification-options.spec.js', // Horizontal scroll containment.
   'app-remove-project.spec.js', // Phone layout and horizontal scroll containment.
+  'app-new-thread.spec.js', // Phone layout and horizontal scroll containment.
+  'project-setup.spec.js', // Horizontal scroll containment on desktop and phone.
 ];

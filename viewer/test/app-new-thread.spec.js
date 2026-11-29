@@ -19,9 +19,15 @@ test.beforeEach(async ({ page }) => {
     method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ default_project_folder: '~/code' }),
   }));
 });
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 test.afterAll(async () => { await close(ctx); });
 
-const open = (page) => page.goto(`${ctx.server.url}/app/new`);
+const open = (page, query = '') => page.goto(`${ctx.server.url}/app/new${query}`);
+// The saved directories live in the setup card's third tab.
+async function openSaved(page) {
+  if (await page.locator('#setup-body').isHidden()) await page.locator('#setup-toggle').click();
+  await page.locator('#tab-saved').click();
+}
 async function noSideScroll(page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
@@ -32,6 +38,10 @@ test('one column, full-width controls, no sideways scroll', async ({ page }) => 
   await expect(page.locator('#nt-project optgroup[label="In ~/code"] option')).toHaveText(['alpha']);
   await expect(page.locator('#nt-path')).toHaveText('/home/fake/code/alpha');
   await expect(page.locator('#nt-note')).toHaveText('Only git repositories in ~/code are listed.');
+  // With a project to pick, the setup card starts folded.
+  await expect(page.locator('#setup-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#add-name')).toBeHidden();
+  await openSaved(page);
   const widths = await page.evaluate(() => ['nt-machine', 'nt-project', 'nt-message', 'nt-go', 'add-name', 'add-path', 'add-go']
     .map((id) => [id, document.getElementById(id).getBoundingClientRect().width]));
   for (const [id, width] of widths) expect(width, id).toBeGreaterThan(300);
@@ -82,6 +92,7 @@ test('a failed upload keeps Start off and links to the thread', async ({ page })
   await expect(page.locator('#form-error a')).toHaveAttribute('href', /\/app\/thread\?id=[0-9a-f]+/);
   await expect(page.locator('#nt-go')).toBeDisabled();
   // Neither another project nor a saved directory brings Start back or drops the link.
+  await openSaved(page);
   await page.locator('#add-name').fill('beta'); await page.locator('#add-path').fill('/home/fake/code/alpha');
   await page.locator('#add-go').click();
   await expect(page.locator('#saved-list li')).toHaveCount(1);
@@ -104,7 +115,7 @@ test('a refusal shows on the screen and keeps the fields', async ({ page }) => {
 });
 
 test('save a directory, pick it, then remove it', async ({ page }) => {
-  await open(page);
+  await open(page, '?setup=saved');
   await expect(page.locator('#saved-empty')).toBeVisible();
   await page.locator('#add-name').fill('scratch');
   await page.locator('#add-path').fill('~/scratch');
@@ -128,9 +139,30 @@ test('save a directory, pick it, then remove it', async ({ page }) => {
   await expect(page.locator('#nt-project')).toHaveValue('/home/fake/code/alpha');
 });
 
-test('an empty list disables Start and points at saving a directory', async ({ page }) => {
+test('saving a second copy selects the existing project and saves nothing', async ({ page }) => {
+  ctx.machine.projects = { found: [{ name: 'alpha', path: '/home/fake/code/alpha' }, { name: 'beta', path: '/home/fake/code/beta' }] };
+  ctx.machine.projectSetupReplies['check-duplicate'] = { duplicate: true, reason: 'origin', project: { name: 'beta', path: '/home/fake/code/beta' } };
+  await open(page);
+  await expect(page.locator('#nt-project')).toHaveValue('/home/fake/code/alpha');
+  await page.locator('#nt-message').fill('keep me');
+  await openSaved(page);
+  await page.locator('#add-name').fill('copy');
+  await page.locator('#add-path').fill('~/copy');
+  await page.locator('#add-go').click();
+  await expect(page.locator('#nt-duplicate-notice')).toBeVisible();
+  await expect(page.locator('#nt-duplicate-path')).toHaveText('/home/fake/code/beta');
+  await expect(page.locator('#nt-project')).toHaveValue('/home/fake/code/beta');
+  await expect(page.locator('#nt-message')).toHaveValue('keep me');
+  await expect(page.locator('#saved-list li')).toHaveCount(0);
+  await expect(page.locator('#add-path')).toBeVisible();
+  await noSideScroll(page);
+});
+
+test('an empty list disables Start and opens the setup card', async ({ page }) => {
   ctx.machine.projects = { found: [] };
   await open(page);
+  await expect(page.locator('#setup-toggle')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#init-path')).toBeVisible();
   await expect(page.locator('#nt-empty')).toBeVisible();
   await expect(page.locator('#nt-go')).toBeDisabled();
 });
@@ -207,7 +239,7 @@ test('a failed Remove shows inside that entry; an Add refusal shows under the Ad
     saved: [{ name: 'a', path: '/srv/a', machine: 'hub' }, { name: 'b', path: '/srv/b', machine: 'hub' }],
   }) }));
   await page.route('**/api/settings/saved-dirs/a?*', (route) => route.fulfill({ status: 500, json: { error: 'disk full' } }));
-  await open(page);
+  await open(page, '?setup=saved');
   await page.locator('#saved-list li[data-name="a"] button').click();
   await expect(page.locator('#saved-list li[data-name="a"] [role="alert"]')).toHaveText('Could not remove a: disk full');
   await expect(page.locator('#saved-list li[data-name="b"] [role="alert"]')).toHaveCount(0);
@@ -237,6 +269,7 @@ test('a Save refresh that lands after a machine switch does not take the screen 
   await open(page);
   await expect(page.locator('#nt-project option')).toHaveText(['hub-repo']);
   hold = true;
+  await openSaved(page);
   await page.locator('#add-name').fill('mine');
   await page.locator('#add-path').fill('/srv/saved');
   await page.locator('#add-go').click();
