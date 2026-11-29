@@ -9,8 +9,9 @@ const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 const row = (text) => JSON.stringify({ type: 'attachment', timestamp: new Date().toISOString(), attachment: { type: 'queued_command', prompt: text, commandMode: 'prompt', origin: { kind: 'human' } } }) + '\n';
 let ctx;
-test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-test.afterEach(async () => { await ctx.close(); });
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.afterAll(async () => { await ctx?.close(); });
+test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
 async function open(page, text, copies = 1, source = 'user') {
   const made = await ctx.make({ cli: 'claude' });
   const file = path.join(ctx.state, made.id + '.jsonl');

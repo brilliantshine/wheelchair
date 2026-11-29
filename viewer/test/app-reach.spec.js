@@ -16,8 +16,9 @@ const reach = (n, extra = {}) => ({
 test.describe('reach card, phone', () => {
   test.use({ viewport: { width: 375, height: 800 } });
   let ctx;
-  test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-  test.afterEach(async () => { await ctx.close(); });
+  test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+  test.afterAll(async () => { await ctx?.close(); });
+  test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
   const seed = async (cards) => {
     const made = await ctx.make({ cli: 'claude' });
     await ctx.patch(made.id, (x) => { x.cards.push(...cards); });

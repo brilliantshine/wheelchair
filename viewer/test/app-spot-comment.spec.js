@@ -7,8 +7,9 @@ const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 let ctx;
 test.use({ viewport: { width: 390, height: 844 } });
-test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-test.afterEach(async () => { await ctx.close(); });
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.afterAll(async () => { await ctx?.close(); });
+test.beforeEach(async ({ page }) => { await ctx.reset(); ctx.machine.uploadsDir = path.join(ctx.state, 'uploads'); await signIn(page, ctx); });
 
 const TEXT = (x, y, c) => `Comment on mockup "Home mockup" (docs/plans/dark/graphs/home.html, 600x900) at x=${x}, y=${y}: ${c}`;
 
@@ -193,7 +194,6 @@ test('the image card Mockup half has the button too', async ({ page }) => {
   const worktree = path.join(ctx.state, 'worktree');
   const dir = path.join(worktree, 'docs/plans/dark/graphs'); await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'home.html'), '<body>x</body>');
-  ctx.machine.uploadsDir = path.join(ctx.state, 'uploads');
   await ctx.patch(made.id, (t) => { t.worktree = worktree; t.slug = 'dark'; });
   const up = path.join(ctx.machine.uploadsDir, made.id); await fs.mkdir(up, { recursive: true });
   const file = path.join(up, '1-shot.png');

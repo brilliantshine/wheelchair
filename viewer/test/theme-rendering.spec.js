@@ -15,8 +15,10 @@ const DARK_TERM = 'rgb(12, 14, 16)';
 const FLOW = path.join(__dirname, 'fixtures/canonical.json');
 
 let ctx;
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.afterAll(async () => { await ctx?.close(); });
 test.beforeEach(async ({ page }) => {
-  ctx = await startWorld();
+  await ctx.reset();
   await page.addInitScript(installColorHelpers);
   await signIn(page, ctx);
 });
@@ -24,7 +26,6 @@ test.afterEach(async ({ page }) => {
   // Firefox throws NS_BINDING_ABORTED when a polled route is mid-flight, so the page stops polling first.
   await page.goto('about:blank').catch(() => {});
   await page.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {});
-  await ctx.close();
 });
 
 // Colour maths run in the page, so every number comes from what the browser computed.
