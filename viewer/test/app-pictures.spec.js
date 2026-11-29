@@ -4,6 +4,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
+const { makeTemp } = require('../../test-support/run-dir');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 let ctx;
@@ -169,7 +170,7 @@ test.describe('artifact cards', () => {
   });
 
   test('an archived thread keeps each card in its own directory, and a URL without dir means graphs/', async ({ page }) => {
-    const repo = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'wc-archived-dirs-'));
+    const repo = await makeTemp('wc-archived-dirs-');
     try {
       const git = (...args) => require('node:child_process').execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
       git('init', '-q', '-b', 'wc/gone');
