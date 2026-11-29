@@ -300,6 +300,8 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Hub backend: project identity, `disconnected_projects` persistence, `POST /projects/remove`, admission/session/lead gates, `/new-thread` & `visible()` filtering, `addSavedDir` reconnect, `API.md`, Node tests (tricky) | `viewer/app/{settings,hub,project-lead,assistant,threads,sessions,handoff-import,handoff-ops,routes}.js`, `viewer/app/API.md`, `viewer/test/app-remove-project.test.js` | standard / gpt-6.1-terra | `wc-f13730ee60ce-worker` | `node --test viewer/test/app-remove-project.test.js viewer/test/app-new-thread.test.js viewer/test/project-lead.test.js viewer/test/app-settings.test.js viewer/test/app-handoff-import.test.js viewer/test/app-handoff-ops.test.js machine/test/name-guard.test.js` | in-progress |
+| T2 | Projects page UI: Settings Remove section & inline confirmation matching desktop/phone mockups, catalog filtering, poll fencing (`writeGen`), Playwright spec + `firefox-specs.js` (tricky) | `viewer/pages/projects.{html,js}`, `viewer/pages/views.css`, `viewer/test/app-remove-project.spec.js`, `viewer/test/firefox-specs.js` | standard / claude-sonnet-5-5 | — | `npm --prefix viewer run test:browser -- test/app-remove-project.spec.js test/app-views.spec.js test/app-new-thread.spec.js test/app-project-tools.spec.js` | pending |
 
 ## Log
 
