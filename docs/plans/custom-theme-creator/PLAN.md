@@ -33,13 +33,14 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 6 | Expose 5 core colors per polarity — Background (`bg`), Surface (`panel`), Text (`ink`), Border (`line`), and Accent (`accent`) — deriving all remaining tokens automatically, with a live non-blocking contrast warning when text contrast on Background or Surface drops below 4.5:1. | Fast to edit on desktop and phone while preventing accidental unreadable text combinations without blocking creative choices. | user |
 | 7 | Place saved custom themes and the inline Custom Theme Creator directly inside the Settings → You Theme card below the built-in presets. | Matches existing Settings → You layout and avoids nested scrolling modals on phones while live-previewing on the page. | user |
 | 8 | Agreed mockups: `docs/plans/custom-theme-creator/artifacts/theme-creator-desktop.html` (1280×900) and `docs/plans/custom-theme-creator/artifacts/theme-creator-phone.html` (390×844), initial version. | Both mockups match the settled inline layout, dark/light variant toggle, 5 core colors, contrast indicators, and preview strip on desktop and phone. | user |
+| 9 | Supersedes #4 on cache payload shape: `localStorage['wc-theme-v1']` stores the full normalized theme object `{ mode, preset, accent, custom, revision }` (up to 24 themes is <6 KiB). | Avoids a separate cache schema and gives instant pre-paint rendering, cross-tab sync, and Settings hydration. | review-round-1 |
 
 ## Spec
 
 ### Mockups
 
 - `docs/plans/custom-theme-creator/artifacts/theme-creator-desktop.html` — Settings → You, Theme card with built-in presets, saved custom themes, and inline Custom Theme Creator open (`1280 × 900`).
-- `docs/plans/custom-theme-creator/artifacts/theme-creator-phone.html` — Settings → You, Theme card with inline Custom Theme Creator stacked for mobile (`390 × 844`).
+- `docs/plans/custom-theme-creator/artifacts/theme-creator-phone.html` — Settings → You, Theme card with inline Custom Theme Creator moved to the top (`order: -1` at `<= 700px`) and stacked for mobile (`390 × 844`).
 
 ### 1. Hub Storage, Validation & API (`viewer/app/theme.js`, `viewer/app/settings.js`, `viewer/app/API.md`)
 
@@ -106,20 +107,21 @@ Each item in `custom` must be a plain non-array object with exact keys `dark,id,
 Expose on `window.wcThemePalette` / `module.exports` (in addition to existing exports):
 - `MAX_CUSTOM_THEMES` (`24`) and `CUSTOM_ID_RE` (`/^custom-[a-z0-9][a-z0-9-]{0,24}$/`).
 - `deriveSurfaces(core, resolvedMode)`:
-  Pure function taking `{ bg, panel, ink, line }` (lowercase `#rrggbb`) and `resolvedMode` (`'dark' | 'light'`) and returning all 13 surface tokens using the existing `mix(a, b, t)` helper:
+  Pure function taking `{ bg, panel, ink, line }` (lowercase `#rrggbb`) and `resolvedMode` (`'dark' | 'light'`) and returning all 13 surface tokens.
+  **Note on `mix(a, b, weight)` in `viewer/pages/theme-palette.js:266`**: `mix(a, b, w)` computes `a * w + b * (1 - w)` (the first argument gets `w`). Use these exact calls:
   - `--bg`: `core.bg`
   - `--panel`: `core.panel`
-  - `--panel-2`: `mix(core.panel, core.ink, resolvedMode === 'dark' ? 0.05 : 0.04)`
-  - `--panel-3`: `mix(core.panel, core.ink, resolvedMode === 'dark' ? 0.10 : 0.08)`
-  - `--band`: `mix(core.bg, core.panel, 0.55)`
+  - `--panel-2`: `mix(core.ink, core.panel, resolvedMode === 'dark' ? 0.05 : 0.04)`
+  - `--panel-3`: `mix(core.ink, core.panel, resolvedMode === 'dark' ? 0.10 : 0.08)`
+  - `--band`: `mix(core.panel, core.bg, 0.55)`
   - `--line`: `core.line`
-  - `--line-2`: `mix(core.line, core.ink, resolvedMode === 'dark' ? 0.16 : 0.18)`
+  - `--line-2`: `mix(core.ink, core.line, resolvedMode === 'dark' ? 0.16 : 0.18)`
   - `--ink`: `core.ink`
-  - `--ink-2`: `mix(core.ink, core.bg, resolvedMode === 'dark' ? 0.28 : 0.30)`
-  - `--dim`: `mix(core.ink, core.bg, resolvedMode === 'dark' ? 0.46 : 0.48)`
-  - `--figure`: `resolvedMode === 'dark' ? mix(core.bg, '#000000', 0.25) : mix(core.bg, '#000000', 0.04)`
-  - `--code-bg`: `resolvedMode === 'dark' ? mix(core.bg, '#000000', 0.32) : mix(core.panel, core.ink, 0.06)`
-  - `--idle`: `mix(core.ink, core.bg, resolvedMode === 'dark' ? 0.58 : 0.56)`
+  - `--ink-2`: `mix(core.bg, core.ink, resolvedMode === 'dark' ? 0.20 : 0.25)`
+  - `--dim`: `mix(core.bg, core.ink, resolvedMode === 'dark' ? 0.40 : 0.36)`
+  - `--figure`: `resolvedMode === 'dark' ? mix('#000000', core.bg, 0.25) : mix('#000000', core.bg, 0.04)`
+  - `--code-bg`: `resolvedMode === 'dark' ? mix('#000000', core.bg, 0.32) : mix(core.ink, core.panel, 0.06)`
+  - `--idle`: `mix(core.bg, core.ink, resolvedMode === 'dark' ? 0.52 : 0.50)`
 - `extractCoreColors(presetId, customThemes, resolvedMode)`:
   Returns `{ bg, panel, ink, line, accent }` for:
   - A custom theme matching `presetId` in `customThemes`: clone of `found[resolvedMode]`.
@@ -130,7 +132,7 @@ Expose on `window.wcThemePalette` / `module.exports` (in addition to existing ex
   {
     bgInk,     // contrast(core.bg, core.ink)
     panelInk,  // contrast(core.panel, core.ink)
-    lineBg,    // Math.max(contrast(core.line, core.bg), contrast(core.line, core.panel))
+    lineBg,    // Math.min(contrast(core.line, core.bg), contrast(core.line, core.panel))
     warnings: {
       bg: bgInk < 4.5,
       panel: panelInk < 4.5,
@@ -139,6 +141,7 @@ Expose on `window.wcThemePalette` / `module.exports` (in addition to existing ex
     }
   }
   ```
+  Using `Math.min` for `lineBg` flags borders that are subtle against either Background or Surface (matching the agreed mockups where `#3a3f48` against `#14161a`/`#1c1f25` yields 1.23:1 -> `△ Subtle border`).
 - `resolveTheme(theme, prefersLight)`:
   - Accepts optional `theme.custom` array.
   - If `theme.preset` matches a built-in preset, resolve identically to today (preserving the literal Default Dark fast-path).
@@ -146,7 +149,11 @@ Expose on `window.wcThemePalette` / `module.exports` (in addition to existing ex
     - Select `core = customEntry[resolvedMode]`.
     - Compute `surfaces = deriveSurfaces(core, resolvedMode)`.
     - Compute `effectiveAccent = validHex(theme.accent) ? theme.accent : core.accent`.
-    - Compute `semantic` (same dark/light `statusKeys`, with light `--term-bg` falling back to `surfaces['--figure']`), `derived = deriveAccent(resolvedMode, surfaces, effectiveAccent)`, `graphVars = buildGraphVars(resolvedMode, surfaces, semantic, derived, customEntry.id)`, and `spinnerVars = buildSpinnerUrls(surfaces['--ink'], surfaces['--idle'], derived['--accent-vis'])`.
+    - Compute `semantic` (same dark/light `statusKeys`, with light `--term-bg` falling back to `surfaces['--figure']`).
+    - Call `deriveAccent` and `buildGraphVars` with their exact existing signatures (`viewer/pages/theme-palette.js:272,285`):
+      - `derived = deriveAccent(effectiveAccent, resolvedMode, surfaces, customEntry.id)`
+      - `graphVars = buildGraphVars(customEntry.id, resolvedMode, effectiveAccent, surfaces, semantic, derived)`
+    - Compute `spinnerVars = buildSpinnerUrls(surfaces['--ink'], surfaces['--idle'], derived['--accent-vis'])`.
     - Return `{ mode, preset: customEntry.id, accent, resolvedMode, effectiveAccent, vars }` (all 68 CSS variables populated).
   - If `theme.preset` matches neither a built-in preset nor an entry in `theme.custom`, fall back to built-in `'default'`.
 
@@ -154,7 +161,7 @@ Expose on `window.wcThemePalette` / `module.exports` (in addition to existing ex
 
 ### 3. Client Theme Controller & Pre-Paint Sync (`viewer/pages/theme.js`)
 
-- Keep `localStorage` key `'wc-theme-v1'`.
+- Keep `localStorage` key `'wc-theme-v1'`, storing the full normalized `{ mode, preset, accent, custom, revision }` object (Decision #9).
 - Extend `valid(value)` / normalization in `theme.js`:
   - Accept `value` with absent `custom` (treat as `[]`) or valid `custom` array (0..24 entries, unique `CUSTOM_ID_RE` ids, valid trimmed names 1..40 chars, valid `dark` and `light` 5-hex objects).
   - Accept `preset` in `PRESETS` or matching an `id` in `custom`. If `preset` matches `CUSTOM_ID_RE` but is absent from `custom`, normalize `preset` to `'default'`.
@@ -163,6 +170,8 @@ Expose on `window.wcThemePalette` / `module.exports` (in addition to existing ex
   - Treat `next` as unchanged at `next.revision === acceptedRevision` only when `mode`, `preset`, `accent`, AND deep-equal `custom` all match.
   - Persist full normalized `{ mode, preset, accent, custom, revision }` to `localStorage` under `'wc-theme-v1'` when `source !== 'storage'`.
   - When `!owner`, call `apply(metadata)` so pre-paint bootstrap, `storage` events, `focus`, `pageshow`, and 10s polling all apply and sync custom themes across tabs, graph iframes, and standalone docs.
+- OS `prefers-color-scheme: light` media `change` listener:
+  - When `active` (`owner ? draft : metadata`) has `mode === 'system'`, call `apply(active)` AND call `notify()` so subscribers (such as Settings → You's Theme editor) refresh their polarity-dependent accent display and custom theme preview bars.
 - `preview(token, value)`:
   - Accepts `{ mode, preset, accent, custom }` (where `custom` may contain an unsaved draft theme or edited theme). Applies synchronously to `document.documentElement` without writing to `localStorage` or mutating `metadata`.
   - `release(token)` clears `owner` and `draft` and re-applies saved `metadata`.
@@ -173,29 +182,43 @@ Expose on `window.wcThemePalette` / `module.exports` (in addition to existing ex
 
 Follow the agreed desktop (`1280×900`) and phone (`390×844`) mockups:
 
+#### Polarity-aware Accent row & outer state
+- Compute the active theme's default accent via `palette.extractCoreColors(presetId, custom, resolvedMode).accent` (works for both built-in presets and custom themes across Dark, Light, and System modes).
+- The outer `Accent color` row acts as an optional quick override on top of any selected theme (built-in or custom). Its hint reads `Fine-tune the active theme's accent.` and `Reset to preset` clears `v.draft.accent` to `null` (restoring the selected built-in or custom theme's own accent).
+- Track `v.baseSaved` (a snapshot clone of `{ mode, preset, accent, custom }` paired with `v.baseRevision`) whenever `adopt(v)` runs while clean (`!v.dirty`).
+
 #### Custom themes row (inside `.box.theme-box`, below Accent color row and above `.theme-actions`)
 - Label `Custom themes` with hint `Your saved palettes.`
 - Responsive grid (`.theme-customs`) containing one tile per saved custom theme in `v.draft.custom` (using `textContent` for names to prevent HTML injection) plus a `+ New theme` button/tile at the end:
   - Each saved tile shows:
-    - 3-color preview bar (`bg`, `accent`, `panel` for the currently resolved polarity of the draft).
+    - 3-color preview bar (`bg`, `accent`, `panel` for the currently resolved polarity `resolvedMode`).
     - Theme name and selected checkmark when `v.draft.preset === item.id`.
     - `Edit` and `Delete` action buttons (stop click propagation so clicking them does not also trigger tile selection).
-  - Clicking a saved tile selects it (`v.draft.preset = item.id`, `v.draft.accent = null`), marks the outer visit dirty, acquires a preview token if not held, and live-previews it.
+  - Clicking a saved tile selects it (`v.draft.preset = item.id`, `v.draft.accent = null` so the custom theme's own accent shows immediately), marks `v.dirty = true`, acquires a preview token if not held, and live-previews it.
   - Clicking `+ New theme` opens the inline Custom Theme Creator in `create` mode (disabled when `custom.length >= 24`, with hint `Maximum of 24 custom themes reached.`).
   - Clicking `Edit` on a saved tile opens the inline Custom Theme Creator in `edit` mode pre-loaded with a clone of that theme's `name`, `dark`, and `light` palettes.
-  - Clicking `Delete` on a saved tile opens an inline confirmation bar (`Delete "<name>"?` with `Confirm delete` and `Cancel` buttons):
-    - `Cancel` closes the confirmation bar without changes.
-    - `Confirm delete` submits `PUT /settings/theme` with that theme removed from `custom`, using `v.baseRevision`. If the deleted theme was the active `preset`, set `preset: 'default'` and `accent: null` in the same payload. If the creator was open for that same theme ID, close the creator on success. Handle `200`, `409` conflict, and error identically to `save()`.
+  - Clicking `Delete` on a saved tile pins `v.baseRevision` and `v.baseSaved` (if not already pinned) and opens an inline confirmation bar (`Delete "<name>"?` with `Confirm delete` and `Cancel` buttons):
+    - `Cancel` closes the confirmation bar without changes (and if no outer draft edits exist, leaves the visit clean).
+    - `Confirm delete` submits `PUT /settings/theme` using the **saved** selection (`v.baseSaved.mode`, `v.baseSaved.preset === deletedId ? 'default' : v.baseSaved.preset`, `v.baseSaved.preset === deletedId ? null : v.baseSaved.accent`, `custom: v.baseSaved.custom.filter(t => t.id !== deletedId)`, `revision: v.baseRevision`) so deleting a theme never accidentally commits an unrelated previewed preset.
+    - On `200`: calls `theme.applySaved(body)` and clears `v.deleteConfirmId`. If the outer visit had an unrelated unsaved preview (`v.dirty && v.draft.preset !== deletedId`), preserve that outer preview while updating `v.baseRevision = body.revision`, `v.baseSaved = clone(body)`, and `v.draft.custom = clone(body.custom)`. Otherwise (clean visit or outer preview was the deleted theme), release `v.token`, clear `v.dirty`, adopt `body`, and set status `'Deleted'`.
+    - On `409`: calls `theme.applySaved(body)`, sets `v.conflict = true`, keeps status `'Theme changed elsewhere. Click Reset to load the latest settings.'`, disables Save/Confirm controls until Reset.
 
 #### Inline Custom Theme Creator panel (`.theme-creator`, inside `.box.theme-box` below Custom themes row)
-Shown when `v.creator` is active (`{ mode: 'create' | 'edit', editingId: string | null, name: string, basePreset: string, variant: 'dark' | 'light', dark: CoreColors, light: CoreColors, hexText: { dark: {...}, light: {...} }, hexError: { dark: {...}, light: {...} } }`):
+Opening the creator (`+ New theme` or `Edit`) immediately:
+1. Snapshots `v.baseRevision` and `v.baseSaved` if not already pinned, marks `v.dirty = true`, clears any open `v.deleteConfirmId`, and acquires `v.token` if not already held (so background hub refreshes cannot advance `v.baseRevision` or mutate `custom` while the creator is open).
+2. Records `v.hadOuterDirty` (whether the outer Theme card already had unsaved mode/preset/accent edits before opening the creator) so `Cancel` knows whether to restore the outer preview or release the preview token cleanly.
+3. Initializes `v.creator` (`{ mode: 'create' | 'edit', editingId: string | null, name: string, basePreset: string, variant: 'dark' | 'light', dark: CoreColors, light: CoreColors, hexText: { dark: {...}, light: {...} }, hexError: { dark: {...}, light: {...} } }`), with `variant` initialized to the currently resolved polarity.
+
+While `v.creator` is open, **disable all outer Theme card controls** that could clobber the creator draft or cause ambiguous saves: outer Mode buttons, built-in preset tiles, outer Accent inputs/swatches/reset links, saved custom theme tiles (`select`, `Edit`, `Delete`), `+ New theme`, and outer `Save`. Keep ONLY the creator's own controls (`Theme name`, `Start from preset`, `Dark`/`Light` variant toggle, color/hex inputs, `Cancel`, `Save theme`) AND the outer `Reset` button enabled (so `409` recovery via Reset always works).
+
+Creator contents:
 - **Header**: `New custom theme` (`create`) or `Edit custom theme` (`edit`), with hint `Previewing on this page`.
 - **Top fields**:
   - `Theme name` `<input type="text" maxlength="40">` (live validation: trimmed length `1..40`, no control chars; shows inline error if empty after user edits or on attempted save).
   - `Start from preset` `<select>` (shown in `create` mode; lists all 6 built-in presets plus any existing saved custom themes). Changing it replaces `v.creator.dark` and `v.creator.light` via `extractCoreColors(...)` for both polarities, resets hex text/errors, and updates the live preview.
 - **Palette variant toggle**:
-  - `Dark` and `Light` toggle buttons (initialized to the currently resolved polarity when opening the creator).
-  - Switching `variant` swaps the 5 color pickers to that polarity AND passes `mode: v.creator.variant` to `wcTheme.preview(...)` so Collin immediately sees the exact variant being edited on the page!
+  - `Dark` and `Light` toggle buttons.
+  - Switching `variant` swaps the 5 color pickers to that polarity AND passes `mode: v.creator.variant` to `wcTheme.preview(...)` so Collin immediately sees the exact variant being edited on the page.
 - **5 Core Color pickers** (`Background` / `bg`, `Surface` / `panel`, `Text` / `ink`, `Border` / `line`, `Accent` / `accent`):
   - Each picker has `<input type="color">` + `<input type="text">` hex input (accepts 3- or 6-digit hex with optional `#` via `parseHexColor`; invalid hex sets that field's inline error and disables `Save theme` without breaking the last valid preview color).
   - Live status line below each picker driven by `evaluateCustomContrast(activeVariant)`:
@@ -203,25 +226,26 @@ Shown when `v.creator` is active (`{ mode: 'create' | 'edit', editingId: string 
     - `Text`: `✓ Readable` when both `bgInk >= 4.5` and `panelInk >= 4.5`, else `△ Low contrast` (warning style, non-blocking).
     - `Border`: `✓ Good contrast` when `lineBg >= 1.3`, else `△ Subtle border` (warning style, non-blocking).
     - `Accent`: `✓ Readable`.
-- **Live preview strip**:
-  - Compact preview container inside the creator styled with the creator's resolved `vars` for the active variant (`--bg`, `--panel`, `--line`, `--ink`, `--dim`, `--accent`, `--accent-ink`), showing a `Preview card` (`Muted text and border`) and an `Accent button`.
+- **Live preview strip** (`.theme-creator-preview`):
+  - Compact preview container inside the creator styled with inline CSS custom properties from the creator's resolved `vars` for the active variant (`--bg`, `--panel`, `--line`, `--ink`, `--dim`, `--accent`, `--accent-ink`), showing a `Preview card` (`Muted text and border`) and an `Accent button`.
+- **Low-contrast legibility safeguard**:
+  - Whenever the active rendered theme (either during creator preview OR after saving/reloading a low-contrast custom theme) has `contrast(bg, ink) < 3 || contrast(panel, ink) < 3`, add class `.theme-low-contrast` to `.theme-box` (matched to the resolved polarity via `data-theme-mode`).
+  - `.theme-box.theme-low-contrast` overrides `--bg`, `--panel`, `--panel-2`, `--panel-3`, `--line`, `--line-2`, `--ink`, `--ink-2`, `--dim` locally on `.theme-box` (using safe Default Dark / Default Light fallback values) EXCEPT inside `.theme-creator-preview` (which keeps its explicit inline custom vars). This guarantees that contrast warnings, inputs, `Cancel`, `Save theme`, `Reset`, and `Reset to default` remain 100% legible and usable even if the user sets Text equal to Background, while the rest of the page and the preview strip still show the exact custom colors.
 - **Creator actions**:
   - Hint: `Other colors are derived automatically.`
-  - `Cancel`: closes `v.creator`. If the outer Theme card has no other unsaved changes, releases the preview token and restores saved state; if the outer Theme card was already dirty before opening the creator, re-applies the outer `v.draft` preview.
+  - `Cancel`: closes `v.creator`. If `v.hadOuterDirty` is true, re-applies the outer `v.draft` preview; otherwise releases `v.token`, clears `v.dirty`, and restores saved state.
   - `Save theme` (primary button):
     - Disabled when `v.saving`, `v.conflict`, trimmed `name` is invalid, or any color in `dark` or `light` has a hex error.
-    - For `create`: derives a unique ID from trimmed `name`: slugify lowercase ASCII `[a-z0-9]+` joined by `-`, trim to max 22 chars (fallback `theme` if empty), prefix `custom-`; if that ID already exists in `custom`, append `-2`, `-3`, ... (truncating base slug if needed so total length stays `<= 32` and matches `CUSTOM_ID_RE`).
-    - For `edit`: preserves `editingId` and updates that entry in place in `custom`.
-    - Sends `PUT /settings/theme` with `{ mode: v.draft.mode, preset: targetId, accent: null, custom: nextCustom, revision: v.baseRevision }` (atomically saves the theme AND activates it).
-    - On `200`: calls `theme.applySaved(body)`, releases preview token, closes `v.creator`, clears dirty state, sets status `'Saved'`.
+    - For `create`: derives a unique ID from trimmed `name` (slugify lowercase ASCII `[a-z0-9]+` joined by `-`, trim to max 22 chars, fallback `theme` if empty, prefix `custom-`; append `-2`, `-3`, ... on collision, truncating base slug if needed so total length stays `<= 32` and matches `CUSTOM_ID_RE`), appends the new theme to `v.baseSaved.custom`, and sends `PUT /settings/theme` with `{ mode: v.baseSaved.mode, preset: targetId, accent: null, custom: nextCustom, revision: v.baseRevision }` (atomically creates and activates the new theme).
+    - For `edit`: updates the entry with `editingId` in place in `v.baseSaved.custom`, preserving `v.baseSaved.mode` and `v.baseSaved.preset` (does NOT silently switch the active theme when editing an inactive theme!). Sets `accent: v.baseSaved.preset === editingId ? null : v.baseSaved.accent` (clears an accent override only if editing the currently active theme so its edited accent shows immediately), and sends `PUT /settings/theme` at `v.baseRevision`.
+    - On `200`: calls `theme.applySaved(body)`, closes `v.creator`, releases `v.token`, clears `v.dirty` and `v.hadOuterDirty`, adopts `body`, sets status `'Saved'`.
     - On `409`: calls `theme.applySaved(body)`, sets `v.conflict = true`, keeps `v.creator` open with its unsaved draft so work is not lost, shows `'Theme changed elsewhere. Click Reset to load the latest settings.'`, disables Save buttons until Reset.
     - On other error: keeps `v.creator` open and displays inline error.
-- **Outer Theme card controls while creator is open**:
-  - Disable outer `Save` button while `v.creator` is open so there is only one active save button (`Save theme`). Keep `Reset` enabled so Collin can always discard/recover from `409`.
-  - `discard()` (on leaving Settings → You or `pagehide`) clears `v.creator`, `v.deleteConfirmId`, and releases `v.token`.
-- **Responsive styling (`viewer/pages/settings.css`)**:
-  - Desktop (`>= 720px`): custom theme tiles in a clean grid matching preset tiles; creator fields in 2 columns; 5 pickers in a responsive grid (`repeat(auto-fit, minmax(150px, 1fr))` or 3/2 grid matching mockup).
-  - Phone (`<= 640px`, tested at `390×844`): custom tiles, fields, pickers, preview strip, and actions stack cleanly with zero horizontal overflow and touch-friendly tap targets.
+- `discard()` (on leaving Settings → You or `pagehide`) clears `v.creator`, `v.deleteConfirmId`, and releases `v.token`.
+
+#### Responsive styling (`viewer/pages/settings.css`)
+- Desktop (`> 700px`): custom theme tiles in a clean grid matching preset tiles; creator fields in 2 columns; 5 pickers in a responsive grid (`repeat(auto-fit, minmax(150px, 1fr))`).
+- Phone (`<= 700px`, tested at `390×844`, matching the agreed phone mockup): `.theme-box` uses `display: flex; flex-direction: column`, and the open creator row gets `order: -1` so the creator appears at the top of the Theme card; custom tiles, fields, pickers, preview strip, and actions stack cleanly with zero horizontal overflow and touch-friendly tap targets.
 
 ---
 
@@ -243,10 +267,18 @@ Shown when `v.creator` is active (`{ mode: 'create' | 'edit', editingId: string 
 ### 7. Validation Commands
 
 1. `node --test viewer/test/theme.test.js`
-   Covers: `theme.js` normalization (missing `custom` -> `[]`, missing custom preset -> `'default'`, invalid custom entries -> default), `PUT` validation (32 KiB limit / 413, 24-theme cap, duplicate IDs, trimmed/invalid names, uppercase hex lowercasing, 4-key legacy `PUT` preserving `custom`, 5-key `PUT`, unchanged-save no-op, 409 conflict), and `theme-palette.js` (`deriveSurfaces`, `extractCoreColors`, `evaluateCustomContrast`, custom `resolveTheme` producing all 68 CSS vars and fallback on missing ID).
+   Covers: `theme.js` normalization (missing `custom` -> `[]`, missing custom preset -> `'default'`, invalid custom entries -> default), `PUT` validation (32 KiB limit / 413, 24-theme cap, duplicate IDs, trimmed/invalid names, uppercase hex lowercasing, 4-key legacy `PUT` preserving `custom`, 5-key `PUT`, unchanged-save no-op, 409 conflict), and `theme-palette.js` (`deriveSurfaces` with exact expected hex values for both dark and light Default cores, `extractCoreColors`, `evaluateCustomContrast` including `Math.min` border check, custom `resolveTheme` producing all 68 CSS vars via exact `deriveAccent`/`buildGraphVars` signatures, and fallback on missing ID).
 2. `npm --prefix viewer run test:browser -- theme-editor.spec.js theme-rendering.spec.js`
-   Runs in both Chromium and Firefox (`viewer/test/firefox-specs.js`). Covers: creating a custom theme from a preset, switching Dark/Light variants in the creator with live preview, low-contrast non-blocking warning, saving/reloading with pre-paint custom theme application, editing/renaming/switching/deleting (including deleting active theme -> `default`), 409 conflict recovery while editing a custom theme, leaving You discarding creator preview, cross-tab sync, graph viewer (`index.html`) custom theme application, and mobile (`390×844`) layout with no horizontal overflow.
-3. `node --test machine/test/name-guard.test.js`
+   Runs in both Chromium and Firefox (`viewer/test/firefox-specs.js`). Covers:
+   - Creating a custom theme from a preset, switching Dark/Light variants in the creator with live preview, low-contrast non-blocking warning and `.theme-low-contrast` legibility safeguard (`Cancel`/`Reset` stay readable even when `ink === bg`), saving and activating.
+   - Editing an inactive theme without switching the active theme, editing/renaming an active theme, outer controls disabled while creator is open, deleting a custom theme (both inactive without committing an unrelated outer preview, and active falling back to `default`).
+   - 409 conflict recovery while creating/editing a custom theme (with `baseRevision` pinned at creator open), and tab-away `discard()` releasing the preview.
+   - Pre-paint test priming `localStorage['wc-theme-v1']` with a custom theme and holding `GET /wheelchair/api/settings/theme` while verifying CSS vars on a signed-in app page, standalone doc (`doc.html`), and graph (`index.html`).
+   - OS `prefers-color-scheme` flip on a saved `system`-mode custom theme with different dark/light accents, verifying both rendered colors and Settings → You accent/swatch updates, plus cross-tab sync.
+   - Desktop (`1280×900`) and phone (`390×844`) layout checks (creator at top on phone, no horizontal overflow).
+3. `npm --prefix viewer run test:browser -- browser.spec.js`
+   Targeted check mapped by `test-support/test-map.json` for `docs/plans/*/artifacts/`.
+4. `node --test machine/test/name-guard.test.js`
    Additive check required by `test-support/test-map.json` for `viewer/app/**` and `viewer/pages/**`.
 
 ## Accepted Risks
@@ -263,7 +295,35 @@ Shown when `v.creator` is active (`{ mode: 'create' | 'edit', editingId: string 
 
 ### Round 1 — 2026-11-29
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 0:** n/a (first round — whole Spec in scope)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | blocking | `deriveSurfaces` `mix(a, b, w)` weights were inverted (`mix` weights first arg by `w`), producing unreadable derived shades. | upheld | Fixed all `deriveSurfaces` `mix` argument orders in Spec §2 and verified derived colors/contrast against Default Dark & Light. |
+| intent | minor | Edit-mode `Save theme` silently switched active `preset` to `targetId` and cleared `accent`. | upheld | Updated Spec §4 so `edit` preserves saved `mode`/`preset` and clears `accent` only when editing the active theme. |
+| intent | minor | Spec §3 stored full `custom` array in `localStorage` while Decision #4 said active palette only. | upheld | Added superseding Decision #9 (`review-round-1`) aligning Log and Spec on storing full normalized object in `wc-theme-v1`. |
+| intent | minor | Overlap between outer Accent row and custom theme Accent picker was unspecified. | upheld | Clarified outer Accent row hint and `Reset to preset` behavior in Spec §4. |
+| intent | minor | Phone mockup moves open creator to top (`order: -1` at `max-width: 700px`), omitted from Spec §4. | upheld | Added `700px` breakpoint and `order: -1` top placement for phone in Spec §4. |
+| mechanics | blocking | `deriveSurfaces` `mix` weights inverted (same as intent #1). | upheld | Fixed `mix` weights in Spec §2 and added exact dark/light derived hex assertions to Spec §7. |
+| mechanics | blocking | `deriveAccent` and `buildGraphVars` called with wrong argument order in Spec §2 `resolveTheme`. | upheld | Fixed exact parameter order matching `viewer/pages/theme-palette.js:272,285`. |
+| mechanics | major | Creator must pin `baseRevision` and `custom` collection on open even when outer card was clean. | upheld | Added `v.baseSaved` + `v.baseRevision` pinning and `v.dirty = true` on creator open and delete confirmation in Spec §4. |
+| mechanics | major | Outer controls/tiles could clobber unsaved creator palettes if left enabled. | upheld | Disabled all outer controls except `Reset` while `v.creator` is open in Spec §4. |
+| mechanics | major | `Confirm delete` did not specify saved selection vs outer preview or preserving unrelated outer drafts. | upheld | Specified `Confirm delete` submits `v.baseSaved` and preserves unrelated outer preview on `200` in Spec §4. |
+| mechanics | major | Unreadable custom colors (`ink === bg`) could hide contrast warnings, `Cancel`, `Reset`, and `Reset to default`. | upheld | Added `.theme-low-contrast` local fallback on `.theme-box` (excluding `.theme-creator-preview`) whenever `bgInk < 3 || panelInk < 3`. |
+| mechanics | major | Outer accent input and custom swatches did not refresh on OS `prefers-color-scheme` change for custom themes. | upheld | Added `notify()` on media `change` in Spec §3 and `extractCoreColors` polarity-aware display in Spec §4. |
+| mechanics | minor | `Math.max` for `lineBg` disagreed with mockups (`#3a3f48` -> `△ Subtle border`). | upheld | Switched `lineBg` to `Math.min` in Spec §2. |
+| mechanics | minor | Missing `browser.spec.js` check for `docs/plans/*/artifacts/`. | upheld | Added `npm --prefix viewer run test:browser -- browser.spec.js` to Spec §7. |
+| mechanics | minor | Pre-paint test should hold hub `GET` and cover standalone doc + graph, plus OS scheme flip on System custom theme. | upheld | Added explicit pre-paint GET-hold (app, `doc.html`, `index.html`) and OS scheme flip tests to Spec §7. |
+
+### Round 2 — 2026-11-29
+
+**Changed since Round 1:**
+- Spec §2: fixed `deriveSurfaces` `mix(a, b, w)` argument order, fixed `deriveAccent`/`buildGraphVars` call signatures in `resolveTheme`, switched `evaluateCustomContrast` `lineBg` to `Math.min`.
+- Decision Log #9 & Spec §3: aligned `localStorage['wc-theme-v1']` storage shape and added `notify()` on OS `prefers-color-scheme` `change`.
+- Spec §4: pinned `v.baseSaved` + `v.baseRevision` on creator open / delete confirm; disabled outer controls (except `Reset`) while creator is open; made `edit` save preserve active `mode`/`preset`; made `Confirm delete` submit `v.baseSaved` and preserve unrelated outer preview; added `.theme-low-contrast` legibility safeguard on `.theme-box`; clarified outer Accent row; added `700px` phone `order: -1` creator placement.
+- Spec §7: added exact derived hex assertions, `browser.spec.js`, pre-paint GET-hold across app/`doc.html`/`index.html`, and OS scheme flip tests.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -282,3 +342,4 @@ Shown when `v.creator` is active (`{ mode: 'create' | 'edit', editingId: string 
 
 - 2026-11-29: IDEA.md confirmed (`thorough` mode). Overlap check (`wc.js session leads`) found no overlapping active threads. Designer started for Settings → You custom theme creator mockups.
 - 2026-11-29: Q1–Q3 settled and mockups agreed (`theme-creator-desktop.html`, `theme-creator-phone.html`). Designer stopped. Second overlap check (`wc.js session leads`) found no overlapping active threads. Spec finalized and set to `ready-for-review`.
+- 2026-11-29: Round 1 review complete (15 findings: 3 blocking, 5 major, 7 minor). All 15 upheld and fixed in Spec. Starting Round 2.
