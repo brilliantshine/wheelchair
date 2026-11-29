@@ -77,7 +77,11 @@ test('thread guards and notices use live sessions and status', async () => {
     await write(original);
     assert.equal((await put(c, url, { verification: 'quick' })).status, 200);
     let saved = JSON.parse(await fs.readFile(file));
-    for (const name of ['lead-test', 'sub-test']) assert.equal(saved.queues[name][0].text, '[wc:from app] Verification level changed to quick (override).');
+    for (const name of ['lead-test', 'sub-test']) {
+      assert.equal(saved.queues[name][0].text, '[wc:from app] Verification level changed to quick (override).');
+      assert.equal(saved.queues[name][0].source, 'app');
+    }
+    assert.equal((await api(c, `/threads/${made.id}/chat`)).body.queued, 0);
     await put(c, url, { verification: 'quick' });
     saved = JSON.parse(await fs.readFile(file)); assert.equal(saved.queues['lead-test'].length, 1);
     for (const patch of [{ archived: true }, { handed_off: { at: 'x' } }, { last_status: 'verifying' }, { sessions: [...original.sessions, { name: 'v', role: 'verifier', live: true }] }]) {
