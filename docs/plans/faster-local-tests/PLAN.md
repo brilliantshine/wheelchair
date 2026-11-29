@@ -264,6 +264,9 @@ Verify the outcomes promised in `IDEA.md` on Collin's 16-core machine and record
 | Manually exporting an absurdly huge integer in `WHEELCHAIR_NODE_CONCURRENCY` (outside Node's `--test-concurrency` range) can throw `ERR_OUT_OF_RANGE` | Rare path: requires a user to hand-export an out-of-range integer override | review-round-2 |
 | `POST /wheelchair/api/_test/reset` does not reject reuse of an earlier `run-<N>` directory path if a caller explicitly passes one | Rare path: `setup().reset()` monotonically increments `run-<N>` and never passes a previously used directory | review-round-3 |
 | `helpers/server.js` restores `graphPath` immediately after `POST /wheelchair/api/_test/reset` returns rather than inside the server's `state.resetting` gate | Rare path: Playwright specs invoke `srv.reset()` sequentially in `beforeEach` before the next test starts; no graph request from the next test races `beforeEach` | review-round-3 |
+| `Hub.close()` does not await `project-lead.js` `machineSeen` `setImmediate` stop retries | Rare path: requires a `stop_pending` project-lead thread whose machine checks in inside the exact sub-second window before `beforeEach` resets the server | lead-check |
+| Wait-timer `Promise.all` in `hub.js` can settle early if one wait-timer job rejects while a sibling is still running | Rare path: requires a wait-timer job rejection to coincide with a simultaneous `Hub.close()` call | lead-check |
+| `new URL(request.url, ...)` in `viewer/server.js` runs outside the outer `try/catch` | Rare path: requires a malformed HTTP request URL that browsers and wheelchair clients never emit | lead-check |
 
 ## Check Once Built
 
