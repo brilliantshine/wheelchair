@@ -4,8 +4,10 @@ const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 test.use({ viewport: { width: 390, height: 844 } });
 let ctx;
-test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); await ctx.close(); });
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
+test.afterAll(async () => { await ctx?.close(); });
 
 async function thread(page, changes = {}) {
   const made = await ctx.make({ cli: 'claude' });
