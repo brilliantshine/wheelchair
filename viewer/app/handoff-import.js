@@ -16,11 +16,14 @@ async function importHandoff(hub, bytes, machine, project) {
   let revoke;
   let result;
   try {
-    result = await hub.withThread(id, async () => {
+    result = await require('./settings.js').withProject(hub, machine, project, async () => {
+      await require('./settings.js').projectAdmission(hub, machine, project);
+      return hub.withThread(id, async () => {
       const lockedValidation = validateHandoffFile(bytes);
       if (!lockedValidation.ok) throw appError(422, `This isn't a handoff file wheelchair can read: ${lockedValidation.what}`);
       let thread;
       try { thread = await hub.thread(id); } catch (error) { if (error.status !== 404) throw error; }
+      if (thread) await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
       const prefix = thread && (thread.machine !== machine || thread.project !== project) ? `This thread lives on ${thread.machine}, ${thread.project}` : '';
       const note = (value) => [prefix, value].filter(Boolean).join(' ');
       if (thread?.handoff_op) {
@@ -67,6 +70,7 @@ async function importHandoff(hub, bytes, machine, project) {
       const created = await ops.createLocked(hub, { file, machine, project, lessons: file.lessons?.map((item) => item && typeof item === 'object' && !Array.isArray(item) ? { ...item, thread: id } : item) });
       await hub.state.addProject(project);
       return created;
+      });
     });
   } finally {
     if (revoke) setImmediate(() => ops.sweepEntry(hub, revoke).catch(() => {}));
