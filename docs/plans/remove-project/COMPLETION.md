@@ -2,7 +2,13 @@
 slug: remove-project
 date: 2026-11-29
 implemented-by: standard / gpt-6.1-terra (T1, T1b); standard / claude-sonnet-5-5 (T2)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1, T1b); standard / claude-sonnet-5-5 (T2)
+  - round: 1
+    lane: gpt / gpt-6.2-sol
+    checks: standard / gpt-6.1-terra (T1, T1b); standard / claude-sonnet-5-5 (T2)
 ---
 
 # Completion Report — Remove a project from Wheelchair
@@ -28,6 +34,7 @@ verified-by: []
 ## Deviations from plan
 
 - `viewer/test/firefox-specs.js:30` lists `'app-remove-project.spec.js'` (bare filename) rather than `'test/app-remove-project.spec.js'` as phrased in Spec §8, because `viewer/test/playwright-projects.test.js` enforces bare spec filenames matching every other entry in `firefox-specs.js`.
+- The three UI mockups (`mockup-settings-desktop.html`, `mockup-confirm-desktop.html`, `mockup-confirm-phone.html`) used a compact single-line placeholder for existing `#project-tools` (and hid it on phone) to fit the Remove section into one screenshot frame. In the real app, `#project-tools` is an existing out-of-scope component (~900 px tall with Tools, Unity, Save, and Keys on this machine), so placing Remove project below `#project-tools` per Spec §7 requires scrolling to reach it on 1280×800 and 390×844 viewports. `#project-tools` itself was intentionally left unchanged.
 
 ## Routers
 
@@ -114,4 +121,9 @@ exit 0
 
 ## Remediation rounds
 
-*(None yet.)*
+### Remediation 1 (2026-11-29)
+
+- **Attempt 1 verdicts (`8c8bdd96`):** `claude / claude-opus-5-5` PASS; `gpt / gpt-6.2-sol` FAIL.
+- **Accepted Risk (`verification-1` in `PLAN.md`):** Rare-path lock-order race between a stub card (`hub.js:247` → `threads.js:122`) and a concurrent handoff import (`handoff-import.js:19`) for the exact same thread.
+- **R1-1 (`standard / gpt-6.1-terra`, `viewer/app/routes.js:233`, `viewer/test/app-remove-project.test.js:234-253`):** Classified `404 'unknown machine: ...'` archive failures as machine-unreachable (`502`) alongside `502`/`504`, leaving `saved_dirs` and `disconnected_projects` untouched. Verified: `node --test viewer/test/app-remove-project.test.js ... machine/test/name-guard.test.js` → 147/147 passed.
+- **R1-2 (`standard / claude-sonnet-5-5`, `viewer/pages/projects.js:543-548`, `viewer/test/app-remove-project.spec.js:168-180`):** Appended `<title || id>: <reason>` entries from `body.failed` to the inline `role="alert"` error message on non-OK remove responses. Verified: `npm --prefix viewer run test:browser -- test/app-remove-project.spec.js` → 18/18 passed (Chromium + Firefox).
