@@ -201,6 +201,9 @@ flowchart LR
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Fix `sudo-helper/install.sh` umask/dir permissions and `sudo-helper/test/install-test.sh` umask 0002 + worktree guard fixture (Spec 1) | `sudo-helper/install.sh`, `sudo-helper/test/install-test.sh` | standard / gpt-6.1-terra | `wc-c6db73dcfdf9-worker` | `bash sudo-helper/test/install-test.sh`, `(umask 0002 && bash sudo-helper/test/install-test.sh)` | in-progress |
+| T2 | Fix `aside-turns.test.js` env restore, `harness-install.test.js` local node shim + PATH, and `kimi.test.js` fake kimi binary (Spec 2, 3, 4) | `machine/test/aside-turns.test.js`, `machine/test/harness-install.test.js`, `machine/test/kimi.test.js` | standard / gpt-6.1-terra | `wc-c6db73dcfdf9-worker-2` | `node --test machine/test/aside-turns.test.js`, `node --test machine/test/harness-install.test.js`, `node --test machine/test/kimi.test.js` | in-progress |
+| T3 | Parameterize `repoWithOldPlans` in `app-slug.test.js` and reapply 409 loser in `server.test.js` (Spec 5, 6) | `viewer/test/app-slug.test.js`, `viewer/test/server.test.js` | standard / gpt-6.1-terra | `wc-c6db73dcfdf9-worker-3` | `node --test viewer/test/app-slug.test.js`, `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=init.defaultBranch GIT_CONFIG_VALUE_0=master node --test viewer/test/app-slug.test.js`, `node --test viewer/test/server.test.js` | in-progress |
 
 ## Log
 
