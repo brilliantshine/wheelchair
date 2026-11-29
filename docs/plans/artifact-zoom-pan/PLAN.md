@@ -355,7 +355,7 @@ Targeted commands per Spec item (full-suite run is performed before push per roo
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Implement `WCPictureViewport`, picture page toolbar/layout, spot-comment zoom fix & toggle-cancel, and `viewer/AGENTS.md` | `viewer/pages/picture-viewport.js`, `viewer/pages/picture.html`, `viewer/pages/picture.css`, `viewer/pages/picture.js`, `viewer/pages/diagram.js`, `viewer/pages/thread.css`, `viewer/AGENTS.md` | `standard / claude-sonnet-5-5` | `wc-495e9a4cef51-worker` | `npm --prefix viewer run test:browser -- test/app-pictures.spec.js test/app-picture-download.spec.js test/app-mockup-png.spec.js` && `node --test machine/test/name-guard.test.js` | in progress |
-| T2 | Add `#zoom-center` button in graph viewer calling `fitToView(); render();` | `viewer/index.html` | `light / gpt-6-luna` | `wc-495e9a4cef51-worker-2` | `npm --prefix viewer run test:browser -- test/browser.spec.js test/app-views.spec.js` | in progress |
+| T2 | Add `#zoom-center` button in graph viewer calling `fitToView(); render();` | `viewer/index.html` | `light / gpt-6-luna` | `wc-495e9a4cef51-worker-2` | `npm --prefix viewer run test:browser -- test/browser.spec.js test/app-views.spec.js` | done |
 | T3 | Update `app-mockups.spec.js`, `app-screenshot-view.spec.js`, `app-spot-comment.spec.js` for fitted-open viewport | `viewer/test/app-mockups.spec.js`, `viewer/test/app-screenshot-view.spec.js`, `viewer/test/app-spot-comment.spec.js` | `standard` (after T1) | — | `npm --prefix viewer run test:browser -- test/app-spot-comment.spec.js test/app-screenshot-view.spec.js test/app-mockups.spec.js` | not started |
 | T4 | Add `app-picture-zoom.spec.js`, update `viewer/test/firefox-specs.js`, and capture build screenshots for agreed mockups | `viewer/test/app-picture-zoom.spec.js`, `viewer/test/firefox-specs.js` | `standard` (after T1, T2) | — | `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js` | not started |
 
@@ -366,3 +366,4 @@ Targeted commands per Spec item (full-suite run is performed before push per roo
 - 2026-11-29: Triaged Round 1 (19 findings across intent and mechanics lenses, all upheld and resolved in Spec); started Round 2.
 - 2026-11-29: Triaged Round 2 (11 findings: 2 major, 9 minor, all upheld and resolved in Spec); starting Round 3.
 - 2026-11-29: Triaged Round 3 (clean: 0 blocking/major upheld; 1 reported major downgraded to minor and fixed, 6 minor upheld and fixed). Added Spec Mermaid diagram and set `status: approved`.
+- 2026-11-29 — T2 accepted (band: scout): Added `#zoom-center` button in `viewer/index.html` calling `fitToView(); render();`. No unreported choices.
