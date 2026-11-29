@@ -230,7 +230,7 @@ async function removeProject(hub, body) {
       } catch (error) { failed.push({ id: thread.id, title: thread.title || thread.id, reason: error.message, status: error.status || 502 }); }
     }
     if (failed.length) {
-      const offline = failed.every((item) => item.status === 502 || item.status === 504);
+      const offline = failed.every((item) => item.status === 502 || item.status === 504 || (item.status === 404 && /^unknown machine:/i.test(item.reason || '')));
       return { status: offline ? 502 : 409, body: { error: offline ? 'The machine must be reachable to archive active threads before disconnecting.' : 'Some active threads could not be archived; resolve the problems and try again.', archived, failed } };
     }
     await settings.update(hub, async (value) => {
