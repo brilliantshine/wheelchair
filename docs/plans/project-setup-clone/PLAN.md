@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q3: Which folders count as "folders wheelchair can access" for duplicate detection and browsing?
-- **Context:** Today Settings stores one default project folder, and the machine scans only its immediate non-hidden children (`machine/service.js:2015-2054`), plus saved directories and previously used thread paths. Repos nested inside category folders (like `~/projects/personal/wheelchair`) are missed by a 1-level scan.
-- **Options:**
-  - `default-recursive`: Default project folder scanned recursively up to 3 levels deep (skipping hidden folders, `node_modules`, and `.git` interiors), plus saved directories and previously used project paths on that machine.
-  - `default-shallow`: Immediate children of the default project folder only, plus saved directories and previously used paths (matches today's scan).
-  - `multi-root`: Allow configuring multiple root folders per machine in Settings, scanned recursively up to 3 levels, plus saved and previously used paths.
-- **Recommendation:** `default-recursive` — Catches nested project layouts like `~/projects/personal/<repo>` without adding extra Settings complexity, while staying strictly within configured accessible folders.
-
 ### Q4: When a duplicate repo or project is detected, how should wheelchair route to the existing one?
 - **Context:** A duplicate can be found either by matching canonical GitHub remote (`owner/repo`, case-insensitive across HTTPS/SSH) when cloning, or by matching an already-known/canonicalized folder path (including symlinks) when setting up a folder.
 - **Options:**
@@ -52,6 +44,7 @@ Log and is deleted from here.
 | 3 | Validate GitHub URL accessibility via `gh repo view` (using the machine's `gh` auth) before cloning, and refuse non-GitHub URLs or inaccessible repos with a clear error before creating any folder. | Meets IDEA.md constraint that cloned URLs must be valid GitHub URLs accessible to the user's GitHub account, without leaving empty or broken folders behind. | defaulted |
 | 4 | Put "Start new project" and "Clone from GitHub" on the New thread screen (with a link from the Projects page). | Keeps project setup right where threads are started without duplicating UI across pages. | user |
 | 5 | For a brand-new project from a folder, initialize git, make an initial commit, create a GitHub repo via `gh` (private by default, with a private/public toggle), and push `origin` so normal threads and PRs work immediately. | Normal wheelchair threads branch from `origin/<default>` and push PRs to GitHub; `gh` is already signed in on the machine. | user |
+| 6 | Accessible folders for duplicate detection (and discovery) are the machine's Default project folder scanned recursively up to 3 levels deep (skipping hidden folders, `node_modules`, and `.git` interiors), plus saved directories and previously used project paths on that machine. | Catches nested project layouts like `~/projects/personal/wheelchair` while staying strictly within configured accessible folders. | user |
 
 ## Spec
 
