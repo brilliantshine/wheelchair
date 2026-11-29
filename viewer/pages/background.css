@@ -51,7 +51,7 @@ html.background-active body { position: relative; isolation: isolate; }
   display: none;
 }
 .background-editor { max-width: 680px; display: flex; flex-direction: column; gap: 16px; }
-.background-editor .box { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.background-editor .box { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
 .background-editor .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .background-editor input[type=range] { width: 100%; }
 .background-editor .hint { overflow-wrap: anywhere; }
