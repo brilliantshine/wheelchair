@@ -191,6 +191,7 @@ flowchart TD
 | Rare path: One agent exiting and a different agent starting on the exact same confirmed thread while the confirmation prompt is open, keeping `expected_active_thread_ids` and `expected_live_sessions` numerically identical. | Two concurrent lifecycle transitions on an already-confirmed thread in the confirmation window (`realism.md`). | review-round-3 |
 | Rare path: A dropped start response leaving a project lead marked `live: false` with `unanswered_start` at the exact time the user disconnects that project while the machine is offline. | Requires a dropped start response combined with an offline machine and disconnecting that project (`realism.md`); existing `projectLead.stop` itself only stops `live` sessions. | review-round-4 |
 | Rare path: A session start mid-preflight (between passing the gate and saving `live: true`) or an `unanswered_start` retry firing in the exact seconds the user clicks Remove on that same project. | Sub-second/mid-preflight race between two actors (`realism.md`). | review-round-4 |
+| Rare path: A stub card (`hub.js:247` → `threads.js:122`) and a handoff import (`handoff-import.js:19`) for the exact same thread racing on opposite lock orders (`withThread` vs `withProject`) can deadlock. | Requires a live lead emitting a stub card on a thread at the exact millisecond the user imports a handoff file for that same thread; sub-second race between two actors (`realism.md`). | verification-1 |
 
 ## Check Once Built
 
