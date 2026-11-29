@@ -2,8 +2,10 @@
 // Comment on a spot in a mockup (mockup-polish T3): the thread and the picture page.
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { makeTemp } = require('../../test-support/run-dir');
 
 let ctx;
 test.use({ viewport: { width: 390, height: 844 } });
@@ -481,3 +483,57 @@ test('an image card with mockup.artifact draws from artifacts/ and names it in c
   await sendSpot(page, '#picture-bar', bodies);
   expect(bodies[0].text).toMatch(NAMED('Home screen'));
 });
+
+// Rolling upgrade: an already-running lead posts a legacy payload for a mockup that a post-upgrade
+// designer wrote under artifacts/. The hub canonicalizes it, so every later reader uses artifacts/.
+const LEGACY = [
+  { name: 'a legacy diagram mockup card', host: '.card-artifact', box: '.card-artifact',
+    payload: () => ({ kind: 'diagram', plan: 'dark', graph: 'mockup-home', title: 'Home mockup', format: 'mockup', width: 390, height: 844 }) },
+  { name: 'a legacy image card with mockup.graph', host: '.image-half .mockup-links', box: '.image-half',
+    payload: (shot) => ({ kind: 'image', path: shot, title: 'Home mockup', mockup: { graph: 'mockup-home', width: 390, height: 844 } }) },
+];
+for (const legacy of LEGACY) {
+  test(`${legacy.name} uses artifacts/ live, in spot comments and after archive`, async ({ page }) => {
+    const repo = await makeTemp('wc-archived-legacy-');
+    try {
+      const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
+      git('init', '-q', '-b', 'wc/gone');
+      const dir = path.join(repo, 'docs/plans/dark/artifacts'); await fs.mkdir(dir, { recursive: true });
+      const file = path.join(dir, 'mockup-home.html'); // nothing under graphs/
+      await fs.writeFile(file, '<body style="margin:0;background:#def"><h1 id="proof" style="margin:0">Upgraded mockup</h1></body>');
+      git('add', '-A'); git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'mockup');
+
+      const made = await ctx.make({ cli: 'claude' });
+      ctx.machine.uploadsDir = path.join(ctx.state, 'uploads');
+      await ctx.patch(made.id, (t) => { t.worktree = repo; t.slug = 'dark'; });
+      const up = path.join(ctx.machine.uploadsDir, made.id); await fs.mkdir(up, { recursive: true });
+      const shot = path.join(up, '1-shot.png');
+      await fs.writeFile(shot, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+      await ctx.post(made.id, legacy.payload(shot));
+
+      const bodies = [];
+      await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      const iframe = page.locator(`${legacy.box} .mockup-box iframe`);
+      await expect(iframe).toHaveAttribute('src', `/wheelchair/artifact-html?path=${encodeURIComponent(file)}`);
+      const frame = page.frameLocator(`${legacy.box} .mockup-box iframe`);
+      await expect(frame.locator('#proof')).toHaveText('Upgraded mockup');
+      await sendSpot(page, legacy.host, bodies);
+      expect(bodies[0].text).toMatch(/^Comment on mockup "Home mockup" \(docs\/plans\/dark\/artifacts\/mockup-home\.html, 390x844\) at x=\d+, y=\d+: corner$/);
+
+      // With the checkout's copy gone, the archived view can only be reading the branch.
+      await fs.rm(file);
+      const archived = `/wheelchair/api/threads/${made.id}/artifact-html?file=mockup-home.html&dir=artifacts`;
+      const loads = [];
+      page.on('response', (r) => { const u = new URL(r.url()); if (u.pathname + u.search === archived) loads.push(r.status()); });
+      // The hub may still be writing the thread after the send and undo a direct file edit, so edit until it sticks.
+      await expect(async () => {
+        await ctx.patch(made.id, (t) => { t.archived = true; t.branch = 'wc/gone'; t.project = repo; });
+        await page.reload();
+        await expect(iframe).toHaveAttribute('src', archived, { timeout: 2000 });
+      }).toPass({ timeout: 15000 });
+      await expect.poll(() => loads[0]).toBe(200);
+      await expect(frame.locator('#proof')).toHaveText('Upgraded mockup');
+    } finally { await fs.rm(repo, { recursive: true, force: true }); }
+  });
+}
