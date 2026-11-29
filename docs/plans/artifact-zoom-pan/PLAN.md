@@ -49,13 +49,19 @@ get buried as this file grows.
 - **`viewer/pages/picture.html`**: Load `/wheelchair/assets/pages/picture-viewport.js` (deferred) before `picture.js`. Add a hidden toolbar container `<div id="picture-toolbar" class="picture-toolbar" hidden></div>` between the status notes (`#message`) and `#picture`.
 - **`viewer/pages/picture.css`**:
   - Layout and styling for `.picture-toolbar`, `.picture-zoom-controls`, `.picture-body.is-viewport`, `.picture-viewport`, `.picture-stage`, and `.picture-body.is-viewport > .spot-box`, matching the agreed mockups and using the real `viewer/pages/app.css` theme tokens (`--bg`, `--panel`, `--panel-2`, `--figure`, `--line`, `--line-2`, `--ink`, `--ink-2`, `--dim`, `--accent`, `--accent-soft`, `--accent-line`, `--accent-hi`) so both dark and light themes resolve cleanly.
-  - Remove the obsolete `.picture-mockup-content` and `.picture-mockup-content .spot-box` sticky-scroll rules (replaced by the flex-column `.picture-body.is-viewport` layout).
-  - Mobile virtual keyboard / visual viewport sizing: set `.picture-page` height to `calc(var(--picture-vh, 100dvh) - var(--nav-h, 48px))` (with `100vh` fallback before `100dvh`), give `.picture-viewport` `min-height: 120px`, and allow `.picture-page` to scroll vertically (`overflow-y: auto`) only when the combined header + toolbar + `min-height` viewport + `.spot-box` exceed the available visual viewport height (so Send and Cancel remain reachable when a phone keyboard shrinks the visual viewport).
+  - Remove the obsolete `.picture-mockup-content` and `.picture-mockup-content .spot-box` sticky-scroll rules.
+  - Scroll ownership & mobile virtual keyboard fallback:
+    - `.picture-page` owns vertical overflow (`height: calc(100vh - var(--nav-h, 48px)); height: calc(var(--picture-vh, 100dvh) - var(--nav-h, 48px)); overflow-y: auto;`).
+    - `.picture-body.is-viewport` overrides `.picture-body` with `display: flex; flex-direction: column; flex: 1 0 auto; overflow: visible;` (it never shrinks below its children's minimum heights and never becomes a competing inner scroller).
+    - `.picture-viewport` uses `flex: 1 1 0; min-height: 120px; overflow: hidden;`.
+    - `.picture-body.is-viewport > .spot-box` uses `flex: none;` and hides `.spot-hint` (`display: none`) because the toolbar `.picture-hint` already shows the spot-mode instruction above the canvas; this also keeps `.spot-box` height constant on first tap so placing the pin never resizes `.picture-viewport` or shifts the pin.
+    - When a phone soft keyboard shrinks `--picture-vh` so header + toolbar + 120px viewport + `.spot-box` exceed available height, `.picture-page` scrolls cleanly to reach both Send and Cancel.
 - **`viewer/pages/picture.js`**:
-  - Sync `--picture-vh` on `.picture-page` from `window.visualViewport.height` on `visualViewport` `resize` (when `window.visualViewport` exists) so Android Chrome's visual-viewport keyboard shrink keeps the composer visible and triggers the canvas `ResizeObserver`.
-  - Mount `WCPictureViewport` for **mockups** (`card.format === 'mockup'` and `card.kind === 'image'` with `card.mockup`, removing the old `.picture-mockup-content` wrapper) and **screenshots** (`view=image` on `card.kind === 'image'`).
-  - Pass `viewport.viewportEl` as the `after` argument to `WCDiagram.spot(wrap, viewport.viewportEl, ...)` so `.spot-box` renders cleanly below `.picture-viewport` inside `#picture` (`.picture-body.is-viewport`).
-  - For graph/aside views (`iframe.picture-frame` pointing to `/wheelchair/?path=...`), add a `keydown` listener on `window` (ignoring modifier keys and inputs/textareas/selects/contenteditable) that forwards `0` to the same-origin graph iframe's `#zoom-center` click so pressing `0` works even when focus is on the picture page header.
+  - Sync `--picture-vh` on `.picture-page` from `window.visualViewport.height + 'px'` on `visualViewport` `resize` (when `window.visualViewport` exists) so Android Chrome's visual-viewport keyboard shrink updates layout height and triggers `.picture-viewport`'s `ResizeObserver`.
+  - Keep the `params.get('view') === 'image'` branch first (screenshots: mounts `WCPictureViewport` around `img.picture-shot`).
+  - For the mockup branch (`card.format === 'mockup'` OR `card.kind === 'image'` with `card.mockup`, when `view !== 'image'`): remove the old `.picture-mockup-content` wrapper and mount `WCPictureViewport` around `.picture-mockup-wrap`.
+  - Pass `viewport.viewportEl` as the `after` argument to `WCDiagram.spot(wrap, viewport.viewportEl, ...)` so `.spot-box` renders below `.picture-viewport` inside `#picture` (`.picture-body.is-viewport`).
+  - For graph/aside views (any non-sandboxed `iframe.picture-frame`, covering both live `?path=...` and archived `?archive=...&file=...` graph routes), add a `keydown` listener on `window` (ignoring modifier keys and inputs/textareas/selects/contenteditable) that forwards `0` to the same-origin graph iframe's `#zoom-center` button click so pressing `0` works even when focus is on the picture page header.
   - Keep **forms**, **plain HTML artifacts**, and **PNG/HTML downloads** unchanged (downloads always export full design dimensions regardless of zoom/pan).
 - **`viewer/pages/diagram.js`** and **`viewer/pages/thread.css`**:
   - Fix `spot()` click-to-design coordinate conversion to use the actual rendered scale (`sx = r.width / spec.width`, `sy = r.height / spec.height`), removing `Math.min(1, ...)`.
@@ -63,13 +69,15 @@ get buried as this file grows.
     - While spot mode is active, the top-bar button text reads `"Cancel spot comment"` and carries class `active` (and is disabled while `d.pending` is true).
     - Clicking the button while active cancels the draft with the same logic and `if (d.pending) return;` guard as the composer's Cancel button.
     - When inactive, the button reads `"Comment on a spot"` without class `active`.
-  - In `viewer/pages/thread.css`, replace `.spot-pin`'s `margin: -8px 0 0 -8px;` with `transform: translate(-50%, -50%) scale(var(--spot-inv-scale, 1));` (with `transform-origin: center`) so there is no double-offsetting on inline cards (where `--spot-inv-scale` defaults to `1`) and the pin stays centered and constant on-screen size at any zoom level on the picture page.
+  - Keep the composer's existing `"Send"` and `"Cancel"` button labels in `diagram.js` (so existing thread/picture spot-comment flows and tests stay consistent).
+  - In `viewer/pages/thread.css`, replace `.spot-pin`'s `margin: -8px 0 0 -8px;` with `transform: translate(-50%, -50%) scale(var(--spot-inv-scale, 1)); transform-origin: center;` so there is no double-offsetting on inline cards (where `--spot-inv-scale` defaults to `1`) and the pin stays centered and constant on-screen size at any zoom level on the picture page.
   - Inline thread mockup cards (`WCDiagram.mockup()` and `thread.js`) remain unchanged in layout and non-zoomable; `spot()` with no extra opts behaves identically to today.
 - **`viewer/index.html`**:
-  - Add `<button id="zoom-center" title="Center graph">Center</button>` in `#controls` immediately after `#zoom-in`.
-  - Clicking `#zoom-center` calls `fitToView(); render();`.
+  - Add `<button id="zoom-center" title="Reset view (k=1)">Center</button>` in `#controls` immediately after `#zoom-in`.
+  - Clicking `#zoom-center` calls `fitToView(); render();` (restoring the graph viewer's opening view: `k = 1`, centered on axes that fit within the 60px margin and anchored one margin in on oversized axes).
   - Pressing `0` (when focus is not inside `input`, `textarea`, `select`, or `[contenteditable]` and no modifier key is held) calls `fitToView(); render();`.
 - **`viewer/AGENTS.md`**: Add `pages/picture-viewport.js` to the file table.
+- **`viewer/test/firefox-specs.js`**: Add `app-picture-zoom.spec.js` and `app-mockups.spec.js` (both test drawing geometry, touch/pan, and scroll containment).
 
 ### 2. Picture Viewport Controller (`viewer/pages/picture-viewport.js`)
 
@@ -77,22 +85,23 @@ get buried as this file grows.
 `window.WCPictureViewport.attach({ toolbarEl, bodyEl, contentEl, width, height, getSpotActive })` returns:
 ```js
 {
-  viewportEl,             // the created .picture-viewport element
-  setHint(text),          // updates the .picture-hint text in the toolbar
-  defaultHint(),          // returns device-appropriate idle hint text
+  viewportEl,               // the created .picture-viewport element
+  setHint(text),            // updates the .picture-hint text in the toolbar
+  defaultHint(),            // returns device-appropriate idle hint text
+  spotHint(),               // returns device-appropriate spot-mode hint text
   consumeSuppressedClick(), // returns true (and clears flag) if the latest gesture should suppress a spot click
-  getState(),             // returns { scale, tx, ty, fitScale, isFitted }
-  destroy(),              // disconnects ResizeObserver and removes window listeners
+  getState(),               // returns { scale, tx, ty, fitScale, isFitted }
+  destroy(),                // disconnects ResizeObserver and removes window listeners
 }
 ```
 
 #### DOM Structure
 - Adds class `is-viewport` to `bodyEl` (`#picture`).
-- Creates `.picture-viewport` (`position: relative; flex: 1 1 auto; min-height: 120px; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: var(--figure); border: 1px solid var(--line); border-radius: 8px;`) and appends it to `bodyEl`.
+- Creates `.picture-viewport` (`position: relative; flex: 1 1 0; min-height: 120px; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: var(--figure); border: 1px solid var(--line); border-radius: 8px;`) and appends it to `bodyEl`.
 - Creates `.picture-stage` (`position: absolute; top: 0; left: 0; transform-origin: 0 0; will-change: transform;`) inside `.picture-viewport`, and appends `contentEl` inside `.picture-stage`.
 - For mockups, `contentEl` is `.picture-mockup-wrap` containing the sandboxed `iframe.picture-mockup` (`width: m.width + 'px'`, `height: m.height + 'px'`, `scrolling="no"`, `pointer-events: none` in CSS).
 - For screenshots, `contentEl` is `img.picture-shot` (`pointer-events: none; user-select: none; -webkit-user-drag: none`). Wait for `img.complete && img.naturalWidth > 0` (or `load` event) before initial fit, then set `img.style.width = naturalWidth + 'px'` and `img.style.height = naturalHeight + 'px'`. If `naturalWidth === 0` (broken image), do not throw; avoid `NaN` transforms.
-- Reflect current state on `.picture-viewport` via `data-zoom` (e.g. `scale.toFixed(4)`), `data-tx` (`tx.toFixed(2)`), `data-ty` (`ty.toFixed(2)`).
+- Reflect current state on `.picture-viewport` via `data-zoom` (`scale.toFixed(4)`), `data-tx` (`tx.toFixed(2)`), `data-ty` (`ty.toFixed(2)`).
 
 #### Transform Math, Bounds & Initial Open
 - Viewport inner dimensions: `vpW = viewportEl.clientWidth`, `vpH = viewportEl.clientHeight`.
@@ -123,8 +132,9 @@ get buried as this file grows.
 #### Toolbar Controls (`.picture-toolbar`)
 Rendered inside `#picture-toolbar` (`hidden = false`) for mockups and screenshots:
 - Left: `<span class="picture-hint">`:
-  - Idle hint (`defaultHint()`): `"Drag to pan · pinch to zoom"` when `window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 600`, else `"Drag to pan · scroll to zoom"` (matching `mockup-phone.html` and `mockup-desktop.html`).
-  - Spot-comment active hint: `"Tap the picture to move the pin"` (matching `mockup-phone-spot.html`).
+  - `isCoarse()` = `window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 600`.
+  - `defaultHint()`: `isCoarse() ? 'Drag to pan · pinch to zoom' : 'Drag to pan · scroll to zoom'`.
+  - `spotHint()`: `isCoarse() ? 'Tap the picture to move the pin' : 'Click the picture to place or move the pin'`.
 - Right: `<div class="picture-zoom-controls" role="group" aria-label="Zoom controls">` with four buttons:
   1. `−` (`data-action="zoom-out"`, `aria-label="Zoom out"`): zooms by `1 / 1.25` around `(vpW / 2, vpH / 2)`; `disabled` when `scale <= minScale() + 0.001`.
   2. `<Math.round(scale * 100)>%` (`data-action="zoom-reset"`, `aria-label="Reset zoom"`): if `Math.abs(scale - 1) > 0.01`, calls `centerAt(1)` (`isFitted = false`); else if `fitScale() < 0.99`, calls `centerAt(fitScale())` (`isFitted = true`); else `centerAt(1)` (`isFitted = true`).
@@ -142,19 +152,22 @@ Rendered inside `#picture-toolbar` (`hidden = false`) for mockups and screenshot
   - `factor = clamp(Math.exp(-delta * (ev.ctrlKey ? 0.01 : 0.0025)), 0.5, 2.0)`.
   - Zoom around `(ev.clientX - innerLeft, ev.clientY - innerTop)`.
 - **Pointer drag & two-finger pinch (Pointer Events)**:
-  - State: `activePointers = new Map()` (`pointerId -> { x, y, startX, startY }`), `pinchIds = null` (2-element array of active pinch pointerIds), `prevMid = null`, `prevDist = 0`, `dragMoved = false`, `pinching = false`, `suppressNextClick = false`.
+  - State: `activePointers = new Map()` (`pointerId -> { x, y, startX, startY, lastX, lastY }`), `pinchIds = null`, `prevMid = null`, `prevDist = 0`, `dragMoved = false`, `pinching = false`, `suppressNextClick = false`.
+  - Listeners: `pointerdown` and `pointermove` on `viewportEl`; **`pointerup` and `pointercancel` on `window`** (removed in `destroy()`) so an uncaptured pointer released outside `.picture-viewport` always ends its sequence cleanly.
   - **On `pointerdown`**:
     - Ignore non-primary mouse buttons (`ev.pointerType === 'mouse' && ev.button !== 0`).
-    - If `activePointers.size === 0` (start of a fresh pointer sequence): reset `dragMoved = false`, `pinching = false`, `pinchIds = null`, `suppressNextClick = false`. (Resetting `suppressNextClick` at the start of every new pointer sequence ensures a prior pinch or cancelled gesture that emitted no click never swallows the next valid tap.)
-    - Store `activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, startX: ev.clientX, startY: ev.clientY })`.
+    - If `activePointers.size === 0`: reset `dragMoved = false`, `pinching = false`, `pinchIds = null`, `suppressNextClick = false`.
+    - Store `activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, startX: ev.clientX, startY: ev.clientY, lastX: ev.clientX, lastY: ev.clientY })`.
     - **Do NOT call `setPointerCapture` on `pointerdown`**, so a stationary tap/click on `.spot-layer` dispatches its native `click` directly to `.spot-layer`.
-    - If `activePointers.size === 2` (entering pinch): set `pinching = true`, `suppressNextClick = true`, `pinchIds = Array.from(activePointers.keys())`, compute initial `prevMid` (in viewport-inner coordinates) and `prevDist`, and capture both pointers on `viewportEl` (try/catch).
+    - If `activePointers.size === 2` (entering pinch): set `pinching = true`, `suppressNextClick = true`, `pinchIds = Array.from(activePointers.keys())`, compute initial `prevMid` (in viewport-inner coordinates) and `prevDist` from each pointer's `(lastX, lastY)` (so sub-6px motion of finger 1 before finger 2 lands causes no jump), and capture both pointers on `viewportEl` (try/catch).
   - **On `pointermove`**:
     - Look up `p = activePointers.get(ev.pointerId)`; if absent, return.
+    - If `ev.pointerType === 'mouse' && (ev.buttons & 1) === 0`: the primary mouse button is no longer held (e.g. released outside the window); run the `endPointer(ev.pointerId)` cleanup and return so hover never pans.
+    - Always update `p.lastX = ev.clientX; p.lastY = ev.clientY;`.
     - If `pinching`:
       - Update `p.x = ev.clientX; p.y = ev.clientY;`.
       - If `!pinchIds || !pinchIds.includes(ev.pointerId)` return (ignore a 3rd contact).
-      - Read `a = activePointers.get(pinchIds[0])`, `b = activePointers.get(pinchIds[1])`; if both exist, compute new inner midpoint `(mx, my)` and `dist = Math.hypot(b.x - a.x, b.y - a.y)`.
+      - Read `a = activePointers.get(pinchIds[0])`, `b = activePointers.get(pinchIds[1])`; if both exist, compute new inner midpoint `(mx, my)` and `dist = Math.hypot(b.lastX - a.lastX, b.lastY - a.lastY)`.
       - If `prevDist > 0 && dist > 0`: zoom by `dist / prevDist` anchored at `prevMid` AND translate `tx += mx - prevMid.x; ty += my - prevMid.y;`, `isFitted = false`, clamp pan and render.
       - Set `prevMid = { x: mx, y: my }; prevDist = dist;`.
       - Return.
@@ -167,11 +180,12 @@ Rendered inside `#picture-toolbar` (`hidden = false`) for mockups and screenshot
         - `tx += ev.clientX - p.x; ty += ev.clientY - p.y;`
         - `p.x = ev.clientX; p.y = ev.clientY;`
         - `isFitted = false`, clamp pan and render.
-  - **On `pointerup` / `pointercancel`**:
-    - Remove `ev.pointerId` from `activePointers`.
+  - **On `window` `pointerup` / `pointercancel`** (`endPointer(pointerId)`):
+    - If `!activePointers.has(pointerId)`, return.
+    - Remove `pointerId` from `activePointers`.
     - If `pinching`:
-      - If `activePointers.size >= 2` and `pinchIds` lost a member, rebase `pinchIds` to the first two remaining keys and recompute `prevMid` and `prevDist` (no jump).
-      - If `activePointers.size === 1`, keep `pinching = true` and `suppressNextClick = true` until all fingers lift (so lifting one finger mid-pinch never pans or places a pin).
+      - If `activePointers.size >= 2` and `pinchIds` lost a member, rebase `pinchIds` to the first two remaining keys and recompute `prevMid` and `prevDist` from their `(lastX, lastY)` (no jump).
+      - If `activePointers.size === 1`, keep `pinching = true` and `suppressNextClick = true` until all fingers lift.
     - If `activePointers.size === 0`:
       - Reset `dragMoved = false`, `pinching = false`, `pinchIds = null`, `prevMid = null`, `prevDist = 0`, remove `.is-panning`.
       - Keep `suppressNextClick` as-is (true if drag/pinch occurred, false if stationary tap) until either `consumeSuppressedClick()` consumes it on `.spot-layer`'s click or the next `pointerdown` resets it.
@@ -196,26 +210,26 @@ Rendered inside `#picture-toolbar` (`hidden = false`) for mockups and screenshot
     - `paint()` sets `btn.textContent = on ? 'Cancel spot comment' : 'Comment on a spot'`, `btn.classList.toggle('active', on)`, and `btn.disabled = !!(on && d.pending)`.
   - Call `opts.onToggle && opts.onToggle(true)` when opening spot mode, and `opts.onToggle && opts.onToggle(false)` on Cancel or successful Send.
 - In `viewer/pages/picture.js`:
-  - Pass `viewport.viewportEl` as `after`, `toggleCancel: true`, `canPlace: () => !viewport.consumeSuppressedClick()`, and `onToggle: (active) => { spotActive = active; viewport.setHint(active ? 'Tap the picture to move the pin' : viewport.defaultHint()); }`.
+  - Pass `viewport.viewportEl` as `after`, `toggleCancel: true`, `canPlace: () => !viewport.consumeSuppressedClick()`, and `onToggle: (active) => { spotActive = active; viewport.setHint(active ? viewport.spotHint() : viewport.defaultHint()); }`.
 
 ### 4. Graph Viewer Center Button (`viewer/index.html`)
 
-- Add `<button id="zoom-center" title="Center graph">Center</button>` in `#controls` immediately after `#zoom-in`.
-- Click handler calls `fitToView(); render();`.
+- Add `<button id="zoom-center" title="Reset view (k=1)">Center</button>` in `#controls` immediately after `#zoom-in`.
+- Click handler calls `fitToView(); render();` (resetting to `k = 1` and the graph viewer's opening framing).
 - `keydown` listener (ignoring modifier keys and inputs/textareas/selects/contenteditable): pressing `0` calls `fitToView(); render();`.
 
 ### 5. Existing Tests & New Tests
 
 - **New spec `viewer/test/app-picture-zoom.spec.js`** (added to **`viewer/test/firefox-specs.js`**):
   1. Mockup opens fitted and centered on phone (`390x844`) and desktop (`1280x800`), with toolbar hint matching device (`Drag to pan · pinch to zoom` vs `Drag to pan · scroll to zoom`) and zoom readout showing fitted percentage; `Center / Fit` restores fitted centered state after zooming and panning.
-  2. Zoom buttons (`+`, `−`, `%` toggle between 100% and Fit), mouse wheel anchored zoom (verifying content point under pointer stays anchored with no border-offset drift), mouse drag pan (including returning near start point after crossing 6px, and pan clamping), double-click zoom toggle, and keyboard shortcuts (`+`, `-`, `0`, `1`).
-  3. Touch gestures: single-finger drag pan and two-finger pinch-to-zoom (synthetic PointerEvent sequence with two touch pointers) zoom around the pinch midpoint without jumping when one finger lifts; after a pinch in spot mode, the existing pin stays put and an immediate next tap moves it.
-  4. Spot comment while zoomed in (`> 100%`, e.g. 200%) and zoomed out (`< 100%`): stationary mouse click and touch tap place the pin and send accurate design `(x, y)` coordinates; pin visual center aligns with the tapped spot (no double offset); dragging pans without placing a pin; `"Cancel spot comment"` cancels the draft; double-click does not zoom in spot mode; shrinking visual viewport height (simulating phone soft keyboard) keeps `.spot-box` Send and Cancel reachable.
+  2. Zoom buttons (`+`, `−`, `%` toggle between 100% and Fit), mouse wheel anchored zoom (verifying content point under pointer stays anchored with no border-offset drift), mouse drag pan (including returning near start point after crossing 6px, releasing outside canvas without leaving hover-pan stuck, and pan clamping), double-click zoom toggle, and keyboard shortcuts (`+`, `-`, `0`, `1`).
+  3. Touch gestures: single-finger drag pan and two-finger pinch-to-zoom (synthetic PointerEvent sequence with two touch pointers, including sub-6px move before second contact) zoom around the pinch midpoint without jumping when one finger lifts; after a pinch in spot mode, the existing pin stays put and an immediate next tap moves it.
+  4. Spot comment while zoomed in (`> 100%`, e.g. 200%) and zoomed out (`< 100%`): stationary mouse click and touch tap place the pin and send accurate design `(x, y)` coordinates; pin visual center aligns with the tapped spot (no double offset) and placing the first pin does not resize the viewport or shift the pin; dragging pans without placing a pin; `"Cancel spot comment"` cancels the draft; double-click does not zoom in spot mode; shrinking visual viewport height (simulating phone soft keyboard) allows `.picture-page` to scroll to reach both `.spot-box` Send and Cancel buttons.
   5. Screenshot (`view=image`): opens fitted and centered, zooms to 100% and beyond, pans, and centers; Download link remains the original file.
-  6. Graph viewer (`viewer/index.html`, directly and embedded on the picture page): clicking `#zoom-center` and pressing `0` (both inside the graph frame and from the picture page header) reset `k = 1` and translation back to the centered view.
+  6. Graph viewer (`viewer/index.html`, directly and embedded on the picture page for both live `?path=` and archived `?archive=&file=` graphs): clicking `#zoom-center` and pressing `0` (both inside the focused graph frame and from the picture page header) reset `k = 1` and translation back to the opening `fitToView()` position.
   7. Forms and plain HTML artifacts on the picture page do NOT show `#picture-toolbar` and render as before.
 - **Update existing specs whose assertions encoded the old un-zoomed scrolling layout**:
-  - `viewer/test/app-mockups.spec.js` (lines 60–79): update the 1800x700 desktop test to assert the mockup opens fitted and centered inside `.picture-viewport` with inner layout `[390, 844]`, clicking the zoom `%` button shows it at `392x846`, and `#picture` has no overflow scrollbars.
+  - `viewer/test/app-mockups.spec.js` (lines 60–79, and add `app-mockups.spec.js` to **`viewer/test/firefox-specs.js`**): update the 1800x700 desktop test to assert the mockup opens fitted and centered inside `.picture-viewport` with inner layout `[390, 844]`, clicking the zoom `%` button shows it at `392x846`, and `#picture` has no overflow scrollbars.
   - `viewer/test/app-screenshot-view.spec.js` (lines 33–45): update the wide-screenshot test to assert it opens fitted and centered inside `.picture-viewport`, clicking the zoom `%` button renders it at `1200px` (100%), and Download still returns 200.
   - `viewer/test/app-spot-comment.spec.js` (lines 263–330 and 441–483): update the picture-page spot tests for the fitted-open viewport (no `scrollLeft` / `scrollIntoView()` on `.spot-layer`; use canvas-local visible hit points, pan instead of `scrollLeft`, and keep inline thread tests unchanged).
 
@@ -227,13 +241,14 @@ Targeted commands per Spec item (full-suite run is performed before push per roo
   ```bash
   npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js
   ```
-- Updated spot-comment, screenshot, and mockup specs (Chromium + Firefox where listed):
+- Updated spot-comment, screenshot, and mockup specs (Chromium + Firefox):
   ```bash
   npm --prefix viewer run test:browser -- test/app-spot-comment.spec.js test/app-screenshot-view.spec.js test/app-mockups.spec.js
   ```
-- Regression checks for picture routing and PNG/HTML exports (Chromium + Firefox):
+- Regression checks for picture routing, PNG/HTML exports, and `viewer/pages/**` name-guard check:
   ```bash
   npm --prefix viewer run test:browser -- test/app-pictures.spec.js test/app-picture-download.spec.js test/app-mockup-png.spec.js
+  node --test machine/test/name-guard.test.js
   ```
 
 ## Accepted Risks
@@ -278,17 +293,35 @@ Targeted commands per Spec item (full-suite run is performed before push per roo
 
 ### Round 2 — 2026-11-29
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+**Changed since Round 1:** Deferred pointer capture, pointer-sequence click suppression, public API, `.spot-pin` margin->transform, `toggleCancel` button, hint text, `.picture-mockup-content` removal, `visualViewport` keyboard fallback, real `app.css` tokens, `#zoom-center` placement + `0` forwarding, and test updates.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Composer hint/Send button text vs agreed mockup left unspecified. | upheld | Explicitly kept `diagram.js`'s `"Send"` / `"Cancel"` buttons (matching existing tests) and hid redundant `.spot-hint` on picture page since toolbar shows the hint (Section 1 & 3). |
+| intent | minor | Graph `Center` button calls `fitToView()` which sets `k=1` and anchors oversized axes at margin rather than strictly centering. | upheld | Clarified title `"Reset view (k=1)"`, Spec §4 meaning, and §5 test 6 wording to match `fitToView()`'s opening view. |
+| intent | minor | Spot-mode toolbar hint used `"Tap..."` on desktop. | upheld | Added `spotHint()` with coarse/fine split: phone `"Tap the picture to move the pin"`, desktop `"Click the picture to place or move the pin"` (Section 2 & 3). |
+| mechanics | major | Uncaptured mouse sequence released outside canvas could stay active and pan on hover. | upheld | Bound `pointerup`/`pointercancel` on `window` and cleaned up mouse pointers in `pointermove` when `(ev.buttons & 1) === 0` (Section 2 & 5). |
+| mechanics | major | `.picture-body.is-viewport` kept `flex: 1 1 auto; overflow: hidden` while `.picture-page` had `overflow-y: auto`, blocking scroll under keyboard shrink. | upheld | Set `.picture-body.is-viewport` to `flex: 1 0 auto; overflow: visible;` with `.picture-viewport` `flex: 1 1 0; min-height: 120px; overflow: hidden;` so `.picture-page` scrolls to Send/Cancel (Section 1 & 5). |
+| mechanics | minor | First spot tap hides `.spot-hint`, growing canvas and shifting the pin. | upheld | Hid `.spot-hint` on `.picture-body.is-viewport > .spot-box` via CSS so composer height stays constant on first tap (Section 1 & 5). |
+| mechanics | minor | Sub-6px move of finger 1 before finger 2 lands left stale coords for pinch init. | upheld | Tracked `lastX, lastY` on every move and initialized/rebased pinch from `(lastX, lastY)` (Section 2 & 5). |
+| mechanics | minor | Picture-page `0` shortcut missed archived graph route (`?archive=&file=`). | upheld | Forwarded `0` for any non-sandboxed `iframe.picture-frame` (live `?path=` and archived `?archive=&file=`) and added archived graph to test 6 (Section 1 & 5). |
+| mechanics | minor | Mockup mount condition joined two routes with "and". | upheld | Clarified `view=image` first, then `card.format === 'mockup'` OR (`card.kind === 'image'` with `card.mockup`) (Section 1). |
+| mechanics | minor | Updated `app-mockups.spec.js` gains geometry/no-scrollbar assertions so belongs in `firefox-specs.js`. | upheld | Added `app-mockups.spec.js` to `viewer/test/firefox-specs.js` (Section 1 & 5). |
+| mechanics | minor | Validation section omitted `node --test machine/test/name-guard.test.js`. | upheld | Added `node --test machine/test/name-guard.test.js` to Section 6 Validation Commands. |
+
+### Round 3 — 2026-11-29
+
 **Lanes:** pending
 
-**Changed since Round 1:**
-- Deferred `setPointerCapture` until after 6px drag threshold or 2-finger pinch so stationary taps reach `.spot-layer` natively; replaced timeout click suppression with pointer-sequence `suppressNextClick` reset on fresh `pointerdown` (Section 2).
-- Defined `WCPictureViewport.attach()` public return value and methods, one-time 6px drag transition, `pinchIds` two-finger update/rebase, and inner-border anchor origin (`clientLeft`/`clientTop`) (Section 2).
-- Replaced `.spot-pin` `margin: -8px 0 0 -8px` with `transform: translate(-50%, -50%) scale(var(--spot-inv-scale, 1))` in `thread.css` (Section 1 & 3).
-- Added `opts.toggleCancel` in `diagram.js` so the top-bar button becomes `"Cancel spot comment"` while active and cancels the draft with pending guard; matched exact hint text from agreed mockups (Section 1, 2, 3).
-- Removed `.picture-mockup-content` wrapper and sticky `.spot-box` CSS; added `visualViewport` `--picture-vh` sync and `100dvh` / scroll fallback for mobile soft keyboard (Section 1).
-- Replaced non-existent CSS tokens with real `app.css` tokens (`--panel`, `--figure`, `--ink`, `--ink-2`, etc.) (Section 1).
-- Pinned `#zoom-center` immediately after `#zoom-in` in `viewer/index.html` and forwarded `0` from `picture.js` to the graph iframe (Section 1 & 4).
-- Added `app-mockups.spec.js:60-79` and `app-spot-comment.spec.js:441-483` to Section 5 test updates, plus new test assertions for pinch-then-tap, pin alignment, keyboard shrink, and graph translation reset (Section 5).
+**Changed since Round 2:**
+- Bound `pointerup`/`pointercancel` on `window` and cleaned up buttonless mouse pointers in `pointermove` (`(ev.buttons & 1) === 0`) (Section 2 & 5).
+- Fixed keyboard-shrink scroll ownership: `.picture-page` owns `overflow-y: auto`, `.picture-body.is-viewport` uses `flex: 1 0 auto; overflow: visible;`, `.picture-viewport` uses `flex: 1 1 0; min-height: 120px; overflow: hidden;` (Section 1 & 5).
+- Hid redundant `.spot-hint` inside `.picture-body.is-viewport > .spot-box` so first pin placement never resizes the viewport; kept `diagram.js`'s `"Send"`/`"Cancel"` composer buttons (Section 1, 3, 5).
+- Tracked `(lastX, lastY)` on every `pointermove` and initialized/rebased pinch from `(lastX, lastY)` (Section 2 & 5).
+- Added device-aware `spotHint()` for phone vs desktop (Section 2 & 3).
+- Clarified graph `Center` opening-view meaning, broadened `0` forwarding to all non-sandboxed graph iframes (live and archived), clarified `view=image` vs mockup OR condition, added `app-mockups.spec.js` to `firefox-specs.js`, and added `node --test machine/test/name-guard.test.js` to Validation Commands (Section 1, 4, 5, 6).
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -307,4 +340,5 @@ Targeted commands per Spec item (full-suite run is performed before push per roo
 
 - 2026-11-29: Created PLAN.md after IDEA.md confirmation and mapper completion (`a1634628`).
 - 2026-11-29: All planning questions and mockup agreement settled; moved PLAN.md to `ready-for-review`.
-- 2026-11-29: Triaged Round 1 (19 findings across intent and mechanics lenses, all upheld and resolved in Spec); starting Round 2.
+- 2026-11-29: Triaged Round 1 (19 findings across intent and mechanics lenses, all upheld and resolved in Spec); started Round 2.
+- 2026-11-29: Triaged Round 2 (11 findings: 2 major, 9 minor, all upheld and resolved in Spec); starting Round 3.
