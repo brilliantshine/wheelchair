@@ -273,3 +273,4 @@ node --test machine/test/name-guard.test.js
 - 2026-11-28 — Choice: R1, `viewer/test/background-editor.spec.js`: placed the stale-banner `--bg` assertion inside the existing two-tab stale-draft test.
 - 2026-11-28 — Choice: R1, `viewer/pages/settings.css`: scoped the `.stale-banner` `--bg` rule under `.background-active .settings` to match neighboring rules.
 - 2026-11-28 — R1 accepted (band: scout): merged `wc-0a59ff683569-w3` (`f1d16c09`), re-ran `background-settings-surfaces.spec.js`, `background-editor.spec.js` (28 passed), and `name-guard.test.js` (2 passed).
+- 2026-11-28 — Verification attempt 2 (`gpt-6.2-sol`, `49e0f59d`): VERDICT PASS (0 gaps, 0 rare paths accepted); `full-run.sh` passed 8/8 suites on `49e0f59d`.
