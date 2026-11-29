@@ -212,6 +212,8 @@ test('no banner while an image decodes against an unchanged poll, nor for an unr
   const banner = page.locator('.block[data-block="background"] > .stale-banner');
   await choose(page);
   await expect(page.getByText('Loading image…')).toBeVisible();
+  await expect(page.locator('.background-editor .bg-file-name')).toContainText('sample.png');
+  await expect(page.locator('.background-editor .bg-file-name')).not.toContainText('No file selected');
   await page.evaluate(() => window.wcBackground.accept(window.wcBackground.current().metadata));
   await expect(banner).toHaveCount(0);
   await page.evaluate(() => window.releaseRead());
