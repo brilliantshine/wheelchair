@@ -36,6 +36,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 10 | Agreed to the three Projects page mockups: `docs/plans/projects-page/graphs/mockup-projects-settings-desktop.html` (1280×800), `docs/plans/projects-page/graphs/mockup-projects-work-desktop.html` (1280×800), and `docs/plans/projects-page/graphs/mockup-projects-settings-phone.html` (390×844) | Collin approved the desktop and phone layouts | user |
 | 11 | Keep exact stored path strings (no trailing-slash trimming) for project identity and verification reads/writes; preserve the mounted Project tools host when toggling Work ↔ Settings on the same project; show an explicit shared-scope hint on Verification default when multiple machines share the same path | Fixes Round 1 review findings: prevents trailing-slash key mismatches, prevents losing open tool forms on tab switch, and makes path-keyed verification scope explicit across machines | review-round-1 |
 | 12 | Use `'hub'` as the canonical request key for the local hub machine (while displaying its friendly hostname in UI labels); make `/settings.saved_dirs` authoritative for saved-directory membership/names; replace (not merge) per-machine discovery snapshots with sequence guards; disambiguate same-machine collisions with full exact paths | Fixes Round 2 review findings: ensures Project tools shared-tools lookup matches hub, prevents stale saved dirs or out-of-order discovery responses, and distinguishes `/repo` vs `/repo/` | review-round-2 |
+| 13 | Lock project switching (sidebar rows and phone selector) while a Project tools save is in flight (`onBusyChange`), order `/settings` snapshots by `settings_revision`, and run discovery only for reachable machines | Fixes Round 3 review findings: preserves the old picker's save-lock so failed saves cannot silently drop edits, prevents out-of-order settings snapshots from re-triggering stale discovery, and aligns discovery with reachable machines | review-round-3 |
 
 ## Spec
 
@@ -59,8 +60,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
    - Keep `GET /features` as the backend endpoint for stage grouping and needs (unchanged API contract; consumed by `projects.js`, `threads.js`, and `nav.js`).
 3. **Settings `#tools` redirect (`viewer/pages/settings.js`):**
    - When `settings.js` parses `#tools` (on initial load or `hashchange`), redirect the browser to `/wheelchair/app/projects` via `window.location.replace('/wheelchair/app/projects')` instead of falling back to `you`.
-4. **New thread verification link (`viewer/pages/new.html`, `viewer/pages/new.js`):**
-   - Update the link at `viewer/pages/new.html:35` (currently `<a href="/wheelchair/app/settings#threads">Verification defaults in Settings</a>`) to `"Project verification settings"` pointing to `/wheelchair/app/projects`, and in `viewer/pages/new.js` update its `href` to `/wheelchair/app/projects?machine=<canonicalMachine>&project=<path>&tab=settings` whenever a machine and project are selected (falling back to `/wheelchair/app/projects` when none is selected).
+4. **New thread page links and copy (`viewer/pages/new.html`, `viewer/pages/new.js`):**
+   - Update `viewer/pages/new.html:35` (currently `<a href="/wheelchair/app/settings#threads">Verification defaults in Settings</a>`) to `"Project verification settings"` pointing to `/wheelchair/app/projects`, and in `viewer/pages/new.js` update its `href` to `/wheelchair/app/projects?machine=<canonicalMachine>&project=<path>&tab=settings` whenever a machine and project are selected (falling back to `/wheelchair/app/projects` when none is selected).
+   - Update `viewer/pages/new.html:42` (`"the thread gets a card on the Features board"`) to reference the **Projects** page (e.g. `"the thread gets a card on Projects"`).
 
 ### 2. Projects page (`viewer/pages/projects.html`, `viewer/pages/projects.js`, `viewer/pages/views.css`)
 
@@ -72,8 +74,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
    - **Canonical machine key:** Always map the local hub machine (the `/sessions` group with `group.hub === true`, or its hostname alias) to `'hub'` for project identity, URL `?machine=hub`, `/new-thread?machine=hub`, and `/project-tools/*` requests (so Project tools shared-tools forwarding matches `saved_dirs` entries keyed to `'hub'`). Display the hub's friendly hostname (from `/sessions`, falling back to `'hub'`) in UI badges/subtitles. Non-hub machines use their exact machine name from `/sessions`.
    - **Exact path preservation:** Keep exact stored paths verbatim (do **not** trim trailing slashes) for `(canonicalMachine, path)` identity, URL query parameters, `/project-tools/read`, and `PUT /settings/project-verification`, matching `viewer/pages/threads.js`, `viewer/pages/new.js`, and `viewer/app/settings.js`. Use `base(path)` (which splits on `'/'` and filters empty segments) only for display labels.
    - Build the project catalog from two data sources:
-     - **Live 5-second poll** (via `window.wcPoller`): `GET /features`, `GET /threads?view=list`, `GET /sessions`, and `GET /settings` (for `project_verification`, `saved_dirs`, and `default_project_folder`). **The latest successful `/settings.saved_dirs` snapshot is the sole authority for saved-directory membership and custom names** (normalized to canonical machine key `'hub'` for the hub machine), so directories added or removed in another tab update immediately.
-     - **Discovery fetch** (`GET /new-thread?machine=<canonicalMachine>` for each machine listed in `/sessions`, falling back to `'hub'` if `/sessions` has none): runs on initial load, whenever the set of reachable machine names changes, and whenever `settings.default_project_folder` changes. Maintain a per-machine monotonic `discoverySeq` counter; on response, ignore stale responses where `seq !== latestSeq[machine]`, and **replace** (never merge) that machine's cached `found` and `previous` lists (do not cache `saved` from `/new-thread`; `/settings.saved_dirs` owns saved entries). If a machine's `/new-thread` request fails or returns `found_error`, keep any projects already known from threads or `settings.saved_dirs` for that machine, do not block the rest of the page, and retry discovery for that failed machine on a 30-second backoff during poll ticks until it succeeds.
+     - **Live 5-second poll** (via `window.wcPoller`): `GET /features`, `GET /threads?view=list`, `GET /sessions`, and `GET /settings` (for `project_verification`, `saved_dirs`, `default_project_folder`, and `settings_revision`). **Order `/settings` snapshots using `settings_revision`** (same monotonic `boot:seq` check as `viewer/pages/settings.js:155-167`) and discard any older snapshot before applying `saved_dirs`, `default_project_folder`, or `project_verification`. **The latest accepted `/settings.saved_dirs` snapshot is the sole authority for saved-directory membership and custom names** (normalized to canonical machine key `'hub'` for the hub machine), so directories added or removed in another tab update immediately.
+     - **Discovery fetch** (`GET /new-thread?machine=<canonicalMachine>`): run only for **reachable** machines (`group.reachable === true` in `/sessions`, falling back to `'hub'` if `/sessions` has none). Trigger on initial load, whenever the set of reachable machine names changes, and whenever `settings.default_project_folder` changes on an accepted `/settings` snapshot. Maintain a per-machine monotonic `discoverySeq` counter; on response, ignore stale responses where `seq !== latestSeq[machine]`, and **replace** (never merge) that machine's cached `found` and `previous` lists (do not cache `saved` from `/new-thread`; `/settings.saved_dirs` owns saved entries). When a machine becomes unreachable, increment its `discoverySeq` (invalidating any in-flight discovery) and clear its discovery-only `found`/`previous` cache while retaining any entries known from threads or `settings.saved_dirs`. If a reachable machine's `/new-thread` request fails or returns `found_error`, keep its existing thread/`saved_dirs` entries, do not block the rest of the page, and retry discovery for that failed machine on a 30-second backoff during poll ticks while it remains reachable until it succeeds.
    - Deduplicate entries by `(canonicalMachine, path)`.
    - Compute `active` feature count (non-`done` features matching `(canonicalMachine, path)`) and `needs` count (items in `features.needs` whose thread matches `(canonicalMachine, path)`) per project.
    - **Disambiguation (both sidebar and phone selector):** Show each project's folder basename (`base(path)`), or its saved-dir custom name if different. When two entries share the same display label:
@@ -104,26 +106,28 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
        - Heading `Verification default` (`h2`), hint text `"Choose the default for new threads in this project. You can override it for a thread."` (authoritative copy), and `Full` / `Quick` / `Skip` segmented radio (`role="radiogroup"`, `role="radio"`, `aria-checked`), plus the three-line legend carried over from `viewer/pages/settings.js:1411` (`Full · Existing verification and post-done check`, `Quick · One verifier checks build, tests and the main request; no post-done check`, `Skip · No verification or post-done check`).
        - **Shared-scope notice:** Because `project_verification` is keyed by path (Decision 5), whenever more than one machine in the project catalog has an entry with the same `selected.path`, render a clear note under the control naming the other machine(s) (e.g. `"Shared with <other machines> (same path)."`), so changing the default never silently surprises the user on another machine.
        - Saves via `PUT /settings/project-verification` with `{ project: selected.path, verification }`, using a serialized per-path save queue with inline status (`Saved` / error message) and rollback of `aria-checked` on failure.
-       - Track both `inFlightVerificationWrites` (active write count) and a monotonic `writeGen` counter incremented before and after every `PUT /settings/project-verification` request (matching `viewer/pages/settings.js:124-137`): skip reconciling `project_verification` from a `/settings` poll whenever `inFlightVerificationWrites > 0` or `writeGen !== pollStartGen`, while still reconciling `saved_dirs` and `default_project_folder`.
+       - Track both `inFlightVerificationWrites` (active write count) and a monotonic `writeGen` counter incremented before and after every `PUT /settings/project-verification` request (matching `viewer/pages/settings.js:124-137`): skip reconciling `project_verification` from an accepted `/settings` poll whenever `inFlightVerificationWrites > 0` or `writeGen !== pollStartGen`, while still reconciling `saved_dirs` and `default_project_folder`.
      - **Project tools** section:
-       - Mounts `window.ProjectTools.render(host, { machine: selected.machine, path: selected.path })` where `selected.machine` is the canonical machine key (`'hub'` for the local hub).
+       - Mounts `window.ProjectTools.render(host, { machine: selected.machine, path: selected.path, onBusyChange })` where `selected.machine` is the canonical machine key (`'hub'` for the local hub).
+       - **Save lock:** While `onBusyChange(true)` is active (a Project tools save or key write is in flight), disable project switching in both the desktop sidebar project buttons (including All projects) and the phone project selector (and ignore programmatic click/change handlers) so a failed save or PR recovery link is never silently discarded by switching away, matching the old picker's lock (`viewer/pages/project-tools.js:164-175`). Re-enable as soon as `onBusyChange(false)` fires. Switching between **Work** and **Settings** on the same project remains allowed because the host stays mounted.
        - **Preserving drafts across Work ↔ Settings:** For the **same** selected `(canonicalMachine, path)`, keep the Project tools host mounted and toggle visibility via `hidden` on the Work and Settings tab panels so switching between Work and Settings never discards open tool forms, unsaved drafts, or in-flight saves.
        - Do **not** unmount/remount on 5-second background polls while the same `(canonicalMachine, path)` stays selected.
-       - Call the returned `destroy()` cleanup and unmount only when switching to a **different** `(canonicalMachine, path)` or to **All projects**.
+       - Call the returned `destroy()` cleanup and unmount only when switching to a **different** `(canonicalMachine, path)` or to **All projects** (when not save-locked).
 6. **Responsive and phone layout:**
    - **601–899px:** Preserve the existing `viewer/pages/views.css:99-105` stacked layout where the sidebar remains visible (moved below the main content at `<= 899px`) and the compact phone selector stays hidden.
-   - **`<= 600px` (phone):** Matches `mockup-projects-settings-phone.html`: hide the left sidebar and render a compact project selector bar at the top of the main column (allowing switching between **All projects** and any project in the catalog, with exact-path disambiguation on same-machine collisions), followed by the **Work / Settings** tabs (when a project is selected) and stacked content with no horizontal overflow.
+   - **`<= 600px` (phone):** Matches `mockup-projects-settings-phone.html`: hide the left sidebar and render a compact project selector bar at the top of the main column (allowing switching between **All projects** and any project in the catalog, with exact-path disambiguation on same-machine collisions, disabled while Project tools save-lock is active), followed by the **Work / Settings** tabs (when a project is selected) and stacked content with no horizontal overflow.
 
 ### 3. Bound mode in `viewer/pages/project-tools.js`
 
-1. Update `window.ProjectTools.render(container, options)` to accept an optional `options` object `{ machine, path }`:
+1. Update `window.ProjectTools.render(container, options)` to accept an optional `options` object `{ machine, path, onBusyChange }`:
    - When `options?.machine` and `options?.path` are provided (**bound mode**):
      - Render an `h2` (`Project tools`) and short lede (without the "Pick a project..." sentence), omit `.pt-picker` (no Machine or Project `<select>`), and initialize `state.machine = options.machine` and `state.path = options.path`.
      - Skip `loadPicker()` and call `readProject()` immediately.
      - When `readProject()` fails in bound mode, render a **Retry** button beside/under the error in the status or view area that re-runs `readProject()` for the same `(machine, path)`.
      - Guard `applyLock()` so it only touches `machineSel`/`projectSel` when those elements exist and `destroyed` is false.
+   - Call `options?.onBusyChange?.(Boolean(state.busy))` whenever `state.busy` changes (and pass `false` on `destroy()`), so the hosting Projects page locks project switching while a save/write is in flight.
    - Keep the existing per-tool `Runs on Windows` control and WSL eligibility rules (`windowsEligible` on eligible HTTP tools only); the decorative switch shown below Keys in the mockups is illustrative only and does not replace the real per-tool control.
-   - Return a cleanup handle `{ destroy() }` from `render()` that sets `destroyed = true`, increments `state.gen` / `state.readSeq`, and clears `unityPollTimer` (if active). Guard `applyLock()`, `startLoad()`, `endLoad()`, and async `finally` blocks on `!destroyed` (and scope DOM queries to the mount's own `.pt` root element rather than `container`) so a delayed response from a destroyed mount never touches a subsequent mount's controls.
+   - Return a cleanup handle `{ destroy() }` from `render()` that sets `destroyed = true`, calls `options?.onBusyChange?.(false)`, increments `state.gen` / `state.readSeq`, and clears `unityPollTimer` (if active). Guard `applyLock()`, `startLoad()`, `endLoad()`, and async `finally` blocks on `!destroyed` (and scope DOM queries to the mount's own `.pt` root element rather than `container`) so a delayed response from a destroyed mount never touches a subsequent mount's controls.
    - Keep the unbound call signature `render(container)` working safely if anything calls it directly.
 
 ### 4. Global Settings cleanup (`viewer/pages/settings.js`, `viewer/pages/settings.html`)
@@ -147,19 +151,20 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ### 6. Documentation, protocol, and router updates
 
-- **`viewer/app/API.md`:** Document `PUT /settings/project-verification` (`{ project, verification }`, valid levels `full | quick | skip`) and the `project_verification` field in `GET /settings`. Update page route references from `/wheelchair/app/features` to `/wheelchair/app/projects` (noting `/wheelchair/app/features` redirects to `/wheelchair/app/projects`).
+- **`viewer/app/API.md`:** Document `PUT /settings/project-verification` (`{ project, verification }`, valid levels `full | quick | skip`) and the `project_verification` field in `GET /settings`. Update both page route references (`/wheelchair/app/features` → `/wheelchair/app/projects`, noting `/wheelchair/app/features` redirects to `/wheelchair/app/projects`) and page-name prose references (such as `API.md:171` `"as on the Features page"` → `"as on the Projects page"`).
 - **`viewer/AGENTS.md`:** Update the `pages/` and `pages/project-tools.js` entries so `projects.html`/`projects.js` replace `features.html`/`features.js`, `/wheelchair/app/features` is noted as redirecting to `/wheelchair/app/projects`, and `pages/project-tools.js` is owned by the Projects page's Settings tab rather than Settings.
 - **`protocol/app/assistant.md`:** Update line 59 (`Project tools and Project keys: Settings → Project tools.`) to point to `Projects → <project> → Settings`.
+- **`README.md`:** Update lines 149 and 243 referencing the **Features** page to **Projects**.
 
 ### 7. Test updates and targeted validation commands
 
 Update existing browser and Node tests that assert on the old Features page, Settings → Project tools, Settings → Threads → Verification defaults, or New thread's verification link, and add coverage for the new Projects page:
-- Sidebar discovery + `(canonicalMachine, exact path)` disambiguation (including `'hub'` request key vs display name, `/repo` vs `/repo/` exact-path labels in both sidebar and phone selector, authoritative `/settings.saved_dirs` updates, `default_project_folder` refresh with superseded-request rejection, and failed discovery retry).
-- All projects vs selected project **Work / Settings** tabs (preserving open Project tools forms across Work ↔ Settings on the same project).
+- Sidebar discovery + `(canonicalMachine, exact path)` disambiguation (including `'hub'` request key vs display name, `/repo` vs `/repo/` exact-path labels in both sidebar and phone selector, revision-ordered authoritative `/settings.saved_dirs` updates, reachable-only discovery with `default_project_folder` refresh and superseded-request rejection, and failed discovery retry).
+- All projects vs selected project **Work / Settings** tabs (preserving open Project tools forms across Work ↔ Settings on the same project, and locking project switching while a Project tools save is in flight).
 - Verification default saving inside Projects → Settings (including shared-scope hint when multiple machines share a path, and `inFlightVerificationWrites` + `writeGen` poll guard).
 - Project tools bound mode without pickers inside Projects → Settings (including Retry on failed initial read).
-- Phone layout (`<= 600px`) with no horizontal overflow — place this test in a spec listed in `viewer/test/firefox-specs.js` (e.g. `app-views.spec.js` or add the spec to `viewer/test/firefox-specs.js` per `CONTRIBUTING.md`).
-- Redirects from `/wheelchair/app/features` and `/wheelchair/app/settings#tools` to `/wheelchair/app/projects`, and New thread's updated verification settings link.
+- Phone layout (`<= 600px`) with no horizontal overflow — list `app-project-tools.spec.js` (and any spec containing the Projects phone overflow test, if not already listed) in `viewer/test/firefox-specs.js` so both Chromium and Firefox run the phone scroll/overflow coverage per `CONTRIBUTING.md`.
+- Redirects from `/wheelchair/app/features` and `/wheelchair/app/settings#tools` to `/wheelchair/app/projects`, and New thread's updated verification settings link and copy.
 
 Targeted validation commands (no whole-suite or full-run commands here; the full run runs before push):
 
@@ -228,7 +233,7 @@ npx --prefix viewer playwright test --config=viewer/playwright.config.js viewer/
 
 ### Round 3 — 2026-11-28
 
-**Lanes:** pending launch.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 2:**
 - Spec §1.4: repoint `viewer/pages/new.html:35` / `new.js` verification link to `/wheelchair/app/projects` (and selected project's Settings tab).
@@ -241,6 +246,12 @@ npx --prefix viewer playwright test --config=viewer/playwright.config.js viewer/
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | `viewer/pages/new.html:42` and `README.md:149, 243` still refer to the Features board/page | upheld | Added `new.html:42` update to Spec §1.4 and `README.md:149, 243` updates to Spec §6 |
+| intent | minor | `viewer/app/API.md:171` still says `"as on the Features page"` | upheld | Widened Spec §6 `API.md` item to update page-name prose references as well as routes |
+| mechanics | major | Switching projects during a Project tools save could silently discard unsaved edits if the save fails, whereas the old picker locked during saves | upheld | Added `onBusyChange` save-lock in Spec §2.5 and §3 disabling sidebar/phone project switching while a Project tools save is in flight |
+| mechanics | minor | Out-of-order `/settings` responses could trigger discovery against an older `default_project_folder` | upheld | Added `settings_revision` ordering check in Spec §2.2 before applying settings or triggering discovery |
+| mechanics | minor | Discovery targeted all `/sessions` machines rather than reachable ones only | upheld | Spec §2.2 limits discovery to reachable machines, invalidates in-flight discovery and clears discovery-only cache on disconnect |
+| mechanics | minor | Migrated `app-project-tools.spec.js` phone scroll test was not listed in `viewer/test/firefox-specs.js` | upheld | Spec §7 adds `app-project-tools.spec.js` to `viewer/test/firefox-specs.js` |
 
 ## Prior Work
 
@@ -258,3 +269,4 @@ npx --prefix viewer playwright test --config=viewer/playwright.config.js viewer/
 - 2026-11-28: Settled Q1–Q3 and agreed mockups (Q4); finalized Spec and moved status to `ready-for-review`.
 - 2026-11-28: Triaged Round 1 (11 upheld, 1 check-once-built); updated Spec and prepared Round 2.
 - 2026-11-28: Triaged Round 2 (10 upheld); updated Spec and prepared Round 3.
+- 2026-11-28: Triaged Round 3 (6 upheld, 1 major); applied all fixes and paused at 3-round review budget with a `needs` card for Collin.
