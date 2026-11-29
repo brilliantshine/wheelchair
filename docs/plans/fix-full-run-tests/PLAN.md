@@ -190,7 +190,7 @@ created: 2026-11-29
 
 ### Round 3 — 2026-11-29
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 2:**
 - Spec 3 & D12: restricted fixture PATH in `machine/test/harness-install.test.js:22` to `${bin}:/usr/bin:/bin` (dropping `/usr/local/bin`) to isolate the negative `kimi` lookup at line 38.
@@ -198,6 +198,9 @@ created: 2026-11-29
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| mechanics | blocking | Page-side JSON tracker microtask can fire before `request()`'s `.catch()` and nested async wrappers finish processing the response; needs a subsequent browser task (`setTimeout(0)`) after `res.json()` settles while follow-up reads stay gated. | upheld | Pending user split decision on Spec 7 (`app-settings.spec.js`). |
+| mechanics | blocking | Bare `GET /api/settings` completion count is incremented by test calls to `settings(page)` between `held()` and `release()`; needs a unique response marker to identify the held response. | upheld | Pending user split decision on Spec 7 (`app-settings.spec.js`). |
+| mechanics | blocking | Closing the follow-up gate only at `release()` lets a 5 s poll started while the stale response is held repair a rollback; gate must close on capture while allowing explicit `settings(page)` probes to bypass it. | upheld | Pending user split decision on Spec 7 (`app-settings.spec.js`). |
 
 ## Prior Work
 
