@@ -53,7 +53,7 @@ function ensure(hub, { machine, path }) {
     const project = (await projects(hub, registry, threads)).get(key);
     if (!project) throw appError(404, 'no such project');
     const existing = await find(hub, registry, threads, key);
-    if (existing) { await hub.withThread(existing.id, async () => { const current = await hub.thread(existing.id); await guard(hub, current); if (current.stop_pending) { delete current.stop_pending; await hub.save(current); } }); return existing; }
+    if (existing) return hub.withThread(existing.id, async () => { const current = await hub.thread(existing.id); await guard(hub, current); if (current.stop_pending) { delete current.stop_pending; await hub.save(current); } return current; });
     const thread = {
       ...require('./threads.js').emptyThread({ project: project.path, machine: project.machine }),
       project_lead: true,
