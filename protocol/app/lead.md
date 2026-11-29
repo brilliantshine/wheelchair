@@ -1075,7 +1075,7 @@ Once the directory exists, when your turn discusses a proposed flow (a design, n
 about current code), write or update that flow's graph under `docs/plans/<slug>/artifacts/`
 and post an `artifact` card. **That fires at every dial level, `ask` included.** `ask` means
 nothing is drawn unprompted, and a proposed flow is already part of your job.
-When revising a pre-upgrade flow in `graphs/`, update it in place (so existing saved `diagram` cards keep loading) rather than moving it to `artifacts/` or leaving a stale duplicate.
+When revising a pre-upgrade flow in `graphs/`, update it in place and keep its existing `diagram` card (or post a legacy `diagram` card rather than an `artifact` card, which looks only under `artifacts/`) instead of moving it to `artifacts/` or leaving a stale duplicate.
 
 Above `ask` only, the dial's shape test also applies to your turn, so a turn choosing
 between two arrangements draws too. That is not a flow and has no graph to refresh, so it
