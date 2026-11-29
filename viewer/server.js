@@ -6,7 +6,7 @@ Routes (all responses use Cache-Control: no-store):
   GET  /wheelchair/docs         -> viewer/doc.html
   GET  /wheelchair/assets/*     -> page scripts (no token): doc.js, pages/*, vendor/*, fonts/<name>.woff2 (four allowlisted)
   GET  /wheelchair/assets/tools.js -> window.WHEELCHAIR_TOOLS = the connector manifests (no install field), no token
-  GET  /wheelchair/app/<page>   -> viewer/pages/<page>.html (threads, thread, doc, features, agents, terminal); /wheelchair/app/ redirects to threads
+  GET  /wheelchair/app/<page>   -> viewer/pages/<page>.html (threads, thread, doc, projects, agents, terminal); /wheelchair/app/ redirects to threads
   GET  /wheelchair/graph        -> { hash, graph, children }
   PUT  /wheelchair/graph, /view -> { hash }
   GET  /wheelchair/whoami       no authentication -> { start_id }.
@@ -506,7 +506,7 @@ async function hasContainmentCycle(rootPath, incoming, config) {
 // five-line box against a real layout and is what actually catches their constants drifting.
 const LAYER_GAP = 140;
 const NODE_PITCH = 260;
-// Copied from protocol/graphs.md; viewer/index.html holds the other copy of the first two.
+// Copied from protocol/artifacts.md; viewer/index.html holds the other copy of the first two.
 const GROUP_PAD = 24;      // clearance on the left, right and bottom
 const GROUP_HEADER = 38;   // extra clearance above, holding the name and the note line
 const GROUP_NODE_W = 200;
@@ -1181,7 +1181,7 @@ function inside(directory, candidate) {
 
 function isPlanGraphsDirectory(directory) {
   const plan = path.dirname(directory);
-  return path.basename(directory) === 'graphs' && BARE_NAME.test(path.basename(plan)) &&
+  return ['artifacts', 'graphs'].includes(path.basename(directory)) && BARE_NAME.test(path.basename(plan)) &&
     path.basename(path.dirname(plan)) === 'plans' && path.basename(path.dirname(path.dirname(plan))) === 'docs';
 }
 
@@ -1199,8 +1199,8 @@ async function validGraphPath(config, value, { createParent = false } = {}) {
       const lexicalParent = path.dirname(lexical);
       if (createParent && isPlanGraphsDirectory(lexicalParent)) {
         const plan = await validPlanPath(path.dirname(lexicalParent));
-        await fsp.mkdir(path.join(plan, 'graphs'), { recursive: true });
-        parent = await fsp.realpath(path.join(plan, 'graphs'));
+        await fsp.mkdir(path.join(plan, path.basename(lexicalParent)), { recursive: true });
+        parent = await fsp.realpath(path.join(plan, path.basename(lexicalParent)));
       } else {
         parent = await fsp.realpath(lexicalParent);
       }
@@ -1213,7 +1213,7 @@ async function validGraphPath(config, value, { createParent = false } = {}) {
   catch { cache = path.resolve(config.cacheRoot); }
   const parent = path.dirname(actual);
   if (!inside(cache, actual) && !isPlanGraphsDirectory(parent)) {
-    fail(400, 'bad-path', 'The graph path is outside a plan graphs directory or the cache root.');
+    fail(400, 'bad-path', 'The artifact path is outside a plan artifacts directory or the cache root.');
   }
   return actual;
 }
@@ -1398,7 +1398,7 @@ function checkViewChanges(current, incoming) {
 
 function checkRunName(graphPath, graph) {
   const name = path.basename(graphPath);
-  const reserved = path.basename(path.dirname(graphPath)) === 'graphs' && (name === 'run.json' || /^run-.*\.json$/.test(name));
+  const reserved = ['artifacts', 'graphs'].includes(path.basename(path.dirname(graphPath))) && (name === 'run.json' || /^run-.*\.json$/.test(name));
   if (reserved && !graph.run) fail(422, 'run-name', 'A reserved run-picture name must contain a run picture.');
   if (!graph.run) return;
   if (name !== 'run.json' && graph.nodes.some((node) => node.graph !== null)) {
@@ -1634,7 +1634,10 @@ async function planSummaries(config) {
       const line = frontmatter?.[1].match(/^status:\s*(.*)$/m);
       if (line) status = line[1].replace(/\s*#.*$/, '').trim();
     } catch { /* A plan without PLAN.md reports null status. */ }
-    const runPath = path.join(planPath, 'graphs', 'run.json');
+    let runPath = path.join(planPath, 'artifacts', 'run.json');
+    try { await fsp.access(runPath); } catch (error) {
+      if (error.code === 'ENOENT') runPath = path.join(planPath, 'graphs', 'run.json');
+    }
     let run = null;
     try {
       if (JSON.parse(await fsp.readFile(runPath, 'utf8')).run === true) run = runPath;
@@ -1675,11 +1678,11 @@ async function handleDiagramFile(request, response, url, state, format) {
   requireReadAuth(request, url, state);
   const value = url.searchParams.get('path');
   const extension = format === 'html' ? '.html' : '.json';
-  if (typeof value !== 'string' || !path.isAbsolute(value) || path.extname(value) !== extension || path.basename(path.dirname(value)) !== 'graphs') fail(403, 'not-registered', 'This diagram path is not registered.');
+  if (typeof value !== 'string' || !path.isAbsolute(value) || path.extname(value) !== extension || !['artifacts', 'graphs'].includes(path.basename(path.dirname(value)))) fail(403, 'not-registered', 'This diagram path is not registered.');
   const plan = await registeredPlanPath(state.config, path.dirname(path.dirname(value)));
   let actual;
   try { actual = await fsp.realpath(value); } catch { fail(404, 'not-found', 'The diagram file does not exist.'); }
-  if (path.dirname(actual) !== path.join(plan, 'graphs')) fail(403, 'not-registered', 'This diagram path is not registered.');
+  if (path.dirname(actual) !== path.join(plan, path.basename(path.dirname(value)))) fail(403, 'not-registered', 'This diagram path is not registered.');
   let bytes;
   try {
     const stat = await fsp.stat(actual);
@@ -1707,7 +1710,7 @@ async function servePage(response, name, csp = false) {
 
 // The app's pages (docs/plans/app-shell, "Views") live in viewer/pages/ and their vendored
 // libraries in viewer/vendor/; both are public assets like doc.js, matched by a narrow name.
-const APP_PAGES = new Set(['threads', 'thread', 'new', 'doc', 'file', 'picture', 'features', 'sessions', 'agents', 'settings', 'terminal']);
+const APP_PAGES = new Set(['threads', 'thread', 'new', 'doc', 'file', 'picture', 'features', 'projects', 'sessions', 'agents', 'settings', 'terminal']);
 // The thread page embeds the graph page for `diagram` cards, so app pages may frame this origin.
 const APP_PAGE_CSP = `${PAGE_CSP}; frame-src 'self'`;
 // The app's fonts: served name -> file under node_modules/@fontsource (latin subset, normal style).
@@ -1775,6 +1778,7 @@ async function handleAppPage(request, response, url, state) {
   }
   if (!validCookie) { await serveSignin(response); return; }
   if (name === 'sessions') { response.writeHead(302, { location: `${VIEWER_PREFIX}/app/agents`, 'cache-control': 'no-store' }); response.end(); return; }
+  if (name === 'features') { response.writeHead(302, { location: `${VIEWER_PREFIX}/app/projects${url.search || ''}`, 'cache-control': 'no-store' }); response.end(); return; }
   const html = await fsp.readFile(path.join(__dirname, 'pages', `${name}.html`));
   sendFile(response, 200, html, 'text/html; charset=utf-8',
     { 'content-security-policy': APP_PAGE_CSP, 'set-cookie': rememberCookie(state) });
@@ -2133,8 +2137,8 @@ async function startServer(config) {
       if (request.method === 'GET' && url.pathname === `${VIEWER_PREFIX}/list`) { await handleList(request, response, url, state); return; }
       if (request.method === 'GET' && url.pathname === `${VIEWER_PREFIX}/plan`) { await handlePlan(request, response, url, state); return; }
       if (request.method === 'GET' && url.pathname === `${VIEWER_PREFIX}/docs`) { await handleDocs(request, response, url, state); return; }
-      if (request.method === 'GET' && url.pathname === `${VIEWER_PREFIX}/diagram-form`) { await handleDiagramFile(request, response, url, state, 'form'); return; }
-      if (request.method === 'GET' && url.pathname === `${VIEWER_PREFIX}/diagram-html`) { await handleDiagramFile(request, response, url, state, 'html'); return; }
+      if (request.method === 'GET' && [`${VIEWER_PREFIX}/artifact-form`, `${VIEWER_PREFIX}/diagram-form`].includes(url.pathname)) { await handleDiagramFile(request, response, url, state, 'form'); return; }
+      if (request.method === 'GET' && [`${VIEWER_PREFIX}/artifact-html`, `${VIEWER_PREFIX}/diagram-html`].includes(url.pathname)) { await handleDiagramFile(request, response, url, state, 'html'); return; }
       if (request.method === 'GET' && url.pathname === `${VIEWER_PREFIX}/doc`) { await handleDoc(request, response, url, state); return; }
       if (request.method === 'GET' && url.pathname === `${VIEWER_PREFIX}/watching`) {
         const timestamp = request.headers['x-graph-timestamp'];

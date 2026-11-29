@@ -28,7 +28,7 @@ test('history renders shown cards and skips hidden and progress cards', () => {
     [{ kind: 'needs', title: 'N', body: 'B' }, ['N', 'B']],
     [{ kind: 'needs', title: 'N', body: 'B', items: ['_tool_: x', 'and 3 more'] }, ['N', 'B', '_tool_: x', 'and 3 more']],
     [{ kind: 'offer', summary: 'S', retracted_at: at }, ['S', 'withdrawn']],
-    ...['stub', 'diagram', 'image'].map((kind) => [{ kind, title: 'T' }, ['T']]),
+    ...['stub', 'artifact', 'diagram', 'image'].map((kind) => [{ kind, title: 'T' }, ['T']]),
     [{ kind: 'sudo', command: 'cmd', state: 'ran', exit_code: 0 }, ['cmd', 'ran', 'exit 0']],
   ];
   for (const [card, parts] of cases) for (const part of parts) assert.match(historyText(card), new RegExp(part));
@@ -435,6 +435,13 @@ test('export download includes exactly the saved lessons for the thread', async 
     { role: 'worker', text: 'Thread project', project: true, ...base },
   ]);
   assert.deepEqual(downloaded.bytes, result.bytes);
+});
+
+test('handoff exports and validates artifact and legacy diagram history', () => {
+  const thread = { id, title: 'Title', slug: 'plan', sent: [], cards: [{ at, kind: 'artifact', title: 'New' }, { at, kind: 'diagram', title: 'Old' }] };
+  const file = buildHandoffFile(thread, { head: 'a'.repeat(40), stage: 'approved', repository: 'github.com/owner/repo' });
+  assert.deepEqual(file.history.map(({ kind, text }) => [kind, text]), [['artifact', 'New'], ['diagram', 'Old']]);
+  assert.ok(valid(file));
 });
 
 test('handoff carries only explicit valid verification overrides', () => {

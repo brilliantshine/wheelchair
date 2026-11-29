@@ -176,9 +176,10 @@
     sigs.dead = null;
   }
   // A mockup's "Comment on a spot" button. Its drafts are kept outside the card's DOM (WCDiagram), keyed by card and file.
-  function spotButton(frame, card, plan, graph, width, height, title) {
-    const btn = window.WCDiagram.spot(frame, frame, { plan, graph, width, height, title }, {
-      key: card.id + '|' + graph,
+  // `file` holds the card's own `artifact` or legacy `graph` field, so the comment names the right directory.
+  function spotButton(frame, card, plan, file, width, height, title) {
+    const btn = window.WCDiagram.spot(frame, frame, { plan, artifact: file.artifact, graph: file.graph, width, height, title }, {
+      key: card.id + '|' + window.WCDiagram.artifactName(file),
       canSend: canSendNow,
       send: async (text) => {
         const why = cantSendWhy();
@@ -212,10 +213,11 @@
   // The assistant and the project leads: a conversation with no branch, plan, PR, asides, export or attachments.
   function special(t) { return !!(t.assistant || t.project_lead); }
   function titleOf(t) { return t.assistant ? 'Personal assistant' : t.title || slug() || base(t.project); }
+  const isArtifact = (c) => c.kind === 'artifact' || c.kind === 'diagram'; // `diagram` is the legacy kind
   function slug() {
     const t = thread();
     if (data.slug || t.slug) return data.slug || t.slug;
-    const d = data.cards.find((c) => c.kind === 'diagram');
+    const d = data.cards.find(isArtifact);
     return d ? d.plan : '';
   }
   function planDir() {
@@ -579,8 +581,8 @@
   // One entry per picture file (the latest card for it wins), then one per saved aside graph.
   function pictureList() {
     const byFile = new Map();
-    for (const c of data.cards) if (c.kind === 'diagram') { byFile.delete(window.WCDiagram.fileKey(c)); byFile.set(window.WCDiagram.fileKey(c), c); }
-    const out = [...byFile.values()].map((c) => ({ title: c.title || c.graph, href: pictureHref(c) }));
+    for (const c of data.cards) if (isArtifact(c)) { byFile.delete(window.WCDiagram.fileKey(c)); byFile.set(window.WCDiagram.fileKey(c), c); }
+    const out = [...byFile.values()].map((c) => ({ title: c.title || window.WCDiagram.artifactName(c), href: pictureHref(c) }));
     for (const a of data.asides || []) {
       for (const g of a.graphs || []) {
         out.push({ title: asideTitle(a), href: '/wheelchair/app/picture?thread=' + encodeURIComponent(id) + '&aside=' + encodeURIComponent(a.id) + '&entry=' + g.entry });
@@ -625,7 +627,7 @@
         list.appendChild(row);
       }
       if (pictures.length) {
-        list.appendChild(el('span', 'file dim', 'graphs/ \u00b7 ' + pictures.length + (pictures.length === 1 ? ' picture' : ' pictures')));
+        list.appendChild(el('span', 'file dim', 'artifacts/ \u00b7 ' + pictures.length + (pictures.length === 1 ? ' artifact' : ' artifacts')));
         for (const p of pictures) { const a = el('a', 'file graph', p.title); a.href = p.href; list.appendChild(a); }
       }
       sec.appendChild(list); into.appendChild(sec);
@@ -758,12 +760,12 @@
     }
   }
 
-  const CARD_KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'check', 'diagram', 'image', 'file', 'stub', 'sudo', 'lesson', 'permit']);
+  const CARD_KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'check', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'lesson', 'permit']);
   // Everything outside the card itself that its drawing reads; a change redraws just that card.
   function cardSig(card, pinned) {
     const t = thread();
     const latestDone = card.kind === 'check' ? [...data.cards].reverse().find((c) => c.kind === 'done' && !c.retracted_at) : null;
-    return JSON.stringify([card, pinned.has(card.id), t.archived, card.kind === 'diagram' || card.kind === 'image' ? null : frozen(), slug(), t.worktree, t.branch, t.kept_files, t.imported && t.imported.at,
+    return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), t.worktree, t.branch, t.kept_files, t.imported && t.imported.at,
       cardErrors[card.id], declining[card.id], mergedArchiveAsk[card.id], pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
       card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null]);
   }
@@ -1468,17 +1470,18 @@
         }
         break;
       }
+      case 'artifact':
       case 'diagram': {
         const bar = el('div', 'diagram-bar');
         bar.appendChild(el('h3', '', card.title));
         const link = el('a', 'btn small', 'Open full size'); link.href = pictureHref(card); bar.appendChild(link);
         box.appendChild(bar);
         // An archived thread's worktree is gone: the graph page draws the committed JSON the hub reads from the branch, read-only.
-        if (thread().archived) box.appendChild(el('p', 'dim diagram-note', 'Diagram kept on branch ' + (thread().branch || '')));
+        if (thread().archived) box.appendChild(el('p', 'dim diagram-note', 'Artifact kept on branch ' + (thread().branch || '')));
         window.WCDiagram.draw(card, box, { id: id, archived: thread().archived, worktree: thread().worktree }, formCache);
         if (card.format === 'mockup') {
           const m = box.querySelector('.mockup-box');
-          if (m) bar.appendChild(spotButton(m, card, card.plan, card.graph, card.width, card.height, card.title));
+          if (m) bar.appendChild(spotButton(m, card, card.plan, card, card.width, card.height, card.title));
         }
         break;
       }
@@ -1498,10 +1501,10 @@
         const mock = el('div', 'image-half'); mock.appendChild(el('div', 'image-label', 'Mockup'));
         if (!thread().slug) mock.appendChild(el('p', 'dim', 'Mockup not found'));
         else {
-          window.WCDiagram.mockup({ plan: thread().slug, graph: card.mockup.graph, width: card.mockup.width, height: card.mockup.height, title: 'Mockup: ' + card.title }, mock, { id: id, archived: thread().archived, worktree: thread().worktree });
+          window.WCDiagram.mockup({ plan: thread().slug, artifact: card.mockup.artifact, graph: card.mockup.graph, width: card.mockup.width, height: card.mockup.height, title: 'Mockup: ' + card.title }, mock, { id: id, archived: thread().archived, worktree: thread().worktree });
           const l = el('a', 'btn small', 'Open full size'); l.href = pictureHref(card);
           const m = mock.querySelector('.mockup-box');
-          if (m) { const row = el('div', 'mockup-links'); row.append(l, spotButton(m, card, thread().slug, card.mockup.graph, card.mockup.width, card.mockup.height, card.title)); mock.appendChild(row); }
+          if (m) { const row = el('div', 'mockup-links'); row.append(l, spotButton(m, card, thread().slug, card.mockup, card.mockup.width, card.mockup.height, card.title)); mock.appendChild(row); }
           else mock.appendChild(l);
         }
         const halves = el('div', 'image-halves'); halves.append(built, mock); pair.appendChild(halves); box.appendChild(pair);
@@ -1601,7 +1604,7 @@
       const t = answeredTag(card); if (t) box.appendChild(t);
     }
     if (cardErrors[card.id]) box.appendChild(el('div', 'card-error', (card.kind === 'sudo' ? '' : 'Could not send: ') + cardErrors[card.id]));
-    if (frozen() && card.kind !== 'diagram' && card.kind !== 'image') box.querySelectorAll('button, input, textarea, select').forEach((n) => { n.disabled = true; });
+    if (frozen() && !isArtifact(card) && card.kind !== 'image') box.querySelectorAll('button, input, textarea, select').forEach((n) => { n.disabled = true; });
     return box;
   }
 
@@ -1740,7 +1743,7 @@
     document.body.classList.toggle('assistant-thread', special(t));
     document.title = titleOf(t) + ' - thread';
     sync('head', [t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError], renderHead);
-    sync('files', [t.worktree, slug(), t.archived, data.cards.filter((c) => c.kind === 'diagram'), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
+    sync('files', [t.worktree, slug(), t.archived, data.cards.filter(isArtifact), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
     sync('stub', [t.stub, t.sessions.length, t.depends_on_parent, t.ready, t.context, t.parent_pr_url], renderStub);
     sync('wait', [waitingLine(), accountNames], renderWait);
     sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, t.imported, startError], renderDead);

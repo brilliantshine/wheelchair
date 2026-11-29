@@ -321,3 +321,44 @@ test('pruning uses the newer graph mtime and added, and the newest plan markdown
     assert.equal(graphs[old], undefined); assert.ok(graphs[recent]); assert.equal(plans[oldPlan], undefined); assert.ok(plans[recentPlan]);
   } finally { await ctx.stop(); }
 });
+
+test('plan artifact directories support open, show, writes, reserved names, and registered readers', async () => {
+  const root = await makeDir(); const repo = await makeDir();
+  const plan = path.join(repo, 'docs', 'plans', 'example'); await fs.mkdir(plan, { recursive: true });
+  const ctx = await startServer({ cacheRoot: root });
+  try {
+    assert.equal((await register(ctx, { kind: 'plan', path: plan, session: null, harness: 'other' })).status, 200);
+    for (const dir of ['artifacts', 'graphs']) {
+      const directory = path.join(plan, dir);
+      for (const [command, name] of [['--open', 'open.json'], ['--show', 'show.json']]) {
+        const result = await run(['--cache-root', root, '--port', String(ctx.port), command, path.join(directory, name), '--no-browser']);
+        assert.equal(result.code, 0, result.stderr);
+      }
+      const graph = path.join(directory, 'open.json');
+      const data = { schema: 1, title: 'Example', source: 'router', source_detail: null, nodes: [], edges: [] };
+      assert.equal((await request(ctx, '/graph', { method: 'PUT', graphPath: graph, body: { hash: '', graph: data } })).status, 200);
+      for (const name of ['run.json', 'run-child.json']) {
+        const reserved = path.join(directory, name);
+        assert.equal((await register(ctx, { kind: 'graph', path: reserved, opened: true, session: null, harness: 'other' })).status, 200);
+        const result = await request(ctx, '/graph', { method: 'PUT', graphPath: reserved, body: { hash: '', graph: data } });
+        assert.equal(result.status, 422); assert.equal(result.body.error, 'run-name');
+      }
+      const form = path.join(directory, 'form.json'); const html = path.join(directory, 'picture.html');
+      await fs.writeFile(form, '{"form":"timeline"}'); await fs.writeFile(html, '<p>Picture</p>');
+      for (const route of ['artifact-form', 'diagram-form']) assert.equal((await request(ctx, `/${route}`, { graphPath: form })).status, 200);
+      for (const route of ['artifact-html', 'diagram-html']) assert.equal((await request(ctx, `/${route}`, { graphPath: html })).status, 200);
+      const outside = path.join(plan, 'outside.json'); await fs.writeFile(outside, '{}');
+      const link = path.join(directory, 'escape.json'); await fs.symlink(outside, link);
+      const escaped = await request(ctx, '/artifact-form', { graphPath: link }); assert.equal(escaped.status, 403); assert.equal(escaped.body.error, 'not-registered');
+    }
+    const outside = path.join(plan, 'outside.json');
+    const bad = await register(ctx, { kind: 'graph', path: outside, opened: true, session: null, harness: 'other' });
+    assert.equal(bad.status, 400); assert.equal(bad.body.error, 'bad-path');
+    const denied = await request(ctx, '/artifact-form', { graphPath: outside }); assert.equal(denied.status, 403); assert.equal(denied.body.error, 'not-registered');
+    const legacy = path.join(plan, 'graphs', 'run.json'); const canonical = path.join(plan, 'artifacts', 'run.json');
+    await fs.writeFile(legacy, '{"run":true}'); await fs.writeFile(canonical, '{"run":true}');
+    let list = await request(ctx, '/list'); assert.equal(list.body.plans.find((item) => item.dir === plan).run, canonical);
+    await fs.unlink(canonical);
+    list = await request(ctx, '/list'); assert.equal(list.body.plans.find((item) => item.dir === plan).run, legacy);
+  } finally { await ctx.stop(); }
+});

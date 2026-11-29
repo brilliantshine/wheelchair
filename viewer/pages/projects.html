@@ -1,0 +1,80 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/wheelchair/assets/pages/theme-palette.js"></script>
+<script src="/wheelchair/assets/pages/theme.js"></script>
+<link rel="stylesheet" href="/wheelchair/assets/pages/background.css">
+<script src="/wheelchair/assets/pages/background.js" defer></script>
+<title>Projects</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231f6feb'/><g fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'><path d='M14 10v8h7l3 7'/><path d='M14 13.5h5'/><path d='M10.5 15.5a6.5 6.5 0 1 0 9.5 7'/></g><circle cx='14' cy='6' r='2.6' fill='white'/></svg>">
+<link rel="stylesheet" href="/wheelchair/assets/pages/app.css">
+<link rel="stylesheet" href="/wheelchair/assets/pages/views.css">
+<link rel="stylesheet" href="/wheelchair/assets/pages/settings.css">
+<script src="/wheelchair/assets/pages/nav.js" defer></script>
+<script src="/wheelchair/assets/pages/project-tools.js" defer></script>
+<script src="/wheelchair/assets/pages/projects.js" defer></script>
+<header id="app-nav" data-current="projects"></header>
+<div class="home">
+  <nav class="home-side" aria-label="Projects and machines">
+    <div class="side-title" id="side-projects-title">Projects</div>
+    <div id="side-projects"></div>
+    <div class="side-rule"></div>
+    <div class="side-title">Machines</div>
+    <div id="side-machines"></div>
+  </nav>
+  <main class="view home-main">
+    <div class="proj-picker">
+      <span class="proj-picker-text" aria-hidden="true">Project: <strong id="picker-name">All projects</strong> <small id="picker-sub"></small></span>
+      <span class="proj-picker-caret" aria-hidden="true">⌄</span>
+      <select id="project-picker" aria-label="Project"></select>
+    </div>
+    <p id="error" class="v-error" hidden></p>
+    <div id="moved-notice" class="proj-notice" role="status" hidden>
+      <span>Project tools moved here — pick a project and open its Settings tab.</span>
+      <button type="button" id="moved-dismiss" class="link" aria-label="Dismiss">✕</button>
+    </div>
+    <div id="project-head" class="proj-head" hidden>
+      <h1 id="project-name"></h1>
+      <p class="proj-path"><span id="project-path"></span> · <span id="project-machine" class="proj-machine"></span></p>
+      <div class="proj-tabs" role="tablist" aria-label="Project views">
+        <button type="button" role="tab" id="tab-work" aria-controls="panel-work" data-tab="work">Work</button>
+        <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" data-tab="settings">Settings</button>
+      </div>
+    </div>
+    <div id="panel-work" class="proj-work">
+      <section id="needs" class="v-needs" hidden aria-label="Needs you">
+        <div class="section-head"><h2>Needs you</h2><span id="needs-sub" class="section-sub"></span></div>
+        <ul id="needs-list" class="needs-grid"></ul>
+      </section>
+      <section class="v-features" aria-label="Features">
+        <div class="section-head"><h2>Features</h2><span class="section-sub">Each column is a stage. A feature only moves right when its stage passes.</span></div>
+        <div class="stages-scroll"><div id="groups" class="stages"></div></div>
+        <p id="empty" class="v-empty" hidden>No features yet. Start a thread to begin one.</p>
+      </section>
+    </div>
+    <div id="panel-settings" class="proj-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <section class="proj-verify" aria-labelledby="verification-heading">
+        <h2 id="verification-heading">Verification default</h2>
+        <p class="proj-hint">Choose the default for new threads in this project. You can override it for a thread.</p>
+        <div class="box proj-verify-box">
+          <div class="proj-verify-row">
+            <strong>Default level</strong>
+            <span id="verify-status" class="note" role="status"></span>
+            <div id="verify-levels" class="seg-radio" role="radiogroup" aria-labelledby="verification-heading">
+              <button type="button" role="radio" aria-checked="false" data-value="full" disabled>Full</button>
+              <button type="button" role="radio" aria-checked="false" data-value="quick" disabled>Quick</button>
+              <button type="button" role="radio" aria-checked="false" data-value="skip" disabled>Skip</button>
+            </div>
+          </div>
+          <div class="proj-legend">
+            <div><b>Full</b> · Existing verification and post-done check</div>
+            <div><b>Quick</b> · One verifier checks build, tests and the main request; no post-done check</div>
+            <div><b>Skip</b> · No verification or post-done check</div>
+          </div>
+        </div>
+        <p id="verify-shared" class="proj-hint" hidden></p>
+      </section>
+      <div id="project-tools" class="panel proj-tools"></div>
+    </div>
+  </main>
+</div>

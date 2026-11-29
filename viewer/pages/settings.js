@@ -1,13 +1,12 @@
 'use strict';
 
-// The Settings page: nine categories (CATEGORIES), each a column of blocks that repaint on
+// The Settings page: eight categories (CATEGORIES), each a column of blocks that repaint on
 // their own, so one block's save or timer never drops what is typed in another. Everything
 // reads from and writes to the hub's /settings routes (viewer/app/API.md); the page keeps no
 // copy of its own beyond the unsaved editor drafts.
 (() => {
   const API = '/wheelchair/api';
-  // key (the address), title, the phone list's line, the line under the title (Project tools
-  // draws its own heading), and the blocks it holds in order.
+  // key (the address), title, the phone list's line, the line under the title, and the blocks it holds in order.
   const CATEGORIES = [
     { key: 'you', title: 'You', line: 'Your name, writing style, diagrams and background', lede: 'Your name and preferences for how the app looks and communicates.', note: true, blocks: ['name', 'writing', 'diagrams', 'enter', 'theme', 'background'] },
     { key: 'providers', title: 'AI providers', line: 'Harnesses and accounts', lede: 'The agent programs wheelchair runs and the logins they use.', blocks: ['harnesses', 'accounts'] },
@@ -16,7 +15,6 @@
     { key: 'leads', title: 'Assistant and project leads', line: 'Personal assistant and project leads', lede: 'Turn on the assistants you can talk to across your work.', note: true, blocks: ['conversations'] },
     { key: 'threads', title: 'Threads', line: 'Display, merging, folders and permissions', lede: 'Display, merging, folders and permissions for your threads.', note: true, blocks: ['thread-view', 'permission', 'lead-names'] },
     { key: 'behavior', title: 'Agent behavior', line: 'Behavior templates and lessons learned', lede: 'How agents work, and what they have learned.', blocks: ['templates'] },
-    { key: 'tools', title: 'Project tools', line: 'Tools and keys for your projects', lede: '', blocks: ['tools'] },
     { key: 'shared-tools', title: 'Shared tools', line: 'The project that holds tools for all your projects', lede: 'Choose the project that holds tools shared across your projects.', blocks: ['shared-tools'] },
   ];
   // Old addresses open the category that now holds what they named.
@@ -227,7 +225,7 @@
 
   const BALANCE_KEYS = ['within', 'leave', 'notify_below', 'save_for_leads', 'margin', 'held_back'];
   // Their state does not live in `data`.
-  const UNTRACKED = new Set(['enter', 'tools', 'diagrams', 'theme', 'background']);
+  const UNTRACKED = new Set(['enter', 'diagrams', 'theme', 'background']);
   const stripVolatileTemplate = (t) => ({ id: t.id, name: t.name, role: t.role, scope: t.scope, switches: t.switches, text: t.text, in_use: t.in_use });
 
   function blockSlice(name, d) {
@@ -243,7 +241,7 @@
       case 'escalation': return [d.escalation, d.escalation_text];
       case 'assistants': return [d.models, d.provider_orders, d.lead_order, d.worker_order, d.other_agents, d.harnesses];
       case 'conversations': return [d.assistant, d.project_leads];
-      case 'thread-view': return [d.tool_steps, d.auto_merge, d.auto_merge_delete_branch, d.default_project_folder, d.projects, d.project_verification];
+      case 'thread-view': return [d.tool_steps, d.auto_merge, d.auto_merge_delete_branch, d.default_project_folder];
       case 'permission': return [d.permission_mode, d.codex_mode, d.aside_access];
       case 'lead-names': return [d.lead_name_list, d.lead_names];
       case 'templates': return [(d.templates || []).map(stripVolatileTemplate), d.lessons, d.lesson_history, d.lesson_waiting];
@@ -1351,79 +1349,13 @@
 
   // ---------------------------------------------------------------- Threads
 
-  const VERIFICATION = [['full', 'Full'], ['quick', 'Quick'], ['skip', 'Skip']];
-  const verificationOf = (project) => (data.project_verification && Object.hasOwn(data.project_verification, project) ? data.project_verification[project] : 'full');
-  // Per project, kept across re-renders: the last save's words, and the queue that keeps the
-  // clicks on one project in order.
-  const verificationSaves = new Map();
-  const verificationSave = (project) => {
-    if (!verificationSaves.has(project)) verificationSaves.set(project, { queue: Promise.resolve(), ticket: 0, text: '', bad: false });
-    return verificationSaves.get(project);
-  };
-
-  // Bring one project's row up to date in place, so a save never repaints the rest of the block.
-  function drawVerification(project) {
-    const row = [...panel.querySelectorAll('.verify-row')].find((el) => el.dataset.project === project);
-    if (!row) return;
-    const save = verificationSave(project);
-    for (const button of row.querySelectorAll('[role="radio"]')) button.setAttribute('aria-checked', String(button.dataset.value === verificationOf(project)));
-    row.querySelector('.verify-status').textContent = save.bad ? '' : save.text;
-    inlineErr(row.querySelector('.what'), save.bad ? save.text : '');
-  }
-
-  function saveVerification(project, verification) {
-    const save = verificationSave(project);
-    const ticket = ++save.ticket;
-    save.queue = save.queue.then(async () => {
-      // A later click replaces this one; a click on the saved choice has nothing to send.
-      if (ticket !== save.ticket || verificationOf(project) === verification) return;
-      try {
-        await api('/settings/project-verification', { method: 'PUT', body: { project, verification } });
-        const next = { ...data.project_verification };
-        if (verification === 'full') delete next[project];
-        else next[project] = verification;
-        data.project_verification = next;
-        markRendered('thread-view');
-        Object.assign(save, { text: 'Saved', bad: false });
-      } catch (e) { Object.assign(save, { text: e.message, bad: true }); }
-      drawVerification(project);
-    });
-  }
-
-  function verificationRow(project) {
-    const name = project.split('/').filter(Boolean).pop() || project;
-    const save = verificationSave(project);
-    const seg = h('div', { class: 'seg-radio', role: 'radiogroup', 'aria-label': `Verification for ${project}` },
-      VERIFICATION.map(([value, text]) => h('button', {
-        type: 'button', role: 'radio', 'aria-checked': String(verificationOf(project) === value), text, 'data-value': value,
-        onclick: () => saveVerification(project, value),
-      })));
-    const row = h('div', { class: 'row-line verify-row', 'data-project': project },
-      h('div', { class: 'what' }, h('strong', { text: name }), h('span', { class: 'verify-path', text: project })),
-      h('span', { class: 'note verify-status', role: 'status', text: save.bad ? '' : save.text }),
-      seg);
-    if (save.bad) inlineErr(row.querySelector('.what'), save.text);
-    return row;
-  }
-
-  function renderVerificationDefaults() {
-    const projects = data.projects || [];
-    const legend = [['Full', 'Existing verification and post-done check'], ['Quick', 'One verifier checks build, tests and the main request; no post-done check'], ['Skip', 'No verification or post-done check']];
-    return h('section', { 'aria-labelledby': 'verification-heading', class: 'verify-defaults' },
-      h('h2', { id: 'verification-heading', text: 'Verification defaults' }),
-      h('p', { class: 'hint', text: 'Choose the default for new threads in each project. You can override it for a thread.' }),
-      rows(
-        projects.length ? projects.map(verificationRow) : h('p', { class: 'hint verify-empty', text: 'Projects appear here once you start a thread in them.' }),
-        h('div', { class: 'verify-legend' }, legend.map(([level, words]) => h('div', {}, h('b', { text: level }), ` · ${words}`)))));
-  }
-
   function renderThreadView() {
     const AUTO_MERGE_HINT = 'When on, a thread merges its own pull request once an agent has seen at least one Check it yourself step work and none broke. A thread where you chose to push something that failed its check, or a thread handed over from another machine, is never merged automatically. It applies to pull requests checked after it is turned on. It never merges past failing checks, conflicts or GitHub\'s rules.';
     const view = group('models', 'thread-view', 'Threads', rows(
       h('div', { class: 'row-line' },
         h('div', { class: 'what' }, h('span', { text: 'Tool steps' }), h('span', { class: 'hint', text: data.tool_steps === 'hide' ? 'Hidden: a thread shows only messages and cards.' : 'Commands and file reads show as folded lines between messages.' })),
         modeGroup('thread-view', 'tool_steps', 'Tool steps', [['show', 'Show'], ['hide', 'Hide']]))),
-      renderVerificationDefaults(), rows(
+      rows(
       h('div', { class: 'row-line' },
         h('div', { class: 'what' }, h('span', { text: 'Merge pull requests when done' }), h('span', { class: 'hint', text: AUTO_MERGE_HINT })),
         modeGroup('thread-view', 'auto_merge', 'Merge pull requests when done', [['off', 'Off'], ['on', 'On']], 'Saved')),
@@ -3233,12 +3165,6 @@
 
   // ---------------------------------------------------------------- shell
 
-  let projectToolsHost = null;
-  function renderProjectTools() {
-    if (!projectToolsHost) { projectToolsHost = h('div', {}); window.ProjectTools.render(projectToolsHost); }
-    return projectToolsHost;
-  }
-
   let sharedProjects = null;
   let sharedLoading = false;
   let sharedProjectsGen = 0; // moves when the saved folders do
@@ -3415,7 +3341,7 @@
     agents: renderAgents, ladders: renderLadders, tiers: renderTiers, escalation: renderEscalation, assistants: renderAssistants,
     conversations: renderConversations,
     'thread-view': renderThreadView, permission: renderPermission, 'lead-names': renderLeadNames,
-    templates: renderTemplates, tools: renderProjectTools, 'shared-tools': renderSharedTools,
+    templates: renderTemplates, 'shared-tools': renderSharedTools,
   };
   const blockHost = (name) => panel.querySelector(`.block[data-block="${name}"]`);
 
@@ -3539,8 +3465,13 @@
     return { root: key === '', next: categoryOf(named) ? named : 'you', role: null };
   }
 
-  // Take in the hash; true when the open category has to be built again.
+  // Take in the hash and say whether the open category has to be built again. Project tools moved
+  // to the Projects page, so its old address leaves Settings and returns null.
   function readHash() {
+    if (location.hash === '#tools') {
+      window.location.replace('/wheelchair/app/projects?from=tools');
+      return null;
+    }
     const { root, next, role } = parseHash();
     // Going back to the list on a phone leaves the category, as picking another one does.
     const leaving = next !== section || (root && !atRoot && phone.matches);
@@ -3567,14 +3498,16 @@
   }
 
   window.addEventListener('hashchange', () => {
-    const { leaving, lessons } = readHash();
+    const read = readHash();
+    if (!read) return;
+    const { leaving, lessons } = read;
     renderSections();
     if (leaving) { renderCategory(); syncSection(); }
     else if (lessons) { clearStale('templates'); paint('templates'); }
     syncYou();
   });
   phone.addEventListener('change', syncYou);
-  readHash();
+  if (!readHash()) return;
   renderSections();
 
   (async () => {

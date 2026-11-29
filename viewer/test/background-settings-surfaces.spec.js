@@ -49,7 +49,6 @@ const OWNERS = {
   leads: [LEAD],
   threads: [LEAD, section('permission'), section('lead-names')],
   behavior: [LEAD],
-  tools: ['.pt-head-group', '.pt-view > :not(:empty)'],
   'shared-tools': [LEAD],
 };
 // What used to be boxed by itself and now sits in its group's panel.
@@ -61,7 +60,6 @@ const NESTED = {
   leads: ['.cat-head', `${LEAD} .models > section`],
   threads: ['.cat-head', `${LEAD} .models > section`],
   behavior: ['.cat-head', '.tpl-list', '.tpl-edit'],
-  tools: ['.pt', '.pt-view', '.pt-head-group > div', '.pt-picker'],
   'shared-tools': ['.cat-head', '.pt.pt-shared', '.pt-shared .pt-picker', '.pt-shared .pt-keys'],
 };
 // A one-line heading and the panel it belongs to.
@@ -121,39 +119,9 @@ async function setBackground(page) {
   await expect.poll(() => page.evaluate(() => window.wcBackground.current().available)).toBe(true);
 }
 
-// Answers the project picker and holds each project read until it is released.
-async function stubProjectTools(page) {
-  const reads = [];
-  await page.route('**/wheelchair/api/new-thread*', (route) => route.fulfill({ json: {
-    machine: 'hub', machines: ['hub'], default_folder: '/tmp', saved: [{ name: 'alpha', path: '/tmp/proj-alpha' }], found: [], previous: [] } }));
-  await page.route('**/wheelchair/api/project-tools/read', async (route) => {
-    await new Promise((release) => reads.push(release));
-    await route.fulfill({ json: {
-      mode: 'tools', notice: 'A notice about this project.', repo: 'o/n', default_branch: 'main',
-      token: { project: '/tmp/proj-alpha', baseline: { repo: 'o/n', source_state: 'ok', branch: 'main', mode: '100644', oid: 'abc' }, key_revision: 1 },
-      source: { state: 'ok', reason: null, document: { mcpServers: { db: { command: 'npx', args: ['db-mcp'] } } } },
-      checks: {}, file_warnings: ['A warning about the tools file.'], keys: [], references: {}, reserved: { exact: [], prefixes: [] },
-      waiting: [], waiting_error: null,
-    } });
-  });
-  return reads;
-}
-
-async function checkProjectRead(page, reads) {
-  await page.locator('#pt-project').selectOption('/tmp/proj-alpha');
-  await expect(page.locator('.pt-view > .hint')).toHaveText('Reading the project…');
-  expect(await owners(page, '.pt-view > .hint')).toEqual([{ solid: true, padding: '14px 16px', radius: '14px' }]);
-  await expect.poll(() => reads.length).toBe(1);
-  reads.shift()();
-  await expect(page.locator('.pt-view .pt-keys')).toBeVisible();
-  await checkPanels(page, 'tools');
-  await expect(page.locator('.pt')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-}
-
 for (const [name, viewport] of [['desktop', { width: 1280, height: 850 }], ['phone', { width: 390, height: 844 }]]) {
   test(`all Settings categories group content in solid panels with clear gutters on ${name}`, async ({ page }, testInfo) => {
     const phone = name === 'phone';
-    const reads = await stubProjectTools(page);
     await page.setViewportSize({ width: 1280, height: 850 });
     await setBackground(page);
     await page.setViewportSize(viewport);
@@ -177,16 +145,13 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 850 }], ['pho
         await expect(page.locator(`#sections a[data-section="${key}"]`)).toHaveAttribute('aria-current', 'page');
       }
       await expect(page.locator(`.catview[data-category="${key}"]`)).toBeVisible();
-      if (key === 'tools') await checkProjectRead(page, reads);
-      else {
-        // Wait out the loading states, so the settled content is what gets checked.
-        await expect(page.locator('.catview .waiting')).toHaveCount(0);
-        if (key === 'shared-tools') {
-          await expect(page.locator('.pt-shared .pt-addkey')).toBeVisible();
-          await expect(page.locator('.pt-shared > p.hint[role="status"]')).toHaveCSS('display', 'none');
-        }
-        await checkPanels(page, key);
+      // Wait out the loading states, so the settled content is what gets checked.
+      await expect(page.locator('.catview .waiting')).toHaveCount(0);
+      if (key === 'shared-tools') {
+        await expect(page.locator('.pt-shared .pt-addkey')).toBeVisible();
+        await expect(page.locator('.pt-shared > p.hint[role="status"]')).toHaveCSS('display', 'none');
       }
+      await checkPanels(page, key);
       if (key === 'behavior') {
         await expect(page.locator('.cat-lead-group .tpl')).toHaveCSS('margin', '0px');
         const spill = await page.evaluate(() => {

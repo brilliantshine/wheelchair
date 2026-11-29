@@ -114,7 +114,7 @@ test('shared pages and standalone or framed documents use the expected appearanc
   const framedRequests = [];
   page.on('request', request => { if (request.frame() !== page.mainFrame() && request.url().includes('/settings/background')) framedRequests.push(request.url()); });
   const pages = [
-    ['/app/features', '.v-features'], ['/app/threads', '.col-list'],
+    ['/app/projects', '.v-features'], ['/app/threads', '.col-list'],
     [`/app/thread?id=${thread.id}`, '#composer'], ['/app/new', '#new-form'],
     [`/app/agents?lead=${thread.id}`, '.agents-header'], ['/app/settings#you', '.background-editor .box'],
     ['/app/terminal?login=default-claude&machine=hub', '.term-bar'],
@@ -286,8 +286,10 @@ for (const width of [1280, 390]) {
   test(`Features groups Needs you and the stages into two panels at ${width}px`, async ({ page }) => {
     await useBackground(page, width);
     // A second project with nothing in it, to filter everything out with.
-    await page.route('**/api/projects', route => route.fulfill({ json: { projects: ['/tmp/project', '/tmp/quiet'] } }));
-    const open = async () => { await page.goto(`${ctx.server.url}/app/features`); await active(page); await expect(page.locator('.v-group')).toHaveCount(6); };
+    await page.route('**/api/new-thread*', route => route.fulfill({ json: {
+      machine: 'hub', machines: ['hub'], default_folder: '/tmp', saved: [], found: [{ name: 'quiet', path: '/tmp/quiet' }], previous: [],
+    } }));
+    const open = async () => { await page.goto(`${ctx.server.url}/app/projects`); await active(page); await expect(page.locator('.v-group')).toHaveCount(6); };
     await open();
     await expect(page.locator('#needs')).toBeHidden();
     await ctx.post(thread.id, { kind: 'question', fits: 'Planning', question: 'Which layout?', leaning: 'a', why: 'Less noise.',
@@ -320,7 +322,14 @@ for (const width of [1280, 390]) {
       }
       await noOverflow(page);
     }
-    await page.locator('.side-row', { hasText: 'quiet' }).click();
+    if (width === 1280) {
+      await page.locator('.side-row', { hasText: 'quiet' }).click();
+    } else {
+      const value = await page.locator('#project-picker option').evaluateAll(opts => opts.find(o => o.textContent.includes('quiet'))?.value);
+      expect(value).toBeTruthy();
+      await page.locator('#project-picker').selectOption(value);
+    }
+    await panel(page.locator('#project-head'));
     await expect(page.locator('#needs')).toBeHidden();
     await expect(page.locator('#empty')).toBeVisible();
     inside(await box(page.locator('#empty')), await box(page.locator('.v-features')));
