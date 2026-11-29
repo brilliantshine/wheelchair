@@ -6,14 +6,62 @@
 #new-form .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 #new-form .field label { margin: 0; }
 #new-form select, #new-form textarea, #new-form input { width: 100%; min-width: 0; }
-#new-form .hint, .saved .hint { font-size: 12px; color: var(--dim); line-height: 1.5; }
+#new-form .hint, .saved .hint, .folder-browser .hint { font-size: 12px; color: var(--dim); line-height: 1.5; }
 #new-form .hint.warn { color: var(--warn); }
 #nt-verification-hint + a { text-decoration: none; }
 #nt-path { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
 #nt-go { align-self: flex-start; }
 #nt-attach { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
 #attachment-error:empty { display: none; }
-.saved { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+/* Duplicate notice, directly below the Project field. */
+.dup-notice { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 11px 12px; font-size: 13px;
+  border: 1px solid var(--warn-line); border-radius: 8px; background: var(--warn-bg); scroll-margin-top: calc(var(--nav-h) + 8px); }
+.dup-notice strong { color: var(--warn); }
+.dup-notice code { font-size: 12px; overflow-wrap: anywhere; max-width: 100%; margin: 2px 0; }
+#nt-project { scroll-margin-top: calc(var(--nav-h) + 40px); }
+
+/* Add or set up a project. The outer .saved block carries the background-image surface. */
+.saved { min-width: 0; }
+.setup { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; min-width: 0; }
+.setup-title { margin: 0; }
+#setup-toggle { width: 100%; justify-content: space-between; gap: 12px; padding: 14px; border: 0; border-radius: 0;
+  text-align: left; color: var(--ink); }
+#setup-toggle:focus-visible { outline-offset: -2px; }
+.setup-words { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.setup-name { font-size: 15px; font-weight: 600; }
+.setup .hint { font-weight: 400; }
+.setup .chevron { flex: none; font-size: 18px; color: var(--dim); }
+.setup-body { border-top: 1px solid var(--line); padding: 14px; }
+.setup-tabs { display: flex; gap: 4px; padding: 3px; margin-bottom: 16px; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 9px; }
+.setup-tabs [role="tab"] { flex: 1; min-width: 0; padding: 8px 5px; min-height: 38px; border: 0; border-radius: 6px;
+  font-size: 12px; text-align: center; }
+.setup-tabs [role="tab"][aria-selected="true"] { background: var(--line); color: var(--ink); font-weight: 600; }
+.setup .intro { margin: 0 0 14px; }
+.setup-form { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.setup .field { display: flex; flex-direction: column; gap: 6px; align-self: stretch; min-width: 0; }
+.setup .field label { margin: 0; }
+.setup .field input, .setup .field select { width: 100%; min-width: 0; }
+#clone-hint { overflow-wrap: anywhere; }
+#clone-hint code { color: var(--ink-2); }
+.path-row { display: flex; gap: 8px; min-width: 0; }
+.setup .path-row input { flex: 1; width: auto; }
+.path-row button { flex: none; }
+.setup .error-banner { margin: 12px 0 0; overflow-wrap: anywhere; }
+
+/* Inline folder browser, placed under the path row that opened it. */
+.folder-browser { display: flex; flex-direction: column; gap: 8px; padding: 10px; min-width: 0;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.fb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+#fb-path { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; min-width: 0; }
+.fb-head button { flex: none; }
+.folder-browser .error-banner { margin: 0; overflow-wrap: anywhere; }
+#fb-status { margin: 0; }
+#fb-list { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+#fb-list button { width: 100%; justify-content: space-between; text-align: left; flex-shrink: 0; }
+#fb-list .fb-name { min-width: 0; overflow-wrap: anywhere; }
+#fb-use { align-self: flex-start; }
+
 #saved-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 #saved-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--panel); min-width: 0; }
@@ -21,12 +69,16 @@
 #saved-list .what .p { font-family: var(--mono); font-size: 11px; color: var(--dim); }
 #saved-list .row-error { flex: 1 0 100%; font-size: 12px; color: var(--bad-text); overflow-wrap: anywhere; }
 #saved-list button { flex: none; min-height: 30px; padding: 4px 12px; font-size: 12px; }
+.add-row { margin-top: 12px; }
+#saved-empty { margin: 0; }
 .add-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 8px; }
 .add-row input { min-width: 0; width: 100%; }
 @media (max-width: 899px) {
   .new-screen { max-width: none; }
   .add-row { grid-template-columns: minmax(0, 1fr); }
-  .add-row button, #nt-go { width: 100%; }
+  .add-row button, #nt-go, .setup-action, #fb-use { width: 100%; }
+  .new-screen select, .new-screen input, .new-actions > button, #nt-attach, .setup button, .folder-browser button,
+  #saved-list button { min-height: 44px; }
 }
 
 .new-actions { display: flex; flex-wrap: wrap; gap: 8px; }

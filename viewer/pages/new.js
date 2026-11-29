@@ -19,6 +19,12 @@
   let loadSeq = 0;
   let started = false;    // a thread exists: Start stays off and its error stays up
   let sending = false;    // a start is in flight
+  let setupSeq = 0;       // moves on each setup request and machine change: older answers are dropped
+  let browseSeq = 0;      // the same for folder browser answers
+  let setupBusy = false;  // a setup, clone or save is in flight
+  const params = new URLSearchParams(location.search);
+  const wantedTab = ['new', 'clone', 'saved'].includes(params.get('setup')) ? params.get('setup') : '';
+  let setupOpen = null;   // null: open when the URL asks or the machine has no project
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -58,13 +64,24 @@
       if (g.children.length) projectEl.appendChild(g);
     };
     group('Saved', state.saved.map((s) => ({ path: s.path, label: s.name })));
-    group('In ' + state.default_folder, state.found.map((f) => ({ path: f.path, label: f.name })));
+    const found = state.found.filter((f) => !seen.has(f.path));
+    const twin = (f) => found.filter((g) => g.name === f.name).length > 1;
+    group('In ' + state.default_folder, found.map((f) => ({ path: f.path, label: twin(f) ? underFolder(f.path) : f.name })));
     const prev = state.previous.filter((p) => !seen.has(p));
     const clash = (p) => prev.filter((q) => base(q) === base(p)).length > 1;
     group('Used before', prev.map((p) => ({ path: p, label: clash(p) ? p : base(p) })));
     if (keep && seen.has(keep)) projectEl.value = keep;
     else if (seen.size) projectEl.selectedIndex = 0;
     syncProject(seen.size);
+  }
+
+  // A found path relative to the default folder, which may be written with ~; else the whole path.
+  function underFolder(path) {
+    const folder = String(state.default_folder || '').replace(/\/+$/, '');
+    const prefix = (folder.startsWith('~') ? folder.slice(1) : folder) + '/';
+    if (prefix === '/') return path;
+    const at = folder.startsWith('~') ? path.indexOf(prefix) : path.startsWith(prefix) ? 0 : -1;
+    return at < 0 ? path : path.slice(at + prefix.length);
   }
 
   // The first option names the picked project's default; the hint describes what is in effect.
@@ -93,6 +110,50 @@
     show($('nt-found-error'), state.found_error || '');
     $('nt-no-folder').hidden = !!state.default_folder;
     syncVerification();
+    syncSetup();
+    syncCloneHint();
+  }
+
+  function projectCount() { return projectEl.disabled ? 0 : projectEl.options.length; }
+  function setupExpanded() { return !$('setup-body').hidden; }
+  function showSetup(open) {
+    $('setup-body').hidden = !open;
+    $('setup-toggle').setAttribute('aria-expanded', String(open));
+    $('setup-toggle').querySelector('.chevron').textContent = open ? '⌃' : '⌄';
+    if (!open) closeBrowser();
+  }
+  function syncSetup() {
+    // While a machine switch is loading the card stays as it is.
+    if (!state || !state.machine) return;
+    showSetup(setupOpen === null ? Boolean(wantedTab) || projectCount() === 0 : setupOpen);
+  }
+  function selectTab(name) {
+    for (const tab of document.querySelectorAll('.setup-tabs [role="tab"]')) {
+      const on = tab.dataset.tab === name;
+      tab.setAttribute('aria-selected', String(on));
+      $(tab.getAttribute('aria-controls')).hidden = !on;
+    }
+    closeBrowser();
+  }
+
+  // The repository name in a GitHub URL, as the machine accepts them; '' when it is not one.
+  function repoName(input) {
+    const match = /^(?:https?:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)?([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/.exec(input.trim());
+    const name = match ? match[2] : '';
+    return name === '.' || name.includes('..') ? '' : name;
+  }
+  function syncCloneHint() {
+    const hint = $('clone-hint');
+    hint.hidden = !state || !state.machine;
+    if (hint.hidden) return;
+    hint.textContent = '';
+    if (state.default_folder) {
+      const folder = state.default_folder.replace(/\/+$/, '');
+      hint.append('If left blank: ', el('code', '', folder + '/' + (repoName($('clone-url').value) || '<repo>')));
+    } else {
+      const link = el('a', '', 'Settings'); link.href = '/wheelchair/app/settings#threads';
+      hint.append('Set a default project folder in ', link, ', or enter a destination folder.');
+    }
   }
 
   function fillSaved() {
@@ -120,18 +181,22 @@
     machineEl.value = current;
   }
 
-  async function load(keep) {
+  // Answers 'applied', 'superseded' (a later load or setup owns the screen) or 'failed'.
+  async function load(keep, expectedSetupSeq) {
     const seq = ++loadSeq;
     const machine = machineEl.value || 'hub';
+    const current = () => seq === loadSeq && (expectedSetupSeq == null || expectedSetupSeq === setupSeq);
     try {
       const data = await call('/new-thread?machine=' + encodeURIComponent(machine));
-      if (seq !== loadSeq) return;
+      if (!current()) return 'superseded';
       state = { saved: [], found: [], previous: [], machines: ['hub'], ...data };
       fillMachines(); fillProjects(keep); fillSaved();
       if (!started) show($('form-error'), '');
+      return 'applied';
     } catch (e) {
-      if (seq !== loadSeq) return;
+      if (!current()) return 'superseded';
       if (!started) show($('form-error'), 'Could not load this screen: ' + e.message);
+      return 'failed';
     }
   }
 
@@ -152,12 +217,17 @@
   }
 
   function clearErrors() {
-    show($('add-error'), '');
+    for (const id of ['init-error', 'clone-error', 'add-error']) show($(id), '');
     for (const n of $('saved-list').querySelectorAll('.row-error')) n.remove();
   }
 
   machineEl.addEventListener('change', () => {
+    setupSeq++;
+    closeBrowser();
+    hideDuplicate();
     clearErrors();
+    setupOpen = null;
+    $('clone-hint').hidden = true;
     state = state && { ...state, machine: null };
     projectEl.textContent = '';
     $('saved-list').textContent = '';
@@ -166,24 +236,188 @@
     else { projectEl.disabled = true; goEl.disabled = true; syncSave(); }
     load('');
   });
-  projectEl.addEventListener('change', () => syncProject(projectEl.options.length));
+  projectEl.addEventListener('change', () => { hideDuplicate(); syncProject(projectEl.options.length); });
   verifyEl.addEventListener('change', syncVerification);
 
-  $('add-form').addEventListener('submit', async (ev) => {
+  // ---- add or set up a project ----------------------------------------------------------
+
+  function hideDuplicate() { $('nt-duplicate-notice').hidden = true; }
+  function showDuplicate(machine, res) {
+    $('nt-duplicate-text').textContent = res.reason === 'path'
+      ? 'This folder is already a project on this machine and has been selected for you.'
+      : 'This repository already exists on this machine and has been selected for you.';
+    $('nt-duplicate-path').textContent = res.project.path;
+    $('nt-duplicate-link').href = '/wheelchair/app/projects?' + new URLSearchParams({ machine, project: res.project.path });
+    const notice = $('nt-duplicate-notice');
+    notice.hidden = false;
+    notice.scrollIntoView({ block: 'nearest' });
+  }
+
+  function setSetupBusy(on) {
+    setupBusy = on;
+    for (const id of ['init-go', 'clone-go', 'add-go']) $(id).disabled = on;
+  }
+
+  // One setup, clone or save. Everything it would show is dropped once the machine has changed.
+  async function runSetup({ errorEl, button, working, send, done }) {
+    if (setupBusy || !state || state.machine !== machineEl.value) return;
+    const reqMachine = state.machine;
+    const seq = ++setupSeq;
+    const stale = () => seq !== setupSeq || machineEl.value !== reqMachine;
+    const label = button.textContent;
+    setupOpen = setupExpanded();
+    clearErrors(); hideDuplicate(); closeBrowser();
+    setSetupBusy(true);
+    button.textContent = working;
+    try {
+      const res = await send(reqMachine);
+      if (stale()) return;
+      await done(res, { seq, stale, machine: reqMachine });
+    } catch (e) {
+      if (!stale()) show(errorEl, e.message);
+    } finally {
+      button.textContent = label;
+      setSetupBusy(false);
+    }
+  }
+
+  // Reload with `path` picked. False when stale; throws when the picker does not offer it.
+  async function pick(path, { seq, stale }) {
+    let outcome;
+    do { outcome = await load(path, seq); } while (outcome === 'superseded' && !stale());
+    if (stale()) return false;
+    if (outcome !== 'applied' || projectEl.value !== path) {
+      throw new Error(path + ' is on this machine, but it could not be selected. Reload this page and pick it under Project.');
+    }
+    return true;
+  }
+
+  // Init and Clone answer { duplicate, reason?, project }.
+  async function finishProject(res, ctx, clear) {
+    if (!await pick(res.project.path, ctx)) return;
+    if (res.duplicate) { showDuplicate(ctx.machine, res); return; }
+    clear();
+    setupOpen = false;
+    showSetup(false);
+    projectEl.scrollIntoView({ block: 'nearest' });
+  }
+
+  $('init-form').addEventListener('submit', (ev) => {
     ev.preventDefault();
-    if (!state || state.machine !== machineEl.value) return;
+    const path = $('init-path').value.trim();
+    const visibility = $('init-visibility').value;
+    runSetup({
+      errorEl: $('init-error'), button: $('init-go'), working: 'Setting up…',
+      send: (machine) => call('/projects/init', json('POST', { machine, path, visibility })),
+      done: (res, ctx) => finishProject(res, ctx, () => { $('init-path').value = ''; $('init-visibility').value = 'private'; }),
+    });
+  });
+
+  $('clone-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const url = $('clone-url').value.trim();
+    const folder = $('clone-folder').value.trim();
+    runSetup({
+      errorEl: $('clone-error'), button: $('clone-go'), working: 'Cloning…',
+      send: (machine) => call('/projects/clone', json('POST', { machine, url, ...(folder ? { folder } : {}) })),
+      done: (res, ctx) => finishProject(res, ctx, () => { $('clone-url').value = ''; $('clone-folder').value = ''; syncCloneHint(); }),
+    });
+  });
+
+  $('add-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
     const name = $('add-name').value.trim();
     const path = $('add-path').value.trim();
-    const go = $('add-go');
-    clearErrors();
-    go.disabled = true;
+    runSetup({
+      errorEl: $('add-error'), button: $('add-go'), working: 'Save',
+      send: (machine) => call('/settings/saved-dirs', json('POST', { name, path, machine })),
+      done: async (res, ctx) => {
+        if (res.duplicate) {
+          if (await pick(res.project.path, ctx)) showDuplicate(ctx.machine, res);
+          return;
+        }
+        const added = (res.saved || []).find((s) => s.name === name);
+        $('add-name').value = ''; $('add-path').value = '';
+        await load(added ? added.path : '', ctx.seq);
+      },
+    });
+  });
+
+  $('setup-toggle').addEventListener('click', () => { setupOpen = !setupExpanded(); showSetup(setupOpen); });
+  for (const tab of document.querySelectorAll('.setup-tabs [role="tab"]')) {
+    tab.addEventListener('click', () => selectTab(tab.dataset.tab));
+  }
+  $('clone-url').addEventListener('input', syncCloneHint);
+
+  // ---- folder browser -------------------------------------------------------------------
+
+  const browser = $('folder-browser');
+  let browseFor = '';     // the id of the input the browser fills
+  let browsed = null;     // the last listing shown
+
+  function closeBrowser() {
+    browseSeq++;
+    browser.hidden = true;
+    browseFor = '';
+    for (const b of document.querySelectorAll('.browse-btn')) b.setAttribute('aria-expanded', 'false');
+  }
+
+  async function browse(path) {
+    const seq = ++browseSeq;
+    const machine = machineEl.value;
+    browsed = null;
+    $('fb-use').disabled = true;
+    $('fb-up').hidden = true;
+    $('fb-list').textContent = '';
+    $('fb-path').textContent = path;
+    show($('fb-error'), '');
+    show($('fb-status'), 'Loading…');
+    let data;
     try {
-      const res = await call('/settings/saved-dirs', json('POST', { name, path, machine: state.machine }));
-      const added = (res.saved || []).find((s) => s.name === name);
-      $('add-name').value = ''; $('add-path').value = '';
-      await load(added ? added.path : '');
-    } catch (e) { show($('add-error'), e.message); }
-    go.disabled = false;
+      data = await call('/projects/browse?' + new URLSearchParams({ machine, path }));
+    } catch (e) {
+      if (seq !== browseSeq) return;
+      show($('fb-status'), '');
+      show($('fb-error'), e.message);
+      return;
+    }
+    if (seq !== browseSeq) return;
+    browsed = data;
+    $('fb-path').textContent = data.path;
+    $('fb-use').disabled = false;
+    $('fb-up').hidden = !data.parent;
+    show($('fb-status'), data.dirs.length ? '' : 'No folders in here.');
+    for (const dir of data.dirs) {
+      const li = el('li');
+      const open = el('button');
+      open.type = 'button';
+      open.appendChild(el('span', 'fb-name', dir.name));
+      if (dir.is_git) open.appendChild(el('span', 'badge', 'git'));
+      open.addEventListener('click', () => browse(dir.path));
+      li.appendChild(open);
+      $('fb-list').appendChild(li);
+    }
+  }
+
+  for (const button of document.querySelectorAll('.browse-btn')) {
+    button.addEventListener('click', () => {
+      const same = browseFor === button.dataset.for;
+      closeBrowser();
+      if (same || !state || state.machine !== machineEl.value) return;
+      browseFor = button.dataset.for;
+      button.setAttribute('aria-expanded', 'true');
+      button.closest('.field').appendChild(browser);
+      browser.hidden = false;
+      browse('');
+    });
+  }
+  $('fb-up').addEventListener('click', () => { if (browsed && browsed.parent) browse(browsed.parent); });
+  $('fb-use').addEventListener('click', () => {
+    if (!browsed) return;
+    const input = $(browseFor);
+    input.value = browsed.path;
+    closeBrowser();
+    input.focus();
   });
 
   // Attachments, as in the thread composer: picked, pasted or dropped, at most 25 MB each.
@@ -356,5 +590,11 @@
     finally { setSending(false); syncProject(projectEl.options.length); }
   });
   syncVerification();
-  load('');
+  if (wantedTab) { selectTab(wantedTab); showSetup(true); }
+  // A link from the Projects page names a machine; one the hub does not know falls back to its own.
+  const wantedMachine = params.get('machine');
+  if (wantedMachine) { machineEl.appendChild(option(wantedMachine, wantedMachine)); machineEl.value = wantedMachine; }
+  load('').then((outcome) => {
+    if (outcome === 'failed' && wantedMachine && !state) { machineEl.textContent = ''; load(''); }
+  });
 })();
