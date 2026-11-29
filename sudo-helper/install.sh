@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 022
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../install/guard.sh
 . "$ROOT/install/guard.sh"
@@ -34,7 +35,7 @@ except (ValueError, KeyError, TypeError, AssertionError):
   echo 'Tailscale is not up or has no DNS name.' >&2
   exit 1
 fi
-install -d -m 0755 "$dir/static" "${config%/*}" "${unit%/*}"
+install -d -m 0755 "$dir" "$dir/static" "${config%/*}" "${unit%/*}"
 install -m 0644 "$ROOT/sudo-helper/helper.py" "$dir/helper.py"
 for file in page.html page.js page.css; do
   install -m 0644 "$ROOT/sudo-helper/static/$file" "$dir/static/$file"
