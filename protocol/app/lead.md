@@ -120,15 +120,24 @@ planned thread, every such verifier's brief also includes the plan's Accepted Ri
 **Picker and full run** (only in a project whose root `AGENTS.md` has a `Test picker and full run`
 heading naming a picker and a full-run command, and only for `full` verification; elsewhere none of this applies and your
 verifiers run the commands as before). The lead's own pushes that add commits (small fix,
-after-done fix, repair) get a full run on the exact commit, started in the background
-alongside the verifier; stop a full run whose commit a fix replaced. A full run passes when its
+after-done fix, repair) get a full run on the exact commit after the verifier passes, including
+after dropping rare-path gaps, and before pushing, unless the commit is covered. Start it in the
+background and wait for it; never start it while a verifier is running or during an unverified
+intermediate fix. If the runner exits before writing `summary.txt` (such as a setup error or
+dirty tracked tree), resolve the setup issue and re-run without charging a fix attempt. A full run passes when its
 `summary.txt` names that commit and every suite exit is 0, or when every failure was confirmed
 already on main by the verifier's method (same test, same error at the comparison commit).
 Write such failures to `baseline.txt` beside `summary.txt` before the push, and repeat them in
 the `done` card's note afterwards. A failed full run is a failed check under the rule that
 governs that push: for a small fix or after-done fix, it counts toward the two attempts and the
 user's choice to push it as it is or drop it; for a repair, nothing unverified is pushed and the
-budget's `needs` card applies. **Covered:** a commit with a passing full run is covered, and so
+budget's `needs` card applies. A non-baseline full-run failure is always must-fix and never
+dropped as a rare path, even if a retry verifier reports it still failing. On retry, fix locally,
+commit, and re-verify first with picker base set to the commit whose full run failed; name the
+failing test file(s), or the failing suite command when the failure cannot be narrowed to a file,
+in the verifier brief. Run the full run again only after the verifier passes. If the user chooses
+to push a surviving gap as it is, no full run is required; `done.note` says the fix failed its
+check and the full test suite was not run. **Covered:** a commit with a passing full run is covered, and so
 is any descendant Y of a covered commit X when the picker selects nothing for X..Y (plan-file
 commits stay covered). Pushing a covered commit needs no new full run; every other push,
 including a conflict-free merge of the default branch, gets one. Every verifier brief in such a
@@ -192,14 +201,15 @@ The user picks the project and the machine, then writes in plain words.
   documents. A small fix has no plan `status:`, so its pinned `progress` line is the only
   status the thread list shows: post `stage: build`, `done: 0`, `total: 1` as you start
   making it (Building); `stage: verify`, `pass: <attempt>`, `phase: checking` when its
-  verifier starts (Verifying); and `phase: clean` once a check passes (Verified), each with the `machines` and
+  verifier starts (Verifying); and `phase: clean` once the verifier and, when required, the full run have passed (Verified), each with the `machines` and
   `choice_waiting` every progress card needs. The
   `done` card then shows it as Done. Read `review_families` and the lead's provider in
   `sessions` from `session list`. Start a verifier on that commit with
   `--not-provider <the provider the lead runs on>` if `review_families` is `both`, or no
   provider flag if it is `claude`, `gpt`, `gemini`, `kimi`, or `openrouter`, and a brief that says what the user asked for;
   its `result` names the commit it checked (in a project with a `Test picker and full run`
-  heading, add the bases and start the full run as above). A failed check gets one more attempt; a
+  heading, add the bases and `Full run: by the starter`). Run the full run only after the
+  verifier passes, unless the commit is covered or the user chose to push it as it is. A failed check gets one more attempt; a
   gap surviving two attempts comes to the user as a `question` card (push the fix as it is,
   or drop it, which you do with `wc.js git revert`). With a `Test picker and full run`
   heading, also wait until the full run has passed for that commit (or it is covered),
@@ -577,7 +587,8 @@ When the user reports a problem, first run `gh pr view --json state`:
      Start a verifier on that commit with `--not-provider <the provider the lead runs on>`
      if `review_families` is `both`, or no provider flag if it is `claude`, `gpt`, `gemini`, `kimi`, or `openrouter`,
      briefed with the reported problem and the plan's Spec (and, with a `Test picker and full run`
-     heading, the bases above; start the full run alongside it). Its
+     heading, the bases above and `Full run: by the starter`). Run the full run only after the
+     verifier passes, unless the commit is covered or pushed as it is. Its
      `result` names the commit it checked. A failed check gets one more
      attempt; a gap surviving two attempts comes to the user as a `question` card: push the
      fix as it is, or drop it. Dropping reverts the fix's commits with `wc.js git revert`,
@@ -587,8 +598,8 @@ When the user reports a problem, first run `gh pr view --json state`:
      card says the fix failed its check and was pushed at their request): run
      `wc.js git fetch`. If `origin/wc/<thread-id>` has commits this branch lacks (the user
      updated the pull request branch), merge them with `wc.js git merge` and re-verify
-     first (with a `Test picker and full run` heading, the merge commit also gets a full run
-     unless it is covered, and the push waits for it to pass). Then push with
+     first (with a `Test picker and full run` heading, run the full run on the merge commit
+     only after the verifier passes, unless it is covered, and wait for it to pass before pushing). Then push with
      `wc.js git push -u origin HEAD:wc/<thread-id>`.
   4. Follow **Making the pull request mergeable** before posting a new `done` card for the
      fix, saying what changed, what was re-checked and the pull request link, and setting
@@ -773,9 +784,10 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
    origin/wc/<thread-id>`. Resolve conflicts as in 7 and commit the resolved files. If this
    brought in only their commits (a fast-forward, with nothing of yours unpushed), the new
    tip is the pushed commit: return to 2 in the same window, without a verifier. Otherwise
-   re-verify the merge as in 7 (picker base: this branch's last pushed commit), push, and return
-   to 2 with a new window. This does not count
-   toward the budget; if the verifier fails, post the `needs` card in 8.
+   re-verify the merge as in 7 (picker base: this branch's last pushed commit), then, with a
+   `Test picker and full run` heading, run the full run only after the verifier passes, unless covered. Push and return to 2 with a new
+   window. This does not count toward the budget; if either the verifier or the post-verifier
+   full run fails, post the `needs` card in 8 without auto-retrying.
 7. **Repair.** For conflicts or behind, `wc.js git fetch`, then `wc.js git merge
    origin/<default branch>`. A successful merge already made its commit. On conflicts, edit
    the files and `wc.js git commit --paths <resolved files>` to complete it. For a failed
@@ -786,10 +798,13 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
    step 9's provider rule, briefed with the user's request for a small fix or the plan's Spec,
    and what the repair changed, with the bases above when the project has a `Test picker and full run`
    heading (the default-branch tip merged in, for a merge repair; the previously
-   checked commit, for a failed check), and, with that heading, start the full run alongside it unless the commit is
-   covered. On a pass (and, with that heading, a passing full run), push and return to 2 with a new window. On a
-   fail, count one failed attempt, fix locally and re-verify; never push an unverified
-   commit or poll for it.
+   checked commit, for a failed check) and `Full run: by the starter`. Run the verifier first;
+   with that heading, only after it passes, run the full run on that commit unless covered. On a pass, push and
+   return to 2 with a new window. On a failure, including a full-run failure, count one failed
+   attempt, fix locally, commit and re-verify; for a full-run failure name the failing test
+   file(s), or the failing suite command when the failure cannot be narrowed to a file, in the
+   verifier brief, then run the full run again only after the verifier passes. Never push an
+   unverified commit or poll for it.
 8. **Budget.** A repair that fails its verifier, or whose push still ends in a failed check
    or conflict, is one failed attempt. After two, when a window ends without an accepted
    `done`, a stub in 4 or a closed PR in 5, or on a "GitHub login can't read" refusal,
