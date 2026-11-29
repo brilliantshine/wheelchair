@@ -1,6 +1,6 @@
 ---
 slug: fewer-full-test-runs
-status: draft
+status: confirmed   # draft | confirmed
 mode: thorough
 created: 2026-11-28
 ---
