@@ -22,6 +22,10 @@ Log and is deleted from here.
   - `split` — Allow up to 2 full runs side by side by splitting both browser workers and `node --test` concurrency across active runs (still queuing a 3rd).
 - **Recommendation:** `queue` — One full run at a time with capped CPU finishes predictably without thrashing or load-induced flakes, and leaves steady headroom for 3–4 other threads.
 
+### Overlap with 39c41c57c986 (Rework Features into Projects): edits 9 browser spec files under `viewer/test/`
+- **Context:** Active thread `39c41c57c986` ("Rework Features into Projects", currently verifying) edits `app-new-thread.spec.js`, `app-project-tools.spec.js`, `app-settings.spec.js`, `app-ui.spec.js`, `app-verification-options.spec.js`, `app-views.spec.js`, `background-rendering.spec.js`, `firefox-specs.js`, and `theme-rendering.spec.js` (none of `test-support/` or `viewer/test/helpers/`).
+- **Options:** Keep the plan as it is (we may merge around those specs if it lands first) or leave those 9 specs out of this plan for now.
+
 ### Q2: How should shared browser test servers stay isolated between tests?
 - **Context:** 29 of 56 browser spec files spawn a fresh `viewer/server.js` + fake machine in `beforeEach` for every test. `viewer/server.js` holds a lazily initialized `Hub` with in-memory caches, timers, and on-disk state (`MAP.md`).
 - **Options:**
@@ -42,7 +46,7 @@ promoted to a Constraint or Accepted Risk, or waved off by the user.
 |---|---------|-------------------------|-----------------|---------|
 | W1 | 2026-11-28 | Check `viewer/app/hub.js` teardown (`close()`) to confirm all timers, SSE connections, and write queues stop cleanly on reset | no | open |
 | W2 | 2026-11-28 | Check how `node --test --test-concurrency` interacts with `machine/test/run.sh`, `viewer/package.json`, and `test-support/pick-tests.js` | no | open |
-| W3 | 2026-11-28 | Check overlap with active thread `39c41c57c986` ("Rework Features into Projects", currently verifying) on `viewer/test/` files | no | open |
+| W3 | 2026-11-28 | Check overlap with active thread `39c41c57c986` ("Rework Features into Projects", currently verifying) on `viewer/test/` files | no | promoted to Open Question (`Overlap with 39c41c57c986`) |
 
 ## Decision Log
 
