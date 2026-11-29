@@ -35,6 +35,17 @@ test('saved dirs returns duplicate and old machine fallback', async () => withCo
   assert.equal((await post(c, '/settings/saved-dirs', { name: 'b', path: '/b' })).status, 201);
 }));
 
+test('saved dirs routes a second checkout under an existing name to the saved project', async () => withContext(async c => {
+  const first = await post(c, '/settings/saved-dirs', { name: 'widget', path: '/first' });
+  assert.equal(first.status, 201);
+  const project = { name: 'widget', path: '/first' };
+  c.machine.projectSetupReplies['check-duplicate'] = { duplicate: true, reason: 'origin', project };
+  const second = await post(c, '/settings/saved-dirs', { name: 'widget', path: '/second' });
+  assert.equal(second.status, 200);
+  assert.deepEqual(second.body, { duplicate: true, reason: 'origin', project, saved: first.body.saved });
+  assert.deepEqual((await api(c, '/new-thread')).body.saved, first.body.saved);
+}));
+
 test('setup serializes same machine and respects concurrent disconnect', async () => withContext(async c => {
   let release, entered;
   const gate = new Promise(resolve => { release = resolve; });

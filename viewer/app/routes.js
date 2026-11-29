@@ -363,7 +363,6 @@ async function addSavedDir(hub, body) {
   if (typeof body.path !== 'string' || !body.path.trim()) throw appError(400, 'path is required');
   const machine = await pickerMachineName(hub, typeof body.machine === 'string' && body.machine ? body.machine : 'hub');
   const duplicate = (value) => value.saved_dirs.some((entry) => entry.name === name && entry.machine === machine);
-  if (duplicate(await settings.load(hub))) throw appError(409, `${name} is already saved for ${machine}`);
   const checked = await threadsModule.checkProject(hub, machine, body.path.trim());
   if (!checked.ok) throw appError(400, `${checked.path || body.path.trim()} ${checked.reason || 'is not usable'} on ${machine}`);
   const canonical = await settings.canonicalMachine(hub, machine);
