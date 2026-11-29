@@ -21,12 +21,14 @@ const sudo = (n, extra = {}) => ({
 const outcome = (ctx, n, body) => machinePost(ctx, '/machine/sudo-outcome', { request_id: rid(n), delivery_id: `d-${n}-${body.state}`, ...body });
 const cardOf = (page, text) => page.locator('.card-sudo', { hasText: text });
 
+let ctx;
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.afterAll(async () => { await ctx?.close(); });
+
 for (const [label, size] of [['phone', { width: 375, height: 800 }], ['desktop', { width: 1280, height: 800 }]]) {
   test.describe(`sudo cards, ${label}`, () => {
     test.use({ viewport: size });
-    let ctx;
-    test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-    test.afterEach(async () => { await ctx.close(); });
+    test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
     const open = (page, id) => page.goto(`${ctx.server.url}/app/thread?id=${id}`);
 
     test('a withdrawn sudo card shows its note without controls or declined state', async ({ page }) => {
