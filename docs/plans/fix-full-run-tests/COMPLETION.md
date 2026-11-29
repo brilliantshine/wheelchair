@@ -2,7 +2,10 @@
 slug: fix-full-run-tests
 date: 2026-11-29
 implemented-by: standard / gpt-6.1-terra (T1, T2, T3)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1, T2, T3)
 ---
 
 # Completion Report — Fix failing and flaky unit and server tests blocking full runs
@@ -119,6 +122,29 @@ $ node --test viewer/test/server.test.js
 ## Known gaps / residual risks
 
 - Browser settings test flakes in `viewer/test/app-settings.spec.js` were split into a separate follow-up thread per D14 and are out of scope for this build.
+
+### Pre-push full run (`bash test-support/full-run.sh`)
+
+Run against verified commit `dec08d5a66681c7f6ec93c1b80b533b9216628c1` (`summary.txt`):
+
+```text
+commit dec08d5a66681c7f6ec93c1b80b533b9216628c1
+suite viewer-browser exit 1 seconds 475
+suite viewer-node exit 0 seconds 113
+suite machine exit 0 seconds 170
+suite test-support exit 0 seconds 40
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 55
+suite sudo-helper exit 0 seconds 9
+```
+
+All covered suites (`sudo-helper`, `machine`, `viewer-node`, `test-support`, `sensitivity`, `codex`, `install`) exited `0`.
+
+**Baseline failure confirmed already on `main` (`fca9c01d935a1fc986273730f990c23e46f1d59d`):**
+- `viewer-browser`: 1957 passed, 43 skipped, 1 failed — `[chromium] › test/app-handoff.spec.js:21:1 › export reason, confirmation and filename` (`viewer/test/app-handoff.spec.js:42:29`, `expect(desktopLayout.gap).toBeLessThanOrEqual(1)`: `Expected: <= 1`, `Received: 12.875`).
+- Reproduced identically against a clean archive of the comparison commit `fca9c01d935a1fc986273730f990c23e46f1d59d`:
+  `npx playwright test test/app-handoff.spec.js --project=chromium -g "export reason, confirmation and filename"` → failed at `viewer/test/app-handoff.spec.js:42:29` with `Expected: <= 1`, `Received: 12.875`.
 
 ## Remediation rounds
 
