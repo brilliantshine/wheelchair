@@ -349,6 +349,34 @@ test('scan respects depth, repository boundaries, hidden entries and symlinks', 
   );
 });
 
+test('scan revisits a directory reached earlier at the depth limit', async () => {
+  const root = await makeTemp('projects-scan-depth-');
+  await fs.mkdir(path.join(root, 'a', 'b'), { recursive: true });
+  await fs.mkdir(path.join(root, 'z-parent', 'widget', '.git'), { recursive: true });
+  await fs.mkdir(path.join(root, 'z-repo', '.git'), { recursive: true });
+  await fs.symlink(path.join(root, 'z-parent'), path.join(root, 'a', 'b', 'alias'));
+  await fs.symlink(path.join(root, 'z-repo'), path.join(root, 'a', 'b', 'repo-alias'));
+  assert.deepEqual((await p.scanProjects(root)).map((x) => x.path), [
+    path.join(root, 'a', 'b', 'repo-alias'),
+    path.join(root, 'z-parent', 'widget'),
+  ]);
+});
+
+test('browse stops listing at depth three and rejects deeper paths', async () => {
+  const root = await makeTemp('projects-browse-depth-');
+  const level3 = path.join(root, 'a', 'b', 'c');
+  const level4 = path.join(level3, 'd');
+  await fs.mkdir(level4, { recursive: true });
+  assert.deepEqual(await p.browse(new URLSearchParams({ root, path: level3 })), {
+    root,
+    path: level3,
+    parent: path.dirname(level3),
+    dirs: [],
+  });
+  await assert.rejects(p.browse(new URLSearchParams({ root, path: level4 })),
+    (e) => e.status === 400 && e.message === 'path is outside the default project folder');
+});
+
 test('duplicate index matches origins and excludes disconnected paths', async () => {
   const root = await makeTemp('projects-duplicates-');
   const one = path.join(root, 'one');
