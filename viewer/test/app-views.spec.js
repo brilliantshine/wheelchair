@@ -25,7 +25,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
     }
 
     test('features are grouped by status', async ({ page }) => {
-      await openPage(page, context, '/app/features');
+      await openPage(page, context, '/app/projects');
       const expected = {
         idea: 'idea-one', planning: 'plan-one', review: 'review-one',
         building: 'build-one', verifying: 'verify-one', done: 'done-one',
@@ -42,7 +42,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
     });
 
     test('the Needs you strip lists open cards with links to them', async ({ page }) => {
-      await openPage(page, context, '/app/features');
+      await openPage(page, context, '/app/projects');
       const strip = page.locator('#needs');
       await expect(strip).toBeVisible();
       await expect(strip.locator('.need')).toHaveCount(2);
@@ -622,3 +622,131 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
     });
   });
 }
+
+test('old Features URLs redirect to Projects preserving the query', async ({ page, request }) => {
+  const unauthenticated = await request.get(`${context.server.url}/app/features`, { maxRedirects: 0 });
+  expect(unauthenticated.status()).toBe(401);
+  const signIn = await request.get(`${context.server.url}/?token=${encodeURIComponent(context.server.token)}`, { maxRedirects: 0 });
+  const cookie = (signIn.headers()['set-cookie'] || '').split(';')[0];
+  expect(cookie).toBeTruthy();
+  for (const query of ['', '?machine=hub&project=%2Frepo%2F']) {
+    const response = await request.get(`${context.server.url}/app/features${query}`, { maxRedirects: 0, headers: { cookie } });
+    expect(response.status()).toBe(302);
+    expect(response.headers().location).toBe(`/wheelchair/app/projects${query}`);
+    expect(response.headers()['cache-control']).toBe('no-store');
+  }
+  await openPage(page, context, '/app/projects');
+  await page.goto(`${context.server.url}/app/features?machine=hub&project=%2Frepo%2F`);
+  await expect(page).toHaveURL(/\/wheelchair\/app\/projects\?machine=hub&project=%2Frepo%2F(?:&tab=work)?$/);
+});
+
+test('Projects uses a stacked sidebar at 700px and a compact selector on phones', async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 844 });
+  await openPage(page, context, '/app/projects');
+  await expect(page.locator('.home-side')).toBeVisible();
+  await expect(page.locator('#project-picker')).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.home-side')).toBeHidden();
+  await expect(page.locator('#project-picker')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('catalog uses the hub key and distinguishes exact paths on desktop and phone', async ({ page }) => {
+  const reads = [];
+  await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'hearth', hub: true, reachable: true, sessions: [] }, { machine: 'offline', reachable: false, sessions: [] }] }));
+  await page.route('**/api/new-thread*', r => { reads.push(new URL(r.request().url()).searchParams.get('machine')); return r.fulfill({ json: { found: [{ path: '/repo' }, { path: '/repo/' }], previous: [] } }); });
+  await page.route('**/api/project-tools/read', r => r.fulfill({ status: 500, json: { error: 'fixture' } }));
+  await openPage(page, context, '/app/projects?machine=hearth&project=%2Frepo%2F&tab=settings');
+  await expect(page.locator('#side-projects button[data-path="/repo"]')).toContainText('/repo');
+  await expect(page.locator('#side-projects button[data-path="/repo/"]')).toContainText('/repo/');
+  await expect(page.locator('#project-machine')).toHaveText('hearth');
+  await expect(page).toHaveURL(/machine=hub/);
+  expect(reads).toEqual(['hub']);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('#project-picker option')).toContainText(['/repo', '/repo/']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('a discovery-only selection and its tool draft survive disconnect and reconnect', async ({ page }) => {
+  let reachable = true;
+  await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'hub', hub: true, reachable, sessions: [] }] }));
+  await page.route('**/api/new-thread*', r => r.fulfill({ json: { found: [{ path: '/discovered' }], previous: [] } }));
+  await page.route('**/api/project-tools/*', r => r.fulfill({ json: { mode: 'tools', repo: 'o/n', token: { project: '/discovered', baseline: null, key_revision: 1 }, source: { state: 'ok', document: { mcpServers: { web: { type: 'http', url: 'https://example.com' } } } }, checks: {}, keys: [], references: {}, reserved: { exact: [], prefixes: [] }, waiting: [], file_warnings: [] } }));
+  await openPage(page, context, '/app/projects?machine=hub&project=%2Fdiscovered&tab=settings');
+  await page.getByRole('button', { name: 'Edit web' }).click();
+  await page.getByLabel('URL', { exact: true }).fill('https://draft.example');
+  reachable = false;
+  await expect(page.locator('#side-machines')).toContainText('hub');
+  await page.waitForTimeout(5500);
+  await expect(page.getByLabel('URL', { exact: true })).toHaveValue('https://draft.example');
+  await expect(page).toHaveURL(/project=%2Fdiscovered/);
+  reachable = true;
+  await page.waitForTimeout(5500);
+  await page.getByRole('tab', { name: 'Work' }).click();
+  await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+  await expect(page.getByLabel('URL', { exact: true })).toHaveValue('https://draft.example');
+});
+
+test('discovery refresh rejects superseded results and retries failures', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = window.setInterval;
+    window.__ticks = [];
+    window.setInterval = (fn, ms, ...args) => { if (ms === 5000) window.__ticks.push(fn); return original(fn, ms, ...args); };
+    const now = Date.now.bind(Date); window.__advance = 0; Date.now = () => now() + window.__advance;
+  });
+  let revision = 1, calls = 0, release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'hub', hub: true, reachable: true, sessions: [] }, { machine: 'off', reachable: false, sessions: [] }] }));
+  await page.route('**/api/settings/revision', r => r.fulfill({ json: { settings: `boot:${revision}` } }));
+  await page.route('**/api/settings', r => r.fulfill({ json: { settings_revision: `boot:${revision}`, saved_dirs: [], project_verification: {}, default_project_folder: revision === 1 ? '/old' : '/new' } }));
+  await page.route('**/api/new-thread*', async r => {
+    expect(new URL(r.request().url()).searchParams.get('machine')).toBe('hub');
+    const n = ++calls;
+    if (n === 1) { await held; return r.fulfill({ json: { found: [{ path: '/stale' }], previous: [] } }); }
+    if (n === 2) return r.fulfill({ json: { found: [{ path: '/fresh' }], previous: [] } });
+    if (n === 3) return r.fulfill({ status: 500, json: {} });
+    return r.fulfill({ json: { found: [{ path: '/retry' }], previous: [] } });
+  });
+  try {
+    await openPage(page, context, '/app/projects');
+    await expect.poll(() => calls).toBe(1);
+    revision = 2;
+    await page.evaluate(() => window.__ticks.forEach(fn => fn()));
+    await expect(page.locator('#side-projects')).toContainText('fresh');
+    release();
+    await page.waitForTimeout(200);
+    await expect(page.locator('#side-projects')).not.toContainText('stale');
+    await page.evaluate(() => { window.__advance += 61000; window.__ticks.forEach(fn => fn()); });
+    await expect.poll(() => calls).toBe(3);
+    await page.evaluate(() => { window.__advance += 31000; window.__ticks.forEach(fn => fn()); });
+    await expect(page.locator('#side-projects')).toContainText('retry');
+  } finally { release(); }
+});
+
+test('settings snapshots reconcile saved projects in revision order', async ({ page }) => {
+  await page.addInitScript(() => { const original = window.setInterval; window.__ticks = []; window.setInterval = (fn, ms, ...args) => { if (ms === 5000) window.__ticks.push(fn); return original(fn, ms, ...args); }; });
+  let revision = 1, calls = 0, release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'hub', hub: true, reachable: false, sessions: [] }] }));
+  await page.route('**/api/settings/revision', r => r.fulfill({ json: { settings: `boot:${revision}` } }));
+  await page.route('**/api/settings', async r => {
+    const n = ++calls;
+    if (n === 2) await held;
+    const seq = n === 1 ? 1 : n === 2 ? 2 : 3;
+    return r.fulfill({ json: { settings_revision: `boot:${seq}`, saved_dirs: [{ machine: 'hub', path: '/repo', name: ['first', 'stale', 'newest'][seq - 1] }], project_verification: {}, default_project_folder: '' } });
+  });
+  try {
+    await openPage(page, context, '/app/projects');
+    await expect(page.locator('#side-projects')).toContainText('first');
+    revision = 2;
+    await page.evaluate(() => window.__ticks.forEach(fn => fn()));
+    await expect.poll(() => calls).toBe(2);
+    revision = 3;
+    await page.evaluate(() => window.__ticks.forEach(fn => fn()));
+    await expect(page.locator('#side-projects')).toContainText('newest');
+    release();
+    await page.waitForTimeout(200);
+    await expect(page.locator('#side-projects')).toContainText('newest');
+    await expect(page.locator('#side-projects')).not.toContainText('stale');
+  } finally { release(); }
+});
