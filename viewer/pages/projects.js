@@ -1,0 +1,664 @@
+'use strict';
+
+// Projects page: the project sidebar (and phone selector), All projects, and one project's Work
+// and Settings tabs. A project is one machine plus one exact folder path; the hub's own machine
+// is always keyed 'hub'. Only what the API gives is shown.
+(() => {
+  const API = '/wheelchair/api';
+  const STAGES = [
+    ['idea', 'Idea'],
+    ['planning', 'Planning'],
+    ['review', 'Review'],
+    ['building', 'Building'],
+    ['verifying', 'Verifying'],
+    ['done', 'Done'],
+  ];
+  const KIND = { question: 'Question', needs: 'Needs you', approval: 'Plan approved' };
+  const DONE_SHOWN = 3;
+  const DISCOVERY_EVERY = 60000;
+  const DISCOVERY_RETRY = 30000;
+
+  const $ = (id) => document.getElementById(id);
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  // For labels only: identity always uses the exact stored path.
+  function base(p) { return String(p || '').split('/').filter(Boolean).pop() || String(p || ''); }
+  const keyOf = (machine, path) => JSON.stringify([machine, path]);
+
+  // ---- data -----------------------------------------------------------------------------
+
+  let features = null;      // the last accepted /features
+  let threads = [];
+  let groups = [];          // the last successful /sessions
+  let sessionsSettled = false;
+  let sessionsOk = false;
+  let hubAliases = new Set();
+  let hubName = '';
+  let settings = null;      // the last accepted /settings snapshot
+  let verification = {};    // path -> level, as last saved or read
+  let lastSettingsRev = null;
+  const discovery = new Map(); // machine -> { seq, found, previous, due }
+  let reachable = [];
+  let reachableKey = null;
+
+  // ---- page state -----------------------------------------------------------------------
+
+  const params = new URLSearchParams(location.search);
+  const wanted = { machine: params.get('machine') || '', path: params.get('project') || '' };
+  // null is All projects.
+  let selection = wanted.machine && wanted.path ? { ...wanted } : null;
+  let tab = params.get('tab') === 'settings' ? 'settings' : 'work';
+  // A link naming a machine other than 'hub' may use the hub's hostname; wait for /sessions
+  // before mounting Project tools under it.
+  let aliasPending = Boolean(selection && selection.machine !== 'hub');
+  let doneOpen = false;
+  let busy = false;         // a Project tools save is in flight: no project switching
+  let mounted = null;       // { key, handle }
+  let movedNotice = !selection && params.get('from') === 'tools';
+
+  const canon = (machine) => (!machine || machine === 'hub' || hubAliases.has(machine) ? 'hub' : machine);
+  const machineName = (machine) => (machine === 'hub' ? hubName || 'hub' : machine);
+
+  function syncUrl() {
+    const query = new URLSearchParams();
+    if (selection) {
+      query.set('machine', selection.machine);
+      query.set('project', selection.path);
+      query.set('tab', tab);
+    }
+    const text = query.toString();
+    history.replaceState(history.state, '', location.pathname + (text ? `?${text}` : ''));
+  }
+
+  function select(next) {
+    if (busy) return;
+    selection = next;
+    aliasPending = false;
+    tab = selection ? tab : 'work';
+    if (selection) movedNotice = false;
+    syncUrl();
+    refreshView();
+  }
+
+  // Switching project from the sidebar or selector opens its Work tab.
+  function choose(entry) {
+    if (busy) return;
+    const same = entry && selection && keyOf(entry.machine, entry.path) === keyOf(selection.machine, selection.path);
+    if (!same) tab = 'work';
+    select(entry ? { machine: entry.machine, path: entry.path } : null);
+  }
+
+  // ---- catalog --------------------------------------------------------------------------
+
+  function threadIndex() {
+    const byId = new Map();
+    for (const t of threads) byId.set(t.id, t);
+    return byId;
+  }
+  const threadKey = (t) => (t && t.project ? keyOf(canon(t.machine), t.project) : null);
+
+  function buildCatalog(byId) {
+    const entries = new Map();
+    const touch = (machine, path) => {
+      if (typeof path !== 'string' || !path) return null;
+      const key = keyOf(machine, path);
+      if (!entries.has(key)) entries.set(key, { key, machine, path, saved: '', active: 0, needs: 0 });
+      return entries.get(key);
+    };
+    // Until the first /sessions answer the hub's hostname is not known, so nothing is listed.
+    if (sessionsSettled) {
+      // The assistant and project leads are conversations, not work in a project.
+      for (const t of threads) if (!t.assistant && !t.project_lead) touch(canon(t.machine), t.project);
+      for (const dir of settings?.saved_dirs || []) {
+        const entry = touch(canon(dir.machine), dir.path);
+        if (entry && !entry.saved) entry.saved = dir.name || '';
+      }
+      for (const [machine, found] of discovery) {
+        for (const item of found.found) touch(machine, item.path);
+        for (const path of found.previous) touch(machine, path);
+      }
+    }
+    // The selected project stays listed even when nothing else names it.
+    if (selection) touch(selection.machine, selection.path);
+
+    let active = 0;
+    for (const [stage] of STAGES) {
+      if (stage === 'done') continue;
+      for (const f of features?.[stage] || []) {
+        active += 1;
+        const entry = entries.get(threadKey(byId.get(f.id)));
+        if (entry) entry.active += 1;
+      }
+    }
+    for (const n of features?.needs || []) {
+      const entry = entries.get(threadKey(byId.get(n.thread_id)));
+      if (entry) entry.needs += 1;
+    }
+
+    const list = [...entries.values()];
+    const labels = new Map();
+    for (const entry of list) {
+      entry.label = entry.saved || base(entry.path);
+      if (!labels.has(entry.label)) labels.set(entry.label, []);
+      labels.get(entry.label).push(entry);
+    }
+    // Two rows with one label are told apart by machine, and by exact path on one machine.
+    for (const entry of list) {
+      const twins = labels.get(entry.label);
+      const parts = [];
+      if (twins.length > 1) {
+        if (twins.some((other) => other.machine !== entry.machine)) parts.push(machineName(entry.machine));
+        if (twins.some((other) => other !== entry && other.machine === entry.machine)) parts.push(entry.path);
+      }
+      entry.sub = parts.join(' · ');
+    }
+    const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+    list.sort((a, b) => compare(a.label.toLowerCase(), b.label.toLowerCase())
+      || compare(a.machine, b.machine) || compare(a.path, b.path));
+    return { list, active, needs: (features?.needs || []).length };
+  }
+
+  // ---- rendering ------------------------------------------------------------------------
+
+  // Repaint a part only when what it shows changed, so a poll keeps focus and open menus.
+  const painted = new Map();
+  function paint(name, shown, build) {
+    const signature = JSON.stringify(shown);
+    if (painted.get(name) === signature) return;
+    painted.set(name, signature);
+    build();
+  }
+
+  function renderSideProjects(catalog) {
+    const selected = selection ? keyOf(selection.machine, selection.path) : '';
+    paint('projects', [catalog, selected, busy], () => {
+      const root = $('side-projects');
+      const focused = root.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+      const row = (entry, label, sub, active, needs) => {
+        const key = entry ? entry.key : '';
+        const button = el('button', `side-row${selected === key ? ' on' : ''}`);
+        button.type = 'button';
+        button.dataset.key = key;
+        if (entry) { button.dataset.machine = entry.machine; button.dataset.path = entry.path; button.title = entry.path; }
+        button.disabled = busy;
+        button.setAttribute('aria-pressed', String(selected === key));
+        const name = el('span', 'side-name', label);
+        if (sub) name.append(el('small', 'side-sub', sub));
+        const count = el('span', 'side-count', String(active));
+        if (needs) count.append(el('span', 'warn', ` · ${needs} ${needs === 1 ? 'needs' : 'need'} you`));
+        button.append(name, count);
+        button.addEventListener('click', () => choose(entry));
+        return button;
+      };
+      root.replaceChildren(row(null, 'All projects', '', catalog.active, catalog.needs),
+        ...catalog.list.map((e) => row(e, e.label, e.sub, e.active, e.needs)));
+      if (focused !== null) [...root.children].find((n) => n.dataset.key === focused)?.focus();
+    });
+  }
+
+  function renderPicker(catalog) {
+    const selected = selection ? keyOf(selection.machine, selection.path) : '';
+    const options = catalog.list.map((e) => [e.key, e.sub ? `${e.label} · ${e.sub}` : e.label]);
+    const current = catalog.list.find((e) => e.key === selected);
+    paint('picker', [options, selected, busy, current && (current.sub || machineName(current.machine))], () => {
+      const picker = $('project-picker');
+      picker.replaceChildren(...[['', 'All projects'], ...options].map(([value, text]) => {
+        const option = el('option', '', text);
+        option.value = value;
+        return option;
+      }));
+      picker.value = selected;
+      picker.disabled = busy;
+      $('picker-name').textContent = current ? current.label : 'All projects';
+      $('picker-sub').textContent = current ? `· ${current.sub || machineName(current.machine)}` : '';
+    });
+  }
+
+  function renderSideMachines() {
+    paint('machines', groups, () => {
+      const root = $('side-machines');
+      root.replaceChildren();
+      for (const group of groups) {
+        const row = el('a', `side-row machine${group.reachable ? '' : ' down'}`);
+        row.href = '/wheelchair/app/agents';
+        row.append(el('span', `dotmark ${group.reachable ? 'green' : ''}`), el('span', 'side-name', group.machine));
+        if (group.hub) row.append(el('span', 'pill', 'hub'));
+        else {
+          const n = (group.sessions || []).filter((s) => s.managed !== false).length;
+          row.append(el('span', 'side-count', group.reachable ? `${n} ${n === 1 ? 'session' : 'sessions'}` : 'unreachable'));
+        }
+        root.append(row);
+      }
+    });
+  }
+
+  function threadHref(id, cardId) {
+    const root = `/wheelchair/app/thread?id=${encodeURIComponent(id)}`;
+    return cardId ? `${root}#card-${encodeURIComponent(cardId)}` : root;
+  }
+  const stageName = (key) => (STAGES.find((s) => s[0] === key) || [])[1] || '';
+
+  // What each thread shows on a card: its folder name, slug, title and stage.
+  function cardInfo(byId) {
+    const info = new Map();
+    for (const t of threads) info.set(t.id, { project: base(t.project), title: t.title || t.slug || '', slug: t.slug || '' });
+    for (const [stage] of STAGES) {
+      for (const f of features?.[stage] || []) {
+        info.set(f.id, { ...info.get(f.id), project: base(f.project), slug: f.slug, stage });
+      }
+    }
+    return info;
+  }
+
+  function renderWork(byId) {
+    const selected = selection ? keyOf(selection.machine, selection.path) : '';
+    const keep = (id) => !selected || threadKey(byId.get(id)) === selected;
+    const info = cardInfo(byId);
+    const waiting = new Set((features?.needs || []).map((n) => n.thread_id));
+    const needs = (features?.needs || []).filter((n) => keep(n.thread_id)).map((item) => {
+      const about = info.get(item.thread_id) || {};
+      return {
+        kind: item.kind,
+        title: item.title,
+        href: threadHref(item.thread_id, item.card_id),
+        eyebrow: [KIND[item.kind] || item.kind, stageName(about.stage)].filter(Boolean).join(' · '),
+        where: [about.project, about.slug].filter(Boolean).join(' / '),
+      };
+    });
+    const stages = STAGES.map(([key, title]) => ({
+      key,
+      title,
+      items: (features?.[key] || []).filter((f) => keep(f.id)).map((f) => ({
+        href: threadHref(f.id),
+        title: info.get(f.id)?.title || f.slug,
+        meta: selected ? f.slug : `${base(f.project)} / ${f.slug}`,
+        waiting: waiting.has(f.id),
+        status: f.status || key,
+      })),
+    }));
+
+    paint('needs', needs, () => {
+      const list = $('needs-list');
+      list.replaceChildren();
+      for (const item of needs) {
+        const row = el('li', 'need');
+        row.dataset.kind = item.kind;
+        const link = el('a', 'v-link');
+        link.href = item.href;
+        link.append(el('span', 'eyebrow warn', item.eyebrow), el('span', 'need-title', item.title));
+        if (item.where) link.append(el('span', 'need-meta', item.where));
+        row.append(link);
+        list.append(row);
+      }
+      $('needs').hidden = needs.length === 0;
+      $('needs-sub').textContent = needs.length === 1 ? '1 thing is waiting.' : `${needs.length} things are waiting.`;
+    });
+
+    paint('stages', [stages, doneOpen], () => {
+      const root = $('groups');
+      root.replaceChildren();
+      for (const stage of stages) {
+        const { key, items } = stage;
+        const group = el('section', `v-group${items.length ? '' : ' empty'}`);
+        group.dataset.stage = key;
+        const head = el('div', 'stage-head');
+        head.append(el('h3', '', stage.title), el('span', 'stage-count', String(items.length)));
+        group.append(head);
+        const list = el('ul', 'v-list');
+        const collapsed = key === 'done' && !doneOpen && items.length > DONE_SHOWN;
+        for (const item of collapsed ? items.slice(0, DONE_SHOWN) : items) {
+          const row = el('li', 'v-card feature');
+          const link = el('a', 'v-link');
+          link.href = item.href;
+          link.append(el('span', 'feature-title', item.title),
+            item.waiting ? el('span', 'feature-state warn', 'Waiting on you') : el('span', 'feature-state', item.status),
+            el('span', 'feature-meta', item.meta));
+          row.append(link);
+          list.append(row);
+        }
+        group.append(list);
+        if (key === 'done' && items.length > DONE_SHOWN) {
+          const more = el('button', 'link show-all', doneOpen ? 'Show fewer' : `Show all ${items.length}`);
+          more.type = 'button';
+          more.addEventListener('click', () => {
+            doneOpen = !doneOpen;
+            refreshView();
+            root.querySelector('.show-all')?.focus();
+          });
+          group.append(more);
+        }
+        root.append(group);
+      }
+    });
+    $('empty').hidden = !features || stages.some((s) => s.items.length > 0);
+  }
+
+  function renderHead(catalog) {
+    $('project-head').hidden = !selection;
+    $('moved-notice').hidden = !movedNotice;
+    const work = $('panel-work');
+    const settingsPanel = $('panel-settings');
+    work.hidden = Boolean(selection) && tab !== 'work';
+    settingsPanel.hidden = !selection || tab !== 'settings';
+    if (selection) {
+      work.setAttribute('role', 'tabpanel');
+      work.setAttribute('aria-labelledby', 'tab-work');
+    } else {
+      work.removeAttribute('role');
+      work.removeAttribute('aria-labelledby');
+      return;
+    }
+    const entry = catalog.list.find((e) => e.key === keyOf(selection.machine, selection.path));
+    $('project-name').textContent = entry.label;
+    $('project-path').textContent = selection.path;
+    $('project-machine').textContent = machineName(selection.machine);
+    for (const button of document.querySelectorAll('.proj-tabs [role="tab"]')) {
+      button.setAttribute('aria-selected', String(button.dataset.tab === tab));
+    }
+  }
+
+  // ---- verification default -------------------------------------------------------------
+
+  const saves = new Map(); // path -> { queue, ticket, pending, text, bad }
+  let inFlightVerificationWrites = 0;
+  let writeGen = 0;
+  const saveOf = (path) => {
+    if (!saves.has(path)) saves.set(path, { queue: Promise.resolve(), ticket: 0, pending: null, text: '', bad: false });
+    return saves.get(path);
+  };
+  const savedLevel = (path) => (Object.hasOwn(verification, path) ? verification[path] : 'full');
+
+  function renderVerification(catalog) {
+    if (!selection) return;
+    const { path, machine } = selection;
+    const save = saveOf(path);
+    const level = save.pending || (settings ? savedLevel(path) : '');
+    for (const button of $('verify-levels').children) {
+      button.disabled = !settings;
+      button.setAttribute('aria-checked', String(button.dataset.value === level));
+    }
+    const status = $('verify-status');
+    status.className = `note${save.bad ? ' bad' : ''}`;
+    if (status.textContent !== save.text) status.textContent = save.text;
+    const others = [...new Set(catalog.list.filter((e) => e.path === path && e.machine !== machine).map((e) => machineName(e.machine)))];
+    $('verify-shared').hidden = others.length === 0;
+    $('verify-shared').textContent = others.length ? `Shared with ${others.join(', ')} (same path).` : '';
+  }
+
+  function saveVerification(path, level) {
+    const save = saveOf(path);
+    const ticket = ++save.ticket;
+    save.pending = level;
+    save.text = '';
+    save.bad = false;
+    refreshView();
+    save.queue = save.queue.then(async () => {
+      // A later click replaces this one.
+      if (ticket !== save.ticket) return;
+      let failure = '';
+      if (savedLevel(path) !== level) {
+        inFlightVerificationWrites += 1;
+        writeGen += 1;
+        try {
+          const response = await fetch(`${API}/settings/project-verification`, {
+            method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: path, verification: level }),
+          }).catch(() => { throw new Error('Could not reach the hub.'); });
+          const body = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(body.detail || body.error || body.message || `http ${response.status}`);
+          const next = { ...verification };
+          if (level === 'full') delete next[path];
+          else Object.defineProperty(next, path, { value: level, writable: true, enumerable: true, configurable: true });
+          verification = next;
+          if (ticket === save.ticket) save.text = 'Saved';
+        } catch (e) {
+          failure = e.message;
+          // The hub may have committed before the answer was lost: reread on the next poll.
+          lastSettingsRev = null;
+        } finally {
+          writeGen += 1;
+          inFlightVerificationWrites -= 1;
+        }
+      }
+      if (ticket === save.ticket) {
+        save.pending = null;
+        if (failure) { save.text = failure; save.bad = true; }
+      }
+      refreshView();
+    });
+  }
+
+  // ---- project tools --------------------------------------------------------------------
+
+  // One mount per selected project, made when its Settings tab is first shown and kept (hidden)
+  // while its Work tab is open, so drafts and saves survive.
+  function syncTools() {
+    const key = selection ? keyOf(selection.machine, selection.path) : '';
+    if (mounted && mounted.key !== key) {
+      const old = mounted;
+      mounted = null;
+      busy = false;
+      old.handle?.destroy?.();
+      old.host.remove();
+    }
+    if (mounted || !selection || tab !== 'settings' || aliasPending || !window.ProjectTools) return;
+    const host = el('div');
+    const mount = { key, host, handle: null };
+    mounted = mount;
+    $('project-tools').append(host);
+    mount.handle = window.ProjectTools.render(host, {
+      machine: selection.machine,
+      path: selection.path,
+      onBusyChange: (value) => {
+        if (mounted !== mount || busy === Boolean(value)) return;
+        busy = Boolean(value);
+        refreshView();
+      },
+    });
+  }
+
+  function refreshView() {
+    syncTools();
+    const byId = threadIndex();
+    const catalog = buildCatalog(byId);
+    renderSideProjects(catalog);
+    renderPicker(catalog);
+    renderSideMachines();
+    renderHead(catalog);
+    renderWork(byId);
+    renderVerification(catalog);
+  }
+
+  // ---- loading --------------------------------------------------------------------------
+
+  async function json(path) {
+    const response = await fetch(`${API}${path}`);
+    if (!response.ok) throw new Error(`${path.slice(1)} ${response.status}`);
+    return response.json();
+  }
+
+  // Each endpoint orders its own answers, so a fast one never drops a slower one.
+  const issued = { features: 0, threads: 0, sessions: 0 };
+  const accepted = { features: 0, threads: 0, sessions: 0 };
+  async function ordered(name, path, apply, fail) {
+    const seq = ++issued[name];
+    let body;
+    try {
+      body = await json(path);
+    } catch (failure) {
+      if (seq > accepted[name]) fail?.(failure);
+      return;
+    }
+    if (seq <= accepted[name]) return;
+    accepted[name] = seq;
+    apply(body);
+  }
+
+  function loadFeatures() {
+    return ordered('features', '/features', (body) => {
+      features = body;
+      $('error').hidden = true;
+      refreshView();
+    }, (failure) => {
+      $('error').textContent = `Could not load features: ${failure.message}`;
+      $('error').hidden = false;
+    });
+  }
+
+  // A thread stored under 'hub' names the hub's hostname in machine_key.
+  function learnAliases() {
+    for (const t of threads) if (t.machine === 'hub' && t.machine_key) hubAliases.add(t.machine_key);
+  }
+
+  function loadThreads() {
+    return ordered('threads', '/threads?view=list', (body) => {
+      threads = body.threads || [];
+      learnAliases();
+      refreshView();
+    });
+  }
+
+  // A selection made before the hub's hostname was known moves to 'hub' once /sessions has
+  // answered; a Project tools save in flight puts that off to a later poll.
+  function settleAlias() {
+    if (sessionsOk && !busy && selection && canon(selection.machine) !== selection.machine) {
+      selection = { machine: canon(selection.machine), path: selection.path };
+      syncUrl();
+    }
+    aliasPending = false;
+  }
+
+  function loadSessions() {
+    return ordered('sessions', '/sessions', (body) => {
+      if (!Array.isArray(body)) return;
+      groups = body;
+      sessionsSettled = true;
+      sessionsOk = true;
+      const hubs = groups.filter((g) => g.hub === true);
+      hubName = hubs[0]?.machine || '';
+      hubAliases = new Set(hubs.map((g) => g.machine));
+      learnAliases();
+      settleAlias();
+      syncReachable();
+      refreshView();
+    }, () => {
+      // Keep the last machine list and discovery; only stop waiting for it.
+      sessionsSettled = true;
+      settleAlias();
+      refreshView();
+    });
+  }
+
+  const parseRev = (token) => {
+    const found = /^([^:]+):(\d+)$/.exec(token || '');
+    return found ? { boot: found[1], seq: Number(found[2]) } : null;
+  };
+  const isOlderRev = (incoming, current) => {
+    const a = parseRev(incoming), b = parseRev(current);
+    return Boolean(a && b && a.boot === b.boot && a.seq < b.seq);
+  };
+
+  async function loadSettings() {
+    const pollStartGen = writeGen;
+    let next;
+    try { next = await json('/settings'); } catch { return; }
+    if (isOlderRev(next.settings_revision, settings?.settings_revision)) return;
+    const previous = settings;
+    settings = next;
+    // A poll that overlaps a write leaves the revision unacknowledged, so the next one rereads.
+    if (inFlightVerificationWrites === 0 && writeGen === pollStartGen) {
+      verification = next.project_verification || {};
+      if (next.settings_revision) lastSettingsRev = next.settings_revision;
+    }
+    if (previous && previous.default_project_folder !== next.default_project_folder) reachable.forEach(discover);
+    refreshView();
+  }
+
+  async function checkSettings() {
+    let rev;
+    try { rev = await json('/settings/revision'); } catch { return; }
+    if (!settings || rev.settings !== lastSettingsRev) await loadSettings();
+  }
+
+  // ---- discovery ------------------------------------------------------------------------
+
+  const discoveryOf = (machine) => {
+    if (!discovery.has(machine)) discovery.set(machine, { seq: 0, found: [], previous: [], due: 0 });
+    return discovery.get(machine);
+  };
+
+  async function discover(machine) {
+    const entry = discoveryOf(machine);
+    const seq = ++entry.seq;
+    entry.due = Date.now() + DISCOVERY_EVERY;
+    let body;
+    try {
+      body = await json(`/new-thread?machine=${encodeURIComponent(machine)}`);
+    } catch {
+      if (seq === entry.seq) entry.due = Date.now() + DISCOVERY_RETRY;
+      return;
+    }
+    if (seq !== entry.seq) return;
+    entry.found = Array.isArray(body.found) ? body.found : [];
+    entry.previous = Array.isArray(body.previous) ? body.previous : [];
+    if (body.found_error) entry.due = Date.now() + DISCOVERY_RETRY;
+    refreshView();
+  }
+
+  function syncReachable() {
+    const names = groups.length ? groups.filter((g) => g.reachable === true).map((g) => canon(g.machine)) : ['hub'];
+    const next = [...new Set(names)].sort();
+    for (const [machine, entry] of discovery) {
+      if (next.includes(machine)) continue;
+      entry.seq += 1;
+      entry.found = [];
+      entry.previous = [];
+    }
+    const nextKey = JSON.stringify(next);
+    const changed = nextKey !== reachableKey;
+    reachable = next;
+    reachableKey = nextKey;
+    if (changed) reachable.forEach(discover);
+  }
+
+  function tick() {
+    loadFeatures();
+    loadThreads();
+    loadSessions();
+    checkSettings();
+    for (const machine of reachable) if (Date.now() >= discoveryOf(machine).due) discover(machine);
+  }
+
+  // ---- start ----------------------------------------------------------------------------
+
+  $('project-picker').addEventListener('change', (event) => {
+    const picker = event.target;
+    if (busy) { picker.value = selection ? keyOf(selection.machine, selection.path) : ''; return; }
+    if (!picker.value) { choose(null); return; }
+    const [machine, path] = JSON.parse(picker.value);
+    choose({ machine, path });
+  });
+  for (const button of document.querySelectorAll('.proj-tabs [role="tab"]')) {
+    button.addEventListener('click', () => {
+      if (!selection) return;
+      tab = button.dataset.tab;
+      syncUrl();
+      refreshView();
+    });
+  }
+  for (const button of $('verify-levels').children) {
+    button.addEventListener('click', () => { if (selection) saveVerification(selection.path, button.dataset.value); });
+  }
+  $('moved-dismiss').addEventListener('click', () => { movedNotice = false; refreshView(); });
+
+  if (params.has('from')) syncUrl();
+  refreshView();
+  loadFeatures();
+  loadThreads();
+  loadSessions();
+  loadSettings();
+  window.wcPoller(tick, 5000);
+})();

@@ -2,6 +2,7 @@
 
 module.exports = [
   'app-settings-hold.spec.js', // Settings scroll anchoring.
+  'app-project-tools.spec.js', // Horizontal scroll containment and phone layout.
   'app-settings.spec.js', // Horizontal scroll containment.
   'app-harnesses.spec.js', // Horizontal scroll containment.
   'app-accounts.spec.js', // Horizontal scroll containment.

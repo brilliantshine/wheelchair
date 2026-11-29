@@ -111,7 +111,7 @@ test('shared pages and standalone or framed documents use the expected appearanc
   const framedRequests = [];
   page.on('request', request => { if (request.frame() !== page.mainFrame() && request.url().includes('/settings/background')) framedRequests.push(request.url()); });
   const pages = [
-    ['/app/features', '.section-head:visible'], ['/app/threads', '.col-list'],
+    ['/app/projects', '.section-head:visible'], ['/app/threads', '.col-list'],
     [`/app/thread?id=${thread.id}`, '#composer'], ['/app/new', '#new-form'],
     [`/app/agents?lead=${thread.id}`, '.agents-heading'], ['/app/settings#you', '.background-editor .box'],
     ['/app/terminal?login=default-claude&machine=hub', '.term-bar'],
@@ -123,7 +123,7 @@ test('shared pages and standalone or framed documents use the expected appearanc
   for (const [url, surface] of pages) {
     await page.goto(ctx.server.url + url);
     await active(page); await solid(page.locator(surface).first());
-    if (url === '/app/features') {
+    if (url === '/app/projects') {
       await solid(page.locator('.v-group.empty .stage-head').first());
       for (const sel of ['.section-head', '.stage-head']) {
         const s = await page.locator(sel).first().evaluate((el) => { const cs = getComputedStyle(el); return { r: parseFloat(cs.borderTopLeftRadius), p: parseFloat(cs.paddingLeft) }; });
