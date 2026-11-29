@@ -1,6 +1,6 @@
 ---
 slug: graphs-to-artifacts
-status: implementing
+status: verifying
 created: 2026-11-28
 ---
 
@@ -321,7 +321,7 @@ flowchart LR
 | T2 | Card schema, CLI validation, hub canonicalization & handoff | `viewer/app/card.js`, `viewer/app/cards.js`, `viewer/app/handoff.js`, `viewer/test/app-mockup-cards.test.js`, `viewer/test/app-chat.test.js`, `viewer/test/app-handoff.test.js` | standard / gpt-6.1-terra | wc-a581ac34788a-worker-2 | `node --test viewer/test/app-mockup-cards.test.js viewer/test/app-chat.test.js viewer/test/app-handoff.test.js` | done |
 | T3 | Hub archived routes, git lookups & API docs | `viewer/app/routes.js`, `viewer/app/threads.js`, `viewer/app/API.md`, `viewer/test/routes.test.js`, `viewer/test/app-asides.test.js` | standard / gpt-6.1-terra | wc-a581ac34788a-worker-3 | `node --test viewer/test/routes.test.js viewer/test/app-asides.test.js` | done |
 | T4 | Protocol docs, sensitivity, test-support, README & viewer router | `protocol/`, `sensitivity/test/run.sh`, `test-support/pick-tests.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `README.md`, `viewer/AGENTS.md` | standard / gpt-6.1-terra | wc-a581ac34788a-worker-4 | `bash sensitivity/test/run.sh && node --test test-support/test/*.test.js` | done |
-| T5 | Browser UI, styles, picture rendering, protocol contract test & browser specs | `viewer/pages/diagram.js`, `viewer/pages/thread.js`, `viewer/pages/picture.js`, `viewer/pages/picture-export.js`, `viewer/pages/aside.js`, `viewer/pages/thread.css`, `viewer/test/protocol-rules.test.js`, `viewer/test/app-mockups.spec.js`, `viewer/test/app-diagrams-uploads.spec.js`, `viewer/test/app-picture-download.spec.js`, `viewer/test/app-threads.spec.js`, `viewer/test/app-chat-stability.spec.js`, `viewer/test/app-pictures.spec.js`, `viewer/test/app-spot-comment.spec.js`, `viewer/test/browser.spec.js` | standard / claude-sonnet-5-5 | wc-a581ac34788a-worker-5 | `node --test viewer/test/protocol-rules.test.js` and `npm --prefix viewer run test:browser -- app-mockups.spec.js app-diagrams-uploads.spec.js app-picture-download.spec.js app-threads.spec.js app-chat-stability.spec.js app-pictures.spec.js app-spot-comment.spec.js browser.spec.js` | in-progress |
+| T5 | Browser UI, styles, picture rendering, protocol contract test & browser specs | `viewer/pages/diagram.js`, `viewer/pages/thread.js`, `viewer/pages/picture.js`, `viewer/pages/picture-export.js`, `viewer/pages/aside.js`, `viewer/pages/thread.css`, `viewer/test/protocol-rules.test.js`, `viewer/test/app-mockups.spec.js`, `viewer/test/app-diagrams-uploads.spec.js`, `viewer/test/app-picture-download.spec.js`, `viewer/test/app-threads.spec.js`, `viewer/test/app-chat-stability.spec.js`, `viewer/test/app-pictures.spec.js`, `viewer/test/app-spot-comment.spec.js`, `viewer/test/browser.spec.js` | standard / claude-sonnet-5-5 | wc-a581ac34788a-worker-5 | `node --test viewer/test/protocol-rules.test.js` and `npm --prefix viewer run test:browser -- app-mockups.spec.js app-diagrams-uploads.spec.js app-picture-download.spec.js app-threads.spec.js app-chat-stability.spec.js app-pictures.spec.js app-spot-comment.spec.js browser.spec.js` | done |
 
 ## Log
 
@@ -336,3 +336,10 @@ flowchart LR
 - 2026-11-28 — Choice: T4, `test-support/pick-tests.js`: brace alternatives compile through the existing glob parser, so wildcard characters within alternatives retain glob semantics.
 - 2026-11-28 — T4 accepted (band: self): protocol docs moved to `protocol/artifacts.md` with `protocol/graphs.md` stub, sensitivity/routers/README/test-map updated, and `sensitivity/test/run.sh` (67/67) + `test-support/test/*.test.js` (41/41) passing, merged from `wc-a581ac34788a-w4`.
 - 2026-11-28 — T2 accepted (band: scout): canonical `artifact` card schema, `legacyKinds` export, `image.mockup.artifact`, hub canonicalization on `ENOENT` fallback, handoff support, and 63/63 passing tests merged from `wc-a581ac34788a-w2`.
+- 2026-11-28 — Choice: T5, `viewer/pages/picture-export.js`: kept the trailing period on the new export error (`'The artifact could not be drawn to an image.'`), matching its neighbours.
+- 2026-11-28 — Choice: T5, `viewer/pages/diagram.js`: exported `artifactName` and `artifactDir` on `WCDiagram` so thread and picture pages share them, and updated `mockup()` iframe fallback title to `spec.title || artifactName(spec)`.
+- 2026-11-28 — Choice: T5, `viewer/pages/thread.js`: `spotButton` takes the object holding `artifact`/`graph` instead of a name string; extracted `isArtifact` helper; updated untitled-card sidebar fallback to `c.title || window.WCDiagram.artifactName(c)`.
+- 2026-11-28 — Choice: T5, `viewer/pages/picture.js`: kept `' (' + e.message + ').'` suffix in `'Could not load this artifact (' + e.message + ').'`.
+- 2026-11-28 — Choice: T5, browser tests: added new artifact coverage to `app-pictures.spec.js` and `app-spot-comment.spec.js` rather than a new spec file.
+- 2026-11-28 — T5 accepted (band: bigger-scout): browser UI, styles, picture rendering, `protocol-rules.test.js` (47/47), and targeted Playwright suite (384/384) merged from `wc-a581ac34788a-w5`; followed up by replacing `os.tmpdir()` in `app-pictures.spec.js` with `makeTemp` from `test-support/run-dir.js` per `viewer/AGENTS.md:104`.
+- 2026-11-28 — Wrote `COMPLETION.md`, set `status: verifying`, and starting Attempt 1 verification (Claude + GPT verifiers) plus background full run.
