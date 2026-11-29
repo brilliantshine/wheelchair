@@ -29,5 +29,5 @@ Once a project appears in Wheelchair—whether added as a saved folder, found by
 
 ## Constraints
 
-- Disconnecting a project must never delete or alter the user's repository or working files on disk.
+- Disconnecting a project must never delete or modify the user's project folder or working files on disk. (Archiving active threads uses Wheelchair's standard archive, which saves uncommitted thread work as `WIP: archived` commits on the thread's `wc/<thread-id>` branch and removes Wheelchair's own linked thread worktrees.)
 - The control and confirmation flow must work on both desktop and phone screens.
