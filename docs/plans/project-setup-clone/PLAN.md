@@ -1,6 +1,6 @@
 ---
 slug: project-setup-clone
-status: implementing
+status: verifying
 created: 2026-11-29
 ---
 
@@ -425,7 +425,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Machine-side project setup, cloning, browsing, and duplicate detection (§1) — escalated to effort high after attempt 1 left test matrix incomplete and had 5 edge-case bugs | `machine/lib/projects.js`, `machine/service.js`, `machine/API.md`, `machine/AGENTS.md`, `machine/test/projects-setup.test.js`, `machine/test/service.test.js` | standard + high (gpt / gpt-6.1-terra) | `wc-8daac2213fc6-worker-4` | `node --test machine/test/projects-setup.test.js machine/test/service.test.js` && `node --test machine/test/name-guard.test.js` | done |
 | T2 | Hub routes for project setup, clone, browse, and duplicate-aware saved-dirs (§2) | `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/helpers/app-machine.js`, `viewer/test/project-setup.test.js` | standard (gpt / gpt-6.1-terra) | `wc-8daac2213fc6-worker-2` | `node --test viewer/test/project-setup.test.js viewer/test/app-new-thread.test.js viewer/test/app-remove-project.test.js` && `node --test machine/test/name-guard.test.js` | done |
-| T3 | New thread setup/clone/browse/duplicate UI, Projects link, and browser specs (§3) | `viewer/pages/new.html`, `viewer/pages/new.css`, `viewer/pages/new.js`, `viewer/pages/projects.html`, `viewer/pages/projects.js`, `viewer/test/app-new-thread.spec.js`, `viewer/test/project-setup.spec.js`, `viewer/test/firefox-specs.js` | standard (claude / claude-sonnet-5-5) | `wc-8daac2213fc6-worker-3` | `npm --prefix viewer run test:browser -- project-setup.spec.js app-new-thread.spec.js browser.spec.js` && `node --test machine/test/name-guard.test.js` | in-progress |
+| T3 | New thread setup/clone/browse/duplicate UI, Projects link, and browser specs (§3) | `viewer/pages/new.html`, `viewer/pages/new.css`, `viewer/pages/new.js`, `viewer/pages/projects.html`, `viewer/pages/projects.js`, `viewer/test/app-new-thread.spec.js`, `viewer/test/project-setup.spec.js`, `viewer/test/firefox-specs.js` | standard (claude / claude-sonnet-5-5) | `wc-8daac2213fc6-worker-3` | `npm --prefix viewer run test:browser -- project-setup.spec.js app-new-thread.spec.js browser.spec.js` && `node --test machine/test/name-guard.test.js` | done |
 
 ## Log
 
@@ -439,3 +439,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 - 2026-11-29 — T2 accepted (band: scout): hub routes, app-machine double, and hub API tests passed (36/36 + 2/2 name-guard).
 - 2026-11-29 — Choice: T1, machine/lib/projects.js: `parseGitHubRepo` allows optional `.git` and trailing `/` on `owner/repo` shorthand; `runWithDeadline` sets `GIT_TERMINAL_PROMPT=0` and ignores stdin; `machine/service.js` retains existing inline `expand`/`check` error strings on `GET /v1/projects`.
 - 2026-11-29 — T1 accepted (band: self): machine setup/clone/browse/duplicate routes, docs, and tests passed (149/149 + 2/2 name-guard).
+- 2026-11-29 — Choice: T3, viewer/pages/new.html & new.css: setup card wrapped in `.saved` to preserve background surface; phone controls >= 44px tall.
+- 2026-11-29 — Choice: T3, viewer/pages/new.js: plain Save keeps card open while non-duplicate Init/Clone folds it; duplicate keeps typed inputs and scrolls notice into view; Browse always starts at default folder and toggles/closes on tab/fold; `?machine=` falls back to `hub` when unknown; same-named found projects show path relative to default folder.
+- 2026-11-29 — Choice: T3, viewer/pages/projects.html: placed "New project / Clone" link as a small button at the top of the main column.
+- 2026-11-29 — T3 accepted (band: self): New thread setup/clone/browse/duplicate UI, Projects link, and browser specs passed (208/208 Chromium+Firefox + 2/2 name-guard); 12 screenshots posted as image cards. Fixed `viewer/test/app-remove-project.spec.js:123` (`/app/new` -> `/app/new?setup=saved`).
