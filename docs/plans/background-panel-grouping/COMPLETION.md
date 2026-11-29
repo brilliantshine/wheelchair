@@ -1,8 +1,14 @@
 ---
 slug: background-panel-grouping
 date: 2026-11-28
-implemented-by: standard / claude-sonnet-5-5 (T1, T2)
-verified-by: []
+implemented-by: standard / claude-sonnet-5-5 (T1, T2, R1)
+verified-by:
+  - round: 1
+    lane: gpt / gpt-6.2-sol
+    checks: standard / claude-sonnet-5-5
+  - round: 2
+    lane: gpt / gpt-6.2-sol
+    checks: standard / claude-sonnet-5-5
 ---
 
 # Completion Report — Group background panels on Settings and New thread
@@ -83,3 +89,23 @@ Build screenshots posted as `image` cards comparing against all 5 agreed mockups
 - **Validation re-run by sub-lead on `f1d16c09`:**
   - `node --test machine/test/name-guard.test.js`: exit 0 (`2 pass, 0 fail`)
   - `npm --prefix viewer run test:browser -- background-settings-surfaces.spec.js background-editor.spec.js`: exit 0 (`28 passed (19.5s)`)
+
+### Verification Attempt 2 (PASS on `49e0f59d077a7b6a2a93eb60d9f8d08e793c3a54`)
+
+- **Verifier:** `gpt-6.2-sol` (`wc-0a59ff683569-verifier-2`), `VERDICT: PASS`.
+- Confirmed Remediation 1 (two-tab `.stale-banner` uses opaque `--bg` in both themes over a background, `--warn-bg` in plain mode, direct child of `.block[data-block="background"]`).
+- Confirmed Check Once Built #1 at 900px and 920px in Chromium and Firefox (SVG path segments aligned within 0.01px after Fit and poll redraw).
+- All 5 mockup comparisons passed for the agreed scope; all 10 targeted browser specs (739 passed, 31 skipped) and `name-guard.test.js` (2 passed) passed.
+- **Full run (`bash test-support/full-run.sh` on `49e0f59d077a7b6a2a93eb60d9f8d08e793c3a54`, `summary.txt`):**
+
+```text
+commit 49e0f59d077a7b6a2a93eb60d9f8d08e793c3a54
+suite viewer-browser exit 0 seconds 592
+suite viewer-node exit 0 seconds 143
+suite machine exit 0 seconds 141
+suite test-support exit 0 seconds 28
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 25
+suite install exit 0 seconds 65
+suite sudo-helper exit 0 seconds 11
+```
