@@ -73,4 +73,13 @@ Build screenshots posted as `image` cards comparing against all 5 agreed mockups
 
 ## Remediation rounds
 
-(None yet.)
+### Remediation 1 (after Verification Attempt 1 on `84dfc821`)
+
+- **Verifier:** `gpt-6.2-sol` (`wc-0a59ff683569-verifier`). Check Once Built #1 passed (900px & 920px, Chromium & Firefox); all 739 targeted browser tests and 2 `name-guard.test.js` tests passed; starter `full-run.sh` passed 8/8 suites on `84dfc821`.
+- **Remediated gap (R1, `claude-sonnet-5-5`, commit `f1d16c09`):**
+  - `viewer/pages/settings.css:327-328`: added `.background-active .settings .block[data-block="background"] > .stale-banner { background-color: var(--bg); }` so the Background stale banner uses `var(--bg)` over a custom background image (matching Spec §1), while keeping plain-mode `--warn-bg` untouched and keeping `.stale-banner` a direct child of `.block[data-block="background"]`.
+  - `viewer/test/background-editor.spec.js:74-85`: added regression assertion checking that the visible stale banner over a custom background has computed `backgroundColor` equal to the resolved opaque `--bg` token (verified to fail without the CSS line, then pass with it).
+- **Out-of-scope mockup-placeholder differences ruled not gaps by lead:** Settings sidebar per-link `--panel` rules (Spec §1 intentionally left sidebar unchanged), Accounts y-offset (5 real harness rows + update notice), New thread desktop/phone height (existing Verification/Attach fields & hints), Agents 380px detail pane, and Features 952px Needs you card width.
+- **Validation re-run by sub-lead on `f1d16c09`:**
+  - `node --test machine/test/name-guard.test.js`: exit 0 (`2 pass, 0 fail`)
+  - `npm --prefix viewer run test:browser -- background-settings-surfaces.spec.js background-editor.spec.js`: exit 0 (`28 passed (19.5s)`)
