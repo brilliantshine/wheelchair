@@ -1,5 +1,7 @@
 # Map: project catalog and retained state
 
+> Project setup, discovery and identity paths rechecked against `4d78f10dab6b5cfcaadf4c1bcb3903bd529b4395`; see [project setup and clone](../plans/project-setup-clone/MAP.md). Other claims retain their stated checked commits.
+
 Checked against: `d42af89f3efc1b7a064b742f7bf345d05bd90410` (origin/main and worktree HEAD). Files covered: `viewer/app/state.js`, `viewer/app/settings.js`, `viewer/app/routes.js`, `viewer/app/hub.js`, `viewer/app/views.js`, `viewer/app/threads.js`, `viewer/app/peers.js`, `viewer/app/project-lead.js`, `viewer/app/project-lead-actions.js`, `viewer/pages/projects.html`, `viewer/pages/projects.js`, `viewer/pages/project-tools.js`, `viewer/pages/new.js`, `viewer/pages/threads.js`, `viewer/pages/settings.js`, `viewer/pages/nav.js`, `viewer/pages/assistant-popup.js`, `machine/service.js`, `machine/lib/project-tools.js`, `machine/lib/project-keys.js`, `machine/lib/project-lead.js`.
 
 ```text
