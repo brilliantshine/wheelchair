@@ -168,3 +168,57 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 850 }], ['pho
     }
   });
 }
+
+// Answers project discovery and holds each Project tools read until released.
+async function stubProjectTools(page) {
+  const reads = [];
+  await page.route('**/wheelchair/api/new-thread*', (route) => route.fulfill({ json: {
+    machine: 'hub', machines: ['hub'], default_folder: '/tmp', saved: [], found: [{ name: 'alpha', path: '/tmp/proj-alpha' }], previous: [] } }));
+  await page.route('**/wheelchair/api/project-tools/read', async (route) => {
+    await new Promise((release) => reads.push(release));
+    await route.fulfill({ json: {
+      mode: 'tools', notice: 'A notice about this project.', repo: 'o/n', default_branch: 'main',
+      token: { project: '/tmp/proj-alpha', baseline: { repo: 'o/n', source_state: 'ok', branch: 'main', mode: '100644', oid: 'abc' }, key_revision: 1 },
+      source: { state: 'ok', reason: null, document: { mcpServers: { db: { command: 'npx', args: ['db-mcp'] } } } },
+      checks: {}, file_warnings: ['A warning about the tools file.'], keys: [], references: {}, reserved: { exact: [], prefixes: [] },
+      waiting: [], waiting_error: null,
+    } });
+  });
+  return reads;
+}
+
+for (const [name, viewport] of [['desktop', { width: 1280, height: 850 }], ['phone', { width: 390, height: 844 }]]) {
+  test(`Projects Settings tab groups Project tools panels during loading and after read on ${name}`, async ({ page }) => {
+    const phone = name === 'phone';
+    const reads = await stubProjectTools(page);
+    await page.setViewportSize({ width: 1280, height: 850 });
+    await setBackground(page);
+    await page.setViewportSize(viewport);
+    await page.goto(`${ctx.server.url}/app/projects`);
+    await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('background-active'))).toBe(true);
+    if (phone) {
+      await expect.poll(() => page.locator('#project-picker option').evaluateAll((opts) => opts.some((o) => o.textContent.includes('alpha')))).toBe(true);
+      const val = await page.locator('#project-picker option').evaluateAll((opts) => opts.find((o) => o.textContent.includes('alpha'))?.value);
+      await page.locator('#project-picker').selectOption(val);
+    } else {
+      await page.locator('.side-row', { hasText: 'alpha' }).click();
+    }
+    await page.locator('#tab-settings').click();
+    await expect(page.locator('#panel-settings')).toBeVisible();
+    await expect(page.locator('.proj-tools .pt-view > .hint')).toHaveText('Reading the project…');
+    expect(await owners(page, '.proj-tools .pt-view > .hint')).toEqual([{ solid: true, padding: '14px 16px', radius: '14px' }]);
+    await expect.poll(() => reads.length).toBe(1);
+    reads.shift()();
+    await expect(page.locator('.proj-tools .pt-view .pt-keys')).toBeVisible();
+    for (const selector of ['.proj-head', '.proj-verify', '.proj-tools .pt-head-group', '.proj-tools .pt-view > :not(:empty)']) {
+      await expect(page.locator(selector).first(), selector).toBeVisible();
+      for (const style of await owners(page, selector)) {
+        expect(style, `${name}: ${selector} is one padded, rounded, solid panel`).toEqual({ solid: true, padding: '14px 16px', radius: '14px' });
+      }
+    }
+    for (const clear of ['.home-main', '.proj-tools .pt', '.proj-tools .pt-view']) {
+      await expect(page.locator(clear), `${name}: ${clear} stays transparent`).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    }
+    expect(await noSideScroll(page), `${name}: no sideways scroll`).toBe(true);
+  });
+}
