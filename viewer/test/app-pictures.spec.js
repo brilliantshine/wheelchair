@@ -9,7 +9,7 @@ const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 let ctx;
 test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {}); });
 test.afterEach(async () => { await ctx.close(); });
 
 async function seed() {
