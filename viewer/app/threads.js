@@ -302,14 +302,14 @@ async function archivedDocument(hub, id, file) {
 }
 
 // Spec "Branches and checkouts": an archived thread's diagrams read from its branch too. Only a
-// plain `*.json` name under the plan's graphs/ is accepted: no separators, no `..`.
-async function archivedGraph(hub, id, file) {
+// plain filename under the plan's artifacts/ or legacy graphs/ is accepted: no separators, no `..`.
+async function archivedGraph(hub, id, file, dir = 'graphs') {
   const thread = await hub.thread(id);
-  if (!thread.archived || !thread.branch || !thread.slug || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.json$/.test(String(file))
+  if (!['artifacts', 'graphs'].includes(dir) || !thread.archived || !thread.branch || !thread.slug || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.json$/.test(String(file))
     || String(file).includes('..')) {
     throw appError(404, 'archived graph not found');
   }
-  const object = `${thread.branch}:docs/plans/${thread.slug}/graphs/${file}`;
+  const object = `${thread.branch}:docs/plans/${thread.slug}/${dir}/${file}`;
   try {
     const out = await execFileAsync('git', ['-C', thread.project, 'show', object], { maxBuffer: 2 * 1024 * 1024 });
     return JSON.parse(out.stdout);
@@ -318,11 +318,11 @@ async function archivedGraph(hub, id, file) {
   }
 }
 
-async function archivedHtml(hub, id, file) {
+async function archivedHtml(hub, id, file, dir = 'graphs') {
   const thread = await hub.thread(id);
-  if (!thread.archived || !thread.branch || !thread.slug || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.html$/.test(String(file)) || String(file).includes('..')) throw appError(404, 'archived diagram not found');
+  if (!['artifacts', 'graphs'].includes(dir) || !thread.archived || !thread.branch || !thread.slug || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.html$/.test(String(file)) || String(file).includes('..')) throw appError(404, 'archived diagram not found');
   try {
-    return (await execFileAsync('git', ['-C', thread.project, 'show', `${thread.branch}:docs/plans/${thread.slug}/graphs/${file}`], { maxBuffer: 2 * 1024 * 1024 })).stdout;
+    return (await execFileAsync('git', ['-C', thread.project, 'show', `${thread.branch}:docs/plans/${thread.slug}/${dir}/${file}`], { maxBuffer: 2 * 1024 * 1024 })).stdout;
   } catch { throw appError(404, 'archived diagram not found'); }
 }
 
