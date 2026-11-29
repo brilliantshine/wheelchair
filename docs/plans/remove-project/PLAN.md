@@ -45,7 +45,7 @@ get buried as this file grows.
 - A project identity for disconnection is the pair `(machine, path)`:
   - `path` is normalized with `normalizeProjectPath(path)` (`viewer/app/state.js:48-50`, stripping trailing slashes while preserving `'/'`).
   - `machine` is canonicalized on the hub against `hub.state.machines()`: resolve `machine` via `hub.state.resolveMachine(machines, machine)` and compare against `hub.state.resolveMachine(machines, 'hub')`. If `machine === 'hub'` or it resolves to the same machine entry as `'hub'`, canonicalize it to `'hub'`. Otherwise, if resolved, use its canonical registry key (`entry.name` or matching key in `machines`); if not found in `machines` (for example, an already-removed machine), keep `machine.trim()`.
-- Provide a shared helper (e.g., `canonicalMachine(hub, machine, machines)` and `isDisconnected(settingsValue, machine, path)`) used consistently across routes, threads, and project-lead checks.
+- Provide shared helpers (`canonicalMachine(hub, machine, machines)`, `projectKey(machine, path)`, and `isDisconnected(settingsValue, machine, path)`) used consistently across routes, threads, handoffs, and project-lead checks.
 
 ### 2. Persistence (`settings.json`)
 
@@ -59,41 +59,41 @@ get buried as this file grows.
 ### 3. Disconnecting a project (`POST /projects/remove`)
 
 - **Route (`viewer/app/routes.js`, documented in `viewer/app/API.md`):**
-  - `POST /projects/remove` with JSON body `{ machine, path, expected_active_threads }`.
+  - `POST /projects/remove` with JSON body `{ machine, path, expected_active_thread_ids, expected_live_sessions }`.
   - Validate `path`: must be a non-empty string (`400 'path is required'`). Normalize with `normalizeProjectPath(path.trim())`.
   - Validate `machine`: default to `'hub'` if omitted/empty; if provided, must be a string (`400 'machine must be a string'`). Canonicalize per Section 1.
-  - Validate `expected_active_threads`: if provided, must be a non-negative integer (`400 'expected_active_threads must be a non-negative integer'`).
-- **Per-project removal lock (`hub.removingProjects`):**
-  - Maintain an in-memory `Set` `hub.removingProjects` keyed by `JSON.stringify([canonicalMachine, normalizedPath])`.
-  - If the key is already in `hub.removingProjects`, reject with `409 'This project is already being removed'`.
-  - Add the key before inspecting active threads and remove it in a `finally` block.
-  - While the key is in `hub.removingProjects`, `createThread`, `projectLead.ensure`, and `projectLead.guard` reject operations for that `(canonicalMachine, normalizedPath)` with `409 'This project is being removed'`.
+  - Validate `expected_active_thread_ids` (if provided): must be an array of strings (`400 'expected_active_thread_ids must be an array of thread ids'`).
+  - Validate `expected_live_sessions` (if provided): must be a non-negative integer (`400 'expected_live_sessions must be a non-negative integer'`).
+- **Per-project gate and serialization (`hub.withProject` + `hub.removingProjects`):**
+  - Add a lightweight per-project promise queue `hub.withProject(key, fn)` (same pattern as `hub.withThread` in `viewer/app/hub.js:158`) and an in-memory `Set` `hub.removingProjects` keyed by `projectKey(canonicalMachine, normalizedPath)`.
+  - `POST /projects/remove` acquires `hub.withProject(key, ...)` to check and add `key` to `hub.removingProjects` (if already present, reject `409 'This project is already being removed'`), and removes `key` in a `finally` block.
+  - Every thread-admission path (`createThread`, `createStub`, `handoff-import.js` import, and `handoff-ops.js` Undo) runs its admission check + thread persistence (or un-archive mutation) inside `hub.withProject(key, ...)`, rejecting with `409 'This project is being removed'` if `hub.removingProjects.has(key)` and `409 'This project is disconnected; add its folder again to reconnect it'` if `isDisconnected(settingsValue, canonicalMachine, normalizedPath)`. Because `POST /projects/remove` sets `hub.removingProjects.add(key)` inside `hub.withProject(key, ...)` before snapshotting active threads, no in-flight thread creation, stub creation, import, or undo can save a thread after the snapshot is taken.
 - **Freshness check:**
-  - Collect all active ordinary threads from `await hub.allThreads()` where `!special(thread) && !thread.archived` and `(canonicalMachine(thread.machine), normalizeProjectPath(thread.project))` matches the target.
-  - If `expected_active_threads` was provided and `activeThreads.length !== expected_active_threads`:
-    - Count `live_sessions` across those active threads plus any matching `project_lead` thread.
-    - Return `409` with `{ error: 'Active threads changed while you were confirming; review the updated count and try again.', active_threads: activeThreads.length, live_sessions }` without stopping or archiving anything.
+  - After `key` is added to `hub.removingProjects`, collect all active ordinary threads from `await hub.allThreads()` where `!special(thread) && !thread.archived` and `(canonicalMachine(thread.machine), normalizeProjectPath(thread.project))` matches the target, plus count `live_sessions` across those active threads and any matching `project_lead` thread.
+  - If `expected_active_thread_ids` was provided and the sorted set of active thread IDs differs, OR if `expected_live_sessions` was provided and `live_sessions !== expected_live_sessions`:
+    - Return `409` with `{ error: 'Active threads or running agents changed while you were confirming; review the updated count and try again.', active_threads: activeThreads.length, active_thread_ids: activeThreads.map(t => t.id).sort(), live_sessions }` without stopping or archiving anything.
 - **Step 1 — Stop the project lead (if any):**
   - Find any `thread.project_lead` thread whose `(canonicalMachine, normalizeProjectPath(thread.project))` matches the target.
-  - If found and it has any live session, stop it inside `hub.withThread(lead.id, ...)` using `projectLead.stop` (export `stop` from `viewer/app/project-lead.js`), which marks `thread.stop_pending = true` if the machine cannot be reached or the stop is pending.
+  - If found, acquire `hub.withThread(lead.id, ...)`, re-read `const current = await hub.thread(lead.id)`, and if `current.sessions.some((s) => s.live)`, call `await projectLead.stop(hub, current)` (export `stop` from `viewer/app/project-lead.js`), which marks `current.stop_pending = true` if the machine cannot be reached or the stop is pending. (Acquiring the thread lock before checking `live` serializes with any in-progress lead start.)
   - Update `projectLead.machineSeen` (`viewer/app/project-lead.js:137-158`) so a `stop_pending` project lead is retried on machine contact when `!await isOn(hub)` **or** its `(canonicalMachine, normalizeProjectPath(thread.project))` is in `settings.disconnected_projects`.
+  - Update `projectLead.change(hub, true)` (`viewer/app/project-lead.js:125-134`) so turning Project leads back on does **not** clear `stop_pending` on a lead whose project is in `settings.disconnected_projects`.
   - Update `projectLead.guard(hub, thread)` (`viewer/app/project-lead.js:160`) and `projectLead.ensure` to reject disconnected projects (`409 'this project is disconnected'` in `guard`; `404 'no such project'` in `ensure`) and in-flight removals (`409 'This project is being removed'`), so a stopped lead cannot be restarted from an open thread page after removal.
-  - Clear `thread.stop_pending` in `projectLead.ensure` and `projectLead.message` once the project is connected again and `guard` passes.
+  - Clear `thread.stop_pending` in `projectLead.ensure` and `projectLead.message` only after `guard` passes (once the project is connected again).
 - **Step 2 — Stop and archive all active ordinary threads for `(machine, path)`:**
-  - For each matching active ordinary thread, call `await hub.archive(thread.id)` (standard Wheelchair archive: stops live sessions, closes open asides, saves any uncommitted thread work as `WIP: archived` on the thread's `wc/<thread-id>` branch, and removes Wheelchair's linked thread worktrees—leaving the user's own project checkout and working files untouched).
+  - For each matching active ordinary thread, call `await hub.archive(thread.id)` (standard Wheelchair archive: stops live sessions, closes open asides, saves any uncommitted thread work as `WIP: archived` on their respective thread/worker branches, and removes Wheelchair's linked thread worktrees—leaving the user's own project checkout and working files untouched).
   - Inspect each result:
     - If `hub.archive` throws (for example `409 'Retry the unfinished import first'`, or machine unreachable `502`/network error), record `{ id, title: thread.title || thread.id, reason: error.message, status: error.status || 502 }` in `failed`.
     - Otherwise re-read the thread (`await hub.threadSnapshot(thread.id)`); if `!current.archived` (for example `result.pending === true`, rebase in progress, or `uploads_removed === false`), record `{ id, title: thread.title || thread.id, reason }` in `failed` with a clear plain-language reason (`'waiting for a session to stop'`, `'rebase in progress'`, or `'could not remove uploads'`).
     - Otherwise increment `archived`.
   - If `failed.length > 0`:
     - Do **not** add the project to `disconnected_projects` and do **not** remove it from `saved_dirs` (so the user still sees the project and its remaining active thread(s) to fix or retry).
-    - Return HTTP `502` if every failure was due to machine unreachability, otherwise HTTP `409`, with JSON body `{ error: "<plain-language summary naming why removal could not finish>", archived, failed }`.
+    - Requiring the machine to be reachable when active threads exist is intentional so running sessions and worktrees are not silently orphaned; when every failure is due to machine unreachability, return HTTP `502` with a plain-language message stating that the machine must be reachable to archive active threads before disconnecting. Otherwise return HTTP `409`. Body: `{ error, archived, failed }`.
 - **Step 3 — Record disconnection and clean up `saved_dirs`:**
   - Only when `failed.length === 0` (including when there were 0 active threads, even if the machine is currently offline):
     - In one atomic `settings.update(hub, ...)`:
       - Remove every `saved_dirs` entry matching `(canonicalMachine, normalizedPath)` (comparing canonical machine and `normalizeProjectPath(entry.path)`).
       - Append `{ machine: canonicalMachine, path: normalizedPath }` to `disconnected_projects` if not already present (idempotent).
-  - Return HTTP `200` with `{ ok: true, machine: canonicalMachine, path: normalizedPath, archived }`.
+  - Return HTTP `200` with `{ ok: true, machine: canonicalMachine, path: normalizedPath, archived, settings_revision }` (the current hub settings revision token, same format as `GET /settings`).
 
 ### 4. Filtering disconnected projects
 
@@ -112,17 +112,16 @@ get buried as this file grows.
 - **Via `POST /settings/saved-dirs` (`addSavedDir` in `viewer/app/routes.js:234-250`):**
   - Used by both the New Thread screen's "Add folder" flow (`viewer/pages/new.js:181`) and Settings → Saved directories.
   - After `checkProject` succeeds, inside the existing `settings.update(hub, ...)`, remove any entry in `current.disconnected_projects` matching `(canonicalMachine, normalizeProjectPath(checked.path))`.
-- **Refusing `createThread` while disconnected (`viewer/app/threads.js:63-88`):**
-  - After `checkProject` resolves the normalized path, check `hub.removingProjects` (`409 'This project is being removed'`) and `settings.disconnected_projects` (`409 'This project is disconnected; add its folder again to reconnect it'`) before saving the thread.
-  - This ensures assistant actions, project leads, and stale New Thread tabs cannot silently reconnect a disconnected project without the user explicitly re-adding the folder (D8).
+- **Refusing admission while disconnected or removing:**
+  - `createThread`, `createStub`, `handoff-import.js` import, and `handoff-ops.js` Undo all enforce the Section 3 `hub.withProject` gate so no assistant action, project lead, agent stub, stale New Thread tab, or handoff operation can silently reconnect a disconnected project without the user explicitly re-adding its folder (D8).
 
 ### 6. Dormant data and non-goals
 
 - Disconnecting a project does **not** delete or modify:
-  - The user's project folder, checkout, working files, or `.mcp.json` on disk. (Archiving active threads uses Wheelchair's standard archive, which saves uncommitted thread work as `WIP: archived` on each active thread's `wc/<thread-id>` branch and removes Wheelchair's own linked thread worktrees.)
+  - The user's project folder, checkout, working files, or `.mcp.json` on disk. (Archiving active threads uses Wheelchair's standard archive, which saves uncommitted thread work as `WIP: archived` on their respective thread/worker branches and removes Wheelchair's own linked thread worktrees.)
   - Archived thread transcripts or records.
   - Project lead thread records (only live sessions are stopped).
-  - `projects.json`, `project_verification`, project-scoped templates, project-scoped lessons, or machine-local tool keys.
+  - `projects.json`, `project_verification`, project-scoped templates, project-scoped lessons, or machine-local tool keys. (For a saved folder that never had a thread, Settings' existing "project no longer listed" label on dormant templates scoped to it is expected until the folder is reconnected.)
 - No "Disconnected projects" list is added to the global Settings page (D4).
 
 ### 7. Projects page UI (`viewer/pages/projects.html`, `viewer/pages/projects.js`, `viewer/pages/views.css` / `settings.css`)
@@ -131,20 +130,20 @@ get buried as this file grows.
   - Placed below `#project-tools`, matching `mockup-settings-desktop.html`: heading "Remove project", plain-language explanation that disconnecting removes the project from Wheelchair without deleting the project folder or working files on disk, and a danger-styled "Remove from Wheelchair" button.
 - **Inline confirmation state:**
   - Clicking "Remove from Wheelchair" opens the inline confirmation panel matching `mockup-confirm-desktop.html` and `mockup-confirm-phone.html` (≥44 px touch targets, no horizontal overflow at 390 px width).
-  - Note on copy refinement over the mockups: state accurately that your project folder and files on disk are not deleted (and when `activeThreads > 0`, that archiving saves any uncommitted thread work to the thread branch and removes Wheelchair's thread worktrees).
-  - The confirmation dynamically computes counts for the currently selected `(selection.machine, selection.path)` from the loaded `threads` list:
-    - `activeThreads`: count of ordinary threads (`!t.archived && !t.assistant && !t.project_lead`) matching the selected project.
+  - Note on copy refinement over the mockups: state accurately that your project folder and files on disk are not deleted (and when `activeThreads > 0`, that archiving saves any uncommitted thread work to its branch and removes Wheelchair's thread worktrees).
+  - The confirmation dynamically computes from the loaded `threads` list for the currently selected `(selection.machine, selection.path)`:
+    - `activeThreadIds`: sorted IDs of ordinary threads (`!t.archived && !t.assistant && !t.project_lead`) matching the selected project.
     - `liveSessions`: count of sessions with `s.live === true` across those active threads plus any matching `t.project_lead` thread.
   - Copy reflects the actual counts:
-    - When `activeThreads > 0`: states how many active threads will be stopped and archived (and, if `liveSessions > 0`, how many running agents will be stopped).
-    - When `activeThreads === 0`: states there are no active threads (and mentions stopping the project lead if it has a live session).
+    - When `activeThreadIds.length > 0`: states how many active threads will be stopped and archived (and, if `liveSessions > 0`, how many running agents will be stopped).
+    - When `activeThreadIds.length === 0`: states there are no active threads (and mentions stopping the project lead if it has a live session).
     - Always reassures the user that their project folder and working files on disk are not deleted and that the project can be reconnected later by adding its folder path again.
   - Buttons: **Cancel** (closes inline confirmation) and **Remove project** (danger button).
 - **In-flight and result handling:**
-  - Sends `POST /projects/remove` with `{ machine: selection.machine, path: selection.path, expected_active_threads: activeThreads }`.
-  - While the request is in flight: set `busy = true` (preventing project switching in sidebar/picker, matching `project-tools` busy behavior), disable the confirmation buttons, and show "Removing…" on the confirm button.
+  - Sends `POST /projects/remove` with `{ machine: selection.machine, path: selection.path, expected_active_thread_ids: activeThreadIds, expected_live_sessions: liveSessions }`.
+  - While the request is in flight: set `busy = true` (preventing project switching in sidebar/picker, matching `project-tools` busy behavior), increment `writeGen` (fencing overlapping settings polls), disable the confirmation buttons, and show "Removing…" on the confirm button.
   - On `200 OK`:
-    - Update local `settings.disconnected_projects` and `settings.saved_dirs` immediately, prune the removed path from local `discovery` cache for that machine, clear `selection = null`, reset confirmation state, set `busy = false`, call `syncUrl()`, `refreshView()`, and trigger background refreshes of `loadSettings()`, `loadThreads()`, and `loadFeatures()`.
+    - Update local `settings.disconnected_projects`, `settings.saved_dirs`, `settings.settings_revision`, and `lastSettingsRev` from the response (so any pre-removal `GET /settings` poll is rejected by `isOlderRev`), prune the removed path from local `discovery` cache for that machine, clear `selection = null`, reset confirmation state, set `busy = false`, call `syncUrl()`, `refreshView()`, and trigger background refreshes of `loadSettings()`, `loadThreads()`, and `loadFeatures()`.
   - On error (`409`, `502`, network failure):
     - Keep the project selected and confirmation open, set `busy = false`, re-enable buttons, and show the server's `error` message inline inside the Remove section (`role="alert"`), plus trigger `loadThreads()` / `loadFeatures()` so updated active-thread counts (including on a freshness `409` or partial-archive `409`) are reflected immediately.
   - Switching projects or tabs resets the inline confirmation state and clears any previous remove error.
@@ -166,6 +165,7 @@ get buried as this file grows.
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Rare path: `hub.archive` sets `thread.archived = true` even if a machine returns a non-rebase `kept` worktree after a failed WIP commit or worktree removal (`machine/service.js:1546-1567`, `viewer/app/threads.js:277`). | Requires a corrupted local git worktree or disk/permission failure on the machine, outside normal healthy-machine running (`realism.md`). Work is kept on disk and the archived thread remains accessible in Threads → Archived; blocking disconnect here would permanently trap the project because the thread is already archived. | review-round-2 |
 
 ## Check Once Built
 
@@ -197,7 +197,7 @@ get buried as this file grows.
 
 ### Round 2 — 2026-11-29
 
-**Lanes:** *(pending)*
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 1:**
 - Clarified IDEA.md Constraints and Spec §3, §6, §7 regarding Wheelchair's standard archive (`WIP: archived` on `wc/<thread-id>` branches + removing linked thread worktrees vs. user's project folder/files untouched).
@@ -206,6 +206,31 @@ get buried as this file grows.
 - Added `hub.removingProjects` per-project lock and `expected_active_threads` freshness check to `POST /projects/remove` (§3, §7).
 - Updated `projectLead.guard`, `projectLead.ensure`, and `projectLead.machineSeen` to block/retry disconnected projects (§3).
 - Fixed §8 Playwright command (`npm --prefix viewer run test:browser -- ...`) and added `viewer/test/firefox-specs.js` requirement.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Active threads on a permanently offline/removed machine return `502` on removal; Spec should state whether this is intended | upheld | Clarified in §3 Step 2 that requiring machine reachability when active threads exist is intentional so worktrees/sessions aren't silently orphaned, with explicit `502` copy |
+| intent | minor | D5 still mentions removing path from `projects.json` while D7 supersedes it | declined | Decision Log is append-only ("never an edit"); D7 explicitly supersedes that part of D5 and Spec §2/§6 are unambiguous |
+| mechanics | blocking | `removingProjects` Set alone does not serialize `createThread` async save or `createStub` with removal's snapshot | upheld | Added `hub.withProject(key, fn)` per-project serialization wrapping `removingProjects` entry and thread admission+save in `createThread` and `createStub` (§3, §5) |
+| mechanics | blocking | Handoff import and Undo bypass `removingProjects` and `disconnected_projects` | upheld | Applied the `hub.withProject` + disconnected gate to `handoff-import.js` import and `handoff-ops.js` Undo (§3, §5) |
+| mechanics | blocking | §3 Step 1 checks project lead `live` before acquiring `hub.withThread(lead.id)` | upheld | Updated §3 Step 1 to acquire `hub.withThread(lead.id)` and re-read `hub.thread(lead.id)` before checking `live` and stopping |
+| mechanics | major | `projectLead.change(hub, true)` clears `stop_pending` on disconnected project leads too | upheld | Updated §3 Step 1 so `projectLead.change(hub, true)` preserves `stop_pending` for disconnected projects |
+| mechanics | major | Freshness check compares only active thread count, missing swapped threads or newly started live sessions | upheld | Replaced `expected_active_threads` with `expected_active_thread_ids` (sorted array) and `expected_live_sessions` (§3, §7) |
+| mechanics | major | `hub.archive` can set `archived = true` with a non-rebase `kept` worktree after a failed WIP commit or worktree removal | accepted-risk | Rare path per `realism.md` (requires broken worktree or disk/permission error); recorded in Accepted Risks |
+| mechanics | minor | Pre-removal `GET /settings` poll can overwrite local disconnection without a returned `settings_revision` | upheld | Returned `settings_revision` from `POST /projects/remove` and updated `lastSettingsRev`/`writeGen` in `projects.js` (§3, §7) |
+| mechanics | minor | Saved folder with no threads gets "project no longer listed" on dormant templates after `saved_dirs` is removed | upheld | Documented in §6 as expected behavior until reconnected |
+| mechanics | minor | Worker checkouts commit on `wc-<thread-id>-w<n>` branches, not just `wc/<thread-id>` | upheld | Updated IDEA.md Constraints and Spec §3, §6, §7 to say "their respective thread/worker branches" / "its branch" |
+
+### Round 3 — 2026-11-29
+
+**Lanes:** *(pending)*
+
+**Changed since Round 2:**
+- Added `hub.withProject(key, fn)` per-project serialization for `POST /projects/remove`, `createThread`, `createStub`, `handoff-import.js` import, and `handoff-ops.js` Undo (§3, §5).
+- Updated §3 Step 1 to acquire `hub.withThread(lead.id)` and re-read before checking `live`, and to preserve `stop_pending` in `projectLead.change(hub, true)` for disconnected projects.
+- Replaced `expected_active_threads` with `expected_active_thread_ids` and `expected_live_sessions` (§3, §7).
+- Returned `settings_revision` from `POST /projects/remove` and fenced overlapping settings polls in `projects.js` (§3, §7).
+- Clarified offline-machine `502` intent (§3), dormant template label for threadless folders (§6), and thread/worker branch wording (IDEA.md Constraints, §3, §6, §7); recorded non-rebase `kept` worktrees in Accepted Risks.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -225,3 +250,4 @@ get buried as this file grows.
 - 2026-11-29: IDEA.md confirmed (`mode: thorough`). Checked `session leads`: no overlapping threads. Started designer for Projects Settings remove control and confirmation flow.
 - 2026-11-29: Logged D3–D6, stopped designer, re-checked `session leads` (no overlaps), finalized Spec, set `status: ready-for-review`.
 - 2026-11-29: Triaged Round 1 (12 findings, all upheld); updated IDEA.md Constraints and PLAN.md (D7, D8, Spec §1–§8), starting Round 2.
+- 2026-11-29: Triaged Round 2 (9 upheld, 1 declined, 1 rare-path accepted-risk); updated IDEA.md Constraints and PLAN.md, starting Round 3.
