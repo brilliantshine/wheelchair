@@ -9,6 +9,9 @@ verified-by:
   - round: 2
     lane: claude / claude-opus-5-5
     checks: standard / gpt-6.1-terra, light / gpt-6-luna
+  - round: 3
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra, light / gpt-6-luna
 ---
 
 # Completion Report — Stop Antigravity sessions from getting stuck working
@@ -53,7 +56,19 @@ All targeted validation commands from Spec §6 passed on their respective merged
 - `node --test machine/test/agy-submit-recovery.test.js`: 12/12 pass (exit 0)
 - `node --test viewer/test/app-hub.test.js`: 120/120 pass (exit 0)
 
-Full-run summary (`bash test-support/full-run.sh`) will be pasted here once Stage 4 completes.
+### Full run (`bash test-support/full-run.sh`)
+
+```text
+commit ae2288f6b3720dabf27d83fe19b868e4e1e036f1
+suite viewer-browser exit 0 seconds 513
+suite viewer-node exit 0 seconds 123
+suite machine exit 0 seconds 145
+suite test-support exit 0 seconds 28
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 21
+suite install exit 0 seconds 49
+suite sudo-helper exit 0 seconds 10
+```
 
 ## Known gaps / residual risks
 
