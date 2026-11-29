@@ -246,6 +246,9 @@
     }
   }
 ];
+  const MAX_CUSTOM_THEMES = 24, CUSTOM_ID_RE = /^custom-[a-z0-9][a-z0-9-]{0,24}$/;
+  const validHex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/.test(v);
+  const validCore = v => v && typeof v === 'object' && !Array.isArray(v) && ['bg','panel','ink','line','accent'].every(k => validHex(v[k]));
   const QUICK_ACCENTS = ['#5b9dd9', '#10b981', '#d6a53b', '#e06c75', '#a78bfa', '#94a3b8'];
   const status = {
     dark: ['#4ea87b','#0c1410','#172019','#3f7a5c','#1d2a23','#8fd0ad','#d9a441','#241f15','#5c4a24','#1a1813','#c4645f','#e09a96','#2a1a19','#0c0e10'],
@@ -267,7 +270,30 @@
   function hsl(color) { const [r,g,b] = rgb(color).map(x=>x/255), max=Math.max(r,g,b), min=Math.min(r,g,b), d=max-min, l=(max+min)/2; let h=0; if (d) { if(max===r) h=((g-b)/d)%6; else if(max===g) h=(b-r)/d+2; else h=(r-g)/d+4; h=(h*60+360)%360; } return [h,d ? d/(1-Math.abs(2*l-1)) : 0,l]; }
   function fromHsl(h,s,l) { const c=(1-Math.abs(2*l-1))*s, x=c*(1-Math.abs((h/60)%2-1)), m=l-c/2; const v=h<60?[c,x,0]:h<120?[x,c,0]:h<180?[0,c,x]:h<240?[0,x,c]:h<300?[x,0,c]:[c,0,x]; return hex(v.map(n=>(n+m)*255)); }
   function adjust(color, delta) { const [h,s,l]=hsl(color); return fromHsl(h,s,Math.max(0,Math.min(1,l+delta))); }
-  function accessible(color, surfaces, floor, mode, fallback) { if (surfaces.every(s => contrast(color,s)>=floor)) return color; const [h,s,l]=hsl(color), direction=mode==='dark'?1:-1; for (let n=1;n<=1000;n++) { const candidate=fromHsl(h,s,Math.max(0,Math.min(1,l+direction*n/1000))); if (surfaces.every(x=>contrast(candidate,x)>=floor)) return candidate; } return fallback; }
+  function accessible(color, surfaces, floor, mode, fallback, bidirectional = false) {
+    if (surfaces.every(s => contrast(color,s)>=floor)) return color;
+    const [h,s,l]=hsl(color), direction=mode==='dark'?1:-1;
+    for (const dir of bidirectional ? [direction,-direction] : [direction]) for (let n=1;n<=1000;n++) {
+      const candidate=fromHsl(h,s,Math.max(0,Math.min(1,l+dir*n/1000)));
+      if (surfaces.every(x=>contrast(candidate,x)>=floor)) return candidate;
+    }
+    return fallback;
+  }
+  function accessibleText(color,surfaces,floor,bg,fallback) { return accessible(color,surfaces,floor,luminance(bg)<0.5?'dark':'light',fallback,true); }
+  function deriveSurfaces(core, resolvedMode) {
+    const dark=resolvedMode==='dark', panel2=dark?mix(core.ink,core.panel,0.04):mix(core.line,core.bg,0.35), textSurfaces=[core.bg,core.panel,panel2];
+    return {'--bg':core.bg,'--panel':core.panel,'--panel-2':panel2,'--panel-3':dark?mix(core.bg,core.panel,0.50):mix(core.line,core.bg,0.20),'--band':dark?mix(core.panel,core.bg,0.40):mix(core.line,core.bg,0.30),'--line':core.line,'--line-2':mix(core.ink,core.line,dark?0.08:0.10),'--ink':core.ink,'--ink-2':accessibleText(mix(core.bg,core.ink,dark?0.16:0.22),textSurfaces,4.5,core.bg,core.ink),'--dim':accessibleText(mix(core.bg,core.ink,dark?0.42:0.36),textSurfaces,4.5,core.bg,core.ink),'--figure':dark?mix('#000000',core.bg,0.16):mix(core.line,core.bg,0.50),'--code-bg':panel2,'--idle':accessibleText(mix(core.bg,core.ink,dark?0.54:0.44),textSurfaces,3.0,core.bg,core.ink)};
+  }
+  function extractCoreColors(presetId, customThemes, resolvedMode) {
+    const found=(Array.isArray(customThemes)?customThemes:[]).find(p=>p.id===presetId);
+    if (found) return {...found[resolvedMode]};
+    const p=PRESETS.find(p=>p.id===presetId)||PRESETS[0], s=p[resolvedMode];
+    return {bg:s['--bg'],panel:s['--panel'],ink:s['--ink'],line:s['--line'],accent:p.defaultAccent};
+  }
+  function evaluateCustomContrast(core) {
+    const bgInk=contrast(core.bg,core.ink), panelInk=contrast(core.panel,core.ink), lineBg=Math.min(contrast(core.line,core.bg),contrast(core.line,core.panel));
+    return {bgInk,panelInk,lineBg,warnings:{bg:bgInk<4.5,panel:panelInk<4.5,ink:bgInk<4.5||panelInk<4.5,line:lineBg<1.3}};
+  }
   function cappedMix(accent, base, weight, foregrounds) { for (let w=weight;w>=-0.00001;w-=0.01) { const result=mix(accent,base,Math.max(0,w)); if (foregrounds.every(x=>contrast(x,result)>=4.5)) return result; } return base; }
   function deriveAccent(color, mode, surfaces, presetId) {
     const accent=parseHexColor(color) || '#5b9dd9';
@@ -277,9 +303,9 @@
     const soft=cappedMix(accent,surfaces['--panel'],dark?0.14:0.10,[surfaces['--ink'],surfaces['--dim'],st['--warn'],st['--good-text'],st['--bad-text']]);
     const chip=mix(accent,surfaces['--panel'],dark?0.20:0.14), human=cappedMix(accent,surfaces['--panel-2'],dark?0.16:0.12,[surfaces['--ink'],surfaces['--ink-2']]);
     const textSurfaces=[surfaces['--bg'],surfaces['--panel'],surfaces['--panel-2'],soft,chip,human];
-    const text=accessible(accent,textSurfaces,4.5,mode,surfaces['--ink']);
-    const hi=accessible(adjust(text,dark?0.08:-0.08),textSurfaces,4.5,mode,surfaces['--ink']);
-    const vis=accessible(accent,[surfaces['--bg'],surfaces['--panel'],surfaces['--panel-2'],surfaces['--panel-3'],surfaces['--figure'],surfaces['--line-2'],soft],3,mode,surfaces['--ink']);
+    const text=accessible(accent,textSurfaces,4.5,mode,surfaces['--ink'],CUSTOM_ID_RE.test(presetId));
+    const hi=accessible(adjust(text,dark?0.08:-0.08),textSurfaces,4.5,mode,surfaces['--ink'],CUSTOM_ID_RE.test(presetId));
+    const vis=accessible(accent,[surfaces['--bg'],surfaces['--panel'],surfaces['--panel-2'],surfaces['--panel-3'],surfaces['--figure'],surfaces['--line-2'],soft],3,mode,surfaces['--ink'],CUSTOM_ID_RE.test(presetId));
     return {'--accent':accent,'--accent-ink':pickContrastInk(accent),'--accent-hover':hover,'--accent-hover-ink':pickContrastInk(hover),'--accent-soft':soft,'--accent-line':mix(accent,surfaces['--line'],dark?0.42:0.38),'--accent-chip':chip,'--accent-vis':vis,'--human':human,'--accent-text':text,'--accent-hi':hi};
   }
   function buildGraphVars(presetId, resolvedMode, effectiveAccent, surfaces, semantic, derived) {
@@ -297,7 +323,7 @@
     return {
       '--graph-stroke':surfaces['--idle'], '--graph-node-bg':nodeBg,
       '--graph-node-selected-bg':contrast(derived['--accent-soft'], nodeBg) < 1.05 ? (resolvedMode === 'dark' ? surfaces['--panel'] : surfaces['--panel-2']) : derived['--accent-soft'],
-      '--graph-child-bg':derived['--accent-chip'], '--graph-child-stroke':accessible(effectiveAccent,[surfaces['--bg'],nodeBg,derived['--accent-chip']],3,resolvedMode,surfaces['--ink']),
+      '--graph-child-bg':derived['--accent-chip'], '--graph-child-stroke':accessible(effectiveAccent,[surfaces['--bg'],nodeBg,derived['--accent-chip']],3,resolvedMode,surfaces['--ink'],CUSTOM_ID_RE.test(presetId)),
       '--graph-child-text':derived['--accent-text'], '--graph-child-disabled-bg':nodeBg, '--graph-warn':semantic['--warn'], '--graph-btn-hover':surfaces['--line'],
       '--graph-select-active-ink':derived['--accent-ink'], '--graph-select-active-border':derived['--accent-vis'],
       '--graph-select-active-hover-bg':derived['--accent-hover'], '--graph-select-active-hover-ink':derived['--accent-hover-ink'], '--graph-select-active-hover-border':derived['--accent-vis'],
@@ -312,11 +338,17 @@
     return {'--spinner-svg':build(1.2,0.4),'--spinner-svg-reduced':build(4,1.3)};
   }
   function resolveTheme(theme, prefersLight) {
-    theme=theme || {}; const mode=['dark','light','system'].includes(theme.mode)?theme.mode:'dark', preset=PRESETS.find(p=>p.id===theme.preset)||PRESETS[0], accent=theme.accent===null?null:(parseHexColor(theme.accent)||null), resolvedMode=mode==='system'?(prefersLight?'light':'dark'):mode, effectiveAccent=accent||preset.defaultAccent;
-    const surfaces=preset[resolvedMode], semantic=Object.fromEntries(statusKeys.map((k,i)=>['--'+k,status[resolvedMode][i]||surfaces['--figure']]));
+    theme=theme || {};
+    const mode=['dark','light','system'].includes(theme.mode)?theme.mode:'dark', resolvedMode=mode==='system'?(prefersLight?'light':'dark'):mode;
+    const custom=(Array.isArray(theme.custom)?theme.custom:[]).find(p=>p && p.id===theme.preset && CUSTOM_ID_RE.test(p.id) && validCore(p.dark) && validCore(p.light));
+    const preset=custom || PRESETS.find(p=>p.id===theme.preset) || PRESETS[0];
+    const accent=custom ? (validHex(theme.accent)?theme.accent:null) : (theme.accent===null?null:(parseHexColor(theme.accent)||null));
+    const core=custom && custom[resolvedMode], surfaces=custom?deriveSurfaces(core,resolvedMode):preset[resolvedMode], effectiveAccent=accent||(custom?core.accent:preset.defaultAccent);
+    const semanticMode=custom?(luminance(core.bg)<0.5?'dark':'light'):resolvedMode;
+    const semantic=Object.fromEntries(statusKeys.map((k,i)=>['--'+k,status[semanticMode][i]||surfaces['--figure']]));
     const derived=deriveAccent(effectiveAccent,resolvedMode,surfaces,preset.id);
     const vars={...surfaces,...semantic,...derived,...buildGraphVars(preset.id,resolvedMode,effectiveAccent,surfaces,semantic,derived)}; Object.assign(vars,buildSpinnerUrls(vars['--ink'],vars['--idle'],vars['--accent-vis']));
     return {mode,preset:preset.id,accent,resolvedMode,effectiveAccent,vars};
   }
-  return { PRESETS, QUICK_ACCENTS, parseHexColor, pickContrastInk, deriveAccent, buildSpinnerUrls, resolveTheme, luminance, contrast };
+  return { PRESETS, QUICK_ACCENTS, MAX_CUSTOM_THEMES, CUSTOM_ID_RE, deriveSurfaces, extractCoreColors, evaluateCustomContrast, parseHexColor, pickContrastInk, deriveAccent, buildSpinnerUrls, resolveTheme, luminance, contrast };
 });
