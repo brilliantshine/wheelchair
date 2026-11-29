@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: What belongs in a project's Settings tab?
-- **Context:** Verification defaults (currently under Settings → Threads) and Project tools (currently Settings → Project tools) are moving to each project's Settings tab. Global Settings also has project-scoped behavior templates and lessons (under Settings → Agent behavior) and a global Project leads switch (under Settings → Assistant and project leads).
-- **Options:**
-  1. Verification defaults and Project tools only (keep behavior templates and lessons in Settings → Agent behavior).
-  2. Verification defaults, Project tools, plus a read/link section for that project's behavior templates and lessons.
-  3. Verification defaults, Project tools, plus a shortcut to open that project's lead conversation (when Project leads are enabled).
-- **Recommendation:** Option 1 — keeps the project Settings tab focused and avoids splitting the behavior-template editor across two pages.
-
 ### Q2: How should "All projects" behave on the Projects page?
 - **Context:** Today Features has an "All projects" item at the top of the sidebar showing the combined Needs you list and six-column stage board across every project. Individual projects will now have **Work** and **Settings** tabs.
 - **Options:**
@@ -60,10 +52,17 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 4 | Rename the top-nav tab from `Features` to `Projects`, and point the brand link and Needs badge to `/wheelchair/app/projects` | Aligns navigation with the reworked Projects page | defaulted |
 | 5 | Keep verification defaults path-keyed in `settings.json` and served via `PUT /settings/project-verification` | IDEA.md Not doing: do not change how verification levels work under the hood | defaulted |
 | 6 | Remove **Verification defaults** from Settings → Threads and remove the **Project tools** category from Settings | IDEA.md: global Settings holds only app-wide preferences and defaults | defaulted |
+| 7 | Each project's Settings tab holds **Verification default** and **Project tools** only; project-scoped behavior templates and lessons stay in Settings → Agent behavior | Keeps project Settings focused without splitting the behavior-template editor across two pages | user |
 
 ## Spec
 
-(In progress — will be completed once Open Questions, Watch List, and Mockups are settled.)
+(In progress — settling remaining Open Questions and Mockups.)
+
+### Settled so far
+- **Navigation & routes:** Rename top-level `Features` to `Projects` (`/wheelchair/app/projects`). Redirect `/wheelchair/app/features` and `/wheelchair/app/settings#tools` to `/wheelchair/app/projects`.
+- **Per-project tabs:** Selecting a project displays **Work** (features/stages and Needs you) and **Settings** tabs.
+- **Project Settings tab:** Contains **Verification default** (Full / Quick / Skip via `PUT /settings/project-verification`, path-keyed as before) and **Project tools** (mounted for the selected project's machine and path, without standalone machine/project pickers).
+- **Global Settings cleanup:** Remove **Verification defaults** from Settings → Threads and remove the **Project tools** category from Settings. Project-scoped behavior templates and lessons stay in Settings → Agent behavior.
 
 ## Accepted Risks
 
