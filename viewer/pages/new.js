@@ -224,10 +224,17 @@
   }
   const fileInput = $('attachment-input');
   const messageEl = $('nt-message');
+  const DRAFT_KEY = 'wc-draft:new-thread';
+  function readDraft() { try { return localStorage.getItem(DRAFT_KEY) || ''; } catch (e) { return ''; } }
+  function writeDraft(text) {
+    try { if (text) localStorage.setItem(DRAFT_KEY, text); else localStorage.removeItem(DRAFT_KEY); }
+    catch (e) { /* this page only */ }
+  }
+  messageEl.value = readDraft();
   function syncSave() {
     saveEl.disabled = goEl.disabled || sending || started || (!messageEl.value.trim() && !attachments.length);
   }
-  messageEl.addEventListener('input', syncSave);
+  messageEl.addEventListener('input', () => { writeDraft(messageEl.value); syncSave(); });
   $('nt-attach').addEventListener('click', () => { if (!sending) fileInput.click(); });
   fileInput.addEventListener('change', () => { addFiles(fileInput.files, false); fileInput.value = ''; });
   messageEl.addEventListener('paste', (ev) => { if (ev.clipboardData && ev.clipboardData.files.length) { ev.preventDefault(); addFiles(ev.clipboardData.files, true); } });
@@ -287,6 +294,7 @@
         return;
       }
     }
+    writeDraft('');
     location.href = where;
   });
 
@@ -306,6 +314,7 @@
       return;
     }
     started = true;
+    writeDraft('');
     const where = '/wheelchair/app/thread?id=' + encodeURIComponent(data.id);
     const route = '/threads/' + encodeURIComponent(data.id) + '/stub-attachments';
     const banner = (text) => {

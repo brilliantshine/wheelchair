@@ -19,10 +19,21 @@
     if (text !== undefined) n.textContent = text;
     return n;
   }
-  // Seen state is per conversation; the thread page writes the same keys.
+  // Seen state and drafts are per conversation; the thread page writes the same keys.
   function getSeen(c) { try { return localStorage.getItem('wc-seen:' + c.thread) || ''; } catch (e) { return ''; } }
   function setSeen(c, at) {
     try { if (at && at > getSeen(c)) localStorage.setItem('wc-seen:' + c.thread, at); } catch (e) { /* this page only */ }
+  }
+  function getDraft(c) {
+    if (!c || !c.thread) return '';
+    try { return localStorage.getItem('wc-draft:thread:' + c.thread) || ''; } catch (e) { return ''; }
+  }
+  function setDraft(c, text) {
+    if (!c) return;
+    c.draft = text;
+    if (!c.thread) return;
+    try { if (text) localStorage.setItem('wc-draft:thread:' + c.thread, text); else localStorage.removeItem('wc-draft:thread:' + c.thread); }
+    catch (e) { /* this page only */ }
   }
   const nameOf = (c) => (c.kind === 'lead' ? c.project.name + ' lead' : 'Assistant');
   const threadApi = (c) => API + '/threads/' + encodeURIComponent(c.thread);
@@ -152,8 +163,9 @@
 
   // Changes only which conversation is shown and sent to; each keeps its own draft.
   function show(c) {
-    if (cur) cur.draft = input.value;
-    cur = c; input.value = c.draft; sig = ''; convo.textContent = '';
+    if (cur) setDraft(cur, input.value);
+    cur = c; if (!c.draft && c.thread) c.draft = getDraft(c);
+    input.value = c.draft; sig = ''; convo.textContent = '';
     showError(c, c.error);
     paintChrome();
     render();
@@ -358,6 +370,8 @@
       const out = await post(API + '/project-leads', { machine: c.project.machine, path: c.project.path });
       c.thread = out.thread; c.ensuring = false;
       if (gone || conversations[c.kind] !== c) return;
+      if (c.draft) setDraft(c, c.draft);
+      else { c.draft = getDraft(c); if (c === cur && !input.value) input.value = c.draft; }
       showError(c, '');
       if (c === cur) paintChrome();
       await poll(c);
@@ -408,6 +422,7 @@
     if (v === '1' || v === '0') return v === '1';
     return !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   }
+  input.addEventListener('input', () => { if (cur) setDraft(cur, input.value); });
   input.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || ev.keyCode === 229 || !enterSends()) return;
     ev.preventDefault(); form.requestSubmit();
@@ -423,7 +438,7 @@
       const seen = (c.data.items || []).filter((i) => i.type === 'human' && i.text === text).length;
       const out = await post(threadApi(c) + '/messages', { text });
       // Queued even when the lead failed to start, so the draft goes either way.
-      if (c !== cur) { if (c.draft === draft) c.draft = ''; } else if (input.value === draft) input.value = '';
+      if (c !== cur) { if (c.draft === draft) setDraft(c, ''); } else if (input.value === draft) { input.value = ''; setDraft(c, ''); }
       c.pending.push({ text, seen }); c.startError = out.start_error || ''; sig = ''; showError(c, '');
       await poll(c);
     } catch (e) { showError(c, 'Message not sent: ' + e.message); }
@@ -456,7 +471,13 @@
       if (!next) { delete conversations[kind]; continue; }
       const c = conversations[kind] || (conversations[kind] = { kind, thread: null, project: null, data: null, newest: '', pending: [], draft: '', error: '', startError: '', sending: false, busy: false, ensuring: false });
       c.project = next.project || null;
-      if (next.thread) c.thread = next.thread;
+      if (next.thread) {
+        c.thread = next.thread;
+        if (!c.draft) {
+          c.draft = getDraft(c);
+          if (c === cur && !input.value) input.value = c.draft;
+        }
+      }
     }
     const first = conversations.lead || conversations.assistant;
     if (!first) { destroy(); return; }

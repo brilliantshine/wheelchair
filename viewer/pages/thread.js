@@ -18,6 +18,18 @@
   const deadEl = $('dead'); const pinnedEl = $('pinned'); const waitEl = $('lead-wait');
   const filesEl = $('files'); const headFilesEl = $('head-files'); const filesToggle = $('files-toggle'); const filesPanel = $('files-panel'); const chatEl = $('chat'); const queuedNote = $('queued-note');
   const msgEl = $('msg'); const sendBtn = $('send');
+  const DRAFT_KEY = id ? 'wc-draft:thread:' + id : '';
+  function readDraft() {
+    if (!DRAFT_KEY) return '';
+    try { return localStorage.getItem(DRAFT_KEY) || ''; } catch (e) { return ''; }
+  }
+  function writeDraft(text) {
+    if (!DRAFT_KEY) return;
+    try { if (text) localStorage.setItem(DRAFT_KEY, text); else localStorage.removeItem(DRAFT_KEY); }
+    catch (e) { /* this page only */ }
+  }
+  msgEl.value = readDraft();
+  msgEl.addEventListener('input', () => writeDraft(msgEl.value));
 
   let data = null;
   let seenCutoffKey;         // the cutoff and hand-off state the chat last drew with
@@ -1882,7 +1894,7 @@
       }
       const message = [text, paths.map((path) => '[attached: ' + path + ']').join('\n')].filter(Boolean).join('\n\n');
       await sendAsUser(message);
-      msgEl.value = ''; attachments = attachments.filter((file) => !sending.includes(file)); attachmentError.textContent = ''; renderAttachments();
+      msgEl.value = ''; writeDraft(''); attachments = attachments.filter((file) => !sending.includes(file)); attachmentError.textContent = ''; renderAttachments();
       sigs.chat = null; await poll(); render();
     } catch (e) { showError(e.message.startsWith('Upload failed:') ? e.message : 'Message not sent: ' + e.message); }
     finally { uploading = false; renderAttachments(); render(); }
