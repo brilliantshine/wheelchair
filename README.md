@@ -160,7 +160,7 @@ Each feature lives in `docs/plans/<slug>/` in the project:
 | `MAP.md` | How the code works today, every claim with `file:line`, plus what wasn't checked |
 | `IDEA.md` | The plain-language goal and non-goals, confirmed before any design question |
 | `PLAN.md` | Question queue, decision log, spec, review rounds, implementation tasks |
-| `graphs/` | Pictures drawn while planning |
+| `artifacts/` | Pictures drawn while planning |
 | `COMPLETION.md`, `REMEDIATION-N.md` | What got built, with evidence, and each verification loop |
 
 `status:` in `PLAN.md` is the state machine: `planning → ready-for-review → approved →
@@ -242,7 +242,7 @@ agent, from idea through planning, review, building and checking, driven from a 
 phone. Each thread's agents run in tmux sessions, started by the machine service (`machine/`).
 The Projects and Agents pages, and a browser terminal, open into any session.
 
-`protocol/graphs.md` has the full format.
+`protocol/artifacts.md` has the full format.
 
 ## Layout
 

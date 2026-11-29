@@ -123,7 +123,25 @@ test('shared pages and standalone or framed documents use the expected appearanc
   for (const [url, surface] of pages) {
     await page.goto(ctx.server.url + url);
     await active(page); await solid(page.locator(surface).first());
-    if (url === '/app/projects') await solid(page.locator('.v-group.empty .stage-head').first());
+    if (url === '/app/projects') {
+      await solid(page.locator('.v-group.empty .stage-head').first());
+      for (const sel of ['.section-head', '.stage-head']) {
+        const s = await page.locator(sel).first().evaluate((el) => { const cs = getComputedStyle(el); return { r: parseFloat(cs.borderTopLeftRadius), p: parseFloat(cs.paddingLeft) }; });
+        expect(s.r, sel).toBeGreaterThan(0); expect(s.p, sel).toBeGreaterThan(0);
+      }
+    }
+    if (url === '/app/threads') {
+      const r = await page.locator('.placeholder').evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius));
+      expect(r, '.placeholder').toBeGreaterThan(0);
+    }
+    if (url === '/app/new') {
+      const s = await page.locator('.new-screen > h1').evaluate((el) => { const cs = getComputedStyle(el); return { r: parseFloat(cs.borderTopLeftRadius), p: parseFloat(cs.paddingLeft) }; });
+      expect(s.r, '.new-screen > h1').toBeGreaterThan(0); expect(s.p, '.new-screen > h1').toBeGreaterThan(0);
+    }
+    if (url.startsWith('/app/agents')) {
+      const s = await page.locator('.agents-heading').first().evaluate((el) => { const cs = getComputedStyle(el); return { r: parseFloat(cs.borderTopLeftRadius), p: parseFloat(cs.paddingLeft) }; });
+      expect(s.r, '.agents-heading').toBeGreaterThan(0); expect(s.p, '.agents-heading').toBeGreaterThan(0);
+    }
     if (url.startsWith('/app/picture')) {
       await solid(page.locator('.picture-bar'));
       await expect(page.frameLocator('iframe.picture-frame').locator('svg#canvas')).toBeVisible();
@@ -169,6 +187,18 @@ for (const width of [1280, 390]) {
     await screenshot(page, testInfo, 'settings', width);
     await page.goto(`${ctx.server.url}/app/thread?id=${thread.id}`);
     await active(page); await solid(page.locator('#composer')); await solid(page.locator('.bubble.assistant').first()); await solid(page.locator('.lead-by-name').first());
+    const statusStyles = await page.evaluate(() => {
+      const reason = getComputedStyle(document.querySelector('#export-reason'));
+      const working = getComputedStyle(document.querySelector('#working'));
+      return {
+        reason: { radius: parseFloat(reason.borderTopLeftRadius), pad: parseFloat(reason.paddingLeft), bg: reason.backgroundColor },
+        workingBg: working.backgroundColor,
+      };
+    });
+    expect(statusStyles.reason.bg, '#export-reason').toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+    expect(statusStyles.reason.radius, '#export-reason').toBeGreaterThan(0);
+    expect(statusStyles.reason.pad, '#export-reason').toBeGreaterThan(0);
+    expect(statusStyles.workingBg, '#working floats without a box').toBe('rgba(0, 0, 0, 0)');
     await page.locator('#msg').fill('Background does not block input'); await expect(page.locator('#msg')).toBeFocused();
     await expect(page.locator('#msg')).toHaveValue('Background does not block input');
     const frame = page.locator('iframe.diagram').first(); await solid(frame);

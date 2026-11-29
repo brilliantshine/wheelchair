@@ -11,7 +11,7 @@ const { special } = require('./assistant.js');
 const { resolvable, retractable, truncateTitle, validate } = require('./card.js');
 
 const REPLAY = Symbol('replay');
-const ASSISTANT_REFUSED_CARDS = new Set(['title', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'check', 'stub', 'sudo', 'reach']);
+const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'check', 'stub', 'sudo', 'reach']);
 const PROJECT_LEAD_CARDS = new Set(['question', 'needs', 'resolve', 'retract', 'file', 'image']);
 const SINGLETONS = new Set(['offer', 'idea', 'deferred', 'progress']);
 
@@ -98,6 +98,13 @@ function currentDone(thread) {
     && (!thread.imported?.at || Date.parse(card.created_at || card.at) > Date.parse(thread.imported.at)));
 }
 
+async function artifactFallback(plan, name, ext) {
+  try { await fs.stat(path.join(plan, 'graphs', `${name}${ext}`)); return false; }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  try { await fs.stat(path.join(plan, 'artifacts', `${name}${ext}`)); return true; }
+  catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+}
+
 async function acceptCard(hub, payload) {
   const result = await hub.updateThread(payload.thread_id, async (thread) => {
     const session = hub.session(thread, payload.session);
@@ -129,11 +136,20 @@ async function acceptCard(hub, payload) {
       throw appError(422, 'passes_on names no question in this thread');
     }
 
-    // A diagram iframe must never observe its card before its plan is registered.
-    if (checked.card.kind === 'diagram' && hub.registerPlan) {
-      const plan = path.join(thread.worktree || thread.project, 'docs', 'plans', checked.card.plan);
-      await hub.registerPlan(plan);
-      if ((!checked.card.format || checked.card.format === 'graph') && hub.registerGraph) await hub.registerGraph(path.join(plan, 'graphs', `${checked.card.graph}.json`));
+    // Register the plan before a card can expose its iframe.
+    if (['artifact', 'diagram'].includes(checked.card.kind)) {
+      const card = checked.card;
+      const plan = path.join(thread.worktree || thread.project, 'docs', 'plans', card.plan);
+      if (hub.registerPlan) await hub.registerPlan(plan);
+      if (card.kind === 'diagram') {
+        const ext = ['html', 'mockup'].includes(card.format) ? '.html' : '.json';
+        if (await artifactFallback(plan, card.graph, ext)) {
+          card.kind = 'artifact'; card.artifact = card.graph; delete card.graph;
+        }
+      }
+      if ((!card.format || card.format === 'graph') && hub.registerGraph) {
+        await hub.registerGraph(path.join(plan, card.kind === 'artifact' ? 'artifacts' : 'graphs', `${card.artifact || card.graph}.json`));
+      }
     }
 
     if (checked.card.kind === 'image' && checked.card.mockup) {
@@ -141,15 +157,20 @@ async function acceptCard(hub, payload) {
       if (!thread.slug) throw appError(422, 'this thread has no plan for a mockup');
       const plan = path.join(thread.worktree || thread.project, 'docs', 'plans', thread.slug);
       if (hub.registerPlan) await hub.registerPlan(plan);
-      const graphs = path.join(plan, 'graphs');
-      const file = path.join(graphs, `${checked.card.mockup.graph}.html`);
-      let realGraphs, realFile, stat;
+      let mockup = checked.card.mockup;
+      if (mockup.graph && await artifactFallback(plan, mockup.graph, '.html')) {
+        mockup = checked.card.mockup = { artifact: mockup.graph, width: mockup.width, height: mockup.height };
+      }
+      const dir = mockup.artifact ? 'artifacts' : 'graphs';
+      const folder = path.join(plan, dir);
+      const file = path.join(folder, `${mockup.artifact || mockup.graph}.html`);
+      let realFolder, realFile, stat;
       try {
-        realGraphs = await fs.realpath(graphs);
+        realFolder = await fs.realpath(folder);
         realFile = await fs.realpath(file);
         stat = await fs.stat(realFile);
       } catch { throw appError(422, 'mockup file does not exist'); }
-      if (!realFile.startsWith(realGraphs + path.sep)) throw appError(422, 'mockup file must be inside the graphs directory');
+      if (!realFile.startsWith(realFolder + path.sep)) throw appError(422, `mockup file must be inside the ${dir} directory`);
       if (!stat.isFile()) throw appError(422, 'mockup file is not a regular file');
       if (stat.size > 2 * 1024 * 1024) throw appError(422, 'mockup file exceeds 2 MiB');
     }

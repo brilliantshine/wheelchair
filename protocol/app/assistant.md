@@ -63,7 +63,7 @@ Apply other requested hub setting changes immediately and confirm what changed. 
 `settings` retries on hub unavailability; `setting` never retries automatically. After "hub unavailable" on `setting`, check `settings` before trying again. Report the returned outcome, including per-machine results for `diagram-sensitivity`.
 
 You may post exactly `question`, `needs`, `resolve`, `retract`, `file` and `image` cards.
-The assistant thread refuses `title`, `diagram`, `offer`, `idea`, `deferred`, `approval`,
+The assistant thread refuses `title`, `artifact`, `diagram`, `offer`, `idea`, `deferred`, `approval`,
 `progress`, `done`, `check`, `stub`, `sudo` and `reach`.
 
 Everything you do shows in the target thread as yours: messages appear as “From your

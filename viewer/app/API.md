@@ -173,17 +173,14 @@ are accepted; invalid keys, values, and non-object inputs receive 400.
 
 Threads include `lead_name`, retained until and after archive; archived threads release the name for reuse. Settings `lead_name_list` picks where names come from: `greek` (the default), `nato`, `stars` (one-word proper star names), `people` (popular US first names) or `custom`, which uses `lead_names`. A saved file from before the choice existed reads as `custom` when it has names. `lead_names` is an array of up to 1000 unique case-insensitive names, trimmed to 1–40 characters, with blank entries discarded; the Settings page fills it from an uploaded text file. `custom` with no names uses Greek letters. Sending `lead_names` without `lead_name_list` keeps the older meaning: names switch to `custom`, and an empty list switches `custom` back to `greek`. A new lead gets a random free name from the list; only when every plain name is held does it draw from "<name> 2", then "<name> 3". New session records include the resolved `model` and `effort` (which may be null). Older sessions may omit them.
 
-Diagram cards accept optional `format` (`graph`, the default, `form`, `html`, or `mockup`). Mockup diagrams require integer `width` and `height` from 200 to 2560; other formats refuse them. Image cards from leads and sub-leads contain `path` and `title` and may include `mockup: {graph, width, height}` for the thread plan, with the same dimension limits. Mockup files must be regular HTML files of at most 2 MiB. Stored image cards also carry `file`, the basename supplied by the machine. Form, HTML and mockup diagrams register their plan but do not enter the graph registry. Archiving keeps file and image uploads posted by leads and sub-leads.
+Artifact cards use `kind: "artifact"` and an `artifact` basename in the plan's `artifacts/` directory. They accept optional `format` (`graph`, the default, `form`, `html`, or `mockup`). Mockups require integer `width` and `height` from 200 to 2560; other formats refuse them. Image cards from leads and sub-leads contain `path` and `title` and may include `mockup: {artifact, width, height}` for the thread plan, with the same dimension limits. Legacy `diagram` cards and their `graph` field, including `image.mockup.graph`, remain accepted for compatibility with `graphs/`. Mockup files must be regular HTML files of at most 2 MiB. Stored image cards also carry `file`, the basename supplied by the machine. Form, HTML and mockup artifacts register their plan but do not enter the graph registry. Archiving keeps file and image uploads posted by leads and sub-leads.
 
 `POST /threads/:id/uploads?name=...` streams a raw file of at most 25 MiB to the lead's
 machine and returns `201 {path}`. A lead waiting for room or starting counts as live: the hub passes `vouched=1`, so the machine does not judge the lead itself. An unopened stub also accepts uploads. It returns 409 for an archived thread or when neither a live lead nor an unopened stub is present,
 and 413 for a missing or excessive Content-Length. `GET /threads/:id/files/:file` streams a
 machine file whose name matches `[0-9]+-[A-Za-z0-9._-]+` and preserves its content headers.
-`GET /threads/:id/graph?file=...json` reads an archived diagram as JSON;
-`GET /threads/:id/diagram-html?file=...html` reads archived HTML with the static sandbox CSP.
-Outside the API prefix, `GET /wheelchair/diagram-form?path=<absolute>` reads unchanged JSON
-(up to 2 MiB) and `GET /wheelchair/diagram-html?path=<absolute>` serves static HTML with the
-same CSP. Both require a file directly inside a registered plan's `graphs/` directory.
+`GET /threads/:id/artifact?file=...json[&dir=artifacts|graphs]` reads an archived artifact as JSON; `GET /threads/:id/artifact-html?file=...html[&dir=artifacts|graphs]` reads archived HTML with the static sandbox CSP. The optional `dir` selects exactly one plan directory and defaults to `graphs` for legacy bookmarks; other values return 404. `GET /threads/:id/graph` and `GET /threads/:id/diagram-html` are compatible aliases and also accept `dir`.
+Outside the API prefix, `GET /wheelchair/artifact-form?path=<absolute>` reads unchanged JSON (up to 2 MiB) and `GET /wheelchair/artifact-html?path=<absolute>` serves static HTML with the same CSP. Both require a file directly inside a registered plan's `artifacts/` or legacy `graphs/` directory. `/wheelchair/diagram-form` and `/wheelchair/diagram-html` remain compatible aliases.
 Archive leaves the thread open with a system needs card if the machine reports that upload
 removal failed; its response includes `uploads_removed` and, on failure, `uploads_error`.
 
@@ -217,7 +214,7 @@ cancelled-claim revocations. `POST /handoff-revokes/dismiss` accepts
 
 Handoff exports use version 2 with `who: user` for the user's history; version 1 files still import.
 
-Both HTML diagram routes accept `download=1` to serve an inert attachment under the HTML file’s own name.
+The archived and live HTML artifact routes (including their aliases) accept `download=1` to serve an inert attachment under the HTML file’s own name.
 
 ### Assistant actions
 

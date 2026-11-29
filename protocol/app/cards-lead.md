@@ -178,25 +178,26 @@ The app posts this card when the thread's pull request is merged. It carries `ki
 `title` and `pr_url`, along with the usual stored card fields. Archive (with confirmation)
 and Keep it are handled by the app; nothing reaches the lead, and no session may post it.
 
-### `diagram`
+### `artifact`
 
 A picture shown inside the thread.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `plan` | string | yes | The slug of the plan directory the picture lives in |
-| `graph` | string | yes | The file name under `docs/plans/<plan>/graphs/`, without its extension |
+| `artifact` | string | yes | The file name under `docs/plans/<plan>/artifacts/`, without its extension |
 | `title` | string | yes | One line saying what the picture answers |
 | `format` | string | no | `graph` (default), `form`, `html` or `mockup` |
 | `width`, `height` | integer | `mockup` only | Each 200–2560 CSS pixels; required for `mockup`, refused for other formats |
 
-`graph` and `form` load `graphs/<graph>.json`; `html` and `mockup` load `graphs/<graph>.html`. A mockup file is at most 2 MiB;
+`graph` and `form` load `artifacts/<artifact>.json`; `html` and `mockup` load `artifacts/<artifact>.html`. A mockup file is at most 2 MiB;
 `card.js` checks it exists under the named plan and meets that limit before posting.
-For a `graph` diagram, `card.js` reads `graphs/<graph>.json` and refuses it when it cannot
-be read, or when the viewer would refuse to draw it (`protocol/graphs.md`), naming the viewer's
+For a `graph` artifact, `card.js` reads `artifacts/<artifact>.json` and refuses it when it cannot
+be read, or when the viewer would refuse to draw it (`protocol/artifacts.md`), naming the viewer's
 error code and any ids; fix the file and post again.
 A mockup is framed at its device size and scaled down to fit the card, with no inner
 scrolling. Open full size shows it at true size in a scrolling page.
+Legacy `diagram` cards remain accepted.
 Write the file first (see `lead.md`, "Diagrams"); the card only points at it. The card's
 link reads "Open full size", for every format including forms. It opens the app's picture
 page, which has a Back to thread link.

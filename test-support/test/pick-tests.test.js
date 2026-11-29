@@ -99,3 +99,10 @@ test('stale map entries identify missing targets and unmatched globs', () => {
   ]);
   for (const { problem } of result) assert.ok(typeof problem === 'string' && problem.length > 0);
 });
+
+test('brace alternatives match both plan directories without matching other names', () => {
+  const { staleEntries } = require('../pick-tests');
+  const map = [{ glob: 'docs/plans/*/{artifacts,graphs}/**', tests: ['viewer-browser'] }];
+  for (const dir of ['artifacts', 'graphs']) assert.deepEqual(staleEntries(map, [`docs/plans/example/${dir}/flow.json`]), []);
+  assert.equal(staleEntries(map, ['docs/plans/example/other/flow.json']).length, 1);
+});

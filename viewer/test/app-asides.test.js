@@ -508,3 +508,44 @@ test('brief carries one graphs entry per history entry that has a graph, and dro
   assert.equal(out.history, undefined);
   assert.deepEqual(asides.brief({ id: 'b', history: [] }).graphs, []);
 });
+
+test('archived artifact routes isolate directories and preserve legacy aliases', async () => {
+  const { execFileSync } = require('node:child_process');
+  const routes = require('../app/routes.js');
+  const repo = await makeTemp('wc-archive-artifacts-');
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+  git('init', '-q');
+  for (const dir of ['artifacts', 'graphs']) {
+    const folder = path.join(repo, 'docs/plans/sample', dir);
+    await fs.mkdir(folder, { recursive: true });
+    await fs.writeFile(path.join(folder, 'foo.json'), JSON.stringify({ dir }));
+    await fs.writeFile(path.join(folder, 'foo.html'), `<p>${dir}</p>`);
+  }
+  await fs.writeFile(path.join(repo, 'docs/plans/sample/artifacts/only.json'), '{}');
+  await fs.writeFile(path.join(repo, 'docs/plans/sample/artifacts/only.html'), '<p>only</p>');
+  git('add', 'docs');
+  const tree = git('write-tree').trim();
+  const commit = execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit-tree', tree, '-m', 'fixture'], { encoding: 'utf8' }).trim();
+  const thread = { id: '123', archived: true, branch: commit, slug: 'sample', project: repo };
+  const hub = { thread: async () => thread, threadSnapshot: async () => thread };
+  async function read(route, query) {
+    const response = { writeHead(status, headers) { this.status = status; this.headers = headers; }, end(body) { this.body = body; } };
+    await routes.handle(hub, { method: 'GET' }, response, new URL(`http://local/wheelchair/api/threads/123/${route}?${query}`), false);
+    return response;
+  }
+  for (const [route, ext] of [['artifact', 'json'], ['graph', 'json'], ['artifact-html', 'html'], ['diagram-html', 'html']]) {
+    for (const dir of ['artifacts', 'graphs']) {
+      const response = await read(route, `file=foo.${ext}&dir=${dir}`);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers['X-Wheelchair-Artifact-Dir'], undefined);
+      if (ext === 'json') assert.deepEqual(JSON.parse(response.body), { dir });
+      else assert.equal(response.body, `<p>${dir}</p>`);
+    }
+    const legacy = await read(route, `file=foo.${ext}`);
+    if (ext === 'json') assert.deepEqual(JSON.parse(legacy.body), { dir: 'graphs' });
+    else assert.equal(legacy.body, '<p>graphs</p>');
+    for (const query of [`file=only.${ext}`, `file=foo.${ext}&dir=other`, `file=foo.${ext}&dir=..%2Ffoo`, `file=foo.${ext}&dir=`]) {
+      await assert.rejects(read(route, query), { status: 404 });
+    }
+  }
+});
