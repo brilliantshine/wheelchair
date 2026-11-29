@@ -55,7 +55,6 @@
   // A link naming a machine other than 'hub' may use the hub's hostname; wait for /sessions
   // before mounting Project tools under it.
   let aliasPending = Boolean(selection && selection.machine !== 'hub');
-  let aliasUnchecked = aliasPending;
   let doneOpen = false;
   let busy = false;         // a Project tools save is in flight: no project switching
   let mounted = null;       // { key, handle }
@@ -79,7 +78,6 @@
     if (busy) return;
     selection = next;
     aliasPending = false;
-    aliasUnchecked = false;
     tab = selection ? tab : 'work';
     if (selection) movedNotice = false;
     syncUrl();
@@ -418,6 +416,8 @@
           if (ticket === save.ticket) save.text = 'Saved';
         } catch (e) {
           failure = e.message;
+          // The hub may have committed before the answer was lost: reread on the next poll.
+          lastSettingsRev = null;
         } finally {
           writeGen += 1;
           inFlightVerificationWrites -= 1;
@@ -521,13 +521,12 @@
     });
   }
 
+  // A selection made before the hub's hostname was known moves to 'hub' once /sessions has
+  // answered; a Project tools save in flight puts that off to a later poll.
   function settleAlias() {
-    if (aliasUnchecked && sessionsOk) {
-      aliasUnchecked = false;
-      if (selection && canon(selection.machine) !== selection.machine) {
-        selection = { machine: canon(selection.machine), path: selection.path };
-        syncUrl();
-      }
+    if (sessionsOk && !busy && selection && canon(selection.machine) !== selection.machine) {
+      selection = { machine: canon(selection.machine), path: selection.path };
+      syncUrl();
     }
     aliasPending = false;
   }
@@ -569,8 +568,11 @@
     if (isOlderRev(next.settings_revision, settings?.settings_revision)) return;
     const previous = settings;
     settings = next;
-    if (next.settings_revision) lastSettingsRev = next.settings_revision;
-    if (inFlightVerificationWrites === 0 && writeGen === pollStartGen) verification = next.project_verification || {};
+    // A poll that overlaps a write leaves the revision unacknowledged, so the next one rereads.
+    if (inFlightVerificationWrites === 0 && writeGen === pollStartGen) {
+      verification = next.project_verification || {};
+      if (next.settings_revision) lastSettingsRev = next.settings_revision;
+    }
     if (previous && previous.default_project_folder !== next.default_project_folder) reachable.forEach(discover);
     refreshView();
   }

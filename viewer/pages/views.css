@@ -81,6 +81,7 @@
 .proj-legend b { color: var(--ink-2); font-weight: 600; }
 /* Project tools keeps its Settings styling (.panel), without the page-column box around it. */
 .view .proj-tools.panel { display: block; flex: none; max-width: none; padding: 0; }
+.view .proj-tools.panel .pt .lede { margin: 5px 0 0; font-size: 12px; line-height: 1.5; color: var(--dim); }
 .proj-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 8px;
   border: 1px solid var(--accent-line); background: var(--accent-soft); font-size: 13px; }
 .view .proj-notice button { flex: none; min-width: 24px; min-height: 24px; }
