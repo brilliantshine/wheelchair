@@ -15,16 +15,8 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: Which artifacts get zoom, pan, and center on the picture page?
-- **Context:** The full-size picture page renders mockups, screenshots (`view=image`), forms, plain HTML artifacts, and graphs (which already have zoom and pan inside `viewer/index.html`, but no Center/Fit button). Inline cards in the thread are compact previews inside a scrolling chat feed.
-- **Options:**
-  1. Mockups and screenshots on the picture page, plus a Center/Fit button in the graph viewer.
-  2. Mockups only on the picture page (leave screenshots, forms, HTML, and graphs unchanged).
-  3. All picture-page artifacts (mockups, screenshots, HTML, and forms, plus a Center/Fit button in the graph viewer).
-- **Recommendation:** Option 1 — mockups and screenshots are fixed-size visual frames that benefit directly from zoom/pan/center, and adding Center/Fit to graphs makes the controls consistent without interfering with text-reflowing forms or scrollable HTML pages.
-
-### Q2: How should a mockup open by default on the full-size picture page?
-- **Context:** Today mockups open at 100% (1:1 CSS pixels) pinned to the top-left of a scrolling container. On a phone, a wide desktop mockup is clipped; on a desktop, a small phone mockup sits in the top-left corner.
+### Q2: How should a mockup or screenshot open by default on the full-size picture page?
+- **Context:** Today mockups and screenshots open at 100% (1:1 CSS pixels) pinned to the top-left of a scrolling container. On a phone, a wide desktop mockup is clipped; on a desktop, a small phone mockup sits in the top-left corner.
 - **Options:**
   1. Fit to screen, centered (scaled down to fit if larger than the viewport; centered at 100% if it already fits).
   2. True size (100%), centered in the viewport.
@@ -56,10 +48,17 @@ Log and is deleted from here.
 | 3 | Standard desktop and touch gestures: mouse drag to pan, wheel/trackpad pinch to zoom around pointer, one-finger touch drag to pan, two-finger pinch to zoom around midpoint, plus toolbar buttons (`-`, zoom % / reset, `+`, Center/Fit) and keyboard shortcuts (`+`/`=`, `-`, `0`). | Matches standard canvas viewers and works without special modifier keys since mockups are static previews. | defaulted |
 | 4 | Fix spot-comment coordinate conversion (`viewer/pages/diagram.js`) to divide by the actual rendered scale (`rect.width / spec.width`, `rect.height / spec.height`) instead of capping at `1`. | Current `Math.min(1, ...)` cap produces wrong coordinates whenever a mockup is zoomed above 100%. | defaulted |
 | 5 | Keep PNG and HTML exports independent of the current zoom/pan viewport (always exporting full design dimensions). | Matches existing export contract and `picture-export.js` behavior. | defaulted |
+| 6 | Scope: add zoom, pan, and center to mockups and screenshots (`view=image`) on the full-size picture page, plus a Center/Fit button in the graph viewer (`viewer/index.html`). Forms, plain HTML artifacts, and inline thread cards stay as they are. | User selected "Mockups, screenshots, and graph center". | user |
 
 ## Spec
 
 *In progress — being populated as Open Questions settle.*
+
+### Scope
+- **Picture page mockups** (`card.format === 'mockup'` and `card.kind === 'image'` with `card.mockup` when viewing the mockup): rendered inside a zoomable, pannable, centerable viewport canvas with toolbar controls (`-`, zoom % readout/reset, `+`, Center/Fit).
+- **Picture page screenshots** (`view=image` on `card.kind === 'image'`): rendered inside the same zoomable, pannable, centerable viewport canvas with the same controls.
+- **Graph viewer** (`viewer/index.html`): add a Center/Fit button to the existing zoom control bar so graph artifacts (including those opened on the picture page and in asides) have Center alongside `+` and `-`.
+- **Unchanged:** inline thread artifact cards (`viewer/pages/thread.js`, `viewer/pages/diagram.js` inline `mockup()`), form artifacts, plain HTML artifacts, and PNG/HTML download dimensions.
 
 ## Accepted Risks
 
