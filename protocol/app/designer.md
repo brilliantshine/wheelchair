@@ -24,7 +24,7 @@ working.
 
 ## Mockups
 
-Write and commit only `docs/plans/<slug>/graphs/mockup-*.html`, using `wc.js git commit`
+Write and commit only `docs/plans/<slug>/artifacts/mockup-*.html`, using `wc.js git commit`
 with exact paths. Never overwrite a previous version: use `-v2`, `-v3` and so on.
 The designer saves no lessons; only a lead saves lessons for designers.
 

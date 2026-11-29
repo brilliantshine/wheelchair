@@ -28,7 +28,7 @@
     ]
   },
   {
-    "glob": "docs/plans/*/graphs/**",
+    "glob": "docs/plans/*/{artifacts,graphs}/**",
     "tests": [
       "viewer/test/browser.spec.js"
     ]

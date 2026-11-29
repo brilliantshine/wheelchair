@@ -53,7 +53,7 @@ Rules for every card:
 | `done` | yes | lead | no |
 | `check` | yes | lead | no |
 | `merged` | yes | app | no |
-| `diagram` | yes | lead | no |
+| `artifact` | yes | lead | no |
 | `image` | yes | lead, sub-lead | no |
 | `file` | yes | lead | no |
 | `stub` | yes | lead | no |
@@ -118,7 +118,7 @@ An image shown inside the thread.
 |---|---|---|---|
 | `path` | string | yes | Absolute path to a PNG, JPEG, GIF or WebP on the posting machine, at most 25 MB |
 | `title` | string | yes | One line |
-| `mockup` | object | no | `{graph, width, height}` naming a mockup in the thread's own plan; dimensions are integers from 200 to 2560 |
+| `mockup` | object | no | `{artifact, width, height}` naming a mockup in the thread's own plan; dimensions are integers from 200 to 2560 |
 
 The machine copies the file into the thread's uploads folder, so the original may be
 deleted afterwards. Uploads posted by leads and sub-leads are kept on archive. The hub

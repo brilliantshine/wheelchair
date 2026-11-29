@@ -259,7 +259,7 @@ get their agreement, log it with source `idea-change`.
 
 Before ending any turn that changed IDEA.md or PLAN.md, commit the changed files with
 `wc.js git commit`, so a planning pause is committed and exportable. You commit only
-IDEA.md, PLAN.md and the plan's graphs (with those exact paths). The mapper commits
+IDEA.md, PLAN.md and the plan's artifacts (with those exact paths). The mapper commits
 MAP.md and `docs/maps/`.
 
 ### Mode and Deferred
@@ -427,7 +427,7 @@ the thread; the progress line's pass number and counts are the only review state
 When a round is clean:
 
 1. Draw or refresh the Spec's Mermaid diagram (see Diagrams below), then set
-   `status: approved`, and commit IDEA.md, PLAN.md and the graphs.
+   `status: approved`, and commit IDEA.md, PLAN.md and the artifacts.
 2. Run the Ready check: the machine service is reachable and runs the same version as the
    app, the CLIs the build needs are installed and logged in, and the Codex preflight
    passes (`<root>/codex/preflight.sh`, when Codex will be used). `wc.js session list`
@@ -940,7 +940,7 @@ states, device sizes, the user's wishes and paths to IDEA.md and existing screen
 Pick sizes for the devices the thread builds.
 
 Add an Open Question "Agree the mockups" to PLAN.md when starting the designer. For each
-`result`, post one `mockup` diagram card per file. Pass feedback in a `message` quoting the
+`result`, post one `mockup` artifact card per file. Pass feedback in a `message` quoting the
 user's words verbatim, including any `[attached: <path>]` paths. Planning stays open until
 the user agrees; settle the question with a Decision naming the agreed files, then stop the
 designer. List each agreed file in the Spec under "Mockups", with path, screen/state and size;
@@ -1057,24 +1057,25 @@ A restart context's `cross_thread_messages` lists recent messages you sent to an
 
 ## Diagrams
 
-See the `diagram` section of `cards-lead.md` for the forms and how to pick one. Show an image
+See the `artifact` section of `cards-lead.md` for the forms and how to pick one. Show an image
 with an `image` card. You may post an `image` card to show the user what an agent saw on its
 screen, using a screenshot path the agent reported. The sub-lead posts build screenshots
 itself with `image` cards.
 
 Follow the diagram-sensitivity dial in your global instructions. When an answer earns a
-picture, write the graph with `<root>/protocol/graphs.md`: its schema, where graph files
-live (`docs/plans/<slug>/graphs/`) and its rules for filling the explanation. Skip its
-steps for starting the viewer and printing a URL: posting the `diagram` card shows the
+picture, write the graph with `<root>/protocol/artifacts.md`: its schema, where graph files
+live (`docs/plans/<slug>/artifacts/`) and its rules for filling the explanation. Skip its
+steps for starting the viewer and printing a URL: posting the `artifact` card shows the
 picture in the thread, so no separate registration is needed.
 
 A thread has a graph home once its plan directory exists. Before that, as in "Keep
 talking first", a flow is talked through in prose and no directory is created for it.
 
 Once the directory exists, when your turn discusses a proposed flow (a design, not a fact
-about current code), write or update that flow's graph under `docs/plans/<slug>/graphs/`
-and post a `diagram` card. **That fires at every dial level, `ask` included.** `ask` means
+about current code), write or update that flow's graph under `docs/plans/<slug>/artifacts/`
+and post an `artifact` card. **That fires at every dial level, `ask` included.** `ask` means
 nothing is drawn unprompted, and a proposed flow is already part of your job.
+When revising a pre-upgrade flow in `graphs/`, update it in place or move it to `artifacts/` rather than leaving a stale duplicate.
 
 Above `ask` only, the dial's shape test also applies to your turn, so a turn choosing
 between two arrangements draws too. That is not a flow and has no graph to refresh, so it
