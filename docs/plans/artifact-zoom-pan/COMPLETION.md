@@ -9,6 +9,12 @@ verified-by:
   - round: 1
     lane: gpt / gpt-6.2-sol
     checks: claude-sonnet-5-5 (T1, T4), gpt-6-luna (T2), gpt-6.1-terra (T3)
+  - round: 2
+    lane: claude / claude-opus-5-5
+    checks: claude-sonnet-5-5 (T1, T4, R1-1), gpt-6-luna (T2), gpt-6.1-terra (T3)
+  - round: 2
+    lane: gpt / gpt-6.2-sol
+    checks: claude-sonnet-5-5 (T1, T4, R1-1), gpt-6-luna (T2), gpt-6.1-terra (T3)
 ---
 
 # Completion Report — Zoom, pan, and center for artifact viewing
@@ -84,4 +90,15 @@ Full-run summary (`bash test-support/full-run.sh`) will be appended below upon c
   2. Set `.picture-body.is-viewport > .spot-box .spot-text` height to `58px` (`viewer/pages/picture.css:45`) matching `mockup-phone-spot.html` and asserted it in `viewer/test/app-picture-zoom.spec.js:461`. Kept `Cancel spot comment`, `Download HTML`, and `Download` on a single row at 390px (a natural result of the app's `.btn.small` padding, matching `mockup-phone.html` and preserving 44px of canvas height).
 - **Re-validation (`R1-1`):**
   - `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js test/app-spot-comment.spec.js test/app-screenshot-view.spec.js test/app-mockups.spec.js test/app-pictures.spec.js`: `139 passed, 1 skipped` (exit 0).
+  - `node --test machine/test/name-guard.test.js`: `2 passed, 0 failed` (exit 0).
+
+### Remediation 2
+
+- **Attempt 2 results:** `wc-495e9a4cef51-verifier-6` (`claude / claude-opus-5-5`) returned `VERDICT: PASS`; `wc-495e9a4cef51-verifier-7` (`gpt / gpt-6.2-sol`) returned `VERDICT: FAIL` with 1 gap (see `REMEDIATION-2.md`).
+- **Fixes (`R2-1`, `standard / claude-sonnet-5-5`):**
+  1. Restored base `.picture-page` in `viewer/pages/picture.css:2-3` to its exact pre-change CSS (`height: calc(100vh - var(--nav-h, 48px))`) and scoped `height: calc(var(--picture-vh, 100dvh) - var(--nav-h, 48px)); overflow-y: auto;` exclusively to `.picture-page.has-viewport` (`viewer/pages/picture.css:4`).
+  2. Guarded the `visualViewport` `resize` listener in `viewer/pages/picture.js:15-21` so `--picture-vh` is only set on `.picture-page.has-viewport`.
+  3. Added regression tests in `viewer/test/app-picture-zoom.spec.js:691-743` confirming form, plain HTML, and graph pages keep full height (~724px) and unset `--picture-vh` under browser pinch / `visualViewport` resize, while mockup spot-comment pages still sync `--picture-vh` and scroll.
+- **Re-validation (`R2-1`):**
+  - `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js test/app-spot-comment.spec.js test/app-screenshot-view.spec.js test/app-mockups.spec.js test/app-pictures.spec.js`: `147 passed, 1 skipped` (exit 0).
   - `node --test machine/test/name-guard.test.js`: `2 passed, 0 failed` (exit 0).
