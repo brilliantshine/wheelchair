@@ -152,6 +152,13 @@ test('custom palettes resolve with accessible accent and graph colors', () => {
   assert.deepEqual(palette.resolveTheme(metadata({preset:'custom-missing',custom:[entry]})),palette.resolveTheme(metadata()));
 });
 
+test('custom mid-tone status text meets contrast floor', () => {
+  const entry=customTheme(); entry.dark={bg:'#b0b0b0',panel:'#b0b0b0',ink:'#454545',line:'#cccccc',accent:'#7aa8d9'};
+  const v=palette.resolveTheme(metadata({preset:entry.id,custom:[entry]})).vars;
+  for (const key of ['--good-text','--warn','--bad-text']) for (const bg of ['--bg','--panel','--panel-2'])
+    assert.ok(palette.contrast(v[key],v[bg]) >= 4.5, `${key} on ${bg}: ${palette.contrast(v[key],v[bg])}`);
+});
+
 test('core extraction returns independent values and contrast warnings use both surfaces', () => {
   const entry=customTheme();
   for (const mode of ['dark','light']) {

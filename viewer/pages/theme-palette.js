@@ -344,8 +344,9 @@
     const preset=custom || PRESETS.find(p=>p.id===theme.preset) || PRESETS[0];
     const accent=custom ? (validHex(theme.accent)?theme.accent:null) : (theme.accent===null?null:(parseHexColor(theme.accent)||null));
     const core=custom && custom[resolvedMode], surfaces=custom?deriveSurfaces(core,resolvedMode):preset[resolvedMode], effectiveAccent=accent||(custom?core.accent:preset.defaultAccent);
-    const semanticMode=custom?(luminance(core.bg)<0.5?'dark':'light'):resolvedMode;
+    const semanticMode=custom?(luminance(core.bg)<=0.179?'dark':'light'):resolvedMode;
     const semantic=Object.fromEntries(statusKeys.map((k,i)=>['--'+k,status[semanticMode][i]||surfaces['--figure']]));
+    if (custom) for (const k of ['--good-text','--warn','--bad-text']) semantic[k]=accessibleText(semantic[k],[core.bg,core.panel,surfaces['--panel-2']],4.5,core.bg,core.ink);
     const derived=deriveAccent(effectiveAccent,resolvedMode,surfaces,preset.id);
     const vars={...surfaces,...semantic,...derived,...buildGraphVars(preset.id,resolvedMode,effectiveAccent,surfaces,semantic,derived)}; Object.assign(vars,buildSpinnerUrls(vars['--ink'],vars['--idle'],vars['--accent-vis']));
     return {mode,preset:preset.id,accent,resolvedMode,effectiveAccent,vars};
