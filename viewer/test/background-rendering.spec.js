@@ -187,16 +187,18 @@ for (const width of [1280, 390]) {
     await screenshot(page, testInfo, 'settings', width);
     await page.goto(`${ctx.server.url}/app/thread?id=${thread.id}`);
     await active(page); await solid(page.locator('#composer')); await solid(page.locator('.bubble.assistant').first()); await solid(page.locator('.lead-by-name').first());
-    const pills = await page.evaluate(() => ['#working', '#export-reason'].map((sel) => {
-      const el = document.querySelector(sel);
-      const cs = getComputedStyle(el);
-      return { sel, radius: parseFloat(cs.borderTopLeftRadius), pad: parseFloat(cs.paddingLeft), bg: cs.backgroundColor };
-    }));
-    for (const p of pills) {
-      expect(p.bg, p.sel).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
-      expect(p.radius, p.sel).toBeGreaterThan(0);
-      expect(p.pad, p.sel).toBeGreaterThan(0);
-    }
+    const statusStyles = await page.evaluate(() => {
+      const reason = getComputedStyle(document.querySelector('#export-reason'));
+      const working = getComputedStyle(document.querySelector('#working'));
+      return {
+        reason: { radius: parseFloat(reason.borderTopLeftRadius), pad: parseFloat(reason.paddingLeft), bg: reason.backgroundColor },
+        workingBg: working.backgroundColor,
+      };
+    });
+    expect(statusStyles.reason.bg, '#export-reason').toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+    expect(statusStyles.reason.radius, '#export-reason').toBeGreaterThan(0);
+    expect(statusStyles.reason.pad, '#export-reason').toBeGreaterThan(0);
+    expect(statusStyles.workingBg, '#working floats without a box').toBe('rgba(0, 0, 0, 0)');
     await page.locator('#msg').fill('Background does not block input'); await expect(page.locator('#msg')).toBeFocused();
     await expect(page.locator('#msg')).toHaveValue('Background does not block input');
     const frame = page.locator('iframe.diagram').first(); await solid(frame);
