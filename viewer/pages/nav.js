@@ -32,8 +32,13 @@
   const logo = el('span', 'logo');
   logo.setAttribute('aria-hidden', 'true');
   // A fixed wheelchair mark; no page data goes through innerHTML.
-  logo.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-    + 'stroke-width="2.4" stroke-linecap="round"><circle cx="9" cy="16" r="5"></circle><path d="M9 3v8h7l3 8"></path></svg>';
+  logo.innerHTML = '<svg width="18" height="18" viewBox="0 0 64 64" fill="none" stroke="currentColor" '
+    + 'stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">'
+    + '<circle cx="27" cy="41" r="17"></circle>'
+    + '<path d="M27 24A17 17 0 0 1 44 41"></path>'
+    + '<path d="M10 6l4 1.5 5 22.5h26l3 17"></path>'
+    + '<circle cx="27" cy="41" r="4" fill="currentColor" stroke="none"></circle>'
+    + '<circle cx="51" cy="56" r="4.6" fill="currentColor" stroke="none"></circle></svg>';
   brand.append(logo, el('span', 'brand-name', 'wheelchair'));
   brand.setAttribute('aria-label', 'wheelchair');
   host.appendChild(brand);
