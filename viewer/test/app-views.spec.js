@@ -775,3 +775,17 @@ test('a sidebar selection made during a sessions failure normalizes when the hub
   await expect(row).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => reads.some(r => r.machine === 'hub' && r.path === '/recovery')).toBe(true);
 });
+
+test('Projects sidebar merges entries that differ only by a trailing slash', async ({ page }) => {
+  await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'Daybreak', hub: true, reachable: true, sessions: [] }] }));
+  await page.route('**/api/threads*', r => r.fulfill({ json: { threads: [{ id: 't1', machine: 'hub', project: '/home/gleam/Projects/wheelchair/', slug: 's1', archived: false, sessions: [] }] } }));
+  await page.route('**/api/features', r => r.fulfill({ json: { idea: [{ id: 't1', project: '/home/gleam/Projects/wheelchair/', slug: 's1', status: 'idea' }], planning: [], review: [], building: [], verifying: [], done: [], needs: [] } }));
+  await page.route('**/api/settings', r => r.fulfill({ json: { settings_revision: 'boot:1', saved_dirs: [{ machine: 'hub', path: '/home/gleam/Projects/wheelchair', name: '' }], project_verification: {}, default_project_folder: '/home/gleam/Projects' } }));
+  await page.route('**/api/new-thread*', r => r.fulfill({ json: { found: [{ name: 'wheelchair', path: '/home/gleam/Projects/wheelchair' }], previous: ['/home/gleam/Projects/wheelchair/'] } }));
+  await openPage(page, context, '/app/projects?machine=hub&project=%2Fhome%2Fgleam%2FProjects%2Fwheelchair%2F');
+  const rows = page.locator('#side-projects button[data-path]');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute('data-path', '/home/gleam/Projects/wheelchair');
+  await expect(rows.first()).toContainText('1');
+  await expect(rows.first()).toHaveAttribute('aria-pressed', 'true');
+});

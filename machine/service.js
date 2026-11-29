@@ -2015,7 +2015,10 @@ class MachineService {
   async projects(params) {
     const folder = params.get('folder'); const check = params.get('check');
     if (folder === null && check === null) die('folder or check is required');
-    const expand = value => (value === '~' ? os.homedir() : value.startsWith('~/') ? path.join(os.homedir(), value.slice(2)) : value);
+    const expand = value => {
+      const raw = value === '~' ? os.homedir() : value.startsWith('~/') ? path.join(os.homedir(), value.slice(2)) : value;
+      return raw.length > 1 ? raw.replace(/\/+$/, '') || '/' : raw;
+    };
     const nameOk = name => /^[A-Za-z0-9._-]+$/.test(name) && !name.includes('..');
     const kind = async target => { try { return (await fsp.stat(target)).isDirectory() ? 'dir' : 'file'; } catch { return null; } };
     const hasGit = target => fsp.lstat(path.join(target, '.git')).then(() => true, () => false);

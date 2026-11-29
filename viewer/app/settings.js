@@ -6,7 +6,7 @@ const connectors = require('../../connectors');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
-const { appError } = require('./state.js');
+const { appError, normalizeProjectPath } = require('./state.js');
 const { PROVIDERS } = require('./providers.js');
 const { LIST_KEYS } = require('./names.js');
 
@@ -56,7 +56,7 @@ function reportedPlan(account, planType) {
 const BALANCING = ['lead_order', 'worker_order', 'within', 'leave', 'notify_below', 'save_for_leads', 'margin', 'held_back'];
 const VERIFICATION_LEVELS = ['full', 'quick', 'skip'];
 function projectVerificationFor(settings, project) {
-  const value = settings?.project_verification?.[project];
+  const value = settings?.project_verification?.[normalizeProjectPath(project)];
   return value === 'quick' || value === 'skip' ? value : 'full';
 }
 function effectiveVerification(thread, settings) {
@@ -344,7 +344,16 @@ function normalize(saved) {
     auto_merge: saved.auto_merge === 'on' ? 'on' : 'off',
     auto_merge_delete_branch: saved.auto_merge_delete_branch === 'on' ? 'on' : 'off',
     tool_steps: saved.tool_steps === 'hide' ? 'hide' : 'show',
-    project_verification: Object.fromEntries(Object.entries(saved.project_verification && typeof saved.project_verification === 'object' && !Array.isArray(saved.project_verification) ? saved.project_verification : {}).filter(([key, value]) => key && (value === 'quick' || value === 'skip'))),
+    project_verification: (() => {
+      const raw = saved.project_verification && typeof saved.project_verification === 'object' && !Array.isArray(saved.project_verification) ? saved.project_verification : {};
+      const out = {};
+      for (const [key, value] of Object.entries(raw)) {
+        if (!key || (value !== 'quick' && value !== 'skip')) continue;
+        const normalized = normalizeProjectPath(key);
+        if (!Object.hasOwn(out, normalized) || key === normalized) out[normalized] = value;
+      }
+      return out;
+    })(),
     review_families: ['both', ...connectors.list().filter(m => m.settings.reviewFamily).map(m => m.provider)].includes(saved.review_families) ? saved.review_families : 'both',
     other_agents: Object.fromEntries(Object.keys(base.other_agents).map(k => [k, WORK_TIERS.includes(saved.other_agents?.[k]) ? saved.other_agents[k] : base.other_agents[k]])),
     provider_orders: Object.fromEntries(Object.keys(base.provider_orders).map(k => [k, validProviderOrder(saved.provider_orders?.[k], { allowAny: LEAD_FAMILY_ROLES.includes(k) }) ? saved.provider_orders[k] : base.provider_orders[k]])),
@@ -355,7 +364,9 @@ function normalize(saved) {
     style_version: Number.isInteger(saved.style_version) && saved.style_version >= 0 ? saved.style_version : 0,
     default_project_folder: typeof saved.default_project_folder === 'string' ? saved.default_project_folder : '',
     user_name: (() => { try { return validUserName(saved.user_name ?? ''); } catch { return ''; } })(),
-    saved_dirs: Array.isArray(saved.saved_dirs) ? saved.saved_dirs : [],
+    saved_dirs: Array.isArray(saved.saved_dirs)
+      ? saved.saved_dirs.map((entry) => (entry && typeof entry === 'object' && typeof entry.path === 'string' ? { ...entry, path: normalizeProjectPath(entry.path) } : entry))
+      : [],
   };
 }
 

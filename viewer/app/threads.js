@@ -4,7 +4,7 @@
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const crypto = require('node:crypto');
-const { appError } = require('./state.js');
+const { appError, normalizeProjectPath } = require('./state.js');
 const { special } = require('./assistant.js');
 const { truncateTitle } = require('./card.js');
 const { publicSession, startSession, newSessionName, deliver } = require('./sessions.js');
@@ -73,7 +73,7 @@ async function createThread(hub, input) {
   const machine = input.machine || 'hub';
   const checked = await checkProject(hub, machine, input.project);
   if (!checked.ok) throw appError(400, `${checked.path || input.project} ${checked.reason || 'is not usable'} on ${machine}`);
-  const thread = emptyThread({ ...input, project: checked.path });
+  const thread = emptyThread({ ...input, project: normalizeProjectPath(checked.path) });
   thread.verification = input.verification || null;
   // `title` names a thread whose first message comes later (the New thread screen sends it
   // after uploading attachments, which need the thread's id first).

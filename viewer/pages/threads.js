@@ -44,8 +44,9 @@
   // Your last message in the thread; agent activity does not move it. Older threads fall back to creation.
   function stamp(t) { return Date.parse(t.user_at || t.created_at) || 0; }
   function nameOf(t) { return t.title || t.slug || base(t.project); }
-  // A project is one machine (resolved by the hub) plus one exact folder path.
-  const projectKey = (t) => JSON.stringify([t.machine_key || t.machine, t.project]);
+  // A project is one machine (resolved by the hub) plus one normalized folder path.
+  const normPath = (p) => (typeof p === 'string' && p.length > 1 ? p.replace(/\/+$/, '') || '/' : p);
+  const projectKey = (t) => JSON.stringify([t.machine_key || t.machine, normPath(t.project)]);
   const shortHome = (p) => String(p || '').replace(/^\/(?:home|Users)\/[^/]+(?=\/|$)/, '~');
 
   function row(t) {

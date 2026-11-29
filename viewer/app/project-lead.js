@@ -3,7 +3,7 @@
 const path = require('node:path');
 const settings = require('./settings.js');
 const { special } = require('./assistant.js');
-const { appError } = require('./state.js');
+const { appError, normalizeProjectPath } = require('./state.js');
 
 async function isOn(hub) { return (await settings.load(hub)).project_leads === 'on'; }
 
@@ -15,7 +15,7 @@ async function machineKey(hub, registry, name) {
 async function identity(hub, registry, machine, projectPath) {
   if (typeof projectPath !== 'string' || !projectPath || typeof machine !== 'string') return null;
   const key = await machineKey(hub, registry, machine);
-  return key ? JSON.stringify([key, projectPath]) : null;
+  return key ? JSON.stringify([key, normalizeProjectPath(projectPath)]) : null;
 }
 
 async function projects(hub, registry, threads) {

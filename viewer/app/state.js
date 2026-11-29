@@ -45,8 +45,14 @@ async function readJson(file, fallback) {
   }
 }
 
+function normalizeProjectPath(project) {
+  if (typeof project !== 'string' || !project) return project;
+  return project.length > 1 ? project.replace(/\/+$/, '') || '/' : project;
+}
+
 function normalizeThread(record) {
   if (!record || typeof record !== 'object') return record;
+  if (typeof record.project === 'string' && record.project) record.project = normalizeProjectPath(record.project);
   if (Object.hasOwn(record, 'collin_at')) {
     if (!Object.hasOwn(record, 'user_at') || record.user_at < record.collin_at) record.user_at = record.collin_at;
     delete record.collin_at;
@@ -232,7 +238,7 @@ class State {
 
   async projects() {
     const list = await readJson(this.projectsPath, []);
-    return Array.isArray(list) ? list : [];
+    return Array.isArray(list) ? [...new Set(list.map(normalizeProjectPath))] : [];
   }
 
   async settings(fallback) {
@@ -258,10 +264,11 @@ class State {
   // Spec "State": projects.json is the repos the app lists. Serialized so two threads created
   // together can't lose each other's entry.
   addProject(project) {
+    const normalized = normalizeProjectPath(project);
     return this.queued(this.projectsPath, async () => {
       const list = await this.projects();
-      if (list.includes(project)) return;
-      await atomicWrite(this.projectsPath, json([...list, project]));
+      if (list.includes(normalized)) return;
+      await atomicWrite(this.projectsPath, json([...list, normalized]));
     });
   }
 
@@ -277,4 +284,4 @@ class State {
   }
 }
 
-module.exports = { DEFAULT_STATE, SETTLE_MS, State, appError, atomicWrite, readJson, normalizeThread };
+module.exports = { DEFAULT_STATE, SETTLE_MS, State, appError, atomicWrite, readJson, normalizeThread, normalizeProjectPath };

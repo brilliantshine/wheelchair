@@ -25,9 +25,10 @@
     if (text !== undefined) node.textContent = text;
     return node;
   }
-  // For labels only: identity always uses the exact stored path.
+  // For labels only: identity strips trailing slashes (preserving '/').
   function base(p) { return String(p || '').split('/').filter(Boolean).pop() || String(p || ''); }
-  const keyOf = (machine, path) => JSON.stringify([machine, path]);
+  const normPath = (p) => (typeof p === 'string' && p.length > 1 ? p.replace(/\/+$/, '') || '/' : p);
+  const keyOf = (machine, path) => JSON.stringify([machine, normPath(path)]);
 
   // ---- data -----------------------------------------------------------------------------
 
@@ -48,7 +49,7 @@
   // ---- page state -----------------------------------------------------------------------
 
   const params = new URLSearchParams(location.search);
-  const wanted = { machine: params.get('machine') || '', path: params.get('project') || '' };
+  const wanted = { machine: params.get('machine') || '', path: normPath(params.get('project') || '') };
   // null is All projects.
   let selection = wanted.machine && wanted.path ? { ...wanted } : null;
   let tab = params.get('tab') === 'settings' ? 'settings' : 'work';
@@ -103,7 +104,8 @@
 
   function buildCatalog(byId) {
     const entries = new Map();
-    const touch = (machine, path) => {
+    const touch = (machine, rawPath) => {
+      const path = normPath(rawPath);
       if (typeof path !== 'string' || !path) return null;
       const key = keyOf(machine, path);
       if (!entries.has(key)) entries.set(key, { key, machine, path, saved: '', active: 0, needs: 0 });
