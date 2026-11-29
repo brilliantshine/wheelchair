@@ -58,6 +58,15 @@ test('all Settings categories keep content solid and outer gutters visible', asy
     await expect(page.locator('.background-layer')).toHaveCSS('opacity', '1');
     await expect(page.locator('.settings .panel')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (section === 'you') {
+      const sharpBlocks = await page.evaluate(() => [...document.querySelectorAll('.models > section, .writing > section, .writing > .actions')].filter((el) => {
+        const box = el.getBoundingClientRect();
+        if (box.width <= 0 || box.height <= 0) return false;
+        const cs = getComputedStyle(el);
+        return parseFloat(cs.borderTopLeftRadius) <= 0 || parseFloat(cs.paddingTop) <= 0 || parseFloat(cs.paddingLeft) <= 0;
+      }).map((el) => el.outerHTML.slice(0, 120)));
+      expect(sharpBlocks, 'Settings blocks over a background should have padding and rounded corners').toEqual([]);
+    }
     if (section === 'tools') await page.screenshot({ path: testInfo.outputPath('settings-tools.png') });
   }
 });

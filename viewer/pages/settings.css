@@ -309,7 +309,8 @@ button.danger { color: var(--bad-text); }
 .lessons-tools button { flex: 1 1 auto; }
 /* Over a background image, the text outside background.css's panels keeps a solid backdrop. */
 .background-active .settings :is(.cat-head, .back, .cat-root > h1, .cat-root > .lede, .block > .models > div:first-child, .block > .writing > div:first-child, .background-editor > div:first-child) { background-color: var(--bg); }
-.background-active .settings :is(.cat-head, .cat-root > .lede, .block > .models > div:first-child, .block > .writing > div:first-child, .background-editor > div:first-child) { padding: 12px; border-radius: 10px; }
+.background-active .settings :is(.cat-head, .cat-root > h1, .cat-root > .lede, .block > .models > div:first-child, .block > .writing > div:first-child, .background-editor > div:first-child) { padding: 12px 14px; border-radius: 12px; }
+.background-active .settings .back { padding: 6px 10px; border-radius: 8px; }
 .background-active .settings .category-list { background-color: var(--panel); }
 /* An empty save status takes no room, so a row with one sits like the others. */
 .panel .row-line .ctl .note:empty { min-height: 0; margin: 0; }
@@ -482,7 +483,7 @@ button.danger { color: var(--bad-text); }
 .theme-actions { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: var(--band); border-top: 1px solid var(--line); }
 .theme-message { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .theme-message p { margin: 0; }
-.background-active .settings .theme-head { background-color: var(--bg); padding: 12px; border-radius: 10px; }
+.background-active .settings .theme-head { background-color: var(--bg); padding: 12px 14px; border-radius: 12px; }
 @media (max-width: 700px) {
   .theme-head { display: block; }
   .theme-head .hint { display: block; margin-top: 3px; }
