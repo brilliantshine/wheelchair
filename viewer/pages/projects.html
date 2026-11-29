@@ -75,6 +75,29 @@
         <p id="verify-shared" class="proj-hint" hidden></p>
       </section>
       <div id="project-tools" class="panel proj-tools"></div>
+      <section class="proj-remove" aria-labelledby="remove-heading">
+        <h2 id="remove-heading">Remove project</h2>
+        <p class="proj-hint">Disconnect this project from Wheelchair.</p>
+        <div class="box proj-remove-box">
+          <div id="remove-idle" class="proj-remove-body">
+            <p>Disconnecting removes the project from Wheelchair. You can add it again later.</p>
+            <p class="proj-remove-safe">The project folder and working files on disk will not be deleted.</p>
+            <button type="button" id="remove-open" class="danger" disabled>Remove from Wheelchair</button>
+          </div>
+          <div id="remove-confirm" class="proj-remove-body confirm" role="group" aria-labelledby="remove-title" hidden>
+            <strong id="remove-title"></strong>
+            <p id="remove-summary"></p>
+            <ul id="remove-impact"></ul>
+            <p class="proj-remove-safe">Your project folder and working files on disk are not deleted.</p>
+            <p class="proj-remove-note">You can reconnect this project later by adding its folder path again.</p>
+            <div class="proj-remove-actions">
+              <button type="button" id="remove-cancel">Cancel</button>
+              <button type="button" id="remove-go" class="danger">Remove project</button>
+            </div>
+          </div>
+          <p id="remove-error" class="inline-err" role="alert" hidden></p>
+        </div>
+      </section>
     </div>
   </main>
 </div>
