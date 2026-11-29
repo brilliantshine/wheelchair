@@ -38,7 +38,7 @@ get buried as this file grows.
 | 13 | Refuse cloning empty GitHub repositories (`isEmpty: true` or missing `defaultBranchRef`) before touching disk, and refuse `init` on a folder that already has `.git` with no GitHub `origin` remote. | Normal threads require `origin/<default>` with at least one commit; refusing local-only `.git` also prevents accidentally pushing unknown local commit history. | review-round-1 |
 | 14 | Supersedes Decision 11: New project requires an empty or brand-new folder (creates `README.md` with `# <repo-name>\n`, stages only `README.md`, commits `"Initial commit"` with `-c commit.gpgsign=false`, and pushes). If the chosen folder already contains files (and no `.git`), refuse with HTTP 409 advising the user to pick an empty folder or initialize/push it first and use Save existing folder. | Prevents accidental secret leaks (`.env`, credentials) and avoids starting threads with missing code. | user |
 | 15 | Use plain `git clone <cloneUrl> <dest>` (never `gh repo clone`) and plain `git push -u origin main` (after `gh repo create <login>/<repoName> --<visibility>` + `git remote add origin <cloneUrl>`). | Guarantees the machine's normal `git` credentials work for Start (`git fetch origin`) and ensures fresh fork clones target their own `origin` rather than an upstream parent repo. | review-round-2 |
-| 16 | Serialize setup/clone operations per machine on the hub (`hub.projectSetupInFlight` keyed by `pickerMachine`) and per destination on the machine, and keep duplicate routing simple (no `ls-remote` gate on duplicate matches; no automatic retry-push state machine after a failed post-create push). | Eliminates cross-operation lock-key races and keeps error recovery predictable without fragile remote-ownership heuristics. | review-round-3 |
+| 16 | Serialize setup/clone operations per machine on the hub (`hub.projectSetupInFlight` keyed by `pickerMachine`) with no redundant machine-side lock, and keep duplicate routing simple (no `ls-remote` gate on duplicate matches; no automatic retry-push state machine after a failed post-create push). | Eliminates cross-operation lock-key races and duplicate locking while keeping error recovery predictable without fragile remote-ownership heuristics. | review-round-3 |
 
 ## Spec
 
@@ -83,60 +83,57 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
    - `resolveGitProtocol(inputProtocol, runCmd, timeoutMs)`: if `inputProtocol` is `'ssh'` or `'https'`, returns it; otherwise runs `gh config get git_protocol --host github.com` (defaulting to `'https'` on error/other value).
    - `cloneUrlFor(nameWithOwner, protocol)`: `'ssh'` -> `git@github.com:${nameWithOwner}.git`, `'https'` -> `https://github.com/${nameWithOwner}.git`.
    - `runWithDeadline(cmd, args, opts)`: spawns with `detached: true` (POSIX) and enforces the caller's timeout; on timeout kills the process group (`process.kill(-child.pid, 'SIGTERM')`, escalating to `SIGKILL` after 2s) and returns `{ ok: false, timedOut: true, stderr }`.
-   - `readGitHubOrigin(repoPath, runCmd)` runs `git -C <repoPath> remote get-url origin` and passes stdout through `parseGitHubRepo`, returning `slug` or `null`.
+   - `readGitHubOrigin(repoPath, runCmd)`: tries `git -C <repoPath> remote get-url origin` and parses via `parseGitHubRepo`; if that returns `null` (for example when `url.<alias>.insteadOf` rewrites the URL), falls back to `git -C <repoPath> config --get remote.origin.url` (matching `machine/lib/shared-tools.js:41-42`) and parses that via `parseGitHubRepo`, returning `slug` or `null`.
 
 3. **Recursive accessible-folder discovery (`scanProjects(folder, maxDepth = 3)`)**:
    - Expands `folder`, requires an absolute existing directory, resolves `rootReal = await fsp.realpath(dir)`.
    - Walks subdirectories up to `maxDepth = 3` levels below `dir`:
-     - Skips entries whose name starts with `.`, equals `node_modules`, or fails `nameOk(name)`.
+     - Skips hidden entries (starting with `.`) and `node_modules`.
      - Resolves `entryReal = await fsp.realpath(full)`; skips if `!isWithinRoot(rootReal, entryReal)` or if `entryReal` is already in the visited set.
-     - If `full` contains `.git` (`fsp.lstat(path.join(full, '.git'))` succeeds), records `{ name: path.basename(full), path: full }` and **does not recurse inside it**.
+     - If `full` contains `.git` (`fsp.lstat(path.join(full, '.git'))` succeeds): if `nameOk(path.basename(full))`, records `{ name: path.basename(full), path: full }`; **does not recurse inside a git repo** (submodules or nested repos inside a checkout are intentionally excluded).
+     - Otherwise (non-git grouping folder, such as `Client Work/`), recurses into it when `depth < maxDepth` without requiring `nameOk` on the grouping folder itself.
      - Sorts results deterministically by `path`.
    - `GET /v1/projects?folder=<dir>&check=<dir>` in `machine/service.js` uses `scanProjects(dir, 3)` for `folder`, preserving `found`, `folder_error`, and `checked` response shapes. Update `machine/API.md` line 29 to document the depth-3 contained scan.
 
-4. **Accessible-folder duplicate index (`findCatalogDuplicate({ defaultFolder, knownPaths, disconnectedPaths, targetPath, targetOrigin, pathFirst }, runCmd)`)**:
+4. **Accessible-folder duplicate index (`findCatalogDuplicate({ defaultFolder, knownPaths, pathCheckPaths, disconnectedPaths, targetPath, targetOrigin, pathFirst }, runCmd)`)**:
    - Builds candidates **strictly from accessible folders**:
      1. All repos returned by `scanProjects(defaultFolder, 3)` (when `defaultFolder` is non-empty and readable).
      2. Every path in `knownPaths` (saved dirs + previous ordinary thread paths supplied by the hub) that exists as a directory with `.git`.
-   - Resolves `disconnectedSet` from `disconnectedPaths` (realpath + normalized path) and excludes any candidate in `disconnectedSet` so disconnected projects are never silently reconnected by origin matching.
+   - Resolves `disconnectedSet` from `disconnectedPaths` (realpath + normalized path) and excludes any candidate in `disconnectedSet`. Skipping disconnected projects is intentional: disconnecting removes a project from wheelchair's catalog, and reconnecting happens only when explicitly saving that exact path.
    - Deduplicates candidates by `realpath` (falling back to normalized absolute path).
    - **Never treats an uncatalogued `targetPath` on disk as a catalog match.**
    - Matching:
-     - Path match helper: resolves `targetReal` (via `fsp.realpath` if it exists, else `resolveNearestExistingReal`), matches candidate with `c.real === targetReal`.
-     - Origin match helper: matches first candidate whose `readGitHubOrigin(c.path)` equals `targetOrigin`.
-     - When `pathFirst` is true (used by `check-duplicate`): checks exact path match first, then origin match.
-     - When `pathFirst` is false (used by `clone` and `init`): checks origin match first; for `clone`, a path match counts only if `readGitHubOrigin(c.path) === targetOrigin` (else Clone handles the occupied path as 409).
+     - Path match helper: resolves `targetReal` (via `fsp.realpath` if it exists, else `resolveNearestExistingReal`), matches candidate with `c.real === targetReal` (when `pathCheckPaths` is provided, restricts exact-path matches to `scanProjects` + `pathCheckPaths` so pinning a `previous`-only path under a saved name is still allowed).
+     - Origin match helper: **runs only when `targetOrigin` is a non-null string**; matches first candidate whose `readGitHubOrigin(c.path)` equals `targetOrigin`.
+     - When `pathFirst` is true (used by `check-duplicate`): checks exact path match first, then origin match (if `targetOrigin` is non-null).
+     - When `pathFirst` is false (used by `clone` and `init`): checks origin match first (if `targetOrigin` is non-null); for `clone`, a path match counts only if `targetOrigin` is non-null and `readGitHubOrigin(c.path) === targetOrigin` (else Clone handles the occupied path as 409).
 
-5. **Per-destination serialization lock (`withDestinationLock(canonicalDest, fn)`)**:
-   - Maintains an in-memory `Set` of active canonical destination paths in `machine/lib/projects.js`.
-   - Rejects a concurrent `init` or `clone` whose canonical destination equals, is a parent of, or is a child of an in-flight destination with HTTP 409 `{ error: 'A setup or clone for this folder is already in progress.' }`. Releases in `finally`.
-
-6. **Folder browser (`GET /v1/projects/browse?root=<dir>&path=<dir>`)**:
+5. **Folder browser (`GET /v1/projects/browse?root=<dir>&path=<dir>`)**:
    - Expands `root` (required, absolute existing directory), resolves `rootReal = await fsp.realpath(root)`.
    - `path` is optional (defaults to `root`). Expands `path`, resolves `targetReal = await fsp.realpath(target)`.
    - Verifies `isWithinRoot(rootReal, targetReal)` (else HTTP 400 `{ error: 'path is outside the default project folder' }`).
-   - Lists non-hidden immediate subdirectories of `targetReal` (skipping `node_modules` and names failing `nameOk`), checking `isWithinRoot(rootReal, childReal)` for EVERY child BEFORE probing `.git` or including it.
+   - Lists non-hidden immediate subdirectories of `targetReal` (skipping `node_modules`), checking `isWithinRoot(rootReal, childReal)` for EVERY child BEFORE probing `.git` or including it.
    - Returns `{ root: rootReal, path: targetReal, parent: targetReal === rootReal ? null : path.dirname(targetReal), dirs: [{ name, path: childReal, is_git: boolean }] }` sorted by `name`.
 
-7. **Duplicate check route (`POST /v1/projects/check-duplicate`)**:
-   - Body: `{ path, default_folder?, known_paths?, disconnected_paths? }`.
+6. **Duplicate check route (`POST /v1/projects/check-duplicate`)**:
+   - Body: `{ path, default_folder?, known_paths?, saved_paths?, disconnected_paths? }`.
    - Expands `path`, verifies it is a valid git directory (same checks as `GET /v1/projects?check=`, else 400), reads `origin = await readGitHubOrigin(expandedPath)`.
-   - Calls `findCatalogDuplicate({ defaultFolder: default_folder, knownPaths: known_paths, disconnectedPaths: disconnected_paths, targetPath: expandedPath, targetOrigin: origin, pathFirst: true })`.
+   - Calls `findCatalogDuplicate({ defaultFolder: default_folder, knownPaths: known_paths, pathCheckPaths: saved_paths, disconnectedPaths: disconnected_paths, targetPath: expandedPath, targetOrigin: origin, pathFirst: true })`.
    - Returns HTTP 200 `{ duplicate: true, reason, project }` if matched, else HTTP 200 `{ duplicate: false, path: expandedPath, origin }`.
 
-8. **Clone from GitHub (`POST /v1/projects/clone`)** — machine deadline `110000`ms (primary `git clone` capped at `90000`ms, reserving 20s for termination/cleanup/response):
+7. **Clone from GitHub (`POST /v1/projects/clone`)** — machine deadline `110000`ms (primary `git clone` capped at `min(90000, remainingBeforeReserve)`, reserving 20s for termination/cleanup/response):
    - Body: `{ url, folder?, default_folder?, known_paths?, disconnected_paths? }`.
    - Steps:
      1. Parse `url` with `parseGitHubRepo(url)`. If `null`, return HTTP 400 `{ error: 'Enter a valid GitHub repository URL (e.g. https://github.com/owner/repo).' }`.
      2. Preflight via `gh repo view <owner>/<repo> --json nameWithOwner,isEmpty,defaultBranchRef` (timeout 15s).
         - On failure: return HTTP 400 with a plain message (`GitHub repository <owner>/<repo> was not found or is not accessible with this machine's gh login.`).
-        - If `data.isEmpty === true || !data.defaultBranchRef`: return HTTP 400 `{ error: `GitHub repository ${data.nameWithOwner} is empty (no commits yet). Push an initial commit or use New project instead.` }`.
+        - If `data.isEmpty === true || !data.defaultBranchRef`: return HTTP 400 `{ error: `GitHub repository ${data.nameWithOwner} is empty (no commits yet). Push an initial commit to it first, or delete it on GitHub and use New project.` }`.
         - `slug = data.nameWithOwner.toLowerCase()`, `repoName = data.nameWithOwner.split('/')[1]`.
         - Determine `cloneUrl = cloneUrlFor(data.nameWithOwner, await resolveGitProtocol(parsed.protocol))`.
      3. Resolve `dest`:
         - If `folder` is empty/omitted: require `default_folder` (else HTTP 400 `'Set a default project folder in Settings or enter a destination folder.'`), `dest = await resolveDestination(repoName, default_folder)`.
         - Otherwise `dest = await resolveDestination(folder, default_folder)`.
-     4. Acquire `withDestinationLock(await resolveNearestExistingReal(dest))`:
+     4. Duplicate and destination checks:
         - Run `findCatalogDuplicate({ defaultFolder: default_folder, knownPaths: known_paths, disconnectedPaths: disconnected_paths, targetPath: dest, targetOrigin: slug, pathFirst: false })`.
           - If matched: return HTTP 200 `{ duplicate: true, reason: match.reason, project: match.project }` without touching disk.
         - Check `dest` on disk:
@@ -144,53 +141,55 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
           - If `dest` exists as a file or non-empty directory: return HTTP 409 `{ error: `${dest} already exists and is not empty.` }`.
         - Track newly created parent directories (`createdParents`, created one level at a time) and whether `dest` pre-existed as an empty directory (`preExistingEmptyDir`).
         - Run plain `git clone <cloneUrl> <dest>` (never `gh repo clone`, so only `origin` is configured—forks target their own `origin`, never an upstream parent—and normal `git` credentials are verified immediately), timeout `min(90000, remainingBeforeReserve)`.
-          - On failure: if `!preExistingEmptyDir`, remove `dest` and prune any empty `createdParents`; if `preExistingEmptyDir`, remove only entries created inside `dest`; if `res.timedOut`, return HTTP 504 `{ error: 'Clone timed out after 90 seconds. For very large repositories, clone it in a terminal and use Save existing folder.' }`; otherwise return HTTP 502 with the last stderr line.
+          - On failure: if `!preExistingEmptyDir`, remove `dest` and prune any empty `createdParents`; if `preExistingEmptyDir`, remove only entries created inside `dest`; if `res.timedOut`, return HTTP 504 `{ error: 'Clone timed out before finishing. For very large repositories, clone it in a terminal and use Save existing folder.' }`; otherwise return HTTP 502 with the last stderr line.
         - Return HTTP 201 `{ duplicate: false, project: { path: dest, name: path.basename(dest), origin: slug } }`.
 
-9. **New project from folder (`POST /v1/projects/init`)** — machine deadline `110000`ms (primary create/push capped at `90000`ms, reserving 20s for termination/cleanup/response):
+8. **New project from folder (`POST /v1/projects/init`)** — machine deadline `110000`ms (primary create/push capped at `min(90000, remainingBeforeReserve)`, reserving 20s for termination/cleanup/response):
    - Body: `{ path, visibility?, default_folder?, known_paths?, disconnected_paths? }`.
    - `visibility` must be `'private'` (default) or `'public'` (else HTTP 400).
    - Steps:
      1. Require non-empty `path`; `dest = await resolveDestination(path, default_folder)`.
-     2. Acquire `withDestinationLock(await resolveNearestExistingReal(dest))`:
-        - Verify `gh` login via `gh api user --jq .login` (timeout 15s). If it fails, return HTTP 400 `'GitHub CLI (gh) is not signed in on this machine.'`.
-        - `repoName = path.basename(dest)`, `slug = `${login}/${repoName}`.toLowerCase()`.
-        - Check if `dest` already exists on disk:
-          - If not a directory: return HTTP 400 `{ error: `${dest} is not a directory.` }`.
-          - If it has `.git`:
-            - Read `origin = await readGitHubOrigin(dest)`.
-            - If `!origin`: return HTTP 409 `{ error: `${dest} is already a git repository with no GitHub origin remote. Add a GitHub origin first, then use Save existing folder.` }`.
-            - Return HTTP 200 `{ duplicate: true, reason: 'path', project: { path: dest, name: repoName, origin } }`.
-          - If it has no `.git` and `(await fsp.readdir(dest)).length > 0`: return HTTP 409 `{ error: `${dest} already has files. Pick an empty or new folder, or initialize and push it first and use Save existing folder.` }` (Decision 14).
-        - Check `findCatalogDuplicate({ defaultFolder: default_folder, knownPaths: known_paths, disconnectedPaths: disconnected_paths, targetPath: dest, targetOrigin: slug, pathFirst: false })`:
-          - If matched: return HTTP 200 `{ duplicate: true, reason: match.reason, project: match.project }`.
-        - Collision check via `gh repo view <login>/<repoName> --json nameWithOwner` (timeout 15s):
-          - Exit 0: return HTTP 409 `{ error: `GitHub repository ${login}/${repoName} already exists. Use Clone from GitHub instead.` }`.
-          - Non-zero with not-found stderr (`/not found|could not resolve to a repository|404/i`): proceed.
-          - Any other error (network, timeout, auth): return HTTP 502 with stderr and abort BEFORE touching disk.
-        - Determine `cloneUrl = cloneUrlFor(`${login}/${repoName}`, await resolveGitProtocol(null))`.
-        - Track owned artifacts (`createdParents`, `createdDest`, `createdReadme`, `createdGit`):
-          - Helper `rollbackLocal()`: removes `dest/.git` (if `createdGit`), `dest/README.md` (if `createdReadme`), `dest` (if `createdDest`), and prunes empty `createdParents`.
-          - Local setup: if `dest` does not exist, create missing parents one level at a time, then `fsp.mkdir(dest)` (`createdDest = true`). Run `git init -b main` (`createdGit = true`), write `README.md` (`# ${repoName}\n`, `createdReadme = true`), check `git config user.name` / `user.email` (passing `-c user.name=wheelchair -c user.email=wheelchair@local` only if either is empty), run `git -C <dest> add -- README.md`, and `git -C <dest> -c commit.gpgsign=false commit -m "Initial commit"`. On any failure here, call `rollbackLocal()` and return HTTP 502 with the error.
-          - Remote create: run `gh repo create <login>/<repoName> --<visibility>` (no `--source`, no `--push`), timeout `min(30000, remainingBeforeReserve)`. On failure, call `rollbackLocal()` and return HTTP 504 (if timed out, naming `https://github.com/${login}/${repoName}` to check on GitHub) or HTTP 502 with stderr.
-          - Wire remote & push: run `git -C <dest> remote add origin <cloneUrl>` and plain `git -C <dest> push -u origin main` (timeout `min(60000, remainingBeforeReserve)`). On failure, leave local `.git` intact and return HTTP 502 with a plain message naming `https://github.com/${login}/${repoName}`, `${dest}`, and git's stderr so the user can fix git access and push.
-        - Return HTTP 201 `{ duplicate: false, project: { path: dest, name: repoName, origin: slug } }`.
+     2. Verify `gh` login via `gh api user --jq .login` (timeout 15s). If it fails, return HTTP 400 `'GitHub CLI (gh) is not signed in on this machine.'`.
+     3. `repoName = path.basename(dest)`, `slug = `${login}/${repoName}`.toLowerCase()`.
+     4. Check if `dest` already exists on disk:
+        - If not a directory: return HTTP 400 `{ error: `${dest} is not a directory.` }`.
+        - If it has `.git`:
+          - Read `origin = await readGitHubOrigin(dest)`.
+          - If `!origin`: return HTTP 409 `{ error: `${dest} is already a git repository with no GitHub origin remote. Add a GitHub origin first, then use Save existing folder.` }`.
+          - Return HTTP 200 `{ duplicate: true, reason: 'path', project: { path: dest, name: repoName, origin } }`.
+        - If it has no `.git` and `(await fsp.readdir(dest)).length > 0`: return HTTP 409 `{ error: `${dest} already has files. Pick an empty or new folder, or initialize and push it first and use Save existing folder.` }` (Decision 14).
+     5. Check `findCatalogDuplicate({ defaultFolder: default_folder, knownPaths: known_paths, disconnectedPaths: disconnected_paths, targetPath: dest, targetOrigin: slug, pathFirst: false })`:
+        - If matched: return HTTP 200 `{ duplicate: true, reason: match.reason, project: match.project }`.
+     6. Collision check via `gh repo view <login>/<repoName> --json nameWithOwner` (timeout 15s):
+        - Exit 0: return HTTP 409 `{ error: `GitHub repository ${login}/${repoName} already exists. Use Clone from GitHub if it has commits, or delete the empty repository on GitHub first.` }`.
+        - Non-zero with not-found stderr (`/not found|could not resolve to a repository|404/i`): proceed.
+        - Any other error (network, timeout, auth): return HTTP 502 with stderr and abort BEFORE touching disk.
+     7. Determine `cloneUrl = cloneUrlFor(`${login}/${repoName}`, await resolveGitProtocol(null))`.
+     8. Track owned artifacts (`createdParents`, `createdDest`, `createdReadme`, `createdGit`):
+        - Helper `rollbackLocal()`: removes `dest/.git` (if `createdGit`), `dest/README.md` (if `createdReadme`), `dest` (if `createdDest`), and prunes empty `createdParents`.
+        - Local setup: if `dest` does not exist, create missing parents one level at a time, then `fsp.mkdir(dest)` (`createdDest = true`). Set `createdGit = true` **before** invoking `git init -b main` so any failed `git init` is still rolled back. Write `README.md` (`# ${repoName}\n`, `createdReadme = true`), check `git config user.name` / `user.email` (passing `-c user.name=wheelchair -c user.email=wheelchair@local` only if either is empty), run `git -C <dest> add -- README.md`, and `git -C <dest> -c commit.gpgsign=false commit -m "Initial commit"`. On any failure here, call `rollbackLocal()` and return HTTP 502 with the error.
+        - Remote create: run `gh repo create <login>/<repoName> --<visibility>` (no `--source`, no `--push`), timeout `min(30000, remainingBeforeReserve)`. On failure, call `rollbackLocal()` and return HTTP 504 (if timed out, naming `https://github.com/${login}/${repoName}` to check on GitHub) or HTTP 502 with stderr.
+        - Wire remote & push: run `git -C <dest> remote add origin <cloneUrl>` and plain `git -C <dest> push -u origin main` (timeout `min(60000, remainingBeforeReserve)`). On failure, leave local `.git` intact and return HTTP 502 with a plain message naming `https://github.com/${login}/${repoName}`, `${dest}`, and git's stderr so the user can fix git access and push.
+     9. Return HTTP 201 `{ duplicate: false, project: { path: dest, name: repoName, origin: slug } }`.
 
 ### 2. Hub routes (`viewer/app/routes.js`, `viewer/app/API.md`)
 
 1. **Route dispatch, whitelisting, and per-machine concurrency guard**:
    - Register `GET /projects/browse`, `POST /projects/init`, and `POST /projects/clone` BEFORE the existing `/projects` catalog handler in `viewer/app/routes.js` (or match `/projects` strictly).
-   - The hub forwards ONLY whitelisted browser fields (`path`, `url`, `folder`, `visibility`) and always computes `default_folder`, `known_paths`, and `disconnected_paths` itself from hub settings and thread state.
+   - The hub forwards ONLY whitelisted browser fields (`path`, `url`, `folder`, `visibility`) and always computes `default_folder`, `known_paths`, `saved_paths`, and `disconnected_paths` itself from hub settings and thread state.
    - Maintain an in-memory `Set` on the hub (`hub.projectSetupInFlight`, keyed by `pickerMachine`) held across the machine call AND `ensureSelectable` catalog update for both `POST /projects/init` and `POST /projects/clone`, returning HTTP 409 `{ error: 'Another project setup or clone is already in progress on this machine.' }` if a concurrent request arrives for the same machine (Decision 16).
 
 2. **Canonical picker machine helper (`pickerMachineName(hub, machine)`)**:
    - Resolves `machine` via `hub.state.resolveMachine` (404 if unknown). If it resolves to the same machine as `'hub'`, returns `'hub'` (matching `newThread()` at `viewer/app/routes.js:248-251`); otherwise returns `machine`.
    - `knownProjectPaths(hub, machine)` collects all `saved_dirs` whose resolved machine equals `known` + previous non-special thread project paths on `known`, excluding `disconnected_projects` for that canonical machine (deduplicated).
+   - `savedProjectPaths(hub, machine)` collects all `saved_dirs` paths whose resolved machine equals `known`.
    - `disconnectedProjectPaths(hub, machine)` returns the list of `disconnected_projects` paths for that canonical machine.
-   - `ensureSelectable(hub, pickerMachine, project)`:
-     - Removes `{ canonicalMachine, project.path }` from `disconnected_projects` if present.
+   - `ensureSelectable(hub, pickerMachine, project, { reconnect = false } = {})`:
+     - Loads current settings; if `settings.isDisconnected(current, canonicalMachine, project.path)`:
+       - When `reconnect` is `false` (duplicate match): return `false` without removing the disconnect marker (prevents a concurrent Disconnect in another tab from being undone by a duplicate match).
+       - When `reconnect` is `true` (explicit new `init`/`clone` target): remove `{ canonicalMachine, project.path }` from `disconnected_projects`.
      - Calls `newThread(hub, pickerMachine)` to check whether `normalizeProjectPath(project.path)` is already present in `found`, `saved`, or `previous`.
-     - If not present, auto-adds `{ name: uniqueSavedName, path: normalizeProjectPath(project.path), machine: pickerMachine }` to `saved_dirs` (disambiguating `project.name` with `-2`, `-3`, ... if that name is taken on `pickerMachine`).
+     - If not present, auto-adds `{ name: uniqueSavedName, path: normalizeProjectPath(project.path), machine: pickerMachine }` to `saved_dirs` (disambiguating `project.name` with `-2`, `-3`, ... if that name is taken on `pickerMachine`). Returns `true`.
 
 3. **`GET /projects/browse?machine=<m>&path=<dir>`**:
    - Resolves `pickerMachine = await pickerMachineName(hub, machine)`.
@@ -200,16 +199,16 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 4. **`POST /projects/init` and `POST /projects/clone`**:
    - Resolves `pickerMachine = await pickerMachineName(hub, machine)`, loads `default_project_folder`, `known_paths`, and `disconnected_paths`.
    - Acquires `hub.projectSetupInFlight` lock for `pickerMachine`, forwards to machine `POST /v1/projects/init` or `POST /v1/projects/clone` with timeout `120000`.
-   - Calls `ensureSelectable(hub, pickerMachine, res.project)`.
+   - Calls `ensureSelectable(hub, pickerMachine, res.project, { reconnect: !res.duplicate })`.
    - Returns HTTP 200 (when `res.duplicate`) or HTTP 201 (when `!res.duplicate`) with `{ duplicate, reason?, project }`.
 
 5. **`POST /settings/saved-dirs`** (backward-compatible duplicate check & exact-path reconnect):
    - Preserves HTTP `201` on a normal new save (matching `viewer/app/API.md:54` and existing tests).
    - After `checkProject` succeeds:
      - First check if `{ canonicalMachine, normalizeProjectPath(checked.path) }` is currently in `disconnected_projects`. If so, reconnect that exact path as before (remove from `disconnected_projects`, save it, return HTTP 201 `{ duplicate: false, saved }`) without routing to a different clone of the same repo.
-     - Otherwise call machine `POST /v1/projects/check-duplicate` (timeout `15000`) with `{ path: checked.path, default_folder: value.default_project_folder, known_paths, disconnected_paths }`.
+     - Otherwise call machine `POST /v1/projects/check-duplicate` (timeout `15000`) with `{ path: checked.path, default_folder: value.default_project_folder, known_paths, saved_paths, disconnected_paths }`. (Passing `saved_paths` ensures pinning a `previous`-only path under a friendly saved name still succeeds with HTTP 201, preserving `viewer/test/app-new-thread.test.js:257`, while duplicate origins or already-saved/discovered paths still route as duplicates.)
      - If the machine returns `404` (older machine service without the route), proceed with the existing save behavior.
-     - If `{ duplicate: true, reason, project }`: routing a second clone of an already-accessible repo to the existing copy is intentional; call `ensureSelectable(hub, pickerMachine, project)`, do NOT add a duplicate entry to `saved_dirs`, and return HTTP 200 `{ duplicate: true, reason, project, saved: currentSaved }`.
+     - If `{ duplicate: true, reason, project }`: routing a second clone of an already-accessible repo to the existing copy is intentional; call `const selectable = await ensureSelectable(hub, pickerMachine, project, { reconnect: false })`. If `selectable` is `true`, do NOT add a duplicate entry to `saved_dirs`, and return HTTP 200 `{ duplicate: true, reason, project, saved: currentSaved }`. (If `selectable` is `false` because the matched project was concurrently disconnected, fall through and save the requested path as normal.)
      - Otherwise save as before and return HTTP 201 `{ duplicate: false, saved }`.
 
 6. **`GET /new-thread?machine=`**:
@@ -226,7 +225,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
        - **Clone from GitHub**: `#clone-url` input, `#clone-folder` optional input + `Browse…` button, live `#clone-hint` (`If left blank: <default_folder>/<repo>` — always visible when `default_folder` is set, substituting `<repo>` with the parsed repo name as the user types a valid URL; when `default_folder` is empty, explains to set a default folder in Settings or enter a path), `#clone-go` button (`Clone`), `#clone-error` alert.
        - **Save existing folder**: existing `#saved-list`, `#saved-empty`, `#add-form`, `#add-name`, `#add-path`, `#add-go`, `#add-error`. When `POST /settings/saved-dirs` returns `{ duplicate: true, project }`, reloads with `keep = project.path` and shows `#nt-duplicate-notice`.
      - **Inline Folder Browser** (opened by `Browse…`): backed by `GET /projects/browse?machine=<m>&path=<dir>`, shows current path, `Up` button (when `parent` is non-null), subdirectory list (with `git` badge on git repos), and `Use this folder` button.
-     - **Stale-response guard inside `load()` and across completion**: increment `setupSeq` and `browseSeq` on every `machineEl` `change` event (also closing the folder browser and clearing `#nt-duplicate-notice`). Disable all three setup submit buttons (`#init-go`, `#clone-go`, `#add-go`) while any setup/clone/save is in flight. Capture `reqMachine = state.machine` and `const seq = ++setupSeq` before every request; pass `seq` into `load(keep, expectedSetupSeq)` so `load()` checks `(expectedSetupSeq == null || expectedSetupSeq === setupSeq)` BEFORE updating `state` or calling `fillProjects(keep)`, and re-check `seq === setupSeq && machineEl.value === reqMachine` after `await load(...)` before showing `#nt-duplicate-notice`, clearing inputs, or collapsing the setup panel.
+     - **Stale-response guard inside `load()` and across completion**: increment `setupSeq` and `browseSeq` on every `machineEl` `change` event (also closing the folder browser and clearing `#nt-duplicate-notice`). Disable all three setup submit buttons (`#init-go`, `#clone-go`, `#add-go`) while any setup/clone/save is in flight. Capture `reqMachine = state.machine` and `const seq = ++setupSeq` before every request; pass `seq` into `load(keep, expectedSetupSeq)` so `load()` checks `(expectedSetupSeq == null || expectedSetupSeq === setupSeq)` BEFORE updating `state` or calling `fillProjects(keep)`, and re-check `seq === setupSeq && machineEl.value === reqMachine` after `await load(...)` before showing `#nt-duplicate-notice`, clearing inputs, or collapsing the setup panel. If the user switches machines while a setup/clone is in flight, its late result or error is silently discarded for the newly selected machine (no cross-machine error or picker overwrite).
      - **Membership verification**: after `await load(res.project.path, seq)` passes the stale guard, verify `projectEl.value === res.project.path` before showing `#nt-duplicate-notice` (otherwise show an inline error), preserve `#nt-message` draft and attachments, and collapse the setup panel on non-duplicate success.
 
 2. **Projects page link (`viewer/pages/projects.html`, `viewer/pages/projects.js`)**:
@@ -241,7 +240,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 
 ### 5. Targeted validation commands & affected existing tests
 
-- New & updated machine tests (update `machine/test/service.test.js:1217-1225` for depth-3 contained scan; add `machine/test/projects-setup.test.js` with fake `git`/`gh` shims including fork clone origin-only check, plain `git` auth check, and `test-support/run-dir.js` temp dirs):
+- New & updated machine tests (update `machine/test/service.test.js:1217-1225` for depth-3 contained scan; add `machine/test/projects-setup.test.js` with fake `git`/`gh` shims including fork clone origin-only check, plain `git` auth check, `insteadOf` origin fallback, and `test-support/run-dir.js` temp dirs):
   - `node --test machine/test/projects-setup.test.js machine/test/service.test.js`
 - Name-guard check (selected by `test-support/test-map.json` for `machine/` and `viewer/` edits):
   - `node --test machine/test/name-guard.test.js`
@@ -256,7 +255,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 |------|--------------|-------|
 | Machine-service restart or crash during the ~1s window between `git init` and `origin` being added leaves a local `.git` without `origin` that a retry refuses as an existing local-only repo | Rare path per `realism.md` (requires service crash inside a sub-second window of a single setup call); the user can remove the empty folder or pick a fresh name. | review-round-2 |
 | Synchronous `git clone` is capped at 90s (inside the 120s hub call timeout); very large repositories or very slow links time out with HTTP 504 | Explicitly accepted limit for v1: timed-out clones clean up partial directories and return a clear message telling the user to clone in a terminal and use Save existing folder. | review-round-3 |
-| A failure or timeout after `gh repo create` succeeds (before `git push -u origin main` finishes) leaves an empty remote on GitHub and a local repo that the user pushes manually | Rare path per `realism.md` (requires network/auth failure right after `gh` succeeded); leaving `.git` intact and returning a clear error naming the remote URL and folder avoids fragile auto-push ownership heuristics. | review-round-3 |
+| If `gh repo create` succeeds but plain `git push -u origin main` fails (for example on a network drop or a machine where `gh` works but plain `git` credentials are not configured), an empty remote and local `.git` with `origin` remain | Leaving `.git` intact and returning a clear 502 naming the GitHub repo URL and local folder lets the user fix git credentials and push manually without fragile automatic push-resumption heuristics. | review-round-3 |
 | Pre-existing fork checkouts cloned outside wheelchair with `gh repo clone` may still have `gh-resolved` pointing at the upstream parent when routed to as a duplicate | Wheelchair guarantees fresh clones use plain `git clone` (origin-only) and does not mutate git config on pre-existing user-cloned repositories. | review-round-3 |
 
 ## Check Once Built
@@ -274,11 +273,11 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| intent | major | Save existing folder (`check-duplicate`) can never save a first-time folder | upheld | Restricted `findCatalogDuplicate` strictly to catalog candidates (§1.4, §1.7) |
+| intent | major | Save existing folder (`check-duplicate`) can never save a first-time folder | upheld | Restricted `findCatalogDuplicate` strictly to catalog candidates (§1.4, §1.6) |
 | intent | major | `git add -A` + `gh repo create --push` on non-empty folder risks leaking secrets | upheld | Superseded by Decision 14 (require empty or new folder) |
-| intent | major | Clone fetches `isEmpty` from `gh repo view` but never acts on it | upheld | Added Decision 13 & §1.8 step 2: refuse empty repos with 400 |
-| intent | minor | Init pointed at existing `.git` with no `origin` routes as duplicate | upheld | Added Decision 13 & §1.9 step 2: return 409 |
-| intent | minor | Clone destination holding a different git repo routes to unrelated repo | upheld | Fixed §1.4 & §1.8 step 4: 409 on different repo |
+| intent | major | Clone fetches `isEmpty` from `gh repo view` but never acts on it | upheld | Added Decision 13 & §1.7 step 2: refuse empty repos with 400 |
+| intent | minor | Init pointed at existing `.git` with no `origin` routes as duplicate | upheld | Added Decision 13 & §1.8 step 4: return 409 |
+| intent | minor | Clone destination holding a different git repo routes to unrelated repo | upheld | Fixed §1.4 & §1.7 step 4: 409 on different repo |
 | intent | minor | Mockup hint text vs Spec inconsistency | upheld | Clarified §3.1 |
 | intent | major | Validation commands named nonexistent `app-threads.test.js` and omitted affected suites | upheld | Replaced §5 with real affected suites |
 | intent | minor | `npx --prefix viewer playwright test` from repo root omits `viewer/playwright.config.js` | upheld | Switched §5 to `npm --prefix viewer run test:browser -- ...` |
@@ -287,7 +286,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 | mechanics | blocking | Scan and browse lack complete symlink containment boundary | upheld | Added Decision 12 & `isWithinRoot` check on every child realpath |
 | mechanics | blocking | Destination validation lacks resolved-parent check, `.git` metadata protection, and hub-secret/field-whitelisting contract | upheld | Added `resolveDestination`, `isInsideGitMetadata`, hub-secret requirement, and hub field whitelisting |
 | mechanics | blocking | Non-empty folder `git add -A` publishes secrets | upheld | Same fix as intent #2 (Decision 14) |
-| mechanics | blocking | Concurrent setup requests lack serialization and rollback ownership | upheld | Added `withDestinationLock` and strict owned-artifact rollback |
+| mechanics | blocking | Concurrent setup requests lack serialization and rollback ownership | upheld | Added hub per-machine serialization and strict owned-artifact rollback |
 | mechanics | major | Partial failure can strand local/remote state | upheld | Defined per-phase owned-artifact rollback |
 | mechanics | major | Clone/init timeout budget exceeds hub 120s socket timeout; subprocess tree not killed | upheld | Added 110s machine deadline with POSIX process-group kill |
 | mechanics | major | Empty GitHub repo clones and fails Start | upheld | Same fix as intent #3 |
@@ -307,7 +306,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| intent | major | Decision 11 empty commit on non-empty folder leaves user's files absent from thread worktrees | user-decision | Asked Collin; he chose "Require an empty or new folder" (Decision 14, §1.9) |
+| intent | major | Decision 11 empty commit on non-empty folder leaves user's files absent from thread worktrees | user-decision | Asked Collin; he chose "Require an empty or new folder" (Decision 14, §1.8) |
 | intent | minor | Decision 13 refuses `init` on existing `.git` with no `origin` | declined | Deliberate safety boundary: pushing unknown existing local commit history risks leaking secrets |
 | intent | minor | Failed push retry returns `duplicate: true` for unpushed remote | upheld | Simplified in Round 3 (Decision 16) and recorded post-create push failure in Accepted Risks |
 | intent | minor | Mockup checkbox and `#nt-init-note` divergence | upheld | Clarified Mockups note (checkbox omitted per Decision 5; `#nt-init-note` removed per Decision 14) |
@@ -315,7 +314,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 | mechanics | blocking | `gh repo clone` / `gh repo create --push` use `gh` credential helper while Start runs plain `git fetch origin` | upheld | Switched to plain `git clone` and plain `git push -u origin main` (Decision 15) |
 | mechanics | blocking | `gh repo clone` on a fork sets parent repo as `gh`'s default PR target | upheld | Switched to plain `git clone <cloneUrl>` (origin-only, Decision 15) |
 | mechanics | blocking | Failed/timed-out `gh repo create --push` can leave remote without local `origin` | upheld | Separated `gh repo create` -> `git remote add origin` -> `git push -u origin main` |
-| mechanics | blocking | Duplicate return skips remote readiness check | upheld | Initially added `checkOriginReady`, then simplified in Round 3 (Decision 16) to match Save existing folder |
+| mechanics | blocking | Duplicate return skips remote readiness check | upheld | Simplified in Round 3 (Decision 16) to match Save existing folder |
 | mechanics | major | 110s budget left no reserve for process kill, recovery, and response | upheld | Capped primary subprocesses at 90s inside 110s machine deadline / 120s hub timeout |
 | mechanics | major | Machine-service restart during setup loses in-memory lock/ownership | accepted-risk | Rare path per `realism.md`; recorded in Accepted Risks |
 | mechanics | major | Two concurrent Clone requests for same repo at different destinations can race | upheld | Upgraded to per-machine lock `hub.projectSetupInFlight` in Round 3 (Decision 16) |
@@ -334,29 +333,50 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| intent | major | 90s clone timeout returns unhelpful last stderr line and undocumented size limit | upheld | Return HTTP 504 with clear 90s timeout message advising terminal clone + Save existing folder (§1.8), and recorded synchronous 90s limit in Accepted Risks |
-| intent | minor | Duplicate routing blocked by `checkOriginReady` on network blip, inconsistent with Save existing folder | upheld | Cut `checkOriginReady` from duplicate routing (Decision 16, §1.8, §1.9) |
-| intent | minor | Rare path: Init lock keyed by destination path rather than repo name | upheld | Switched hub lock to per-machine `hub.projectSetupInFlight` (Decision 16, §2.1) |
-| intent | minor | Wrong error wording for empty non-user origin | upheld | Removed along with the over-engineered retry-resume branch (Decision 16, §1.9) |
-| mechanics | blocking | Init retry-resume pushes arbitrary local `main` on any same-slug empty origin without ownership/visibility check | upheld | Cut automatic retry-resume push entirely (Decision 16, §1.9); post-create push failure leaves `.git` intact with clear manual-push error (Accepted Risks) |
-| mechanics | blocking | Failed-create 5s probe confuses unknown outcome / competing repo with owned creation | upheld | Cut 5s create-failure probe (Decision 16, §1.9); failed `gh repo create` rolls back local files and returns 502/504 naming the repo if timed out (Accepted Risks) |
-| mechanics | major | Init lacked rollback for failed `git add`/`commit` (e.g. GPG signing) or `remote add` | upheld | Added `-c commit.gpgsign=false`, explicit `rollbackLocal()` for all local git failures before `gh repo create`, and clear 502 after `gh repo create` (§1.9) |
-| mechanics | major | Pre-existing fork cloned with `gh repo clone` outside wheelchair still has upstream PR target when routed to as duplicate | accepted-risk | Wheelchair guarantees fresh clones are origin-only and does not mutate git config on pre-existing user-cloned repos (Accepted Risks) |
-| mechanics | major | `ls-remote --heads` can pass single-branch checkout whose default branch Start can't fetch | upheld | Cut `checkOriginReady` from duplicate routing (Decision 16); fresh clones use plain `git clone` |
-| mechanics | major | Init and Clone used different hub lock keys (`slug` vs path) | upheld | Unified hub lock to per-machine `hub.projectSetupInFlight` (Decision 16, §2.1) |
-| mechanics | major | Saving another checkout can match a disconnected copy via scan/previous and silently reconnect it | upheld | Excluded `disconnected_paths` from `known_paths` and from `findCatalogDuplicate` candidates (§1.4, §2.2, §2.5) |
-| mechanics | major | Post-`load()` guard ran after `load()` already mutated the project picker | upheld | Disabled all setup submit buttons during in-flight setup and moved `expectedSetupSeq === setupSeq` guard inside `load()` before applying catalog response (§3.1) |
+| intent | major | 90s clone timeout returns unhelpful last stderr line and undocumented size limit | upheld | Return HTTP 504 with clear timeout message (§1.7) and recorded synchronous 90s limit in Accepted Risks |
+| intent | minor | Duplicate routing blocked by `checkOriginReady` on network blip | upheld | Cut `checkOriginReady` from duplicate routing (Decision 16) |
+| intent | minor | Rare path: Init lock keyed by destination path rather than repo name | upheld | Switched hub lock to per-machine `hub.projectSetupInFlight` (Decision 16) |
+| intent | minor | Wrong error wording for empty non-user origin | upheld | Removed along with retry-resume branch (Decision 16) |
+| mechanics | blocking | Init retry-resume pushes arbitrary local `main` on any same-slug empty origin | upheld | Cut automatic retry-resume push entirely (Decision 16) |
+| mechanics | blocking | Failed-create 5s probe confuses unknown outcome / competing repo with owned creation | upheld | Cut 5s create-failure probe (Decision 16) |
+| mechanics | major | Init lacked rollback for failed `git add`/`commit` or `remote add` | upheld | Added `-c commit.gpgsign=false`, `rollbackLocal()`, and clear 502 after `gh repo create` |
+| mechanics | major | Pre-existing fork cloned with `gh repo clone` outside wheelchair still has upstream PR target | accepted-risk | Recorded in Accepted Risks |
+| mechanics | major | `ls-remote --heads` can pass single-branch checkout | upheld | Cut `checkOriginReady` from duplicate routing (Decision 16) |
+| mechanics | major | Init and Clone used different hub lock keys | upheld | Unified hub lock to per-machine `hub.projectSetupInFlight` (Decision 16) |
+| mechanics | major | Saving another checkout can match a disconnected copy via scan/previous | upheld | Excluded `disconnected_paths` from `known_paths` and `findCatalogDuplicate` |
+| mechanics | major | Post-`load()` guard ran after `load()` already mutated the project picker | upheld | Moved `expectedSetupSeq === setupSeq` guard inside `load()` (§3.1) |
 
 ### Round 4 — 2026-11-29
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+**Changed since Round 3:** See Round 3 resolutions above.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | Circular error messages between Clone empty-repo refusal and Init already-exists refusal | upheld | Reworded both messages in §1.7 and §1.8 so neither sends the user in a circle |
+| intent | minor | Accepted Risk #3 called post-create git auth failure a rare path | upheld | Reworded Accepted Risk #3 accurately for both network drops and unconfigured plain-git credentials |
+| intent | minor | Disconnected copy skipped by Clone duplicate check should be stated as intended | upheld | Added explicit sentence in §1.4 |
+| intent | minor | Redundant machine-side `withDestinationLock` alongside hub per-machine lock | upheld | Cut `withDestinationLock` from machine (Decision 16) |
+| intent | minor | Late error/result after machine switch not specified | upheld | Specified silent discard for the newly selected machine in §3.1 |
+| mechanics | blocking | `targetOrigin === null` can match another `null` origin in `findCatalogDuplicate` | upheld | Restricted origin matching strictly to non-null `targetOrigin` strings (§1.4) |
+| mechanics | major | Concurrent Save and Disconnect can undo a Disconnect via `ensureSelectable` | upheld | Added `{ reconnect }` flag to `ensureSelectable`; duplicate matches never clear `disconnected_projects` (§2.2, §2.5) |
+| mechanics | major | Failing `git init` can leave partial `.git` before `createdGit = true` | upheld | Set `createdGit = true` before invoking `git init -b main` (§1.8) |
+| mechanics | major | `nameOk` applied to grouping parent directories like `Client Work/` in `scanProjects` | upheld | Applied `nameOk` only to git repo leaf directories, not grouping parents; documented stopping at `.git` leaf (§1.3) |
+| mechanics | major | `git remote get-url origin` expands `insteadOf` URLs | upheld | Added `git config --get remote.origin.url` fallback matching `shared-tools.js:41-42` (§1.2) |
+| mechanics | minor | Exact-path duplicate check suppressed pinning a `previous`-only folder in `app-new-thread.test.js:257` | upheld | Restricted exact-path duplicate matching on `check-duplicate` to `scanProjects` + `saved_paths`, preserving `previous`-only pinning (§1.4, §1.6, §2.5) |
+| mechanics | minor | HTTP 504 message hardcoded "90 seconds" when remaining timeout may be shorter | upheld | Reworded to "Clone timed out before finishing…" (§1.7) |
+
+### Round 5 — 2026-11-29
+
 **Lanes:** pending
 
-**Changed since Round 3:**
-- Cut the over-engineered Init retry-resume push, 5s create-failure probe, and duplicate-routing `checkOriginReady` gate (Decision 16); recorded post-create push failure, >90s synchronous clone limit, and pre-existing `gh repo clone` fork config in Accepted Risks.
-- Added `-c commit.gpgsign=false` and explicit `rollbackLocal()` for all local git failures before `gh repo create`, and HTTP 504 with a clear 90s timeout message on `git clone` timeout (§1.8, §1.9).
-- Unified hub concurrency guard to a per-machine lock `hub.projectSetupInFlight` for both Init and Clone (§2.1).
-- Excluded `disconnected_paths` from `known_paths` and `findCatalogDuplicate` so saving a different checkout never silently reconnects a disconnected project (§1.4, §2.2, §2.5).
-- Disabled all setup submit buttons during in-flight setup and moved the `expectedSetupSeq === setupSeq` guard inside `load()` before mutating the picker (§3.1).
+**Changed since Round 4:**
+- Restricted origin matching in `findCatalogDuplicate` strictly to non-null `targetOrigin` strings (§1.4) and added `git config --get remote.origin.url` fallback for `insteadOf` URLs in `readGitHubOrigin` (§1.2).
+- Applied `nameOk` only to git repo leaf directories in `scanProjects` (allowing grouping folders like `Client Work/`, §1.3).
+- Set `createdGit = true` before `git init -b main` (§1.8), cut redundant machine-side `withDestinationLock` (Decision 16), and added `{ reconnect }` guard to `ensureSelectable` so duplicate matches never undo a concurrent Disconnect (§2.2, §2.5).
+- Restricted exact-path matching on `check-duplicate` to `scanProjects` + `saved_paths` so pinning a `previous`-only path under a saved name keeps working (`app-new-thread.test.js:257`, §1.4, §1.6, §2.5).
+- Fixed circular empty-repo/already-exists messages (§1.7, §1.8), reworded 504 timeout message (§1.7) and Accepted Risk #3, and stated silent discard on machine switch (§3.1) and intentional skip of disconnected projects (§1.4).
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -378,3 +398,4 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 - 2026-11-29: Round 1 triaged (24 findings upheld across intent and mechanics; all resolved in Spec). Starting Round 2.
 - 2026-11-29: Round 2 triaged (1 user-decision settled as Decision 14, 15 upheld, 1 declined, 1 rare-path accepted-risk). Starting Round 3.
 - 2026-11-29: Round 3 triaged (11 upheld, 1 accepted-risk; simplified Init/duplicate-routing per Decision 16). Starting Round 4.
+- 2026-11-29: Round 4 triaged (12 findings upheld; all resolved with small targeted fixes). Starting Round 5.
