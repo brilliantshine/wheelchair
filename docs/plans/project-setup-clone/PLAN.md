@@ -447,3 +447,4 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 - 2026-11-29 — R1-1 accepted (band: scout): moved saved-name 409 check after duplicate lookup in `viewer/app/routes.js` (37/37 + 2/2 name-guard).
 - 2026-11-29 — Choice: R1-3, viewer/test/app-new-thread.spec.js: reopened saved tab before refused-save step and asserted `#add-name` is hidden alongside `aria-expanded="false"`.
 - 2026-11-29 — R1-3 accepted (band: scout): collapsed setup panel on successful non-duplicate Save existing folder (104/104 Chromium+Firefox + 2/2 name-guard).
+- 2026-11-29 — R1-2 accepted (band: scout): fixed `scanProjects` depth-limit symlink revisit and capped `browseDirectory` at depth 3 (151/151 + 2/2 name-guard).
