@@ -1,6 +1,6 @@
 ---
 slug: fix-full-run-tests
-status: draft
+status: confirmed
 mode: thorough
 created: 2026-11-29
 ---
