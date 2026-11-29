@@ -468,7 +468,7 @@ async function projectAdmission(hub, machine, project) {
   if (!project) return;
   const canonical = await canonicalMachine(hub, machine);
   if (hub?.removingProjects?.has(projectKey(canonical, project))) throw appError(409, 'This project is being removed');
-  const value = hub?.state?.settingsPath || typeof hub?.state?.readJson === 'function' ? await load(hub) : {};
+  const value = typeof hub?.state?.settings === 'function' ? await load(hub) : {};
   if (isDisconnected(value, canonical, project)) throw appError(409, 'This project is disconnected; add its folder again to reconnect it');
 }
 async function withProject(hub, machine, project, fn) {
