@@ -579,8 +579,9 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   }
   // Submission is the acknowledgement.  Do not discard a message or mark the session busy
   // until the machine accepted it; a transient service failure must leave it retryable.
+  next.submit_id ||= crypto.randomUUID();
   try {
-    await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`, 'POST', { text: submitted });
+    await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`, 'POST', { text: submitted, submit_id: next.submit_id }, 10_000);
   } catch (error) {
     target.delivery_error = { text: error.message || String(error), at: new Date().toISOString() };
     await hub.save(thread);

@@ -3,11 +3,27 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { StringDecoder } = require('node:string_decoder');
 const { execFile } = require('node:child_process');
 const c = require('../common');
 const { run } = require('../../machine/lib/usage-probe');
 const { DUPLICATE_HEADERS, serverLabel } = require('../../machine/lib/project-mcp');
 const onboarding = ['Choose your color scheme', 'Terms of Service & Data Use', 'Do you trust the contents of this project?', 'Requesting permission for:'];
+const syntheticEndedSize = new Map();
+function statSize(file) { try { return fs.statSync(file).size; } catch { return null; } }
+function extractInputBox(pane) {
+  const lines = pane.split('\n');
+  const borders = [];
+  for (let i = lines.length - 1; i >= 0 && borders.length < 2; i--) if (/^─{20,}\s*$/.test(lines[i].trimEnd())) borders.push(i);
+  if (borders.length < 2) return null;
+  const [bottomIdx, topIdx] = borders;
+  const box = lines.slice(topIdx + 1, bottomIdx).join('\n').replace(/^> ?/, '').trim();
+  return { box, topIdx, bottomIdx, footer: lines.slice(bottomIdx + 1).join('\n') };
+}
+function footerText(pane, extracted) { return extracted ? extracted.footer : pane.split('\n').filter(line => line.trim()).slice(-3).join('\n'); }
+function isWorkingPane(pane, extracted) { return footerText(pane, extracted).includes('esc to cancel') || module.exports.promptText(pane); }
+function isIdleFooter(pane, extracted) { return footerText(pane, extracted).includes('? for shortcuts') && !isWorkingPane(pane, extracted) && !onboarding.some(s => pane.includes(s)); }
+function isEmptyOrPlaceholder(box) { return box === '' || /^Auto mode:/i.test(box); }
 function parseUsage(raw) {
   if (typeof raw === 'string') raw = JSON.parse(raw);
   if (raw?.status !== 'SUCCESS' || raw?.command?.name !== 'usage' || !Array.isArray(raw.command?.data?.groups)) throw new Error('invalid Antigravity usage response');
@@ -118,12 +134,78 @@ module.exports = {
     if (raw.terminationReason === 'error' || error) return { type: /quota|rate.?limit|resource.?exhausted|429/i.test(error) ? 'limit-hit' : 'turn-failed', error: error || 'unknown' };
     return { type: 'turn-ended', conversation_id: raw.conversationId, agy_transcript: raw.transcriptPath, last_user_input: raw.lastUserInput, payload: raw };
   },
+  submitBaseline(session, pane) {
+    syntheticEndedSize.delete(session.name);
+    const bound = Boolean(session.source_transcript), transcriptSize = bound ? statSize(session.source_transcript) : null;
+    const extracted = extractInputBox(pane), wasBusy = isWorkingPane(pane, extracted), wasIdle = isIdleFooter(pane, extracted);
+    const inputBox = extracted ? extracted.box : null, hasPendingText = !wasBusy && extracted !== null && !isEmptyOrPlaceholder(extracted.box);
+    return { bound, transcriptSize, wasBusy, wasIdle, inputBox, hasPendingText };
+  },
+  submitCheck(session, pane, baseline, text) {
+    let transcriptReadable = true;
+    if (baseline.bound) {
+      if (baseline.transcriptSize === null) transcriptReadable = false;
+      else {
+        let fd;
+        try {
+          const size = fs.statSync(session.source_transcript).size;
+          if (size < baseline.transcriptSize) transcriptReadable = false;
+          else if (size > baseline.transcriptSize) {
+            fd = fs.openSync(session.source_transcript, 'r');
+            const buffer = Buffer.alloc(size - baseline.transcriptSize);
+            let read = 0;
+            while (read < buffer.length) { const n = fs.readSync(fd, buffer, read, buffer.length - read, baseline.transcriptSize + read); if (!n) throw new Error('short transcript read'); read += n; }
+            const lines = buffer.toString('utf8').split('\n'); lines.pop();
+            for (const line of lines) { try { if (JSON.parse(line)?.type === 'USER_INPUT') return 'accepted'; } catch {} }
+          }
+        } catch { transcriptReadable = false; } finally { if (fd !== undefined) fs.closeSync(fd); }
+      }
+    }
+    if (!baseline.bound && session.source_transcript) return 'accepted';
+    if (baseline.wasBusy) return 'accepted';
+    const extracted = extractInputBox(pane);
+    if (isWorkingPane(pane, extracted)) return 'accepted';
+    if (!baseline.bound && typeof text === 'string' && text.startsWith('[wc:role]') && extracted !== null && pane.split('\n').slice(0, extracted.topIdx).some(line => line.includes('> [wc:role]'))) return 'accepted';
+    if (extracted === null) return 'inconclusive';
+    if (!isEmptyOrPlaceholder(extracted.box) && (baseline.hasPendingText || extracted.box !== baseline.inputBox)) return 'pending-enter';
+    if (isIdleFooter(pane, extracted) && isEmptyOrPlaceholder(extracted.box) && (!baseline.bound || transcriptReadable)) return 'dropped';
+    return 'inconclusive';
+  },
+  idleTurnState(session, pane) {
+    if (!session.agy_conversation_id || !session.source_transcript) return { state: 'unknown' };
+    const extracted = extractInputBox(pane);
+    if (isWorkingPane(pane, extracted) || !isIdleFooter(pane, extracted)) return { state: 'busy' };
+    if (extracted === null || !isEmptyOrPlaceholder(extracted.box)) return { state: 'unknown' };
+    const watermark = Number.isInteger(session.turn_transcript_offset) && session.turn_transcript_offset >= 0 ? session.turn_transcript_offset : 0;
+    let fd, sawUserInput = false, lastType = null;
+    try {
+      const size = fs.statSync(session.source_transcript).size;
+      if (size <= watermark) return { state: 'busy' };
+      fd = fs.openSync(session.source_transcript, 'r');
+      const buffer = Buffer.alloc(64 * 1024), decoder = new StringDecoder('utf8');
+      let offset = watermark, leftover = '';
+      while (offset < size) {
+        const n = fs.readSync(fd, buffer, 0, Math.min(buffer.length, size - offset), offset);
+        if (!n) throw new Error('short transcript read');
+        offset += n; const lines = (leftover + decoder.write(buffer.subarray(0, n))).split('\n'); leftover = lines.pop();
+        for (const line of lines) { try { const row = JSON.parse(line); if (row?.type === 'USER_INPUT' || row?.type === 'PLANNER_RESPONSE') { if (row.type === 'USER_INPUT') sawUserInput = true; lastType = row.type; } } catch {} }
+      }
+    } catch { return { state: 'unknown' }; } finally { if (fd !== undefined) fs.closeSync(fd); }
+    if (sawUserInput && lastType === 'PLANNER_RESPONSE') return { state: 'idle-finished', event: { type: 'turn-ended', conversation_id: session.agy_conversation_id, agy_transcript: session.source_transcript, synthetic: true } };
+    return { state: 'busy' };
+  },
   onTurnEnded(session, event) {
     if (!session.agy_conversation_id) {
       if (!event.last_user_input?.startsWith('[wc:role]') || !event.conversation_id || !event.agy_transcript) return { ignored: true };
       session.agy_conversation_id = event.conversation_id; session.source_transcript = event.agy_transcript;
     }
     if (session.agy_conversation_id !== event.conversation_id) return { ignored: true };
+    if (event.synthetic) syntheticEndedSize.set(session.name, statSize(session.source_transcript));
+    else if (syntheticEndedSize.has(session.name)) {
+      const expected = syntheticEndedSize.get(session.name), current = statSize(session.source_transcript);
+      syntheticEndedSize.delete(session.name);
+      if (session.turn_active === false && expected != null && current === expected) return { ignored: true };
+    }
     return {};
   },
   loginCommand() { return ['agy']; },
