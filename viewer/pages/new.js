@@ -138,7 +138,7 @@
 
   // The repository name in a GitHub URL, as the machine accepts them; '' when it is not one.
   function repoName(input) {
-    const match = /^(?:https?:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)?([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/.exec(input.trim());
+    const match = /^(?:https?:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)?([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/i.exec(input.trim());
     const name = match ? match[2] : '';
     return name === '.' || name.includes('..') ? '' : name;
   }

@@ -97,6 +97,7 @@ test('Clone: the hint follows the typed URL, and a blank folder uses the default
   for (const [url, name] of [
     ['https://github.com/acme/widget', 'widget'], ['git@github.com:acme/gad.get.git', 'gad.get'],
     ['ssh://git@github.com/acme/gizmo.git/', 'gizmo'], ['acme/.github', '.github'],
+    ['https://GitHub.com/acme/widget', 'widget'], ['https://github.com/acme/widget.GIT', 'widget'],
     ['https://gitlab.com/acme/widget', '<repo>'], ['https://github.com/acme', '<repo>'], ['acme/widget', 'widget'],
   ]) {
     await page.locator('#clone-url').fill(url);
