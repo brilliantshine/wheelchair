@@ -453,3 +453,4 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 - 2026-11-29 — R1-2 accepted (band: scout): fixed `scanProjects` depth-limit symlink revisit and capped `browseDirectory` at depth 3 (151/151 + 2/2 name-guard).
 - 2026-11-29 — Choice: R2-2, viewer/test/project-setup.spec.js: placed the two case-insensitive URL cases in the existing live clone hint test array.
 - 2026-11-29 — R2-2 accepted (band: scout): added `/i` flag to `repoName` regex in `viewer/pages/new.js` (86/86 Chromium+Firefox + 2/2 name-guard).
+- 2026-11-29 — R2-1 accepted (band: scout): trimmed trailing slashes on relative destinations in `machine/lib/projects.js` (151/151 + 2/2 name-guard).
