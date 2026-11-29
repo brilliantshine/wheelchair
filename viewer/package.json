@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "description": "The graph viewer for wheelchair. Its only runtime dependencies are the two self-hosted font packages.",
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test --test-concurrency=$(node ../test-support/node-concurrency.js) test/*.test.js",
     "test:browser": "playwright test --reporter=list"
   },
   "devDependencies": {

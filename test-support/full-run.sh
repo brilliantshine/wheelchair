@@ -30,12 +30,11 @@ fi
 
 rm -f "$log_dir/summary.txt"
 export WHEELCHAIR_FULL_RUN=1
-commit=$(git rev-parse HEAD)
 set -m
 browser_pid=
 current_pid=
 stop_run() {
-  trap - TERM HUP
+  trap - TERM HUP INT
   [[ -z $browser_pid ]] || kill -TERM -- "-$browser_pid" 2>/dev/null
   [[ -z $current_pid ]] || kill -TERM -- "-$current_pid" 2>/dev/null
   local deadline pid alive
@@ -62,7 +61,41 @@ stop_run() {
   done
   exit 1
 }
-trap stop_run TERM HUP
+trap stop_run TERM HUP INT
+
+lock_file="${WHEELCHAIR_FULL_RUN_LOCK:-/tmp/wheelchair-full-run.lock}"
+if command -v flock >/dev/null 2>&1; then
+  mkdir -p "$(dirname "$lock_file")"
+  exec 9>>"$lock_file"
+  if ! flock -n 9; then
+    holder=$(cat "$lock_file")
+    if [[ -n $holder ]]; then
+      printf 'full-run: waiting for another full run to finish (%s)\n' "$holder" >&2
+    else
+      printf 'full-run: waiting for another full run to finish\n' >&2
+    fi
+    while ! flock -n 9; do
+      sleep 0.5 &
+      current_pid=$!
+      wait "$current_pid"
+      current_pid=
+    done
+  fi
+fi
+if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
+  printf 'full-run: refusing dirty tracked worktree\n' >&2
+  exit 2
+fi
+commit=$(git rev-parse HEAD)
+if command -v flock >/dev/null 2>&1; then
+  printf 'pid=%s commit=%s\n' "$$" "$commit" > "$lock_file"
+fi
+if [[ ${WHEELCHAIR_NODE_CONCURRENCY:-} =~ ^[1-9][0-9]*$ ]]; then
+  node_concurrency=$WHEELCHAIR_NODE_CONCURRENCY
+else
+  node_concurrency=$(node "$script_dir/node-concurrency.js")
+fi
+export WHEELCHAIR_NODE_CONCURRENCY="$node_concurrency"
 
 names=(viewer-browser viewer-node machine test-support sensitivity codex install sudo-helper)
 results=()
@@ -74,14 +107,14 @@ all_pass=0
   npm --prefix viewer run test:browser < /dev/null > "$log_dir/viewer-browser.log" 2>&1
   result=$?
   printf '%s %s\n' "$result" "$((SECONDS - start))" > "$log_dir/.browser-result.$$"
-) &
+) 9>&- &
 browser_pid=$!
 
 run_suite() {
   local index=$1 name=$2 start result
   shift 2
   start=$SECONDS
-  "$@" < /dev/null > "$log_dir/$name.log" 2>&1 &
+  "$@" < /dev/null > "$log_dir/$name.log" 2>&1 9>&- &
   current_pid=$!
   wait "$current_pid"
   result=$?
@@ -101,9 +134,9 @@ sudo_suite() {
   return "$install_result"
 }
 
-run_suite 1 viewer-node node --test viewer/test/*.test.js
+run_suite 1 viewer-node node --test --test-concurrency="$node_concurrency" viewer/test/*.test.js
 run_suite 2 machine bash machine/test/run.sh
-run_suite 3 test-support node --test test-support/test/*.test.js
+run_suite 3 test-support node --test --test-concurrency="$node_concurrency" test-support/test/*.test.js
 run_suite 4 sensitivity bash sensitivity/test/run.sh
 run_suite 5 codex bash codex/test/run.sh
 run_suite 6 install bash install/test/run.sh
