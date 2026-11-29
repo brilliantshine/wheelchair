@@ -451,3 +451,5 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 - 2026-11-29 — Choice: R1-3, viewer/test/app-new-thread.spec.js: reopened saved tab before refused-save step and asserted `#add-name` is hidden alongside `aria-expanded="false"`.
 - 2026-11-29 — R1-3 accepted (band: scout): collapsed setup panel on successful non-duplicate Save existing folder (104/104 Chromium+Firefox + 2/2 name-guard).
 - 2026-11-29 — R1-2 accepted (band: scout): fixed `scanProjects` depth-limit symlink revisit and capped `browseDirectory` at depth 3 (151/151 + 2/2 name-guard).
+- 2026-11-29 — Choice: R2-2, viewer/test/project-setup.spec.js: placed the two case-insensitive URL cases in the existing live clone hint test array.
+- 2026-11-29 — R2-2 accepted (band: scout): added `/i` flag to `repoName` regex in `viewer/pages/new.js` (86/86 Chromium+Firefox + 2/2 name-guard).
