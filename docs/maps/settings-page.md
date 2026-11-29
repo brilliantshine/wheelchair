@@ -1,5 +1,7 @@
 # Settings page map
 
+**Historical:** covered files changed since the checked commit; use [theme-creator-runtime](theme-creator-runtime.md) for the rechecked theme overlap. Other claims below have not been rechecked.
+
 > Project catalog and removal-related paths were rechecked against `d42af89f3efc1b7a064b742f7bf345d05bd90410`; see [project catalog and retained state](project-catalog-removal.md). Other claims below retain their stated checked commits.
 
 **Historical map:** covered files changed since the commit below; do not rely on its line references without rechecking. Current Settings repaint and phone details are in `docs/plans/settings-solid/MAP.md`.
