@@ -74,6 +74,10 @@
     const level = Object.hasOwn(map, project) && LEVELS[map[project]] ? map[project] : 'full';
     verifyEl.options[0].textContent = 'Project default (' + LEVELS[level] + ')';
     $('nt-verification-hint').textContent = LEVEL_WORDS[verifyEl.value || level];
+    // state.machine is already canonical: /new-thread lists the hub only as 'hub'.
+    const query = state && state.machine && project
+      ? '?' + new URLSearchParams({ machine: state.machine, project, tab: 'settings' }) : '';
+    $('nt-verification-link').href = '/wheelchair/app/projects' + query;
   }
 
   function syncProject(count) {
