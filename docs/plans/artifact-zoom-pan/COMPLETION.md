@@ -15,6 +15,12 @@ verified-by:
   - round: 2
     lane: gpt / gpt-6.2-sol
     checks: claude-sonnet-5-5 (T1, T4, R1-1), gpt-6-luna (T2), gpt-6.1-terra (T3)
+  - round: 3
+    lane: claude / claude-opus-5-5
+    checks: claude-sonnet-5-5 (T1, T4, R1-1, R2-1), gpt-6-luna (T2), gpt-6.1-terra (T3)
+  - round: 3
+    lane: gpt / gpt-6.2-sol
+    checks: claude-sonnet-5-5 (T1, T4, R1-1, R2-1), gpt-6-luna (T2), gpt-6.1-terra (T3)
 ---
 
 # Completion Report — Zoom, pan, and center for artifact viewing
@@ -23,16 +29,16 @@ verified-by:
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| 1. `WCPictureViewport` controller (`attach`, DOM, scroll reset, data attrs, inner-origin transform math, `PAD`, `fitScale`, `minScale`/`maxScale`, `centerAt`, `--spot-inv-scale`, `ResizeObserver`, pan clamping, toolbar controls/hints, wheel, pointer drag/pinch with deferred capture and `lastX`/`lastY`, `dblclick`, keyboard `+`/`-`/`0`/`1`, screenshot load/broken guard) | this run | `viewer/pages/picture-viewport.js:18-265` | `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js` |
+| 1. `WCPictureViewport` controller (`attach`, DOM, scroll reset, data attrs, inner-origin transform math, `PAD`, `fitScale`, `minScale`/`maxScale`, `centerAt`, `--spot-inv-scale`, `ResizeObserver`, pan clamping, toolbar controls/hints, wheel, pointer drag/pinch with deferred capture and `lastX`/`lastY`, `dblclick`, keyboard `+`/`-`/`0`/`1`, screenshot load/broken guard) | this run | `viewer/pages/picture-viewport.js:18-270` | `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js` |
 | 1. `picture.html` loads `picture-viewport.js` (deferred) before `picture.js` and adds hidden `#picture-toolbar` | this run | `viewer/pages/picture.html:16,30` | `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js test/app-pictures.spec.js` |
-| 1. `picture.css` viewport/toolbar/phone styles, `--picture-vh` / `100dvh` page-owned scroll fallback, static `.spot-box` with hidden `.spot-hint`, real `app.css` tokens, obsolete `.picture-mockup-content` removed | this run | `viewer/pages/picture.css:2-4,23-56` | `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js test/app-mockups.spec.js test/app-spot-comment.spec.js` + mockup comparison screenshots |
-| 1. `picture.js` `visualViewport` `--picture-vh` sync, `view=image` first with viewport, mockup viewport without `.picture-mockup-content`, `iframe.tabIndex = -1`, `WCDiagram.spot` wired with `after: viewportEl`, `toggleCancel`, `canPlace`, `onToggle`; forms/HTML/graphs/downloads unchanged | this run | `viewer/pages/picture.js:16-17,65-111,116-141` | `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js test/app-pictures.spec.js test/app-picture-download.spec.js test/app-mockup-png.spec.js` |
+| 1. `picture.css` viewport/toolbar/phone styles, `--picture-vh` / `100dvh` page-owned scroll fallback, static `.spot-box` with hidden `.spot-hint`, real `app.css` tokens, obsolete `.picture-mockup-content` removed | this run | `viewer/pages/picture.css:2-4,24-58` | `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js test/app-mockups.spec.js test/app-spot-comment.spec.js` + mockup comparison screenshots |
+| 1. `picture.js` `visualViewport` `--picture-vh` sync, `view=image` first with viewport, mockup viewport without `.picture-mockup-content`, `iframe.tabIndex = -1`, `WCDiagram.spot` wired with `after: viewportEl`, `toggleCancel`, `canPlace`, `onToggle`; forms/HTML/graphs/downloads unchanged | this run | `viewer/pages/picture.js:15-21,67-113,118-143` | `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js test/app-pictures.spec.js test/app-picture-download.spec.js test/app-mockup-png.spec.js` |
 | 1 & 3. `diagram.js` `spot()` divides by actual rendered scale (`sx = r.width / spec.width`, `sy = r.height / spec.height`), supports `canPlace`, `onToggle`, `toggleCancel` with `pending` guard; inline thread cards unchanged | this run | `viewer/pages/diagram.js:125-160` | `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js test/app-spot-comment.spec.js` |
 | 1 & 3. `thread.css` `.spot-pin` uses `transform: translate(-50%, -50%) scale(var(--spot-inv-scale, 1))` instead of `margin: -8px 0 0 -8px` | this run | `viewer/pages/thread.css:479` | `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js test/app-spot-comment.spec.js` |
 | 1 & 4. Graph viewer `#zoom-center` button immediately after `#zoom-in` calling `fitToView(); render();` (no `0` shortcut) | this run | `viewer/index.html:254,2402` | `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js test/browser.spec.js test/app-views.spec.js` |
 | 1. `viewer/AGENTS.md` updated for `pages/picture-viewport.js` | this run | `viewer/AGENTS.md:54` | Router inspection |
 | 1 & 5. `viewer/test/firefox-specs.js` updated with `app-picture-zoom.spec.js` and `app-mockups.spec.js` | this run | `viewer/test/firefox-specs.js:30-31` | `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js test/app-mockups.spec.js` |
-| 5. New `viewer/test/app-picture-zoom.spec.js` covering all 7 Spec §5 groups (Chromium + Firefox) | this run | `viewer/test/app-picture-zoom.spec.js:1-679` | `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js` |
+| 5. New `viewer/test/app-picture-zoom.spec.js` covering all 7 Spec §5 groups (Chromium + Firefox) | this run | `viewer/test/app-picture-zoom.spec.js:1-745` | `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js` |
 | 5. Updated existing specs (`app-mockups.spec.js`, `app-screenshot-view.spec.js`, `app-spot-comment.spec.js`) | this run | `viewer/test/app-mockups.spec.js:62-88`, `viewer/test/app-screenshot-view.spec.js:33-52`, `viewer/test/app-spot-comment.spec.js:218-347,459-468` | `npm --prefix viewer run test:browser -- test/app-spot-comment.spec.js test/app-screenshot-view.spec.js test/app-mockups.spec.js` |
 
 ## Deviations from plan
@@ -73,7 +79,27 @@ $ npm --prefix viewer run test:browser -- test/browser.spec.js test/app-views.sp
 exit 0
 ```
 
-Full-run summary (`bash test-support/full-run.sh`) will be appended below upon completion.
+Full-run summary (`bash test-support/full-run.sh` on verified commit `3b2a17ab5a7e1a8a561920dee265fddd674aef85`):
+
+```text
+commit 3b2a17ab5a7e1a8a561920dee265fddd674aef85
+suite viewer-browser exit 1 seconds 470
+suite viewer-node exit 1 seconds 128
+suite machine exit 1 seconds 172
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 5
+suite codex exit 0 seconds 17
+suite install exit 0 seconds 51
+suite sudo-helper exit 1 seconds 9
+```
+
+Full-run failure accounting:
+- **Confirmed already on `main` (`d42af89f3efc1b7a064b742f7bf345d05bd90410`, same test, same error):**
+  - `viewer-node` (`viewer/test/app-slug.test.js:44,66`): 2 failures (`actual: [], expected: ['new-thing']`).
+  - `machine` (`machine/test/aside-turns.test.js:153`, `machine/test/harness-install.test.js:13`, `machine/test/kimi.test.js:166`): 3 failures (`'failed' !== 'ok'`, `1 !== 22`, `Error: Kimi Code is not installed`).
+  - `sudo-helper` (`sudo-helper/test/install-test.sh`): `exit 1` (all 9 Python unit tests passed).
+- **Unrelated transient load timeout in `viewer-browser`:**
+  - `1893 passed`, `43 skipped`, `1 failed`: `[firefox] test/app-settings.spec.js:2054:3 › live refresh › a late model re-read never undoes a newer save` (timed out while both Attempt 3 verifiers ran Playwright in parallel). Re-run immediately after on `3b2a17ab` passed in both Chromium and Firefox (`2 passed (2.9s)`, exit 0). Every picture, mockup, spot-comment, screenshot, and graph spec passed in the full run.
 
 ## Known gaps / residual risks
 
