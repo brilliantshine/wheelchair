@@ -1,8 +1,14 @@
 ---
 slug: verification-options
 date: 2026-11-28
-implemented-by: standard (gpt / gpt-6.1-terra: T1, T2, T3; claude / claude-sonnet-5-5: T4)
-verified-by: []
+implemented-by: standard (gpt / gpt-6.1-terra: T1, T2, T3, R1; claude / claude-sonnet-5-5: T4, R2)
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard (gpt / gpt-6.1-terra, claude / claude-sonnet-5-5)
+  - round: 1
+    lane: gpt / gpt-6.2-sol
+    checks: standard (gpt / gpt-6.1-terra, claude / claude-sonnet-5-5)
 ---
 
 # Completion Report — Shorter or skipped verification
@@ -35,6 +41,7 @@ Written for a hostile reviewer: every claim checkable, no claim without evidence
 
 - Settings heading uses the agreed mockup's `"Verification defaults"` rather than Spec 4.1 prose's `"Project verification defaults"`.
 - Added `app-verification-options.spec.js` to `viewer/test/firefox-specs.js` per `AGENTS.md` because the spec tests horizontal scroll containment (`noSideScroll`).
+- Existing app elements outside the verification-options mockups are preserved to keep existing suites green: New Thread uses a native `<select>` (rather than the mockup's static inline `.options` preview) and stacked full-width phone action buttons (`viewer/test/app-new-thread.spec.js:29`); the thread header keeps existing PR/terminal/Agents/Export/Archive buttons, and the `done` card keeps its existing seal, "What you can do now", and green "Review pull request" button (`viewer/test/app-threads.spec.js`).
 
 ## Routers
 
@@ -92,4 +99,13 @@ Result (exit 0):
 
 ## Remediation rounds
 
-*(None yet.)*
+### Remediation 1 (after Verification Pass 1 on `fa0fe52a`)
+
+- **Pass 1 verifiers:** `claude / claude-opus-5-5` (`VERDICT: PASS`); `gpt / gpt-6.2-sol` (`VERDICT: FAIL`).
+- **Accepted rare path:** Quick-to-Skip override saved during the brief window between sub-lead reading `session list` and committing `status: verifying` recorded in `PLAN.md` Accepted Risks (`verification-1`).
+- **R1 (`gpt / gpt-6.1-terra`):** Excluded hidden `source: 'app'` notices from `chat.queued` (`viewer/app/chat.js:171`) and added regression test in `viewer/test/app-verification-options.test.js:82`. Validation: `node --test viewer/test/app-verification-options.test.js viewer/test/app-chat.test.js` (exit 0, 35/35 pass).
+- **R2 (`claude / claude-sonnet-5-5`):**
+  - Guarded `poll()` in `viewer/pages/thread.js:1802` against overwriting optimistic verification state while `verifySaving` is true, with Playwright test (`viewer/test/app-verification-options.spec.js:206`).
+  - Fixed `viewer/test/app-spot-comment.spec.js:63:1` far-corner regression in Chromium and Firefox by keeping phone `.meta` on one swipeable line and tightening phone header row gap (`viewer/pages/thread.css:260,265`).
+  - Moved Settings -> Threads "Verification defaults" directly after Tool steps (`viewer/pages/settings.js:1426`) so it appears on entry matching `mockup-settings-*.html`.
+  - Validation: `npm --prefix viewer run test:browser -- test/app-spot-comment.spec.js test/app-verification-options.spec.js` (exit 0, 76 passed, 4 opt-in screenshot skips).

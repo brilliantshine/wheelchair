@@ -377,3 +377,7 @@ Targeted unit and browser checks (the pusher's full run covers the whole reposit
 - 2026-11-28 — T4 accepted (band: bigger-scout): Built Settings, New Thread, and Thread page UI matching all 8 mockups (427 passed, 4 opt-in screenshot skips; 8 mockup comparison `image` cards posted). Added `app-verification-options.spec.js` to `viewer/test/firefox-specs.js`.
 - 2026-11-28 — Choice: R1, `viewer/app/chat.js`: Excluded app notices from queues with missing sessions as well, consistent with excluding app notices from the count.
 - 2026-11-28 — R1 accepted (band: scout): Excluded hidden `source: 'app'` notices from `chat.queued` and added regression test (35/35 tests passed).
+- 2026-11-28 — Choice: R2, `viewer/pages/thread.css`: Kept the phone thread details metadata line (`.meta`) on a single swipeable line (`white-space: nowrap; overflow-x: auto; scrollbar-width: none`) and reduced phone header row gap from 6px to 4px to preserve mockup spot-comment clearance above the composer.
+- 2026-11-28 — Choice: R2, `viewer/pages/thread.js`: Dropped `/chat` polls returning while `verifySaving` is true so optimistic verification state is never overwritten mid-save.
+- 2026-11-28 — Choice: R2, `viewer/pages/settings.js`: Placed Verification defaults directly after Tool steps, with Merge settings and Default project folder in a following box under the Threads heading.
+- 2026-11-28 — R2 accepted (band: scout): Fixed pending-save poll race, `app-spot-comment.spec.js` far-corner regression, and Settings placement (76/76 passed, 4 opt-in screenshot skips).
