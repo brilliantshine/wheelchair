@@ -349,6 +349,12 @@ Verify the outcomes promised in `IDEA.md` on Collin's 16-core machine and record
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | S1+S2: full-run flock queue, node-concurrency helper, CPU caps, routers | `test-support/full-run.sh`, `test-support/node-concurrency.js`, `test-support/browser-workers.js`, `test-support/test/{full-run,node-concurrency,browser-workers}.test.js`, `machine/test/run.sh`, `viewer/package.json`, `viewer/playwright.config.js`, `viewer/AGENTS.md`, `AGENTS.md` | standard / gpt-6.1-terra | wc-a3ebd12288cd-worker | `node --test test-support/test/full-run.test.js`, `node --test test-support/test/node-concurrency.test.js test-support/test/browser-workers.test.js`, `bash machine/test/run.sh machine/test/name-guard.test.js`, `node --test --test-concurrency=$(node test-support/node-concurrency.js) viewer/test/server.test.js` | in-progress |
+| T2 | S3 (tricky): `--allow-test-reset` on `viewer/server.js`, `Hub.close()`, per-hub caches, `server-reset.test.js` | `viewer/server.js`, `viewer/app/{hub,handoff-ops,remote-plan,documents,auto-merge,asides}.js`, `viewer/test/server-reset.test.js` | standard / gpt-6.1-terra | wc-a3ebd12288cd-worker-2 | `node --test viewer/test/server-reset.test.js`, `node --test viewer/test/server.test.js` | in-progress |
+| T3 | S4: reusable reset helpers (`server.js`, `app-machine.js`, `app.js`, `app-threads-world.js`) & `helpers-reset.test.js` | `viewer/test/helpers/{server,app-machine,app,app-threads-world}.js`, `viewer/test/helpers-reset.test.js` | pending | — | `node --test viewer/test/helpers-reset.test.js` | pending |
+| T4 | S5 Batch A: reuse server in 14 pure `startWorld` browser specs | 14 Batch A specs in `viewer/test/*.spec.js` | pending | — | `npm --prefix viewer run test:browser -- <Batch A 14 specs>` | pending |
+| T5 | S5 Batch B: reuse server in 13 pure `startWorld` browser specs | 13 Batch B specs in `viewer/test/*.spec.js` | pending | — | `npm --prefix viewer run test:browser -- <Batch B 13 specs>` | pending |
+| T6 | S5 Batch C: reuse server in 14 hybrid / `setup` / `startServer` browser specs | 14 Batch C specs in `viewer/test/*.spec.js` | pending | — | `npm --prefix viewer run test:browser -- <Batch C 14 specs>` | pending |
 
 ## Log
 
