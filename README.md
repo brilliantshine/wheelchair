@@ -146,7 +146,7 @@ you take the branch by hand without wheelchair, please push an empty commit name
   **Send** to pass it to the lead. **Done, back to …** closes the aside with nothing sent.
 - **Pictures**: the thread's right column lists every picture; **Open full size** shows
   one on its own page.
-- **Features**: every feature by stage, plus your projects and machines.
+- **Projects**: each project has a **Work** tab with its features by stage and a **Settings** tab for its verification default and Project tools; the page also lists machines.
 - **Agents**: every running session; each opens in a browser terminal.
 - **Restart lead** appears if a thread's lead dies; the new one picks up from the plan
   files. **Archive** stops a thread's sessions and hides it.
@@ -240,7 +240,7 @@ dragging boxes, works on a phone.
 A serving machine is also the hub for the app at `/wheelchair/app/`: threads with a lead
 agent, from idea through planning, review, building and checking, driven from a browser or
 phone. Each thread's agents run in tmux sessions, started by the machine service (`machine/`).
-The Features and Agents pages, and a browser terminal, open into any session.
+The Projects and Agents pages, and a browser terminal, open into any session.
 
 `protocol/graphs.md` has the full format.
 
