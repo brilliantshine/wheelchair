@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: What should happen when a project still has active threads?
-- **Context:** A project can have active (unarchived) threads—some with running agents—and an active project lead conversation.
-- **Options:**
-  1. Stop and archive active threads automatically on confirm (showing the count in the confirmation prompt), and stop the project lead.
-  2. Block removal while active threads exist, telling the user to archive them first.
-- **Recommendation:** Option 1 — one-step disconnect with a clear count of active threads/sessions in the confirmation prompt avoids tedious manual archiving while staying safe.
-
 ### Q2: How should you reconnect a removed project later?
 - **Context:** Automatic folder scans on a machine will keep finding the folder on disk, so Wheelchair needs to remember disconnected projects to keep them hidden.
 - **Options:**
@@ -52,10 +45,16 @@ Log and is deleted from here.
 |---|----------|-----------|--------|
 | D1 | Place the "Remove from Wheelchair" control at the bottom of the selected project's Settings tab rather than in the sidebar or Work tab. | Keeps a destructive action out of the main navigation and avoids accidental taps on phones, matching how settings are organized on the Projects page. | defaulted |
 | D2 | Scope project disconnection to `(machine, normalized path)` rather than path alone. | Two machines can have repositories at the same folder path; disconnecting one must not hide the other. | defaulted |
+| D3 | Removing a project automatically stops any running sessions and project lead and archives all active (unarchived) ordinary threads for that `(machine, normalized path)`, after showing the active thread and running-session counts in the confirmation prompt. | One-step disconnect without tedious manual archiving, while making the impact explicit before confirming. | user |
 
 ## Spec
 
-*(To be filled as decisions land.)*
+### 1. Active threads and project lead on disconnect
+- Before confirming removal, the Projects UI shows how many active (unarchived) ordinary threads and live agent sessions will be stopped and archived for the selected `(machine, normalized path)`.
+- On confirmation, the hub stops any live project lead session for that `(machine, normalized path)` and stops and archives every active ordinary thread belonging to that `(machine, normalized path)`.
+- The repository folder and working files on disk are never deleted or modified.
+
+*(Remaining Spec sections to be filled as decisions land.)*
 
 ## Accepted Risks
 
