@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q3: How should zoom and pan behave while "Comment on a spot" is active?
-- **Context:** Mockups support tapping a spot to send coordinates to the thread. On a phone, you may want to zoom in on a small control before tapping it.
-- **Options:**
-  1. Keep pan and zoom active during spot-comment mode: a quick tap/click places the pin, while dragging past a small threshold or pinching still pans and zooms.
-  2. Lock pan and zoom while spot-comment mode is active: position the view first, then tap "Comment on a spot" to place the pin.
-- **Recommendation:** Option 1 — lets you adjust the view to hit a small target accurately without leaving spot-comment mode.
-
 ### Q4: Agree the mockups
 - **Context:** The full-size picture page gains visible zoom, pan, and center controls on both desktop and phone.
 - **Options:** Review and agree the designer's mockups (desktop and phone views).
@@ -43,6 +36,7 @@ Log and is deleted from here.
 | 5 | Keep PNG and HTML exports independent of the current zoom/pan viewport (always exporting full design dimensions). | Matches existing export contract and `picture-export.js` behavior. | defaulted |
 | 6 | Scope: add zoom, pan, and center to mockups and screenshots (`view=image`) on the full-size picture page, plus a Center/Fit button in the graph viewer (`viewer/index.html`). Forms, plain HTML artifacts, and inline thread cards stay as they are. | User selected "Mockups, screenshots, and graph center". | user |
 | 7 | Default opening view: fit to screen, centered (scaled down to fit with comfortable padding if larger than the viewport; centered at 100% if it already fits). | User selected "Fit to screen, centered". | user |
+| 8 | Keep pan and zoom active while "Comment on a spot" is open: a quick tap/click (movement under drag threshold) places/moves the pin, while dragging or pinching pans and zooms. | User selected "Keep pan and zoom active". | user |
 
 ## Spec
 
@@ -57,6 +51,11 @@ Log and is deleted from here.
 ### Initial View & Center/Fit
 - Mockups and screenshots open fitted to the viewport and centered: `fitScale = Math.min(1, (vpW - 2*pad) / contentW, (vpH - 2*pad) / contentH)` (clamped above 0), centered horizontally and vertically inside the viewport.
 - Tapping **Center** (or pressing `0`) returns to this fitted, centered view. Tapping the zoom percentage readout resets to `100%` centered (or toggles between Fit and 100% when already at 100%).
+
+### Spot-Comment Interaction
+- Panning and zooming remain active while "Comment on a spot" is open.
+- A pointer tap/click whose total travel stays under a 6px threshold (and was not part of a two-finger pinch) places or moves the spot pin at the exact design coordinates; dragging past 6px or pinching pans/zooms without moving the pin.
+- Pin coordinates use the actual rendered scale (`rect.width / spec.width` and `rect.height / spec.height`), removing the `Math.min(1, ...)` cap in `viewer/pages/diagram.js`.
 
 ## Accepted Risks
 
