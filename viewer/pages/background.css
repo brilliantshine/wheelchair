@@ -12,6 +12,16 @@ html.background-active body { position: relative; isolation: isolate; }
 .background-active .settings .panel > :is(.models, .writing, .background-editor) > div:first-child { background-color: var(--bg); padding: 12px; border-radius: 10px; }
 .background-active .settings :is(.tpl-list, .tpl-edit) { background-color: var(--bg); }
 .background-active :is(#new-form, .new-screen .saved) { padding: 12px; border-radius: 10px; }
+.background-active .new-screen > h1 { width: fit-content; max-width: 100%; padding: 8px 14px; border-radius: 10px; }
+.background-active .placeholder { border-radius: 14px; }
+.background-active .section-head { width: fit-content; max-width: 100%; padding: 8px 14px; border-radius: 10px; }
+.background-active .stage-head { padding: 6px 10px; border-radius: 8px; }
+.background-active :is(.agents-heading, .agents-thread, .agents-count, .agents-finished-bar, .agents-path-legend) {
+  width: fit-content;
+  max-width: 100%;
+  padding: 6px 12px;
+  border-radius: 10px;
+}
 .background-editor { max-width: 680px; display: flex; flex-direction: column; gap: 16px; }
 .background-editor .box { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .background-editor .actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -20,6 +30,8 @@ html.background-active body { position: relative; isolation: isolate; }
 .background-active :is(.bubble.assistant, .bubble.human.card, .thread-head) { background-color: var(--bg); }
 .background-active #composer { background: transparent; border-top: 0; pointer-events: none; }
 .background-active #composer > * { pointer-events: auto; }
+.background-active #pinned { background: transparent; border-bottom: 0; pointer-events: none; }
+.background-active #pinned > * { pointer-events: auto; }
 .background-active .bubble.assistant { padding: 12px 14px; border-radius: 10px; }
 /* Small chat labels sit on pills that hug their text, not bars across the column.
    The name row keeps its normal width, so its name cap and the "Ask about this" button work as without a background. */
