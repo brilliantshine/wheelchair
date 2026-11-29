@@ -9,6 +9,12 @@ verified-by:
   - round: 1
     lane: gpt / gpt-6.2-sol
     checks: standard / gpt-6.1-terra (T1, T1b); standard / claude-sonnet-5-5 (T2)
+  - round: 2
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1, T1b, R1-1); standard / claude-sonnet-5-5 (T2, R1-2)
+  - round: 2
+    lane: gpt / gpt-6.2-sol
+    checks: standard / gpt-6.1-terra (T1, T1b, R1-1); standard / claude-sonnet-5-5 (T2, R1-2)
 ---
 
 # Completion Report — Remove a project from Wheelchair
@@ -113,6 +119,26 @@ exit 0
 ℹ pass 12
 ℹ fail 0
 ```
+
+### 4. Full run (`bash test-support/full-run.sh` on `dd5d1b1b85a9d4624f8046385be74c102f2902b2`)
+
+`summary.txt`:
+```text
+commit dd5d1b1b85a9d4624f8046385be74c102f2902b2
+suite viewer-browser exit 0 seconds 441
+suite viewer-node exit 1 seconds 105
+suite machine exit 1 seconds 162
+suite test-support exit 0 seconds 40
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 52
+suite sudo-helper exit 1 seconds 8
+```
+
+Failures confirmed already on `main` (reproduced identically in `/home/gleam/Projects/wheelchair` on `main`, none in files touched by this change):
+- `viewer-node` (1,146/1,148 passed; 2 failed): `viewer/test/app-slug.test.js:44` (`a plan directory committed on the thread branch is found against its upstream`) and `viewer/test/app-slug.test.js:66` (`a file committed into an existing plan directory does not claim that plan`) — both fail identically with `actual: [], expected: ['new-thing']`.
+- `machine` (3 failed): `machine/test/aside-turns.test.js:153` (`'failed' !== 'ok'`), `machine/test/harness-install.test.js:13` (`1 !== 22`), and `machine/test/kimi.test.js:166` (`Error: Kimi Code is not installed`, status 409) — all three fail identically on `main`.
+- `sudo-helper`: `python3 -m unittest discover -s sudo-helper/test` passed 9/9 (`OK`); `bash sudo-helper/test/install-test.sh` exited 1 identically on `main`.
 
 ## Known gaps / residual risks
 
