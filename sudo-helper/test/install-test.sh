@@ -22,7 +22,7 @@ chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" SHIM_LOG="$tmp/calls" WHEELCHAIR_SUDO_TEST_ROOT="$tmp/root" WHEELCHAIR_ALLOW_WORKTREE=1 SUDO_USER
 SUDO_USER=$(id -un)
 installer=$tmp/tree/sudo-helper/install.sh
-"$installer"
+(umask 0002; "$installer")
 dir=$tmp/root/usr/local/lib/wheelchair-sudo
 [[ $(stat -c %a "$dir") == 755 && $(stat -c %a "$dir/static") == 755 ]]
 for file in helper.py static/page.html static/page.js static/page.css; do
@@ -71,8 +71,10 @@ env -u SUDO_USER "$installer" > "$tmp/refusal" 2>&1
 result=$?
 set -e
 [[ $result == 2 ]]
+mkdir -p "$tmp/home/.local/state/wheelchair/worktrees"
+cp -R "$tmp/tree" "$tmp/home/.local/state/wheelchair/worktrees/fixture"
 set +e
-env -u WHEELCHAIR_ALLOW_WORKTREE "$repo/sudo-helper/install.sh" > "$tmp/guard" 2>&1
+env -u WHEELCHAIR_ALLOW_WORKTREE HOME="$tmp/home" "$tmp/home/.local/state/wheelchair/worktrees/fixture/sudo-helper/install.sh" > "$tmp/guard" 2>&1
 result=$?
 set -e
 [[ $result == 3 ]]
