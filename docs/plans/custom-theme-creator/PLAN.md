@@ -162,9 +162,10 @@ Expose on `window.wcThemePalette` / `module.exports` (in addition to existing ex
     - Compute `surfaces = deriveSurfaces(core, resolvedMode)`.
     - Compute `effectiveAccent = validHex(theme.accent) ? theme.accent : core.accent`.
     - Compute `semantic` (same dark/light `statusKeys`, with light `--term-bg` falling back to `surfaces['--figure']`).
-    - Call `deriveAccent` and `buildGraphVars` with their exact existing signatures (`viewer/pages/theme-palette.js:272,285`):
+    - Call `deriveAccent` and `buildGraphVars` with their existing signatures (`viewer/pages/theme-palette.js:272,285`), enabling bidirectional lightness search in `accessible(color, surfaces, floor, mode, fallback, bidirectional)` when `presetId` is a custom theme (i.e., `CUSTOM_ID_RE.test(presetId)` — built-in presets keep `bidirectional = false` so existing preset outputs are unchanged):
       - `derived = deriveAccent(effectiveAccent, resolvedMode, surfaces, customEntry.id)`
       - `graphVars = buildGraphVars(customEntry.id, resolvedMode, effectiveAccent, surfaces, semantic, derived)`
+      Inside `accessible`, when `bidirectional` is true and the primary direction (`mode === 'dark' ? +1 : -1`) does not reach `floor`, walk the opposite direction (`-direction`, 1000 steps of `1/1000`) before falling back to `fallback`.
     - Compute `spinnerVars = buildSpinnerUrls(surfaces['--ink'], surfaces['--idle'], derived['--accent-vis'])`.
     - Return `{ mode, preset: customEntry.id, accent, resolvedMode, effectiveAccent, vars }` (all 68 CSS variables populated).
   - If `theme.preset` matches neither a built-in preset nor an entry in `theme.custom`, fall back to built-in `'default'`.
@@ -221,6 +222,7 @@ Follow the agreed desktop (`1280×900`) and phone (`390×844`) mockups:
     - `Confirm delete` submits `PUT /settings/theme` using the confirmation snapshot (`v.deleteConfirm.baseSaved.mode`, `v.deleteConfirm.baseSaved.preset === deletedId ? 'default' : v.deleteConfirm.baseSaved.preset`, `v.deleteConfirm.baseSaved.preset === deletedId ? null : v.deleteConfirm.baseSaved.accent`, `custom: v.deleteConfirm.baseSaved.custom.filter(t => t.id !== deletedId)`, `revision: v.deleteConfirm.baseRevision`).
     - On `200`: calls `theme.applySaved(body)`, clears `v.deleteConfirm = null`, adopts `body`, and sets status `'Deleted'`.
     - On `409`: calls `theme.applySaved(body)`, clears `v.deleteConfirm = null`, sets `v.conflict = true`, shows `'Theme changed elsewhere. Click Reset to load the latest settings.'` (with `Reset` enabled).
+    - On other error: keeps `v.deleteConfirm` open, clears `v.saving` so `Confirm delete`, `Cancel`, and `Reset` re-enable for retry or cancel, and shows the inline error.
 
 #### Inline Custom Theme Creator panel (`.theme-creator`, inside `.box.theme-box` below Custom themes row)
 Opening the creator (`+ New theme` or `Edit`, always from a clean visit) immediately:
@@ -256,6 +258,7 @@ Creator contents:
   - **`Load latest & retry`** (shown inside creator actions only when `v.conflict` is true while `v.creator` is open):
     - Re-bases `v.baseRevision` and `v.baseSaved` from the latest `theme.current().metadata` (already updated by `theme.applySaved(body)` on `409`), updates `v.draft.custom = clone(v.baseSaved.custom)`, clears `v.conflict = false`, and keeps `v.creator`'s unsaved `name`, `dark`, and `light` palettes intact so Collin can immediately click `Save theme` again against the fresh revision.
     - If `v.creator.mode === 'edit'` and `v.creator.editingId` no longer exists in the latest `v.baseSaved.custom`, switches `v.creator.mode = 'create'`, `v.creator.editingId = null`, and sets `v.creator.conflictNotice = 'This theme was deleted elsewhere; saving will create a new copy.'`
+    - Otherwise, if `v.creator.mode === 'edit'` and the latest entry for `v.creator.editingId` differs from the snapshot the creator opened with (another tab edited the same theme), sets `v.creator.conflictNotice = 'This theme was also edited elsewhere; saving will replace it with your draft.'` so replacement is explicit before Collin clicks `Save theme`.
   - `Save theme` (primary button):
     - Disabled when `v.saving`, `v.conflict`, trimmed `name` is invalid, or any color in `dark` or `light` has a hex error.
     - For `create`: derives a unique ID from trimmed `name` (slugify lowercase ASCII `[a-z0-9]+` joined by `-`, trim to max 22 chars, fallback `theme` if empty, prefix `custom-`; append `-2`, `-3`, ... on collision, truncating base slug if needed so total length stays `<= 32` and matches `CUSTOM_ID_RE`), appends the new theme to `v.baseSaved.custom`, and sends `PUT /settings/theme` with `{ mode: v.baseSaved.mode, preset: targetId, accent: null, custom: nextCustom, revision: v.baseRevision }` (atomically creates and activates the new theme).
@@ -289,13 +292,13 @@ Creator contents:
 ### 7. Validation Commands
 
 1. `node --test viewer/test/theme.test.js`
-   Covers: `theme.js` normalization (missing `custom` -> `[]`, missing custom preset -> `'default'`, invalid custom entries -> default), `PUT` validation (32 KiB limit / 413, 24-theme cap, duplicate IDs, trimmed/invalid names, uppercase hex lowercasing, 4-key legacy `PUT` preserving `custom`, 5-key `PUT`, unchanged-save no-op, 409 conflict), and `theme-palette.js` (`deriveSurfaces` asserting the exact reference hex values for Default Dark & Default Light, verifying all 12 built-in preset/polarity pairs AND a light-background custom palette in Dark mode (`bg: '#ffffff', panel: '#ffffff', ink: '#767676', line: '#cccccc'`) satisfy `contrast(--ink-2, s) >= 4.5`, `contrast(--dim, s) >= 4.5`, and `contrast(--idle, s) >= 3.0` for `s` in `[--bg, --panel, --panel-2]`, `extractCoreColors`, `evaluateCustomContrast` including `Math.min` border check on `#2a2f38`, custom `resolveTheme` producing all 68 CSS vars via exact `deriveAccent`/`buildGraphVars` signatures, and fallback on missing ID).
+   Covers: `theme.js` normalization (missing `custom` -> `[]`, missing custom preset -> `'default'`, invalid custom entries -> default), `PUT` validation (32 KiB limit / 413, 24-theme cap, duplicate IDs, trimmed/invalid names, uppercase hex lowercasing, 4-key legacy `PUT` preserving `custom`, 5-key `PUT`, unchanged-save no-op, 409 conflict), and `theme-palette.js` (`deriveSurfaces` asserting the exact reference hex values for Default Dark & Default Light, verifying all 12 built-in preset/polarity pairs, a light-background custom palette in Dark mode (`bg: '#ffffff', panel: '#ffffff', ink: '#767676', line: '#cccccc', accent: '#aaaaaa'`), AND a reverse-pass fixture in Dark mode (`bg: '#b0b0b0', panel: '#b0b0b0', ink: '#454545', line: '#cccccc'`) satisfy `contrast(--ink-2, s) >= 4.5`, `contrast(--dim, s) >= 4.5`, and `contrast(--idle, s) >= 3.0` for `s` in `[--bg, --panel, --panel-2]`, plus verifying bidirectional custom accent/graph derivation on the white-Dark fixture gives `--accent-text` and `--graph-child-text` >= 4.5:1 against `--bg`, `--panel`, `--accent-chip` and preserves hue instead of falling back to `--ink` when a darker shade passes, `extractCoreColors`, `evaluateCustomContrast` including `Math.min` border check on `#2a2f38`, custom `resolveTheme` producing all 68 CSS vars, and fallback on missing ID).
 2. `npm --prefix viewer run test:browser -- theme-editor.spec.js theme-rendering.spec.js`
    Runs in both Chromium and Firefox (`viewer/test/firefox-specs.js`). Covers:
    - Creating a custom theme from a preset, switching Dark/Light variants in the creator with live preview, low-contrast non-blocking warning and `.theme-low-contrast` legibility safeguard (asserting computed text contrast >= 4.5:1 on labels, `Cancel`, `Reset`, and the contrast warning on BOTH all-white `#ffffff` AND all-black `#000000` Dark palettes), saving and activating (with all creator controls and `Cancel` disabled while the save request is in flight).
    - Opening `Edit` on an inactive theme immediately previews that theme before any color change, saving an inactive edit does not switch the active theme, editing an active theme without changing Accent preserves its accent override, outer controls are disabled while creator is open, and `+ New theme`/`Edit`/`Delete` are disabled with hint while outer preview is dirty.
-   - Deleting a custom theme (pinned confirmation snapshot with outer controls disabled while confirmation is open, clean-visit `409` delete conflict enabling `Reset`, active delete falling back to `default`).
-   - 409 conflict recovery while creating/editing a custom theme (`Load latest & retry` preserving the draft and succeeding on retry, plus `Reset` discarding), and tab-away `discard()` releasing the preview.
+   - Deleting a custom theme (pinned confirmation snapshot with outer controls disabled while confirmation is open, held delete `PUT` locking `Confirm delete`/`Cancel`/`Reset` until completion and re-enabling them on non-409 failure, clean-visit `409` delete conflict enabling `Reset`, active delete falling back to `default`).
+   - 409 conflict recovery while creating/editing a custom theme (`Load latest & retry` preserving the draft, showing explicit replacement notice if another tab edited the same theme, and succeeding on retry, plus `Reset` discarding), and tab-away `discard()` releasing the preview.
    - Pre-paint bootstrap test priming `localStorage['wc-theme-v1']` with a custom theme, holding `GET /wheelchair/api/settings/theme`, and using the existing first-body observation (`theme-rendering.spec.js:446-462, 756-770`) on a signed-in app page, standalone doc (`doc.html`), and graph (`index.html`).
    - OS `prefers-color-scheme` flip on a saved and previewed `system`-mode custom theme with different dark/light accents, verifying both rendered colors and Settings → You accent/swatch updates without clobbering typed draft input, plus cross-tab sync.
    - Desktop (`1280×900`) and phone (`390×844`) layout checks (creator at top on phone, no horizontal overflow).
@@ -399,10 +402,26 @@ Creator contents:
 
 ### Round 5 — 2026-11-29
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 4:**
 - Spec §2 & §7: replaced single-direction `accessible()` in `deriveSurfaces` with bidirectional `accessibleText(color, surfaces, floor, bg, fallback)` and added a light-in-dark custom palette unit test.
 - Spec §4 & §7: disabled all outer Theme card controls while `v.deleteConfirm` is open; disabled every control inside `.theme-box` (including creator inputs and `Cancel`) while `v.saving` is true; added tests for both.
 - Accepted Risks: recorded muted-text hue drift from hand-tuned built-in preset muted shades (`review-round-4`).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | Custom accent/graph tokens still used one-direction `accessible()`, falling back to plain `--ink` on light-in-dark custom themes. | upheld | Enabled bidirectional search in `accessible(..., bidirectional)` when `CUSTOM_ID_RE.test(presetId)` (preserving built-in presets unchanged) in Spec §2 and added accent/graph checks to Spec §7. |
+| mechanics | major | Custom accent/graph text failed 4.5:1 on white-Dark fixture with `#aaaaaa` accent due to one-direction `accessible()`. | upheld | Fixed together with intent major via bidirectional `accessible()` for custom themes in Spec §2 and verified in Spec §7. |
+| mechanics | major | `Load latest & retry` could silently replace an edit to the same theme from another tab. | upheld | Added explicit `conflictNotice` in `Load latest & retry` when the target entry changed in another tab before Collin clicks `Save theme` in Spec §4 and added test in Spec §7. |
+| mechanics | minor | White-Dark fixture passed on primary direction; needed reverse-pass fixture (`bg:#b0b0b0, panel:#b0b0b0, ink:#454545, line:#cccccc` in Dark mode). | upheld | Added reverse-pass fixture to Spec §7. |
+| mechanics | minor | Held delete `PUT` pending lock and non-409 failure unlock were unspecified/untested. | upheld | Added non-409 delete failure recovery in Spec §4 and held-delete-PUT lock/failure test in Spec §7. |
+
+### Round 6 — 2026-11-29
+
+**Changed since Round 5:**
+- Spec §2 & §7: enabled bidirectional `accessible()` search for custom themes in `deriveAccent`/`buildGraphVars` (preserving built-in presets unchanged), added reverse-pass fixture (`bg:#b0b0b0, panel:#b0b0b0, ink:#454545, line:#cccccc` in Dark mode) and white-Dark accent/graph contrast checks.
+- Spec §4 & §7: added explicit `conflictNotice` in `Load latest & retry` when another tab edited the same theme; specified non-409 delete failure re-enables confirmation controls; added tests for both and for held delete `PUT` lock.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -425,3 +444,4 @@ Creator contents:
 - 2026-11-29: Round 2 review complete (11 findings: 0 blocking, 5 major, 6 minor). All 11 upheld and fixed in Spec. Starting Round 3.
 - 2026-11-29: Round 3 review complete (9 counted findings: 0 blocking, 5 major, 4 minor; 1 rare-path accepted risk). All 9 upheld and fixed in Spec (including Decision #10 simplification). Review budget (3 rounds) reached; posting `needs` card before starting Round 4.
 - 2026-11-29: Collin confirmed Decision #11 (simple flow + readability safeguards), resetting review budget. Round 4 review complete (4 findings: 0 blocking, 3 major upheld and fixed, 1 minor recorded as accepted risk). Starting Round 5.
+- 2026-11-29: Round 5 review complete (5 findings: 0 blocking, 3 major, 2 minor). All 5 upheld and fixed in Spec. Starting Round 6.
