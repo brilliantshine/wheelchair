@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: For a brand-new project folder, should wheelchair also create a GitHub repository?
-- **Context:** Today normal threads fetch `origin` and branch worktrees from `origin/<default>` (`machine/service.js:674-698,732-744`), and PRs push to `origin`. A local-only repo without an `origin` remote currently fails to start a normal thread.
-- **Options:**
-  - `create-github`: Initialize git, make an initial commit, create a GitHub repo via `gh` (private by default, with a visibility toggle), and push `origin` so normal threads and PRs work right away.
-  - `optional-github`: Offer a choice in the UI: create a GitHub repo (default) or keep it local-only (also updating worktree creation to work without `origin`, with PRs disabled until a remote is added).
-  - `local-only`: Initialize git and make an initial commit locally only, and update worktree creation to work without `origin`.
-- **Recommendation:** `create-github` — Wheelchair's normal workflow (worktrees from `origin/<default>` and PRs) expects a GitHub remote, and `gh` is already authenticated on the machine.
-
 ### Q3: Which folders count as "folders wheelchair can access" for duplicate detection and browsing?
 - **Context:** Today Settings stores one default project folder, and the machine scans only its immediate non-hidden children (`machine/service.js:2015-2054`), plus saved directories and previously used thread paths. Repos nested inside category folders (like `~/projects/personal/wheelchair`) are missed by a 1-level scan.
 - **Options:**
@@ -59,6 +51,7 @@ Log and is deleted from here.
 | 2 | Normalize GitHub URLs across HTTPS (`https://github.com/owner/repo[.git]`), SSH (`git@github.com:owner/repo[.git]`, `ssh://git@github.com/owner/repo[.git]`), and `owner/repo` shorthand into canonical lowercase `owner/repo` for validation, `gh` access checks, and duplicate matching. | Reuses the existing GitHub origin normalization pattern (`machine/service.js:99-104`) and avoids false negatives between HTTPS and SSH clones. | defaulted |
 | 3 | Validate GitHub URL accessibility via `gh repo view` (using the machine's `gh` auth) before cloning, and refuse non-GitHub URLs or inaccessible repos with a clear error before creating any folder. | Meets IDEA.md constraint that cloned URLs must be valid GitHub URLs accessible to the user's GitHub account, without leaving empty or broken folders behind. | defaulted |
 | 4 | Put "Start new project" and "Clone from GitHub" on the New thread screen (with a link from the Projects page). | Keeps project setup right where threads are started without duplicating UI across pages. | user |
+| 5 | For a brand-new project from a folder, initialize git, make an initial commit, create a GitHub repo via `gh` (private by default, with a private/public toggle), and push `origin` so normal threads and PRs work immediately. | Normal wheelchair threads branch from `origin/<default>` and push PRs to GitHub; `gh` is already signed in on the machine. | user |
 
 ## Spec
 
