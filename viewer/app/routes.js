@@ -6,7 +6,7 @@ const listWords = items => items.slice(0, -1).join(', ') + ' or ' + items.at(-1)
 const fs = require('node:fs/promises');
 const path = require('node:path');
 // Spec "Security" and "Views": browser and machine callback HTTP routes.
-const { appError } = require('./state.js');
+const { appError, normalizeProjectPath } = require('./state.js');
 const { publicSession } = require('./sessions.js');
 const { discoverSlug, findSlug } = require('./views.js');
 const settings = require('./settings.js');
@@ -244,7 +244,7 @@ async function addSavedDir(hub, body) {
   if (!checked.ok) throw appError(400, `${checked.path || body.path.trim()} ${checked.reason || 'is not usable'} on ${machine}`);
   const value = await settings.update(hub, (current) => {
     if (duplicate(current)) throw appError(409, `${name} is already saved for ${machine}`);
-    current.saved_dirs.push({ name, path: checked.path, machine });
+    current.saved_dirs.push({ name, path: normalizeProjectPath(checked.path), machine });
   });
   return { saved: value.saved_dirs.filter((entry) => entry.machine === machine) };
 }
@@ -261,7 +261,8 @@ async function dismissEmptyLeadNotice(hub, value) {
 }
 async function handleSettings(hub, request, response, url, bits, body) {
   if (bits[1] === 'project-verification' && bits.length === 2 && request.method === 'PUT') {
-    const { project, verification } = body || {};
+    const project = normalizeProjectPath(body?.project);
+    const verification = body?.verification;
     if (typeof project !== 'string' || !project || !settings.VERIFICATION_LEVELS.includes(verification)) throw appError(400, 'invalid project or verification level');
     const value = await settings.update(hub, current => {
       if (verification === 'full') delete current.project_verification[project];

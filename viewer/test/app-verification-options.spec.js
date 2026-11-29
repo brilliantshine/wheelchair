@@ -49,14 +49,14 @@ test.describe('Projects verification defaults', () => {
   const openProject = (page, project) => go(page, `projects?machine=hub&project=${encodeURIComponent(project)}&tab=settings`);
   const choice = (page, name) => page.locator('#verify-levels').getByRole('radio', { name, exact: true });
 
-  test('saves the exact path and retains the default across reload', async ({ page }) => {
+  test('saves the normalized path and retains the default across reload', async ({ page }) => {
     const project = `${STARFALL}/`;
     await openProject(page, project);
     await expect(page.locator('.proj-legend')).toContainText('Full');
     await expect(choice(page, 'Full')).toHaveAttribute('aria-checked', 'true');
     const request = page.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith('/api/settings/project-verification'));
     await choice(page, 'Quick').click();
-    expect((await request).postDataJSON()).toEqual({ project, verification: 'quick' });
+    expect((await request).postDataJSON()).toEqual({ project: STARFALL, verification: 'quick' });
     await expect(page.locator('#verify-status')).toHaveText('Saved');
     await page.reload();
     await expect(choice(page, 'Quick')).toHaveAttribute('aria-checked', 'true');

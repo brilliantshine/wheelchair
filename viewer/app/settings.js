@@ -6,7 +6,7 @@ const connectors = require('../../connectors');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
-const { appError } = require('./state.js');
+const { appError, normalizeProjectPath } = require('./state.js');
 const { PROVIDERS } = require('./providers.js');
 const { LIST_KEYS } = require('./names.js');
 
@@ -56,7 +56,7 @@ function reportedPlan(account, planType) {
 const BALANCING = ['lead_order', 'worker_order', 'within', 'leave', 'notify_below', 'save_for_leads', 'margin', 'held_back'];
 const VERIFICATION_LEVELS = ['full', 'quick', 'skip'];
 function projectVerificationFor(settings, project) {
-  const value = settings?.project_verification?.[project];
+  const value = settings?.project_verification?.[normalizeProjectPath(project)];
   return value === 'quick' || value === 'skip' ? value : 'full';
 }
 function effectiveVerification(thread, settings) {
@@ -121,8 +121,9 @@ function validateTemplate(value, { updating = false } = {}) {
   const input = object(value, 'template');
   const role = input.role;
   if (!ROLES.has(role)) fail('template.role is invalid');
-  const scope = input.scope;
-  if (scope !== 'all' && (typeof scope !== 'string' || !scope.trim())) fail('template.scope must be all or a project path');
+  const rawScope = input.scope;
+  if (rawScope !== 'all' && (typeof rawScope !== 'string' || !rawScope.trim())) fail('template.scope must be all or a project path');
+  const scope = rawScope === 'all' ? 'all' : normalizeProjectPath(rawScope);
   const result = {
     name: text(input.name, 'template.name', 200), role, scope,
     switches: validateSwitches(input.switches, role), text: text(input.text, 'template.text', 4000),
@@ -158,8 +159,9 @@ function renderStyle(style) {
 }
 
 function templateFor(settings, role, project) {
+  const target = normalizeProjectPath(project);
   const candidates = settings.templates.filter((template) => template.role === role && template.in_use);
-  return candidates.find((template) => template.scope === project) || candidates.find((template) => template.scope === 'all') || null;
+  return candidates.find((template) => template.scope !== 'all' && normalizeProjectPath(template.scope) === target) || candidates.find((template) => template.scope === 'all') || null;
 }
 
 function escalationSentences(escalation) {
@@ -194,7 +196,8 @@ function lessonLine(item) {
 }
 function lessonBlocks(settings, role, project, provider, preview = false) {
   const lessons = settings.lessons || {};
-  const own = (lessons[role] || []).filter((item) => (preview || !item.provider || item.provider === provider) && ((preview && project === undefined) || !item.project || item.project === project));
+  const target = project === undefined ? undefined : normalizeProjectPath(project);
+  const own = (lessons[role] || []).filter((item) => (preview || !item.provider || item.provider === provider) && ((preview && target === undefined) || !item.project || normalizeProjectPath(item.project) === target));
   const lines = [];
   if (own.length) lines.push('', `Lessons learned by earlier ${role}s, saved by agents. Follow them unless the rules above or the user's template below say otherwise. To change one, see "Lessons" in your rules.`, ...own.map(lessonLine));
   const keeps = role === 'lead' ? ['reviewer', 'verifier', 'mapper', 'designer'] : role === 'sub-lead' ? ['worker'] : [];
@@ -217,7 +220,7 @@ async function applyLesson(hub, card, saver, project, thread) {
     if (existing?.saved_by === 'user') throw appError(422, 'the user edited this lesson; agents leave it as it is');
     if (card.action === 'remove') { recordHistory(value, card.for, existing, 'agent', true); list.splice(list.indexOf(existing), 1); result = { id: existing.id, changed: true, snapshot: snapshot(existing) }; return; }
     const provider = card.only_ai === undefined ? existing?.provider : card.only_ai === 'any' ? undefined : card.only_ai;
-    const scope = card.only_project === undefined ? existing?.project : card.only_project ? project : undefined;
+    const scope = card.only_project === undefined ? existing?.project : card.only_project ? normalizeProjectPath(project) : undefined;
     const duplicate = card.action === 'add' && list.find((item) => item.text === card.text && item.provider === provider && item.project === scope);
     if (duplicate) { result = { id: duplicate.id, changed: false }; return; }
     if (existing && existing.text === card.text && existing.provider === provider && existing.project === scope) { result = { id: existing.id, changed: false }; return; }
@@ -305,7 +308,7 @@ function normalize(saved) {
     if (!item || typeof item.id !== 'string' || !/^L[0-9a-f]{6}$/.test(item.id) || ids.has(item.id) || !validLessonText(item.text) || !['agent', 'user'].includes(item.saved_by) || typeof item.saved_at !== 'string' || !Number.isFinite(Date.parse(item.saved_at)) || (item.provider !== undefined && (typeof item.provider !== 'string' || !Object.hasOwn(PROVIDERS, item.provider))) || (item.project !== undefined && (typeof item.project !== 'string' || !item.project)) || (item.thread !== undefined && (typeof item.thread !== 'string' || !item.thread))) continue;
     if (lessons[role].length >= 12) break;
     ids.add(item.id);
-    lessons[role].push({ id: item.id, text: item.text, ...(item.provider !== undefined ? { provider: item.provider } : {}), ...(item.project !== undefined ? { project: item.project } : {}), saved_by: item.saved_by, ...(item.thread !== undefined ? { thread: item.thread } : {}), saved_at: item.saved_at, ...(validTime(item.kept_at) ? { kept_at: item.kept_at } : {}) });
+    lessons[role].push({ id: item.id, text: item.text, ...(item.provider !== undefined ? { provider: item.provider } : {}), ...(item.project !== undefined ? { project: normalizeProjectPath(item.project) } : {}), saved_by: item.saved_by, ...(item.thread !== undefined ? { thread: item.thread } : {}), saved_at: item.saved_at, ...(validTime(item.kept_at) ? { kept_at: item.kept_at } : {}) });
   }
   const lesson_history = {};
   for (const [id, entry] of Object.entries(saved.lesson_history || {})) {
@@ -344,18 +347,31 @@ function normalize(saved) {
     auto_merge: saved.auto_merge === 'on' ? 'on' : 'off',
     auto_merge_delete_branch: saved.auto_merge_delete_branch === 'on' ? 'on' : 'off',
     tool_steps: saved.tool_steps === 'hide' ? 'hide' : 'show',
-    project_verification: Object.fromEntries(Object.entries(saved.project_verification && typeof saved.project_verification === 'object' && !Array.isArray(saved.project_verification) ? saved.project_verification : {}).filter(([key, value]) => key && (value === 'quick' || value === 'skip'))),
+    project_verification: (() => {
+      const raw = saved.project_verification && typeof saved.project_verification === 'object' && !Array.isArray(saved.project_verification) ? saved.project_verification : {};
+      const out = {};
+      for (const [key, value] of Object.entries(raw)) {
+        if (!key || (value !== 'quick' && value !== 'skip')) continue;
+        const normalized = normalizeProjectPath(key);
+        if (!Object.hasOwn(out, normalized) || key === normalized) out[normalized] = value;
+      }
+      return out;
+    })(),
     review_families: ['both', ...connectors.list().filter(m => m.settings.reviewFamily).map(m => m.provider)].includes(saved.review_families) ? saved.review_families : 'both',
     other_agents: Object.fromEntries(Object.keys(base.other_agents).map(k => [k, WORK_TIERS.includes(saved.other_agents?.[k]) ? saved.other_agents[k] : base.other_agents[k]])),
     provider_orders: Object.fromEntries(Object.keys(base.provider_orders).map(k => [k, validProviderOrder(saved.provider_orders?.[k], { allowAny: LEAD_FAMILY_ROLES.includes(k) }) ? saved.provider_orders[k] : base.provider_orders[k]])),
     lead_tier_notice_dismissed: Boolean(saved.lead_tier_notice_dismissed),
     escalation: Object.fromEntries(Object.entries(ESCALATION_VALUES).map(([key, allowed]) => [key, allowed.includes(saved.escalation?.[key]) ? saved.escalation[key] : base.escalation[key]])),
-    templates: Array.isArray(saved.templates) ? saved.templates : [],
+    templates: Array.isArray(saved.templates)
+      ? saved.templates.map((template) => (template && typeof template === 'object' && typeof template.scope === 'string' && template.scope !== 'all' ? { ...template, scope: normalizeProjectPath(template.scope) } : template))
+      : [],
     style: saved.style ? validateStyle(saved.style) : base.style,
     style_version: Number.isInteger(saved.style_version) && saved.style_version >= 0 ? saved.style_version : 0,
     default_project_folder: typeof saved.default_project_folder === 'string' ? saved.default_project_folder : '',
     user_name: (() => { try { return validUserName(saved.user_name ?? ''); } catch { return ''; } })(),
-    saved_dirs: Array.isArray(saved.saved_dirs) ? saved.saved_dirs : [],
+    saved_dirs: Array.isArray(saved.saved_dirs)
+      ? saved.saved_dirs.map((entry) => (entry && typeof entry === 'object' && typeof entry.path === 'string' ? { ...entry, path: normalizeProjectPath(entry.path) } : entry))
+      : [],
   };
 }
 
@@ -365,7 +381,7 @@ const validTime = (v) => typeof v === 'string' && Number.isFinite(Date.parse(v))
 function validFields(v) {
   return v && validLessonText(v.text) && ['agent', 'user'].includes(v.saved_by) && validTime(v.saved_at) && (v.provider === undefined || typeof v.provider === 'string' && Object.hasOwn(PROVIDERS, v.provider)) && (v.project === undefined || typeof v.project === 'string' && !!v.project) && (v.thread === undefined || typeof v.thread === 'string' && !!v.thread);
 }
-function fields(v) { return { text: v.text, ...(v.provider !== undefined ? { provider: v.provider } : {}), ...(v.project !== undefined ? { project: v.project } : {}), saved_by: v.saved_by, ...(v.thread !== undefined ? { thread: v.thread } : {}), saved_at: v.saved_at, ...(validTime(v.kept_at) ? { kept_at: v.kept_at } : {}) }; }
+function fields(v) { return { text: v.text, ...(v.provider !== undefined ? { provider: v.provider } : {}), ...(v.project !== undefined ? { project: normalizeProjectPath(v.project) } : {}), saved_by: v.saved_by, ...(v.thread !== undefined ? { thread: v.thread } : {}), saved_at: v.saved_at, ...(validTime(v.kept_at) ? { kept_at: v.kept_at } : {}) }; }
 function randomId() { return crypto.randomBytes(16).toString('hex'); }
 function newLessonId(value) { let id; do { id = `L${crypto.randomBytes(3).toString('hex')}`; } while (value.lesson_history[id] || [...ROLES].some((r) => value.lessons[r].some((l) => l.id === id))); return id; }
 function trimRemoved(history) { const removed = Object.entries(history).filter(([, e]) => e.removed).sort((a, b) => Date.parse(a[1].removed.at) - Date.parse(b[1].removed.at)); while (removed.length > REMOVED_MAX) delete history[removed.shift()[0]]; }
@@ -376,14 +392,14 @@ function recordHistory(value, role, item, by, remove = false) {
   entry.versions = entry.versions.slice(-HISTORY_MAX);
   if (remove) { entry.removed = { at: now, by }; trimRemoved(value.lesson_history); }
 }
-function matchKey(role, item) { return JSON.stringify([role, item.text.trim(), item.provider || null, item.project || null]); }
+function matchKey(role, item) { return JSON.stringify([role, item.text.trim(), item.provider || null, item.project ? normalizeProjectPath(item.project) : null]); }
 function matchesCurrent(value, role, item) { const key = matchKey(role, item); return value.lessons[role].some((l) => matchKey(role, l) === key); }
 function addIncoming(value, role, item) { const { thread, ...rest } = fields(item); value.lessons[role].push({ id: newLessonId(value), ...rest, ...(thread ? { thread } : {}), kept_at: new Date().toISOString() }); }
 function mergeLessons(value, incoming, opts) {
   const counts = { added: 0, skipped: 0, invalid: 0, unknown_project: 0, waiting: 0 };
   for (const raw of incoming) {
     if (!raw || !ROLES.has(raw.role) || (opts.source === 'handoff' && raw.project !== undefined && raw.project !== true)) { counts.invalid++; continue; }
-    const item = { ...raw, ...(raw.project === true && opts.source === 'handoff' ? { project: opts.targetProject } : {}) };
+    const item = { ...raw, ...(raw.project === true && opts.source === 'handoff' ? { project: normalizeProjectPath(opts.targetProject) } : typeof raw.project === 'string' ? { project: normalizeProjectPath(raw.project) } : {}) };
     if (!validFields(item) || (raw.project === true && !opts.targetProject)) { counts.invalid++; continue; }
     if (opts.source === 'file' && item.project && !(opts.known || []).includes(item.project)) { counts.unknown_project++; continue; }
     if (opts.source === 'file') delete item.thread;

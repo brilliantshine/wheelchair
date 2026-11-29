@@ -651,19 +651,19 @@ test('Projects uses a stacked sidebar at 700px and a compact selector on phones'
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('catalog uses the hub key and distinguishes exact paths on desktop and phone', async ({ page }) => {
+test('catalog uses the hub key and distinguishes same-name paths on desktop and phone', async ({ page }) => {
   const reads = [];
   await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'hearth', hub: true, reachable: true, sessions: [] }, { machine: 'offline', reachable: false, sessions: [] }] }));
-  await page.route('**/api/new-thread*', r => { reads.push(new URL(r.request().url()).searchParams.get('machine')); return r.fulfill({ json: { found: [{ path: '/repo' }, { path: '/repo/' }], previous: [] } }); });
+  await page.route('**/api/new-thread*', r => { reads.push(new URL(r.request().url()).searchParams.get('machine')); return r.fulfill({ json: { found: [{ path: '/a/repo' }, { path: '/b/repo' }], previous: [] } }); });
   await page.route('**/api/project-tools/read', r => r.fulfill({ status: 500, json: { error: 'fixture' } }));
-  await openPage(page, context, '/app/projects?machine=hearth&project=%2Frepo%2F&tab=settings');
-  await expect(page.locator('#side-projects button[data-path="/repo"]')).toContainText('/repo');
-  await expect(page.locator('#side-projects button[data-path="/repo/"]')).toContainText('/repo/');
+  await openPage(page, context, '/app/projects?machine=hearth&project=%2Fb%2Frepo%2F&tab=settings');
+  await expect(page.locator('#side-projects button[data-path="/a/repo"]')).toContainText('/a/repo');
+  await expect(page.locator('#side-projects button[data-path="/b/repo"]')).toContainText('/b/repo');
   await expect(page.locator('#project-machine')).toHaveText('hearth');
   await expect(page).toHaveURL(/machine=hub/);
   expect(reads).toEqual(['hub']);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator('#project-picker option')).toContainText(['/repo', '/repo/']);
+  await expect(page.locator('#project-picker option')).toContainText(['/a/repo', '/b/repo']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -774,4 +774,36 @@ test('a sidebar selection made during a sessions failure normalizes when the hub
   await expect(row).toHaveAttribute('data-machine', 'hub');
   await expect(row).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => reads.some(r => r.machine === 'hub' && r.path === '/recovery')).toBe(true);
+});
+
+test('Projects sidebar merges entries that differ only by a trailing slash', async ({ page }) => {
+  await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'Daybreak', hub: true, reachable: true, sessions: [] }] }));
+  await page.route('**/api/threads*', r => r.fulfill({ json: { threads: [{ id: 't1', machine: 'hub', project: '/home/gleam/Projects/wheelchair/', slug: 's1', archived: false, sessions: [] }] } }));
+  await page.route('**/api/features', r => r.fulfill({ json: { idea: [{ id: 't1', project: '/home/gleam/Projects/wheelchair/', slug: 's1', status: 'idea' }], planning: [], review: [], building: [], verifying: [], done: [], needs: [] } }));
+  await page.route('**/api/settings', r => r.fulfill({ json: { settings_revision: 'boot:1', saved_dirs: [{ machine: 'hub', path: '/home/gleam/Projects/wheelchair', name: '' }], project_verification: {}, default_project_folder: '/home/gleam/Projects' } }));
+  await page.route('**/api/new-thread*', r => r.fulfill({ json: { found: [{ name: 'wheelchair', path: '/home/gleam/Projects/wheelchair' }], previous: ['/home/gleam/Projects/wheelchair/'] } }));
+  await openPage(page, context, '/app/projects?machine=hub&project=%2Fhome%2Fgleam%2FProjects%2Fwheelchair%2F');
+  const rows = page.locator('#side-projects button[data-path]');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute('data-path', '/home/gleam/Projects/wheelchair');
+  await expect(rows.first()).toContainText('1');
+  await expect(rows.first()).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Threads page picks the first project lead when duplicate path spellings exist', async ({ page }) => {
+  await page.route('**/api/project-lead', r => r.fulfill({ json: { on: true } }));
+  await page.route('**/api/threads*', r => r.fulfill({
+    json: {
+      threads: [
+        { id: 'lead-newest', project_lead: true, machine: 'hub', machine_key: 'hub', project: '/srv/dup/', title: 'dup lead', updated_at: '2026-11-28T02:00:00.000Z', created_at: '2026-11-28T02:00:00.000Z', sessions: [] },
+        { id: 'lead-older', project_lead: true, machine: 'hub', machine_key: 'hub', project: '/srv/dup', title: 'dup lead', updated_at: '2026-11-28T01:00:00.000Z', created_at: '2026-11-28T01:00:00.000Z', sessions: [] },
+        { id: 'work-1', machine: 'hub', machine_key: 'hub', project: '/srv/dup', title: 'Fix thing', updated_at: '2026-11-28T02:00:00.000Z', created_at: '2026-11-28T02:00:00.000Z', sessions: [] },
+      ],
+    },
+  }));
+  await page.route('**/api/features', r => r.fulfill({ json: { idea: [], planning: [], review: [], building: [], verifying: [], done: [], needs: [] } }));
+  await openPage(page, context, '/app/threads');
+  const leadLink = page.locator('li.lead-row a.row-link');
+  await expect(leadLink).toHaveCount(1);
+  await expect(leadLink).toHaveAttribute('href', '/wheelchair/app/thread?id=lead-newest');
 });

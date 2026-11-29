@@ -916,7 +916,8 @@ class MachineService {
     const session = this.managed(name), adapter = adapters[session.cli];
     if (!connectors.manifest(session.cli)?.capabilities.liveSwitch) die('unsupported cli');
     if (!input || typeof input.switch_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(input.switch_id) || !input.account || typeof input.account.id !== 'string' || !Object.hasOwn(input.account, 'dir') || !(input.model === null || typeof input.model === 'string') || !(session.assistant === true && input.assistant === true) && (typeof input.project !== 'string' || !input.project || path.basename(input.project) !== input.project || typeof input.project_dir !== 'string' || !path.isAbsolute(input.project_dir))) die('invalid switch body');
-    if (session.project_lead && (input.project_lead !== true || input.project_dir !== session.project_dir || input.project !== path.basename(session.project_dir))) die('invalid switch body');
+    const stripSlash = value => (typeof value === 'string' && value.length > 1 ? value.replace(/\/+$/, '') || '/' : value);
+    if (session.project_lead && (input.project_lead !== true || stripSlash(input.project_dir) !== stripSlash(session.project_dir) || input.project !== path.basename(session.project_dir))) die('invalid switch body');
     const dir = accountDir(input.account.dir, input.account.id);
     if (!dir && input.account.id !== defaultAccount(session.cli)) die('invalid default account');
     session.switches ||= {};
@@ -2015,7 +2016,10 @@ class MachineService {
   async projects(params) {
     const folder = params.get('folder'); const check = params.get('check');
     if (folder === null && check === null) die('folder or check is required');
-    const expand = value => (value === '~' ? os.homedir() : value.startsWith('~/') ? path.join(os.homedir(), value.slice(2)) : value);
+    const expand = value => {
+      const raw = value === '~' ? os.homedir() : value.startsWith('~/') ? path.join(os.homedir(), value.slice(2)) : value;
+      return raw.length > 1 ? raw.replace(/\/+$/, '') || '/' : raw;
+    };
     const nameOk = name => /^[A-Za-z0-9._-]+$/.test(name) && !name.includes('..');
     const kind = async target => { try { return (await fsp.stat(target)).isDirectory() ? 'dir' : 'file'; } catch { return null; } };
     const hasGit = target => fsp.lstat(path.join(target, '.git')).then(() => true, () => false);

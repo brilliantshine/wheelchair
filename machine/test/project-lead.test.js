@@ -243,6 +243,25 @@ test('account switch relaunches in the clone without project tools', async () =>
   } finally { await env.close(); for (const [key, value] of Object.entries(previous)) if (value === undefined) delete process.env[key]; else process.env[key] = value; }
 });
 
+test('account switch accepts normalized project_dir when session recorded a trailing slash', async () => {
+  const root = await temp(); const previous = { HOME: process.env.HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, FAKE_SESSIONS: process.env.FAKE_SESSIONS }; process.env.HOME = root; process.env.CLAUDE_CONFIG_DIR = path.join(root, '.claude');
+  const env = await service(root, { realGit: true });
+  try {
+    const repo = await localRepo(root, 'main');
+    const started = await api(env, 'POST', '/v1/sessions', leadBody(repo), hubHeader);
+    assert.equal(started.status, 201);
+    const session = env.instance.sessions[started.body.name];
+    session.project_dir = `${repo}/`;
+    process.env.FAKE_SESSIONS = session.name;
+    const source = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects/key', `${session.cli_session_id}.jsonl`);
+    await write(source, '{"type":"fixture"}\n');
+    await env.instance.copyTranscript(session, source);
+    session.source_transcript = source;
+    const result = await api(env, 'POST', `/v1/sessions/${session.name}/switch`, { switch_id: 'trail', account: { id: 'other', dir: '~/.wheelchair/accounts/other' }, model: null, project_lead: true, project: 'project', project_dir: repo }, hubHeader);
+    assert.equal(result.status, 202, JSON.stringify(result.body));
+  } finally { await env.close(); for (const [key, value] of Object.entries(previous)) if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+});
+
 test('remote lacking the default branch uses the local default', async () => {
   const root = await temp(); const env = await service(root, { realGit: true });
   try { const repo = await localRepo(root, 'main'); const remote = path.join(root, 'empty.git'); git(['init', '--bare', remote]); git(['-C', repo, 'remote', 'add', 'origin', remote]); const tip = await commitFile(repo, 'new local'); const result = await env.instance.projectLead().run(repo, 'missing-default', true); assert.equal(result.commit, tip); }

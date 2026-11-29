@@ -1230,7 +1230,9 @@ test('/v1/projects lists git folders, expands ~, and checks paths', async () => 
       assert.equal((await api(env, 'GET', '/v1/projects?folder=~', undefined, {})).status, 401);
       const check = async value => (await get(`check=${encodeURIComponent(value)}`)).body.checked;
       assert.deepEqual(await check('~/code/alpha'), { path: path.join(code, 'alpha'), ok: true });
+      assert.deepEqual(await check('~/code/alpha/'), { path: path.join(code, 'alpha'), ok: true });
       assert.deepEqual(await check(path.join(code, 'filegit')), { path: path.join(code, 'filegit'), ok: true });
+      assert.deepEqual(await check(`${path.join(code, 'filegit')}///`), { path: path.join(code, 'filegit'), ok: true });
       assert.equal((await check(path.join(code, 'plain'))).reason, 'is not a git repository');
       assert.equal((await check(path.join(code, 'nope'))).reason, 'does not exist');
       assert.equal((await check(path.join(code, 'afile'))).reason, 'is not a directory');
