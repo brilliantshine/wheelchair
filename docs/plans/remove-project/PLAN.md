@@ -1,6 +1,6 @@
 ---
 slug: remove-project
-status: ready-for-review
+status: approved
 created: 2026-11-29
 ---
 
@@ -33,6 +33,20 @@ get buried as this file grows.
 | D8 | Reconnect a disconnected project exclusively through `POST /settings/saved-dirs` (`addSavedDir`, which backs both New Thread's "Add folder" form and Settings → Saved directories), and reject `createThread` on a disconnected project with `409`. | Prevents assistant, project-lead, or stale New Thread tabs from silently reconnecting a disconnected project without the user explicitly adding its folder again. | review-round-1 |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A["User confirms Remove in Projects Settings"] --> B{"Active threads or agents changed?"}
+  B -- yes --> C["Return 409 and refresh counts in UI"]
+  B -- no --> D["Lock project and stop any live project leads"]
+  D --> E["Stop and archive each active thread"]
+  E --> F{"Every active thread archived?"}
+  F -- no --> G["Keep project listed and show error to fix or retry"]
+  F -- yes --> H["Save disconnected entry and remove saved folder"]
+  H --> I["Hide project from Projects, New Thread, and Needs you"]
+  I --> J["User adds folder path again later"]
+  J --> K["Clear disconnected entry and restore dormant settings"]
+```
 
 ### Mockups
 
@@ -71,12 +85,11 @@ get buried as this file grows.
   - `restartLead` (`viewer/app/threads.js:145`) and `startSession` (`viewer/app/sessions.js`) also check `hub.removingProjects` and `isDisconnected` for the thread's `(canonicalMachine, normalizeProjectPath(thread.project))` before starting a session, rejecting with `409 'This project is being removed'` or `409 'This project is disconnected; add its folder again to reconnect it'` so a stale thread tab cannot restart an archived thread after removal.
 - **Freshness check:**
   - After `key` is added to `hub.removingProjects`, collect all active ordinary threads from `await hub.allThreads()` where `!special(thread) && !thread.archived` and `(canonicalMachine(thread.machine), normalizeProjectPath(thread.project))` matches the target.
-  - Count `live_sessions` across those active ordinary threads, plus any matching `project_lead` thread **only when** `projectLead.isOn(hub)` is true (matching `visible()` in `viewer/app/assistant.js`, so hidden `stop_pending` leads when Project leads are off never cause a count mismatch with the browser).
+  - Count `live_sessions` across those active ordinary threads, plus any matching `project_lead` threads **only when** `projectLead.isOn(hub)` is true (matching `visible()` in `viewer/app/assistant.js`, so hidden `stop_pending` leads when Project leads are off never cause a count mismatch with the browser).
   - If `expected_active_thread_ids` was provided and the sorted set of active thread IDs differs, OR if `expected_live_sessions` was provided and `live_sessions !== expected_live_sessions`:
     - Return `409` with `{ error: 'Active threads or running agents changed while you were confirming; review the updated count and try again.', active_threads: activeThreads.length, active_thread_ids: activeThreads.map(t => t.id).sort(), live_sessions }` without stopping or archiving anything.
-- **Step 1 — Stop the project lead (if any):**
-  - Find any `thread.project_lead` thread whose `(canonicalMachine, normalizeProjectPath(thread.project))` matches the target.
-  - If found, acquire `hub.withThread(lead.id, ...)`, re-read `const current = await hub.thread(lead.id)`, and if `current.sessions.some((s) => s.live)`, call `await projectLead.stop(hub, current)` (export `stop` from `viewer/app/project-lead.js`), which marks `current.stop_pending = true` if the machine cannot be reached or the stop is pending. (Acquiring the thread lock before checking `live` serializes with any in-progress lead start.)
+- **Step 1 — Stop matching project leads (if any):**
+  - For every `thread.project_lead` thread whose `(canonicalMachine, normalizeProjectPath(thread.project))` matches the target, acquire `hub.withThread(lead.id, ...)`, re-read `const current = await hub.thread(lead.id)`, and if `current.sessions.some((s) => s.live)`, call `await projectLead.stop(hub, current)` (export `stop` from `viewer/app/project-lead.js`), which marks `current.stop_pending = true` if the machine cannot be reached or the stop is pending. (Acquiring the thread lock before checking `live` serializes with any in-progress lead start.)
   - Update `projectLead.machineSeen` (`viewer/app/project-lead.js:137-158`) so a `stop_pending` project lead is retried on machine contact when `!await isOn(hub)` **or** its `(canonicalMachine, normalizeProjectPath(thread.project))` is in `settings.disconnected_projects`.
   - Update `projectLead.change(hub, true)` (`viewer/app/project-lead.js:125-134`) so turning Project leads back on does **not** clear `stop_pending` on a lead whose project is in `settings.disconnected_projects`.
   - Update `projectLead.guard(hub, thread)` (`viewer/app/project-lead.js:160`) and `projectLead.ensure` to reject disconnected projects (`409 'this project is disconnected'` in `guard`; `404 'no such project'` in `ensure`) and in-flight removals (`409 'This project is being removed'`), so a stopped lead cannot be restarted from an open thread page after removal.
@@ -95,7 +108,7 @@ get buried as this file grows.
     - In one atomic `settings.update(hub, ...)`:
       - Remove every `saved_dirs` entry matching `(canonicalMachine, normalizedPath)` (comparing canonical machine and `normalizeProjectPath(entry.path)`).
       - Append `{ machine: canonicalMachine, path: normalizedPath }` to `disconnected_projects` if not already present (idempotent).
-  - Return HTTP `200` with `{ ok: true, machine: canonicalMachine, path: normalizedPath, archived, settings_revision }` (the current hub settings revision token, same format as `GET /settings`).
+  - Return HTTP `200` with `{ ok: true, machine: canonicalMachine, path: normalizedPath, archived }`.
 
 ### 4. Filtering disconnected projects
 
@@ -103,6 +116,8 @@ get buried as this file grows.
   - Compute the canonical machine name for the requested `machine` (Section 1).
   - Build a Set of disconnected normalized paths for that canonical machine from `value.disconnected_projects`.
   - Filter `result.found` (by `normalizeProjectPath(item.path)`) and `result.previous` (by `normalizeProjectPath(p)`) to omit any path in that Set.
+- **Visible project leads (`visible` in `viewer/app/assistant.js`):**
+  - Also exclude `thread.project_lead` threads whose `(canonicalMachine, normalizeProjectPath(thread.project))` is in `settings.disconnected_projects`, so unanswered cards on disconnected project leads do not appear in "Needs you" or navigation badge counts.
 - **Projects page catalog (`viewer/pages/projects.js:105-165`):**
   - Build a `disconnected` Set of `keyOf(canon(d.machine), d.path)` from `settings?.disconnected_projects || []`.
   - In `buildCatalog()`, `touch(machine, rawPath)` ignores any entry whose key is in `disconnected`.
@@ -143,9 +158,9 @@ get buried as this file grows.
   - Buttons: **Cancel** (closes inline confirmation) and **Remove project** (danger button).
 - **In-flight and result handling:**
   - Sends `POST /projects/remove` with `{ machine: selection.machine, path: selection.path, expected_active_thread_ids: activeThreadIds, expected_live_sessions: liveSessions }`.
-  - While the request is in flight: set `busy = true` (preventing project switching in sidebar/picker, matching `project-tools` busy behavior), increment `writeGen` (fencing overlapping settings polls), disable the confirmation buttons, and show "Removing…" on the confirm button.
+  - While the request is in flight: set `busy = true` (preventing project switching in sidebar/picker, matching `project-tools` busy behavior), increment `writeGen` (fencing overlapping pre-removal settings polls), disable the confirmation buttons, and show "Removing…" on the confirm button.
   - On `200 OK`:
-    - Mutate local `settings` using the returned `{ machine, path, settings_revision }`: append `{ machine: res.machine, path: res.path }` to `settings.disconnected_projects` (if absent), filter out any `settings.saved_dirs` entry matching `(canon(entry.machine), normPath(entry.path)) === (canon(res.machine), normPath(res.path))`, and set `settings.settings_revision = lastSettingsRev = res.settings_revision` (so any pre-removal `GET /settings` poll is rejected by `isOlderRev`).
+    - Mutate local `settings` optimistically using the returned `{ machine, path }`: append `{ machine: res.machine, path: res.path }` to `settings.disconnected_projects` (if absent), and filter out any `settings.saved_dirs` entry matching `(canon(entry.machine), normPath(entry.path)) === (canon(res.machine), normPath(res.path))`. Do **not** advance `lastSettingsRev` locally; leave `loadSettings()` to load and acknowledge the new revision (while `writeGen` prevents an older in-flight `loadSettings()` from overwriting the optimistic state).
     - Prune the removed path from local `discovery` cache for that machine, clear `selection = null`, reset confirmation state, set `busy = false`, call `syncUrl()`, `refreshView()`, and trigger background refreshes of `loadSettings()`, `loadThreads()`, and `loadFeatures()`.
   - On error (`409`, `502`, network failure):
     - Keep the project selected and confirmation open, set `busy = false`, re-enable buttons, and show the server's `error` message inline inside the Remove section (`role="alert"`), plus trigger `loadThreads()` / `loadFeatures()` so updated active-thread counts (including on a freshness `409` or partial-archive `409`) are reflected immediately.
@@ -154,9 +169,9 @@ get buried as this file grows.
 ### 8. Validation commands
 
 - Add `test/app-remove-project.spec.js` to `viewer/test/firefox-specs.js` (per `CONTRIBUTING.md:94`, because it checks phone-viewport horizontal overflow and layout).
-- Unit & API tests:
+- Unit & API tests (including the picker-selected `name-guard` check):
   ```bash
-  node --test viewer/test/app-remove-project.test.js viewer/test/app-new-thread.test.js viewer/test/project-lead.test.js viewer/test/app-settings.test.js viewer/test/app-handoff-import.test.js viewer/test/app-handoff-ops.test.js
+  node --test viewer/test/app-remove-project.test.js viewer/test/app-new-thread.test.js viewer/test/project-lead.test.js viewer/test/app-settings.test.js viewer/test/app-handoff-import.test.js viewer/test/app-handoff-ops.test.js machine/test/name-guard.test.js
   ```
 - Browser Playwright tests (desktop + 390×844 phone viewport, Chromium + Firefox via `viewer/playwright.config.js`):
   ```bash
@@ -174,6 +189,8 @@ get buried as this file grows.
 | Rare path: A second tab adding the exact same folder via `addSavedDir` during the brief removal window while another tab is archiving its threads. | Simultaneous opposite actions on the exact same project from two tabs during removal; outside normal use (`realism.md`). | review-round-3 |
 | Rare path: Toggling Project leads off and back on during the sub-second window between Step 1 (`stop_pending`) and Step 3 (`disconnected_projects` write) while the machine is offline. | Sub-second race between two actors combined with an offline machine (`realism.md`). | review-round-3 |
 | Rare path: One agent exiting and a different agent starting on the exact same confirmed thread while the confirmation prompt is open, keeping `expected_active_thread_ids` and `expected_live_sessions` numerically identical. | Two concurrent lifecycle transitions on an already-confirmed thread in the confirmation window (`realism.md`). | review-round-3 |
+| Rare path: A dropped start response leaving a project lead marked `live: false` with `unanswered_start` at the exact time the user disconnects that project while the machine is offline. | Requires a dropped start response combined with an offline machine and disconnecting that project (`realism.md`); existing `projectLead.stop` itself only stops `live` sessions. | review-round-4 |
+| Rare path: A session start mid-preflight (between passing the gate and saving `live: true`) or an `unanswered_start` retry firing in the exact seconds the user clicks Remove on that same project. | Sub-second/mid-preflight race between two actors (`realism.md`). | review-round-4 |
 
 ## Check Once Built
 
@@ -255,7 +272,7 @@ get buried as this file grows.
 
 ### Round 4 — 2026-11-29
 
-**Lanes:** *(pending)*
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 3:**
 - Scoped `live_sessions` in §3 freshness check to include a project lead only when `projectLead.isOn(hub)` is true, matching `visible()` in `viewer/app/assistant.js`.
@@ -266,6 +283,13 @@ get buried as this file grows.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | — | No findings. | — | — |
+| mechanics | blocking | Step 1 stops only one matching project lead; legacy lead records with different path spellings could leave another running | downgraded | Downgraded to minor (`project-lead.js:31-36` `find()` already assumes at most one lead per normalized path) and fixed §3 Step 1 to iterate all matching `project_lead` threads |
+| mechanics | blocking | Dropped start response leaving `live: false` with `unanswered_start` on a project lead is skipped by Step 1 | accepted-risk | Rare path per `realism.md`; recorded in Accepted Risks |
+| mechanics | major | Session start mid-preflight or `unanswered_start` retry firing during confirmation can miss the freshness check | accepted-risk | Rare path per `realism.md`; recorded in Accepted Risks |
+| mechanics | minor | Assigning `lastSettingsRev` from the remove response can acknowledge unrelated settings changes if `loadSettings()` fails | upheld | Stopped advancing `lastSettingsRev` from remove response in §7; `writeGen` fences older polls while `loadSettings()` acknowledges the revision |
+| mechanics | minor | Disconnected project leads' unanswered cards still show in "Needs you" and nav badge | upheld | Filtered disconnected `project_lead` threads out of `visible()` in `viewer/app/assistant.js` (§4) |
+| mechanics | minor | §8 omits `node --test machine/test/name-guard.test.js` selected by `pick-tests.js` for `viewer/` changes | upheld | Added `machine/test/name-guard.test.js` to §8 |
 
 ## Prior Work
 
@@ -284,3 +308,4 @@ get buried as this file grows.
 - 2026-11-29: Triaged Round 1 (12 findings, all upheld); updated IDEA.md Constraints and PLAN.md (D7, D8, Spec §1–§8), starting Round 2.
 - 2026-11-29: Triaged Round 2 (9 upheld, 1 declined, 1 rare-path accepted-risk); updated IDEA.md Constraints and PLAN.md, starting Round 3.
 - 2026-11-29: Triaged Round 3 (intent clean; mechanics 4 upheld, 5 rare-path accepted-risks). Applied fixes and paused at 3-round review budget (`needs` card posted).
+- 2026-11-29: Collin pressed Keep going; ran Round 4 (intent clean; mechanics 1 downgraded+fixed, 3 minor upheld+fixed, 2 rare-path accepted-risks). Round 4 clean. Added Spec Mermaid diagram, set `status: approved`, Ready check passed (hub/service reachable, Codex preflight 237h remaining).
