@@ -2,7 +2,10 @@
 slug: faster-local-tests
 date: 2026-11-28
 implemented-by: "standard (gpt-6.1-terra): T1, T2, T3, T4, T5, T6; sub-lead: gemini-4-neon"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5 (verifier)
+    checks: standard gpt-6.1-terra (T1-T6)
 ---
 
 # Completion Report — Faster local test runs across multiple threads
@@ -103,3 +106,26 @@ Reproduced identically on a clean checkout of comparison commit `5d097be234b7ed2
   4. `helpers/server.js` restores `graphPath` immediately after `POST /wheelchair/api/_test/reset` returns rather than inside `state.resetting` (Playwright specs call `reset()` sequentially in `beforeEach`).
 
 ## Remediation rounds
+
+*(None — Verification Attempt 1 passed cleanly.)*
+
+## Verification Attempt 1 & Full Run (2026-11-28)
+
+- **Verifier:** `wc-a3ebd12288cd-verifier` (`claude / claude-opus-5-5`), checked commit `ad0ead95751fe1a8c7bb0d3a2933f8bf7eeb0f14` against comparison commit `5d097be234b7ed2f93ef31c4885a56813f217434`.
+- **Verdict:** `PASS` (0 gaps, 0 rare paths accepted). All S1–S5 Spec validation commands passed (12/12, 7/7, 2/2, 5/5, 5/5, 3/3, Batch A 226/226, Batch B 188/188, Batch C 416/416 + 4 pre-existing `WC_SCREENSHOTS` skips).
+- **Full run on `ad0ead95751fe1a8c7bb0d3a2933f8bf7eeb0f14`** (`/tmp/wc-a3ebd12288cd-verify-fullrun-2/summary.txt`, with `baseline.txt` beside it):
+
+```text
+commit ad0ead95751fe1a8c7bb0d3a2933f8bf7eeb0f14
+suite viewer-browser exit 0 seconds 406
+suite viewer-node exit 1 seconds 107
+suite machine exit 1 seconds 167
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 5
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 52
+suite sudo-helper exit 1 seconds 8
+```
+
+- `viewer-browser`: `1657 passed, 41 skipped (6.7m)` (exit 0).
+- Every non-zero suite exit in `summary.txt` is solely from the 5 pre-existing `origin/main` (`5d097be2`) failures confirmed above (`viewer/test/app-slug.test.js`, `machine/test/aside-turns.test.js`, `machine/test/harness-install.test.js`, `machine/test/kimi.test.js`, `sudo-helper/test/install-test.sh`). Zero failures introduced by this branch.
