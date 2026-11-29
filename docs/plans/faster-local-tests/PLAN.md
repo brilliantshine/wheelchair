@@ -1,6 +1,6 @@
 ---
 slug: faster-local-tests
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-11-28
 ---
 
@@ -36,11 +36,31 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ## Spec
 
+```mermaid
+flowchart TD
+  Start["full-run.sh invoked"] --> Dirty1{"Tracked edits?"}
+  Dirty1 -->|yes| FailDirty["Exit 2 (fail fast)"]
+  Dirty1 -->|no| Trap["Install TERM/HUP/INT trap"]
+  Trap --> Lock["Acquire flock on WHEELCHAIR_FULL_RUN_LOCK"]
+  Lock -->|busy| Wait["Print holder PID/commit; sleep 0.5 & wait"]
+  Wait --> Lock
+  Lock -->|acquired| Dirty2{"Tracked edits while waiting?"}
+  Dirty2 -->|yes| FailDirty2["Exit 2 (no summary)"]
+  Dirty2 -->|no| Record["Record HEAD & write holder PID/commit"]
+  Record --> Browser["viewer-browser (CAP=6 workers, fd 9 closed)"]
+  Record --> NodeSuites["viewer-node, machine, test-support (--test-concurrency=5, fd 9 closed)"]
+  Browser --> SpecBoot["Spec beforeAll: startServer --allow-test-reset + fake machine"]
+  SpecBoot --> Reset["beforeEach: pre-seed run-N -> POST /api/_test/reset -> machine.reset()"]
+  Reset --> Test["Run test on fresh isolated Hub"]
+  Browser --> Join["Write summary.txt & release lock"]
+  NodeSuites --> Join
+```
+
 ### S1. Full-run admission queue (`test-support/full-run.sh`, `test-support/test/full-run.test.js`, `AGENTS.md`)
 
 1. **Lock file & override:** `test-support/full-run.sh` uses `lock_file="${WHEELCHAIR_FULL_RUN_LOCK:-/tmp/wheelchair-full-run.lock}"`.
 2. **Fail fast on dirty tree before waiting:** Check `git status --porcelain --untracked-files=no` (exit 2 if dirty) before acquiring the lock so a dirty run does not wait in the queue.
-3. **Trap before waiting:** Install the `TERM`/`HUP` trap (`stop_run`) **before** acquiring the lock and remove any stale `$log_dir/summary.txt` before waiting.
+3. **Trap before waiting:** Install the `TERM`/`HUP`/`INT` trap (`trap stop_run TERM HUP INT`, clearing `trap - TERM HUP INT` inside `stop_run`) **before** acquiring the lock and remove any stale `$log_dir/summary.txt` before waiting.
 4. **OS-backed exclusive queue (Linux `flock`):** When `command -v flock >/dev/null 2>&1` succeeds:
    - Create the parent directory of `$lock_file` (`mkdir -p "$(dirname "$lock_file")"`).
    - Open fd 9 in the parent shell using append/read-write (`exec 9>>"$lock_file"`) so opening does not truncate the current holder's info.
@@ -53,19 +73,20 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
        current_pid=
      done
      ```
-   - Using background `sleep 0.5 & wait` lets `stop_run` fire immediately on `SIGTERM`/`SIGHUP` while waiting in the queue and exit 1 without starting suites or writing `summary.txt`.
-   - **Close fd 9 (`9>&-`) in child processes** (`viewer-browser` subshell and `run_suite`'s backgrounded child): normal exit waits for every child, and `SIGTERM`/`SIGHUP` runs `stop_run` to reap both process groups before exiting. Closing fd 9 in children guarantees a leaked or detached test child can never wedge the machine-wide queue forever. (Raw `SIGKILL` of `full-run.sh` releases the lock immediately; any orphaned children from raw `SIGKILL` are an Accepted Risk.)
+   - Using background `sleep 0.5 & wait` lets `stop_run` fire immediately on `SIGTERM`/`SIGHUP`/`SIGINT` while waiting in the queue and exit 1 without starting suites or writing `summary.txt`.
+   - **Close fd 9 (`9>&-`) in child processes** (`viewer-browser` subshell and `run_suite`'s backgrounded child): normal exit waits for every child, and `SIGTERM`/`SIGHUP`/`SIGINT` runs `stop_run` to reap both process groups before exiting. Closing fd 9 in children guarantees a leaked or detached test child can never wedge the machine-wide queue forever. (Raw `SIGKILL` of `full-run.sh` releases the lock immediately; any orphaned children from raw `SIGKILL` are an Accepted Risk.)
    - If `flock` is not installed (e.g., stock macOS), skip locking and run directly.
 5. **Post-wait cleanliness check and commit capture:** Immediately after acquiring the lock:
    - Re-check `git status --porcelain --untracked-files=no` and exit 2 if tracked edits appeared while waiting (without running suites or writing `summary.txt`).
    - Record `commit=$(git rev-parse HEAD)` **after** acquiring the lock (so a `PLAN.md`-only commit made while queued does not abort the run, and `summary.txt` accurately names the commit tested), and write `pid=$$ commit=$commit` into `$lock_file` (truncate + write via `printf 'pid=%s commit=%s\n' "$$" "$commit" > "$lock_file"`).
 6. **Prevent self-deadlock & test coverage (`test-support/test/full-run.test.js`):**
-   - In `fixture()`, copy both `test-support/full-run.sh` and `test-support/node-concurrency.js` into the fixture repo's `test-support/`, set `WHEELCHAIR_FULL_RUN_LOCK` to a per-fixture temp lock path (`path.join(dir, 'full-run.lock')`), and teach the fixture's `node` shim to execute real `process.execPath` when invoked on `*/node-concurrency.js` (without recording a suite call).
+   - In `fixture()`, copy both `test-support/full-run.sh` and `test-support/node-concurrency.js` into the fixture repo's `test-support/`, set `WHEELCHAIR_FULL_RUN_LOCK` to a per-fixture temp lock path (`path.join(dir, 'full-run.lock')`), clear `WHEELCHAIR_NODE_CONCURRENCY` from the fixture's default `env` (so running `full-run.test.js` inside `full-run.sh` still exercises the `node-concurrency.js` lookup path), and teach the fixture's `node` shim to execute real `process.execPath` when invoked on `*/node-concurrency.js` (without recording a suite call).
    - When `flock` is available on `PATH` (skip with `t.skip` when absent), test:
      1. Two `full-run.sh` runs sharing the same `WHEELCHAIR_FULL_RUN_LOCK` execute serially; the second prints `full-run: waiting for another full run to finish` including the first run's PID to stderr and does not start its suites until the first completes.
      2. Sending `SIGTERM` to a queued `full-run.sh` exits non-zero promptly without running suites or writing `summary.txt`.
-     3. Killing the lock holder (`SIGKILL` to the holder PID, spawned in its own process group so the test cleans up any stub children afterward) releases the lock and allows the queued `full-run.sh` to proceed and pass.
-     4. Making a tracked edit while a second `full-run.sh` is waiting in the queue causes it to exit 2 after acquiring the lock without running suites or writing `summary.txt`.
+     3. Sending `SIGINT` to an active holder stops both suite process groups before the queued waiter starts.
+     4. Killing the lock holder (`SIGKILL` to the holder PID, spawned in its own process group so the test cleans up any stub children afterward) releases the lock and allows the queued `full-run.sh` to proceed and pass.
+     5. Making a tracked edit while a second `full-run.sh` is waiting in the queue causes it to exit 2 after acquiring the lock without running suites or writing `summary.txt`.
    - Unconditionally test the no-`flock` fallback by running `full-run.sh` with a `PATH` that excludes `flock`, verifying it still runs suites and writes `summary.txt`.
    - Assert that the chosen `--test-concurrency=<N>` flag reaches `viewer-node` and `test-support` and `WHEELCHAIR_NODE_CONCURRENCY=<N>` reaches `machine`.
 7. **Router update (`AGENTS.md`):** Under `Test picker and full run` in root `AGENTS.md`, note that `full-run.sh` queues behind any already-running `full-run.sh` on the same machine (printing the holder PID/commit to stderr while waiting, so a background run may wait before writing `summary.txt`; killing a stuck holder PID frees the queue).
@@ -106,16 +127,17 @@ node --test --test-concurrency=$(node test-support/node-concurrency.js) viewer/t
 
 ---
 
-### S3. Test-only server reset and `Hub.close()` (`viewer/server.js`, `viewer/app/hub.js`, `viewer/app/handoff-ops.js`, `viewer/app/documents.js`, `viewer/app/auto-merge.js`, `viewer/app/asides.js`)
+### S3. Test-only server reset and `Hub.close()` (`viewer/server.js`, `viewer/app/hub.js`, `viewer/app/handoff-ops.js`, `viewer/app/remote-plan.js`, `viewer/app/documents.js`, `viewer/app/auto-merge.js`, `viewer/app/asides.js`)
 
 1. **Per-hub isolation of module-level state & sweep timer:**
    - `viewer/app/handoff-ops.js`: in `startSweep(hub)`, store the interval handle on `hub.handoffSweepTimer` (still `.unref()`ed), guard the callback with `if (hub.closed) return;`, and track the active sweep promise on `hub.handoffSweepPromise`.
-   - `viewer/app/documents.js`: key `cache` by `hub` using a `WeakMap` (or expose `clearCache()` called by `Hub.close()`). Using a `WeakMap` per `hub` (or clearing on close when `documents` has no `hub` arg: `documents.clearCache()`) ensures no stale document cache survives a reset.
-   - `viewer/app/auto-merge.js`: key `runs` per `hub` using a `WeakMap` (or track active promises per `hub` and expose `drain(hub)` / `reset(hub)`), so a fresh `Hub` never sees an old hub's `runs`.
+   - `viewer/app/documents.js`: expose `clearCache()` (called by `Hub.close()`) so no stale document cache survives a reset.
+   - `viewer/app/auto-merge.js`: key `runs` per `hub` using a `WeakMap` (or expose `drain(hub)` / `reset(hub)`), so a fresh `Hub` never sees an old hub's `runs`.
    - `viewer/app/asides.js`: key `pumps` and `cancelSweeps` per `hub` using a `WeakMap` (or expose `drain(hub)` / `reset(hub)`), so a fresh `Hub` never shares aside pump state with a closed hub.
+   - `viewer/app/remote-plan.js`: register any launched remote-plan discovery promise on `hub.remotePlanPromises` (removing it in `finally`).
 2. **Add `async close()` to `Hub` (`viewer/app/hub.js`):**
    - Guard `Hub.init()` before installing timers (and before launching unawaited `mergePolling`) and guard every timer callback with `if (this.closed) return;`.
-   - Track active background promises launched by `Hub` (`this.pollPromise`, `this.usagePollPromise`, `this.mergePollPromise`, `this.asidePromise`, `this.transcriptPromise`, `this.waitPromise`, `this.queueRetryPromise`, `this.handoffSweepPromise`, plus a `Set` of any active remote-plan discovery promises `this.remotePlanPromises`).
+   - Track active background promises launched by `Hub` (`this.pollPromise`, `this.usagePollPromise`, `this.mergePollPromise`, `this.asidePromise`, `this.transcriptPromise`, `this.waitPromise`, `this.queueRetryPromise`, `this.handoffSweepPromise`, `this.remotePlanPromises = new Set()`).
    - `async close()` on `Hub`:
      1. Set `this.closed = true` immediately so no new timer work starts.
      2. Clear all 8 timers (`asideTimer`, `pollTimer`, `queueRetryTimer`, `waitTimer`, `transcriptTimer`, `usageTimer`, `usageStartTimer`, `handoffSweepTimer`) via `clearInterval`/`clearTimeout` and null each field.
@@ -171,9 +193,9 @@ node --test viewer/test/server-reset.test.js
 3. **`viewer/test/helpers/app.js`:**
    - Pass `allowReset: Boolean(options.allowReset)` through `setup(options)` to `startServer()`.
    - Add `async reset()` to the returned context:
-     1. Creates a fresh child directory `run-<N>` inside the base `state` dir (`ctx.baseState`) and pre-seeds `machines.json` (`{ hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret } }`) and `modelsCache` (`{ models: [] }`) in `run-<N>` **before** calling `server.reset()`.
-     2. Resets `machine.reset()`.
-     3. Calls `await server.reset({ stateDir: nextStateDir })` so the server swaps atomically onto the already-seeded directory (zero window where a queued request can initialize `State` before `machines.json` is written) and updates `ctx.state = nextStateDir` (and `WHEELCHAIR_MODELS_CACHE` path? Note: `modelsCache` stays at the fixed path written in `setup()` — overwrite `modelsCache` with `{ models: [] }` before `server.reset()`).
+     1. Creates a fresh child directory `run-<N>` inside the base `state` dir (`ctx.baseState`) and pre-seeds `machines.json` (`{ hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret } }`) in `run-<N>`, overwrites `ctx.modelsCache` (`WHEELCHAIR_MODELS_CACHE`, at its fixed `setup()` path) with `{ models: [] }`, and unlinks `ctx.models` (`WHEELCHAIR_MODELS`, at its fixed `setup()` path) if present—all **before** calling `server.reset()`.
+     2. Calls `await server.reset({ stateDir: nextStateDir })` so the old hub drains and the server swaps atomically onto the already-seeded `run-<N>` directory, and updates `ctx.state = nextStateDir`.
+     3. Calls `machine.reset()` **after** `await server.reset(...)` so any in-flight call from the draining old hub has already settled before the fake machine is cleared.
 4. **`viewer/test/helpers/app-threads-world.js`:**
    - Forward `options` (including `allowReset`) to `setup(options)` and expose `async reset()` on the returned world context: clears the local `leads` lookup map (`for (const k of Object.keys(leads)) delete leads[k]`) and awaits `appReset()`.
    - Add unit tests in `viewer/test/helpers-reset.test.js`:
@@ -221,9 +243,9 @@ npm --prefix viewer run test:browser -- app-assistant-phone.spec.js app-assistan
 ### S6. Before-and-after measurement (`docs/plans/faster-local-tests/COMPLETION.md`)
 
 Verify the outcomes promised in `IDEA.md` on Collin's 16-core machine and record paired numbers in `docs/plans/faster-local-tests/COMPLETION.md`:
-1. **Paired browser speedup:** Run Batch A (14 converted specs) on a clean checkout of `origin/main` vs on this branch at the same worker count, recording both wall times; plus record `viewer-browser` seconds from this branch's pre-push `full-run.sh` `summary.txt` vs the pre-change baseline (~400–422 s in `docs/plans/sharper-test-picks/COMPLETION.md` and `docs/plans/load-flaky-tests/COMPLETION.md`).
+1. **Paired browser & full-run wall time:** Run Batch A (14 converted specs) on a clean checkout of `origin/main` vs on this branch at the same worker count, recording both wall times; plus record both `viewer-browser` seconds and total `full-run.sh` end-to-end wall time (from `summary.txt`) vs the pre-change baseline (~400–422 s total/browser in `docs/plans/sharper-test-picks/COMPLETION.md` and `docs/plans/load-flaky-tests/COMPLETION.md`).
 2. **Paired CPU headroom:** Sample CPU utilization (via `/proc/stat` or `vmstat 5`) during this branch's `full-run.sh` (and compare against a short baseline sample of `origin/main`'s `full-run.sh` or its recorded saturation). Target: average CPU ≤ 75% on 16 cores. If average CPU exceeds 75%, lower `browser-workers.js` `CAP` from 6 to 5 (or `node-concurrency.js` cap to 4) and re-measure before finishing.
-3. **Real concurrent runs:** Run two real `full-run.sh` invocations sharing the lock (or one queued behind the other while a targeted Node/browser check runs alongside) and record queue wait, runtime, and pass/fail in `COMPLETION.md`.
+3. **Real concurrent runs:** Run two real `full-run.sh` invocations sharing the lock (or one queued behind the other while a targeted Node/browser check runs alongside) and record queue wait, time to finish the last run, and pass/fail in `COMPLETION.md`.
 
 ---
 
@@ -238,8 +260,10 @@ Verify the outcomes promised in `IDEA.md` on Collin's 16-core machine and record
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
-| Raw `SIGKILL` of `full-run.sh` bypasses `stop_run`, so its orphaned child suites may continue running briefly while the next queued run starts | Rare path: normal cancellation in wheelchair sends `SIGTERM`/`SIGHUP`, which reaps both process groups before exiting. Closing fd 9 in children prevents leaked/detached test processes from wedging the machine-wide queue forever | review-round-2 |
+| Raw `SIGKILL` of `full-run.sh` bypasses `stop_run`, so its orphaned child suites may continue running briefly while the next queued run starts | Rare path: normal cancellation in wheelchair sends `SIGTERM`/`SIGHUP`/`SIGINT`, which reaps both process groups before exiting. Closing fd 9 in children prevents leaked/detached test children from wedging the machine-wide queue forever | review-round-2 |
 | Manually exporting an absurdly huge integer in `WHEELCHAIR_NODE_CONCURRENCY` (outside Node's `--test-concurrency` range) can throw `ERR_OUT_OF_RANGE` | Rare path: requires a user to hand-export an out-of-range integer override | review-round-2 |
+| `POST /wheelchair/api/_test/reset` does not reject reuse of an earlier `run-<N>` directory path if a caller explicitly passes one | Rare path: `setup().reset()` monotonically increments `run-<N>` and never passes a previously used directory | review-round-3 |
+| `helpers/server.js` restores `graphPath` immediately after `POST /wheelchair/api/_test/reset` returns rather than inside the server's `state.resetting` gate | Rare path: Playwright specs invoke `srv.reset()` sequentially in `beforeEach` before the next test starts; no graph request from the next test races `beforeEach` | review-round-3 |
 
 ## Check Once Built
 
@@ -301,17 +325,20 @@ Verify the outcomes promised in `IDEA.md` on Collin's 16-core machine and record
 
 ### Round 3 — 2026-11-28
 
-**Lanes:** *(pending)*
+**Lanes:** `gpt / gpt-6.2-sol` (intent); `gemini / gemini-4-neon` (mechanics); cross-family: yes.
 
-**Changed since Round 2:**
-- S1: closed fd 9 (`9>&-`) in child processes (recorded raw-`SIGKILL` orphan overlap in Accepted Risks); write `pid=$$ commit=$commit` to lockfile and print holder info in waiting line; removed post-wait HEAD refusal (keep post-wait dirty check and record `commit` after acquiring lock); updated `SIGKILL` test and `AGENTS.md` note.
-- S2: replaced `npm --prefix viewer test -- ...` validation command with targeted `node --test --test-concurrency=... viewer/test/server-reset.test.js` plus `package.json` script check in `node-concurrency.test.js`.
-- S3 & S4 (D8): replaced in-place recursive `stateDir` wipe with fresh pre-seeded `run-<N>` child dir swap (`POST /wheelchair/api/_test/reset` accepts `{ stateDir }` verified inside canonical `config.stateDir`, zero recursive delete in `server.js`); added `state.inFlight` admitted-handler drain, `mergePollPromise`/`remotePlanPromises` tracking, per-hub `WeakMap` module caches, canonical `realpathSync` non-overlapping storage guard with temp-`HOME` refusal tests, startup `ownRegistration` + `graphPath` restoration, graceful `SIGTERM` shutdown test, and 3-cycle same-server + queued-request boundary tests in `helpers-reset.test.js`.
-- S5: dropped redundant `--repeat-each=2` (covered deterministically in S4.4); noted `ctx.machine.uploadsDir = path.join(ctx.state, 'uploads')` after `ctx.reset()`.
-- S6: added ≤ 75% average CPU target + cap-lowering fallback, paired baseline vs branch Batch A timing, and real concurrent `full-run.sh` verification.
+**Changed since Round 2:** S1 fd 9 close + lockfile holder info + post-wait dirty check; S2 targeted validation; S3/S4 D8 fresh pre-seeded `run-<N>` dir swap + `state.inFlight` drain + canonical storage guard; S5 drop `--repeat-each=2`; S6 paired measurements & CPU threshold.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | blocking | S4 clears fake machine before S3 drains old hub | downgraded (minor) | Normal Playwright tests await their own calls before `beforeEach`; moved `machine.reset()` to run *after* `await server.reset()` in S4.3 anyway |
+| intent | blocking | Reset endpoint accepts an already-used child directory | accepted-risk | Rare path per `realism.md`: `setup().reset()` monotonically increments `run-<N>` and never passes a previously used directory |
+| intent | major | S4 restores `graphPath` after reset response rather than while admission is closed | accepted-risk | Rare path per `realism.md`: specs call `srv.reset()` sequentially in `beforeEach` before the next test starts |
+| intent | major | S1 traps `TERM` and `HUP` but not `INT` (Ctrl-C) | downgraded (minor) | Existing `full-run.sh` traps `TERM HUP` and missing `INT` does not lose user work or block workers; added `INT` to `trap stop_run TERM HUP INT` and S1.6 test 3 anyway |
+| intent | minor | S6 should also record paired end-to-end `full-run.sh` wall time | upheld | Added total `full-run.sh` wall time and last-run concurrent completion time to S6.1 & S6.3 |
+| mechanics | minor | S4.3 leftover wording contradiction on `modelsCache` location and omitted unlinking `ctx.models` | upheld | Fixed S4.3 wording to overwrite `ctx.modelsCache` and unlink `ctx.models` at their fixed `setup()` paths before `server.reset()` |
+| mechanics | minor | `viewer/app/remote-plan.js` omitted from S3 heading file list | upheld | Added `viewer/app/remote-plan.js` to S3 heading |
+| mechanics | minor | S1.6 doesn't clear `WHEELCHAIR_NODE_CONCURRENCY` in `fixture()` env | upheld | Updated S1.6 to clear `WHEELCHAIR_NODE_CONCURRENCY` in `fixture()` default env |
 
 ## Prior Work
 
@@ -328,4 +355,5 @@ Verify the outcomes promised in `IDEA.md` on Collin's 16-core machine and record
 - 2026-11-28: Created PLAN.md after IDEA.md confirmation and MAP.md completion.
 - 2026-11-28: Resolved Watch List W1, W2, W3 and set status to `ready-for-review`.
 - 2026-11-28: Triaged Round 1 (17 findings, all upheld) and revised Spec for Round 2.
-- 2026-11-28: Triaged Round 2 (15 upheld, 1 rare-path accepted-risk); simplified reset to fresh pre-seeded `run-<N>` dir swap (D8) and closed fd 9 in children; launching Round 3.
+- 2026-11-28: Triaged Round 2 (15 upheld, 1 rare-path accepted-risk); simplified reset to fresh pre-seeded `run-<N>` dir swap (D8) and closed fd 9 in children; launched Round 3.
+- 2026-11-28: Round 3 clean (0 upheld blocking/major; 4 minor upheld & fixed, 2 downgraded to minor & fixed, 2 rare-path accepted-risk). Added Spec Mermaid diagram and set status to `approved`.
