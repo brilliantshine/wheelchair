@@ -7,7 +7,7 @@
 .sections a[aria-current="page"] { background: var(--panel-2); color: var(--ink); font-weight: 600; }
 .panel { flex: 1; min-width: 0; max-width: 1080px; padding: 28px 32px 48px; display: flex; flex-direction: column; }
 /* The open category: its heading, then one block per former section or group. */
-.catview, .block { display: flex; flex-direction: column; gap: 26px; min-width: 0; }
+.catview, .block, .cat-lead-group { display: flex; flex-direction: column; gap: 26px; min-width: 0; }
 .block:empty { display: none; }
 .cat-head .note:empty { min-height: 0; margin: 0; }
 .panel [hidden] { display: none !important; }
@@ -227,6 +227,7 @@ button.danger { color: var(--bad-text); }
 
 /* ---- Project tools ---- */
 .pt { display: flex; flex-direction: column; gap: 18px; max-width: 760px; min-width: 0; }
+.pt-head-group { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .pt-view { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 .pt-picker { display: flex; flex-wrap: wrap; gap: 10px; }
 .pt-picker label { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); }
@@ -259,6 +260,7 @@ button.danger { color: var(--bad-text); }
 .pt-key-ctl input, .pt-addkey input { flex: 1 1 140px; min-width: 0; }
 .pt-shared .pt-key .inline-err:empty { display: none; }
 .pt-shared .pt-keys > .hint { margin: 0; }
+.pt-shared > p.hint[role="status"]:empty { display: none; }
 .pt-confirm { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .pt-confirm p { margin: 0; overflow-wrap: anywhere; }
 .pt-warnings { margin: 4px 0 0; padding-left: 18px; }
@@ -307,11 +309,23 @@ button.danger { color: var(--bad-text); }
 .lesson-removed h3, .lesson-waiting h3 { font-size: 14px; margin: 8px 0; }
 .lessons-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
 .lessons-tools button { flex: 1 1 auto; }
-/* Over a background image, the text outside background.css's panels keeps a solid backdrop. */
-.background-active .settings :is(.cat-head, .back, .cat-root > h1, .cat-root > .lede, .block > .models > div:first-child, .block > .writing > div:first-child, .background-editor > div:first-child) { background-color: var(--bg); }
-.background-active .settings :is(.cat-head, .cat-root > h1, .cat-root > .lede, .block > .models > div:first-child, .block > .writing > div:first-child, .background-editor > div:first-child) { padding: 12px 14px; border-radius: 12px; }
-.background-active .settings .back { padding: 6px 10px; border-radius: 8px; }
+/* Over a background image each logical section is one solid panel; the main column and its
+   gutters stay clear. Nothing inside a panel gets a second box. */
+.background-active .settings :is(.cat-lead-group, .cat-root, .writing, .theme-editor, .background-editor, .models.accounts,
+  .catview > .block > .models:not(.accounts) > section, .pt-head-group, .pt-view > :not(:empty)) {
+  background-color: var(--bg);
+  padding: 14px 16px;
+  border-radius: 14px;
+}
+/* A rule under the category title, as in the agreed mockup. */
+.background-active .settings .cat-lead-group { gap: 18px; }
+.background-active .settings .cat-lead-group > .cat-head { padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+/* The template panes stop bleeding to the column's edges, and stay inside their panel. */
+.background-active .settings .cat-lead-group .tpl { margin: 0; border-top: 0; }
+.background-active .settings .back { background-color: var(--bg); padding: 6px 10px; border-radius: 8px; }
 .background-active .settings .category-list { background-color: var(--panel); }
+/* The Background block's banner keeps its border, on the page surface. */
+.background-active .settings .block[data-block="background"] > .stale-banner { background-color: var(--bg); }
 /* An empty save status takes no room, so a row with one sits like the others. */
 .panel .row-line .ctl .note:empty { min-height: 0; margin: 0; }
 .panel .background-editor .note:empty { min-height: 0; margin: -6px 0; }
@@ -483,7 +497,6 @@ button.danger { color: var(--bad-text); }
 .theme-actions { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: var(--band); border-top: 1px solid var(--line); }
 .theme-message { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .theme-message p { margin: 0; }
-.background-active .settings .theme-head { background-color: var(--bg); padding: 12px 14px; border-radius: 12px; }
 @media (max-width: 700px) {
   .theme-head { display: block; }
   .theme-head .hint { display: block; margin-top: 3px; }

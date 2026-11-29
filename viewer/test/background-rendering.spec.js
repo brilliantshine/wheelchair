@@ -27,6 +27,7 @@ test.beforeEach(async ({ page }) => {
   const response = await page.request.get(`${ctx.server.url}/api/threads/${thread.id}/chat?token=${ctx.server.token}`);
   expect(response.ok()).toBeTruthy();
 });
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 
 async function settings(page) {
   await page.goto(`${ctx.server.url}/app/settings#you`);
@@ -112,9 +113,9 @@ test('shared pages and standalone or framed documents use the expected appearanc
   const framedRequests = [];
   page.on('request', request => { if (request.frame() !== page.mainFrame() && request.url().includes('/settings/background')) framedRequests.push(request.url()); });
   const pages = [
-    ['/app/projects', '.section-head:visible'], ['/app/threads', '.col-list'],
+    ['/app/projects', '.v-features'], ['/app/threads', '.col-list'],
     [`/app/thread?id=${thread.id}`, '#composer'], ['/app/new', '#new-form'],
-    [`/app/agents?lead=${thread.id}`, '.agents-heading'], ['/app/settings#you', '.background-editor .box'],
+    [`/app/agents?lead=${thread.id}`, '.agents-header'], ['/app/settings#you', '.background-editor .box'],
     ['/app/terminal?login=default-claude&machine=hub', '.term-bar'],
     [`/app/doc?thread=${thread.id}&file=PLAN.md`, '#content'],
     [`/app/file?thread=${thread.id}&file=1-missing.txt`, '#message'],
@@ -124,24 +125,9 @@ test('shared pages and standalone or framed documents use the expected appearanc
   for (const [url, surface] of pages) {
     await page.goto(ctx.server.url + url);
     await active(page); await solid(page.locator(surface).first());
-    if (url === '/app/projects') {
-      await solid(page.locator('.v-group.empty .stage-head').first());
-      for (const sel of ['.section-head', '.stage-head']) {
-        const s = await page.locator(sel).first().evaluate((el) => { const cs = getComputedStyle(el); return { r: parseFloat(cs.borderTopLeftRadius), p: parseFloat(cs.paddingLeft) }; });
-        expect(s.r, sel).toBeGreaterThan(0); expect(s.p, sel).toBeGreaterThan(0);
-      }
-    }
     if (url === '/app/threads') {
       const r = await page.locator('.placeholder').evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius));
       expect(r, '.placeholder').toBeGreaterThan(0);
-    }
-    if (url === '/app/new') {
-      const s = await page.locator('.new-screen > h1').evaluate((el) => { const cs = getComputedStyle(el); return { r: parseFloat(cs.borderTopLeftRadius), p: parseFloat(cs.paddingLeft) }; });
-      expect(s.r, '.new-screen > h1').toBeGreaterThan(0); expect(s.p, '.new-screen > h1').toBeGreaterThan(0);
-    }
-    if (url.startsWith('/app/agents')) {
-      const s = await page.locator('.agents-heading').first().evaluate((el) => { const cs = getComputedStyle(el); return { r: parseFloat(cs.borderTopLeftRadius), p: parseFloat(cs.paddingLeft) }; });
-      expect(s.r, '.agents-heading').toBeGreaterThan(0); expect(s.p, '.agents-heading').toBeGreaterThan(0);
     }
     if (url.startsWith('/app/picture')) {
       await solid(page.locator('.picture-bar'));
@@ -205,7 +191,7 @@ for (const width of [1280, 390]) {
     const frame = page.locator('iframe.diagram').first(); await solid(frame);
     await expect(frame.contentFrame().locator('svg#canvas')).toBeVisible();
     await screenshot(page, testInfo, 'thread', width);
-    await page.goto(`${ctx.server.url}/app/agents?lead=${thread.id}`); await active(page); await solid(page.locator('.agents-heading').first());
+    await page.goto(`${ctx.server.url}/app/agents?lead=${thread.id}`); await active(page); await solid(page.locator('.agents-header'));
     if (width === 390) await solid(page.locator('.agents-back').first());
     const info = page.getByRole('button', { name: 'How to read this tree' });
     await info.click(); await expect(page.locator('.agents-info')).toBeVisible();
@@ -228,6 +214,255 @@ for (const width of [1280, 390]) {
     await noOverflow(page);
   });
 }
+
+const CLEAR = 'rgba(0, 0, 0, 0)';
+const css = (locator, ...names) => locator.evaluate((el, list) => list.map(name => getComputedStyle(el)[name]), names);
+const box = locator => locator.evaluate(el => el.getBoundingClientRect().toJSON());
+function inside(inner, outer) {
+  expect(inner.left).toBeGreaterThanOrEqual(outer.left - 0.5);
+  expect(inner.right).toBeLessThanOrEqual(outer.right + 0.5);
+  expect(inner.top).toBeGreaterThanOrEqual(outer.top - 0.5);
+  expect(inner.bottom).toBeLessThanOrEqual(outer.bottom + 0.5);
+}
+async function panel(locator, padding = '14px 16px', radius = '14px') {
+  await solid(locator);
+  expect(await css(locator, 'padding', 'borderRadius')).toEqual([padding, radius]);
+}
+async function useBackground(page, width) {
+  await page.setViewportSize({ width, height: 850 });
+  await settings(page); await choose(page, 'quadrants.png', 'image/png');
+  await page.getByLabel('Visibility').fill('100'); await save(page);
+}
+async function removeBackground(page) {
+  await settings(page);
+  await page.locator('.background-editor').getByRole('button', { name: 'Remove background' }).click();
+  await save(page);
+}
+async function setMode(page, mode) {
+  expect(await page.evaluate(async next => {
+    const url = '/wheelchair/api/settings/theme';
+    const now = await fetch(url).then(r => r.json());
+    const token = await fetch('/wheelchair/api/token').then(r => r.ok ? r.json() : {}).catch(() => ({}));
+    const response = await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json', ...(token.token ? { 'x-graph-token': token.token } : {}) },
+      body: JSON.stringify({ preset: 'default', mode: next, accent: null, revision: now.revision }) });
+    return response.status;
+  }, mode)).toBe(200);
+}
+
+for (const width of [1280, 390]) {
+  test(`New thread keeps its title inside the form block at ${width}px`, async ({ page }) => {
+    const padding = width === 390 ? '12px' : '14px 16px';
+    await useBackground(page, width);
+    for (const mode of ['dark', 'light']) {
+      await setMode(page, mode);
+      await page.goto(`${ctx.server.url}/app/new`); await active(page);
+      await expect(page.locator('html')).toHaveAttribute('data-theme-mode', mode);
+      const title = page.locator('#new-form > h1'), form = page.locator('#new-form'), saved = page.locator('.new-screen .saved');
+      await expect(title).toHaveText('New thread');
+      await expect(title).toHaveCSS('text-align', 'center');
+      await expect(title).toHaveCSS('margin-bottom', '4px');
+      // The block owns the surface; the title has no box of its own.
+      expect(await css(title, 'backgroundColor', 'padding')).toEqual([CLEAR, '0px']);
+      await panel(form, padding); await panel(saved, padding);
+      const [t, f, v] = [await box(title), await box(form), await box(saved)];
+      inside(t, f);
+      expect(Math.abs((t.left + t.width / 2) - (f.left + f.width / 2))).toBeLessThanOrEqual(1);
+      expect(v.top).toBeGreaterThan(f.bottom);
+      await noOverflow(page);
+    }
+    await removeBackground(page);
+    await page.goto(`${ctx.server.url}/app/new`);
+    await expect(page.locator('html')).not.toHaveClass(/background-active/);
+    const title = page.locator('#new-form > h1');
+    await expect(title).toHaveCSS('text-align', 'start');
+    await expect(title).toHaveCSS('margin-bottom', '10px');
+    await expect(title).toHaveCSS('font-size', '22px');
+    for (const surface of [page.locator('#new-form'), page.locator('.new-screen .saved')]) {
+      expect(await css(surface, 'backgroundColor', 'padding', 'borderRadius')).toEqual([CLEAR, '0px', '0px']);
+    }
+  });
+
+  test(`Features groups Needs you and the stages into two panels at ${width}px`, async ({ page }) => {
+    await useBackground(page, width);
+    // A second project with nothing in it, to filter everything out with.
+    await page.route('**/api/new-thread*', route => route.fulfill({ json: {
+      machine: 'hub', machines: ['hub'], default_folder: '/tmp', saved: [], found: [{ name: 'quiet', path: '/tmp/quiet' }], previous: [],
+    } }));
+    const open = async () => { await page.goto(`${ctx.server.url}/app/projects`); await active(page); await expect(page.locator('.v-group')).toHaveCount(6); };
+    await open();
+    await expect(page.locator('#needs')).toBeHidden();
+    await ctx.post(thread.id, { kind: 'question', fits: 'Planning', question: 'Which layout?', leaning: 'a', why: 'Less noise.',
+      options: [{ id: 'a', label: 'Grouped', consequence: 'Calm' }, { id: 'b', label: 'Loose', consequence: 'Busy' }] });
+    for (const mode of ['dark', 'light']) {
+      await setMode(page, mode);
+      await open();
+      await expect(page.locator('html')).toHaveAttribute('data-theme-mode', mode);
+      const needs = page.locator('#needs.v-needs'), features = page.locator('.v-features');
+      await expect(needs.locator('.need')).toHaveCount(1);
+      await panel(needs); await panel(features);
+      await expect(page.locator('.home-main')).toHaveCSS('background-color', CLEAR);
+      for (const head of await page.locator('.section-head').all()) expect(await css(head, 'backgroundColor', 'padding')).toEqual([CLEAR, '0px']);
+      inside(await box(needs.locator('.section-head')), await box(needs));
+      inside(await box(needs.locator('#needs-list')), await box(needs));
+      inside(await box(features.locator('.section-head')), await box(features));
+      inside(await box(features.locator('.stages-scroll')), await box(features));
+      expect((await box(features)).top).toBeGreaterThan((await box(needs)).bottom);
+      const emptyHead = page.locator('.v-group.empty .stage-head').first();
+      if (width === 1280) {
+        await expect(emptyHead).toBeVisible();
+        await expect(emptyHead).toHaveCSS('opacity', '1');
+        await expect(emptyHead).toHaveCSS('background-color', CLEAR);
+        expect(await emptyHead.evaluate(el => {
+          for (let node = el; node && node !== document.body; node = node.parentElement) if (Number(getComputedStyle(node).opacity) !== 1) return false;
+          return /^rgb\(/.test(getComputedStyle(el.closest('.v-features')).backgroundColor);
+        })).toBe(true);
+      } else {
+        await expect(page.locator('.v-group.empty').first()).toBeHidden();
+      }
+      await noOverflow(page);
+    }
+    if (width === 1280) {
+      await page.locator('.side-row', { hasText: 'quiet' }).click();
+    } else {
+      const value = await page.locator('#project-picker option').evaluateAll(opts => opts.find(o => o.textContent.includes('quiet'))?.value);
+      expect(value).toBeTruthy();
+      await page.locator('#project-picker').selectOption(value);
+    }
+    await panel(page.locator('#project-head'));
+    await expect(page.locator('#needs')).toBeHidden();
+    await expect(page.locator('#empty')).toBeVisible();
+    inside(await box(page.locator('#empty')), await box(page.locator('.v-features')));
+  });
+
+  test(`Agents groups its header and draws bolder tree lines at ${width}px`, async ({ page }) => {
+    const child = name => ({ name, role: 'worker', display_title: name, live: true, state: 'working', children: [] });
+    const session = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [child('wc-a-one'), child('wc-a-two')] };
+    const lead = { thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', counts: { total: 3, working: 3 }, session, asides: [], question_paths: [['wc-a-one', 'wc-a-lead']] };
+    let machines = [];
+    await useBackground(page, width);
+    await page.route('**/api/agents', route => route.fulfill({ json: { leads: [lead], machines } }));
+    const open = async () => { await page.goto(`${ctx.server.url}/app/agents?lead=a`); await expect(page.locator('.agents-tree [data-session]')).toHaveCount(3); };
+    const header = page.locator('.agents-header'), toolbar = page.locator('.agents-toolbar'), list = page.locator('.agents-children');
+    const ink = () => page.evaluate(() => { const e = document.createElement('i'); e.style.color = 'var(--ink-2)'; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; });
+    for (const mode of ['dark', 'light']) {
+      await setMode(page, mode);
+      machines = [{ machine: 'node-9', reachable: false }];
+      await open(); await active(page);
+      await expect(page.locator('html')).toHaveAttribute('data-theme-mode', mode);
+      await panel(header);
+      await panel(page.locator('.agent-unreachable'), '10px 14px', '10px');
+      for (const part of ['.agents-heading', '.agents-thread', '.agents-count', '.agents-finished-bar', '.agents-path-legend']) {
+        const piece = header.locator(part);
+        await expect(piece).toHaveCSS('background-color', CLEAR);
+        inside(await box(piece), await box(header));
+      }
+      if (width === 1280) {
+        await panel(toolbar, '6px', '10px');
+        await expect(toolbar.getByRole('button', { name: 'Full size' })).toHaveText('100%');
+        await expect(toolbar.getByRole('button')).toHaveCount(4);
+        const [h, t] = [await box(header), await box(toolbar)];
+        expect(t.left).toBeGreaterThanOrEqual(h.right);
+        expect(Math.abs(t.top - h.top)).toBeLessThanOrEqual(1);
+        for (const [selector, pseudo, side] of [['.agents-children', '::before', 'Left'], ['.agents-children > .agents-branch', '::before', 'Left'], ['.agents-children > .agents-branch', '::after', 'Top']]) {
+          const line = await page.locator(selector).first().evaluate((el, [p, s]) => { const c = getComputedStyle(el, p); return [c[`border${s}Width`], c[`border${s}Color`], c.filter]; }, [pseudo, side]);
+          expect(line.slice(0, 2), `${selector}${pseudo}`).toEqual(['2px', await ink()]);
+          expect(line[2]).toContain('drop-shadow');
+        }
+        const path = page.locator('.agents-path-overlay path').first();
+        await expect(path).toHaveCSS('stroke-width', '3px');
+        expect(await path.evaluate(el => getComputedStyle(el).filter)).toContain('drop-shadow');
+      } else {
+        await expect(toolbar).toBeHidden();
+        await solid(page.locator('.agents-back').first());
+        expect((await box(header)).top).toBeGreaterThanOrEqual((await box(page.locator('.agents-main > .agents-back'))).bottom);
+        await expect(list).toHaveCSS('border-left-width', '2px');
+        // This list carries the question path, so it keeps the warning colour.
+        await expect(list).toHaveClass(/question-path-line/);
+        expect(await list.evaluate(el => { const e = document.createElement('i'); e.style.color = 'var(--warn)'; el.append(e); const same = getComputedStyle(e).color === getComputedStyle(el).borderLeftColor; e.remove(); return same; })).toBe(true);
+        await list.evaluate(el => el.classList.remove('question-path-line'));
+        await expect(list).toHaveCSS('border-left-color', await ink());
+      }
+      await noOverflow(page);
+    }
+    // With no leads the page shows only its empty line, which needs its own surface.
+    await page.route('**/api/agents', route => route.fulfill({ json: { leads: [], machines: [] } }));
+    await page.goto(`${ctx.server.url}/app/agents`);
+    await panel(page.locator('#empty'), '10px 14px', '10px');
+    await page.route('**/api/agents', route => route.fulfill({ json: { leads: [lead], machines: [] } }));
+    await removeBackground(page);
+    await open();
+    await expect(page.locator('html')).not.toHaveClass(/background-active/);
+    await expect(page.locator('.agents-top')).toHaveCSS('flex-direction', 'column');
+    expect(await css(header, 'backgroundColor', 'padding')).toEqual([CLEAR, '0px']);
+    if (width === 1280) {
+      expect(await list.evaluate(el => getComputedStyle(el, '::before').borderLeftWidth)).toBe('1px');
+      expect((await box(toolbar)).top).toBeGreaterThanOrEqual((await box(header)).bottom);
+    } else {
+      await expect(list).toHaveCSS('border-left-width', '1px');
+    }
+  });
+}
+
+// A long title and a question path near the breakpoint and at a wide desktop, then Fit and a poll redraw.
+for (const width of [900, 1280]) test(`Agents header wraps at ${width}px and the question path stays aligned after Fit and a redraw`, async ({ page }) => {
+  const title = 'A very long thread title that keeps going about grouped background panels '.repeat(3) + 'unbroken'.repeat(30);
+  const worker = (name, children = []) => ({ name, role: 'worker', display_title: name, live: true, state: 'working', children });
+  const session = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [worker('wc-a-one', [worker('wc-a-deep')]), ...[2, 3, 4, 5, 6].map(n => worker(`wc-a-${n}`))] };
+  const lead = { thread_id: 'a', thread_title: title, lead_name: 'Alpha', project: 'project-a', stage: 'building', counts: { total: 8, working: 8 }, session, asides: [], question_paths: [['wc-a-deep', 'wc-a-one', 'wc-a-lead']] };
+  await useBackground(page, width);
+  let polls = 0;
+  await page.route('**/api/agents', route => { polls++; return route.fulfill({ json: { leads: [lead], machines: [] } }); });
+  await page.goto(`${ctx.server.url}/app/agents?lead=a`);
+  await expect(page.locator('.agents-path-overlay path')).toHaveCount(2);
+  // The first segment runs from the asking box's top to its parent's bottom.
+  const misalignment = () => page.evaluate(() => {
+    const overlay = document.querySelector('.agents-path-overlay'), path = overlay?.querySelector('path');
+    if (!path) return Infinity;
+    const at = length => { const p = path.getPointAtLength(length).matrixTransform(path.getScreenCTM()); return p; };
+    const from = at(0), to = at(path.getTotalLength());
+    const a = document.querySelector('[data-session="wc-a-deep"]').getBoundingClientRect(), b = document.querySelector('[data-session="wc-a-one"]').getBoundingClientRect();
+    return Math.max(Math.abs(from.x - a.left - a.width / 2), Math.abs(from.y - a.top), Math.abs(to.x - b.left - b.width / 2), Math.abs(to.y - b.bottom));
+  });
+  const usable = async () => {
+    const main = await box(page.locator('.agents-main')), header = await box(page.locator('.agents-header')), toolbar = await box(page.locator('.agents-toolbar'));
+    // Beside the header when the column has room, otherwise under it; never over it or past the column.
+    if (width === 1280) expect(toolbar.left).toBeGreaterThanOrEqual(header.right);
+    else expect(toolbar.top).toBeGreaterThanOrEqual(header.bottom);
+    inside(header, main); inside(toolbar, main);
+    expect(await page.locator('.agents-header').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect((await box(page.locator('.agents-thread'))).height).toBeGreaterThan(60);
+    for (const button of await page.locator('.agents-toolbar button').all()) inside(await box(button), toolbar);
+    await noOverflow(page);
+  };
+  await usable();
+  await page.getByRole('button', { name: 'Fit', exact: true }).click();
+  await expect(page.locator('.agents-zoom')).not.toHaveText('100%');
+  const zoom = await page.locator('.agents-zoom').textContent();
+  const seen = polls;
+  await page.evaluate(() => { window.oldTree = document.querySelector('.agents-tree'); });
+  await expect.poll(() => polls, { timeout: 12000 }).toBeGreaterThan(seen);
+  await expect.poll(() => page.evaluate(() => window.oldTree !== document.querySelector('.agents-tree'))).toBe(true);
+  await expect(page.locator('.agents-zoom')).toHaveText(zoom);
+  await expect.poll(misalignment).toBeLessThanOrEqual(2);
+  await usable();
+});
+
+test('the phone Settings root is one panel', async ({ page }) => {
+  await useBackground(page, 390);
+  for (const mode of ['dark', 'light']) {
+    await setMode(page, mode);
+    await page.goto(`${ctx.server.url}/app/settings`); await active(page);
+    await expect(page.locator('html')).toHaveAttribute('data-theme-mode', mode);
+    const root = page.locator('.cat-root');
+    await panel(root);
+    for (const part of ['h1', '.lede']) {
+      await expect(root.locator(`> ${part}`)).toHaveCSS('background-color', CLEAR);
+      inside(await box(root.locator(`> ${part}`)), await box(root));
+    }
+    inside(await box(root.locator('.category-list')), await box(root));
+    await noOverflow(page);
+  }
+});
 
 test('thread composer waits for thread data while appearance metadata remains slow', async ({ page }) => {
   let releaseChat, releaseAppearance, chatStarted, appearanceStarted;

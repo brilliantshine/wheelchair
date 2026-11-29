@@ -1,6 +1,6 @@
 /* The New thread screen. Tokens come from app.css. */
 .new-screen { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; display: flex; flex-direction: column; gap: 24px; }
-.new-screen > h1 { font-size: 22px; font-weight: 600; }
+#new-form > h1 { font-size: 22px; font-weight: 600; margin: 0 0 10px; }
 .new-screen h2 { font-size: 15px; font-weight: 600; }
 #new-form { display: flex; flex-direction: column; gap: 14px; }
 #new-form .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

@@ -149,13 +149,15 @@
 
     // Every DOM query goes through this mount's own root, never the container a later mount reuses.
     const root = h('div', { class: 'pt' },
-      h('div', {},
-        h(bound ? 'h2' : 'h1', { text: 'Project tools' }),
-        h('p', { class: 'lede', text: bound ? about : about + ' Pick a project to see and change them.' })),
-      !bound && h('div', { class: 'pt-picker' },
-        h('label', {}, h('span', { text: 'Machine' }), machineSel),
-        h('label', {}, h('span', { text: 'Project' }), projectSel)),
-      status, view);
+      h('div', { class: 'pt-head-group' },
+        h('div', {},
+          h(bound ? 'h2' : 'h1', { text: 'Project tools' }),
+          h('p', { class: 'lede', text: bound ? about : about + ' Pick a project to see and change them.' })),
+        !bound && h('div', { class: 'pt-picker' },
+          h('label', {}, h('span', { text: 'Machine' }), machineSel),
+          h('label', {}, h('span', { text: 'Project' }), projectSel)),
+        status),
+      view);
     container.replaceChildren(root);
 
     function setStatus(parts, bad) {
