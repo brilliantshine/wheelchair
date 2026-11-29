@@ -423,6 +423,9 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Machine-side project setup, cloning, browsing, and duplicate detection (§1) | `machine/lib/projects.js`, `machine/service.js`, `machine/API.md`, `machine/AGENTS.md`, `machine/test/projects-setup.test.js`, `machine/test/service.test.js` | standard | pending | `node --test machine/test/projects-setup.test.js machine/test/service.test.js` && `node --test machine/test/name-guard.test.js` | pending |
+| T2 | Hub routes for project setup, clone, browse, and duplicate-aware saved-dirs (§2) | `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/helpers/app-machine.js`, `viewer/test/project-setup.test.js` | standard | pending | `node --test viewer/test/project-setup.test.js viewer/test/app-new-thread.test.js viewer/test/app-remove-project.test.js` && `node --test machine/test/name-guard.test.js` | pending |
+| T3 | New thread setup/clone/browse/duplicate UI, Projects link, and browser specs (§3) | `viewer/pages/new.html`, `viewer/pages/new.css`, `viewer/pages/new.js`, `viewer/pages/projects.html`, `viewer/pages/projects.js`, `viewer/test/app-new-thread.spec.js`, `viewer/test/project-setup.spec.js`, `viewer/test/firefox-specs.js` | standard (claude / claude-sonnet-5-5) | pending | `npm --prefix viewer run test:browser -- project-setup.spec.js app-new-thread.spec.js browser.spec.js` && `node --test machine/test/name-guard.test.js` | pending |
 
 ## Log
 
