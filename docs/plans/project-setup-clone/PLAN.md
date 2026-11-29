@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: Where in the app should "New project" and "Clone from GitHub" live?
-- **Context:** Today the New thread screen (`viewer/pages/new.js`) has the project picker and a "Save another repository" form, while the Projects page (`viewer/pages/projects.js`) shows project threads and settings.
-- **Options:**
-  - `new-thread`: On the New thread screen (alongside picking an existing project), with a link from Projects.
-  - `both`: Built into both the New thread screen and the Projects page.
-  - `projects-only`: On the Projects page only, then picked from New thread.
-- **Recommendation:** `new-thread` — Starting a thread on a new machine is where the friction happens; keeping setup/clone there avoids duplicating UI while letting you start a thread right away.
-
 ### Q2: For a brand-new project folder, should wheelchair also create a GitHub repository?
 - **Context:** Today normal threads fetch `origin` and branch worktrees from `origin/<default>` (`machine/service.js:674-698,732-744`), and PRs push to `origin`. A local-only repo without an `origin` remote currently fails to start a normal thread.
 - **Options:**
@@ -47,6 +39,11 @@ Log and is deleted from here.
   - `prompt-before-route`: Pause and show a card/banner with the existing path and a button to switch to it.
 - **Recommendation:** `select-and-notify` — Keeps any draft message you typed on New thread, avoids extra clicks, and clearly tells you which existing copy was selected.
 
+### Q5: Agree the mockups
+- **Context:** Designer started for the New thread screen additions (new project setup, GitHub clone, and duplicate-detected state) at phone and desktop sizes.
+- **Options:** Approve mockups or request revisions.
+- **Recommendation:** Review and agree before finalizing the Spec.
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -61,6 +58,7 @@ Log and is deleted from here.
 | 1 | Default clone destination when folder is left blank is `<default_folder>/<repo-name>` (from the machine's Default project folder in Settings); if no default folder is set, require choosing/entering a destination folder. | Matches the user's request ("the folder to put it in, if unspecified, uses the repo name") using the machine's existing Default project folder setting. | defaulted |
 | 2 | Normalize GitHub URLs across HTTPS (`https://github.com/owner/repo[.git]`), SSH (`git@github.com:owner/repo[.git]`, `ssh://git@github.com/owner/repo[.git]`), and `owner/repo` shorthand into canonical lowercase `owner/repo` for validation, `gh` access checks, and duplicate matching. | Reuses the existing GitHub origin normalization pattern (`machine/service.js:99-104`) and avoids false negatives between HTTPS and SSH clones. | defaulted |
 | 3 | Validate GitHub URL accessibility via `gh repo view` (using the machine's `gh` auth) before cloning, and refuse non-GitHub URLs or inaccessible repos with a clear error before creating any folder. | Meets IDEA.md constraint that cloned URLs must be valid GitHub URLs accessible to the user's GitHub account, without leaving empty or broken folders behind. | defaulted |
+| 4 | Put "Start new project" and "Clone from GitHub" on the New thread screen (with a link from the Projects page). | Keeps project setup right where threads are started without duplicating UI across pages. | user |
 
 ## Spec
 
