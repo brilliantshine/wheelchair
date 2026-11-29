@@ -22,12 +22,15 @@ const shown = new Set([
   'needs',
   'done',
   'check',
+  'artifact',
   'diagram',
   'image',
   'file',
   'stub',
   'sudo',
 ]);
+
+const legacyKinds = new Set(['diagram']);
 
 const roles = {
   lesson: ['lead', 'sub-lead', 'worker', 'mapper'],
@@ -42,6 +45,7 @@ const roles = {
   needs: ['lead'],
   done: ['lead'],
   check: ['lead'],
+  artifact: ['lead'],
   diagram: ['lead'],
   image: ['lead', 'sub-lead'],
   file: ['lead'],
@@ -55,6 +59,7 @@ const roles = {
 };
 
 const text = (value) => typeof value === 'string' && value.trim().length > 0;
+const artifactName = (v) => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v) && !v.includes('..') && !v.endsWith('.');
 const dimension = (value) => Number.isInteger(value) && value >= 200 && value <= 2560;
 const line = (value) => text(value) && !/[\n\r]/.test(value);
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value);
@@ -169,8 +174,9 @@ const fields = {
       && (step.agent === 'matched' ? step.note === undefined
         : text(step.note) && step.note.length <= 300 && !/[\n\v\f\r\u0085\u2028\u2029]/.test(step.note)), 1) && value.length <= 6,
   },
+  artifact: { plan: text, artifact: artifactName, title: text, format: (value) => value === undefined || ['graph', 'form', 'html', 'mockup'].includes(value), width: (value) => value === undefined || dimension(value), height: (value) => value === undefined || dimension(value) },
   diagram: { plan: text, graph: text, title: text, format: (value) => value === undefined || ['graph', 'form', 'html', 'mockup'].includes(value), width: (value) => value === undefined || dimension(value), height: (value) => value === undefined || dimension(value) },
-  image: { path: (value) => text(value) && path.isAbsolute(value), title: text, mockup: (value) => value === undefined || (object(value) && Object.keys(value).length === 3 && text(value.graph) && dimension(value.width) && dimension(value.height)) },
+  image: { path: (value) => text(value) && path.isAbsolute(value), title: text, mockup: (value) => value === undefined || (object(value) && Object.keys(value).length === 3 && (Object.hasOwn(value, 'artifact') ? artifactName(value.artifact) : text(value.graph)) && dimension(value.width) && dimension(value.height)) },
   file: { path: (value) => text(value) && path.isAbsolute(value), title: text },
   stub: {
     title: text,
@@ -218,7 +224,7 @@ function validate(kind, card, role, options = {}) {
   for (const [key, check] of Object.entries(spec)) {
     if (!check(card[key])) return { ok: false, reason: `invalid or missing field: ${key}` };
   }
-  if (kind === 'diagram' && (card.format === 'mockup' ? !dimension(card.width) || !dimension(card.height) : card.width !== undefined || card.height !== undefined)) return { ok: false, reason: 'width and height are required only for mockup diagrams' };
+  if (['artifact', 'diagram'].includes(kind) && (card.format === 'mockup' ? !dimension(card.width) || !dimension(card.height) : card.width !== undefined || card.height !== undefined)) return { ok: false, reason: 'width and height are required only for mockup diagrams' };
   if (kind === 'stub' && card.duplicate !== undefined && card.adds_to === undefined) return { ok: false, reason: 'duplicate requires adds_to' };
   if (kind === 'stub' && card.adds_to !== undefined && (card.depends_on_parent || card.commits !== undefined)) return { ok: false, reason: "an addition can't depend on this thread's unmerged work; post your own stub" };
   if (kind === 'lesson' && ((card.action !== 'remove' && card.text === undefined) || (card.action !== 'add' && card.lesson === undefined) || (card.action === 'add' && card.lesson !== undefined) || (card.action === 'remove' && (card.text !== undefined || card.only_ai !== undefined || card.only_project !== undefined)))) return { ok: false, reason: 'invalid fields for lesson action' };
@@ -311,10 +317,18 @@ function post(urlText, token, body) {
   });
 }
 
-function checkGraphFile(card) {
+function cardFile(card, ext) {
   let top;
   try { top = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { top = process.cwd(); }
-  const filePath = path.join(top, 'docs', 'plans', card.plan, 'graphs', `${card.graph}.json`);
+  const base = path.join(top, 'docs', 'plans', card.plan);
+  if (card.kind === 'artifact') return path.join(base, 'artifacts', `${card.artifact}${ext}`);
+  const legacy = path.join(base, 'graphs', `${card.graph}${ext}`);
+  try { fs.statSync(legacy); } catch (error) { if (error.code === 'ENOENT') return path.join(base, 'artifacts', `${card.graph}${ext}`); }
+  return legacy;
+}
+
+function checkGraphFile(card) {
+  const filePath = cardFile(card, '.json');
   let bytes;
   try { bytes = fs.readFileSync(filePath); } catch { throw new Error(`graph file could not be read: ${filePath}`); }
   const { ClientError, parseJson, validateGraph } = require('../server.js');
@@ -323,7 +337,7 @@ function checkGraphFile(card) {
   } catch (error) {
     if (!(error instanceof ClientError)) throw error;
     const ids = Array.isArray(error.extra && error.extra.ids) && error.extra.ids.length ? ` (${error.extra.ids.join(', ')})` : '';
-    throw new Error(`graph file would not draw: ${error.code}${ids}: ${error.detail} See protocol/graphs.md; fix ${filePath} and post again`);
+    throw new Error(`graph file would not draw: ${error.code}${ids}: ${error.detail} See protocol/${card.kind === 'artifact' ? 'artifacts' : 'graphs'}.md; fix ${filePath} and post again`);
   }
 }
 
@@ -338,17 +352,15 @@ async function main(argv) {
   }
   const checked = validate(kind, card);
   if (!checked.ok) throw new Error(checked.reason);
-  if (kind === 'diagram' && card.format === 'mockup') {
-    let top;
-    try { top = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { top = process.cwd(); }
-    const filePath = path.join(top, 'docs', 'plans', card.plan, 'graphs', `${card.graph}.html`);
+  if (['artifact', 'diagram'].includes(kind) && card.format === 'mockup') {
+    const filePath = cardFile(checked.card, '.html');
     let stat;
     try { stat = fs.statSync(filePath); } catch { throw new Error('mockup file does not exist'); }
     if (!stat.isFile()) throw new Error('mockup file is not a regular file');
     if (stat.size > 2 * 1024 * 1024) throw new Error('mockup file exceeds 2 MiB');
   }
   // A graph the viewer would refuse to draw shows only its error in the thread, so refuse it here.
-  if (kind === 'diagram' && (card.format === undefined || card.format === 'graph')) checkGraphFile(card);
+  if (['artifact', 'diagram'].includes(kind) && (card.format === undefined || card.format === 'graph')) checkGraphFile(checked.card);
   const token = process.env.WHEELCHAIR_SESSION_TOKEN;
   if (!token) throw new Error('WHEELCHAIR_SESSION_TOKEN is required');
   // The service listens on its tailnet address only, and names it in each session's environment.
@@ -374,4 +386,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { blockingNeeds, fields, resolvable, retractable, roles, shown, truncateTitle, validate };
+module.exports = { blockingNeeds, fields, legacyKinds, resolvable, retractable, roles, shown, truncateTitle, validate };

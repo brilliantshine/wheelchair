@@ -69,3 +69,64 @@ test('hub discovers and stores the plan while checking mockup files', { timeout:
   thread.slug = undefined; await fs.writeFile(file, '<html></html>');
   const card = await acceptCard(hub, payload); assert.equal(thread.slug, 'p'); assert.deepEqual(card.mockup, image.mockup); assert.equal(thread.cards.length, 1);
 });
+
+test('artifact and image mockup schemas enforce canonical names and dimensions', () => {
+  const base = { plan: 'p', artifact: 'flow-1.v2', title: 'Flow' };
+  for (const format of [undefined, 'graph', 'form', 'html']) assert.ok(validate('artifact', { ...base, format }, 'lead').ok);
+  assert.ok(validate('artifact', { ...base, format: 'mockup', width: 200, height: 2560 }, 'lead').ok);
+  for (const artifact of ['bad name', 'a..b', 'trailing.', '../x', '', '.hidden']) assert.equal(validate('artifact', { ...base, artifact }, 'lead').ok, false);
+  for (const bad of [{ ...base, graph: 'flow' }, { ...base, format: 'mockup' }, { ...base, width: 200 }, { ...base, format: 'mockup', width: 200, height: 2561 }]) assert.equal(validate('artifact', bad, 'lead').ok, false);
+  assert.equal(validate('artifact', base, 'worker').ok, false);
+  const mockup = { artifact: 'screen', width: 390, height: 844 };
+  assert.ok(validate('image', { ...image, mockup }, 'lead').ok);
+  for (const bad of [{ ...mockup, graph: 'screen' }, { width: 390, height: 844 }, { ...mockup, artifact: 'bad name' }]) assert.equal(validate('image', { ...image, mockup: bad }, 'lead').ok, false);
+});
+
+test('CLI validates artifact graph and mockup files and falls back for legacy cards', async () => {
+  const dir = await makeTemp('artifact-cli-'); execFileSync('git', ['init', '-q', dir]);
+  const artifacts = path.join(dir, 'docs/plans/p/artifacts'); await fs.mkdir(artifacts, { recursive: true });
+  const file = path.join(dir, 'card.json');
+  const run = async (kind, card) => { await fs.writeFile(file, JSON.stringify(card)); return spawnSync(process.execPath, [path.resolve(__dirname, '../app/card.js'), kind, file], { cwd: dir, env: { ...process.env, WHEELCHAIR_SESSION_TOKEN: '' }, encoding: 'utf8' }).stderr; };
+  const base = { plan: 'p', artifact: 'flow', title: 'Flow' };
+  assert.match(await run('artifact', base), /graph file could not be read/);
+  await fs.writeFile(path.join(artifacts, 'flow.json'), '{');
+  assert.match(await run('artifact', base), /invalid-json.*protocol\/artifacts.md/);
+  await fs.copyFile(path.join(__dirname, 'fixtures/canonical.json'), path.join(artifacts, 'flow.json'));
+  assert.match(await run('artifact', base), /WHEELCHAIR_SESSION_TOKEN is required/);
+  assert.match(await run('diagram', { plan: 'p', graph: 'flow', title: 'Flow' }), /WHEELCHAIR_SESSION_TOKEN is required/);
+  for (const format of ['form', 'html']) assert.match(await run('artifact', { ...base, format }), /WHEELCHAIR_SESSION_TOKEN is required/);
+  const mockup = { ...base, format: 'mockup', width: 390, height: 844 };
+  assert.match(await run('artifact', mockup), /mockup file does not exist/);
+  await fs.writeFile(path.join(artifacts, 'flow.html'), Buffer.alloc(2 * 1024 * 1024 + 1));
+  assert.match(await run('artifact', mockup), /exceeds 2 MiB/);
+  await fs.writeFile(path.join(artifacts, 'flow.html'), '<html></html>');
+  assert.match(await run('artifact', mockup), /WHEELCHAIR_SESSION_TOKEN is required/);
+  assert.match(await run('diagram', { ...diagram, graph: 'flow' }), /WHEELCHAIR_SESSION_TOKEN is required/);
+});
+
+test('hub registers artifacts, preserves legacy precedence and canonicalizes fallback cards', async () => {
+  const dir = await makeTemp('artifact-hub-'); const plan = path.join(dir, 'docs/plans/p');
+  const graphs = path.join(plan, 'graphs'), artifacts = path.join(plan, 'artifacts');
+  await fs.mkdir(graphs, { recursive: true }); await fs.mkdir(artifacts, { recursive: true });
+  for (const ext of ['json', 'html']) await fs.writeFile(path.join(artifacts, `screen.${ext}`), '{}');
+  const thread = { id: 'thread', slug: 'p', worktree: dir, project: dir, cards: [], pinned: {}, sessions: [] };
+  const session = { name: 'lead', role: 'lead' }; thread.sessions.push(session);
+  const plans = [], registered = [];
+  const hub = { updateThread: async (_, fn) => fn(thread), session: () => session, registerPlan: async (p) => plans.push(p), registerGraph: async (p) => registered.push(p) };
+  const post = (card) => acceptCard(hub, { ...card, thread_id: thread.id, session: session.name });
+  for (const format of [undefined, 'graph', 'form', 'html', 'mockup']) {
+    const card = await post({ kind: 'artifact', plan: 'p', artifact: 'screen', title: 'Screen', ...(format ? { format } : {}), ...(format === 'mockup' ? { width: 390, height: 844 } : {}) });
+    assert.equal(card.kind, 'artifact');
+  }
+  assert.deepEqual(registered, [path.join(artifacts, 'screen.json'), path.join(artifacts, 'screen.json')]);
+  let card = await post({ kind: 'diagram', plan: 'p', graph: 'screen', title: 'Screen' });
+  assert.equal(card.kind, 'artifact'); assert.equal(card.artifact, 'screen'); assert.equal(card.graph, undefined); assert.equal(registered.at(-1), path.join(artifacts, 'screen.json'));
+  card = await post({ ...image, kind: 'image' }); assert.deepEqual(card.mockup, { artifact: 'screen', width: 390, height: 844 });
+  await fs.writeFile(path.join(graphs, 'screen.json'), '{}'); await fs.writeFile(path.join(graphs, 'screen.html'), '{}');
+  card = await post({ kind: 'diagram', plan: 'p', graph: 'screen', title: 'Screen' }); assert.equal(card.kind, 'diagram'); assert.equal(registered.at(-1), path.join(graphs, 'screen.json'));
+  card = await post({ ...image, kind: 'image' }); assert.deepEqual(card.mockup, image.mockup);
+  card = await post({ ...image, kind: 'image', mockup: { artifact: 'screen', width: 390, height: 844 } }); assert.equal(card.mockup.artifact, 'screen');
+  await fs.unlink(path.join(artifacts, 'screen.html')); await fs.symlink(path.join(graphs, 'screen.html'), path.join(artifacts, 'screen.html'));
+  await assert.rejects(post({ ...image, kind: 'image', mockup: { artifact: 'screen', width: 390, height: 844 } }), /inside the artifacts directory/);
+  assert.ok(plans.every((p) => p === plan));
+});
