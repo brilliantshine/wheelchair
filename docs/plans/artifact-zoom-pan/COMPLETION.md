@@ -2,7 +2,13 @@
 slug: artifact-zoom-pan
 date: 2026-11-29
 implemented-by: standard / claude-sonnet-5-5 (T1, T4), light / gpt-6-luna (T2), standard / gpt-6.1-terra (T3)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: claude-sonnet-5-5 (T1, T4), gpt-6-luna (T2), gpt-6.1-terra (T3)
+  - round: 1
+    lane: gpt / gpt-6.2-sol
+    checks: claude-sonnet-5-5 (T1, T4), gpt-6-luna (T2), gpt-6.1-terra (T3)
 ---
 
 # Completion Report — Zoom, pan, and center for artifact viewing
@@ -70,4 +76,12 @@ Full-run summary (`bash test-support/full-run.sh`) will be appended below upon c
 
 ## Remediation rounds
 
-*(None yet.)*
+### Remediation 1
+
+- **Attempt 1 results:** `wc-495e9a4cef51-verifier-3` (`claude / claude-opus-5-5`) returned `VERDICT: PASS`; `wc-495e9a4cef51-verifier-5` (`gpt / gpt-6.2-sol`) returned `VERDICT: FAIL` with 2 gaps (see `REMEDIATION-1.md`).
+- **Fixes (`R1-1`, `standard / claude-sonnet-5-5`):**
+  1. Scoped viewport-only header and `@media (max-width: 600px)` rules in `viewer/pages/picture.css:8,48-52` to `.picture-page.has-viewport` (toggled in `viewer/pages/picture-viewport.js:44-47,263-264`), restoring pixel-identical 390×844 layout for forms, plain HTML, and graphs (`#download` right-aligned, no 6px shift). Added phone regression assertions in `viewer/test/app-picture-zoom.spec.js:680-687`.
+  2. Set `.picture-body.is-viewport > .spot-box .spot-text` height to `58px` (`viewer/pages/picture.css:45`) matching `mockup-phone-spot.html` and asserted it in `viewer/test/app-picture-zoom.spec.js:461`. Kept `Cancel spot comment`, `Download HTML`, and `Download` on a single row at 390px (a natural result of the app's `.btn.small` padding, matching `mockup-phone.html` and preserving 44px of canvas height).
+- **Re-validation (`R1-1`):**
+  - `npm --prefix viewer run test:browser -- test/app-picture-zoom.spec.js test/app-spot-comment.spec.js test/app-screenshot-view.spec.js test/app-mockups.spec.js test/app-pictures.spec.js`: `139 passed, 1 skipped` (exit 0).
+  - `node --test machine/test/name-guard.test.js`: `2 passed, 0 failed` (exit 0).
