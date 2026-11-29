@@ -1,6 +1,6 @@
 ---
 slug: projects-page
-status: ready-for-review
+status: approved
 created: 2026-11-28
 ---
 
@@ -41,6 +41,18 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ## Spec
 
+```mermaid
+flowchart TD
+  A["Open Projects (or old Features / Settings #tools link)"] --> B{"Project selected?"}
+  B -- "All projects" --> C["Show combined Needs you and six stage columns"]
+  B -- "Specific (machine, path)" --> D{"Active tab"}
+  D -- "Work" --> E["Show project Needs you and six stage columns"]
+  D -- "Settings" --> F["Verification default (path-keyed) and Project tools (bound to machine + path)"]
+  F --> G{"Project tools save in flight?"}
+  G -- "yes" --> H["Lock sidebar and phone project switcher until save finishes"]
+  G -- "no" --> I["Switching Work/Settings keeps tools mounted; switching projects cleans up and remounts"]
+```
+
 ### Mockups
 
 | Path | Screen / state | Size |
@@ -78,7 +90,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
      - **Live 5-second poll** (via `window.wcPoller`): fetch `GET /features`, `GET /threads?view=list`, `GET /sessions`, and `GET /settings` on initial load; on subsequent 5-second ticks, poll `GET /features`, `GET /threads?view=list`, `GET /sessions`, and `GET /settings/revision`, fetching full `GET /settings` only when `rev.settings !== lastSettingsRev` (matching `viewer/pages/settings.js:197-215` so unchanged settings do not re-run model subprocesses). Track **per-endpoint** monotonic sequence counters (`featuresSeq`, `threadsSeq`, `sessionsSeq`), each compared against its own last accepted sequence so fast `/features` responses never drop slower `/sessions` responses. Distinguish a failed `/sessions` request (network error or non-2xx) from a successful empty array: on failure, retain the previous machine list and discovery cache unchanged and do **not** trigger the empty-list `'hub'` fallback. **Order `/settings` snapshots using `settings_revision`** (same monotonic `boot:seq` check as `viewer/pages/settings.js:155-167`) and discard any older snapshot before applying `saved_dirs`, `default_project_folder`, or `project_verification`. **The latest accepted `/settings.saved_dirs` snapshot is the sole authority for saved-directory membership and custom names** (normalized to canonical machine key `'hub'` for the hub machine; when multiple saved entries share the same `(canonicalMachine, path)`, the first entry's custom name wins, matching `viewer/pages/new.js:46`), so directories added or removed in another tab update immediately.
      - **Discovery fetch** (`GET /new-thread?machine=<canonicalMachine>`): run only for **reachable** machines (`group.reachable === true` in `/sessions`; fall back to `'hub'` only when `/sessions` succeeds with an empty list, never when machines are listed as `reachable: false` or when `/sessions` failed). Trigger on initial load, whenever the set of reachable machine names changes, whenever `settings.default_project_folder` changes on an accepted `/settings` snapshot, and on a gentle 60-second periodic refresh for reachable machines (so newly cloned or moved repos appear without reload). Maintain a per-machine monotonic `discoverySeq` counter; on response, ignore stale responses where `seq !== latestSeq[machine]`, and **replace** (never merge) that machine's cached `found` and `previous` lists (do not cache `saved` from `/new-thread`; `/settings.saved_dirs` owns saved entries). When a machine becomes unreachable, increment its `discoverySeq` (invalidating any in-flight discovery) and clear its discovery-only `found`/`previous` cache while retaining any entries known from threads or `settings.saved_dirs`. If a reachable machine's `/new-thread` request fails or returns `found_error`, keep its existing thread/`saved_dirs` entries, do not block the rest of the page, and retry discovery for that failed machine on a 30-second backoff during poll ticks while it remains reachable until it succeeds.
    - Deduplicate entries by `(canonicalMachine, path)`.
-   - Compute `active` feature count (non-`done` features matching `(canonicalMachine, path)`) and `needs` count (items in `features.needs` whose thread matches `(canonicalMachine, path)`) per project.
+   - Compute `active` feature count (non-`done` features matching `(canonicalMachine, path)`) and `needs` count (items in `features.needs` whose thread matches `(canonicalMachine, path)`) per project by joining against `/threads` by thread ID. If a newly created feature or Needs you item arrives before its matching `/threads` summary, keep it visible in **All projects** and recompute project assignments and counts whenever either `/features` or `/threads` advances.
    - **Disambiguation (both sidebar and phone selector):** Show each project's folder basename (`base(path)`), or its saved-dir custom name if different. When two entries share the same display label:
      - If they are on different machines, display the machine display name beside/under the label.
      - If they are on the same machine with different exact paths (including trailing-slash variants such as `/repo` vs `/repo/`), display the **full exact `path`** verbatim so every colliding row is visibly distinct in both the desktop sidebar and the phone selector.
@@ -143,7 +155,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
    - Remove `{ key: 'tools', ... }` from `CATEGORIES` and `tools: renderProjectTools` from the block renderer map in `viewer/pages/settings.js`.
    - Remove `projectToolsHost` and `renderProjectTools()` from `viewer/pages/settings.js`, and remove the `<script src="/wheelchair/assets/pages/project-tools.js" defer></script>` tag from `viewer/pages/settings.html`.
    - Keep the **Shared tools** category in Settings untouched (it is a global setting).
-   - In `parseHash()` / `readHash()` (and `hashchange`), when the hash is `#tools`, redirect to `/wheelchair/app/projects` via `window.location.replace('/wheelchair/app/projects')`.
+   - In `parseHash()` / `readHash()` (and `hashchange`), when the hash is `#tools`, redirect to `/wheelchair/app/projects?from=tools` via `window.location.replace('/wheelchair/app/projects?from=tools')` (matching §1.3 so Projects shows the one-line migration notice).
 
 ### 5. Non-goals
 
@@ -166,7 +178,7 @@ Update existing browser and Node tests that assert on the old Features page, Set
 - Verification default saving inside Projects → Settings (including shared-scope hint when multiple machines share a path, and `inFlightVerificationWrites` + `writeGen` poll guard).
 - Project tools bound mode without pickers inside Projects → Settings (including Retry on failed initial read).
 - Phone layout (`<= 600px`) with no horizontal overflow — list `app-project-tools.spec.js` (and any spec containing the Projects phone overflow test, if not already listed) in `viewer/test/firefox-specs.js` so both Chromium and Firefox run the phone scroll/overflow coverage per `CONTRIBUTING.md`.
-- Redirects from `/wheelchair/app/features` and `/wheelchair/app/settings#tools` to `/wheelchair/app/projects`, and New thread's updated verification settings link and copy.
+- Redirects from `/wheelchair/app/features` to `/wheelchair/app/projects` and from `/wheelchair/app/settings#tools` to `/wheelchair/app/projects?from=tools` (asserting the migration notice appears and `from=tools` is cleared), plus New thread's updated verification settings link and copy.
 
 Targeted validation commands (no whole-suite or full-run commands here; the full run runs before push):
 
@@ -180,6 +192,8 @@ npx --prefix viewer playwright test --config=viewer/playwright.config.js viewer/
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | A mistyped or stale hand-edited deep-link URL (`?machine=X&project=/nonexistent`) synthesizes a catalog entry showing a Project tools read error with Retry until the user switches away | Rare path (`realism.md`): hand-edited/mistyped URLs are outside normal use; synthesizing entries for direct URLs and live refreshes protects real bookmarks and open drafts | review-round-5 |
+| A hand-constructed hub-hostname deep link whose initial `/sessions` request fails before a user opens a Project tools draft and `/sessions` later recovers could remount under `'hub'` | Rare path (`realism.md`): app links always emit `?machine=hub`, so a raw-hostname link plus initial `/sessions` failure plus editing a draft before recovery requires three unlikely things together | review-round-6 |
+| Another tab updating `project_verification` whose poll snapshot arrives during a sub-second window of a failing local verification save could advance `lastSettingsRev` while skipping verification reconciliation until the next settings change or reload | Rare path (`realism.md`): requires a concurrent cross-tab edit arriving inside the exact sub-second window of a failing local save | review-round-6 |
 
 ## Check Once Built
 
@@ -297,7 +311,7 @@ npx --prefix viewer playwright test --config=viewer/playwright.config.js viewer/
 
 ### Round 6 — 2026-11-28
 
-**Lanes:** pending launch.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 5:**
 - Spec §1.3 & §2.3: redirect `#tools` to `/wheelchair/app/projects?from=tools` with a dismissible one-line notice; wait for initial `/sessions` response (or failure) to resolve non-`'hub'` deep-link machine alias before mounting Project tools.
@@ -306,6 +320,11 @@ npx --prefix viewer playwright test --config=viewer/playwright.config.js viewer/
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Spec §4.2 still redirected `#tools` to `/wheelchair/app/projects` without `?from=tools`, disagreeing with §1.3 | upheld | Updated §4.2 to redirect to `/wheelchair/app/projects?from=tools` |
+| mechanics | major | Failed first `/sessions` on a hub-hostname deep link could mount Project tools under raw hostname and lose a draft when `/sessions` later recovers | accepted-risk | Rare path per `realism.md` (app links always emit `?machine=hub`; requires raw-hostname link + initial `/sessions` failure + editing draft before recovery); recorded in Accepted Risks |
+| mechanics | major | Cross-tab verification change arriving during a failing local verification save could advance `lastSettingsRev` while skipping verification reconciliation | accepted-risk | Rare path per `realism.md` (requires cross-tab edit arriving inside the sub-second window of a failing local save); recorded in Accepted Risks |
+| mechanics | minor | Spec §4.2 `#tools` redirect disagreed with §1.3 and §7 test should assert the migration notice | upheld | Aligned §4.2 to `?from=tools` and updated §7 test list |
+| mechanics | minor | Unmatched `/features` items arriving before `/threads` need explicit All projects visibility and recomputation when either snapshot advances | upheld | Added join/recompute rule in Spec §2.2 |
 
 ## Prior Work
 
@@ -324,3 +343,4 @@ npx --prefix viewer playwright test --config=viewer/playwright.config.js viewer/
 - 2026-11-28: Triaged Round 1 (11 upheld, 1 check-once-built); updated Spec and prepared Round 2.
 - 2026-11-28: Triaged Round 2 (10 upheld); updated Spec and prepared Round 3.
 - 2026-11-28: Triaged Round 3 (6 upheld, 1 major); applied all fixes and paused at 3-round review budget with a `needs` card for Collin.
+- 2026-11-28: Collin confirmed save-lock behavior (Decision #14); triaged Rounds 4–6. Round 6 clean (3 minor fixed, 2 rare-path accepted-risk). Drew Spec Mermaid diagram, ran Ready check (`wc.js session list` ok, `codex/preflight.sh` ok: 30h remaining), set `status: approved`.
