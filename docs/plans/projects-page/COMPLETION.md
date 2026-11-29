@@ -2,7 +2,13 @@
 slug: projects-page
 date: 2026-11-28
 implemented-by: claude / standard (claude-sonnet-5-5), gpt / light (gpt-6-luna), gpt / standard (gpt-6.1-terra)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: claude / standard (claude-sonnet-5-5), gpt / light (gpt-6-luna), gpt / standard (gpt-6.1-terra)
+  - round: 1
+    lane: gpt / gpt-6.2-sol
+    checks: claude / standard (claude-sonnet-5-5), gpt / light (gpt-6-luna), gpt / standard (gpt-6.1-terra)
 ---
 
 # Completion Report — Rework Features into Projects
@@ -76,4 +82,13 @@ Accepted Risks from `PLAN.md`:
 
 ## Remediation rounds
 
-(None yet.)
+### Remediation 1 (after verification attempt 1 on `8068bc5a`)
+
+- **R1** (`claude / standard`, `claude-sonnet-5-5`, commit `8d5cb50f`):
+  - Styled bound Project tools `.lede` as a 12px dim hint matching the approved Settings mockups (`viewer/pages/views.css:84`).
+  - Normalized raw-hostname `selection.machine` to `'hub'` upon `/sessions` recovery when `!busy` (`viewer/pages/projects.js:524-533`).
+  - Avoided advancing `lastSettingsRev` when `verification` reconciliation is skipped during an active/spanning write, and cleared `lastSettingsRev` on failed save so the next poll reconciles (`viewer/pages/projects.js:420,571-575`).
+- **R2** (`gpt / standard`, `gpt-6.1-terra`, commit `e02b9da8`):
+  - Replaced removed `tools` category with `shared-tools` in `viewer/test/background-settings-surfaces.spec.js`.
+  - Added regression tests for raw-hostname sidebar selection recovery (`viewer/test/app-views.spec.js:755`) and dropped committed verification save reconciliation (`viewer/test/app-verification-options.spec.js`).
+  - Validation: `npx --prefix viewer playwright test --config=viewer/playwright.config.js viewer/test/background-settings-surfaces.spec.js viewer/test/app-views.spec.js viewer/test/app-verification-options.spec.js` — `128 passed, 32 skipped, 0 failed` (Chromium + Firefox).
