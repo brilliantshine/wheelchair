@@ -1,6 +1,6 @@
 ---
 slug: projects-page
-status: approved
+status: implementing
 created: 2026-11-28
 ---
 
