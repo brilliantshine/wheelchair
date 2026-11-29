@@ -33,6 +33,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }, { id: 'default-gpt', cli: 'codex', logged_in: true }],
   };
   const initialStatus = structuredClone(status);
+  const projectSetupReplies = {};
   const handoffReplies = {};
   const planReplies = {};
   let keptUploads;
@@ -89,6 +90,13 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     const write = ['POST', 'PUT'].includes(request.method);
     const input = write ? await readBody(request) : {};
     calls.push({ method: request.method, path: url.pathname, body: input });
+    if (/^\/v1\/projects\/(browse|check-duplicate|clone|init)$/.test(url.pathname)) {
+      const key = url.pathname.split('/').pop();
+      let reply = projectSetupReplies[key] ?? (key === 'check-duplicate' ? { duplicate: false } : { status: 404, body: { error: 'not found' } });
+      if (Array.isArray(reply)) reply = reply.shift();
+      if (typeof reply === 'function') reply = await reply(input, url);
+      return send(response, reply.status || 200, reply.body === undefined ? reply : reply.body);
+    }
     if (request.method === 'POST' && /^\/v1\/shared-keys\/(read|save|remove)$/.test(url.pathname)) {
       const reply = sharedKeysReplies[url.pathname.split('/').pop()] || { status: 200, body: {} };
       response.writeHead(reply.status, { 'content-type': 'application/json' });
@@ -192,7 +200,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     planReplies,
     get keptUploads() { return keptUploads; },
     set keptUploads(value) { keptUploads = value; },
-    projectToolsReplies, sharedKeysReplies,
+    projectToolsReplies, sharedKeysReplies, projectSetupReplies,
     status,
     get dropNextStart() { return dropNextStart; },
     set dropNextStart(value) { dropNextStart = value === true ? 1 : Number(value) || 0; },
@@ -220,7 +228,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     set preview(value) { preview = { ...preview, ...value }; },
     reset() {
       sessions.clear(); calls.length = 0; uploads.clear();
-      for (const object of [status, handoffReplies, planReplies, projectToolsReplies, sharedKeysReplies]) {
+      for (const object of [status, handoffReplies, planReplies, projectToolsReplies, sharedKeysReplies, projectSetupReplies]) {
         for (const key of Object.keys(object)) delete object[key];
       }
       Object.assign(status, structuredClone(initialStatus));
