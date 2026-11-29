@@ -10,7 +10,12 @@ hooks_state() {
   fi
 }
 before=$(hooks_state)
-node --test "$(dirname "$0")"/*.test.js
+node_concurrency=$(node "$(dirname "$0")/../../test-support/node-concurrency.js")
+if [[ $# -eq 0 ]]; then
+  node --test --test-concurrency="$node_concurrency" "$(dirname "$0")"/*.test.js
+else
+  node --test --test-concurrency="$node_concurrency" "$@"
+fi
 after=$(hooks_state)
 if [[ "$before" != "$after" ]]; then
   printf 'machine test suite modified %s (%s -> %s)\n' "$hooks_file" "$before" "$after" >&2
