@@ -1,6 +1,6 @@
 ---
 slug: background-panel-grouping
-status: implementing
+status: verifying
 created: 2026-11-28
 ---
 
@@ -248,7 +248,7 @@ node --test machine/test/name-guard.test.js
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|---|
 | T1 | Group Settings background panels across all 9 tabs, phone `.cat-root`, `holdPlace()` fallback, `.tpl` reset, Project tools `.pt-head-group` + `.pt-view > :not(:empty)`, CSS/comment cleanup, and Settings tests | `viewer/pages/settings.js`, `viewer/pages/settings.css`, `viewer/pages/project-tools.js`, `viewer/pages/theme-editor.js`, `viewer/pages/background.css` (Settings rules), `viewer/test/background-settings-surfaces.spec.js`, `viewer/test/app-settings-hold.spec.js`, `docs/plans/background-panel-grouping/reports/T1.md` | standard / claude-sonnet-5-5 | `wc-0a59ff683569-worker` | `npm --prefix viewer run test:browser -- background-settings-surfaces.spec.js background-editor.spec.js app-settings-hold.spec.js app-settings.spec.js app-project-tools.spec.js app-harnesses.spec.js app-accounts.spec.js` + `node --test machine/test/name-guard.test.js` | done |
-| T2 | Group New thread (`#new-form > h1` centered under `.background-active`, Saved directories separate), Agents (`.agents-top`, 2px connectors, Check Once Built #1), Features (`#needs.v-needs`, `.v-features`), and `background-rendering.spec.js` | `viewer/pages/new.html`, `viewer/pages/new.css`, `viewer/pages/agents.js`, `viewer/pages/features.html`, `viewer/pages/views.css`, `viewer/pages/background.css` (New/Agents/Features rules), `viewer/test/background-rendering.spec.js`, `docs/plans/background-panel-grouping/reports/T2.md` | standard / claude-sonnet-5-5 | `wc-0a59ff683569-worker-2` | `npm --prefix viewer run test:browser -- background-rendering.spec.js background-settings-surfaces.spec.js background-editor.spec.js app-settings-hold.spec.js app-settings.spec.js app-views.spec.js app-new-thread.spec.js app-project-tools.spec.js app-harnesses.spec.js app-accounts.spec.js` + `node --test machine/test/name-guard.test.js` | in-progress |
+| T2 | Group New thread (`#new-form > h1` centered under `.background-active`, Saved directories separate), Agents (`.agents-top`, 2px connectors, Check Once Built #1), Features (`#needs.v-needs`, `.v-features`), and `background-rendering.spec.js` | `viewer/pages/new.html`, `viewer/pages/new.css`, `viewer/pages/agents.js`, `viewer/pages/features.html`, `viewer/pages/views.css`, `viewer/pages/background.css` (New/Agents/Features rules), `viewer/test/background-rendering.spec.js`, `docs/plans/background-panel-grouping/reports/T2.md` | standard / claude-sonnet-5-5 | `wc-0a59ff683569-worker-2` | `npm --prefix viewer run test:browser -- background-rendering.spec.js background-settings-surfaces.spec.js background-editor.spec.js app-settings-hold.spec.js app-settings.spec.js app-views.spec.js app-new-thread.spec.js app-project-tools.spec.js app-harnesses.spec.js app-accounts.spec.js` + `node --test machine/test/name-guard.test.js` | done |
 
 ## Log
 
@@ -263,3 +263,9 @@ node --test machine/test/name-guard.test.js
 - 2026-11-28 — Choice: T1, `settings.css`: empty `.pt-shared > p.hint[role="status"]:empty` is hidden in both plain and background modes.
 - 2026-11-28 — Choice: T1, `background.css`: `.settings .sections` sidebar rules left unchanged (mockup's solid sidebar is not in Spec §1).
 - 2026-11-28 — T1 accepted (band: bigger-scout): merged `wc-0a59ff683569-w1` (`59648395`), re-ran all 7 Settings browser specs (619 passed, 3 skipped) and `name-guard.test.js` (2 passed), posted build screenshot vs `settings-ai-providers-desktop`.
+- 2026-11-28 — Choice: T2, `background.css` (Agents): `.agents-top` wraps (`flex-wrap: wrap`) and `.agents-header` uses `flex: 1 1 220px; max-width: max-content` (with `.agents-heading h2 { min-width: 0 }` and `.agents-toolbar` wrapping) because a strict single row overflowed the ~250px Agents column near 900px.
+- 2026-11-28 — Choice: T2, `background.css` (Features): desktop background mode boxes `.v-group` stage columns with `var(--panel-3)`, `minmax(125px)` grid, 24px `.home-main` gap, and 14px `.section-head` margin to match `features-desktop.html`.
+- 2026-11-28 — Choice: T2, `background.css` (Agents): header inner margins follow `agents-desktop.html`; `#empty.v-empty` is scoped to `.agents-view #empty.v-empty` to avoid double-boxing Features `#empty`, and `:empty { display: none; }` applies to `.agent-unreachable`.
+- 2026-11-28 — Choice: T2, `views.css`: plain-mode `.agents-header > .agents-path-legend` sits inside the header above the toolbar with `-5px 0 12px` margin.
+- 2026-11-28 — Choice: T2, `background-rendering.spec.js`: added an automated 900px/1280px long-title + question-path + Fit + redraw test covering Check Once Built #1.
+- 2026-11-28 — T2 accepted (band: bigger-scout): merged `wc-0a59ff683569-w2` (`5885f457`), re-ran all 10 browser specs (739 passed, 31 skipped) and `name-guard.test.js` (2 passed), posted 4 build screenshots vs mockups (`new-thread-desktop`, `new-thread-phone`, `agents-desktop`, `features-desktop`).
