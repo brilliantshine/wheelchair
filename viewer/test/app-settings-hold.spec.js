@@ -85,8 +85,9 @@ async function mock(page, state) {
 }
 
 let ctx;
-test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-test.afterEach(async () => { await ctx.close(); });
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.afterAll(async () => { await ctx?.close(); });
+test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
 const open = (page, hash) => page.goto(`${ctx.server.url}/app/settings#${hash}`);
 const waiting = { state: 'waiting', url: 'https://claude.example/login', wantsCode: true, logged_in: false };
 async function cardSetup(page, state) {

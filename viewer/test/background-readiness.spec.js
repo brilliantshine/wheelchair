@@ -4,8 +4,9 @@ const { test, expect } = require('@playwright/test');
 const { startServer } = require('./helpers/server');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
 let server;
-test.beforeEach(async () => { server = await startServer(); });
-test.afterEach(async () => { await server.stop(); });
+test.beforeAll(async () => { server = await startServer({ allowReset: true }); });
+test.beforeEach(async () => { await server.reset(); });
+test.afterAll(async () => { await server?.stop(); });
 
 async function signedIn(page) {
   await page.goto(`${server.url}/?token=${server.token}`);

@@ -10,15 +10,16 @@ const { signIn } = require('./helpers/app-threads-world');
 test.use({ viewport: { width: 390, height: 844 } });
 
 let ctx;
+test.beforeAll(async () => { ctx = await setup({ allowReset: true }); });
 test.beforeEach(async ({ page }) => {
-  ctx = await setup();
+  await ctx.reset();
   ctx.machine.projects = { found: [{ name: 'alpha', path: '/home/fake/code/alpha' }] };
   await signIn(page, ctx);
   await page.evaluate(() => fetch('/wheelchair/api/settings/preferences', {
     method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ default_project_folder: '~/code' }),
   }));
 });
-test.afterEach(async () => { await close(ctx); });
+test.afterAll(async () => { await close(ctx); });
 
 const open = (page) => page.goto(`${ctx.server.url}/app/new`);
 async function noSideScroll(page) {

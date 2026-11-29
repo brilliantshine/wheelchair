@@ -18,19 +18,21 @@ async function noSideScroll(page) {
   expect(wide).toBe(false);
 }
 
+let ctx; let bin;
+test.beforeAll(async () => {
+  bin = await makeTemp('browser-done-gh-');
+  await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\nprintf '%s' '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefOid":"${'a'.repeat(40)}"}'\n`, { mode: 0o755 });
+  const oldPath = process.env.PATH; process.env.PATH = `${bin}:${oldPath}`;
+  try { ctx = await startWorld({ allowReset: true }); } finally { process.env.PATH = oldPath; }
+});
+test.beforeEach(async () => { await ctx.reset(); });
+test.afterAll(async () => { await ctx?.close(); if (bin) await fs.rm(bin, { recursive: true, force: true }); });
+
 for (const [label, size] of SIZES) {
   test.describe(label, () => {
     test.use({ viewport: size });
-    let ctx;
-    test.beforeEach(async ({ page }) => {
-      const bin = await makeTemp('browser-done-gh-');
-      await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\nprintf '%s' '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefOid":"${'a'.repeat(40)}"}'\n`, { mode: 0o755 });
-      const oldPath = process.env.PATH; process.env.PATH = `${bin}:${oldPath}`;
-      try { ctx = await startWorld(); } finally { process.env.PATH = oldPath; }
-      await signIn(page, ctx);
-    });
+    test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
     test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
-    test.afterEach(async () => { await ctx.close(); });
 
     const open = (page, id) => page.goto(`${ctx.server.url}/app/thread?id=${id}`);
 
@@ -999,9 +1001,7 @@ for (const [label, size] of SIZES) {
 }
 
 test.describe('working indicator', () => {
-  let ctx;
-  test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-  test.afterEach(async () => { await ctx.close(); });
+  test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
 
   test('dots show under the chat and the list dot pulses while the lead is mid-turn', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });

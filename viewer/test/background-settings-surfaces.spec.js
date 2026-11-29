@@ -4,8 +4,9 @@ const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 let ctx;
-test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-test.afterEach(async () => { await ctx.close(); });
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.afterAll(async () => { await ctx?.close(); });
+test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
 
 // Which matches are hidden or have no opaque ancestor. Found and measured in one step in the
 // page: blocks repaint as answers arrive, and a node held across a repaint is detached, so its

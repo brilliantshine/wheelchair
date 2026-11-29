@@ -12,18 +12,20 @@ function fixture(t, failure = '') {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   for (const d of ['test-support/test', 'viewer/test', 'machine/test', 'sensitivity/test', 'codex/test', 'install/test', 'sudo-helper/test', 'bin']) fs.mkdirSync(path.join(dir, d), { recursive: true });
   fs.copyFileSync(source, path.join(dir, 'test-support/full-run.sh'));
+  fs.copyFileSync(path.resolve(__dirname, '../node-concurrency.js'), path.join(dir, 'test-support/node-concurrency.js'));
   fs.writeFileSync(path.join(dir, 'viewer/test/a.test.js'), '');
   fs.writeFileSync(path.join(dir, 'test-support/test/a.test.js'), '');
-  const stub = `#!/bin/bash\ncase "$0 $*" in\n *npm*) name=viewer-browser;;\n *viewer/test*) name=viewer-node;;\n *test-support/test*) name=test-support;;\n *machine/test*) name=machine;;\n *sensitivity/test*) name=sensitivity;;\n *codex/test*) name=codex;;\n *install/test*) name=install;;\n *) name=sudo-helper;;\nesac\nstop_stub() {\n  if [[ $name == viewer-browser ]]; then\n    deadline=$((SECONDS + 5))\n    while ! grep -q '^viewer-node stopped ' "$EVENTS" && (( SECONDS < deadline )); do sleep 0.1; done\n    sleep 1\n  fi\n  printf '%s stopped %s\\n' "$name" "$(date +%s%N)" >> "$EVENTS"\n  exit 143\n}\ntrap stop_stub TERM HUP\nprintf '%s start %s %s %s\\n' "$name" "$(date +%s%N)" "$$" "$0 $*" >> "$EVENTS"\nif [[ $name == viewer-browser ]]; then sleep \${BROWSER_SLEEP:-3} & else sleep \${OTHER_SLEEP:-1} & fi\nwait $!\nprintf '%s end %s\\n' "$name" "$(date +%s%N)" >> "$EVENTS"\n[[ $name != "$FAIL_SUITE" ]] || exit 7\n`;
+  const stub = `#!/bin/bash\nif [[ $1 == */node-concurrency.js ]]; then exec "${process.execPath}" "$@"; fi\ncase "$0 $*" in\n *npm*) name=viewer-browser;;\n *viewer/test*) name=viewer-node;;\n *test-support/test*) name=test-support;;\n *machine/test*) name=machine;;\n *sensitivity/test*) name=sensitivity;;\n *codex/test*) name=codex;;\n *install/test*) name=install;;\n *) name=sudo-helper;;\nesac\nstop_stub() {\n  if [[ $name == viewer-browser ]]; then\n    deadline=$((SECONDS + 5))\n    while ! grep -q '^viewer-node stopped ' "$EVENTS" && (( SECONDS < deadline )); do sleep 0.1; done\n    sleep 1\n  fi\n  printf '%s stopped %s\\n' "$name" "$(date +%s%N)" >> "$EVENTS"\n  exit 143\n}\ntrap stop_stub TERM HUP\nprintf '%s start %s %s %s\\n' "$name" "$(date +%s%N)" "$$" "$0 $*" >> "$EVENTS"\nif [[ $name == machine ]]; then printf 'machine concurrency %s\\n' "$WHEELCHAIR_NODE_CONCURRENCY" >> "$EVENTS"; fi\nif [[ $name == viewer-browser ]]; then sleep \${BROWSER_SLEEP:-3} & else sleep \${OTHER_SLEEP:-1} & fi\nwait $!\nprintf '%s end %s\\n' "$name" "$(date +%s%N)" >> "$EVENTS"\n[[ $name != "$FAIL_SUITE" ]] || exit 7\n`;
   for (const file of ['bin/npm', 'bin/node', 'bin/python3', 'machine/test/run.sh', 'sensitivity/test/run.sh', 'codex/test/run.sh', 'install/test/run.sh', 'sudo-helper/test/install-test.sh']) {
     fs.writeFileSync(path.join(dir, file), stub, { mode: 0o755 });
   }
   for (const args of [['init', '-q'], ['config', 'user.email', 'test@example.com'], ['config', 'user.name', 'Test'], ['add', '.'], ['commit', '-qm', 'fixture']]) assert.equal(spawnSync('git', args, { cwd: dir }).status, 0);
-  const env = { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, EVENTS: path.join(dir, 'events'), FAIL_SUITE: failure };
+  const env = { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, EVENTS: path.join(dir, 'events'), FAIL_SUITE: failure, WHEELCHAIR_FULL_RUN_LOCK: path.join(dir, 'full-run.lock') };
+  delete env.WHEELCHAIR_NODE_CONCURRENCY;
   return { dir, env, log: path.join(dir, 'logs') };
 }
-function run(f) {
-  const child = spawn('bash', ['test-support/full-run.sh', f.log], { cwd: f.dir, env: f.env });
+function run(f, options = {}) {
+  const child = spawn('bash', ['test-support/full-run.sh', f.log], { cwd: f.dir, env: f.env, ...options });
   let output = ''; child.stdout.on('data', d => output += d); child.stderr.on('data', d => output += d);
   const done = new Promise(resolve => child.on('close', (code, signal) => resolve({ code, signal, output })));
   return { child, done };
@@ -73,4 +75,75 @@ for (const signal of ['TERM', 'HUP']) test(`${signal} stops both suites`, async 
 test('dirty tracked tree is refused', async t => {
   const f = fixture(t); fs.appendFileSync(path.join(f.dir, 'viewer/test/a.test.js'), 'dirty');
   const result = await run(f).done; assert.equal(result.code, 2); assert.match(result.output, /refusing dirty/);
+});
+
+const hasFlock = spawnSync('sh', ['-c', 'command -v flock'], { stdio: 'ignore' }).status === 0;
+function second(f) { return { ...f, log: path.join(f.dir, 'logs2'), env: { ...f.env, EVENTS: path.join(f.dir, 'events2') } }; }
+async function queued(t, normal = false) {
+  if (!hasFlock) { t.skip('flock unavailable'); return; }
+  const f = fixture(t); Object.assign(f.env, normal ? { BROWSER_SLEEP: '2', OTHER_SLEEP: '0.3' } : { BROWSER_SLEEP: '20', OTHER_SLEEP: '20' });
+  const first = run(f, { detached: true });
+  t.after(() => { try { process.kill(-first.child.pid, 'SIGKILL'); } catch {} });
+  await until(() => events(f).includes('viewer-browser start') && events(f).includes('viewer-node start'), first.done);
+  const g = second(f); Object.assign(g.env, { BROWSER_SLEEP: '0.1', OTHER_SLEEP: '0.1' });
+  const waiter = run(g); let stderr = ''; waiter.child.stderr.on('data', d => stderr += d);
+  await until(() => stderr.includes('waiting for another full run'), waiter.done);
+  assert.match(stderr, new RegExp(`pid=${first.child.pid} commit=[0-9a-f]{40}`));
+  assert.equal(events(g), '');
+  return { f, g, first, waiter };
+}
+test('full runs sharing a lock execute serially', async t => {
+  const q = await queued(t, true); if (!q) return;
+  assert.equal((await q.first.done).code, 0);
+  assert.equal((await q.waiter.done).code, 0);
+  const firstEnds = [...events(q.f).matchAll(/^[^ ]+ end (\d+)/gm)].map(m => BigInt(m[1]));
+  const waiterStart = BigInt(events(q.g).match(/^[^ ]+ start (\d+)/m)[1]);
+  assert.ok(firstEnds.every(stamp => stamp < waiterStart));
+});
+test('queued TERM exits promptly without suites or summary', async t => {
+  const q = await queued(t); if (!q) return;
+  const start = Date.now(); q.waiter.child.kill('SIGTERM');
+  assert.notEqual((await q.waiter.done).code, 0); assert.ok(Date.now() - start < 3000);
+  assert.equal(events(q.g), ''); assert.ok(!fs.existsSync(path.join(q.g.log, 'summary.txt')));
+  q.first.child.kill('SIGTERM'); await q.first.done;
+});
+test('active INT stops both suites before waiter starts', async t => {
+  const q = await queued(t); if (!q) return;
+  q.first.child.kill('SIGINT'); await q.first.done; assert.equal((await q.waiter.done).code, 0);
+  const stamp = (e, name, action) => BigInt(e.split('\n').find(x => x.startsWith(`${name} ${action} `)).split(' ')[2]);
+  for (const name of ['viewer-browser', 'viewer-node']) assert.ok(stamp(events(q.f), name, 'stopped') < stamp(events(q.g), 'viewer-node', 'start'));
+});
+test('killing holder releases lock', async t => {
+  const q = await queued(t); if (!q) return;
+  q.first.child.kill('SIGKILL');
+  assert.equal((await q.waiter.done).code, 0);
+  for (const line of events(q.f).split('\n')) {
+    const match = line.match(/^(?:viewer-browser|viewer-node) start \d+ (\d+)/);
+    if (match) {
+      const pgid = Number(spawnSync('ps', ['-o', 'pgid=', '-p', match[1]], { encoding: 'utf8' }).stdout.trim());
+      if (pgid > 0) { try { process.kill(-pgid, 'SIGKILL'); } catch {} }
+    }
+  }
+  await q.first.done;
+});
+test('tracked edit while queued is refused after admission', async t => {
+  const q = await queued(t); if (!q) return;
+  fs.appendFileSync(path.join(q.f.dir, 'viewer/test/a.test.js'), 'dirty');
+  q.first.child.kill('SIGTERM'); await q.first.done;
+  assert.equal((await q.waiter.done).code, 2); assert.equal(events(q.g), '');
+  assert.ok(!fs.existsSync(path.join(q.g.log, 'summary.txt')));
+});
+test('runs without flock', async t => {
+  const f = fixture(t); const bin = path.join(f.dir, 'no-flock'); fs.mkdirSync(bin);
+  for (const name of ['bash', 'git', 'mkdir', 'dirname', 'rm', 'sleep', 'date', 'grep', 'cat']) {
+    const found = spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim();
+    if (found) fs.symlinkSync(found, path.join(bin, name));
+  }
+  f.env.PATH = `${f.dir}/bin:${bin}`; f.env.WHEELCHAIR_NODE_CONCURRENCY = '3';
+  Object.assign(f.env, { BROWSER_SLEEP: '0.1', OTHER_SLEEP: '0.1' });
+  const result = await run(f).done; assert.equal(result.code, 0, result.output);
+  assert.ok(fs.existsSync(path.join(f.log, 'summary.txt')));
+  assert.match(events(f), /viewer-node start .*--test-concurrency=3/);
+  assert.match(events(f), /test-support start .*--test-concurrency=3/);
+  assert.match(events(f), /machine concurrency 3/);
 });

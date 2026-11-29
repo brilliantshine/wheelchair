@@ -2,8 +2,12 @@
 const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 
+let ctx;
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.beforeEach(async () => { await ctx.reset(); });
+test.afterAll(async () => { await ctx?.close(); });
+
 test('selection, aside links, rebuilding and finishing', async ({ page }) => {
-  const ctx = await startWorld();
   try {
     const made = await ctx.make({ cli: 'claude' });
     const now = new Date().toISOString();
@@ -41,11 +45,10 @@ test('selection, aside links, rebuilding and finishing', async ({ page }) => {
     await page.getByRole('button', { name: 'Done, back to your question' }).click(); await expect.poll(() => closed).toEqual({ outcome: 'done' });
     await page.setViewportSize({ width: 390, height: 844 }); await page.locator('.aside-handoff').click(); await expect(page.locator('#aside-panel')).toBeVisible(); await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
     const box = await page.locator('.col-side').boundingBox(); expect(box.width).toBe(390); expect(box.height).toBe(844);
-  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); await ctx.close(); }
+  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); }
 });
 
 test('archiving makes all aside controls read-only and hides creation controls', async ({ page }) => {
-  const ctx = await startWorld();
   try {
     const made = await ctx.make({ cli: 'claude' });
     const now = new Date().toISOString();
@@ -81,11 +84,10 @@ test('archiving makes all aside controls read-only and hides creation controls',
     await page.evaluate(() => { const node = document.querySelector('.bubble.assistant p').firstChild; const range = document.createRange(); range.selectNodeContents(node); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); document.dispatchEvent(new Event('selectionchange')); });
     await expect(page.locator('.aside-selection')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Ask about this message' })).toHaveCount(0);
-  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); await ctx.close(); }
+  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); }
 });
 
 test('a selection in the chat survives a card update and the chat catches up once it clears', async ({ page }) => {
-  const ctx = await startWorld();
   try {
     const made = await ctx.make({ cli: 'claude' });
     const now = new Date().toISOString();
@@ -101,11 +103,10 @@ test('a selection in the chat survives a card update and the chat catches up onc
     await expect(page.locator('#chat .card-progress')).toContainText('reviewers reading');
     await page.evaluate(() => getSelection().removeAllRanges());
     await expect(page.locator('#chat .card-progress')).toContainText('passed');
-  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); await ctx.close(); }
+  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); }
 });
 
 test('one copy of a pinned card holds its ids when the pins fold or open with chat text selected', async ({ page }) => {
-  const ctx = await startWorld();
   try {
     const made = await ctx.make({ cli: 'claude' });
     const now = new Date().toISOString();
@@ -125,5 +126,5 @@ test('one copy of a pinned card holds its ids when the pins fold or open with ch
     await expect(page.locator('#pinned .card-approval')).toHaveCount(1);
     expect(await targets()).toEqual([1, 1]);
     await expect(page.locator(`#pinned #card-${ap.id}`)).toHaveCount(1);
-  } finally { await page.evaluate(() => { try { localStorage.removeItem('wheelchair.pinsFolded'); } catch (e) {} }).catch(() => {}); await page.unrouteAll({ behavior: 'ignoreErrors' }); await ctx.close(); }
+  } finally { await page.evaluate(() => { try { localStorage.removeItem('wheelchair.pinsFolded'); } catch (e) {} }).catch(() => {}); await page.unrouteAll({ behavior: 'ignoreErrors' }); }
 });

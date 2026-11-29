@@ -8,8 +8,10 @@ const { startWorld, signIn } = require('./helpers/app-threads-world');
 const fixtures = path.join(__dirname, 'fixtures/background-browser');
 let ctx, thread, plan, graph;
 
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.afterAll(async () => { await ctx?.close(); });
 test.beforeEach(async ({ page }) => {
-  ctx = await startWorld();
+  await ctx.reset();
   thread = await ctx.make({ cli: 'claude' });
   await ctx.transcript(thread.id);
   plan = path.join(ctx.state, 'worktree/docs/plans/dark');
@@ -25,7 +27,6 @@ test.beforeEach(async ({ page }) => {
   const response = await page.request.get(`${ctx.server.url}/api/threads/${thread.id}/chat?token=${ctx.server.token}`);
   expect(response.ok()).toBeTruthy();
 });
-test.afterEach(async () => { await ctx.close(); });
 
 async function settings(page) {
   await page.goto(`${ctx.server.url}/app/settings#you`);

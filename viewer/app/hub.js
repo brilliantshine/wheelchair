@@ -52,6 +52,8 @@ class Hub {
     this.handoffStatusAt = new Map();
     this.handoffInspect = new Map();
     this.nameQueue = Promise.resolve();
+    this.closed = false;
+    this.remotePlanPromises = new Set();
     const configuredRetry = Number(queueRetryInterval ?? process.env.WHEELCHAIR_QUEUE_RETRY_MS ?? 5_000);
     this.queueRetryInterval = Number.isFinite(configuredRetry) && configuredRetry > 0 ? configuredRetry : 5_000;
     const grace = Number(quietGraceMs ?? process.env.WHEELCHAIR_QUIET_GRACE_MS ?? 30_000);
@@ -90,34 +92,44 @@ class Hub {
         catch (error) { console.error('Could not register plan:', error); }
       }
     }
+    if (this.closed) return;
     require('./handoff-ops.js').startSweep(this);
     for (const [name, machine] of Object.entries(await this.state.machines())) {
       if (machine.last_seen) this.lastSeen.set(name, machine.last_seen);
     }
     const existing = (await this.allThreads()).filter((t) => !t.archived && !t.lead_name && t.sessions?.some((s) => s.role === 'lead')).sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
     for (const thread of existing) await this.saveWithLeadName(structuredClone(thread));
-    this.asideTimer = setInterval(() => this.allThreads().then((threads) => Promise.all([...threads.filter(require('./asides.js').needsPump).map((t) => require('./asides.js').pump(this, t.id, { fromTimer: true })), ...threads.filter((t) => t.pending_cancels?.length).map((t) => require('./asides.js').sweepCancels(this, t.id))])).catch(() => {}), 2000);
-    this.asideTimer.unref();
-    this.pollTimer = setInterval(() => this.pollDead().catch(() => {}), 10_000);
-    this.pollTimer.unref();
-    // A transient tmux/service failure leaves the message at the front of its queue. Retry
-    // independently of the hook or card that originally queued it.
-    this.queueRetryTimer = setInterval(() => this.retryQueues().then(() => require('./quiet.js').checkQuiet(this)).catch(() => {}), this.queueRetryInterval);
-    this.queueRetryTimer.unref();
-    // Spec: a waiting stub shows ready within ten minutes of the merge; a minute keeps the
-    // wait short for someone watching, at one gh call per waiting stub.
-    this.waitTimer = setInterval(() => Promise.all([this.pollWaiting(), this.pollMerged(), sessions.retryWaiting(this), sessions.releaseLimits(this)]).catch(() => {}), 60_000);
-    this.waitTimer.unref();
-    this.transcriptTimer = setInterval(() => this.pruneTranscripts(), 60_000);
-    this.transcriptTimer.unref();
-    this.usageTimer = setInterval(() => this.pollIdle().catch(() => {}), this.usagePollInterval ?? 60_000);
-    this.usageTimer.unref();
-    this.usageStartTimer = setTimeout(() => this.pollIdle().catch(() => {}), 30_000);
-    this.usageStartTimer.unref();
+    if (this.closed) return;
+    // Do not overlap a timer's work: its promise is the shutdown barrier.
+    const launch = (field, work) => {
+      if (this.closed || this[field]) return;
+      const promise = Promise.resolve().then(work).catch(() => {}).finally(() => { if (this[field] === promise) this[field] = null; });
+      this[field] = promise;
+    };
+    this.asideTimer = setInterval(() => { if (this.closed) return; launch('asidePromise', () => this.allThreads().then((threads) => Promise.all([...threads.filter(require('./asides.js').needsPump).map((t) => require('./asides.js').pump(this, t.id, { fromTimer: true })), ...threads.filter((t) => t.pending_cancels?.length).map((t) => require('./asides.js').sweepCancels(this, t.id))]))); }, 2000);
+    this.pollTimer = setInterval(() => { if (this.closed) return; launch('pollPromise', () => this.pollDead()); }, 10_000);
+    this.queueRetryTimer = setInterval(() => { if (this.closed) return; launch('queueRetryPromise', () => this.retryQueues().then(() => require('./quiet.js').checkQuiet(this))); }, this.queueRetryInterval);
+    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.all([this.pollWaiting(), this.pollMerged(), sessions.retryWaiting(this), sessions.releaseLimits(this)])); }, 60_000);
+    this.transcriptTimer = setInterval(() => { if (this.closed) return; launch('transcriptPromise', () => this.pruneTranscripts()); }, 60_000);
+    this.usageTimer = setInterval(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, this.usagePollInterval ?? 60_000);
+    this.usageStartTimer = setTimeout(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, 30_000);
+    for (const timer of [this.asideTimer, this.pollTimer, this.queueRetryTimer, this.waitTimer, this.transcriptTimer, this.usageTimer, this.usageStartTimer]) timer.unref();
     await this.allThreads().then((threads) => Promise.all(threads.filter((t) => t.pending_cancels?.length).map((t) => require('./asides.js').sweepCancels(this, t.id)))).catch(() => {});
-    this.pollMerged().catch(() => {});
+    if (this.closed) return;
+    launch('mergePollPromise', () => this.pollMerged());
     await this.pollWaiting();
     await sessions.retryWaiting(this);
+  }
+
+  async close() {
+    this.closed = true;
+    for (const field of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'transcriptTimer', 'usageTimer', 'usageStartTimer', 'handoffSweepTimer']) {
+      clearTimeout(this[field]);
+      this[field] = null;
+    }
+    await Promise.allSettled([this.nameQueue, this.projectLeadChange, this.pollPromise, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.transcriptPromise, this.waitPromise, this.queueRetryPromise, this.handoffSweepPromise, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
+    await require('./auto-merge.js').settled(this);
+    require('./documents.js').clearCache();
   }
 
   machines() { return this.state.machines(); }
