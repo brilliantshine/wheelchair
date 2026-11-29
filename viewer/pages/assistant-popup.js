@@ -234,6 +234,9 @@
   function drawCard(c, card) {
     const data = c.data, T = threadApi(c);
     const box = el('div', 'wc-asst-card wc-asst-card-' + card.kind);
+    if (card.answered) box.classList.add('is-answered');
+    if (card.retracted_at) box.classList.add('is-retracted');
+    if (card.kind === 'question' && card.resolved_by) box.classList.add('is-resolved');
     box.dataset.card = card.id;
     const eyebrow = (t) => box.append(el('small', '', t));
     if (card.kind === 'question') {
