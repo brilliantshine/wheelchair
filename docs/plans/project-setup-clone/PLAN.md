@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q4: When a duplicate repo or project is detected, how should wheelchair route to the existing one?
-- **Context:** A duplicate can be found either by matching canonical GitHub remote (`owner/repo`, case-insensitive across HTTPS/SSH) when cloning, or by matching an already-known/canonicalized folder path (including symlinks) when setting up a folder.
-- **Options:**
-  - `select-and-notify`: Auto-select the existing project in the picker, show a clear notice with its path (and a link to its Projects page), and skip creating/cloning a duplicate.
-  - `redirect-projects`: Navigate directly to the Projects page for that existing project.
-  - `prompt-before-route`: Pause and show a card/banner with the existing path and a button to switch to it.
-- **Recommendation:** `select-and-notify` — Keeps any draft message you typed on New thread, avoids extra clicks, and clearly tells you which existing copy was selected.
-
 ### Q5: Agree the mockups
 - **Context:** Designer started for the New thread screen additions (new project setup, GitHub clone, and duplicate-detected state) at phone and desktop sizes.
 - **Options:** Approve mockups or request revisions.
@@ -45,6 +37,7 @@ Log and is deleted from here.
 | 4 | Put "Start new project" and "Clone from GitHub" on the New thread screen (with a link from the Projects page). | Keeps project setup right where threads are started without duplicating UI across pages. | user |
 | 5 | For a brand-new project from a folder, initialize git, make an initial commit, create a GitHub repo via `gh` (private by default, with a private/public toggle), and push `origin` so normal threads and PRs work immediately. | Normal wheelchair threads branch from `origin/<default>` and push PRs to GitHub; `gh` is already signed in on the machine. | user |
 | 6 | Accessible folders for duplicate detection (and discovery) are the machine's Default project folder scanned recursively up to 3 levels deep (skipping hidden folders, `node_modules`, and `.git` interiors), plus saved directories and previously used project paths on that machine. | Catches nested project layouts like `~/projects/personal/wheelchair` while staying strictly within configured accessible folders. | user |
+| 7 | When a duplicate repo or project is detected, auto-select the existing project in the New thread picker, show a clear notice with its path and a link to its Projects page, and skip creating or cloning a duplicate. | Preserves any draft message on New thread and avoids extra clicks while clearly showing which existing copy was selected. | user |
 
 ## Spec
 
