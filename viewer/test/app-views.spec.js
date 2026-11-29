@@ -750,3 +750,28 @@ test('settings snapshots reconcile saved projects in revision order', async ({ p
     await expect(page.locator('#side-projects')).not.toContainText('stale');
   } finally { release(); }
 });
+
+
+test('a sidebar selection made during a sessions failure normalizes when the hub returns', async ({ page }) => {
+  await page.addInitScript(() => { const original = window.setInterval; window.__ticks = []; window.setInterval = (fn, ms, ...args) => { if (ms === 5000) window.__ticks.push(fn); return original(fn, ms, ...args); }; });
+  let online = false;
+  const reads = [];
+  await page.route('**/api/sessions', r => online ? r.fulfill({ json: [{ machine: 'hearth', hub: true, reachable: true, sessions: [] }] }) : r.abort());
+  await page.route('**/api/settings', r => r.fulfill({ json: { settings_revision: 'boot:1', saved_dirs: [{ machine: 'hearth', path: '/recovery', name: 'recovery' }], project_verification: {} } }));
+  await page.route('**/api/new-thread*', r => r.fulfill({ json: { found: [{ path: '/recovery' }], previous: [] } }));
+  await page.route('**/api/project-tools/read', r => { reads.push(r.request().postDataJSON()); return r.fulfill({ status: 500, json: { error: 'fixture' } }); });
+  await openPage(page, context, '/app/projects');
+  const row = page.locator('#side-projects button[data-path="/recovery"]');
+  await expect(row).toHaveAttribute('data-machine', 'hearth');
+  await row.click();
+  await expect(page).toHaveURL(/machine=hearth/);
+  await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+  await expect.poll(() => reads.some(r => r.machine === 'hearth' && r.path === '/recovery')).toBe(true);
+  online = true;
+  await page.evaluate(() => window.__ticks.forEach(fn => fn()));
+  await expect(page).toHaveURL(/machine=hub/);
+  await expect(row).toHaveCount(1);
+  await expect(row).toHaveAttribute('data-machine', 'hub');
+  await expect(row).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => reads.some(r => r.machine === 'hub' && r.path === '/recovery')).toBe(true);
+});

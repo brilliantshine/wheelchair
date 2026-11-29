@@ -368,3 +368,34 @@ test('a settings poll spanning a completed verification write cannot restore the
     await expect(page.locator('#verify-levels').getByRole('radio', { name: 'Quick' })).toHaveAttribute('aria-checked', 'true');
   } finally { release(); }
 });
+
+
+test('a dropped committed verification response reconciles on the next poll', async ({ page }) => {
+  await page.addInitScript(() => { const original = window.setInterval; window.__ticks = []; window.setInterval = (fn, ms, ...args) => { if (ms === 5000) window.__ticks.push(fn); return original(fn, ms, ...args); }; });
+  let revision = 1, settingsCalls = 0, committed = false, release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/settings/revision', r => r.fulfill({ json: { settings: `boot:${revision}` } }));
+  await page.route('**/api/settings', r => { settingsCalls++; return r.fulfill({ json: { settings_revision: `boot:${revision}`, project_verification: committed ? { [STARFALL]: 'quick' } : {}, saved_dirs: [] } }); });
+  await page.route('**/api/settings/project-verification', async r => {
+    expect(r.request().postDataJSON()).toEqual({ project: STARFALL, verification: 'quick' });
+    committed = true; revision = 2;
+    await held;
+    await r.abort();
+  });
+  const radio = name => page.locator('#verify-levels').getByRole('radio', { name, exact: true });
+  try {
+    await go(page, `projects?machine=hub&project=${encodeURIComponent(STARFALL)}&tab=settings`);
+    await expect(radio('Full')).toHaveAttribute('aria-checked', 'true');
+    await radio('Quick').click();
+    await expect.poll(() => committed).toBe(true);
+    await page.evaluate(() => window.__ticks.forEach(fn => fn()));
+    await expect.poll(() => settingsCalls).toBeGreaterThanOrEqual(2);
+    await expect(radio('Quick')).toHaveAttribute('aria-checked', 'true');
+    release();
+    await expect(page.locator('#verify-status')).toHaveText('Could not reach the hub.');
+    await expect(radio('Full')).toHaveAttribute('aria-checked', 'true');
+    await page.evaluate(() => window.__ticks.forEach(fn => fn()));
+    await expect(radio('Quick')).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(() => settingsCalls).toBeGreaterThanOrEqual(3);
+  } finally { release(); }
+});
