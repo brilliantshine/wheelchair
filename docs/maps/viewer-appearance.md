@@ -1,5 +1,7 @@
 # Viewer appearance and settings
 
+**Historical:** covered files changed since the checked commit; use [theme-creator-runtime](theme-creator-runtime.md) for the rechecked theme overlap. Other claims below have not been rechecked.
+
 Checked against: `9517d3bc06afb8ca3f94c22ee760e8bf5ec48faf` (origin/main).
 Files covered: `viewer/pages/app.css`, `viewer/pages/*.css`, `viewer/pages/*.html`, `viewer/pages/background.js`, `viewer/pages/settings.js`, `viewer/pages/term-view.js`, `viewer/pages/agents.js`, `viewer/pages/picture-export.js`, `viewer/index.html`, `viewer/doc.html`, `viewer/signin.html`, `viewer/app/settings.js`, `viewer/app/state.js`, `viewer/app/background.js`, `viewer/app/routes.js`, `viewer/server.js`, `viewer/test/background*.js`, `viewer/test/firefox-specs.js`, `viewer/test/helpers/server.js`.
 

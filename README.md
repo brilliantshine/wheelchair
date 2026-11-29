@@ -1,4 +1,10 @@
-# wheelchair
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/logo-light.svg">
+    <img alt="wheelchair" src="docs/logo-light.svg" width="260" height="64">
+  </picture>
+</h1>
 
 wheelchair runs coding agents on your machine and lets you steer them from a browser or phone.
 

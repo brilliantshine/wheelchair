@@ -27,6 +27,7 @@ module.exports = [
   'app-assistant-popup.spec.js', // Horizontal scroll containment.
   'app-pictures.spec.js', // Artifact graph drawing.
   'app-verification-options.spec.js', // Horizontal scroll containment.
+  'app-remove-project.spec.js', // Phone layout and horizontal scroll containment.
   'app-picture-zoom.spec.js', // Zoom, pan and touch gestures on the picture page.
   'app-mockups.spec.js', // Mockup geometry and scroll.
 ];

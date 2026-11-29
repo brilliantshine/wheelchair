@@ -202,6 +202,60 @@ test.describe('assistant pop-up', () => {
     const dismissed = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/threads/${id}/cards/sys-needs/dismiss`));
     await needs.getByRole('button', { name: 'Dismiss' }).click();
     await dismissed;
+    await expect(needs).toHaveClass(/\bis-answered\b/);
+    await expect(needs).toContainText('Dismissed');
+    await expect(needs.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
+    await expect(needs).toHaveCSS('opacity', '0.6');
+  });
+
+  test('answered, resolved and retracted cards lose amber styling and dim to match the thread page', async ({ page }) => {
+    const id = await turnOn(page);
+    await seedAssistant(id, [['assistant', 'Cards follow', OLD]]);
+    await ctx.patch(id, (t) => {
+      t.cards.push(
+        { id: 'open-needs', kind: 'needs', system: true, blocking: false, title: 'Sessions ended', body: 'Stopped', at: '2030-01-01T01:00:00.000Z' },
+        { id: 'dismissed-needs', kind: 'needs', system: true, blocking: false, title: 'Sessions ended', body: 'Stopped earlier', answered: true, resolved_by: 'user', at: '2030-01-01T02:00:00.000Z' },
+        { id: 'answered-question', kind: 'question', question: 'Pick one?', options: [{ id: 'a', label: 'A', consequence: 'First' }], leaning: 'a', answered: true, answered_action: 'picked', answered_value: 'A', at: '2030-01-01T03:00:00.000Z' },
+        { id: 'resolved-question', kind: 'question', question: 'Resolved?', options: [{ id: 'a', label: 'A', consequence: 'First' }], leaning: 'a', answered: true, resolved_by: 'wc-demo-lead', resolved_note: 'Settled in chat', at: '2030-01-01T04:00:00.000Z' },
+        { id: 'retracted-needs', kind: 'needs', title: 'Old blocker', body: 'No longer needed', retracted_at: '2030-01-01T05:00:00.000Z', retracted_note: 'No longer relevant', at: '2030-01-01T05:00:00.000Z' }
+      );
+    });
+    await page.goto(`${ctx.server.url}/app/threads`);
+    await page.locator('.wc-asst-float').click();
+    const panel = page.locator('.wc-asst-panel');
+    const styleOf = (locator) => locator.evaluate((el) => {
+      const s = getComputedStyle(el);
+      const small = el.querySelector('small');
+      return { opacity: s.opacity, border: s.borderTopColor, bg: s.backgroundColor, label: small ? getComputedStyle(small).color : null };
+    });
+    const open = panel.locator('[data-card="open-needs"]');
+    const dismissed = panel.locator('[data-card="dismissed-needs"]');
+    const answeredQ = panel.locator('[data-card="answered-question"]');
+    const resolvedQ = panel.locator('[data-card="resolved-question"]');
+    const retracted = panel.locator('[data-card="retracted-needs"]');
+    await expect(open).toBeVisible();
+    await expect(dismissed).toHaveClass(/\bis-answered\b/);
+    await expect(answeredQ).toHaveClass(/\bis-answered\b/);
+    await expect(resolvedQ).toHaveClass(/\bis-answered\b/);
+    await expect(resolvedQ).toHaveClass(/\bis-resolved\b/);
+    await expect(retracted).toHaveClass(/\bis-retracted\b/);
+
+    const openStyle = await styleOf(open);
+    const dismissedStyle = await styleOf(dismissed);
+    const answeredQStyle = await styleOf(answeredQ);
+    const resolvedQStyle = await styleOf(resolvedQ);
+    const retractedStyle = await styleOf(retracted);
+
+    expect(openStyle.opacity).toBe('1');
+    for (const s of [dismissedStyle, answeredQStyle, resolvedQStyle, retractedStyle]) {
+      expect(s.border).not.toBe(openStyle.border);
+      expect(s.bg).not.toBe(openStyle.bg);
+      expect(s.label).not.toBe(openStyle.label);
+    }
+    expect(dismissedStyle.opacity).toBe('0.6');
+    expect(answeredQStyle.opacity).toBe('1');
+    expect(resolvedQStyle.opacity).toBe('0.6');
+    expect(retractedStyle.opacity).toBe('0.6');
   });
 
   const NOT_USED = 'GPT is set to Not used for heavy in Settings → Models';

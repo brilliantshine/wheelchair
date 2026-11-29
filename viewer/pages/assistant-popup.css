@@ -46,6 +46,9 @@
 .wc-asst-answer ul, .wc-asst-answer ol { margin: 3px 0 10px; padding-left: 20px; }
 .wc-asst-card { border: 1px solid var(--warn-line); background: var(--warn-tint); border-radius: 10px; padding: 14px; }
 .wc-asst-card small { color: var(--warn); letter-spacing: .06em; }
+.wc-asst-card.is-answered, .wc-asst-card.is-retracted { border-color: var(--line); background: var(--panel); }
+.wc-asst-card.is-answered small, .wc-asst-card.is-retracted small { color: var(--dim); }
+.wc-asst-card-needs.is-answered, .wc-asst-card-question.is-resolved, .wc-asst-card.is-retracted { opacity: 0.6; }
 .wc-asst-card h3 { font-size: 15px; margin: 6px 0; }
 .wc-asst-card p { color: var(--ink-2); margin: 4px 0; }
 .wc-asst-opt { display: block; width: 100%; text-align: left; margin: 6px 0 0; }

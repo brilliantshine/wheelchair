@@ -2699,6 +2699,7 @@
   function cancelBackgroundCandidate(v) {
     if (v.pendingImage) { v.pendingImage.src = ''; v.pendingImage = null; }
     if (v.pendingUrl) { URL.revokeObjectURL(v.pendingUrl); v.pendingUrl = null; }
+    v.pendingFilename = ''; v.pendingSize = 0;
   }
   function cancelBackgroundWork(v) {
     if (v.frame != null) { cancelAnimationFrame(v.frame); v.frame = null; }
@@ -2737,7 +2738,7 @@
     if (!file || v.saving) return;
     cancelBackgroundCandidate(v);
     v.baseRevision = bg.current().metadata?.revision ?? null;
-    const op = ++v.op; v.pending = true; v.error = ''; repaintBackground(v);
+    const op = ++v.op; v.pending = true; v.pendingFilename = file.name; v.pendingSize = file.size; v.error = ''; repaintBackground(v);
     let url;
     try {
       if (file.size > 25 * 1024 * 1024) { const error = new Error(); error.status = 413; throw error; }
@@ -2764,7 +2765,7 @@
     }
     finally {
       if (url) URL.revokeObjectURL(url);
-      if (backgroundVisit === v && op === v.op) { v.pendingUrl = null; v.pendingImage = null; v.pending = false; repaintBackground(v); }
+      if (backgroundVisit === v && op === v.op) { v.pendingUrl = null; v.pendingImage = null; v.pendingFilename = ''; v.pendingSize = 0; v.pending = false; repaintBackground(v); }
     }
   }
   const saveBackground = (v) => withLocalWrite(() => commitBackground(v));
@@ -2801,6 +2802,13 @@
     if (!v.dirty && m) v.renderedMeta = m;
     const opacity = v.dirty ? v.opacity : (m?.opacity ?? 35);
     const hasImage = v.dirty ? !!(v.image || v.imageId) : state.available;
+    const hasConfiguredImage = v.dirty ? !!(v.image || v.imageId) : !!(m?.image_url && !m.missing_image);
+    const activeFilename = v.pending && v.pendingFilename ? v.pendingFilename : v.filename;
+    const activeSize = v.pending && v.pendingFilename ? v.pendingSize : v.size;
+    const fileLabel = activeFilename
+      ? activeFilename + ' · ' + (activeSize / 1024 / 1024).toFixed(2) + ' MiB'
+      : (hasConfiguredImage ? 'Current background' : 'No file selected');
+    const fileButton = (activeFilename || hasConfiguredImage) ? 'Change…' : 'Browse…';
     const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', disabled: v.saving || !m, 'aria-label': 'Choose background image', onchange: e => selectBackground(v, e.target.files[0]) });
     const slider = h('input', { type: 'range', min: '0', max: '100', step: '1', value: String(opacity), disabled: v.saving || !hasImage || (!v.dirty && !state.ready), 'aria-label': 'Visibility' });
     const value = h('span', { text: opacity + '%' });
@@ -2819,9 +2827,14 @@
     });
     return h('div', { class: 'background-editor' },
       h('div', {}, h('h2', { text: 'Background Customization' }), h('p', { class: 'lede', text: 'Previews stay on this page. Save applies your background across devices.' })),
-      h('div', { class: 'box' }, h('label', {}, 'Choose an image', input),
-        v.filename && h('p', { class: 'hint', text: v.filename + ' · ' + (v.size / 1024 / 1024).toFixed(2) + ' MiB' }),
-        h('label', {}, 'Visibility ', value, slider),
+      h('div', { class: 'box' },
+        h('div', { class: 'bg-field' },
+          h('span', { class: 'bg-field-label', text: 'Choose an image' }),
+          h('label', { class: 'bg-file' },
+            input,
+            h('span', { class: 'bg-file-btn', 'aria-hidden': 'true', text: fileButton }),
+            h('span', { class: 'bg-file-name' + (!activeFilename && !hasConfiguredImage ? ' is-empty' : ''), text: fileLabel }))),
+        h('label', { class: 'bg-visibility' }, 'Visibility ', value, slider),
         h('div', { class: 'actions' },
           h('button', { id: 'background-save', type: 'button', class: 'primary', text: 'Save', disabled: !backgroundChanged(v) || v.pending || v.saving, onclick: () => saveBackground(v) }),
           h('button', { id: 'background-cancel', type: 'button', text: 'Cancel', disabled: !v.dirty || v.saving, onclick: () => { discardBackground(); bg.refresh(); repaintBackground(ensureBackground()); } }),

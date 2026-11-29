@@ -823,3 +823,46 @@ test('saving a theme in Settings updates an open Picture graph and its next PNG 
   expect(await page.evaluate(() => window.__notReloaded)).toBe(true);
   expect(await frame.locator('html').evaluate(() => window.__notReloaded)).toBe(true);
 });
+
+const CUSTOM_THEME = { id: 'custom-render', name: 'Render',
+  dark: { bg: '#101820', panel: '#202830', ink: '#eeeeee', line: '#46505a', accent: '#aabbcc' },
+  light: { bg: '#f1f2f3', panel: '#e4e5e6', ink: '#111111', line: '#a0a0a0', accent: '#123456' } };
+
+test('cached custom theme paints before body on app, standalone doc and graph', async ({ page }) => {
+  const { url } = await standalone(page, THEMED, {});
+  const { made, plan } = await seedThread(page);
+  expect((await page.request.get(`${ctx.server.url}/api/threads/${made.id}/chat?token=${ctx.server.token}`)).ok()).toBeTruthy();
+  const docUrl = `${ctx.server.url}/docs?plan=${encodeURIComponent(plan)}&file=PLAN.md`;
+  const saved = await setTheme(page, { mode: 'dark', preset: CUSTOM_THEME.id, custom: [CUSTOM_THEME] });
+  await page.addInitScript((theme) => {
+    localStorage.setItem('wc-theme-v1', JSON.stringify(theme));
+    new MutationObserver((_, observer) => {
+      if (!document.body) return;
+      observer.disconnect();
+      window.__customFirstPaint = { mode: document.documentElement.dataset.themeMode, bg: document.documentElement.style.getPropertyValue('--bg') };
+    }).observe(document, { childList: true, subtree: true });
+  }, saved);
+  await page.route('**/api/settings/theme', () => {});
+  for (const target of [`${ctx.server.url}/app/threads`, docUrl, url]) {
+    await page.goto(target, { waitUntil: 'domcontentloaded' });
+    expect(await page.evaluate(() => window.__customFirstPaint), target).toEqual({ mode: 'dark', bg: CUSTOM_THEME.dark.bg });
+  }
+});
+
+test('system custom theme follows OS and syncs to another open tab', async ({ page, context }) => {
+  test.setTimeout(60000);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const other = await context.newPage();
+  await other.emulateMedia({ colorScheme: 'dark' });
+  await other.goto(`${ctx.server.url}/app/threads`);
+  await expect.poll(() => other.evaluate(() => window.wcTheme?.current().metadata?.revision)).toBe(0);
+  const saved = await setTheme(page, { mode: 'system', preset: CUSTOM_THEME.id, custom: [CUSTOM_THEME] });
+  await page.evaluate(() => window.wcTheme.refresh());
+  await expect.poll(() => cssVar(page, '--bg')).toBe(CUSTOM_THEME.dark.bg);
+  await expect.poll(() => cssVar(other, '--bg'), { timeout: 25000 }).toBe(CUSTOM_THEME.dark.bg);
+  expect(await other.evaluate(() => window.wcTheme.current().metadata.revision)).toBe(saved.revision);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect.poll(() => cssVar(page, '--bg')).toBe(CUSTOM_THEME.light.bg);
+  await expect.poll(() => cssVar(page, '--accent')).toBe(CUSTOM_THEME.light.accent);
+  await other.close();
+});

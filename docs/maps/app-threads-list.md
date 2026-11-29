@@ -1,5 +1,7 @@
 # Map: the Threads list
 
+> Project catalog and removal-related paths were rechecked against `d42af89f3efc1b7a064b742f7bf345d05bd90410`; see [project catalog and retained state](project-catalog-removal.md). Other claims below retain their stated checked commits.
+
 Checked against: `7c380321f4556a08b63485203d613feeeae1f640` (origin/main)
 Files covered: `viewer/app/threads.js`, `viewer/app/routes.js`, `viewer/app/sessions.js`, `viewer/pages/threads.js`, `viewer/pages/threads.html`
 

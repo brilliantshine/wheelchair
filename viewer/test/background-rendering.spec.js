@@ -488,3 +488,29 @@ test('thread composer waits for thread data while appearance metadata remains sl
     await expect(page.locator('#chat .bubble.pending')).toContainText('queued');
   } finally { releaseChat(); releaseAppearance(); }
 });
+
+test('Settings loading indicator floats with text-shadow only when a background is active', async ({ page }) => {
+  const checkLoading = async (withBg) => {
+    let release, started;
+    const hold = new Promise(resolve => { release = resolve; });
+    const seen = new Promise(resolve => { started = resolve; });
+    await page.route('**/api/settings', async route => { started(); await hold; await route.continue().catch(() => {}); });
+    try {
+      await page.goto(`${ctx.server.url}/app/settings`);
+      await seen;
+      if (withBg) await active(page);
+      const loading = page.locator('#loading');
+      await expect(loading).toBeVisible();
+      await expect(loading).toHaveCSS('background-color', CLEAR);
+      if (withBg) expect(await loading.evaluate(el => getComputedStyle(el).textShadow)).not.toBe('none');
+      else await expect(loading).toHaveCSS('text-shadow', 'none');
+    } finally {
+      release();
+      await page.unroute('**/api/settings');
+    }
+    await expect(page.locator('#loading')).toHaveCount(0);
+  };
+  await checkLoading(false);
+  await useBackground(page, 1280);
+  await checkLoading(true);
+});
