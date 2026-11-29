@@ -37,6 +37,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 11 | Keep exact stored path strings (no trailing-slash trimming) for project identity and verification reads/writes; preserve the mounted Project tools host when toggling Work ↔ Settings on the same project; show an explicit shared-scope hint on Verification default when multiple machines share the same path | Fixes Round 1 review findings: prevents trailing-slash key mismatches, prevents losing open tool forms on tab switch, and makes path-keyed verification scope explicit across machines | review-round-1 |
 | 12 | Use `'hub'` as the canonical request key for the local hub machine (while displaying its friendly hostname in UI labels); make `/settings.saved_dirs` authoritative for saved-directory membership/names; replace (not merge) per-machine discovery snapshots with sequence guards; disambiguate same-machine collisions with full exact paths | Fixes Round 2 review findings: ensures Project tools shared-tools lookup matches hub, prevents stale saved dirs or out-of-order discovery responses, and distinguishes `/repo` vs `/repo/` | review-round-2 |
 | 13 | Lock project switching (sidebar rows and phone selector) while a Project tools save is in flight (`onBusyChange`), order `/settings` snapshots by `settings_revision`, and run discovery only for reachable machines | Fixes Round 3 review findings: preserves the old picker's save-lock so failed saves cannot silently drop edits, prevents out-of-order settings snapshots from re-triggering stale discovery, and aligns discovery with reachable machines | review-round-3 |
+| 14 | Confirmed locking project switching (sidebar and phone selector) while a Project tools save is in progress, while keeping Work ↔ Settings switching open on the same project | Collin explicitly chose the save-lock behavior on the review fork | user |
 
 ## Spec
 
@@ -252,6 +253,20 @@ npx --prefix viewer playwright test --config=viewer/playwright.config.js viewer/
 | mechanics | minor | Out-of-order `/settings` responses could trigger discovery against an older `default_project_folder` | upheld | Added `settings_revision` ordering check in Spec §2.2 before applying settings or triggering discovery |
 | mechanics | minor | Discovery targeted all `/sessions` machines rather than reachable ones only | upheld | Spec §2.2 limits discovery to reachable machines, invalidates in-flight discovery and clears discovery-only cache on disconnect |
 | mechanics | minor | Migrated `app-project-tools.spec.js` phone scroll test was not listed in `viewer/test/firefox-specs.js` | upheld | Spec §7 adds `app-project-tools.spec.js` to `viewer/test/firefox-specs.js` |
+
+### Round 4 — 2026-11-28
+
+**Lanes:** pending launch.
+
+**Changed since Round 3:**
+- Spec §1.4: update `viewer/pages/new.html:42` copy from "Features board" to "Projects".
+- Spec §2.2: order `/settings` snapshots by `settings_revision`; limit discovery to reachable machines, invalidating in-flight discovery and clearing discovery-only cache on disconnect.
+- Spec §2.5 & §3: add `onBusyChange` save-lock disabling sidebar and phone project switching while a Project tools save is in flight (confirmed by user Decision #14).
+- Spec §6: widen `API.md` update to page-name prose (`API.md:171`) and add `README.md:149, 243` updates.
+- Spec §7: add `app-project-tools.spec.js` to `viewer/test/firefox-specs.js`.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
