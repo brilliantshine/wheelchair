@@ -1,9 +1,10 @@
 /* The app's full-size picture page. Tokens from app.css; form styles come from thread.css. */
 .picture-page { display: flex; flex-direction: column; min-width: 0; padding: 12px 16px;
-  height: calc(100vh - var(--nav-h, 48px)); box-sizing: border-box; }
+  height: calc(100vh - var(--nav-h, 48px)); height: calc(var(--picture-vh, 100dvh) - var(--nav-h, 48px));
+  overflow-y: auto; box-sizing: border-box; }
 .picture-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; min-width: 0; }
 .picture-bar .back { text-decoration: none; font-size: 13px; white-space: nowrap; }
-.picture-bar h1 { margin: 0; font-size: 15px; overflow-wrap: anywhere; min-width: 0; }
+.picture-bar h1 { flex: 1 1 auto; margin: 0; font-size: 15px; overflow-wrap: anywhere; min-width: 0; }
 #message { margin: 24px 0; font-size: 14px; }
 .picture-body { flex: 1 1 auto; min-height: 0; container-type: inline-size; overflow: auto; }
 .picture-body iframe.picture-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--bg); }
@@ -16,7 +17,40 @@
 .picture-body .picture-mockup-wrap { position: relative; display: block; width: max-content; flex: none; }
 #spot-note, #spot-sent { margin: 0 0 8px; font-size: 13px; }
 .picture-bar .spot-btn { flex: none; }
+.picture-bar .spot-btn.active { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-hi); }
 
-/* The full-width containing block lets the panel stick as the mockup scrolls. */
-.picture-mockup-content { width: max-content; min-width: 100%; }
-.picture-mockup-content .spot-box { position: sticky; bottom: 0; left: 0; width: 100cqw; max-width: 480px; background: var(--bg); }
+/* Zoom, pan and center (picture-viewport.js): a toolbar, then a canvas that clips the transformed picture. */
+.picture-toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.picture-hint { font-size: 12px; color: var(--dim); }
+.picture-zoom-controls { display: flex; align-items: center; margin-left: auto; overflow: hidden;
+  border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel); }
+.picture-zoom-controls button { min-width: 38px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 0;
+  background: transparent; color: var(--ink-2); font-size: 17px; white-space: nowrap; }
+.picture-zoom-controls button:hover:not(:disabled) { background: var(--panel-2); color: var(--ink); }
+.picture-zoom-controls button:focus-visible { outline-offset: -2px; }
+.picture-zoom-controls button:disabled { opacity: .45; cursor: default; }
+.picture-zoom-controls [data-action="zoom-reset"] { min-width: 60px; font-size: 12px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+.picture-zoom-controls [data-action="zoom-fit"] { min-width: 72px; font-size: 12px; border-left: 1px solid var(--line); }
+/* The page, not this box, scrolls: it never shrinks below the canvas minimum plus the spot composer. */
+.picture-body.is-viewport { display: flex; flex-direction: column; flex: 1 0 auto; overflow: visible; }
+.picture-viewport { position: relative; flex: 1 1 0; min-height: 120px; overflow: hidden; touch-action: none;
+  user-select: none; -webkit-user-select: none; cursor: grab; background: var(--figure); border: 1px solid var(--line); border-radius: 8px; }
+.picture-viewport.is-panning, .picture-viewport.is-panning .spot-layer { cursor: grabbing; }
+.picture-stage { position: absolute; top: 0; left: 0; width: max-content; transform-origin: 0 0; will-change: transform; }
+.picture-viewport .picture-mockup { pointer-events: none; border-color: var(--line-2); box-shadow: 0 10px 36px rgb(0 0 0 / .45); }
+.picture-viewport img.picture-shot { pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+.picture-body.is-viewport > .spot-box { flex: none; position: static; bottom: auto; width: 100%; max-width: 480px; margin-top: 8px; padding: 0; background: var(--bg); }
+.picture-body.is-viewport > .spot-box .spot-hint { display: none; }
+
+@media (max-width: 600px) {
+  .picture-page { padding: 12px; }
+  .picture-bar { gap: 8px; }
+  .picture-bar h1 { flex-basis: calc(100% - 130px); }
+  .picture-bar .btn { min-height: 36px; }
+  #download-html, #download { margin-left: 0; }
+  .picture-toolbar { gap: 6px; }
+  .picture-hint { flex-basis: 100%; font-size: 11px; }
+  .picture-zoom-controls button { min-width: 44px; min-height: 44px; }
+  .picture-zoom-controls [data-action="zoom-reset"] { min-width: 60px; }
+  .picture-zoom-controls [data-action="zoom-fit"] { min-width: 70px; }
+}

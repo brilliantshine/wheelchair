@@ -102,6 +102,8 @@
   const drafts = new Map();
   // Adds the comment layer, pin and box to a drawn mockup. `host` is the element holding the mockup (position:relative),
   // `after` the element the box goes under. opts: {key, send(text) -> Promise, canSend() -> bool, onSent(), inset}.
+  // Optional: canPlace() -> bool vetoes a click (it ended a pan or pinch); onToggle(active, placed) reports each change
+  // of those two; toggleCancel makes the returned button cancel the draft while spot mode is on.
   // Returns the "Comment on a spot" button for the caller to place beside Open full size.
   function spot(host, after, spec, opts) {
     let d = drafts.get(opts.key);
@@ -120,9 +122,16 @@
     row.append(send, cancel, err);
     panel.append(hint, text, row);
     after.after(panel);
+    let told = 'false,false';
     function paint() {
       const on = !!(d && d.active);
       layer.hidden = !on; panel.hidden = !on;
+      if (opts.toggleCancel) {
+        btn.textContent = on ? 'Cancel spot comment' : 'Comment on a spot';
+        btn.classList.toggle('active', on); btn.disabled = !!(on && d.pending);
+      }
+      const state = on + ',' + (on && d.x !== null);
+      if (state !== told) { told = state; if (opts.onToggle) opts.onToggle(on, on && d.x !== null); }
       if (!on) { pin.hidden = true; return; }
       const placed = d.x !== null;
       pin.hidden = !placed;
@@ -134,21 +143,23 @@
       err.textContent = d.error || '';
     }
     if (d) d.paint = paint;
+    function discard() { if (!d || d.pending) return; drafts.delete(opts.key); d.active = false; paint(); }
     btn.addEventListener('click', () => {
-      if (d && d.active) return;
+      if (d && d.active) { if (opts.toggleCancel) discard(); return; }
       d = { active: true, x: null, y: null, text: '', pending: false, error: '', paint }; drafts.set(opts.key, d); paint();
     });
     layer.addEventListener('click', (ev) => {
       if (!d || d.pending) return;
+      if (opts.canPlace && !opts.canPlace()) return;
       const r = layer.getBoundingClientRect();
-      const s = Math.min(1, r.width / spec.width);
-      if (!(s > 0)) return;
+      const sx = r.width / spec.width; const sy = r.height / spec.height;
+      if (!(sx > 0 && sy > 0)) return;
       const clamp = (v, max) => Math.max(0, Math.min(max - 1, Math.round(v)));
-      d.x = clamp((ev.clientX - r.left) / s, spec.width); d.y = clamp((ev.clientY - r.top) / s, spec.height); d.error = '';
+      d.x = clamp((ev.clientX - r.left) / sx, spec.width); d.y = clamp((ev.clientY - r.top) / sy, spec.height); d.error = '';
       paint();
     });
     text.addEventListener('input', () => { if (!d) return; d.text = text.value; send.disabled = d.pending || d.x === null || !d.text.trim(); });
-    cancel.addEventListener('click', () => { if (!d || d.pending) return; drafts.delete(opts.key); d.active = false; paint(); });
+    cancel.addEventListener('click', discard);
     send.addEventListener('click', async () => {
       const mine = d; const comment = mine && mine.text.trim();
       if (!mine || mine.pending || !comment || mine.x === null) return;
