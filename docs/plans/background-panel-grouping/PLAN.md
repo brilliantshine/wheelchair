@@ -269,3 +269,7 @@ node --test machine/test/name-guard.test.js
 - 2026-11-28 — Choice: T2, `views.css`: plain-mode `.agents-header > .agents-path-legend` sits inside the header above the toolbar with `-5px 0 12px` margin.
 - 2026-11-28 — Choice: T2, `background-rendering.spec.js`: added an automated 900px/1280px long-title + question-path + Fit + redraw test covering Check Once Built #1.
 - 2026-11-28 — T2 accepted (band: bigger-scout): merged `wc-0a59ff683569-w2` (`5885f457`), re-ran all 10 browser specs (739 passed, 31 skipped) and `name-guard.test.js` (2 passed), posted 4 build screenshots vs mockups (`new-thread-desktop`, `new-thread-phone`, `agents-desktop`, `features-desktop`).
+- 2026-11-28 — Verification attempt 1 (`gpt-6.2-sol`, `84dfc821`): Check Once Built #1 and all tests passed (`full-run.sh` 8/8 suites exit 0); 1 Spec gap remediated (`.stale-banner` `--bg` under `.background-active`), 5 pre-existing mockup-placeholder layout diffs confirmed out-of-scope by lead.
+- 2026-11-28 — Choice: R1, `viewer/test/background-editor.spec.js`: placed the stale-banner `--bg` assertion inside the existing two-tab stale-draft test.
+- 2026-11-28 — Choice: R1, `viewer/pages/settings.css`: scoped the `.stale-banner` `--bg` rule under `.background-active .settings` to match neighboring rules.
+- 2026-11-28 — R1 accepted (band: scout): merged `wc-0a59ff683569-w3` (`f1d16c09`), re-ran `background-settings-surfaces.spec.js`, `background-editor.spec.js` (28 passed), and `name-guard.test.js` (2 passed).
