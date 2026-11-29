@@ -1,18 +1,19 @@
 # Map: full test runs
 
-Checked against: `5d097be234b7ed2f93ef31c4885a56813f217434` (origin/main)
-Files covered: `test-support/full-run.sh`, `test-support/browser-workers.js`, `test-support/pick-tests.js`, `test-support/test-map.json`, `test-support/test/full-run.test.js`, `test-support/test/browser-workers.test.js`, `machine/test/run.sh`, `viewer/playwright.config.js`, `protocol/app/lead.md`, `protocol/app/sub-lead.md`, `protocol/app/verifier.md`, `protocol/app/worker.md`, `AGENTS.md`, `CONTRIBUTING.md`.
+Checked against: `6c2aad2f94461bdcce7960a12ef8d6d03f85011e` (origin/main)
+Files covered: `test-support/full-run.sh`, `test-support/browser-workers.js`, `test-support/node-concurrency.js`, `test-support/pick-tests.js`, `test-support/test-map.json`, `test-support/test/full-run.test.js`, `test-support/test/browser-workers.test.js`, `machine/test/run.sh`, `viewer/playwright.config.js`, `protocol/app/lead.md`, `protocol/app/sub-lead.md`, `protocol/app/verifier.md`, `protocol/app/worker.md`, `AGENTS.md`, `CONTRIBUTING.md`.
 
 ## Flow
 
-The picker examines the base-to-head diff and mapped or inferred readers; shared files fan out to whole suites, with fallbacks (`test-support/pick-tests.js:46-124`). A full verification starts the full run on the verification commit, in parallel with verifiers, and waits for its result (`protocol/app/sub-lead.md:275-307`). The runner rejects tracked changes, records HEAD, runs browsers alongside sequential other suites, then writes the fixed-order summary (`test-support/full-run.sh:26-33,67-127`).
+For full verification the starter launches a full run on the checked commit alongside verifiers; a replacement fix stops it and starts another (`protocol/app/sub-lead.md:275-283`, `protocol/app/lead.md:120-124`). The picker compares base and head, infers or maps tests, and emits individual commands or whole suites (`test-support/pick-tests.js:74-129`). Verifiers skip picked whole suites covered by the full run, but run picked individual tests and every Spec command (`protocol/app/verifier.md:44-54`).
 
 ```text
-commit -> picker -> targeted checks
-       -> full run -> browser -----------------> summary -> verification gate
-                   -> viewer node -> machine -> other suites -> summary
+checked commit -> verifier -> picker -> individual tests and Spec commands
+               -> full run -> lock -> browser + other suites -> summary -> gate
 ```
 
-There is no full-run lock in this runner; TERM/HUP signal both process groups, wait up to 45 seconds, then KILL survivors, with no summary (`test-support/full-run.sh:34-65,72-110`). Node commands have no concurrency flag (`test-support/full-run.sh:104-106`; `machine/test/run.sh:12-13`). Browser workers register a PID after counting others; this is neither an atomic admission lock nor a dynamic rebalance. Full runs choose `max(2, floor(min(8, floor(cpus/2))/(others+1)))`; non-full runs choose two, and the environment can retain a full-run decision (`test-support/browser-workers.js:7-12,15-60`). Browser tests cover Chromium and a Firefox subset (`viewer/playwright.config.js:3-19`). Existing runner tests cover summaries, overlapping suites, dirty trees and TERM/HUP, while worker tests cover count and PID operations (`test-support/test/full-run.test.js:38-76`; `test-support/test/browser-workers.test.js:10-40`).
+The runner refuses tracked changes both before and after admission; with `flock` it queues on a machine-wide default lock and records holder PID and commit, otherwise it runs without locking (`test-support/full-run.sh:26-29,66-92`). It runs browser tests alongside sequential viewer-node, machine, test-support, sensitivity, codex, install and sudo-helper suites, records each exit and duration in `summary.txt` with HEAD, and exits nonzero on failure (`test-support/full-run.sh:100-160`). Signals stop both process groups without a summary (`test-support/full-run.sh:36-64`). Runner fixtures cover locking, signals, dirty trees and no-flock operation (`test-support/test/full-run.test.js:40-136`).
 
-Not checked: every picker map entry, runtime performance, or every role's unrelated gates.
+The picker reads the map and tests at head, handles renames, imports and basenames, and fans out shared or unmapped files; ordinary docs and Markdown can select nothing, but explicit map entries still apply (`test-support/pick-tests.js:74-122`, `test-support/test-map.json:3-35`). Protocol and several shared directories map to every suite (`test-support/test-map.json:3-13,37-125`). Browser tests run Chromium and a Firefox subset; browser and Node concurrency are separately bounded (`viewer/playwright.config.js:3-18`, `test-support/browser-workers.js:7-12`, `test-support/node-concurrency.js:5-11`, `machine/test/run.sh:13-17`).
+
+Not checked: every picker map entry, actual runtime performance, or unrelated role gates.
