@@ -277,6 +277,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 | An alphabetically earlier in-root symlink with an invalid project name pointing directly to a valid git checkout inside `default_project_folder` can hide that checkout in `scanProjects` | Rare path per `realism.md` (requires both an in-root symlink directly to another checkout and an invalid project name sorting earlier alphabetically). | verification-2 |
 | An in-root symlink at depth ≤ 2 pointing to a directory 4+ levels below `default_project_folder` is listed by `browse` and returns HTTP 400 when clicked | Rare path per `realism.md` (requires an in-root symlink jumping across the depth-3 boundary inside `default_project_folder`). | verification-2 |
 | Clone intro copy wraps to 1 line on 390px phone in the app's bundled Inter font vs 2 lines in the mockup's system font (shifting the Clone button by ~19px) | Font-metric rendering difference between `@fontsource/inter` and the standalone mockup HTML; identical copy and layout. | verification-2 |
+| Entering `https://github.com/acme/.git` in the Clone URL box previews `~/code/.git` before the machine rejects the URL on submit | Rare path per `realism.md` (requires typing a nonexistent literal `.git` repo URL; the machine still rejects it with HTTP 400). | verification-3 |
 
 ## Check Once Built
 
