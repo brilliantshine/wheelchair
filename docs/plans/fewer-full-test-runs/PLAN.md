@@ -1,6 +1,6 @@
 ---
 slug: fewer-full-test-runs
-status: implementing
+status: verifying
 created: 2026-11-28
 ---
 
@@ -201,7 +201,7 @@ Add a test in `viewer/test/protocol-rules.test.js` verifying the post-verifier f
 | T1 | Defer full run until after verifiers pass in sub-lead protocol (Spec §1) | `protocol/app/sub-lead.md` | standard / gpt-6.1-terra | `wc-47bfd97de4e4-worker` | `node --test viewer/test/protocol-rules.test.js` | done |
 | T2 | Defer full run until after verifiers pass in lead protocol (Spec §2) | `protocol/app/lead.md` | standard / gpt-6.1-terra | `wc-47bfd97de4e4-worker-2` | `node --test viewer/test/protocol-rules.test.js` | done |
 | T3 | Align verifier full-run wording and authorize brief-named retry commands (Spec §3) | `protocol/app/verifier.md` | standard / gpt-6.1-terra | `wc-47bfd97de4e4-worker-3` | `node --test viewer/test/protocol-rules.test.js` | done |
-| T4 | Add post-verifier full-run contract test (Spec §4, after T1–T3 merge) | `viewer/test/protocol-rules.test.js` | standard / gpt-6.1-terra | `wc-47bfd97de4e4-worker-4` | `node --test viewer/test/protocol-rules.test.js` | in-progress |
+| T4 | Add post-verifier full-run contract test (Spec §4, after T1–T3 merge) | `viewer/test/protocol-rules.test.js` | standard / gpt-6.1-terra | `wc-47bfd97de4e4-worker-4` | `node --test viewer/test/protocol-rules.test.js` | done |
 
 ## Log
 
@@ -210,3 +210,4 @@ Add a test in `viewer/test/protocol-rules.test.js` verifying the post-verifier f
 - 2026-11-29 — Choice: T1, `protocol/app/sub-lead.md`: The deferral marker names the current commit before the Log commit, avoiding a self-referential commit hash.
 - 2026-11-29 — T1 accepted (band: scout): updated `protocol/app/sub-lead.md` per Spec §1; validation passed (50/50 tests).
 - 2026-11-29 — T2 accepted (band: scout): updated `protocol/app/lead.md` per Spec §2; validation passed (50/50 tests); no undocumented choices.
+- 2026-11-29 — T4 accepted (band: scout): added post-verifier full-run contract test in `viewer/test/protocol-rules.test.js` per Spec §4; validation passed (51/51 tests); no undocumented choices.
