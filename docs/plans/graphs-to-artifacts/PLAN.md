@@ -37,6 +37,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 12 | Keep a short redirect stub at `protocol/graphs.md` pointing to `protocol/artifacts.md` | Running sessions and un-refreshed `sensitivity/set.sh` blocks still point at `protocol/graphs.md` until restarted/re-run | review-round-1 |
 | 13 | Keep full-size page title `"Picture · wheelchair"` while renaming artifact-specific UI strings (sidebar `artifacts/ · N artifact(s)`, branch note, error messages, aside iframe title) | The picture page also shows uploaded images and screenshots, not only plan artifacts | review-round-1 |
 | 14 | Preserve source directory (`dir=artifacts|graphs`) on archived URLs and in sidebar deduplication keys, and add ENOENT `graphs/` -> `artifacts/` fallback for legacy `diagram` cards during rolling upgrade | Prevents cross-directory shadowing when a plan has both `graphs/` and `artifacts/`, while letting an already-running lead post a mockup created by a post-upgrade designer | review-round-1 |
+| 15 | Supersedes D14's live-read fallback: when the hub's rolling-upgrade fallback finds a legacy `diagram` or `image.mockup.graph` file under `artifacts/`, canonicalize the card before storing (`kind: 'artifact'`, `artifact`, or `mockup.artifact`) and drop the `server.js` ENOENT live-read fallback; for directory-less archived lookups, try `graphs/` first (then `artifacts/`) and return `X-Wheelchair-Artifact-Dir` so child navigation stays in the resolved directory | Fixes post-archive 404s, spot-comment paths, and live `/view` edits in one place, and preserves legacy directory-less bookmark targets | review-round-2 |
 
 ## Spec
 
@@ -59,15 +60,15 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
      - Reserved run-picture check (`server.js:1401`): apply to `run.json` and `run-*.json` in either `artifacts/` or `graphs/`.
      - Plan run-picture lookup (`server.js:1637`): check `path.join(planPath, 'artifacts', 'run.json')` first; if absent, fall back to `path.join(planPath, 'graphs', 'run.json')`.
      - Registered file containment check (`server.js:1678, 1682`): accept `path.basename(path.dirname(value))` in `['artifacts', 'graphs']`, and verify `path.dirname(actual)` equals `path.join(plan, dir)` for that same `dir` (`'artifacts'` or `'graphs'`). Keep HTTP 403 and error code `'not-registered'`.
-   - **Live upgrade-bridge fallback**: On read (`GET /wheelchair/graph`, `GET /wheelchair/artifact-form`, `GET /wheelchair/artifact-html`, `GET /wheelchair/diagram-form`, `GET /wheelchair/diagram-html`), if the requested path is inside a registered plan's `graphs/<file>` and that file does not exist on disk (`ENOENT`), check `path.join(plan, 'artifacts', file)` (still enforcing realpath containment inside `artifacts/`). Never shadow an existing `graphs/<file>`.
 2. **Live artifact file routes (`viewer/server.js:2136-2137`)**:
    - Serve `GET /wheelchair/artifact-form` and `GET /wheelchair/artifact-html` using the existing form/HTML handler.
    - Keep `GET /wheelchair/diagram-form` and `GET /wheelchair/diagram-html` as aliases to the same handler so existing clients/sessions keep working.
 3. **Standalone viewer archived fetch & child navigation (`viewer/index.html`)**:
    - Parse optional `dir` query parameter (`'artifacts'` or `'graphs'`) into `ARCHIVE` (`index.html:307`).
    - Fetch archived box-and-arrow graphs from `/wheelchair/api/threads/<id>/artifact?file=<name>.json` plus `&dir=<ARCHIVE.dir>` when `ARCHIVE.dir` is set (`index.html:456`).
-   - Preserve `ARCHIVE.dir` on child-graph navigation (`index.html:452, 872`) so a legacy graph in `graphs/` opens its child graphs from `graphs/` rather than being shadowed by `artifacts/`.
-   - Update comments referencing `protocol/graphs.md` (`viewer/server.js:509`, `viewer/index.html:273, 298`) to `protocol/artifacts.md`.
+   - If `ARCHIVE.dir` was omitted (a legacy directory-less bookmark), read the response's `X-Wheelchair-Artifact-Dir` header on the initial fetch and store it in `ARCHIVE.dir`.
+   - Preserve `ARCHIVE.dir` on child-graph navigation (`index.html:452, 872`) so a graph in `graphs/` (or `artifacts/`) always opens its child graphs from that same directory.
+   - Update comments referencing `protocol/graphs.md` or plan `graphs/` (`viewer/server.js:509`, `viewer/index.html:273, 298, 1100`) to `protocol/artifacts.md` and `artifacts/` (or legacy `graphs/`).
 
 **Targeted validation:**
 - `node --test viewer/test/server.test.js viewer/test/registration.test.js`
@@ -99,10 +100,11 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
      - When `!format || format === 'graph'`, call `hub.registerGraph(path.join(plan, 'artifacts', `${card.artifact}.json`))`.
    - On accepting legacy `kind: 'diagram'`:
      - Register the plan (`hub.registerPlan(plan)`).
-     - When `!format || format === 'graph'`, check if `path.join(plan, 'graphs', `${card.graph}.json`)` exists; if not and `path.join(plan, 'artifacts', `${card.graph}.json`)` exists, register the `artifacts/` path; otherwise register the `graphs/` path.
+     - Determine `ext = (format === 'html' || format === 'mockup') ? '.html' : '.json'`. If `path.join(plan, 'graphs', `${card.graph}${ext}`)` does not exist (`ENOENT`) and `path.join(plan, 'artifacts', `${card.graph}${ext}`)` exists, **canonicalize the card before storing** (`kind: 'artifact'`, `artifact: card.graph`, deleting `graph`) so live URLs, `/view` edits, spot comments, and archived `&dir=artifacts` all point at the real file.
+     - When `!format || format === 'graph'`, call `hub.registerGraph` on the resolved directory (`artifacts/` if canonicalized, else `graphs/`).
    - On accepting `kind: 'image'` with `mockup`:
      - If `mockup.artifact` is set, validate existence, <= 2 MiB, and realpath containment inside `path.join(plan, 'artifacts')` (error: `'mockup file must be inside the artifacts directory'`).
-     - If legacy `mockup.graph` is set, check `path.join(plan, 'graphs', `${mockup.graph}.html`)` first; if `ENOENT`, fall back to `path.join(plan, 'artifacts', `${mockup.graph}.html`)`, enforcing <= 2 MiB and realpath containment inside whichever directory (`graphs/` or `artifacts/`) holds the file.
+     - If legacy `mockup.graph` is set, check `path.join(plan, 'graphs', `${mockup.graph}.html`)` first; if `ENOENT` and `path.join(plan, 'artifacts', `${mockup.graph}.html`)` exists, **canonicalize `mockup` before storing** to `{ artifact: mockup.graph, width: mockup.width, height: mockup.height }`, and enforce <= 2 MiB and realpath containment inside whichever directory (`graphs/` or `artifacts/`) holds the file.
 3. **Handoff / export (`viewer/app/handoff.js`)**:
    - Add `'artifact'` to `KINDS` (`handoff.js:6`) and include `case 'artifact':` alongside `case 'diagram':` (`handoff.js:49`) returning `card.title || ''`.
 4. **Protocol contract test (`viewer/test/protocol-rules.test.js:33-46`)**:
@@ -118,12 +120,13 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 1. **Archived thread routes (`viewer/app/routes.js:747, 792`)**:
    - Add `GET /threads/:id/artifact?file=...[&dir=artifacts|graphs]` and `GET /threads/:id/artifact-html?file=...[&dir=artifacts|graphs]`.
    - Keep `GET /threads/:id/graph` and `GET /threads/:id/diagram-html` working as aliases to the same handlers, also accepting optional `dir`.
+   - Set response header `X-Wheelchair-Artifact-Dir: artifacts` or `graphs` (the directory that actually served the file) on all four routes.
 2. **Archived git lookups (`viewer/app/threads.js:304-327`)**:
    - Update comment at `threads.js:305` to reference `artifacts/` (and legacy `graphs/`).
-   - Both the JSON lookup (`.json`) and HTML lookup (`.html`) accept optional `dir`:
+   - Both the JSON lookup (`.json`) and HTML lookup (`.html`) accept optional `dir` and return `{ content, dir }` (or `{ graph, dir }` / `{ html, dir }`):
      - If `dir` is provided and is not `'artifacts'` or `'graphs'`, throw 404.
      - If `dir` is `'artifacts'` or `'graphs'`, read **only** `${thread.branch}:docs/plans/${thread.slug}/${dir}/${file}` (no cross-directory fallback; throw 404 if absent).
-     - If `dir` is omitted (directory-less bookmarks or legacy callers), try `${thread.branch}:docs/plans/${thread.slug}/artifacts/${file}` first, then fall back to `${thread.branch}:docs/plans/${thread.slug}/graphs/${file}`.
+     - If `dir` is omitted (legacy directory-less bookmarks or callers), try `${thread.branch}:docs/plans/${thread.slug}/graphs/${file}` first (preserving what legacy bookmarks originally addressed), then fall back to `${thread.branch}:docs/plans/${thread.slug}/artifacts/${file}`.
    - Preserve existing filename validation (`/^[A-Za-z0-9][A-Za-z0-9._-]*\.(json|html)$/`, no `..`) and 2 MiB buffer limit.
 3. **API documentation (`viewer/app/API.md`)**:
    - Document the canonical `artifact` card kind, `artifact` field, `image.mockup.artifact`, `GET /threads/:id/artifact`, `GET /threads/:id/artifact-html` (including optional `dir` parameter), `GET /wheelchair/artifact-form`, and `GET /wheelchair/artifact-html`, noting the legacy `diagram`/`graph` aliases kept for compatibility. Update `API.md:185` and any remaining `graphs/` / `protocol/graphs.md` references.
@@ -156,15 +159,16 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
    - Treat `c.kind === 'artifact' || c.kind === 'diagram'` identically everywhere cards are checked, synced, rendered, deduplicated, or exempted from freeze (`thread.js:215, 533, 717, 1414, 1547, 1686`).
    - For `image` cards with `mockup`, read `c.mockup.artifact || c.mockup.graph`, forward original `artifact`/`graph` fields to `WCDiagram.mockup` and `spotButton`, and use the resolved name in the spot draft key `card.id + '|' + name` (`thread.js:175-178, 1424`).
    - User-facing string renames:
-     - Sidebar label (`thread.js:579`): `'artifacts/ · ' + pictures.length + (pictures.length === 1 ? ' artifact' : ' artifacts')`.
+     - Sidebar label (`thread.js:579`): `'artifacts/ · ' + pictures.length + (pictures.length === 1 ? ' artifact' : ' artifacts')`. This is intentionally the uniform section label for all threads (including older or archived threads whose files live in `graphs/`), matching IDEA.md.
      - Archived branch note (`thread.js:1420`): `'Artifact kept on branch …'` (replacing `'Diagram kept on branch …'`).
 3. **Full-size picture page (`viewer/pages/picture.js`), export (`viewer/pages/picture-export.js`) & aside (`viewer/pages/aside.js`)**:
    - `picture.js:107`: match `(c.kind === 'artifact' || c.kind === 'diagram' || (c.kind === 'image' && c.mockup))`.
    - `picture.js:79, 114-125`: read `card.artifact || card.graph` (and `card.mockup.artifact || card.mockup.graph`), forward original `artifact`/`graph` fields to `mockup()`/`spot()`, and use the resolved name in the spot draft key.
    - `picture.js:56`: error copy `'Could not load this artifact'`.
    - `picture.js:14`: keep page title `'Picture · wheelchair'` on purpose (the picture page also displays uploaded images and screenshots, not only plan artifacts).
+   - `picture.js:140-149`: full-size aside iframe title `'Aside artifact'` (replacing `'Aside diagram'`).
    - `picture-export.js:84`: error copy `'The artifact could not be drawn to an image'`.
-   - `aside.js:57`: iframe title `'Aside artifact'`.
+   - `aside.js:57`: inline aside iframe title `'Aside artifact'`.
 4. **Stylesheet (`viewer/pages/thread.css`)**:
    - Add `.card-artifact` alongside every `.card-diagram` selector (`thread.css:203, 332, 475` and any other `.card-diagram` rules) so canonical `artifact` cards keep identical styling.
 
@@ -204,7 +208,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
      - Canonical `kind: 'artifact'` cards (`graph`, `form`, `html`, `mockup` formats) under `docs/plans/<slug>/artifacts/`, including basename validation rejection (e.g., spaces, `..`) and `.card-artifact` styling.
      - `image` cards with `mockup: { artifact, width, height }` under `artifacts/` (and refusing both `artifact` and `graph` or neither).
      - Handoff export/validation with both `artifact` and legacy `diagram` cards (`viewer/test/app-handoff.test.js`).
-     - Backwards compatibility & no-shadowing: legacy `kind: 'diagram'` cards, legacy `graph` fields, legacy `image.mockup.graph`, rolling-upgrade ENOENT fallback (`graphs/` -> `artifacts/`), archived `dir` isolation when both `artifacts/foo` and `graphs/foo` exist, directory-less archive fallback, child-graph navigation preserving `ARCHIVE.dir`, sidebar deduplication keeping `graphs/flow.json` and `artifacts/flow.json` separate, and legacy route aliases (`/threads/:id/graph`, `/threads/:id/diagram-html`, `/wheelchair/diagram-form`, `/wheelchair/diagram-html`).
+     - Backwards compatibility & no-shadowing: legacy `kind: 'diagram'` cards, legacy `graph` fields, legacy `image.mockup.graph`, hub canonicalization when a legacy `diagram` or `image.mockup.graph` resolves to `artifacts/` (verifying live URLs, spot-comment paths, and archived `&dir=artifacts` all use `artifacts/`), archived `dir` isolation when both `artifacts/foo` and `graphs/foo` exist, directory-less archive `graphs/`-first preference with `X-Wheelchair-Artifact-Dir` pinning child-graph navigation, sidebar deduplication keeping `graphs/flow.json` and `artifacts/flow.json` separate, and legacy route aliases (`/threads/:id/graph`, `/threads/:id/diagram-html`, `/wheelchair/diagram-form`, `/wheelchair/diagram-html`).
      - `server.js` accepting `artifacts/` and `graphs/` for plan paths, `run.json` lookup (`artifacts/run.json` preferred over `graphs/run.json`), and registered file containment.
 
 **Targeted validation:**
@@ -254,6 +258,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ### Round 2 — 2026-11-28
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 1:**
 - Added `protocol/graphs.md` redirect stub (D12, §5.1) and rolling-upgrade `ENOENT` `graphs/` -> `artifacts/` fallback in `card.js`, `cards.js`, and `server.js` (D14, §1.1, §2.1–2.2).
 - Added `artifact: ['lead']` to `card.js` `roles`, exported `legacyKinds`, added canonical `artifactName` basename validation, and updated `viewer/test/protocol-rules.test.js` (§2.1, §2.4).
@@ -261,6 +267,24 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - Specified all visible string renames (and explicit retention of `'Picture · wheelchair'`), `WCDiagram.draw` forwarding, spot-comment draft keys, and `.card-artifact` CSS rules (§4.1–4.4, D13).
 - Added `{a,b}` brace support in `test-support/pick-tests.js`, updated `test-support/test-map.json:31` and `viewer/test/browser.spec.js:2164` (§5.4).
 - Added `README.md`, `viewer/AGENTS.md` protocol pointers, `protocol/diagrams.md` box-and-arrow filter, `assistant.md` wording, and corrected targeted browser/handoff validation commands (§2, §4, §5.2, §5.5–5.6).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | Rolling-upgrade fallback stored legacy card unchanged, causing archive 404, wrong spot-comment path, and live registration mismatch | upheld | Canonicalize legacy `diagram` / `image.mockup.graph` cards in `cards.js` when resolved under `artifacts/`, and removed `server.js` live ENOENT fallback (D15, §1.1, §2.2) |
+| intent | minor | Uniform `'artifacts/ · N artifact(s)'` sidebar label on legacy `graphs/` threads not explicitly justified | upheld | Stated explicitly in §4.2 that `'artifacts/ · N artifact(s)'` is the uniform sidebar section label for all threads |
+| intent | minor | `viewer/index.html:1100` reserved run-name comment still says `graphs/` | upheld | Added `viewer/index.html:1100` to §1.3 comment updates |
+| mechanics | blocking | Legacy card accepted via fallback breaks after archive with strict `dir=graphs` | upheld | Resolved by canonicalizing fallback cards in `cards.js` before storing (D15, §2.2) |
+| mechanics | blocking | Directory-less archive bookmarks originally meant `graphs/`, and child navigation could cross to `artifacts/` | upheld | Changed directory-less archive lookup to prefer `graphs/` first (then `artifacts/`), returning `X-Wheelchair-Artifact-Dir` so `index.html` pins `ARCHIVE.dir` for child navigation (D15, §1.3, §3.1–3.2) |
+| mechanics | major | Spot comment on legacy mockup served from `artifacts/` names missing `graphs/` path | upheld | Resolved by canonicalizing fallback cards in `cards.js` before storing (D15, §2.2) |
+| mechanics | major | Live graph fallback breaks `PUT /view` edits targeting the missing `graphs/` path | upheld | Resolved by canonicalizing fallback cards in `cards.js` and dropping `server.js` live fallback (D15, §1.1, §2.2) |
+| mechanics | minor | Full-size aside iframe (`picture.js:140-149`) retains `'Aside diagram'` title | upheld | Added `picture.js:140-149` `'Aside artifact'` rename (§4.3) |
+
+### Round 3 — 2026-11-28
+
+**Changed since Round 2:**
+- Replaced the `server.js` live `ENOENT` fallback with hub-side canonicalization in `cards.js`: when a legacy `diagram` card or `image.mockup.graph` resolves under `artifacts/`, it is stored in canonical `artifact` form so live URLs, `/view` edits, spot comments, and archived `&dir=artifacts` all match (D15, §1.1, §2.2, §5.6).
+- Changed directory-less archived lookups in `threads.js` to try `graphs/` first (then `artifacts/`), added `X-Wheelchair-Artifact-Dir` response header in `routes.js`, and pinned `ARCHIVE.dir` from that header in `viewer/index.html` for child-graph navigation (D15, §1.3, §3.1–3.2).
+- Explicitly documented the uniform `'artifacts/ · N artifact(s)'` sidebar label for all threads (§4.2), added `picture.js:140-149` `'Aside artifact'` iframe title (§4.3), and added `viewer/index.html:1100` to comment updates (§1.3).
 
 ## Prior Work
 
@@ -277,3 +301,4 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - 2026-11-28: IDEA.md confirmed; PLAN.md created. Checked `session leads`: no overlapping active threads.
 - 2026-11-28: All Open Questions settled; checked `session leads` again (no overlaps). Finalized Spec and set `status: ready-for-review`.
 - 2026-11-28: Round 1 triaged (20 findings, all upheld and folded into Spec). Starting Round 2.
+- 2026-11-28: Round 2 triaged (8 findings, all upheld and folded into Spec; simplified rolling-upgrade bridge via hub canonicalization). Starting Round 3.
