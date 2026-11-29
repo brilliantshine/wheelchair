@@ -3,24 +3,49 @@ html.background-active body { position: relative; isolation: isolate; }
 .background-layer { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
 .background-layer img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
 .background-active :is(.col-list, .col-side, .placeholder, .list-opts, #empty, .v-empty, #files, #content,
-  .home-side, .section-head, .stage-head, .term-bar, .agents-heading, .agents-thread, .agents-count,
-  .agents-finished-bar, .doc-bar, .doc-page #message, .new-screen > h1, #new-form, .new-screen .saved,
-  #export-reason, .agents-back, .agents-path-legend, .tv-view, .head-files, .picture-bar, .picture-page #message) { background-color: var(--bg); }
+  .home-side, .term-bar, .doc-bar, .doc-page #message, #new-form, .new-screen .saved,
+  #export-reason, .agents-back, .tv-view, .head-files, .picture-bar, .picture-page #message) { background-color: var(--bg); }
 .background-active .settings .sections { border-right: 0; }
 .background-active .settings .sections a { background-color: var(--panel); }
 .background-active .settings .sections a[aria-current="page"] { background-color: var(--panel-2); }
-.background-active :is(#new-form, .new-screen .saved) { padding: 12px; border-radius: 10px; }
-.background-active .new-screen > h1 { width: fit-content; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; padding: 8px 14px; border-radius: 10px; }
+
+/* New thread: the title sits inside the form block; Saved directories is its own block. */
+.background-active :is(#new-form, .new-screen .saved) { padding: 14px 16px; border-radius: 14px; }
+.background-active #new-form > h1 { text-align: center; margin: 0 0 4px; }
+@media (max-width: 899px) { .background-active :is(#new-form, .new-screen .saved) { padding: 12px; } }
 .background-active .placeholder { border-radius: 14px; }
-.background-active .section-head { width: fit-content; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; padding: 8px 14px; border-radius: 10px; }
-.background-active .stage-head { padding: 6px 10px; border-radius: 8px; }
-.background-active :is(.agents-heading, .agents-thread, .agents-count, .agents-finished-bar, .agents-path-legend) {
-  width: fit-content;
-  max-width: 100%;
-  box-sizing: border-box;
-  overflow-wrap: anywhere;
-  padding: 6px 12px;
-  border-radius: 10px;
+
+/* Features: one panel for Needs you, one for the stage columns; .home-main stays clear. */
+.background-active :is(#needs.v-needs, .v-features) { background-color: var(--bg); padding: 14px 16px; border-radius: 14px; }
+@media (min-width: 900px) {
+  .background-active .home-main { gap: 24px; }
+  .background-active .v-features .section-head { margin-bottom: 14px; }
+  .background-active .v-features .stages { grid-template-columns: repeat(6, minmax(125px, 1fr)); gap: 10px; min-width: 810px; align-items: stretch; }
+  .background-active .v-features .v-group { min-height: 212px; padding: 9px; background-color: var(--panel-3); border: 1px solid var(--line); border-radius: 10px; }
+}
+
+/* Agents: a compact header top-left, zoom controls top-right, bolder tree lines. */
+.background-active .agents-header { background-color: var(--bg); padding: 14px 16px; border-radius: 14px; width: fit-content; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+.background-active .agents-heading h2 { min-width: 0; }
+.background-active .agents-count { margin: 7px 0 15px; }
+.background-active .agents-finished-bar { margin: 0; }
+.background-active .agents-header > .agents-path-legend { margin: 13px 0 0; }
+.background-active .agents-toolbar { flex-shrink: 0; max-width: 100%; box-sizing: border-box; background-color: var(--bg); padding: 6px; border-radius: 10px; }
+@media (min-width: 900px) {
+  .background-active .agents-top { flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+  /* The header hugs its text and wraps long titles; in a narrow column the controls move below it. */
+  .background-active .agents-header { flex: 1 1 220px; width: auto; max-width: max-content; }
+  .background-active .agents-toolbar { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+}
+.background-active .agents-view #empty.v-empty, .background-active .agent-unreachable { background-color: var(--bg); padding: 10px 14px; border-radius: 10px; }
+.background-active .agent-unreachable:empty { display: none; }
+.background-active .agents-children:before, .background-active .agents-children > .agents-branch:before {
+  border-left-width: 2px; border-left-color: var(--ink-2); filter: drop-shadow(0 0 2px var(--bg)); }
+.background-active .agents-children > .agents-branch:after { border-top-width: 2px; border-top-color: var(--ink-2); filter: drop-shadow(0 0 2px var(--bg)); }
+.background-active .agents-path-overlay path { stroke-width: 3; filter: drop-shadow(0 0 2px var(--bg)); }
+@media (max-width: 899px) {
+  .background-active .agents-children { border-left-width: 2px; border-left-color: var(--ink-2); }
+  .background-active .agents-children.question-path-line { border-left-color: var(--warn); }
 }
 .background-active :is(.agents-thread, .agents-count, .agents-finished-bar, .agents-path-legend, #export-reason):empty {
   display: none;
