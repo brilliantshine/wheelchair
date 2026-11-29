@@ -269,7 +269,8 @@
     if (!state || state.machine !== machineEl.value) return;
     const body = { project: projectEl.value, machine: state.machine };
     if (verifyEl.value) body.verification = verifyEl.value;
-    const message = messageEl.value.trim();
+    const rawDraft = messageEl.value;
+    const message = rawDraft.trim();
     const files = attachments.slice();
     if (message && !files.length) body.message = message;
     if (message && files.length) body.title = message;
@@ -294,13 +295,14 @@
         return;
       }
     }
-    writeDraft('');
+    if (messageEl.value === rawDraft && readDraft() === rawDraft) writeDraft('');
     location.href = where;
   });
 
   saveEl.addEventListener('click', async () => {
     if (saveEl.disabled || !state || state.machine !== machineEl.value) return;
-    const message = messageEl.value.trim();
+    const rawDraft = messageEl.value;
+    const message = rawDraft.trim();
     const files = attachments.slice();
     const body = { project: projectEl.value, machine: state.machine, stub: true, message };
     if (verifyEl.value) body.verification = verifyEl.value;
@@ -314,7 +316,7 @@
       return;
     }
     started = true;
-    writeDraft('');
+    if (messageEl.value === rawDraft && readDraft() === rawDraft) writeDraft('');
     const where = '/wheelchair/app/thread?id=' + encodeURIComponent(data.id);
     const route = '/threads/' + encodeURIComponent(data.id) + '/stub-attachments';
     const banner = (text) => {

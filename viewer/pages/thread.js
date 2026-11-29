@@ -1877,7 +1877,8 @@
   composerEl.addEventListener('drop', (ev) => { if (ev.dataTransfer.files.length) { ev.preventDefault(); if (data && data.thread && !special(data.thread)) addFiles(ev.dataTransfer.files, false); } });
   composerEl.addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    const text = msgEl.value.trim();
+    const rawDraft = msgEl.value;
+    const text = rawDraft.trim();
     if (uploading || (!text && !attachments.length)) return;
     const sending = attachments.slice();
     uploading = true; renderAttachments(); render();
@@ -1894,7 +1895,7 @@
       }
       const message = [text, paths.map((path) => '[attached: ' + path + ']').join('\n')].filter(Boolean).join('\n\n');
       await sendAsUser(message);
-      msgEl.value = ''; writeDraft(''); attachments = attachments.filter((file) => !sending.includes(file)); attachmentError.textContent = ''; renderAttachments();
+      msgEl.value = ''; if (readDraft() === rawDraft) writeDraft(''); attachments = attachments.filter((file) => !sending.includes(file)); attachmentError.textContent = ''; renderAttachments();
       sigs.chat = null; await poll(); render();
     } catch (e) { showError(e.message.startsWith('Upload failed:') ? e.message : 'Message not sent: ' + e.message); }
     finally { uploading = false; renderAttachments(); render(); }

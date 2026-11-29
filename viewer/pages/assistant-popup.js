@@ -163,8 +163,8 @@
 
   // Changes only which conversation is shown and sent to; each keeps its own draft.
   function show(c) {
-    if (cur) setDraft(cur, input.value);
-    cur = c; if (!c.draft && c.thread) c.draft = getDraft(c);
+    if (cur && input.value !== cur.draft) setDraft(cur, input.value);
+    cur = c; if (c.thread) c.draft = getDraft(c);
     input.value = c.draft; sig = ''; convo.textContent = '';
     showError(c, c.error);
     paintChrome();
@@ -438,7 +438,11 @@
       const seen = (c.data.items || []).filter((i) => i.type === 'human' && i.text === text).length;
       const out = await post(threadApi(c) + '/messages', { text });
       // Queued even when the lead failed to start, so the draft goes either way.
-      if (c !== cur) { if (c.draft === draft) setDraft(c, ''); } else if (input.value === draft) { input.value = ''; setDraft(c, ''); }
+      if (c !== cur) {
+        if (c.draft === draft) { c.draft = ''; if (getDraft(c) === draft) setDraft(c, ''); }
+      } else if (input.value === draft) {
+        input.value = ''; c.draft = ''; if (getDraft(c) === draft) setDraft(c, '');
+      }
       c.pending.push({ text, seen }); c.startError = out.start_error || ''; sig = ''; showError(c, '');
       await poll(c);
     } catch (e) { showError(c, 'Message not sent: ' + e.message); }

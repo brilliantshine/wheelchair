@@ -103,3 +103,51 @@ test('Assistant pop-up draft survives navigation, shares with its thread page, a
   await page.locator('.wc-asst-float').click();
   await expect(page.locator('.wc-asst-input')).toHaveValue('');
 });
+
+test('New thread keeps edits made while Start is in flight', async ({ page }) => {
+  await page.goto(`${ctx.server.url}/app/new`);
+  await expect(page.locator('#nt-go')).toBeEnabled();
+  await page.locator('#nt-message').fill('submitted text');
+
+  let release; const held = new Promise((r) => { release = r; });
+  await page.route('**/api/threads', async (route) => { await held; await route.continue(); });
+  await page.locator('#nt-go').click();
+  await page.locator('#nt-message').fill('new unsent edits while starting');
+  release();
+  await expect(page).toHaveURL(/\/app\/thread\?id=[0-9a-f]+/);
+
+  await page.goto(`${ctx.server.url}/app/new`);
+  await expect(page.locator('#nt-message')).toHaveValue('new unsent edits while starting');
+});
+
+test('Switching pop-up conversations does not overwrite a newer draft from another tab', async ({ page, context }) => {
+  await page.evaluate(async () => {
+    const res = await fetch('/wheelchair/api/settings/preferences', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assistant: 'on', project_leads: 'on' }),
+    });
+    if (!res.ok) throw new Error('preferences ' + res.status);
+  });
+  const assistantId = await page.evaluate(async () => (await (await fetch('/wheelchair/api/assistant')).json()).thread);
+  const made = await ctx.make({ cli: 'claude' });
+
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.locator('.wc-asst-float').click();
+  await page.locator('.lead-switch button', { hasText: 'Assistant' }).click();
+  await expect(page.locator('.wc-asst-input')).toBeEnabled();
+  await page.locator('.wc-asst-input').fill('older popup text');
+
+  const other = await context.newPage();
+  await other.goto(`${ctx.server.url}/app/thread?id=${assistantId}`);
+  await expect(other.locator('#msg')).toBeEnabled();
+  await other.locator('#msg').fill('newer full-thread text');
+
+  // Switching away in the pop-up without editing must not clobber the newer draft.
+  await page.locator('.lead-switch button').first().click();
+  await other.reload();
+  await expect(other.locator('#msg')).toHaveValue('newer full-thread text');
+
+  // Switching back to Assistant in the pop-up picks up the newer draft.
+  await page.locator('.lead-switch button', { hasText: 'Assistant' }).click();
+  await expect(page.locator('.wc-asst-input')).toHaveValue('newer full-thread text');
+  await other.close();
+});
