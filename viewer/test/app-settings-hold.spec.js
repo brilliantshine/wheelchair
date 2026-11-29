@@ -86,7 +86,10 @@ async function mock(page, state) {
 
 let ctx;
 test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-test.afterEach(async () => { await ctx.close(); });
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await ctx.close();
+});
 const open = (page, hash) => page.goto(`${ctx.server.url}/app/settings#${hash}`);
 const waiting = { state: 'waiting', url: 'https://claude.example/login', wantsCode: true, logged_in: false };
 async function cardSetup(page, state) {
@@ -215,4 +218,30 @@ test('turning on another harness updates Accounts with a waiting card', async ({
   await page.locator('.h-row[data-provider="gpt"] input[type="checkbox"]').check();
   await expect(page.locator('.prov-group[data-provider="gpt"]')).toBeVisible();
   await expect(card).toBeVisible();
+});
+
+test('an above-view refresh of the first block still holds the next block in place', async ({ page }) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await mock(page, {});
+  await page.route('**/api/usage', async (route) => { await held; await route.fulfill({ json: usageBody() }); });
+  await open(page, 'usage');
+  await page.addStyleTag({ content: '* { overflow-anchor: none !important; } .panel { padding-bottom: 900px !important; }' });
+  const first = page.locator('.cat-lead-group > [data-block="usage"]');
+  const next = page.locator('[data-block="balancing"]');
+  await expect(next.locator('#bal-save')).toBeVisible();
+  // The first block is wholly above the view, and nothing is focused, pressed or hovered.
+  await first.evaluate((el) => {
+    const nav = document.getElementById('app-nav').getBoundingClientRect().bottom;
+    window.scrollBy(0, el.getBoundingClientRect().bottom - nav + 20);
+  });
+  const layout = () => first.evaluate((el) => ({ bottom: el.getBoundingClientRect().bottom, height: el.getBoundingClientRect().height, nav: document.getElementById('app-nav').getBoundingClientRect().bottom, y: scrollY }));
+  const before = await layout();
+  expect(before.bottom).toBeLessThanOrEqual(before.nav);
+  expect(before.y).toBeGreaterThan(0);
+  const top = (await next.boundingBox()).y;
+  release();
+  await expect(page.locator('.usage-prov').first()).toBeAttached();
+  expect(Math.abs((await layout()).height - before.height)).toBeGreaterThan(5);
+  expect(Math.abs((await next.boundingBox()).y - top)).toBeLessThanOrEqual(1);
 });
