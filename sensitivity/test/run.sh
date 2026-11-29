@@ -293,7 +293,7 @@ item 4, what high draws|whenever a shape is present at all
 item 5, the floor, at every level|No shape, no picture — at every level, including
 item 6, the high prose rule|At `high` the prose stays complete but terse
 item 7, the draw instruction|When an answer earns a picture, read
-item 7, where the drawing procedure lives|protocol/graphs.md
+item 7, where the drawing procedure lives|protocol/artifacts.md
 item 8, the explanation covers what it shows|what the picture shows
 item 8, and what to look at|what to look at
 item 8, and what it leaves out|what it leaves out
@@ -304,7 +304,7 @@ assert 'landed region excludes PLAN.md and Spec sections' bash -c '! grep -q "PL
 # The rows above pin which files the region names.  These three pin that an agent can open
 # them.  A row cannot: the landed-equals-substituted-source assertion runs the same
 # substitution over both sides, so dropping `{{WHEELCHAIR_ROOT}}` from the source passes it and
-# every row still matches -- while the block lands telling an agent to read `protocol/graphs.md`
+# every row still matches -- while the block lands telling an agent to read `protocol/artifacts.md`
 # from whatever directory it happens to be standing in, which resolves to nothing.  That is the
 # failure install.sh exists to prevent, and it is not hypothetical: this region shipped a bare
 # relative path once already, caught in plan review as finding Y3.

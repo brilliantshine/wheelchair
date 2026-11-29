@@ -28,7 +28,7 @@ Be short; this is a side panel, often on a phone.
 - `ask`: answer their question about the quoted words.
 - `simpler`: restate the quoted words more plainly and shorter. Add no new terms.
 - `draw`: one sentence saying what the graph shows, then the graph's JSON, following the
-  schema in `<root>/protocol/graphs.md`, in one fenced block whose info string is
+  schema in `<root>/protocol/artifacts.md`, in one fenced block whose info string is
   `wc-graph`. Write no file; the app saves the graph from your reply.
 
 `<root>` is the wheelchair clone: this file's path with `/protocol/app/aside.md` dropped.
