@@ -201,7 +201,7 @@ Add a test in `viewer/test/protocol-rules.test.js` verifying the post-verifier f
 | T1 | Defer full run until after verifiers pass in sub-lead protocol (Spec §1) | `protocol/app/sub-lead.md` | standard / gpt-6.1-terra | `wc-47bfd97de4e4-worker` | `node --test viewer/test/protocol-rules.test.js` | done |
 | T2 | Defer full run until after verifiers pass in lead protocol (Spec §2) | `protocol/app/lead.md` | standard / gpt-6.1-terra | `wc-47bfd97de4e4-worker-2` | `node --test viewer/test/protocol-rules.test.js` | done |
 | T3 | Align verifier full-run wording and authorize brief-named retry commands (Spec §3) | `protocol/app/verifier.md` | standard / gpt-6.1-terra | `wc-47bfd97de4e4-worker-3` | `node --test viewer/test/protocol-rules.test.js` | done |
-| T4 | Add post-verifier full-run contract test (Spec §4, after T1–T3 merge) | `viewer/test/protocol-rules.test.js` | standard | — | `node --test viewer/test/protocol-rules.test.js` | in-progress |
+| T4 | Add post-verifier full-run contract test (Spec §4, after T1–T3 merge) | `viewer/test/protocol-rules.test.js` | standard / gpt-6.1-terra | `wc-47bfd97de4e4-worker-4` | `node --test viewer/test/protocol-rules.test.js` | in-progress |
 
 ## Log
 
