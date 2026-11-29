@@ -1,8 +1,14 @@
 ---
 slug: custom-theme-creator
 date: 2026-11-29
-implemented-by: standard / gpt-6.1-terra (T1, T2, T4, T5), standard / claude-sonnet-5-5 (T3)
-verified-by: []
+implemented-by: standard / gpt-6.1-terra (T1, T2, T4, T5, R1-1, R1-2), standard / claude-sonnet-5-5 (T3, R1-3)
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra, standard / claude-sonnet-5-5
+  - round: 1
+    lane: gpt / gpt-6.2-sol
+    checks: standard / gpt-6.1-terra, standard / claude-sonnet-5-5
 ---
 
 # Completion Report — Custom Theme Creator
@@ -87,4 +93,15 @@ Running 122 tests using 2 workers
 
 ## Remediation rounds
 
-*(None yet.)*
+### Remediation 1
+
+Verification Attempt 1 (`1de0f1755f3557215b094733eb72964caf60d471`): Claude verifier (`claude-opus-5-5`) returned `VERDICT: PASS`; GPT verifier (`gpt-6.2-sol`) returned `VERDICT: FAIL` with 5 GAP lines:
+- **Rare path accepted (`verification-1`):** Tampered `localStorage['wc-theme-v1']` entry with a literal comma key (`viewer/pages/theme.js:8`) recorded in `PLAN.md` Accepted Risks.
+- **R1-1 (`viewer/app/theme.js:87`, `viewer/test/theme.test.js:204`):** Moved `body.revision !== current.revision` (`409`) check ahead of 4-key `nextCustom` preset membership (`400`) inside `hub.state.queued(...)` so stale-revision outer saves after another tab deletes the selected custom theme return `409 Theme changed elsewhere`. Added regression test (confirmed 400 before fix, 409 after).
+- **R1-2 (`viewer/pages/theme-palette.js:347-349`, `viewer/test/theme.test.js:155`):** Updated custom `semanticMode` to use WCAG relative luminance midpoint (`luminance(core.bg) <= 0.179 ? 'dark' : 'light'`) and applied `accessibleText(..., [core.bg, core.panel, surfaces['--panel-2']], 4.5, core.bg, core.ink)` to custom `--good-text`, `--warn`, and `--bad-text` (leaving built-in presets unchanged), ensuring >= 4.5:1 contrast on mid-light grays such as `#b0b0b0`. Added regression test (13/13 `theme.test.js` pass).
+- **R1-3 (`viewer/pages/settings.css:470, 572, 588`):** Tightened desktop `.theme-row` padding (`12px` -> `7px`) and `> 700px` `.theme-resets` height so desktop `Cancel`/`Save theme` sit 50px higher (within 1px of desktop mockup), and tightened phone `.theme-variants` (`136px`) and `.theme-palette-head .hint` (`11px`) so the Palette hint stays on one line at `390px` with preview strip within 3px of phone mockup and zero horizontal overflow. Note: `System | Light | Dark` Color mode order is intentionally preserved as the pre-existing `MODES` order in `viewer/pages/theme-editor.js`.
+
+Validation re-run after Remediation 1:
+- `node --test viewer/test/theme.test.js` — exit 0, 13/13 pass.
+- `node --test machine/test/name-guard.test.js` — exit 0, 2/2 pass.
+- `npm --prefix viewer run test:browser -- theme-editor.spec.js` — exit 0, 56/56 pass (Chromium & Firefox).
