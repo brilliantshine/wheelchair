@@ -273,6 +273,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 | Hub-to-machine connection drop mid-clone followed by an immediate retry to a different explicit destination outside discovery can start a second clone before the first finishes | Rare path per `realism.md` (requires a hub-to-machine connection drop during clone combined with an immediate retry to a different out-of-root destination). | review-round-5 |
 | Disconnecting a symlinked repo inside `default_project_folder` and then picking its realpath via Browse in Init/Clone can auto-save the resolved path instead of returning 409 | Rare path per `realism.md` (requires a symlinked checkout inside `default_project_folder`, disconnecting that symlink, and then choosing the realpath target via Browse). | review-round-6 |
 | Clone rollback on a pre-existing dangling symlink at the exact destination path could remove that dangling symlink if `git clone` fails | Rare path per `realism.md` (requires both a pre-existing dangling symlink at the exact destination and a subsequent clone failure). | review-round-6 |
+| Shared app chrome differences vs mockup stand-ins (`nav.js` header tab order Projects-before-Threads, pre-existing `#nt-message` textarea height, and `views.css` intrinsic button width on desktop) | Pre-existing shared app chrome outside the scope of `project-setup-clone` (not modified by this feature). | verification-1 |
 
 ## Check Once Built
 
