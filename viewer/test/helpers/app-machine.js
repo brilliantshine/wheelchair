@@ -32,6 +32,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     codex: { installed: true, logged_in: true },
     accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }, { id: 'default-gpt', cli: 'codex', logged_in: true }],
   };
+  const initialStatus = structuredClone(status);
   const handoffReplies = {};
   const planReplies = {};
   let keptUploads;
@@ -39,7 +40,8 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
   const sharedKeysReplies = {};
   let usageReply = { status: 200, delay: 0, reading: null };
   let refreshDelay = 0;
-  let uploadsDir = options.uploadsDir;
+  const initialUploadsDir = options.uploadsDir ?? null;
+  let uploadsDir = initialUploadsDir;
   let preflightOk = true;
   let startOk = true;
   let stopOk = true;
@@ -216,6 +218,19 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     set projectsAvailable(value) { projectsAvailable = Boolean(value); },
     get preview() { return preview; },
     set preview(value) { preview = { ...preview, ...value }; },
+    reset() {
+      sessions.clear(); calls.length = 0; uploads.clear();
+      for (const object of [status, handoffReplies, planReplies, projectToolsReplies, sharedKeysReplies]) {
+        for (const key of Object.keys(object)) delete object[key];
+      }
+      Object.assign(status, structuredClone(initialStatus));
+      keptUploads = undefined; usageReply = { status: 200, delay: 0, reading: null };
+      refreshDelay = 0; uploadsDir = initialUploadsDir; preflightOk = true; startOk = true;
+      stopOk = true; dropNextStart = 0; submitOk = true; archiveKept = [];
+      uploadsRemoved = true; resetUpload = false; sessionsAvailable = true;
+      projects = { found: [], folder_error: undefined, bad: {} }; projectsAvailable = true;
+      preview = { ok: true, text: 'Previewed message.' };
+    },
     async stop() {
       await new Promise((resolve) => server.close(resolve));
     },
