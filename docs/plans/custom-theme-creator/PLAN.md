@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q3: Where should the custom theme creator open inside Settings → You?
-- **Context:** Settings → You already has the Theme card with Mode, 6 preset tiles, Accent row, and Save/Reset.
-- **Options:**
-  1. Inline inside the Theme card (saved custom themes appear below the presets with a "+ New theme" tile; creating or editing expands an inline editor inside the card with live page preview).
-  2. Floating sheet / modal over Settings → You.
-- **Recommendation:** Option 1 (Inline inside the Theme card) — matches existing Settings → You patterns and works smoothly on phones.
-
 ### Q4: Agree the mockups
 - **Context:** Designer session started for desktop (`1280x900`) and phone (`390x844`) layouts of Settings → You with saved custom themes and the custom theme creator open.
 - **Options:** Review and agree on the mockup files before leaving planning.
@@ -44,6 +37,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 4 | Cache the active custom theme's palette in `localStorage` so pre-paint bootstrap renders custom themes synchronously with zero flash, and sync saved changes across tabs via storage events and hub polling just like built-in presets. | Preserves the existing pre-paint and cross-tab sync contract. | defaulted |
 | 5 | Each custom theme defines a dark & light pair (`dark` and `light` palettes), pre-filled from the starting preset (or cloned custom theme), so System mode switches automatically just like built-in presets. | Matches built-in presets, keeps System mode seamless, and avoids forcing the user to edit both sides unless they want to. | user |
 | 6 | Expose 5 core colors per polarity — Background (`bg`), Surface (`panel`), Text (`ink`), Border (`line`), and Accent (`accent`) — deriving all remaining tokens automatically, with a live non-blocking contrast warning when text contrast on Background or Surface drops below 4.5:1. | Fast to edit on desktop and phone while preventing accidental unreadable text combinations without blocking creative choices. | user |
+| 7 | Place saved custom themes and the inline Custom Theme Creator directly inside the Settings → You Theme card below the built-in presets. | Matches existing Settings → You layout and avoids nested scrolling modals on phones while live-previewing on the page. | user |
 
 ## Spec
 
