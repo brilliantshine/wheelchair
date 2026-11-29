@@ -224,7 +224,8 @@ async function scanProjects(folder, maxDepth = 3) {
   if (!(await fs.stat(root)).isDirectory())
     throw Object.assign(new Error('not a directory'), { code: 'ENOTDIR' });
   const found = [],
-    seen = new Set([root]);
+    seen = new Map([[root, 0]]),
+    foundReal = new Set();
   async function walk(parent, depth) {
     const names = await fs.readdir(parent);
     for (const name of names.sort()) {
@@ -235,16 +236,19 @@ async function scanProjects(folder, maxDepth = 3) {
         real = await fs.realpath(full);
         if (
           !isWithinRoot(root, real) ||
-          seen.has(real) ||
+          (seen.has(real) && seen.get(real) <= depth) ||
           !(await fs.stat(real)).isDirectory()
         )
           continue;
       } catch {
         continue;
       }
-      seen.add(real);
+      seen.set(real, depth);
       if (await hasGit(full)) {
-        if (nameOk(name)) found.push({ name, path: full });
+        if (nameOk(name) && !foundReal.has(real)) {
+          foundReal.add(real);
+          found.push({ name, path: full });
+        }
       } else if (depth < maxDepth) {
         try {
           await walk(full, depth + 1);
@@ -371,8 +375,11 @@ async function browseDirectory(params) {
     targetReal = await fs.realpath(target);
   if (!isWithinRoot(rootReal, targetReal))
     fail('path is outside the default project folder');
+  const rel = path.relative(rootReal, targetReal);
+  const depth = rel ? rel.split(path.sep).length : 0;
+  if (depth > 3) fail('path is outside the default project folder');
   const dirs = [];
-  for (const name of await fs.readdir(targetReal)) {
+  for (const name of depth === 3 ? [] : await fs.readdir(targetReal)) {
     if (name.startsWith('.') || name === 'node_modules') continue;
     try {
       const child = await fs.realpath(path.join(targetReal, name));
