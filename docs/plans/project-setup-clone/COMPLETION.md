@@ -2,7 +2,15 @@
 slug: project-setup-clone
 date: 2026-11-29
 implemented-by: standard + high (gpt / gpt-6.1-terra: T1), standard (gpt / gpt-6.1-terra: T2), standard (claude / claude-sonnet-5-5: T3)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard + high (gpt / gpt-6.1-terra: T1, T2), standard (claude / claude-sonnet-5-5: T3)
+    verdict: PASS
+  - round: 1
+    lane: gpt / gpt-6.2-sol
+    checks: standard + high (gpt / gpt-6.1-terra: T1, T2), standard (claude / claude-sonnet-5-5: T3)
+    verdict: FAIL (4 actionable gaps fixed in Remediation 1; 3 shared app chrome diffs recorded in Accepted Risks)
 ---
 
 # Completion Report — Easier project setup and cloning
@@ -85,4 +93,8 @@ verified-by: []
 
 ## Remediation rounds
 
-(None yet — verification attempt 1 pending.)
+### Remediation 1
+- **R1-1** (`gpt / gpt-6.1-terra`, `viewer/app/routes.js`, `viewer/test/project-setup.test.js`): Removed early saved-name rejection before `checkProject` and `/v1/projects/check-duplicate` so saving a second checkout under an existing saved name routes as HTTP 200 `{ duplicate: true }` while non-duplicate saves still reject conflicting names with HTTP 409. Validated: `node --test viewer/test/project-setup.test.js viewer/test/app-new-thread.test.js viewer/test/app-remove-project.test.js` (37/37 pass) + `node --test machine/test/name-guard.test.js` (2/2 pass).
+- **R1-2** (`gpt / gpt-6.1-terra`, `machine/lib/projects.js`, `machine/test/projects-setup.test.js`): Tracked shallowest visited depth per `realpath` in `scanProjects` (deduplicating discovered repos by `realpath`) so a depth-3 symlink cannot hide a shallower target, and capped `browseDirectory` at depth 3 (depth > 3 returns 400, depth === 3 returns `dirs: []`). Validated: `node --test machine/test/projects-setup.test.js machine/test/service.test.js` (151/151 pass) + `node --test machine/test/name-guard.test.js` (2/2 pass).
+- **R1-3** (`claude / claude-sonnet-5-5`, `viewer/pages/new.js`, `viewer/test/app-new-thread.spec.js`): Collapsed the setup panel and scrolled `projectEl` into view after successful non-duplicate `Save existing folder`, matching Init and Clone. Validated: `npm --prefix viewer run test:browser -- project-setup.spec.js app-new-thread.spec.js app-remove-project.spec.js` (104/104 Chromium+Firefox pass) + `node --test machine/test/name-guard.test.js` (2/2 pass).
+- Shared app chrome diffs vs mockup stand-ins (`nav.js` header tab order, pre-existing `#nt-message` height, `views.css` desktop button width) recorded in `PLAN.md` Accepted Risks under `verification-1`.
