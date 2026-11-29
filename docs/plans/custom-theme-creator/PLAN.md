@@ -110,7 +110,7 @@ Expose on `window.wcThemePalette` / `module.exports` (in addition to existing ex
 - `MAX_CUSTOM_THEMES` (`24`) and `CUSTOM_ID_RE` (`/^custom-[a-z0-9][a-z0-9-]{0,24}$/`).
 - `deriveSurfaces(core, resolvedMode)`:
   Pure function taking `{ bg, panel, ink, line }` (lowercase `#rrggbb`) and `resolvedMode` (`'dark' | 'light'`) and returning all 13 surface tokens.
-  **Note on `mix(a, b, weight)` in `viewer/pages/theme-palette.js:266`**: `mix(a, b, w)` computes `a * w + b * (1 - w)` (the first argument gets `w`). Use these exact formulas (with `accessible()` flooring `--ink-2` and `--dim` at 4.5:1 and `--idle` at 3.0:1 against `[bg, panel, panel2]`):
+  **Note on `mix(a, b, weight)` in `viewer/pages/theme-palette.js:266`**: `mix(a, b, w)` computes `a * w + b * (1 - w)` (the first argument gets `w`). Use a bidirectional readability helper `accessibleText(color, surfaces, floor, bg, fallback)` that returns `color` if all `surfaces` already meet `floor`, otherwise walks lightness first in the primary direction `luminance(bg) < 0.5 ? +1 : -1` (1000 steps of `1/1000`), then in the opposite direction if needed, and falls back to `fallback` (`core.ink`) only if neither direction satisfies `floor`. Use these exact formulas:
   ```js
   const dark = resolvedMode === 'dark';
   const panel2 = dark ? mix(core.ink, core.panel, 0.04) : mix(core.line, core.bg, 0.35);
@@ -124,11 +124,11 @@ Expose on `window.wcThemePalette` / `module.exports` (in addition to existing ex
     '--line': core.line,
     '--line-2': mix(core.ink, core.line, dark ? 0.08 : 0.10),
     '--ink': core.ink,
-    '--ink-2': accessible(mix(core.bg, core.ink, dark ? 0.16 : 0.22), textSurfaces, 4.5, resolvedMode, core.ink),
-    '--dim': accessible(mix(core.bg, core.ink, dark ? 0.42 : 0.36), textSurfaces, 4.5, resolvedMode, core.ink),
+    '--ink-2': accessibleText(mix(core.bg, core.ink, dark ? 0.16 : 0.22), textSurfaces, 4.5, core.bg, core.ink),
+    '--dim': accessibleText(mix(core.bg, core.ink, dark ? 0.42 : 0.36), textSurfaces, 4.5, core.bg, core.ink),
     '--figure': dark ? mix('#000000', core.bg, 0.16) : mix(core.line, core.bg, 0.50),
     '--code-bg': panel2,
-    '--idle': accessible(mix(core.bg, core.ink, dark ? 0.54 : 0.44), textSurfaces, 3.0, resolvedMode, core.ink),
+    '--idle': accessibleText(mix(core.bg, core.ink, dark ? 0.54 : 0.44), textSurfaces, 3.0, core.bg, core.ink),
   };
   ```
   Reference outputs for Default core colors:
@@ -216,7 +216,7 @@ Follow the agreed desktop (`1280×900`) and phone (`390×844`) mockups:
   - Clicking `+ New theme` (when clean) opens the inline Custom Theme Creator in `create` mode (disabled when `custom.length >= 24`, with hint `Maximum of 24 custom themes reached.`).
   - Clicking `Edit` on a saved tile (when clean) opens the inline Custom Theme Creator in `edit` mode pre-loaded with a clone of that theme's `name`, `dark`, and `light` palettes.
   - Clicking `Delete` on a saved tile (when clean) captures an immutable confirmation snapshot `v.deleteConfirm = { id, name, baseRevision, baseSaved }` (cloned from the current saved metadata) and opens an inline confirmation bar (`Delete "<name>"?` with `Confirm delete` and `Cancel` buttons):
-    - While `v.deleteConfirm` is non-null, `theme.subscribe` does NOT overwrite it via `adopt()`.
+    - While `v.deleteConfirm` is non-null, `theme.subscribe` does NOT overwrite it via `adopt()`, and **all outer Theme card controls** (`Mode`, built-in preset tiles, outer Accent inputs/swatches/reset links, saved custom theme tiles, `Edit`, `Delete`, `+ New theme`, and outer `Save`) are disabled until confirmation closes — keeping ONLY `Confirm delete`, `Cancel`, and outer `Reset` enabled (except during `v.saving`, when every control is disabled).
     - `Cancel` clears `v.deleteConfirm = null`, calls `adopt(v)`, and repaints cleanly.
     - `Confirm delete` submits `PUT /settings/theme` using the confirmation snapshot (`v.deleteConfirm.baseSaved.mode`, `v.deleteConfirm.baseSaved.preset === deletedId ? 'default' : v.deleteConfirm.baseSaved.preset`, `v.deleteConfirm.baseSaved.preset === deletedId ? null : v.deleteConfirm.baseSaved.accent`, `custom: v.deleteConfirm.baseSaved.custom.filter(t => t.id !== deletedId)`, `revision: v.deleteConfirm.baseRevision`).
     - On `200`: calls `theme.applySaved(body)`, clears `v.deleteConfirm = null`, adopts `body`, and sets status `'Deleted'`.
@@ -228,7 +228,7 @@ Opening the creator (`+ New theme` or `Edit`, always from a clean visit) immedia
 2. Initializes `v.creator` (`{ mode: 'create' | 'edit', editingId: string | null, name: string, basePreset: string, variant: 'dark' | 'light', dark: CoreColors, light: CoreColors, hexText: { dark: {...}, light: {...} }, hexError: { dark: {...}, light: {...} }, conflictNotice: string }`), with `variant` initialized to the currently resolved polarity.
 3. Immediately calls `wcTheme.preview(v.token, ...)` with the creator's initial `variant` and palette so `"Previewing on this page"` applies right away (including when opening `Edit` on an inactive theme before any color is changed).
 
-While `v.creator` is open, **disable all outer Theme card controls** (`Mode`, built-in preset tiles, outer Accent inputs/swatches/reset links, saved custom theme tiles, `Edit`, `Delete`, `+ New theme`, and outer `Save`). Keep ONLY the creator's own controls (`Theme name`, `Start from preset`, `Dark`/`Light` variant toggle, color/hex inputs, `Cancel`, `Load latest & retry` when conflicted, `Save theme`) AND the outer `Reset` button enabled.
+While `v.creator` is open, **disable all outer Theme card controls** (`Mode`, built-in preset tiles, outer Accent inputs/swatches/reset links, saved custom theme tiles, `Edit`, `Delete`, `+ New theme`, and outer `Save`). Keep ONLY the creator's own controls (`Theme name`, `Start from preset`, `Dark`/`Light` variant toggle, color/hex inputs, `Cancel`, `Load latest & retry` when conflicted, `Save theme`) AND the outer `Reset` button enabled. While `v.saving` is true (during any pending `PUT /settings/theme`), disable **every** control inside `.theme-box` (including all creator inputs, variant toggle, `Cancel`, `Load latest & retry`, `Save theme`, `Confirm delete`, and `Reset`) so in-flight saves cannot race with subsequent edits or cancellations.
 
 Creator contents:
 - **Header**: `New custom theme` (`create`) or `Edit custom theme` (`edit`), with hint `Previewing on this page`.
@@ -289,12 +289,12 @@ Creator contents:
 ### 7. Validation Commands
 
 1. `node --test viewer/test/theme.test.js`
-   Covers: `theme.js` normalization (missing `custom` -> `[]`, missing custom preset -> `'default'`, invalid custom entries -> default), `PUT` validation (32 KiB limit / 413, 24-theme cap, duplicate IDs, trimmed/invalid names, uppercase hex lowercasing, 4-key legacy `PUT` preserving `custom`, 5-key `PUT`, unchanged-save no-op, 409 conflict), and `theme-palette.js` (`deriveSurfaces` asserting the exact reference hex values for Default Dark & Default Light and verifying all 12 built-in preset/polarity pairs satisfy `contrast(--ink-2, s) >= 4.5`, `contrast(--dim, s) >= 4.5`, and `contrast(--idle, s) >= 3.0` for `s` in `[--bg, --panel, --panel-2]`, `extractCoreColors`, `evaluateCustomContrast` including `Math.min` border check on `#2a2f38`, custom `resolveTheme` producing all 68 CSS vars via exact `deriveAccent`/`buildGraphVars` signatures, and fallback on missing ID).
+   Covers: `theme.js` normalization (missing `custom` -> `[]`, missing custom preset -> `'default'`, invalid custom entries -> default), `PUT` validation (32 KiB limit / 413, 24-theme cap, duplicate IDs, trimmed/invalid names, uppercase hex lowercasing, 4-key legacy `PUT` preserving `custom`, 5-key `PUT`, unchanged-save no-op, 409 conflict), and `theme-palette.js` (`deriveSurfaces` asserting the exact reference hex values for Default Dark & Default Light, verifying all 12 built-in preset/polarity pairs AND a light-background custom palette in Dark mode (`bg: '#ffffff', panel: '#ffffff', ink: '#767676', line: '#cccccc'`) satisfy `contrast(--ink-2, s) >= 4.5`, `contrast(--dim, s) >= 4.5`, and `contrast(--idle, s) >= 3.0` for `s` in `[--bg, --panel, --panel-2]`, `extractCoreColors`, `evaluateCustomContrast` including `Math.min` border check on `#2a2f38`, custom `resolveTheme` producing all 68 CSS vars via exact `deriveAccent`/`buildGraphVars` signatures, and fallback on missing ID).
 2. `npm --prefix viewer run test:browser -- theme-editor.spec.js theme-rendering.spec.js`
    Runs in both Chromium and Firefox (`viewer/test/firefox-specs.js`). Covers:
-   - Creating a custom theme from a preset, switching Dark/Light variants in the creator with live preview, low-contrast non-blocking warning and `.theme-low-contrast` legibility safeguard (asserting computed text contrast >= 4.5:1 on labels, `Cancel`, `Reset`, and the contrast warning on BOTH all-white `#ffffff` AND all-black `#000000` Dark palettes), saving and activating.
+   - Creating a custom theme from a preset, switching Dark/Light variants in the creator with live preview, low-contrast non-blocking warning and `.theme-low-contrast` legibility safeguard (asserting computed text contrast >= 4.5:1 on labels, `Cancel`, `Reset`, and the contrast warning on BOTH all-white `#ffffff` AND all-black `#000000` Dark palettes), saving and activating (with all creator controls and `Cancel` disabled while the save request is in flight).
    - Opening `Edit` on an inactive theme immediately previews that theme before any color change, saving an inactive edit does not switch the active theme, editing an active theme without changing Accent preserves its accent override, outer controls are disabled while creator is open, and `+ New theme`/`Edit`/`Delete` are disabled with hint while outer preview is dirty.
-   - Deleting a custom theme (pinned confirmation snapshot, clean-visit `409` delete conflict enabling `Reset`, active delete falling back to `default`).
+   - Deleting a custom theme (pinned confirmation snapshot with outer controls disabled while confirmation is open, clean-visit `409` delete conflict enabling `Reset`, active delete falling back to `default`).
    - 409 conflict recovery while creating/editing a custom theme (`Load latest & retry` preserving the draft and succeeding on retry, plus `Reset` discarding), and tab-away `discard()` releasing the preview.
    - Pre-paint bootstrap test priming `localStorage['wc-theme-v1']` with a custom theme, holding `GET /wheelchair/api/settings/theme`, and using the existing first-body observation (`theme-rendering.spec.js:446-462, 756-770`) on a signed-in app page, standalone doc (`doc.html`), and graph (`index.html`).
    - OS `prefers-color-scheme` flip on a saved and previewed `system`-mode custom theme with different dark/light accents, verifying both rendered colors and Settings → You accent/swatch updates without clobbering typed draft input, plus cross-tab sync.
@@ -309,6 +309,7 @@ Creator contents:
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | Unpaired UTF-16 surrogates in 24 max-length custom theme names could serialize to ~11.7 KiB JSON instead of ~8.8 KiB. | Rare path (`realism.md`): ordinary keyboard input never produces unpaired surrogates, and ~11.7 KiB is still well below the 32 KiB `PUT` limit and `localStorage` limits. | review-round-3 |
+| Derived muted text tokens (`--ink-2`, `--dim`, `--idle`) mix `bg` and `ink`, so starting from a built-in preset and saving unchanged shifts those muted hues 8–30 RGB units toward neutral compared to hand-tuned preset muted shades. | Intentional continuous derivation from the 5 core colors with readability floors (`>= 4.5:1` / `>= 3.0:1`), avoiding a discontinuous snap when a user tweaks a single core color. | review-round-4 |
 
 ## Check Once Built
 
@@ -382,10 +383,26 @@ Creator contents:
 
 ### Round 4 — 2026-11-29
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 3:**
 - Spec §2: added `accessible()` readability floors (4.5:1 for `--ink-2`/`--dim`, 3.0:1 for `--idle`) in `deriveSurfaces`.
-- Decision #10 & Spec §4: simplified outer-preview interaction by disabling `+ New theme`, `Edit`, and `Delete` while the outer Theme card has an unsaved preview (`Save or reset your preview first.`), removing `v.hadOuterDirty` and cross-draft rebasing; enabled outer `Reset` whenever `v.dirty || v.conflict || Boolean(v.deleteConfirm)`; required immediate `wcTheme.preview()` when opening creator; added explicit `color: var(--ink);` on `.theme-box.theme-low-contrast` and explicit `color`/`background` on `.theme-creator-preview`.
+- Decision #10/#11 & Spec §4: simplified outer-preview interaction by disabling `+ New theme`, `Edit`, and `Delete` while the outer Theme card has an unsaved preview (`Save or reset your preview first.`), removing `v.hadOuterDirty` and cross-draft rebasing; enabled outer `Reset` whenever `v.dirty || v.conflict || Boolean(v.deleteConfirm)`; required immediate `wcTheme.preview()` when opening creator; added explicit `color: var(--ink);` on `.theme-box.theme-low-contrast` and explicit `color`/`background` on `.theme-creator-preview`.
 - Spec §7: replaced vague preset-closeness wording with explicit 4.5:1 / 3.0:1 contrast checks across all 12 built-in preset/polarity pairs, added all-black + all-white Dark low-contrast tests, clean-visit delete `409` + `Reset` test, and immediate inactive-Edit preview test.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Starting from a built-in preset and saving unchanged shifts muted text hues (`--dim`, `--ink-2`, `--idle`) 8–30 RGB units toward neutral. | accepted-risk | Recorded in Accepted Risks (`review-round-4`): continuous derivation from 5 core colors with readability floors avoids discontinuous snaps on edits. |
+| mechanics | major | `accessible()` searched lightness in one direction only (`dark ? +1 : -1`), failing on a light background in Dark mode (`bg:#fff, panel:#fff, ink:#767676`). | upheld | Replaced with bidirectional `accessibleText(color, surfaces, floor, bg, fallback)` in Spec §2 and added the light-in-dark unit test in Spec §7. |
+| mechanics | major | Outer Mode/preset/Accent controls remained enabled while `v.deleteConfirm` was open. | upheld | Disabled all outer Theme card controls while `v.deleteConfirm` is open (keeping only `Confirm delete`, `Cancel`, and `Reset` enabled) in Spec §4 and added test in Spec §7. |
+| mechanics | major | Creator fields and `Cancel` remained enabled while a `PUT /settings/theme` save was pending (`v.saving`). | upheld | Disabled every control inside `.theme-box` (including creator inputs and `Cancel`) while `v.saving` is true in Spec §4 and added test in Spec §7. |
+
+### Round 5 — 2026-11-29
+
+**Changed since Round 4:**
+- Spec §2 & §7: replaced single-direction `accessible()` in `deriveSurfaces` with bidirectional `accessibleText(color, surfaces, floor, bg, fallback)` and added a light-in-dark custom palette unit test.
+- Spec §4 & §7: disabled all outer Theme card controls while `v.deleteConfirm` is open; disabled every control inside `.theme-box` (including creator inputs and `Cancel`) while `v.saving` is true; added tests for both.
+- Accepted Risks: recorded muted-text hue drift from hand-tuned built-in preset muted shades (`review-round-4`).
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -407,3 +424,4 @@ Creator contents:
 - 2026-11-29: Round 1 review complete (15 findings: 3 blocking, 5 major, 7 minor). All 15 upheld and fixed in Spec. Starting Round 2.
 - 2026-11-29: Round 2 review complete (11 findings: 0 blocking, 5 major, 6 minor). All 11 upheld and fixed in Spec. Starting Round 3.
 - 2026-11-29: Round 3 review complete (9 counted findings: 0 blocking, 5 major, 4 minor; 1 rare-path accepted risk). All 9 upheld and fixed in Spec (including Decision #10 simplification). Review budget (3 rounds) reached; posting `needs` card before starting Round 4.
+- 2026-11-29: Collin confirmed Decision #11 (simple flow + readability safeguards), resetting review budget. Round 4 review complete (4 findings: 0 blocking, 3 major upheld and fixed, 1 minor recorded as accepted risk). Starting Round 5.
