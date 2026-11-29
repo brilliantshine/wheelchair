@@ -1,6 +1,6 @@
 ---
 slug: background-panel-grouping
-status: approved
+status: implementing
 created: 2026-11-28
 ---
 
