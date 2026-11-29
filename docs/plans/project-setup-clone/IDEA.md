@@ -1,6 +1,6 @@
 ---
 slug: project-setup-clone
-status: draft
+status: confirmed
 mode: thorough
 created: 2026-11-29
 ---
