@@ -27,11 +27,13 @@ created: 2026-11-29
 | D4 | Create a fake `kimi` executable in the `'new login clears previous result and uses exact target'` test in `machine/test/kimi.test.js`. | `machine/service.js:1896` requires `resolveCli` to find `kimi` before starting tmux login; the other tests in `kimi.test.js` already create a fake `kimi` binary, and this test was missing it. | defaulted |
 | D5 | Initialize the test bare origin repository on branch `main` in `viewer/test/app-slug.test.js` regardless of the host's `init.defaultBranch`. *(Refined by D10.)* | `findPlanSlugs` defaults to `main` when the branch argument is omitted; the test fixture relied on the host's default branch (`master` on this machine), causing `origin/main` lookups to return `[]`. | defaulted |
 | D6 | Fix `viewer/test/server.test.js:579` to reapply whichever concurrent write received `409` instead of always reapplying `right`. | The server mutex works as intended; when `right` wins the race and `left` gets `409`, reapplying `right` cannot restore `left`, causing `null !== 'left'` under parallel load. | defaulted |
-| D7 | Fix synchronization races in `viewer/test/app-settings.spec.js` (`:561`, `:1730`, and `live refresh` `:2024-:2066`) rather than loosening assertions or changing production code. *(Refined by D11.)* | The slow-upload, five-tab, and live-refresh browser flakes correspond to code-grounded synchronization hypotheses in `MAP.md` (`:561` polls too early and sleeps 300 ms; `:1730` uses a 5 s default timeout without waiting for initial settings load; `live refresh` installs `holdNextRead` before initial `GET /wheelchair/api/settings` finishes). Confirmed under full-run load via `Check Once Built` C1. | defaulted |
-| D8 | Supersedes D3: add a fixture-local `node` shim in `$bin` returning `22.19.0` (matching `harness-install.test.js:79-84`) and keep `PATH: ${bin}:/usr/local/bin:/usr/bin:/bin` unchanged. | Putting `path.dirname(process.execPath)` on `PATH` would expose nvm's real `claude`/`codex` binaries and would still fail on Node 20 because Pi requires Node `>= 22.19.0`. | review-round-1 |
+| D7 | Fix synchronization races in `viewer/test/app-settings.spec.js` (`:561`, `:1730`, and `live refresh` `:2024-:2066`, `:2188`) rather than loosening assertions or changing production code. *(Refined by D11, D13.)* | The slow-upload, five-tab, and live-refresh browser flakes correspond to code-grounded synchronization hypotheses in `MAP.md`. Confirmed under full-run load via `Check Once Built` C1. | defaulted |
+| D8 | Supersedes D3: add a fixture-local `node` shim in `$bin` returning `22.19.0` (matching `harness-install.test.js:79-84`). *(Refined by D12.)* | Putting `path.dirname(process.execPath)` on `PATH` would expose nvm's real `claude`/`codex` binaries and would still fail on Node 20 because Pi requires Node `>= 22.19.0`. | review-round-1 |
 | D9 | In `sudo-helper/test/install-test.sh`, run the guard-refusal check against a fixture explicitly under a temp worktree path (`$tmp/home/.local/state/wheelchair/worktrees/fixture` with `HOME="$tmp/home"`) instead of `$repo/sudo-helper/install.sh`. | Running the refusal check against `$repo` fails in a canonical clone because `guard_canonical_clone` allows canonical checkouts. | review-round-1 |
 | D10 | Parameterize `repoWithOldPlans(defaultBranch = 'main')` in `viewer/test/app-slug.test.js` and pass a non-`main` branch (`'trunk'`) in the no-track worktree test (`:78`). | Keeps the non-`main` `thread.default_branch` code path genuinely tested instead of letting it pass if `findSlug` hardcoded `main`. | review-round-1 |
-| D11 | In `viewer/test/app-settings.spec.js`, have `holdNextRead.release()` block subsequent `GET /wheelchair/api/settings` and `/api/settings/revision` polls while awaiting the held response's `.finished()` and two animation frames, and arm the slow-upload response waiters before `release()`. | Guarantees the page has finished processing the stale response before the single rollback read without a 400 ms sleep or a later poll masking a rollback; arming slow-upload waiters before `release()` prevents missing fast responses. | review-round-1 |
+| D11 | In `viewer/test/app-settings.spec.js`, have `holdNextRead.release()` block subsequent `GET /wheelchair/api/settings` and `/api/settings/revision` polls and arm slow-upload waiters before `release()`. *(Refined by D13.)* | Prevents a later poll from masking a rollback and prevents missing fast slow-upload responses. | review-round-1 |
+| D12 | In `machine/test/harness-install.test.js:22`, set the fixture `PATH` to `${bin}:/usr/bin:/bin` (dropping `/usr/local/bin`) so a user-installed `/usr/local/bin/kimi` cannot break the negative Kimi lookup at line 38. | Standard POSIX utilities (`sh`, `sleep`, `chmod`, `true`) live in `/usr/bin:/bin`; dropping `/usr/local/bin` isolates the negative `kimi` lookup without affecting any shimmed tool. | review-round-2 |
+| D13 | Use a test-only `window.fetch` wrapper in `viewer/test/app-settings.spec.js` to await page-side `res.json()` + microtask completion for both `:561` (3rd `PUT`) and `holdNextRead.release()`, add `unblock()` on `holdNextRead` called after the single-read rollback assertions, and include `:2188` (`a late legacy notice re-read`) in the repeated command and C1. | Animation frames have no causal link to `res.json()` and microtask handlers; a test-only `fetch` wrapper gives an exact causal completion signal with zero production edits, and `unblock()` lets any model-save retry GET finish cleanly after the rollback check. | review-round-2 |
 
 ## Spec
 
@@ -62,12 +64,13 @@ created: 2026-11-29
 - **Validation:**
   - `node --test machine/test/aside-turns.test.js`
 
-### 3. `machine/test/harness-install.test.js`: pin Node version probe with a fixture-local `node` shim
+### 3. `machine/test/harness-install.test.js`: pin Node version probe with a fixture-local `node` shim and isolate `kimi` lookup
 
 - **Files:** `machine/test/harness-install.test.js`
 - **Behavior:**
-  - In `'detached install routes persist through service restart and validate'` (`machine/test/harness-install.test.js:13-35`), keep the restricted `PATH` (`${bin}:/usr/local/bin:/usr/bin:/bin`) unchanged so no real user CLIs (such as nvm's `claude` or `codex`) leak into the test.
-  - Write a fixture-local `node` shim into `$bin/node` (mode `0o755`) that responds to `-e` by printing `'22.19.0'` (matching the exact pattern in `machine/test/harness-install.test.js:79-84`), so `harness-install.js:94` passes its `>= 22.19.0` Node check on both Node 20 and Node 26 hosts regardless of where Node is installed, and proceeds to the overridden OpenRouter `curl` recipe (exit 22).
+  - In `'detached install routes persist through service restart and validate'` (`machine/test/harness-install.test.js:13-38`):
+    - Restrict `PATH` to `${bin}:/usr/bin:/bin` (omitting `/usr/local/bin`) so neither nvm's `claude`/`codex` nor a user-installed `/usr/local/bin/kimi` can leak into the test, while keeping standard POSIX utilities (`sh`, `sleep`, `chmod`, `true`) available.
+    - Write a fixture-local `node` shim into `$bin/node` (mode `0o755`) that responds to `-e` by printing `'22.19.0'` (matching the exact pattern in `machine/test/harness-install.test.js:79-84`), so `harness-install.js:94` passes its `>= 22.19.0` Node check on both Node 20 and Node 26 hosts regardless of where Node is installed, and proceeds to the overridden OpenRouter `curl` recipe (exit 22).
 - **Validation:**
   - `node --test machine/test/harness-install.test.js`
 
@@ -105,29 +108,34 @@ created: 2026-11-29
 
 - **Files:** `viewer/test/app-settings.spec.js`
 - **Behavior:**
+  - **Test-only page-side fetch completion tracker:**
+    - Add a small test-only helper installed via `page.evaluate` that wraps `window.fetch` once per page: when a matching `fetch` resolves to `res`, it wraps `res.json()` so that after `res.json()` settles, a microtask continuation (`Promise.resolve().then(...)`) records that request's completion on a `window` tracker (capturing method, pathname, and request body if present). Because `viewer/pages/settings.js:111-119` parses every API response with `await res.json()` and then runs its state-update/DOM handler synchronously in the microtask continuation, awaiting this tracker gives a direct causal signal that the page has finished handling the response — with zero production code edits and zero fixed sleeps.
   - **Slow upload test (`:561`, `'Custom picked again during a slow upload and another save stays Custom'`):**
     - In the `**/settings/preferences` route handler, `await held; await route.continue();` directly instead of fire-and-forget `held.then(() => route.continue())`.
-    - **Before** calling `release()`, arm response waiters (via `page.waitForResponse` or a `page.on('response', ...)` counter/promise created before `release()`) for all three serialized `PUT /wheelchair/api/settings/preferences` responses:
+    - Install the page-side fetch tracker before `setInputFiles` (armed before `release()`) to track all three serialized `PUT /wheelchair/api/settings/preferences` completions inside the page:
       1. the held upload (`lead_names` present, `lead_name_list: 'custom'`),
       2. the queued `'nato'` save (`lead_name_list: 'nato'`), and
       3. the follow-up `'custom'` save triggered by `settleLeadChoice` (`lead_name_list: 'custom'`, without `lead_names`).
-    - Call `release()`, then await all three armed `PUT` responses (with `{ timeout: 15000 }`) and remove the brittle `expect.poll` + `waitForTimeout(300)` pair. Then verify the select value is `'custom'`, the upload control is visible, and `(await settings(page)).lead_name_list === 'custom'`.
+    - Call `release()`, then await the page-side tracker confirming all three `PUT` responses have settled and their microtask continuations have run (`{ timeout: 15000 }`), removing the brittle `expect.poll` + `waitForTimeout(300)`. Then assert `select` has value `'custom'`, the upload control is visible, and `(await settings(page)).lead_name_list === 'custom'`.
   - **Five-tab phone test (`:1730`, `'with every provider on, a phone shows the open ladder without sideways scrolling'`):**
     - Attach `page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === '/wheelchair/api/settings', { timeout: 15000 })` before `openPage(page, own, '/app/settings#models')`, await its `.finished()`, and give `expect(page.getByRole('tab')).toHaveCount(5, { timeout: 15000 })` so cold Firefox startup under parallel load does not trip the 5 s default deadline. (Verified under full-run load via `Check Once Built` C1.)
-  - **Live-refresh tests (`test.describe('live refresh')`, `:1749-:2066`, specifically `:2024`, `:2040`, `:2054`):**
+  - **Live-refresh tests (`test.describe('live refresh')`, `:1749-:2203`, covering all four `holdNextRead` callers `:2024`, `:2040`, `:2054`, `:2188`):**
     - Update `open(page, hash)` (`:1763`) so it attaches `page.waitForResponse((r) => isSettingsRead(r.request()), { timeout: 15000 })` **before** calling `openPage(page, own, '/app/settings#' + hash)`, awaits that response's `.finished()`, and waits for `#sections` and the opened section's rendered control to be visible (e.g., `userName(page)` for `'you'`, `page.getByLabel('Claude standard model', { exact: true })` for `'models'`, or the active section container for other hashes) before returning.
     - This guarantees the initial page-load `GET /wheelchair/api/settings` has completed and rendered before any test installs `holdNextRead(page)`, so `holdNextRead` never captures and stalls initial rendering of `#bal-leave` or `Claude standard model`.
     - Update `holdNextRead(page)` (`:1791-:1808`):
-      - Arm a `page.waitForResponse` for the held `GET /wheelchair/api/settings` request when it is captured (or track the fulfilled response finishing in the page).
-      - When `release()` starts, set a `releasing = true` flag that holds any **subsequent** `GET /wheelchair/api/settings/revision` or `GET /wheelchair/api/settings` requests (until `afterEach`'s `page.unrouteAll`) so no later poll can overwrite or repair a rollback before the test's single-read assertion.
-      - Release `gate`, await `delivered` (`{ timeout: 15000 }`), await the held response's `.finished()`, and await two animation frames (`await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))`) so the browser has processed the fulfilled stale response and applied any DOM updates before the test reads the input values — replacing the fixed 400 ms sleep.
-      - Keep the single-read non-retried rollback assertions at `:2036`, `:2050`, `:2063-:2064` intact.
+      - Install the page-side fetch tracker when `holdNextRead(page)` is called and snapshot the count of completed `GET /wheelchair/api/settings` calls at capture time.
+      - When `release()` starts:
+        1. Set `releasing = true` so any **subsequent** `GET /wheelchair/api/settings` or `GET /wheelchair/api/settings/revision` is held on a `resumeGate` (preventing a later poll or retry from repairing a rollback before the test's single-read assertion).
+        2. Resolve `gate` to fulfill the held stale response.
+        3. Await `delivered` (`{ timeout: 15000 }`) AND await the page-side fetch tracker confirming that the held `GET /wheelchair/api/settings` call's `res.json()` + microtask continuation has completed (`{ timeout: 15000 }`) — replacing the fixed 400 ms sleep.
+      - Expose `unblock()` on `holdNextRead`'s return object to resolve `resumeGate` and allow any held follow-up poll or `readSettingsAfterWrite()` retry (as in `:2054`) to complete cleanly; call `await read.unblock()` after the single-read rollback assertions in all four `holdNextRead` callers (`:2024`, `:2040`, `:2054`, `:2188`).
+      - Keep the single-read non-retried rollback assertions at `:2036`, `:2050`, `:2063-:2064`, `:2202` intact.
 - **Non-goals:**
   - Do not remove `app-settings.spec.js` from `viewer/test/firefox-specs.js`.
   - Do not weaken any functional assertions or add production changes to `viewer/pages/settings.js` unless a real production bug is demonstrated.
 - **Validation:**
   - `npm --prefix viewer run test:browser -- test/app-settings.spec.js`
-  - `npm --prefix viewer run test:browser -- test/app-settings.spec.js -g "Custom picked again|with every provider on|a refresh read that lands after a save|a late reserved-provider read|a late model re-read" --repeat-each=3 --workers=4`
+  - `npm --prefix viewer run test:browser -- test/app-settings.spec.js -g "Custom picked again|with every provider on|a refresh read that lands after a save|a late reserved-provider read|a late model re-read|a late legacy notice re-read" --repeat-each=3 --workers=4`
 
 ## Accepted Risks
 
@@ -139,7 +147,7 @@ created: 2026-11-29
 
 | # | What to check | Round |
 |---|---------------|-------|
-| C1 | Verify the fixed `viewer/test/app-settings.spec.js` cases (`:561` slow upload, `:1730` five-tab phone, and `:2024/:2040/:2054` live-refresh rollback) pass under full parallel load (`test-support/full-run.sh` in Chromium and Firefox); if the five-tab or live-refresh flake still recurs under full load, capture the failing trace and investigate the underlying latency/render cause. | review-round-1 |
+| C1 | Verify the fixed `viewer/test/app-settings.spec.js` cases (`:561` slow upload, `:1730` five-tab phone, and `:2024/:2040/:2054/:2188` live-refresh rollback) pass under full parallel load (`test-support/full-run.sh` in Chromium and Firefox); if the five-tab or live-refresh flake still recurs under full load, capture the failing trace and investigate the underlying latency/render cause. | review-round-1 |
 
 ## Review Rounds
 
@@ -164,7 +172,7 @@ created: 2026-11-29
 
 ### Round 2 — 2026-11-29
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 1:**
 - Spec 1 & D9: added canonical-clone-safe worktree fixture for `sudo-helper/test/install-test.sh` guard-refusal check.
@@ -172,6 +180,21 @@ created: 2026-11-29
 - Spec 5 & D10: parameterized `repoWithOldPlans(defaultBranch = 'main')` and passed `'trunk'` in the no-track worktree test (`app-slug.test.js:78`).
 - Spec 7 & D11: armed slow-upload `PUT` response waiters before `release()`; updated `holdNextRead.release()` to block subsequent settings/revision polls, await held response `.finished()` + two animation frames, and drop the 400 ms sleep; added `a refresh read that lands after a save` to the repeated `-g` command.
 - Added `Check Once Built` C1 and Accepted Risks entry for the `:2024` rare path.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| mechanics | blocking | Spec 7's two animation frames and slow-upload response waiter have no causal dependency on page-side `res.json()` and microtask handlers, allowing tests to pass before a rollback occurs. | upheld | Updated Spec 7 & logged D13: use a test-only `window.fetch` wrapper awaiting page-side `res.json()` + microtask completion for both `:561` (3rd `PUT`) and `holdNextRead.release()`. |
+| mechanics | blocking | Spec 3's retained PATH (`${bin}:/usr/local/bin:/usr/bin:/bin`) still exposes a user-installed `/usr/local/bin/kimi`, which can break the negative Kimi lookup at line 38. | upheld | Updated Spec 3 & logged D12: restrict fixture PATH to `${bin}:/usr/bin:/bin` (dropping `/usr/local/bin`). |
+| mechanics | minor | Spec 7's URL-wide hold catches the model save's own `readSettingsAfterWrite()` retry GET and leaves it pending through teardown. | upheld | Updated Spec 7 & logged D13: expose `unblock()` on `holdNextRead` and call it after the single-read rollback assertions so any retry GET finishes cleanly before teardown. |
+| mechanics | minor | Legacy-notice rollback test (`:2188`) is a fourth caller of `holdNextRead()` and should be included in the repeated command and C1. | upheld | Added `a late legacy notice re-read` to Spec 7's repeated `-g` command, `unblock()` callers, and `Check Once Built` C1. |
+
+### Round 3 — 2026-11-29
+
+**Lanes:** pending
+
+**Changed since Round 2:**
+- Spec 3 & D12: restricted fixture PATH in `machine/test/harness-install.test.js:22` to `${bin}:/usr/bin:/bin` (dropping `/usr/local/bin`) to isolate the negative `kimi` lookup at line 38.
+- Spec 7 & D13: replaced animation-frame / network-only waits with a test-only `window.fetch` wrapper awaiting page-side `res.json()` + microtask completion for `:561` (3rd `PUT`) and `holdNextRead.release()`; added `unblock()` on `holdNextRead` called after the single-read rollback assertions in all four callers (`:2024`, `:2040`, `:2054`, `:2188`); included `:2188` (`a late legacy notice re-read`) in the repeated browser command and `Check Once Built` C1.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -190,3 +213,4 @@ created: 2026-11-29
 
 - 2026-11-29: Created PLAN.md from MAP.md and confirmed IDEA.md; all seven fixes had direct root-cause defaults (D1–D7), Open Questions and Watch List are empty, `session leads` showed no overlapping active threads. Set `status: ready-for-review` for Round 1 silent review.
 - 2026-11-29: Triaged Round 1 (9 counted findings: 2 blocking, 2 major, 5 minor; 1 rare-path accepted-risk). Updated Spec items 1, 3, 5, 7, logged D8–D11, added Check Once Built C1 and Accepted Risks entry; starting Round 2.
+- 2026-11-29: Triaged Round 2 (4 counted findings: 2 blocking, 2 minor; intent lens clean). Updated Spec items 3 and 7, logged D12–D13, updated Check Once Built C1; starting Round 3.
