@@ -76,6 +76,7 @@ test.describe('desktop', () => {
 
   test('permission labels name the tools in their groups', async ({ page }) => {
     await openPage(page, context, '/app/settings#threads');
+    await expect(page.getByText('Verification defaults', { exact: true })).toHaveCount(0);
     await expect(page.getByText('Claude and Kimi sessions', { exact: true })).toBeVisible();
     await expect(page.getByText('Codex sessions', { exact: true })).toBeVisible();
     await expect(page.getByRole('radiogroup', { name: 'Claude and Kimi permission mode', exact: true })).toBeVisible();

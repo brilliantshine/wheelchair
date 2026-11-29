@@ -623,12 +623,15 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
   });
 }
 
-test('old Features URLs redirect to Projects preserving the query', async ({ page }) => {
+test('old Features URLs redirect to Projects preserving the query', async ({ page, request }) => {
+  const unauthenticated = await request.get(`${context.server.url}/app/features`, { maxRedirects: 0 });
+  expect(unauthenticated.status()).toBe(401);
   await openPage(page, context, '/app/projects');
   for (const query of ['', '?machine=hub&project=%2Frepo%2F']) {
     const response = await page.request.get(`${context.server.url}/app/features${query}`, { maxRedirects: 0 });
     expect(response.status()).toBe(302);
     expect(response.headers().location).toBe(`/wheelchair/app/projects${query}`);
+    expect(response.headers()['cache-control']).toBe('no-store');
   }
 });
 

@@ -1612,6 +1612,15 @@ test('save locks project switching while tab changes retain an open draft', asyn
     await expect.poll(() => calls.save.length).toBe(1);
     await expect(page.locator('#side-projects button:disabled')).toHaveCount(await page.locator('#side-projects button').count());
     await expect(page.locator('#project-picker')).toBeDisabled();
+    const selectedUrl = page.url();
+    await page.evaluate(() => {
+      document.querySelectorAll('#side-projects button').forEach(button => button.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+      const picker = document.querySelector('#project-picker');
+      picker.value = '';
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await expect(page).toHaveURL(selectedUrl);
+    await expect(page.locator('#project-picker')).not.toHaveValue('');
     await page.getByRole('tab', { name: 'Work' }).click();
     await page.getByRole('tab', { name: 'Settings', exact: true }).click();
     await expect(page.getByLabel('URL', { exact: true })).toHaveValue('https://draft.example/mcp');
@@ -1629,8 +1638,12 @@ test('a late read from the previous project leaves the new mount usable', async 
     await page.locator('#side-projects button[data-path="/tmp/proj-beta"]').click();
     await page.getByRole('tab', { name: 'Settings', exact: true }).click();
     await expect(tool(page, 'web')).toBeVisible();
+    const oldResponse = page.waitForResponse(response => response.url().endsWith('/api/project-tools/read') && response.request().postDataJSON().path === '/tmp/proj-alpha');
     release();
+    await oldResponse;
     await expect.poll(() => calls.read.length).toBe(2);
+    await expect(page.locator('#side-projects button:disabled')).toHaveCount(0);
+    await expect(page.locator('#project-picker')).toBeEnabled();
     await tool(page, 'web').getByRole('button', { name: 'Edit web' }).click();
     await expect(page.getByLabel('URL', { exact: true })).toBeEnabled();
   } finally { release(); }
