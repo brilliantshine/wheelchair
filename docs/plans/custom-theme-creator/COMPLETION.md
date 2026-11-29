@@ -9,6 +9,12 @@ verified-by:
   - round: 1
     lane: gpt / gpt-6.2-sol
     checks: standard / gpt-6.1-terra, standard / claude-sonnet-5-5
+  - round: 2
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra, standard / claude-sonnet-5-5
+  - round: 2
+    lane: gpt / gpt-6.2-sol
+    checks: standard / gpt-6.1-terra, standard / claude-sonnet-5-5
 ---
 
 # Completion Report — Custom Theme Creator
@@ -36,7 +42,7 @@ verified-by:
 
 ## Deviations from plan
 
-None.
+- **Decision #12 (R1-2, `viewer/pages/theme-palette.js:347-349`):** Superseded Spec §2's `luminance(core.bg) < 0.5` threshold for custom `semanticMode` with the WCAG relative luminance midpoint (`luminance(core.bg) <= 0.179 ? 'dark' : 'light'`) plus `accessibleText(..., 4.5)` floor on custom `--good-text`, `--warn`, and `--bad-text`, fixing Verification Attempt 1's `#b0b0b0` status contrast gap (1.01:1 / 1.27:1 -> >= 4.5:1) without altering built-in presets.
 
 ## Routers
 
@@ -88,8 +94,21 @@ Running 122 tests using 2 workers
 
 ## Known gaps / residual risks
 
-- All 4 Accepted Risks recorded in `PLAN.md` (`review-round-3`, `review-round-4`, `review-round-6`).
-- Full repo test run (`bash test-support/full-run.sh`) will be run on the verified commit during verification and its `summary.txt` pasted here before reporting done.
+- All 7 Accepted Risks recorded in `PLAN.md` (`review-round-3`, `review-round-4`, `review-round-6`, `verification-1`, `verification-2`).
+
+### Full repo test run (`bash test-support/full-run.sh`)
+
+```text
+commit 744b6925902239c52733be7ba99065250607d85f
+suite viewer-browser exit 0 seconds 649
+suite viewer-node exit 0 seconds 206
+suite machine exit 0 seconds 211
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 20
+suite install exit 0 seconds 42
+suite sudo-helper exit 0 seconds 9
+```
 
 ## Remediation rounds
 
