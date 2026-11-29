@@ -75,8 +75,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
    - **Canonical machine key:** Always map the local hub machine (the `/sessions` group with `group.hub === true`, or its hostname alias) to `'hub'` for project identity, URL `?machine=hub`, `/new-thread?machine=hub`, and `/project-tools/*` requests (so Project tools shared-tools forwarding matches `saved_dirs` entries keyed to `'hub'`). Display the hub's friendly hostname (from `/sessions`, falling back to `'hub'`) in UI badges/subtitles. Non-hub machines use their exact machine name from `/sessions`.
    - **Exact path preservation:** Keep exact stored paths verbatim (do **not** trim trailing slashes) for `(canonicalMachine, path)` identity, URL query parameters, `/project-tools/read`, and `PUT /settings/project-verification`, matching `viewer/pages/threads.js`, `viewer/pages/new.js`, and `viewer/app/settings.js`. Use `base(path)` (which splits on `'/'` and filters empty segments) only for display labels.
    - Build the project catalog from two data sources:
-     - **Live 5-second poll** (via `window.wcPoller`): `GET /features`, `GET /threads?view=list`, `GET /sessions`, and `GET /settings` (for `project_verification`, `saved_dirs`, `default_project_folder`, and `settings_revision`). **Order `/settings` snapshots using `settings_revision`** (same monotonic `boot:seq` check as `viewer/pages/settings.js:155-167`) and discard any older snapshot before applying `saved_dirs`, `default_project_folder`, or `project_verification`. **The latest accepted `/settings.saved_dirs` snapshot is the sole authority for saved-directory membership and custom names** (normalized to canonical machine key `'hub'` for the hub machine), so directories added or removed in another tab update immediately.
-     - **Discovery fetch** (`GET /new-thread?machine=<canonicalMachine>`): run only for **reachable** machines (`group.reachable === true` in `/sessions`, falling back to `'hub'` if `/sessions` has none). Trigger on initial load, whenever the set of reachable machine names changes, and whenever `settings.default_project_folder` changes on an accepted `/settings` snapshot. Maintain a per-machine monotonic `discoverySeq` counter; on response, ignore stale responses where `seq !== latestSeq[machine]`, and **replace** (never merge) that machine's cached `found` and `previous` lists (do not cache `saved` from `/new-thread`; `/settings.saved_dirs` owns saved entries). When a machine becomes unreachable, increment its `discoverySeq` (invalidating any in-flight discovery) and clear its discovery-only `found`/`previous` cache while retaining any entries known from threads or `settings.saved_dirs`. If a reachable machine's `/new-thread` request fails or returns `found_error`, keep its existing thread/`saved_dirs` entries, do not block the rest of the page, and retry discovery for that failed machine on a 30-second backoff during poll ticks while it remains reachable until it succeeds.
+     - **Live 5-second poll** (via `window.wcPoller`): `GET /features`, `GET /threads?view=list`, `GET /sessions`, and `GET /settings` (for `project_verification`, `saved_dirs`, `default_project_folder`, and `settings_revision`). Track a monotonic `pollSeq` counter so any out-of-order `/features`, `/threads`, or `/sessions` poll response arriving after a newer one is discarded (preventing a slow `/sessions` probe from undoing a newer reconnect). **Order `/settings` snapshots using `settings_revision`** (same monotonic `boot:seq` check as `viewer/pages/settings.js:155-167`) and discard any older snapshot before applying `saved_dirs`, `default_project_folder`, or `project_verification`. **The latest accepted `/settings.saved_dirs` snapshot is the sole authority for saved-directory membership and custom names** (normalized to canonical machine key `'hub'` for the hub machine; when multiple saved entries share the same `(canonicalMachine, path)`, the first entry's custom name wins, matching `viewer/pages/new.js:46`), so directories added or removed in another tab update immediately.
+     - **Discovery fetch** (`GET /new-thread?machine=<canonicalMachine>`): run only for **reachable** machines (`group.reachable === true` in `/sessions`; fall back to `'hub'` only when `/sessions` returns an empty list, never when machines are listed as `reachable: false`). Trigger on initial load, whenever the set of reachable machine names changes, whenever `settings.default_project_folder` changes on an accepted `/settings` snapshot, and on a gentle 60-second periodic refresh for reachable machines (so newly cloned or moved repos appear without reload). Maintain a per-machine monotonic `discoverySeq` counter; on response, ignore stale responses where `seq !== latestSeq[machine]`, and **replace** (never merge) that machine's cached `found` and `previous` lists (do not cache `saved` from `/new-thread`; `/settings.saved_dirs` owns saved entries). When a machine becomes unreachable, increment its `discoverySeq` (invalidating any in-flight discovery) and clear its discovery-only `found`/`previous` cache while retaining any entries known from threads or `settings.saved_dirs`. If a reachable machine's `/new-thread` request fails or returns `found_error`, keep its existing thread/`saved_dirs` entries, do not block the rest of the page, and retry discovery for that failed machine on a 30-second backoff during poll ticks while it remains reachable until it succeeds.
    - Deduplicate entries by `(canonicalMachine, path)`.
    - Compute `active` feature count (non-`done` features matching `(canonicalMachine, path)`) and `needs` count (items in `features.needs` whose thread matches `(canonicalMachine, path)`) per project.
    - **Disambiguation (both sidebar and phone selector):** Show each project's folder basename (`base(path)`), or its saved-dir custom name if different. When two entries share the same display label:
@@ -91,7 +91,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
    - When `machine` and `project` are absent (or empty), **All projects** is selected.
    - When a specific project is selected, default `tab` to `work` unless `tab=settings` is specified.
    - Updating selection or tab updates the URL with `history.replaceState` so reload and bookmarks stay on the same project and tab.
-   - If the URL names a `(machine, path)` not yet in the discovered catalog (for example before discovery completes), keep it selected while discovery loads; if it still isn't listed after discovery finishes, synthesize an entry for it if `machine` and `path` are non-empty so direct links keep working.
+   - If the URL names a `(machine, path)` not yet in the discovered catalog (for example before discovery completes), or if a live catalog refresh drops the currently selected `(canonicalMachine, path)` (such as a transient machine disconnect or a saved-directory removal in another tab), **never** auto-fallback to **All projects**: keep that `(canonicalMachine, path)` selected (synthesizing a catalog entry for it when non-empty) and keep its mounted Project tools panel intact until the user explicitly switches away.
 4. **All projects view:**
    - Displays no **Work / Settings** tab bar.
    - Shows the **Needs you** section (hidden when empty) and the six stage columns (**Idea**, **Planning**, **Review**, **Building**, **Verifying**, **Done** — with the existing `DONE_SHOWN = 3` collapse/expand toggle) across all projects, matching the existing Features view behavior.
@@ -155,7 +155,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - **`viewer/app/API.md`:** Document `PUT /settings/project-verification` (`{ project, verification }`, valid levels `full | quick | skip`) and the `project_verification` field in `GET /settings`. Update both page route references (`/wheelchair/app/features` → `/wheelchair/app/projects`, noting `/wheelchair/app/features` redirects to `/wheelchair/app/projects`) and page-name prose references (such as `API.md:171` `"as on the Features page"` → `"as on the Projects page"`).
 - **`viewer/AGENTS.md`:** Update the `pages/` and `pages/project-tools.js` entries so `projects.html`/`projects.js` replace `features.html`/`features.js`, `/wheelchair/app/features` is noted as redirecting to `/wheelchair/app/projects`, and `pages/project-tools.js` is owned by the Projects page's Settings tab rather than Settings.
 - **`protocol/app/assistant.md`:** Update line 59 (`Project tools and Project keys: Settings → Project tools.`) to point to `Projects → <project> → Settings`.
-- **`README.md`:** Update lines 149 and 243 referencing the **Features** page to **Projects**.
+- **`README.md`:** Update line 149 to describe **Projects** (each project's **Work** tab with features by stage and **Settings** tab for its verification default and Project tools, plus machines) and line 243 from **Features** to **Projects**.
 
 ### 7. Test updates and targeted validation commands
 
@@ -256,7 +256,7 @@ npx --prefix viewer playwright test --config=viewer/playwright.config.js viewer/
 
 ### Round 4 — 2026-11-28
 
-**Lanes:** pending launch.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 3:**
 - Spec §1.4: update `viewer/pages/new.html:42` copy from "Features board" to "Projects".
@@ -264,6 +264,24 @@ npx --prefix viewer playwright test --config=viewer/playwright.config.js viewer/
 - Spec §2.5 & §3: add `onBusyChange` save-lock disabling sidebar and phone project switching while a Project tools save is in flight (confirmed by user Decision #14).
 - Spec §6: widen `API.md` update to page-name prose (`API.md:171`) and add `README.md:149, 243` updates.
 - Spec §7: add `app-project-tools.spec.js` to `viewer/test/firefox-specs.js`.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | `README.md:149` plain rename omitted each project's Work/Settings tabs and per-project settings | upheld | Updated Spec §6 `README.md:149` item to describe Work and Settings tabs (verification default and Project tools) |
+| mechanics | major | Live catalog refresh dropping the selected row (e.g. transient disconnect or saved-dir removal) could fall back to All projects and discard drafts or bypass save lock | upheld | Spec §2.3 explicitly forbids auto-fallback on catalog refresh, keeping the selected `(canonicalMachine, path)` and mounted Project tools panel until the user switches away |
+| mechanics | minor | Overlapping `/sessions` polls could arrive out of order and undo a newer reconnect | upheld | Spec §2.2 adds monotonic `pollSeq` ordering for `/features`, `/threads`, and `/sessions` polls |
+| mechanics | minor | `'hub'` discovery fallback could fire when `/sessions` lists all machines as `reachable: false` | upheld | Spec §2.2 restricts `'hub'` fallback to when `/sessions` returns an empty list |
+| mechanics | minor | Discovered repos under an unchanged default folder had no refresh path without reload | upheld | Spec §2.2 adds a 60-second periodic discovery refresh for reachable machines |
+| mechanics | minor | Multiple `saved_dirs` entries sharing `(machine, exact path)` needed a custom-name tie-break | upheld | Spec §2.2 specifies first matching entry wins, matching `viewer/pages/new.js:46` |
+
+### Round 5 — 2026-11-28
+
+**Lanes:** pending launch.
+
+**Changed since Round 4:**
+- Spec §2.2: add monotonic `pollSeq` ordering for `/features`/`/threads`/`/sessions`; restrict `'hub'` discovery fallback to empty `/sessions`; add 60s periodic discovery refresh for reachable machines; specify first-entry tie-break for duplicate `saved_dirs` on the same `(canonicalMachine, path)`.
+- Spec §2.3: never auto-fallback to All projects when a live catalog refresh drops the selected `(canonicalMachine, path)`; keep the synthesized entry and mounted Project tools panel intact until the user switches away.
+- Spec §6: widen `README.md:149` description to mention Work/Settings tabs and per-project settings.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
