@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: How should "All projects" behave on the Projects page?
-- **Context:** Today Features has an "All projects" item at the top of the sidebar showing the combined Needs you list and six-column stage board across every project. Individual projects will now have **Work** and **Settings** tabs.
-- **Options:**
-  1. Keep "All projects" at the top of the sidebar showing the combined Work view (Needs you + stages across all projects, no Settings tab); selecting any specific project shows **Work** and **Settings** tabs.
-  2. Remove "All projects" and open directly to a specific project (remembering the last selected project) with **Work** and **Settings** tabs.
-- **Recommendation:** Option 1 — preserves the cross-project Needs you and stage overview while giving every individual project its own Work and Settings tabs.
-
 ### Q3: Which projects appear in the Projects sidebar, and how are machines handled?
 - **Context:** Today Features collapses paths to folder basenames (merging same-named folders across machines), whereas Threads and Project tools identify projects by `(machine, exact path)`. Also, Project tools currently discovers repos and saved directories via `/new-thread` so you can configure a project before starting a thread.
 - **Options:**
@@ -53,6 +46,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 5 | Keep verification defaults path-keyed in `settings.json` and served via `PUT /settings/project-verification` | IDEA.md Not doing: do not change how verification levels work under the hood | defaulted |
 | 6 | Remove **Verification defaults** from Settings → Threads and remove the **Project tools** category from Settings | IDEA.md: global Settings holds only app-wide preferences and defaults | defaulted |
 | 7 | Each project's Settings tab holds **Verification default** and **Project tools** only; project-scoped behavior templates and lessons stay in Settings → Agent behavior | Keeps project Settings focused without splitting the behavior-template editor across two pages | user |
+| 8 | Keep **All projects** at the top of the sidebar showing the combined Work view (Needs you + stages across all projects, no Settings tab); selecting any individual project shows **Work** and **Settings** tabs | Preserves the cross-project Needs you and stage overview while giving every project its own tabbed view | user |
 
 ## Spec
 
@@ -60,7 +54,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ### Settled so far
 - **Navigation & routes:** Rename top-level `Features` to `Projects` (`/wheelchair/app/projects`). Redirect `/wheelchair/app/features` and `/wheelchair/app/settings#tools` to `/wheelchair/app/projects`.
-- **Per-project tabs:** Selecting a project displays **Work** (features/stages and Needs you) and **Settings** tabs.
+- **All projects vs single project:** **All projects** sits at the top of the sidebar and shows the combined Work view (Needs you + six stage columns across all projects, no Settings tab). Selecting a specific project displays **Work** and **Settings** tabs.
 - **Project Settings tab:** Contains **Verification default** (Full / Quick / Skip via `PUT /settings/project-verification`, path-keyed as before) and **Project tools** (mounted for the selected project's machine and path, without standalone machine/project pickers).
 - **Global Settings cleanup:** Remove **Verification defaults** from Settings → Threads and remove the **Project tools** category from Settings. Project-scoped behavior templates and lessons stay in Settings → Agent behavior.
 
