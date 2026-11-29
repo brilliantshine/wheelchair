@@ -15,6 +15,12 @@ verified-by:
   - round: 2
     lane: gpt / gpt-6.2-sol
     checks: standard / gpt-6.1-terra (T1-T4), standard / claude-sonnet-5-5 (T5), light / gpt-6-luna (R1-1), standard / claude-sonnet-5-5 (R1-2), light / claude-haiku-5-5 (R1-3)
+  - round: 3
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1-T4), standard / claude-sonnet-5-5 (T5), light / gpt-6-luna (R1-1, R2-1, R2-2), standard / claude-sonnet-5-5 (R1-2), light / claude-haiku-5-5 (R1-3, R2-3)
+  - round: 3
+    lane: gpt / gpt-6.2-sol
+    checks: standard / gpt-6.1-terra (T1-T4), standard / claude-sonnet-5-5 (T5), light / gpt-6-luna (R1-1, R2-1, R2-2), standard / claude-sonnet-5-5 (R1-2), light / claude-haiku-5-5 (R1-3, R2-3)
 ---
 
 # Completion Report — Rename graphs to artifacts
@@ -111,6 +117,19 @@ RESULT 67 passed, 0 failed
 8. Follow-up `makeTemp` fix in `viewer/test/app-pictures.spec.js`: `npm --prefix viewer run test:browser -- app-pictures.spec.js`
 ```text
   9 passed (10.4s)
+```
+
+9. Full run (`bash test-support/full-run.sh` on verified commit `391d34447579d4a9f1a7e71cf092a79daa716fbe` — `summary.txt`):
+```text
+commit 391d34447579d4a9f1a7e71cf092a79daa716fbe
+suite viewer-browser exit 0 seconds 1493
+suite viewer-node exit 0 seconds 144
+suite machine exit 0 seconds 135
+suite test-support exit 0 seconds 28
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 23
+suite install exit 0 seconds 45
+suite sudo-helper exit 0 seconds 9
 ```
 
 ## Known gaps / residual risks
