@@ -230,3 +230,24 @@ test('real Hub removal lock and archive failures leave settings intact', async (
   prefs = (await api(c,'/settings')).body;
   assert.equal(prefs.saved_dirs.length,1); assert.deepEqual(prefs.disconnected_projects,[]);
 });
+
+test('HTTP removal reports an unregistered machine and leaves settings untouched', async (t) => {
+  const c = await setup(); t.after(() => close(c));
+  const active = await thread(c,{project:'/srv/a'});
+  const record = await read(c,`threads/${active.id}.json`);
+  record.machine = 'removed-machine';
+  await write(c,`threads/${active.id}.json`,record);
+  const prefs = await read(c,'settings.json');
+  prefs.saved_dirs = [{name:'a',machine:'removed-machine',path:'/srv/a'}];
+  prefs.disconnected_projects = [{machine:'hub',path:'/other'}];
+  await write(c,'settings.json',prefs);
+  const before = (await api(c,'/settings')).body;
+  const result = await post(c,'/projects/remove',{machine:'removed-machine',path:'/srv/a'});
+  assert.equal(result.status,502,JSON.stringify(result.body));
+  assert.equal(result.body.error,'The machine must be reachable to archive active threads before disconnecting.');
+  assert.match(result.body.failed[0].reason,/unknown machine: removed-machine/i);
+  const after = (await api(c,'/settings')).body;
+  assert.deepEqual(after.saved_dirs,before.saved_dirs);
+  assert.deepEqual(after.disconnected_projects,before.disconnected_projects);
+  assert.equal((await read(c,`threads/${active.id}.json`)).archived,false);
+});
