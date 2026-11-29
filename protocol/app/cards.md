@@ -123,6 +123,7 @@ An image shown inside the thread.
 The machine copies the file into the thread's uploads folder, so the original may be
 deleted afterwards. Uploads posted by leads and sub-leads are kept on archive. The hub
 checks that the named mockup exists in the thread's plan and is at most 2 MiB.
+For a pre-upgrade mockup stored under `graphs/`, use `{graph, width, height}`.
 Without `mockup`, an image card shows the picture alone, as before. With `mockup`, the image
 and mockup appear beside each other as "Built" and "Mockup",
 scaled to half the card width; below 599px they stack, Built first. Each has an Open full
