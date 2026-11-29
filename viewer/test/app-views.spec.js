@@ -651,19 +651,19 @@ test('Projects uses a stacked sidebar at 700px and a compact selector on phones'
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('catalog uses the hub key and distinguishes exact paths on desktop and phone', async ({ page }) => {
+test('catalog uses the hub key and distinguishes same-name paths on desktop and phone', async ({ page }) => {
   const reads = [];
   await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'hearth', hub: true, reachable: true, sessions: [] }, { machine: 'offline', reachable: false, sessions: [] }] }));
-  await page.route('**/api/new-thread*', r => { reads.push(new URL(r.request().url()).searchParams.get('machine')); return r.fulfill({ json: { found: [{ path: '/repo' }, { path: '/repo/' }], previous: [] } }); });
+  await page.route('**/api/new-thread*', r => { reads.push(new URL(r.request().url()).searchParams.get('machine')); return r.fulfill({ json: { found: [{ path: '/a/repo' }, { path: '/b/repo' }], previous: [] } }); });
   await page.route('**/api/project-tools/read', r => r.fulfill({ status: 500, json: { error: 'fixture' } }));
-  await openPage(page, context, '/app/projects?machine=hearth&project=%2Frepo%2F&tab=settings');
-  await expect(page.locator('#side-projects button[data-path="/repo"]')).toContainText('/repo');
-  await expect(page.locator('#side-projects button[data-path="/repo/"]')).toContainText('/repo/');
+  await openPage(page, context, '/app/projects?machine=hearth&project=%2Fb%2Frepo%2F&tab=settings');
+  await expect(page.locator('#side-projects button[data-path="/a/repo"]')).toContainText('/a/repo');
+  await expect(page.locator('#side-projects button[data-path="/b/repo"]')).toContainText('/b/repo');
   await expect(page.locator('#project-machine')).toHaveText('hearth');
   await expect(page).toHaveURL(/machine=hub/);
   expect(reads).toEqual(['hub']);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator('#project-picker option')).toContainText(['/repo', '/repo/']);
+  await expect(page.locator('#project-picker option')).toContainText(['/a/repo', '/b/repo']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
