@@ -9,6 +9,12 @@ verified-by:
   - round: 1
     lane: gpt / gpt-6.2-sol
     checks: standard (gpt / gpt-6.1-terra, claude / claude-sonnet-5-5)
+  - round: 2
+    lane: claude / claude-opus-5-5
+    checks: standard (gpt / gpt-6.1-terra, claude / claude-sonnet-5-5)
+  - round: 2
+    lane: gpt / gpt-6.2-sol
+    checks: standard (gpt / gpt-6.1-terra, claude / claude-sonnet-5-5)
 ---
 
 # Completion Report — Shorter or skipped verification
@@ -95,7 +101,27 @@ Result (exit 0):
 
 ## Known gaps / residual risks
 
-- Accepted Risks recorded in `docs/plans/verification-options/PLAN.md` (6 rare paths from review rounds 2–5).
+- Accepted Risks recorded in `docs/plans/verification-options/PLAN.md` (6 rare paths from review rounds 2–5, plus 2 rare paths from `verification-1` and `verification-2`).
+
+### Full run (`bash test-support/full-run.sh`) on verified commit `50a31748`
+
+`summary.txt`:
+```text
+commit 50a31748eed3a27bc932a988486812386fcc7174
+suite viewer-browser exit 0 seconds 509
+suite viewer-node exit 1 seconds 111
+suite machine exit 1 seconds 124
+suite test-support exit 0 seconds 28
+suite sensitivity exit 0 seconds 7
+suite codex exit 0 seconds 29
+suite install exit 0 seconds 81
+suite sudo-helper exit 1 seconds 9
+```
+
+Pre-existing failures confirmed identical (same test, same error) at comparison commit `117ff9e85eab58e071758ad48e7beb97e91d6266` (`main`):
+- `viewer-node`: `viewer/test/app-slug.test.js:44` ("a plan directory committed on the thread branch is found against its upstream") and `:66` ("a file committed into an existing plan directory does not claim that plan") — `AssertionError: [] !== ['new-thing']` (confirmed identical at `117ff9e8`).
+- `machine`: `machine/test/aside-turns.test.js:153` ("Pi asides validate, fork, resume, settle and redact" — `'failed' !== 'ok'`), `machine/test/harness-install.test.js:13` ("detached install routes persist through service restart and validate" — `1 !== 22`), `machine/test/kimi.test.js:166` ("new login clears previous result and uses exact target" — `Error: Kimi Code is not installed`) (all 3 confirmed identical at `117ff9e8`).
+- `sudo-helper`: `python3 -m unittest discover -s sudo-helper/test` passed 9/9; `bash sudo-helper/test/install-test.sh` exited 1 with no output (confirmed identical exit 1 at `117ff9e8`).
 
 ## Remediation rounds
 
