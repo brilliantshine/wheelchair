@@ -35,6 +35,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 8 | Agreed mockups: `docs/plans/custom-theme-creator/artifacts/theme-creator-desktop.html` (1280×900) and `docs/plans/custom-theme-creator/artifacts/theme-creator-phone.html` (390×844), initial version. | Both mockups match the settled inline layout, dark/light variant toggle, 5 core colors, contrast indicators, and preview strip on desktop and phone. | user |
 | 9 | Supersedes #4 on cache payload shape: `localStorage['wc-theme-v1']` stores the full normalized theme object `{ mode, preset, accent, custom, revision }` (up to ~8.8 KiB UTF-8 for 24 max-length themes, well within `localStorage` and the 32 KiB `PUT` limit). | Avoids a separate cache schema and gives instant pre-paint rendering, cross-tab sync, and Settings hydration. | review-round-1 |
 | 10 | Disable `+ New theme`, `Edit`, and `Delete` while the outer Theme card has an unsaved preview (`Save or reset your preview first.`). | Eliminates cross-draft state rebasing between outer previews and the creator or delete confirmation without losing any user decision. | review-round-3 |
+| 11 | Confirmed by Collin: keep the simple single-flow editor (save/reset outer preview before creating/editing/deleting), the automatic readability floor for derived muted text, and the `.theme-low-contrast` control safeguard. | Settled review check-in; resets review budget and confirms all three Round 3 fixes. | user |
 
 ## Spec
 
