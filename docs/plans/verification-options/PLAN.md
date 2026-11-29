@@ -375,3 +375,5 @@ Targeted unit and browser checks (the pusher's full run covers the whole reposit
 - 2026-11-28 — Choice: T4, `viewer/pages/new.js`: Added hint copy matching the mockups with link to Settings and preserved the chosen override when switching projects.
 - 2026-11-28 — Choice: T4, `viewer/test/app-verification-options.spec.js`: Made screenshot capture opt-in via `WC_SCREENSHOTS` and used a fake `gh` on `PATH` for the done card's pull request gate.
 - 2026-11-28 — T4 accepted (band: bigger-scout): Built Settings, New Thread, and Thread page UI matching all 8 mockups (427 passed, 4 opt-in screenshot skips; 8 mockup comparison `image` cards posted). Added `app-verification-options.spec.js` to `viewer/test/firefox-specs.js`.
+- 2026-11-28 — Choice: R1, `viewer/app/chat.js`: Excluded app notices from queues with missing sessions as well, consistent with excluding app notices from the count.
+- 2026-11-28 — R1 accepted (band: scout): Excluded hidden `source: 'app'` notices from `chat.queued` and added regression test (35/35 tests passed).
