@@ -1,6 +1,6 @@
 ---
 slug: remove-project
-status: implementing
+status: verifying
 created: 2026-11-29
 ---
 
@@ -302,7 +302,7 @@ flowchart TD
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Hub backend: project identity, `disconnected_projects` persistence, `POST /projects/remove`, admission/session/lead gates, `/new-thread` & `visible()` filtering, `addSavedDir` reconnect, `API.md`, Node tests (tricky) | `viewer/app/{settings,hub,project-lead,assistant,threads,sessions,handoff-import,handoff-ops,routes}.js`, `viewer/app/API.md`, `viewer/test/app-remove-project.test.js` | standard / gpt-6.1-terra | `wc-f13730ee60ce-worker-2` | `node --test viewer/test/app-remove-project.test.js viewer/test/app-new-thread.test.js viewer/test/project-lead.test.js viewer/test/app-settings.test.js viewer/test/app-handoff-import.test.js viewer/test/app-handoff-ops.test.js machine/test/name-guard.test.js` | done |
 | T1b | Backend integration test coverage & polish (`projectAdmission` settings guard, `projectLead.ensure` return value, full HTTP/hub tests in `app-remove-project.test.js`) (tricky) | `viewer/app/settings.js` (`projectAdmission`), `viewer/app/project-lead.js` (`ensure`), `viewer/test/app-remove-project.test.js` | standard / gpt-6.1-terra | `wc-f13730ee60ce-worker-5` | `node --test viewer/test/app-remove-project.test.js viewer/test/app-new-thread.test.js viewer/test/project-lead.test.js viewer/test/app-settings.test.js viewer/test/app-handoff-import.test.js viewer/test/app-handoff-ops.test.js machine/test/name-guard.test.js` | done |
-| T2 | Projects page UI: Settings Remove section & inline confirmation matching desktop/phone mockups, catalog filtering, poll fencing (`writeGen`), Playwright spec + `firefox-specs.js` (tricky) | `viewer/pages/projects.{html,js}`, `viewer/pages/views.css`, `viewer/test/app-remove-project.spec.js`, `viewer/test/firefox-specs.js` | standard / claude-sonnet-5-5 | `wc-f13730ee60ce-worker-4` | `npm --prefix viewer run test:browser -- test/app-remove-project.spec.js test/app-views.spec.js test/app-new-thread.spec.js test/app-project-tools.spec.js` | in-progress |
+| T2 | Projects page UI: Settings Remove section & inline confirmation matching desktop/phone mockups, catalog filtering, poll fencing (`writeGen`), Playwright spec + `firefox-specs.js` (tricky) | `viewer/pages/projects.{html,js}`, `viewer/pages/views.css`, `viewer/test/app-remove-project.spec.js`, `viewer/test/firefox-specs.js` | standard / claude-sonnet-5-5 | `wc-f13730ee60ce-worker-4` | `npm --prefix viewer run test:browser -- test/app-remove-project.spec.js test/app-views.spec.js test/app-new-thread.spec.js test/app-project-tools.spec.js` | done |
 
 ## Log
 
@@ -317,3 +317,6 @@ flowchart TD
 - 2026-11-29 — T1 accepted (band: self): merged `wc-f13730ee60ce-w2`, 140/140 Node tests pass; dispatched T1b (integration tests + polish) and T2 (Projects page UI + Playwright spec) in parallel.
 - 2026-11-29 — Choice: T1b, `viewer/test/app-remove-project.test.js`: exercised the in-flight removal lock directly against a real Hub instance because the isolated HTTP server runs in a separate process.
 - 2026-11-29 — T1b accepted (band: self): merged `wc-f13730ee60ce-w5`, 146/146 Node tests pass.
+- 2026-11-29 — Choice: T2, `viewer/test/firefox-specs.js`: listed bare filename `'app-remove-project.spec.js'` (not `'test/...'`) as required by `playwright-projects.test.js`.
+- 2026-11-29 — Choice: T2, `viewer/pages/projects.js`: separated `removing` lock and `removeGen` poll counter from Project tools `busy`/`writeGen`, disabled tabs and Remove buttons until initial data settles, cleared `lastSettingsRev` on failed removal, kept the in-flight project visible until POST answers, and managed focus on open/cancel.
+- 2026-11-29 — T2 accepted (band: self): posted 3 build screenshots (`image` cards with mockups), merged `wc-f13730ee60ce-w4`, 345 passed / 30 skipped Playwright tests (Chromium + Firefox) and 12/12 `playwright-projects`/`app-pages` tests pass. Set `status: verifying`, wrote `COMPLETION.md`.
