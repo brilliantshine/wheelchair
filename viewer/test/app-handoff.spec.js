@@ -20,10 +20,28 @@ async function thread(page, changes = {}) {
 
 test('export reason, confirmation and filename', async ({ page }) => {
   const id = await thread(page, { export: { ok: false, reason: 'Still busy.' } });
+  await ctx.post(id, { kind: 'offer', summary: 'Plan this change.' });
   await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
   await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeDisabled();
   await expect(page.locator('#export-reason')).toHaveText('Still busy.');
   await expect(page.getByRole('button', { name: 'Export', exact: true })).toHaveAttribute('title', 'Still busy.');
+  const mobileLayout = await page.evaluate(() => {
+    const pinned = document.querySelector('#pinned').getBoundingClientRect();
+    const reason = document.querySelector('#export-reason').getBoundingClientRect();
+    return { pinnedHeight: pinned.height, belowPinned: reason.top >= pinned.bottom };
+  });
+  expect(mobileLayout.pinnedHeight).toBeGreaterThan(0);
+  expect(mobileLayout.belowPinned).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 844 });
+  const desktopLayout = await page.evaluate(() => {
+    const head = document.querySelector('#head').getBoundingClientRect();
+    const pinned = document.querySelector('#pinned').getBoundingClientRect();
+    const reason = document.querySelector('#export-reason').getBoundingClientRect();
+    return { gap: Math.abs(pinned.top - head.bottom), belowPinned: reason.top >= pinned.bottom };
+  });
+  expect(desktopLayout.gap).toBeLessThanOrEqual(1);
+  expect(desktopLayout.belowPinned).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.unroute('**/api/threads/*/chat');
   await page.route('**/api/threads/*/chat', async (route) => { const response = await route.fetch(); const data = await response.json(); data.thread.export = { ok: true }; await route.fulfill({ response, json: data }); });
   await page.route('**/api/threads/*/export', (route) => route.fulfill({ contentType: 'application/json', headers: { 'content-disposition': 'attachment; filename="work.json"' }, body: '{}' }));
