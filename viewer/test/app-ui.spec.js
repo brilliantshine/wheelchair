@@ -36,8 +36,9 @@ const MARKDOWN = [
 
 test.describe('thread page layout', () => {
   let ctx;
-  test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-  test.afterEach(async () => { await ctx.close(); });
+  test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+  test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
+  test.afterAll(async () => { await ctx?.close(); });
 
   test('desktop: thread list, chat and the files column sit side by side', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });

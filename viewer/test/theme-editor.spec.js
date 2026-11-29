@@ -8,10 +8,11 @@ const PREVIEWING = 'Previewing on this page · Save to apply across devices';
 const CONFLICT = 'Theme changed elsewhere. Click Reset to load the latest settings.';
 
 let server;
-test.beforeEach(async () => { server = await startServer(); });
+test.beforeAll(async () => { server = await startServer({ allowReset: true }); });
+test.beforeEach(async () => { await server.reset(); });
+test.afterAll(async () => { await server?.stop(); });
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
-  await server.stop();
 });
 
 const editor = (page) => page.locator('.theme-editor');

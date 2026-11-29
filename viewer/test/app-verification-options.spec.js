@@ -15,17 +15,17 @@ const STARFALL = '/home/fake/Projects/starfall';
 const PLAYGROUND = '/home/fake/Projects/playground';
 const WHEELCHAIR = '/home/fake/Projects/wheelchair';
 
-let ctx;
-test.beforeEach(async ({ page }) => {
+let ctx; let bin;
+test.beforeAll(async () => {
   // A fake gh for the done card's pull request gate: no test ever reaches GitHub.
-  const bin = await makeTemp('browser-verify-gh-');
+  bin = await makeTemp('browser-verify-gh-');
   await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\nprintf '%s' '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefOid":"${'a'.repeat(40)}"}'\n`, { mode: 0o755 });
   const oldPath = process.env.PATH;
   process.env.PATH = `${bin}:${oldPath}`;
-  try { ctx = await startWorld(); } finally { process.env.PATH = oldPath; }
-  await signIn(page, ctx);
+  try { ctx = await startWorld({ allowReset: true }); } finally { process.env.PATH = oldPath; }
 });
-test.afterEach(async () => { await ctx.close(); });
+test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
+test.afterAll(async () => { await ctx?.close(); if (bin) await fs.rm(bin, { recursive: true, force: true }); });
 
 const go = (page, route) => page.goto(`${ctx.server.url}/app/${route}`);
 const setDefault = async (project, verification) => {
