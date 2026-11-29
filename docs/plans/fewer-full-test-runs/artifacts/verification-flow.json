@@ -1,0 +1,22 @@
+{
+  "form": "before-after",
+  "explanation": "Full test runs move from running in parallel on every verification attempt to running once after verifiers pass.",
+  "before": {
+    "title": "Before (parallel on every attempt)",
+    "items": [
+      "1. Commit ready for verification (build, fix, or PR repair)",
+      "2. Start verifiers AND full-run.sh at the same time on the same commit",
+      "3. If verifiers find gaps: stop full-run.sh, fix, and start both again",
+      "4. Repeat on every remediation round and PR repair"
+    ]
+  },
+  "after": {
+    "title": "After (full run only after verifiers pass)",
+    "items": [
+      "1. Commit ready for verification (build, fix, or PR repair)",
+      "2. Run verifiers first with targeted Spec + picked tests (skipping picked whole suites)",
+      "3. If verifiers find gaps: fix and re-run verifiers only — no full run started",
+      "4. Once verifiers pass: run full-run.sh once on that commit, then finish and push"
+    ]
+  }
+}

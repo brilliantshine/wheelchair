@@ -45,18 +45,20 @@ For each spec item (or each thing the reported problem says is wrong):
 naming a picker command (taking a base commit) and a full-run command. Use this
 paragraph and the next only when that heading exists **and** your brief gives a picker base and
 the line `Full run: by the starter`; otherwise run the commands as written, as before. Run every
-Spec validation command as written, plus the commands the picker prints when you run the
+Spec validation command as written, plus individual test files the picker prints when you run the
 picker command the project's `AGENTS.md` names with the picker base, against the commit you
-check (in wheelchair: `--base <picker base> --head <the commit you check>`). Never run the full-run command, or a
-whole suite that neither the picker nor a Spec validation command names: a Spec command always
-runs as written, even when it is a whole suite. A whole suite the picker selects is skipped,
-because the starter's full run covers it on the same commit; say so in your report, name the
+check (in wheelchair: `--base <picker base> --head <the commit you check>`), and any failing test
+file(s) or suite command the starter's brief explicitly names from a prior failed check. Never run
+the full-run command or a whole suite not named by a Spec validation command or retry brief: a Spec
+command always runs as written, even when it is a whole suite. A whole suite selected only by the
+picker is skipped, because the starter runs the full run on the same commit after verifiers pass;
+say so in your report, name the
 picker base, the comparison commit and the picked commands.
 
 **Comparing a failure with main** (same condition). Re-run only the failing test files at the
 comparison commit your brief names (default: `git merge-base origin/<default branch> HEAD`),
-never the whole suite. For a suite that only runs whole (one runner script, never narrowed to files) the
-suite command is the unit (for wheelchair's sudo-helper, whichever of its two commands failed), and the same
+never the whole suite. When a failure cannot be narrowed to a file (such as a whole-only suite or a
+suite-level check), the suite command is the unit (for wheelchair's sudo-helper, whichever of its two commands failed), and the same
 failure means the same failing check name and message; a failure with no check name or message,
 or in a different command, is never already on main. Get that tree as its own clone in a scratch
 directory outside any repository: `git clone --quiet <your checkout> <scratch>/main`, then

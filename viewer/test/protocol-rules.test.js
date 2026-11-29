@@ -188,3 +188,16 @@ test('full-run scope is consistent with repo law', () => {
     assert.match(text, /`quick` and `skip` threads do not run/);
   }
 });
+
+test('full run follows passing verifiers and retries prior failures', () => {
+  const lead = read('lead');
+  const sub = read('sub-lead');
+  const verifier = read('verifier');
+  for (const phrase of ['alongside the verifier', 'start the full run alongside it']) assert.ok(!lead.includes(phrase), phrase);
+  assert.ok(!sub.includes('same commit now, in the background'));
+  assert.match(lead, /full run on the exact commit after the verifier passes/);
+  assert.match(sub, /do not start the full run while\s+verifiers are running[\s\S]*?start it only in step 4\s+after verifiers pass/);
+  assert.match(sub, /4\. \*\*PASS\*\*[\s\S]*?start the full-run command/);
+  assert.match(verifier, /starter runs the full run on the same commit after verifiers pass/);
+  assert.match(verifier, /failing test\s+file\(s\) or suite command the starter's brief explicitly names from a prior failed check/);
+});
