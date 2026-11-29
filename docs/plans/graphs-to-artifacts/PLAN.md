@@ -228,6 +228,7 @@ flowchart LR
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | Pre-upgrade running lead + post-upgrade designer reusing the exact same versioned mockup basename in `artifacts/` as an existing file in `graphs/` | Rare path (`realism.md`): requires a mid-upgrade split between a pre-upgrade lead and post-upgrade designer AND the designer reusing an already-existing versioned basename instead of bumping the version | review-round-3 |
+| Explicit invalid `dir` query parameter (e.g. `?dir=typo`) on standalone viewer archive URL falling back to `graphs/` (`viewer/index.html:307`) | Rare path (`realism.md`): malformed URL input the app never writes; app only emits `dir=artifacts` or `dir=graphs` (or omits `dir` on pre-upgrade bookmarks) | verification-1 |
 
 ## Check Once Built
 
@@ -343,3 +344,4 @@ flowchart LR
 - 2026-11-28 — Choice: T5, browser tests: added new artifact coverage to `app-pictures.spec.js` and `app-spot-comment.spec.js` rather than a new spec file.
 - 2026-11-28 — T5 accepted (band: bigger-scout): browser UI, styles, picture rendering, `protocol-rules.test.js` (47/47), and targeted Playwright suite (384/384) merged from `wc-a581ac34788a-w5`; followed up by replacing `os.tmpdir()` in `app-pictures.spec.js` with `makeTemp` from `test-support/run-dir.js` per `viewer/AGENTS.md:104`.
 - 2026-11-28 — Wrote `COMPLETION.md`, set `status: verifying`, and starting Attempt 1 verification (Claude + GPT verifiers) plus background full run.
+- 2026-11-28 — Verification Attempt 1: Claude verifier (`claude-opus-5-5`) PASS; GPT verifier (`gpt-6.2-sol`) FAIL (1 rare path accepted into Accepted Risks; 2 Firefox parallel-load flakes passed on Claude's run, sub-lead's run, full-run-1, and GPT's isolated retry; 3 real gaps sent to Remediation 1: `protocol/app/lead.md:1078`, rolling-upgrade browser test in `app-spot-comment.spec.js`, and adding `app-pictures.spec.js` to `firefox-specs.js`).
