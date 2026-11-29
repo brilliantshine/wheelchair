@@ -66,7 +66,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
    - `nameOk(name)`: `/^[A-Za-z0-9._-]+$/` and `!name.includes('..')` and `name !== '.'` and `name !== '..'`.
    - `isWithinRoot(rootReal, targetReal)`: returns `targetReal === rootReal || (rootReal === '/' ? targetReal.startsWith('/') : targetReal.startsWith(rootReal + path.sep))`.
    - `resolveNearestExistingReal(target)`: walks up from `target` until an existing path is found, resolves its `fsp.realpath()`, and rejoins the remaining non-existent segments.
-   - `isInsideGitMetadata(target)`: checks that no path segment of `target` is `.git` and that walking up from the nearest existing ancestor does not pass through a `.git` directory or bare/git metadata dir (rejects setup writes inside `.git` metadata with HTTP 400).
+   - `isInsideGitMetadata(target)`: runs on `resolveNearestExistingReal(target)` (resolved path and ancestors), checking that no path segment is `.git` and that walking up does not pass through a `.git` directory or bare/git metadata dir (rejects setup writes inside `.git` metadata with HTTP 400).
    - `resolveDestination(raw, defaultFolder)`:
      - Rejects empty strings, NUL bytes, or paths inside `.git` metadata.
      - If `raw` is relative (does not start with `/` or `~`): rejects if any segment is `.` or `..` or starts with `.`; requires non-empty `defaultFolder` (else HTTP 400); resolves `rootReal = await fsp.realpath(expandPath(defaultFolder))`, joins `candidate = path.join(expandPath(defaultFolder), raw)`, and verifies `isWithinRoot(rootReal, await resolveNearestExistingReal(candidate))`.
@@ -104,7 +104,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
    - **Never treats an uncatalogued `targetPath` on disk as a catalog match.**
    - Matching:
      - Path match helper: resolves `targetReal` (via `fsp.realpath` if it exists, else `resolveNearestExistingReal`), matches candidate with `c.real === targetReal` (when `pathCheckPaths` is provided, restricts exact-path matches to `scanProjects` + `pathCheckPaths` so pinning a `previous`-only path under a saved name is still allowed).
-     - Origin match helper: **runs only when `targetOrigin` is a non-null string**; matches first candidate whose `readGitHubOrigin(c.path)` equals `targetOrigin`.
+     - Origin match helper: **runs only when `targetOrigin` is a non-null string**; matches first candidate whose `readGitHubOrigin(c.path)` equals `targetOrigin`. When `pathFirst` is true (`check-duplicate`), skips any candidate with `c.real === targetReal` so pinning a `previous`-only GitHub checkout under a saved name never matches itself by origin.
      - When `pathFirst` is true (used by `check-duplicate`): checks exact path match first, then origin match (if `targetOrigin` is non-null).
      - When `pathFirst` is false (used by `clone` and `init`): checks origin match first (if `targetOrigin` is non-null); for `clone`, a path match counts only if `targetOrigin` is non-null and `readGitHubOrigin(c.path) === targetOrigin` (else Clone handles the occupied path as 409).
 
@@ -167,7 +167,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
      7. Determine `cloneUrl = cloneUrlFor(`${login}/${repoName}`, await resolveGitProtocol(null))`.
      8. Track owned artifacts (`createdParents`, `createdDest`, `createdReadme`, `createdGit`):
         - Helper `rollbackLocal()`: removes `dest/.git` (if `createdGit`), `dest/README.md` (if `createdReadme`), `dest` (if `createdDest`), and prunes empty `createdParents`.
-        - Local setup: if `dest` does not exist, create missing parents one level at a time, then `fsp.mkdir(dest)` (`createdDest = true`). Set `createdGit = true` **before** invoking `git init -b main` so any failed `git init` is still rolled back. Write `README.md` (`# ${repoName}\n`, `createdReadme = true`), check `git config user.name` / `user.email` (passing `-c user.name=wheelchair -c user.email=wheelchair@local` only if either is empty), run `git -C <dest> add -- README.md`, and `git -C <dest> -c commit.gpgsign=false commit -m "Initial commit"`. On any failure here, call `rollbackLocal()` and return HTTP 502 with the error.
+        - Local setup: if `dest` does not exist, create missing parents one level at a time, then `fsp.mkdir(dest)` (`createdDest = true`). Set `createdGit = true` **before** invoking `git init -b main` so any failed `git init` is still rolled back. Set `createdReadme = true` **before** writing `README.md` (`# ${repoName}\n`) so a failed write is still rolled back. Check `git config user.name` / `user.email` (passing `-c user.name=wheelchair -c user.email=wheelchair@local` only if either is empty), run `git -C <dest> add -- README.md`, and `git -C <dest> -c commit.gpgsign=false commit -m "Initial commit"`. On any failure here, call `rollbackLocal()` and return HTTP 502 with the error.
         - Remote create: run `gh repo create <login>/<repoName> --<visibility>` (no `--source`, no `--push`), timeout `min(30000, remainingBeforeReserve)`. On failure, call `rollbackLocal()` and return HTTP 504 (if timed out, naming `https://github.com/${login}/${repoName}` to check on GitHub) or HTTP 502 with stderr.
         - Wire remote & push: run `git -C <dest> remote add origin <cloneUrl>` and plain `git -C <dest> push -u origin main` (timeout `min(60000, remainingBeforeReserve)`). On failure, leave local `.git` intact and return HTTP 502 with a plain message naming `https://github.com/${login}/${repoName}`, `${dest}`, and git's stderr so the user can fix git access and push.
      9. Return HTTP 201 `{ duplicate: false, project: { path: dest, name: repoName, origin: slug } }`.
@@ -199,7 +199,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 4. **`POST /projects/init` and `POST /projects/clone`**:
    - Resolves `pickerMachine = await pickerMachineName(hub, machine)`, loads `default_project_folder`, `known_paths`, and `disconnected_paths`.
    - Acquires `hub.projectSetupInFlight` lock for `pickerMachine`, forwards to machine `POST /v1/projects/init` or `POST /v1/projects/clone` with timeout `120000`.
-   - Calls `ensureSelectable(hub, pickerMachine, res.project, { reconnect: !res.duplicate })`.
+   - Calls `const selectable = await ensureSelectable(hub, pickerMachine, res.project, { reconnect: !res.duplicate })`. If `!selectable` (the matched duplicate path is currently disconnected), return HTTP 409 `{ error: `${res.project.path} was disconnected. Use Save existing folder to reconnect it.` }`.
    - Returns HTTP 200 (when `res.duplicate`) or HTTP 201 (when `!res.duplicate`) with `{ duplicate, reason?, project }`.
 
 5. **`POST /settings/saved-dirs`** (backward-compatible duplicate check & exact-path reconnect):
@@ -246,8 +246,8 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
   - `node --test machine/test/name-guard.test.js`
 - New & updated hub API tests (update `viewer/test/helpers/app-machine.js` for new machine routes; add `viewer/test/project-setup.test.js`):
   - `node --test viewer/test/project-setup.test.js viewer/test/app-new-thread.test.js viewer/test/app-remove-project.test.js`
-- Browser UI specs (update `viewer/test/app-new-thread.spec.js` for the collapsible tabbed setup panel and duplicate-on-save behavior; add `viewer/test/project-setup.spec.js`; list BOTH `project-setup.spec.js` and `app-new-thread.spec.js` in `viewer/test/firefox-specs.js` since both assert horizontal overflow/scroll):
-  - `npm --prefix viewer run test:browser -- project-setup.spec.js app-new-thread.spec.js`
+- Browser UI specs (update `viewer/test/app-new-thread.spec.js` for the collapsible tabbed setup panel and duplicate-on-save behavior; add `viewer/test/project-setup.spec.js`; list BOTH `project-setup.spec.js` and `app-new-thread.spec.js` in `viewer/test/firefox-specs.js` since both assert horizontal overflow/scroll; include `browser.spec.js` selected by `test-support/test-map.json` for mockup artifacts):
+  - `npm --prefix viewer run test:browser -- project-setup.spec.js app-new-thread.spec.js browser.spec.js`
 
 ## Accepted Risks
 
@@ -257,6 +257,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 | Synchronous `git clone` is capped at 90s (inside the 120s hub call timeout); very large repositories or very slow links time out with HTTP 504 | Explicitly accepted limit for v1: timed-out clones clean up partial directories and return a clear message telling the user to clone in a terminal and use Save existing folder. | review-round-3 |
 | If `gh repo create` succeeds but plain `git push -u origin main` fails (for example on a network drop or a machine where `gh` works but plain `git` credentials are not configured), an empty remote and local `.git` with `origin` remain | Leaving `.git` intact and returning a clear 502 naming the GitHub repo URL and local folder lets the user fix git credentials and push manually without fragile automatic push-resumption heuristics. | review-round-3 |
 | Pre-existing fork checkouts cloned outside wheelchair with `gh repo clone` may still have `gh-resolved` pointing at the upstream parent when routed to as a duplicate | Wheelchair guarantees fresh clones use plain `git clone` (origin-only) and does not mutate git config on pre-existing user-cloned repositories. | review-round-3 |
+| Hub-to-machine connection drop mid-clone followed by an immediate retry to a different explicit destination outside discovery can start a second clone before the first finishes | Rare path per `realism.md` (requires a hub-to-machine connection drop during clone combined with an immediate retry to a different out-of-root destination). | review-round-5 |
 
 ## Check Once Built
 
@@ -369,17 +370,21 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 
 ### Round 5 — 2026-11-29
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Changed since Round 4:**
-- Restricted origin matching in `findCatalogDuplicate` strictly to non-null `targetOrigin` strings (§1.4) and added `git config --get remote.origin.url` fallback for `insteadOf` URLs in `readGitHubOrigin` (§1.2).
-- Applied `nameOk` only to git repo leaf directories in `scanProjects` (allowing grouping folders like `Client Work/`, §1.3).
-- Set `createdGit = true` before `git init -b main` (§1.8), cut redundant machine-side `withDestinationLock` (Decision 16), and added `{ reconnect }` guard to `ensureSelectable` so duplicate matches never undo a concurrent Disconnect (§2.2, §2.5).
-- Restricted exact-path matching on `check-duplicate` to `scanProjects` + `saved_paths` so pinning a `previous`-only path under a saved name keeps working (`app-new-thread.test.js:257`, §1.4, §1.6, §2.5).
-- Fixed circular empty-repo/already-exists messages (§1.7, §1.8), reworded 504 timeout message (§1.7) and Accepted Risk #3, and stated silent discard on machine switch (§3.1) and intentional skip of disconnected projects (§1.4).
+**Changed since Round 4:** See Round 4 resolutions above.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | Pinning a `previous`-only GitHub checkout under a saved name still matches itself in the origin pass of `check-duplicate` | upheld | Excluded `c.real === targetReal` from the origin pass when `pathFirst` is true (§1.4) |
+| intent | minor | Init/Clone landing on exact path of a disconnected project gets `ensureSelectable === false` with no specified hub response | upheld | Return HTTP 409 directing the user to Save existing folder to reconnect it (§2.4) |
+| intent | minor | `previous`-only carve-out not applied to scanned folders | declined | Scanned folders are already listed by name in the picker; `previous` folders live outside `default_project_folder` and need pinning to get a friendly name (preserving `app-new-thread.test.js:257`) |
+| mechanics | blocking | Hub-only lock can release on connection drop mid-clone while a retry uses a different out-of-root destination | accepted-risk | Rare path per `realism.md` (requires connection drop mid-clone + immediate retry to a different explicit path outside discovery); recorded in Accepted Risks |
+| mechanics | major | `previous`-only GitHub checkout matches itself in origin pass of `check-duplicate` | upheld | Same fix as intent #1 (§1.4) |
+| mechanics | major | `isInsideGitMetadata` did not specify running on resolved path (symlink into `.git/refs`) | upheld | Updated `isInsideGitMetadata` to check `resolveNearestExistingReal(target)` and its ancestors (§1.1) |
+| mechanics | minor | Init/Clone ignore `ensureSelectable` returning `false` | upheld | Same fix as intent #2 (§2.4) |
+| mechanics | minor | `createdReadme` recorded after writing `README.md` | upheld | Set `createdReadme = true` before writing `README.md` (§1.8) |
+| mechanics | minor | Validation list omitted `browser.spec.js` selected by `test-map.json` for mockup artifacts | upheld | Added `browser.spec.js` to the Playwright command in §5 |
 
 ## Prior Work
 
