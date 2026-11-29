@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: How should a mockup or screenshot open by default on the full-size picture page?
-- **Context:** Today mockups and screenshots open at 100% (1:1 CSS pixels) pinned to the top-left of a scrolling container. On a phone, a wide desktop mockup is clipped; on a desktop, a small phone mockup sits in the top-left corner.
-- **Options:**
-  1. Fit to screen, centered (scaled down to fit if larger than the viewport; centered at 100% if it already fits).
-  2. True size (100%), centered in the viewport.
-- **Recommendation:** Option 1 — fitting large mockups to the viewport immediately shows the whole screen on a phone or small window, while keeping smaller mockups crisp at 100% and centered.
-
 ### Q3: How should zoom and pan behave while "Comment on a spot" is active?
 - **Context:** Mockups support tapping a spot to send coordinates to the thread. On a phone, you may want to zoom in on a small control before tapping it.
 - **Options:**
@@ -49,6 +42,7 @@ Log and is deleted from here.
 | 4 | Fix spot-comment coordinate conversion (`viewer/pages/diagram.js`) to divide by the actual rendered scale (`rect.width / spec.width`, `rect.height / spec.height`) instead of capping at `1`. | Current `Math.min(1, ...)` cap produces wrong coordinates whenever a mockup is zoomed above 100%. | defaulted |
 | 5 | Keep PNG and HTML exports independent of the current zoom/pan viewport (always exporting full design dimensions). | Matches existing export contract and `picture-export.js` behavior. | defaulted |
 | 6 | Scope: add zoom, pan, and center to mockups and screenshots (`view=image`) on the full-size picture page, plus a Center/Fit button in the graph viewer (`viewer/index.html`). Forms, plain HTML artifacts, and inline thread cards stay as they are. | User selected "Mockups, screenshots, and graph center". | user |
+| 7 | Default opening view: fit to screen, centered (scaled down to fit with comfortable padding if larger than the viewport; centered at 100% if it already fits). | User selected "Fit to screen, centered". | user |
 
 ## Spec
 
@@ -59,6 +53,10 @@ Log and is deleted from here.
 - **Picture page screenshots** (`view=image` on `card.kind === 'image'`): rendered inside the same zoomable, pannable, centerable viewport canvas with the same controls.
 - **Graph viewer** (`viewer/index.html`): add a Center/Fit button to the existing zoom control bar so graph artifacts (including those opened on the picture page and in asides) have Center alongside `+` and `-`.
 - **Unchanged:** inline thread artifact cards (`viewer/pages/thread.js`, `viewer/pages/diagram.js` inline `mockup()`), form artifacts, plain HTML artifacts, and PNG/HTML download dimensions.
+
+### Initial View & Center/Fit
+- Mockups and screenshots open fitted to the viewport and centered: `fitScale = Math.min(1, (vpW - 2*pad) / contentW, (vpH - 2*pad) / contentH)` (clamped above 0), centered horizontally and vertically inside the viewport.
+- Tapping **Center** (or pressing `0`) returns to this fitted, centered view. Tapping the zoom percentage readout resets to `100%` centered (or toggles between Fit and 100% when already at 100%).
 
 ## Accepted Risks
 
