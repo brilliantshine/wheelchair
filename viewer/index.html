@@ -251,6 +251,7 @@
     <button id="clear-selection" disabled>clear</button>
     <button id="zoom-out">&minus;</button>
     <button id="zoom-in">+</button>
+    <button id="zoom-center" title="Reset view">Center</button>
   </div>
 </header>
 <div id="error-banner" hidden></div>
@@ -2398,6 +2399,7 @@
 
   document.getElementById('zoom-in').addEventListener('click', () => zoomBy(1.2));
   document.getElementById('zoom-out').addEventListener('click', () => zoomBy(1 / 1.2));
+  document.getElementById('zoom-center').addEventListener('click', () => { fitToView(); render(); });
 
   // ---- polling ------------------------------------------------------------------
   // Reload when the content hash differs from the last one this page read or
