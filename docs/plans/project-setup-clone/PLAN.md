@@ -445,3 +445,5 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 - 2026-11-29 — Choice: T3, viewer/pages/projects.html: placed "New project / Clone" link as a small button at the top of the main column.
 - 2026-11-29 — T3 accepted (band: self): New thread setup/clone/browse/duplicate UI, Projects link, and browser specs passed (208/208 Chromium+Firefox + 2/2 name-guard); 12 screenshots posted as image cards. Fixed `viewer/test/app-remove-project.spec.js:123` (`/app/new` -> `/app/new?setup=saved`).
 - 2026-11-29 — R1-1 accepted (band: scout): moved saved-name 409 check after duplicate lookup in `viewer/app/routes.js` (37/37 + 2/2 name-guard).
+- 2026-11-29 — Choice: R1-3, viewer/test/app-new-thread.spec.js: reopened saved tab before refused-save step and asserted `#add-name` is hidden alongside `aria-expanded="false"`.
+- 2026-11-29 — R1-3 accepted (band: scout): collapsed setup panel on successful non-duplicate Save existing folder (104/104 Chromium+Firefox + 2/2 name-guard).
