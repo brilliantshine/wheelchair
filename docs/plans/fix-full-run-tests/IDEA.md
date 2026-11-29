@@ -30,7 +30,7 @@ Every thread doing a full verification run has to diagnose, re-run, and confirm 
 
 - Every listed deterministic test passes reliably on a clean checkout of this branch (in both linked worktrees and the canonical clone, regardless of host umask, Node version, or git `init.defaultBranch`).
 - The `viewer/test/server.test.js` global write lock concurrency test passes reliably regardless of which concurrent write wins the race.
-- All covered suites pass cleanly during `test-support/full-run.sh` with no baseline failure exemptions needed for these tests.
+- The `sudo-helper`, `machine`, and `viewer` Node/server suites listed above report no failures for these tests during `test-support/full-run.sh`, with no baseline failure exemptions needed.
 
 ## Not doing
 

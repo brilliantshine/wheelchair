@@ -1,6 +1,6 @@
 ---
 slug: fix-full-run-tests
-status: ready-for-review
+status: approved
 created: 2026-11-29
 ---
 
@@ -37,6 +37,19 @@ created: 2026-11-29
 | D14 | Split `viewer/test/app-settings.spec.js` (Spec 7) out of this plan into its own follow-up thread ("Fix flaky browser settings tests") and move it to `IDEA.md` Not doing. | Spec items 1–6 have settled cleanly while `app-settings.spec.js` drew blocking review findings in three consecutive rounds; user chose "Split it off". | idea-change |
 
 ## Spec
+
+```mermaid
+flowchart LR
+  S1["1. sudo-helper: umask 022 + worktree guard fixture"] --> V1["bash sudo-helper/test/install-test.sh"]
+  S2["2. machine/aside-turns: in-place process.env restore"] --> V2["node --test machine/test/..."]
+  S3["3. machine/harness-install: local node shim + /usr/bin:/bin PATH"] --> V2
+  S4["4. machine/kimi: fake kimi executable"] --> V2
+  S5["5. viewer/app-slug: explicit main + trunk branch"] --> V3["node --test viewer/test/..."]
+  S6["6. viewer/server: reapply 409 loser on retry"] --> V3
+  V1 --> FR["Full pre-push run"]
+  V2 --> FR
+  V3 --> FR
+```
 
 ### 1. `sudo-helper`: deterministic `0755` directory permissions under `umask 0002` and canonical-clone-safe guard test
 
@@ -170,13 +183,14 @@ created: 2026-11-29
 
 ### Round 4 — 2026-11-29
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 3:**
 - Removed Spec 7 (`viewer/test/app-settings.spec.js`), its Accepted Risk, and Check Once Built C1; moved browser settings test flakes to follow-up stub ("Fix flaky browser settings tests") and updated `IDEA.md` Not doing per D14 (`idea-change`).
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | `IDEA.md:33` ("All covered suites pass cleanly during `test-support/full-run.sh`") could be read as including `npm --prefix viewer run test:browser` whose flakes were split out. | upheld | Clarified `IDEA.md:33` to name the `sudo-helper`, `machine`, and `viewer` Node/server suites listed above. |
 
 ## Prior Work
 
@@ -194,3 +208,4 @@ created: 2026-11-29
 - 2026-11-29: Triaged Round 1 (9 counted findings: 2 blocking, 2 major, 5 minor; 1 rare-path accepted-risk). Updated Spec items 1, 3, 5, 7, logged D8–D11, added Check Once Built C1 and Accepted Risks entry; starting Round 2.
 - 2026-11-29: Triaged Round 2 (4 counted findings: 2 blocking, 2 minor; intent lens clean). Updated Spec items 3 and 7, logged D12–D13, updated Check Once Built C1; starting Round 3.
 - 2026-11-29: Triaged Round 3 (3 blocking findings, all on Spec 7; Spec items 1–6 clean). User chose "Split it off" — removed Spec 7, updated IDEA.md Not doing, logged D14 (`idea-change`), posted follow-up stub, and started Round 4 on the reduced Spec.
+- 2026-11-29: Round 4 clean (1 minor intent finding on `IDEA.md:33` wording, fixed; 0 mechanics findings). Added Spec Mermaid diagram, set `status: approved`, ran Ready check, and posted approval card.
