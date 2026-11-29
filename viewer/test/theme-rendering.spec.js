@@ -475,12 +475,10 @@ test('with a background picture in light mode the content surfaces stay opaque',
   await expect(page.locator('.background-layer img')).toHaveCount(1);
   const bg = await rgbOf(page, await cssVar(page, '--bg'));
   expect(bg).toBe(LIGHT_BG);
-  for (const selector of ['.thread-head', '.bubble.assistant', '.col-list', '.col-side']) {
+  for (const selector of ['.thread-head', '.bubble.assistant', '#composer', '.col-list', '.col-side']) {
     await expect(page.locator(selector).first(), selector).toHaveCSS('background-color', bg);
   }
-  await expect(page.locator('#composer')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   const panel = await rgbOf(page, await cssVar(page, '--panel'));
-  await expect(page.locator('#composer .composer-box')).toHaveCSS('background-color', panel);
   await expect(page.locator('.card-question').first()).toHaveCSS('background-color', panel);
 });
 

@@ -112,7 +112,7 @@ test('shared pages and standalone or framed documents use the expected appearanc
   page.on('request', request => { if (request.frame() !== page.mainFrame() && request.url().includes('/settings/background')) framedRequests.push(request.url()); });
   const pages = [
     ['/app/features', '.section-head:visible'], ['/app/threads', '.col-list'],
-    [`/app/thread?id=${thread.id}`, '#composer .composer-box'], ['/app/new', '#new-form'],
+    [`/app/thread?id=${thread.id}`, '#composer'], ['/app/new', '#new-form'],
     [`/app/agents?lead=${thread.id}`, '.agents-heading'], ['/app/settings#you', '.background-editor .box'],
     ['/app/terminal?login=default-claude&machine=hub', '.term-bar'],
     [`/app/doc?thread=${thread.id}&file=PLAN.md`, '#content'],
@@ -186,7 +186,7 @@ for (const width of [1280, 390]) {
     await page.getByLabel('Visibility').focus(); await expect(page.getByLabel('Visibility')).toBeFocused();
     await screenshot(page, testInfo, 'settings', width);
     await page.goto(`${ctx.server.url}/app/thread?id=${thread.id}`);
-    await active(page); await solid(page.locator('#composer .composer-box')); await expect(page.locator('#composer')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)'); await expect(page.locator('#pinned')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)'); await solid(page.locator('.bubble.assistant').first()); await solid(page.locator('.lead-by-name').first());
+    await active(page); await solid(page.locator('#composer')); await solid(page.locator('.bubble.assistant').first()); await solid(page.locator('.lead-by-name').first());
     const pills = await page.evaluate(() => ['#working', '#export-reason'].map((sel) => {
       const el = document.querySelector(sel);
       const cs = getComputedStyle(el);

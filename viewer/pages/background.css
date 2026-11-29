@@ -5,7 +5,7 @@ html.background-active body { position: relative; isolation: isolate; }
 .background-active :is(.col-list, .col-side, .placeholder, .list-opts, #empty, .v-empty, #files, #content,
   .home-side, .section-head, .stage-head, .term-bar, .agents-heading, .agents-thread, .agents-count,
   .agents-finished-bar, .doc-bar, .doc-page #message, .new-screen > h1, #new-form, .new-screen .saved,
-  .pin-bar, #export-reason, .agents-back, .agents-path-legend, .tv-view, .working, .head-files, .picture-bar, .picture-page #message) { background-color: var(--bg); }
+  #export-reason, .agents-back, .agents-path-legend, .tv-view, .working, .head-files, .picture-bar, .picture-page #message) { background-color: var(--bg); }
 .background-active .settings .sections { border-right: 0; }
 .background-active .settings .sections a { background-color: var(--panel); }
 .background-active .settings .sections a[aria-current="page"] { background-color: var(--panel-2); }
@@ -30,11 +30,7 @@ html.background-active body { position: relative; isolation: isolate; }
 .background-editor .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .background-editor input[type=range] { width: 100%; }
 .background-editor .hint { overflow-wrap: anywhere; }
-.background-active :is(.bubble.assistant, .bubble.human.card, .thread-head) { background-color: var(--bg); }
-.background-active #composer { background: transparent; border-top: 0; pointer-events: none; }
-.background-active #composer > * { pointer-events: auto; }
-.background-active #pinned { background: transparent; border-bottom: 0; pointer-events: none; }
-.background-active #pinned > * { pointer-events: auto; }
+.background-active :is(.bubble.assistant, .bubble.human.card, .thread-head, #composer) { background-color: var(--bg); }
 .background-active .bubble.assistant { padding: 12px 14px; border-radius: 10px; }
 /* Small chat labels sit on pills that hug their text, not bars across the column.
    The name row keeps its normal width, so its name cap and the "Ask about this" button work as without a background. */
@@ -42,7 +38,6 @@ html.background-active body { position: relative; isolation: isolate; }
 .background-active .tool > summary { width: fit-content; }
 .background-active .working { width: fit-content; padding: 6px 12px; border-radius: 10px; }
 .background-active #export-reason { width: fit-content; padding: 4px 10px; border-radius: 10px; }
-.background-active .pin-bar { padding: 4px 10px; border-radius: 10px; }
 
 /* Status remains explicit in labels; translucent content panels would expose the image. */
 .background-active :is(.v-group.empty .stage-head, .bubble.human.pending, .sent-attachments.pending,
