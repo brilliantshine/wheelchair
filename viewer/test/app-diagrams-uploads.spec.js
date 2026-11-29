@@ -10,6 +10,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR
 test.use({ viewport: { width: 390, height: 844 } });
 let ctx;
 test.beforeEach(async ({ page }) => { ctx = await startWorld(); ctx.machine.uploadsDir = path.join(ctx.state, 'uploads'); await signIn(page, ctx); });
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 test.afterEach(async () => { await ctx.close(); });
 
 test('forms and static sandboxed HTML render without overflow or network', async ({ page }) => {
@@ -33,11 +34,11 @@ test('forms and static sandboxed HTML render without overflow or network', async
     await ctx.patch(made.id, (t) => { t.worktree = worktree; t.slug = 'dark'; });
     for (const name of Object.keys(forms)) await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: name, title: name, format: 'form' });
     await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'custom', title: 'Custom HTML', format: 'html' });
-    const response = page.waitForResponse((r) => r.url().includes('/diagram-html?'));
+    const response = page.waitForResponse((r) => r.url().includes('/artifact-html?'));
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     expect((await response).headers()['content-security-policy']).toBe(CSP);
     for (const name of ['Timeline explanation', 'Change explanation', 'Layers explanation', 'Compare explanation']) await expect(page.getByText(name)).toBeVisible();
-    await expect(page.getByText('This diagram could not be drawn')).toBeVisible();
+    await expect(page.getByText('This artifact could not be drawn')).toBeVisible();
     const frame = page.frameLocator('iframe[title="Custom HTML"]');
     await expect(frame.locator('#proof')).toHaveText('Sandbox proof');
     await expect(frame.locator('#proof')).toHaveCSS('color', 'rgb(1, 2, 3)');

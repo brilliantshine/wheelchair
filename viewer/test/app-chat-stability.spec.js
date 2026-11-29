@@ -10,6 +10,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 let ctx;
 test.use({ viewport: { width: 390, height: 844 } });
 test.beforeEach(async ({ page }) => { ctx = await startWorld(); ctx.machine.uploadsDir = path.join(ctx.state, 'uploads'); await signIn(page, ctx); });
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 test.afterEach(async () => { await ctx.close(); });
 
 async function seed() {
@@ -88,7 +89,7 @@ test('a mockup box has its final height before the iframe loads', async ({ page 
   await mockupCard(made, 'Mockup one', new Date(Date.now() - 60000).toISOString());
   // Hold the mockup's HTML back so the iframe has not loaded when the box is measured.
   let release; const gate = new Promise((r) => { release = r; });
-  await page.route('**/diagram-html**', async (route) => { await gate; await route.continue(); });
+  await page.route('**/artifact-html**', async (route) => { await gate; await route.continue(); });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await expect(page.locator('.card-diagram .mockup-box')).toHaveCount(1);
   const h = await page.locator('.card-diagram .mockup-box').evaluate((n) => ({ h: n.clientHeight, w: n.clientWidth, loaded: Boolean(n.querySelector('iframe').contentDocument && n.querySelector('iframe').contentDocument.getElementById('proof')) }));

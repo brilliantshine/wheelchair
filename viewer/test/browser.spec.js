@@ -21,6 +21,7 @@ const { makeDir, stage, startServer, getGraph, put, copy, sha256, ROOT } = requi
 // test can locate every node without panning, and the minimum-zoom test still has to zoom out on
 // its own merits to prove the hit band is computed in device pixels.
 test.use({ viewport: { width: 2600, height: 1300 } });
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 // ---- server lifecycle -------------------------------------------------------------------------
 
@@ -2161,7 +2162,7 @@ test("no drawn arrow's line passes through either box it connects, over every co
   // the one those arrows follow.
   // A `form` picture (timeline, before-after, layers, side-by-side) has no boxes or arrows and is
   // drawn by the app's picture page, not the graph viewer.
-  const files = execFileSync('git', ['ls-files', 'docs/plans/*/graphs/*.json'], { cwd: ROOT })
+  const files = execFileSync('git', ['ls-files', 'docs/plans/*/artifacts/*.json', 'docs/plans/*/graphs/*.json'], { cwd: ROOT })
     .toString().split('\n').filter(Boolean)
     .filter((file) => {
       const graph = JSON.parse(readFileSync(path.join(ROOT, file), 'utf8'));

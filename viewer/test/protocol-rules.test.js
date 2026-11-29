@@ -31,14 +31,20 @@ for (const role of ['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', 'ver
 }
 
 const roles = ['lead', 'sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'verifier'];
-const leadKinds = ['offer', 'idea', 'deferred', 'question', 'approval', 'needs', 'resolve', 'done', 'check', 'merged', 'diagram', 'file', 'stub', 'sudo', 'reach', 'permit', 'retract', 'title'];
+const leadKinds = ['offer', 'idea', 'deferred', 'question', 'approval', 'needs', 'resolve', 'done', 'check', 'merged', 'artifact', 'file', 'stub', 'sudo', 'reach', 'permit', 'retract', 'title'];
 const sharedKinds = ['progress', 'image', 'message', 'result', 'lesson'];
 const sections = text => [...text.matchAll(/^### `([^`]+)`$/gm)].map(match => match[1]);
 
 test('each schema kind has one card section, in its intended file', () => {
   const shared = sections(read('cards'));
   const lead = sections(read('cards-lead'));
-  for (const kind of Object.keys(require('../app/card.js').fields)) {
+  const { fields, legacyKinds, roles: cardRoles } = require('../app/card.js');
+  for (const kind of legacyKinds) {
+    assert.ok(Object.hasOwn(fields, kind), `${kind} fields`);
+    assert.ok(Object.hasOwn(cardRoles, kind), `${kind} roles`);
+  }
+  for (const kind of Object.keys(fields)) {
+    if (legacyKinds.has(kind)) continue;
     assert.equal([...shared, ...lead].filter(item => item === kind).length, 1, kind);
   }
   assert.deepEqual([...shared].sort(), [...sharedKinds].sort());

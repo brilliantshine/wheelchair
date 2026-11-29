@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  // The app's full-size picture page: one `diagram` card's picture, or one aside's saved graph,
+  // The app's full-size picture page: one `artifact` (or legacy `diagram`) card's picture, or one aside's saved graph,
   // drawn to fill the viewport with a way back to the thread.
   const API = '/wheelchair/api';
   const params = new URLSearchParams(location.search);
@@ -53,7 +53,7 @@
   function formPng(cache, key, name) {
     offerPng(name, async () => {
       let value;
-      try { value = await cache.get(key); } catch (e) { throw new Error('Could not load this diagram (' + e.message + ').'); }
+      try { value = await cache.get(key); } catch (e) { throw new Error('Could not load this artifact (' + e.message + ').'); }
       return window.WCPictureExport.formCanvas(value);
     });
   }
@@ -81,7 +81,7 @@
     const why = cantSendWhy(thread);
     if (why) { noteEl.hidden = false; noteEl.textContent = 'Comments on a spot cannot be sent: ' + why + '.'; }
     const btn = window.WCDiagram.spot(wrap, wrap, spec, {
-      key: cardId + '|' + spec.graph, inset: true,
+      key: cardId + '|' + window.WCDiagram.artifactName(spec), inset: true,
       canSend: () => !why,
       send: async (text) => {
         let chat;
@@ -104,36 +104,38 @@
       const shot = (chat.cards || []).find((c) => c.id === cardId && c.kind === 'image' && c.file && !c.retracted_at);
       return shot ? showImage(shot, chat.thread) : say('This picture was not found in the thread.');
     }
-    const card = (chat.cards || []).find((c) => c.id === cardId && (c.kind === 'diagram' || (c.kind === 'image' && c.mockup)));
+    const card = (chat.cards || []).find((c) => c.id === cardId && (c.kind === 'artifact' || c.kind === 'diagram' || (c.kind === 'image' && c.mockup)));
     if (!card) return say('This picture was not found in the thread.');
     const thread = chat.thread;
     const ctx = { id: id, archived: !!thread.archived, worktree: thread.worktree };
     if (card.kind === 'image' || card.format === 'mockup') {
       const m = card.kind === 'image' ? card.mockup : card;
       if (card.kind === 'image' && !thread.slug) return say('Mockup not found.');
-      title(card.kind === 'image' ? 'Mockup: ' + card.title : (card.title || card.graph));
+      title(card.kind === 'image' ? 'Mockup: ' + card.title : (card.title || window.WCDiagram.artifactName(card)));
       messageEl.hidden = true;
-      const spec = { plan: card.kind === 'image' ? thread.slug : card.plan, graph: m.graph };
-      const src = window.WCDiagram.source({ format: 'mockup', plan: spec.plan, graph: spec.graph }, ctx);
+      const spec = { plan: card.kind === 'image' ? thread.slug : card.plan, artifact: m.artifact, graph: m.graph };
+      const file = window.WCDiagram.artifactName(spec);
+      const src = window.WCDiagram.source({ format: 'mockup', ...spec }, ctx);
       const f = document.createElement('iframe'); f.className = 'picture-mockup'; f.src = src; f.title = titleEl.textContent; f.setAttribute('sandbox', '');
       f.style.width = m.width + 'px'; f.style.height = m.height + 'px'; f.setAttribute('scrolling', 'no');
       const wrap = document.createElement('div'); wrap.className = 'picture-mockup-wrap'; wrap.appendChild(f);
       const content = document.createElement('div'); content.className = 'picture-mockup-content'; content.appendChild(wrap);
       pictureEl.appendChild(content);
-      offerSpotComment(wrap, thread, { plan: spec.plan, graph: spec.graph, width: m.width, height: m.height, title: card.title || spec.graph }, card.id);
+      offerSpotComment(wrap, thread, { ...spec, width: m.width, height: m.height, title: card.title || file }, card.id);
       const htmlEl = $('download-html'); htmlEl.hidden = false; htmlEl.href = src + '&download=1';
-      offerPng(spec.graph, () => window.WCPictureExport.mockupCanvas(src, m.width, m.height),
+      offerPng(file, () => window.WCPictureExport.mockupCanvas(src, m.width, m.height),
         'This browser could not make a PNG of this mockup. Download HTML instead.');
       return;
     }
-    title(card.title || card.graph);
+    const name = window.WCDiagram.artifactName(card);
+    title(card.title || name);
     messageEl.hidden = true;
     const src = window.WCDiagram.source(card, ctx);
-    if (card.format === 'form') { const cache = new Map(); window.WCDiagram.draw(card, pictureEl, ctx, cache); formPng(cache, card.id, card.graph); }
+    if (card.format === 'form') { const cache = new Map(); window.WCDiagram.draw(card, pictureEl, ctx, cache); formPng(cache, card.id, name); }
     else {
-      frame(src, card.title || card.graph, card.format === 'html');
+      frame(src, card.title || name, card.format === 'html');
       if (card.format === 'html') { dlEl.hidden = false; dlEl.href = src + '&download=1'; }
-      else graphPng(card.graph);
+      else graphPng(name);
     }
   }
 
@@ -145,7 +147,7 @@
     if (!item || !item.graph) return say('This aside has no picture at that step.');
     title('Aside: ' + quote.slice(0, 40));
     messageEl.hidden = true;
-    frame('/wheelchair/?path=' + encodeURIComponent(item.graph), 'Aside diagram', false);
+    frame('/wheelchair/?path=' + encodeURIComponent(item.graph), 'Aside artifact', false);
     graphPng('aside');
   }
 
