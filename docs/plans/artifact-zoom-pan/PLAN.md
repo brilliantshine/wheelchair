@@ -1,6 +1,6 @@
 ---
 slug: artifact-zoom-pan
-status: approved
+status: implementing
 created: 2026-11-29
 ---
 
