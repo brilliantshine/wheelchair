@@ -338,7 +338,11 @@
         }
         const added = (res.saved || []).find((s) => s.name === name);
         $('add-name').value = ''; $('add-path').value = '';
-        await load(added ? added.path : '', ctx.seq);
+        const outcome = await load(added ? added.path : '', ctx.seq);
+        if (outcome !== 'applied' || ctx.stale()) return;
+        setupOpen = false;
+        showSetup(false);
+        projectEl.scrollIntoView({ block: 'nearest' });
       },
     });
   });
