@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: Which core colors should the creator expose, and should it warn on low contrast?
-- **Context:** Wheelchair's palette has 13 surface tokens plus accent and derived tokens (`docs/maps/theme-creator-runtime.md`). Exposing a focused core set and deriving the rest keeps the creator fast on desktop and phone.
-- **Options:**
-  1. 5 core colors (Background, Surface, Text, Border, Accent) + live non-blocking readability warning when text contrast is low.
-  2. 5 core colors without contrast warnings.
-  3. 7 colors (the 5 core colors + Muted text + Code background) + readability warning.
-- **Recommendation:** Option 1 (5 core colors + non-blocking readability warning).
-
 ### Q3: Where should the custom theme creator open inside Settings → You?
 - **Context:** Settings → You already has the Theme card with Mode, 6 preset tiles, Accent row, and Save/Reset.
 - **Options:**
@@ -51,15 +43,20 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 3 | Deleting the currently active custom theme switches the active `preset` back to `default` in the same revision-checked save, with a confirmation prompt before deleting. | Prevents dangling active preset IDs and accidental deletion. | defaulted |
 | 4 | Cache the active custom theme's palette in `localStorage` so pre-paint bootstrap renders custom themes synchronously with zero flash, and sync saved changes across tabs via storage events and hub polling just like built-in presets. | Preserves the existing pre-paint and cross-tab sync contract. | defaulted |
 | 5 | Each custom theme defines a dark & light pair (`dark` and `light` palettes), pre-filled from the starting preset (or cloned custom theme), so System mode switches automatically just like built-in presets. | Matches built-in presets, keeps System mode seamless, and avoids forcing the user to edit both sides unless they want to. | user |
+| 6 | Expose 5 core colors per polarity — Background (`bg`), Surface (`panel`), Text (`ink`), Border (`line`), and Accent (`accent`) — deriving all remaining tokens automatically, with a live non-blocking contrast warning when text contrast on Background or Surface drops below 4.5:1. | Fast to edit on desktop and phone while preventing accidental unreadable text combinations without blocking creative choices. | user |
 
 ## Spec
 
 ### Data Model & Storage (in progress)
 - Custom themes are stored in `settings.json` under `theme.custom` (array of up to 24 custom theme objects), alongside `mode`, `preset`, `accent`, and `revision`.
-- Each custom theme has `{ id, name, dark: { ...coreColors }, light: { ...coreColors } }` so Dark, Light, and System modes work identically to built-in presets.
+- Each custom theme has `{ id, name, dark: { bg, panel, ink, line, accent }, light: { bg, panel, ink, line, accent } }` (all lowercase `#rrggbb`) so Dark, Light, and System modes work identically to built-in presets.
 - New custom themes are pre-filled for both `dark` and `light` from the chosen starting preset (or an existing custom theme).
 - Deleting the currently active custom theme resets `preset` to `"default"` in the same revision-checked save.
 - `PUT /settings/theme` body limit is raised from 4 KiB to 32 KiB. Missing `theme.custom` normalizes to `[]`; an active `preset` referencing a missing custom theme falls back to `"default"`.
+
+### Palette Derivation & Contrast Warning (in progress)
+- From the 5 core colors (`bg`, `panel`, `ink`, `line`, `accent`) and polarity (`dark` or `light`), derive `--panel-2`, `--panel-3`, `--band`, `--line-2`, `--ink-2`, `--dim`, `--figure`, `--code-bg`, `--idle`, plus all accent, graph, and spinner tokens using deterministic color mixing and the existing WCAG accent contrast derivation.
+- Compute WCAG 2.1 contrast ratios for `ink` vs `bg` and `ink` vs `panel` for the edited polarity; show a live non-blocking warning in the creator when either is below 4.5:1.
 
 ## Accepted Risks
 
