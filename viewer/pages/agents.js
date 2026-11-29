@@ -161,13 +161,13 @@
     $('empty').hidden = live.length + finished.length > 0;
     if (!lead) return;
     const main = el('section','agents-main'); main.append(button('‹ Leads', () => go(null), 'agents-back'));
-    const heading = el('div','agents-heading'); heading.append(el('h2','',lead.lead_name || 'Lead'),el('span','agents-tag',lead.project || '')); main.append(heading,el('div','agents-thread',lead.thread_title || ''),el('p','agents-count',counts(lead)));
+    const heading = el('div','agents-heading'); heading.append(el('h2','',lead.lead_name || 'Lead'),el('span','agents-tag',lead.project || '')); const top = el('div','agents-top'), header = el('div','agents-header'); header.append(heading,el('div','agents-thread',lead.thread_title || ''),el('p','agents-count',counts(lead))); top.append(header); main.append(top);
     let toggle = null;
     // Finished agents are folded out of the tree unless asked for; one that still has a running agent under it, or is the selected one, stays.
     const kidsOf = node => [...(node.children || []), ...(node === lead.session ? (lead.asides || []) : [])];
     const keeps = node => node.state !== 'finished' || node.name === selected?.name || kidsOf(node).some(keeps);
     const hidden = nodes(lead.session).concat(lead.asides || []).filter(n => n !== lead.session && !keeps(n)).length;
-    const bar = el('div','agents-finished-bar'); main.append(bar);
+    const bar = el('div','agents-finished-bar'); header.append(bar);
     if (hidden || showFinished) bar.append(toggle = button(showFinished ? 'Hide finished agents' : `Show ${hidden} finished ${hidden === 1 ? 'agent' : 'agents'}`, () => { showFinished = !showFinished; view = null; render(); document.querySelector('.agents-finished-toggle')?.focus(); }, 'agents-finished-toggle'));
     bar.append(infoButton(), infoPopout());
     // A kept agent's ancestors are kept too, so a path whose asker shows is drawn whole.
@@ -204,7 +204,7 @@
     const toolbar = el('div', 'agents-toolbar'), label = el('span', 'agents-zoom');
     let controls;
     for (const [text, name, action] of [['−','Zoom out',() => controls.step(1/1.25)], ['+','Zoom in',() => controls.step(1.25)], ['Fit','Fit',() => controls.fit()], ['100%','Full size',() => controls.full()]]) { const b = button(text, action); b.setAttribute('aria-label',name); toolbar.append(b); if (name === 'Zoom out') toolbar.append(label); }
-    const sizer = el('div','agents-sizer'); sizer.append(content); tree.append(sizer); main.append(toolbar,tree); if (paths.length) { main.append(el('div','agents-path-legend','Where a question went')); redrawPaths = () => drawQuestionPaths(tree, paths, parents); requestAnimationFrame(redrawPaths); pathObserver = new ResizeObserver(redrawPaths); pathObserver.observe(sizer); pathObserver.observe(main); } root.append(main);
+    const sizer = el('div','agents-sizer'); sizer.append(content); tree.append(sizer); top.append(toolbar); main.append(tree); if (paths.length) { header.append(el('div','agents-path-legend','Where a question went')); redrawPaths = () => drawQuestionPaths(tree, paths, parents); requestAnimationFrame(redrawPaths); pathObserver = new ResizeObserver(redrawPaths); pathObserver.observe(sizer); pathObserver.observe(main); } root.append(main);
     if (kept.toggle) toggle?.focus({ preventScroll: true });
     if (!phone()) controls = treeView(tree, main, lead.thread_id, content, sizer, label);
 
