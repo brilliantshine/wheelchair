@@ -14,13 +14,17 @@ const { makeTemp, trackChild, onCleanup } = require('../../test-support/run-dir'
 const root = require('../../connectors/common').root;
 const uuid = () => crypto.randomUUID();
 const atomic = async (file, data) => { const temp = file + '.tmp'; await fsp.writeFile(temp, data); await fsp.rename(temp, file); };
+const restoreEnv = snapshot => {
+  for (const key of Object.keys(process.env)) if (!(key in snapshot)) delete process.env[key];
+  Object.assign(process.env, snapshot);
+};
 const delay = ms => new Promise(r => setTimeout(r, ms));
 const wait = async (store, id) => { for (let n = 0; n < 200; n++) { const t = store.get(id); if (t.state !== 'running') return t; await delay(20); } throw Error('turn did not finish'); };
-test('aside turns use isolated CLI commands and persist their outcomes', async () => {
+test('aside turns use isolated CLI commands and persist their outcomes', async t => {
   const dir = await makeTemp('aside-test-'), bin = path.join(dir, 'bin'); await fsp.mkdir(bin);
   for (const name of ['claude', 'codex']) await fsp.symlink(path.join(__dirname, 'fixtures/aside/cli.js'), path.join(bin, name));
   await fsp.chmod(path.join(__dirname, 'fixtures/aside/cli.js'), 0o755);
-  const old = { ...process.env }; Object.assign(process.env, { PATH: bin + ':' + old.PATH, ASIDE_LOG: path.join(dir, 'log'), ASIDE_STORE: path.join(dir, 'aside-turns.json'), WHEELCHAIR_SECRET: 'hidden' });
+  const old = { ...process.env }; t.after(() => restoreEnv(old)); Object.assign(process.env, { PATH: bin + ':' + old.PATH, ASIDE_LOG: path.join(dir, 'log'), ASIDE_STORE: path.join(dir, 'aside-turns.json'), WHEELCHAIR_SECRET: 'hidden' });
   const store = new AsideTurns(dir, atomic, x => x || null);
   onCleanup(() => { for (const t of Object.values(store.turns)) if (t.state === 'running' && t.pid) store.proc.kill(t.pid); });
   await store.load();
@@ -51,7 +55,7 @@ test('aside turns use isolated CLI commands and persist their outcomes', async (
     store.timeoutMs = 5000; i = { ...base, turn_id: uuid(), prompt: 'WAIT' }; await store.start(i); await delay(150); const pid = store.get(i.turn_id).pid; await store.stop(i.turn_id); assert.equal(store.get(i.turn_id).error, 'stopped'); await delay(100); assert.throws(() => process.kill(pid, 0)); await store.ack(i.turn_id); assert.throws(() => store.get(i.turn_id), { status: 404 }); assert.throws(() => store.get(uuid()), { status: 404 });
     const expired = uuid(); store.turns[expired] = { state: 'ok', started_at: '2000-01-01T00:00:00Z' }; await store.save(); const reloaded = new AsideTurns(dir, atomic, x => x); await reloaded.load(); assert.equal(reloaded.turns[expired], undefined);
     const service = new MachineService({ win: noWsl, stateDir: dir }); service.sessions = { a: { name: 'a' }, b: { name: 'b', codex_thread_id: 'thread' } }; service.liveTmux = () => new Set(); service.cliStatus = () => ({}); const listed = service.status().sessions; assert.equal(listed[0].codex_thread_id, null); assert.equal(listed[1].codex_thread_id, 'thread');
-  } finally { process.env = old; }
+  } finally { restoreEnv(old); }
 });
 test('recovery kills matching and marker-only process groups before failing', async () => {
   const dir = await makeTemp('aside-recover-'); const store = new AsideTurns(dir, atomic, x => x); const id = uuid(), killed = [];
@@ -85,13 +89,13 @@ test('hub authentication, validation and aside routes', async () => {
   } finally { await new Promise(r => server.close(r)); }
 });
 
-test('stopping an unknown turn persists a tombstone and prevents a later start', async () => {
+test('stopping an unknown turn persists a tombstone and prevents a later start', async t => {
   const http = require('node:http');
   const dir = await makeTemp('aside-tombstone-');
   const bin = path.join(dir, 'bin'), log = path.join(dir, 'log'), secret = path.join(dir, 'secret');
   await fsp.mkdir(bin); await fsp.symlink(path.join(__dirname, 'fixtures/aside/cli.js'), path.join(bin, 'claude'));
   await fsp.writeFile(log, ''); await fsp.writeFile(secret, 'secret');
-  const old = { ...process.env }; Object.assign(process.env, { PATH: bin + ':' + old.PATH, ASIDE_LOG: log, ASIDE_STORE: path.join(dir, 'aside-turns.json') });
+  const old = { ...process.env }; t.after(() => restoreEnv(old)); Object.assign(process.env, { PATH: bin + ':' + old.PATH, ASIDE_LOG: log, ASIDE_STORE: path.join(dir, 'aside-turns.json') });
   let service = new MachineService({ win: noWsl, stateDir: dir });
   const firstStore = service.asideTurns;
   onCleanup(() => { for (const t of Object.values(firstStore.turns)) if (t.state === 'running' && t.pid) firstStore.proc.kill(t.pid); });
@@ -123,7 +127,7 @@ test('stopping an unknown turn persists a tombstone and prevents a later start',
     assert.equal((await request('POST', `${route}/ack`))[0], 200);
     assert.equal((await request('GET', route))[0], 404);
     assert.equal((await request('DELETE', '/v1/aside-turns/not-a-uuid'))[0], 400);
-  } finally { await new Promise(r => server.close(r)); process.env = old; }
+  } finally { await new Promise(r => server.close(r)); restoreEnv(old); }
 });
 
 test('ps process backend matches exact markers and handles failures', async () => {
@@ -150,7 +154,7 @@ test('ps process backend matches exact markers and handles failures', async () =
   await assert.doesNotReject(store.load()); assert.equal(store.get(id).error, 'the machine restarted');
 });
 
-test('Pi asides validate, fork, resume, settle and redact', async () => {
+test('Pi asides validate, fork, resume, settle and redact', async t => {
   const dir = await makeTemp('aside-pi-'), bin = path.join(dir, 'bin'), log = path.join(dir, 'pi-log'); await fsp.mkdir(bin);
   const cli = path.join(bin, 'pi');
   await fsp.writeFile(cli, `#!/usr/bin/env node
@@ -167,7 +171,7 @@ if(input.includes('ERROR')) { msg('error','','HTTP 402 credit'); process.stderr.
 else if(input.includes('ABORT')) msg('aborted','partial','aborted');
 else msg('stop','answer sk-or-secret');
 `); await fsp.chmod(cli, 0o755);
-  const old = { ...process.env }; Object.assign(process.env, { PATH: bin + ':' + old.PATH, PI_TEST_LOG: log });
+  const old = { ...process.env }; t.after(() => restoreEnv(old)); Object.assign(process.env, { PATH: bin + ':' + old.PATH, PI_TEST_LOG: log });
   const store = new AsideTurns(dir, atomic, x => x); const base = { provider:'openrouter', mode:'fork', from:uuid(), new_id:uuid(), cwd:dir, model:'vendor/model:variant', effort:'high', prompt:'hello', account_dir:null };
   const run = async changes => { const i = { ...base, ...changes, turn_id:uuid() }; await store.start(i); return [i, await wait(store,i.turn_id)]; };
   try {
@@ -191,7 +195,7 @@ else msg('stop','answer sk-or-secret');
     await store.writes;
     const blockedDir = path.join(dir, 'blocked'); await fsp.mkdir(blockedDir);
     const blocked = new AsideTurns(blockedDir,atomic,x=>x,{problem:async()=> 'Pi 1.5.2 or newer is needed (found 1.0.0)'}); i={...base,turn_id:uuid()}; const count=records().length; await blocked.start(i); t=await wait(blocked,i.turn_id); assert.match(t.error,/1.5.2/); assert.equal((await blocked.start(i)).status,200); assert.equal(records().length,count);
-  } finally { process.env = old; }
+  } finally { restoreEnv(old); }
 });
 
 test('aside service redacts raw output and adapter results', async () => {
