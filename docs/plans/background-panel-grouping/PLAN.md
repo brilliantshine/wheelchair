@@ -12,13 +12,6 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q1: Which pages should be grouped in this change?
-- **Context:** Mapping found fragmented single-line heading boxes over a custom background on Settings (multiple tabs) and New thread (floating `New thread` heading), and also on **Agents** (up to five separate floating pills stacked above the tree: heading, thread name, count, finished bar, path legend) and **Features** (separate `.section-head` and `.stage-head` boxes above lists).
-- **Options:**
-  1. `settings-new-plus-agents-features` — Settings, New thread, Agents, and Features
-  2. `settings-new-only` — Only Settings and New thread
-- **Recommendation:** `settings-new-plus-agents-features` — Agents and Features have the same stacked-single-line issue, so grouping them too keeps the whole app consistent.
-
 ### Q2: How big should the background groups in Settings be?
 - **Context:** On Settings tabs like **AI providers**, **You**, **Usage and balancing**, **Project tools**, and **Shared tools**, headings and descriptions currently sit in separate strips from the lists and controls under them, whereas **Models** and **Balancing** already group each section's heading, description, and boxes into one cohesive panel.
 - **Options:**
@@ -43,10 +36,17 @@ get buried as this file grows.
 | # | Decision | Rationale | Source |
 |---|---|---|---|
 | 1 | Plan mode set to `thorough`. | Collin picked Thorough on the mode question card. | user |
+| 2 | Scope includes Settings (all 9 tabs), New thread, Agents, and Features. | Collin picked grouping all four pages so stacked floating headings are consistent across the app. | user |
 
 ## Spec
 
-(In progress — will be filled as Open Questions settle.)
+### Scope
+- **Settings** (all 9 categories: You, AI providers, Usage and balancing, Models, Assistant and project leads, Threads, Agent behavior, Project tools, Shared tools).
+- **New thread** (`viewer/pages/new.html`, `new.css`, `background.css`): move `New thread` centered to the top inside the main form block (extending the block upward); keep **Saved directories** as its own separate block below.
+- **Agents** (`viewer/pages/agents.js`, `agents.css`, `background.css`): group the stacked header elements above the tree (heading, thread title, count, finished bar, path legend) instead of separate floating pills per line.
+- **Features** (`viewer/pages/features.html`, `features.js`, `features.css`, `background.css`): group section/stage headers with their content instead of floating standalone strips.
+
+(Settings grouping granularity and mockups pending Q2 and Q3.)
 
 ## Accepted Risks
 
