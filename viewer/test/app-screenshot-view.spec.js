@@ -1,6 +1,6 @@
 'use strict';
 // The picture page's screenshot view (docs/plans/mockup-polish S4): an image card's file at its natural
-// pixel size, scrolling sideways on a phone, with a Download link; a removed file says so.
+// fitted on a phone with zoom and a Download link; a removed file says so.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const zlib = require('node:zlib');
@@ -30,14 +30,21 @@ async function seed() {
   return { made, card };
 }
 
-test('a 1200px image shows at 1200 CSS px and the page scrolls sideways', async ({ page }) => {
+test('a 1200px image opens fitted and can be shown at 100%' , async ({ page }) => {
   const { made, card } = await seed();
   await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&card=${card.id}&view=image`);
   const img = page.locator('#picture img');
   await expect(img).toBeVisible();
   await expect.poll(() => img.evaluate((n) => n.complete && n.naturalWidth)).toBe(1200);
-  expect(await img.evaluate((n) => n.getBoundingClientRect().width)).toBe(1200);
-  expect(await page.locator('#picture').evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true);
+  const box = await img.boundingBox();
+  const bounds = await page.locator('.picture-viewport').boundingBox();
+  expect(box.width).toBeLessThan(1200);
+  expect(box.width).toBeLessThanOrEqual(bounds.width);
+  expect(box.height).toBeLessThanOrEqual(bounds.height);
+  expect(Math.abs(box.x + box.width / 2 - (bounds.x + bounds.width / 2))).toBeLessThanOrEqual(1);
+  expect(Math.abs(box.y + box.height / 2 - (bounds.y + bounds.height / 2))).toBeLessThanOrEqual(1);
+  await page.locator('[data-action="zoom-reset"]').click();
+  expect((await img.boundingBox()).width).toBe(1200);
   const dl = page.locator('#download');
   await expect(dl).toBeVisible();
   expect(await dl.getAttribute('href')).toContain(`/threads/${made.id}/files/`);
