@@ -15,10 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Overlap with 39c41c57c986 (Rework Features into Projects): edits 9 browser spec files under `viewer/test/`
-- **Context:** Active thread `39c41c57c986` ("Rework Features into Projects", currently verifying) edits `app-new-thread.spec.js`, `app-project-tools.spec.js`, `app-settings.spec.js`, `app-ui.spec.js`, `app-verification-options.spec.js`, `app-views.spec.js`, `background-rendering.spec.js`, `firefox-specs.js`, and `theme-rendering.spec.js` (none of `test-support/` or `viewer/test/helpers/`).
-- **Options:** Keep the plan as it is (we may merge around those specs if it lands first) or leave those 9 specs out of this plan for now.
-
 ### Q2: How should shared browser test servers stay isolated between tests?
 - **Context:** 29 of 56 browser spec files spawn a fresh `viewer/server.js` + fake machine in `beforeEach` for every test. `viewer/server.js` holds a lazily initialized `Hub` with in-memory caches, timers, and on-disk state (`MAP.md`).
 - **Options:**
@@ -50,6 +46,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D1 | Plan mode is `thorough` | Reusing servers and queuing runs across threads can cause sneaky flakiness if isolation or lock-cleanup edge cases are skipped | user |
 | D2 | Keep tests local (no GitHub CI offload) and preserve all existing test coverage | User chose local Option 1 + Option 2 and IDEA.md keeps all current checks including Firefox specs | user |
 | D3 | Queue concurrent `full-run.sh` runs one at a time via a machine-wide lock, and cap per-run CPU (`node --test --test-concurrency` + browser workers) | Prevents 2+ verifying threads from piling 40+ processes onto 16 cores and keeps 3–4 other threads responsive | user |
+| D4 | Overlap with 39c41c57c986: Keep the plan as it is for the 9 browser spec files under `viewer/test/` (`app-new-thread`, `app-project-tools`, `app-settings`, `app-ui`, `app-verification-options`, `app-views`, `background-rendering`, `firefox-specs`, `theme-rendering`); that thread was editing those specs for its Projects rework (not server-reuse refactoring). (overlap card c57766c1-cb78-4e6a-b7fc-458454f12fe6) | Keeps full browser-spec scope and avoids leaving a subset half-converted | user |
 
 ## Spec
 
