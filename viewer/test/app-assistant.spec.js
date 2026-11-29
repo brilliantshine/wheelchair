@@ -2,6 +2,11 @@
 const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 
+let ctx;
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.beforeEach(async () => { await ctx.reset(); });
+test.afterAll(async () => { await ctx?.close(); });
+
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { api, card } = require('./helpers/app');
@@ -15,39 +20,35 @@ async function assistantId(page, ctx) {
 
 for (const [name, size] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]]) {
   test(`Threads list: the assistant row is first when on, absent when off (${name})`, async ({ page }) => {
-    const ctx = await startWorld();
-    try {
-      await ctx.make({ cli: 'claude', title: 'Usage page' });
-      await signIn(page, ctx);
-      await page.setViewportSize(size);
-      await page.goto(`${ctx.server.url}/app/threads`);
-      await expect(page.locator('#list li.row')).toHaveCount(1);
-      await expect(page.locator('.assistant-row')).toHaveCount(0);
+    await ctx.make({ cli: 'claude', title: 'Usage page' });
+    await signIn(page, ctx);
+    await page.setViewportSize(size);
+    await page.goto(`${ctx.server.url}/app/threads`);
+    await expect(page.locator('#list li.row')).toHaveCount(1);
+    await expect(page.locator('.assistant-row')).toHaveCount(0);
 
-      expect((await setAssistant(page, ctx, 'on')).status).toBe(200);
-      const id = await assistantId(page, ctx);
-      expect(id).toBeTruthy();
-      await ctx.patch(id, (t) => { t.user_at = '2000-01-01T00:00:00.000Z'; });
-      await page.goto(`${ctx.server.url}/app/threads`);
-      const first = page.locator('#list > li').first();
-      await expect(first).toHaveClass(/assistant-row/);
-      await expect(first.locator('a.title')).toHaveText('Personal assistant');
-      await expect(first.locator('a.title')).toHaveAttribute('href', `/wheelchair/app/thread?id=${id}`);
-      await expect(first.getByRole('button')).toHaveCount(0);
-      await expect(first).not.toContainText('Archive');
-      await expect(page.locator('#list > li.group-label').first()).toBeVisible();
-      await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/threads-${name}.png` : undefined });
+    expect((await setAssistant(page, ctx, 'on')).status).toBe(200);
+    const id = await assistantId(page, ctx);
+    expect(id).toBeTruthy();
+    await ctx.patch(id, (t) => { t.user_at = '2000-01-01T00:00:00.000Z'; });
+    await page.goto(`${ctx.server.url}/app/threads`);
+    const first = page.locator('#list > li').first();
+    await expect(first).toHaveClass(/assistant-row/);
+    await expect(first.locator('a.title')).toHaveText('Personal assistant');
+    await expect(first.locator('a.title')).toHaveAttribute('href', `/wheelchair/app/thread?id=${id}`);
+    await expect(first.getByRole('button')).toHaveCount(0);
+    await expect(first).not.toContainText('Archive');
+    await expect(page.locator('#list > li.group-label').first()).toBeVisible();
+    await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/threads-${name}.png` : undefined });
 
-      await setAssistant(page, ctx, 'off');
-      await page.goto(`${ctx.server.url}/app/threads`);
-      await expect(page.locator('#list li.row')).toHaveCount(1);
-      await expect(page.locator('.assistant-row')).toHaveCount(0);
-    } finally { await ctx.close(); }
+    await setAssistant(page, ctx, 'off');
+    await page.goto(`${ctx.server.url}/app/threads`);
+    await expect(page.locator('#list li.row')).toHaveCount(1);
+    await expect(page.locator('.assistant-row')).toHaveCount(0);
   });
 }
 
 test('assistant thread page: no project controls, labels, seen marker', async ({ page }) => {
-  const ctx = await startWorld();
   try {
     await setAssistant(page, ctx, 'on');
     await signIn(page, ctx);
@@ -82,11 +83,10 @@ test('assistant thread page: no project controls, labels, seen marker', async ({
     await page.goto(`${ctx.server.url}/app/threads`);
     await expect(page.locator('.wc-asst-float')).toBeVisible();
     await expect(page.locator('.wc-asst-unread')).toBeHidden();
-  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); await ctx.close(); }
+  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); }
 });
 
 test('an ordinary thread shows archived_by, and no assistant label without by', async ({ page }) => {
-  const ctx = await startWorld();
   try {
     const made = await ctx.make({ cli: 'claude' });
     await page.route('**/api/threads/*/chat', async (route) => {
@@ -99,24 +99,21 @@ test('an ordinary thread shows archived_by, and no assistant label without by', 
     await expect(page.locator('#head')).toContainText('Archived by your assistant');
     await expect(page.locator('.by-assistant')).toHaveCount(0);
     await expect(page.locator('#head').getByText('Agents', { exact: true })).toBeVisible();
-  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); await ctx.close(); }
+  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); }
 });
 
 test('Settings control turns the assistant on and off', async ({ page }) => {
-  const ctx = await startWorld();
-  try {
-    await signIn(page, ctx);
-    await page.goto(`${ctx.server.url}/app/settings#leads`);
-    const row = page.locator('#assistant-setting');
-    await expect(row).toContainText('An assistant that sees all your threads and acts on what you tell it.');
-    await expect(row.getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true');
-    await row.getByRole('radio', { name: 'On' }).click();
-    await expect(row.getByRole('radio', { name: 'On' })).toHaveAttribute('aria-checked', 'true');
-    expect((await status(ctx)).on).toBe(true);
-    await row.getByRole('radio', { name: 'Off' }).click();
-    await expect(row.getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true');
-    expect((await status(ctx)).on).toBe(false);
-  } finally { await ctx.close(); }
+  await signIn(page, ctx);
+  await page.goto(`${ctx.server.url}/app/settings#leads`);
+  const row = page.locator('#assistant-setting');
+  await expect(row).toContainText('An assistant that sees all your threads and acts on what you tell it.');
+  await expect(row.getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true');
+  await row.getByRole('radio', { name: 'On' }).click();
+  await expect(row.getByRole('radio', { name: 'On' })).toHaveAttribute('aria-checked', 'true');
+  expect((await status(ctx)).on).toBe(true);
+  await row.getByRole('radio', { name: 'Off' }).click();
+  await expect(row.getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true');
+  expect((await status(ctx)).on).toBe(false);
 });
 
 async function seedAssistant(ctx, id, lines) {
@@ -135,7 +132,6 @@ async function seedAssistant(ctx, id, lines) {
 }
 
 test('Threads list: assistant row counts its open question, shows the first reply line, fetches the preview once', async ({ page }) => {
-  const ctx = await startWorld();
   try {
     await ctx.make({ cli: 'claude', title: 'Usage page' });
     await setAssistant(page, ctx, 'on');
@@ -171,111 +167,93 @@ test('Threads list: assistant row counts its open question, shows the first repl
     await expect(row.locator('.assistant-preview')).toContainText('Waiting on snake_case and #12');
     await page.waitForTimeout(11000); // two or more 5 s polls
     expect(await page.evaluate(() => window.__previewFetches)).toBe(1);
-  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); await ctx.close(); }
+  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); }
 });
 
 test('assistant and lead composers keep their labels without a plan hint', async ({ page }) => {
-  const ctx = await startWorld();
-  try {
-    const other = await ctx.make({ cli: 'claude', title: 'Usage page' });
-    await setAssistant(page, ctx, 'on');
-    const id = await assistantId(page, ctx);
-    await seedAssistant(ctx, id, [['human', 'hi', '2026-03-04T05:00:00.000Z'], ['assistant', 'Hello.', '2026-03-04T05:01:00.000Z']]);
-    await signIn(page, ctx);
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
-    await expect(page.locator('#msg')).toHaveAttribute('placeholder', 'Message the assistant');
-    await expect(page.locator('#composer .hint')).toBeHidden();
-    await page.goto(`${ctx.server.url}/app/thread?id=${other.id}`);
-    await expect(page.locator('#msg')).toHaveAttribute('placeholder', 'Message the lead');
-    await expect(page.locator('#composer .hint')).toHaveCount(0);
-    await expect(page.locator('#attach')).toBeVisible();
-    await expect(page.locator('.col-side')).toBeVisible();
-    await expect(page.locator('#head').getByText('Open in terminal')).toBeVisible();
-    await expect(page.locator('#msg')).toHaveAccessibleName('Message the lead');
-  } finally { await ctx.close(); }
+  const other = await ctx.make({ cli: 'claude', title: 'Usage page' });
+  await setAssistant(page, ctx, 'on');
+  const id = await assistantId(page, ctx);
+  await seedAssistant(ctx, id, [['human', 'hi', '2026-03-04T05:00:00.000Z'], ['assistant', 'Hello.', '2026-03-04T05:01:00.000Z']]);
+  await signIn(page, ctx);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+  await expect(page.locator('#msg')).toHaveAttribute('placeholder', 'Message the assistant');
+  await expect(page.locator('#composer .hint')).toBeHidden();
+  await page.goto(`${ctx.server.url}/app/thread?id=${other.id}`);
+  await expect(page.locator('#msg')).toHaveAttribute('placeholder', 'Message the lead');
+  await expect(page.locator('#composer .hint')).toHaveCount(0);
+  await expect(page.locator('#attach')).toBeVisible();
+  await expect(page.locator('.col-side')).toBeVisible();
+  await expect(page.locator('#head').getByText('Open in terminal')).toBeVisible();
+  await expect(page.locator('#msg')).toHaveAccessibleName('Message the lead');
 });
 
 
 test('assistant queued messages and card presses render and reconcile after Send now', async ({ page }) => {
-  const ctx = await startWorld();
-  try {
-    const made = await ctx.make({ cli: 'claude' });
-    const file = path.join(ctx.state, made.id + '.jsonl');
-    await fs.writeFile(file, '');
-    const messages = ['[wc:assistant] hello lead', '[wc:assistant] [card c1] picked: Option B'];
-    await ctx.patch(made.id, (t) => {
-      Object.assign(t.sessions[0], { transcript_path: file, cli: 'claude', ready: true, turn_ended: false, queue: messages.map((text, i) => ({ text, source: 'user', at: new Date(Date.now() + i).toISOString() })) });
-      t.queues = { [t.sessions[0].name]: t.sessions[0].queue };
-    });
-    await signIn(page, ctx);
-    await page.goto(ctx.server.url + '/app/thread?id=' + made.id);
-    await expect(page.locator('#chat .pending')).toHaveCount(2);
-    await expect(page.locator('#chat .pending').first()).toContainText('From your assistant');
-    await expect(page.locator('#chat .pending').first()).toContainText('hello lead');
-    await expect(page.locator('#chat .pending').last()).toContainText('Your assistant: Picked Option B');
-    await expect(page.locator('#chat')).not.toContainText('[wc:assistant]');
-    for (const message of messages) {
-      await page.locator('.send-now').first().click();
-      await fs.appendFile(file, JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), origin: { kind: 'human' }, message: { role: 'user', content: message } }) + '\n');
-    }
-    await expect(page.locator('#chat .pending')).toHaveCount(0);
-    await expect(page.locator('#chat .human')).toHaveCount(2);
-  } finally { await ctx.close(); }
+  const made = await ctx.make({ cli: 'claude' });
+  const file = path.join(ctx.state, made.id + '.jsonl');
+  await fs.writeFile(file, '');
+  const messages = ['[wc:assistant] hello lead', '[wc:assistant] [card c1] picked: Option B'];
+  await ctx.patch(made.id, (t) => {
+    Object.assign(t.sessions[0], { transcript_path: file, cli: 'claude', ready: true, turn_ended: false, queue: messages.map((text, i) => ({ text, source: 'user', at: new Date(Date.now() + i).toISOString() })) });
+    t.queues = { [t.sessions[0].name]: t.sessions[0].queue };
+  });
+  await signIn(page, ctx);
+  await page.goto(ctx.server.url + '/app/thread?id=' + made.id);
+  await expect(page.locator('#chat .pending')).toHaveCount(2);
+  await expect(page.locator('#chat .pending').first()).toContainText('From your assistant');
+  await expect(page.locator('#chat .pending').first()).toContainText('hello lead');
+  await expect(page.locator('#chat .pending').last()).toContainText('Your assistant: Picked Option B');
+  await expect(page.locator('#chat')).not.toContainText('[wc:assistant]');
+  for (const message of messages) {
+    await page.locator('.send-now').first().click();
+    await fs.appendFile(file, JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), origin: { kind: 'human' }, message: { role: 'user', content: message } }) + '\n');
+  }
+  await expect(page.locator('#chat .pending')).toHaveCount(0);
+  await expect(page.locator('#chat .human')).toHaveCount(2);
 });
 
 test('assistant with no sessions offers restart', async ({ page }) => {
-  const ctx = await startWorld();
-  try {
-    await setAssistant(page, ctx, 'on');
-    const id = await assistantId(page, ctx);
-    await ctx.patch(id, (t) => { t.sessions = []; });
-    await signIn(page, ctx);
-    await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
-    await expect(page.getByRole('button', { name: 'Restart lead' })).toBeVisible();
-  } finally { await ctx.close(); }
+  await setAssistant(page, ctx, 'on');
+  const id = await assistantId(page, ctx);
+  await ctx.patch(id, (t) => { t.sessions = []; });
+  await signIn(page, ctx);
+  await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+  await expect(page.getByRole('button', { name: 'Restart lead' })).toBeVisible();
 });
 
 test('answered Check card attributes the assistant', async ({ page }) => {
-  const ctx = await startWorld();
-  try {
-    const made = await ctx.make({ cli: 'claude' });
-    await ctx.patch(made.id, (t) => { t.cards.push({ id: 'check-assistant', kind: 'check', update: 'Check this', steps: [], answered: true, answered_by: 'assistant', at: '2030-01-01T00:00:00.000Z' }); });
-    await signIn(page, ctx);
-    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-    await expect(page.locator('.card', { hasText: 'Check this' })).toContainText('by your assistant');
-  } finally { await ctx.close(); }
+  const made = await ctx.make({ cli: 'claude' });
+  await ctx.patch(made.id, (t) => { t.cards.push({ id: 'check-assistant', kind: 'check', update: 'Check this', steps: [], answered: true, answered_by: 'assistant', at: '2030-01-01T00:00:00.000Z' }); });
+  await signIn(page, ctx);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('.card', { hasText: 'Check this' })).toContainText('by your assistant');
 });
 
 test('failed assistant start shows saved On and allows turning Off', async ({ page }) => {
-  const ctx = await startWorld();
-  try {
-    await api(ctx, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
-    ctx.machine.preflightOk = false;
-    await signIn(page, ctx);
-    await page.goto(`${ctx.server.url}/app/settings#leads`);
-    const row = page.locator('#assistant-setting');
-    await expect(row.getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true');
-    await row.getByRole('radio', { name: 'On' }).click();
-    await expect(row.getByRole('radio', { name: 'On' })).toHaveAttribute('aria-checked', 'true');
-    await expect(row.locator('.inline-err')).not.toBeEmpty();
-    const request = page.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith('/settings/preferences') && r.postDataJSON().assistant === 'off');
-    await row.getByRole('radio', { name: 'Off' }).click();
-    await request;
-    await expect(row.getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true');
-    expect((await status(ctx)).on).toBe(false);
-  } finally { await ctx.close(); }
+  await api(ctx, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
+  ctx.machine.preflightOk = false;
+  await signIn(page, ctx);
+  await page.goto(`${ctx.server.url}/app/settings#leads`);
+  const row = page.locator('#assistant-setting');
+  await expect(row.getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true');
+  await row.getByRole('radio', { name: 'On' }).click();
+  await expect(row.getByRole('radio', { name: 'On' })).toHaveAttribute('aria-checked', 'true');
+  await expect(row.locator('.inline-err')).not.toBeEmpty();
+  const request = page.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith('/settings/preferences') && r.postDataJSON().assistant === 'off');
+  await row.getByRole('radio', { name: 'Off' }).click();
+  await request;
+  await expect(row.getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true');
+  expect((await status(ctx)).on).toBe(false);
 });
 
 test('assistant alone suppresses the empty threads message', async ({ page }) => {
-  const ctx = await startWorld();
-  try {
-    await signIn(page, ctx);
-    await page.goto(`${ctx.server.url}/app/threads`);
-    await expect(page.getByText('No threads yet.')).toBeVisible();
-    await setAssistant(page, ctx, 'on');
-    await page.reload();
-    await expect(page.locator('.assistant-row')).toBeVisible();
-    await expect(page.getByText('No threads yet.')).toBeHidden();
-  } finally { await ctx.close(); }
+  await signIn(page, ctx);
+  await page.goto(`${ctx.server.url}/app/threads`);
+  await expect(page.getByText('No threads yet.')).toBeVisible();
+  await setAssistant(page, ctx, 'on');
+  await page.reload();
+  await expect(page.locator('.assistant-row')).toBeVisible();
+  await expect(page.getByText('No threads yet.')).toBeHidden();
 });

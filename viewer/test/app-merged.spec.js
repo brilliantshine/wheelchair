@@ -3,10 +3,13 @@
 const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 
+let ctx;
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.beforeEach(async () => { await ctx.reset(); });
+test.afterAll(async () => { await ctx?.close(); });
+
 test.describe('merged card', () => {
-  let ctx;
-  test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-  test.afterEach(async () => { await ctx.close(); });
+  test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
 
   test('links to the PR and confirms archive, preserving confirmation across a poll', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });
@@ -52,12 +55,9 @@ test.describe('merged card', () => {
 });
 
 test('an old dismissed card retains its label', async ({ page }) => {
-  const ctx = await startWorld();
-  try {
-    await signIn(page, ctx);
-    const made = await ctx.make({ cli: 'claude' });
-    await ctx.patch(made.id, (t) => t.cards.push({ id: 'old-needs', kind: 'needs', title: 'Old request', body: 'Earlier', at: new Date().toISOString(), answered: true, resolved_by: 'collin' }));
-    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-    await expect(page.locator('#card-old-needs .answered-tag')).toContainText('Dismissed');
-  } finally { await ctx.close(); }
+  await signIn(page, ctx);
+  const made = await ctx.make({ cli: 'claude' });
+  await ctx.patch(made.id, (t) => t.cards.push({ id: 'old-needs', kind: 'needs', title: 'Old request', body: 'Earlier', at: new Date().toISOString(), answered: true, resolved_by: 'collin' }));
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#card-old-needs .answered-tag')).toContainText('Dismissed');
 });

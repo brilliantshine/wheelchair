@@ -9,10 +9,14 @@ const { startWorld, signIn } = require('./helpers/app-threads-world');
 const OLD = '2026-01-01T10:00:00.000Z';
 const NEW = '2026-01-01T11:00:00.000Z';
 
+let ctx;
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.beforeEach(async () => { await ctx.reset(); });
+test.afterAll(async () => { await ctx?.close(); });
+
 test.describe('assistant pop-up', () => {
-  let ctx;
-  test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-  test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); await ctx.close(); });
+  test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
+  test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 
   const setting = (page, assistant) => page.evaluate(async (value) => {
     const res = await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assistant: value }) });
@@ -394,7 +398,6 @@ test.describe('assistant pop-up', () => {
 });
 
 test('poll does not allow a second send while a message is in flight', async ({ page }) => {
-  const ctx = await startWorld();
   let release;
   try {
     await signIn(page, ctx);
@@ -416,11 +419,10 @@ test('poll does not allow a second send while a message is in flight', async ({ 
     await expect(send).toBeDisabled();
     await send.evaluate((button) => button.click());
     expect(count).toBe(1);
-  } finally { if (release) release(); await page.unrouteAll({ behavior: 'ignoreErrors' }); await ctx.close(); }
+  } finally { if (release) release(); await page.unrouteAll({ behavior: 'ignoreErrors' }); }
 });
 
 test('sending preserves a different draft typed while the request is in flight', async ({ page }) => {
-  const ctx = await startWorld();
   let release;
   try {
     await signIn(page, ctx);
@@ -439,5 +441,5 @@ test('sending preserves a different draft typed while the request is in flight',
     release();
     await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled();
     await expect(input).toHaveValue('Second draft');
-  } finally { if (release) release(); await page.unrouteAll({ behavior: 'ignoreErrors' }); await ctx.close(); }
+  } finally { if (release) release(); await page.unrouteAll({ behavior: 'ignoreErrors' }); }
 });
