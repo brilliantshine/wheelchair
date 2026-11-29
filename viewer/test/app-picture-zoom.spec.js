@@ -1,0 +1,679 @@
+'use strict';
+// Zoom, pan and center on the picture page and in the graph viewer (docs/plans/artifact-zoom-pan
+// Spec 5): mockups, screenshots, spot comments at any zoom, and the artifacts that get no toolbar.
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const { test, expect } = require('@playwright/test');
+const { startWorld, signIn } = require('./helpers/app-threads-world');
+
+let ctx;
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.afterAll(async () => { await ctx?.close(); });
+test.beforeEach(async ({ page }) => { await ctx.reset(); ctx.machine.uploadsDir = path.join(ctx.state, 'uploads'); await signIn(page, ctx); });
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1280, height: 800 };
+// The seeded mockup is 600x900; the iframe's 1px border makes the picture 602x902.
+const MOCK = { w: 600, h: 900 };
+const BOX = { w: 602, h: 902 };
+
+// ---- fixtures ------------------------------------------------------------------------------------
+
+const GRAPH = JSON.stringify({ schema: 1, title: 'Flow', source: 'router', source_detail: null, explanation: null, groups: [], edges: [],
+  nodes: [{ id: 'only', label: 'Box', kind: 'step', exclusive: false, ref: null, note: null, graph: null, x: 0, y: 0 }] });
+const FORM = JSON.stringify({ form: 'timeline', explanation: 'A form', events: [{ when: 'Now', label: 'Step' }] });
+
+function crc(buf) { let c, n = 0xffffffff; for (const b of buf) { c = (n ^ b) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; n = (n >>> 8) ^ c; } return (n ^ 0xffffffff) >>> 0; }
+function chunk(type, data) { const b = Buffer.alloc(12 + data.length); b.writeUInt32BE(data.length, 0); b.write(type, 4); data.copy(b, 8); b.writeUInt32BE(crc(b.subarray(4, 8 + data.length)), 8 + data.length); return b; }
+// A solid-colour PNG, w x h.
+function solid(w, h) {
+  const row = Buffer.alloc(1 + w * 3, 0x80); row[0] = 0;
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array(h).fill(row)))), chunk('IEND', Buffer.alloc(0))]);
+}
+
+async function seed(format = 'mockup') {
+  const made = await ctx.make({ cli: 'claude' });
+  const worktree = path.join(ctx.state, 'worktree');
+  const dir = path.join(worktree, 'docs/plans/dark/artifacts');
+  await fs.mkdir(dir, { recursive: true });
+  const files = { 'home.html': '<body style="margin:0;background:#def"><h1 id="proof" style="margin:0">Home</h1></body>', 'steps.json': FORM, 'flow.json': GRAPH };
+  for (const [name, body] of Object.entries(files)) await fs.writeFile(path.join(dir, name), body);
+  await ctx.patch(made.id, (t) => { t.worktree = worktree; t.slug = 'dark'; });
+  const artifact = { mockup: 'home', html: 'home', form: 'steps', graph: 'flow' }[format];
+  const size = format === 'mockup' ? { width: MOCK.w, height: MOCK.h } : {};
+  const card = await ctx.post(made.id, { kind: 'artifact', plan: 'dark', artifact, title: 'Picture', format, ...size });
+  return { made, card, dir };
+}
+
+// ---- page helpers --------------------------------------------------------------------------------
+
+const viewport = (page) => page.locator('.picture-viewport');
+const control = (page, action) => page.locator(`.picture-toolbar [data-action="${action}"]`);
+const settled = (page) => page.evaluate(async () => {
+  await document.fonts.ready;
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+});
+const state = (page) => viewport(page).evaluate((el) => ({ k: Number(el.dataset.zoom), x: Number(el.dataset.tx), y: Number(el.dataset.ty), w: el.clientWidth, h: el.clientHeight }));
+// The canvas's inner origin (inside its 1px border) and size, in client coordinates.
+const inner = (page) => viewport(page).evaluate((el) => {
+  const r = el.getBoundingClientRect();
+  return { left: r.left + el.clientLeft, top: r.top + el.clientTop, w: el.clientWidth, h: el.clientHeight };
+});
+const centre = async (page) => { const r = await inner(page); return { x: Math.round(r.left + r.w / 2), y: Math.round(r.top + r.h / 2) }; };
+// Which point of the picture sits under a client point.
+async function contentAt(page, p) {
+  const r = await inner(page); const s = await state(page);
+  return { x: (p.x - r.left - s.x) / s.k, y: (p.y - r.top - s.y) / s.k };
+}
+function near(actual, expected, tolerance, what) {
+  expect(Math.abs(actual - expected), `${what || 'value'}: ${actual} vs ${expected}`).toBeLessThanOrEqual(tolerance);
+}
+function samePoint(actual, expected, tolerance, what) {
+  near(actual.x, expected.x, tolerance, `${what || 'point'} x`); near(actual.y, expected.y, tolerance, `${what || 'point'} y`);
+}
+
+async function openPicture(page, seeded, suffix = '') {
+  await page.goto(`${ctx.server.url}/app/picture?thread=${seeded.made.id}&card=${seeded.card.id}${suffix}`);
+}
+async function openMockup(page) {
+  const seeded = await seed();
+  await openPicture(page, seeded);
+  await expect(page.locator('#download')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Comment on a spot' })).toBeVisible();
+  await settled(page);
+  return seeded;
+}
+
+async function expectFitted(page, width, height) {
+  const s = await state(page);
+  const pad = s.w <= 600 ? 8 : 16;
+  const fit = Math.min(1, (s.w - 2 * pad) / width, (s.h - 2 * pad) / height);
+  near(s.k, fit, 0.0001, 'scale');
+  near(s.x, (s.w - width * fit) / 2, 0.05, 'tx');
+  near(s.y, (s.h - height * fit) / 2, 0.05, 'ty');
+  await expect(control(page, 'zoom-reset')).toHaveText(`${Math.round(fit * 100)}%`);
+  return s;
+}
+
+async function mouseDrag(page, from, dx, dy) {
+  await page.mouse.move(from.x, from.y); await page.mouse.down();
+  await page.mouse.move(from.x + dx, from.y + dy, { steps: 4 }); await page.mouse.up();
+}
+
+// A synthetic touch pointer, dispatched on the element the finger is on (touch.spec.js's pattern).
+async function finger(target, type, id, x, y) {
+  await target.evaluate((el, p) => el.dispatchEvent(new PointerEvent(p.type, {
+    bubbles: true, cancelable: true, pointerType: 'touch', pointerId: p.id, isPrimary: p.id === 1,
+    clientX: p.x, clientY: p.y, button: p.type === 'pointermove' ? -1 : 0, buttons: p.type === 'pointerup' ? 0 : 1,
+  })), { type, id, x, y });
+}
+
+const pinStyle = (page) => page.locator('.spot-pin').evaluate((el) => [el.style.left, el.style.top]);
+async function startSpot(page) {
+  await page.getByRole('button', { name: 'Comment on a spot' }).click();
+  await expect(page.locator('.spot-layer')).toBeVisible();
+  await settled(page); // the composer shrinks the canvas; let the ResizeObserver refit first
+}
+// The design coordinates a click at client point p must send.
+const designAt = (page, p) => page.locator('.spot-layer').evaluate((el, a) => {
+  const r = el.getBoundingClientRect();
+  return { x: Math.round((a.p.x - r.left) / (r.width / a.w)), y: Math.round((a.p.y - r.top) / (r.height / a.h)) };
+}, { p, w: MOCK.w, h: MOCK.h });
+async function pinCentre(page) {
+  const b = await page.locator('.spot-pin').boundingBox();
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+
+// ============================================================================================
+// 1. Fitted and centered opening, and Center / Fit.
+// ============================================================================================
+for (const [device, size, hint] of [
+  ['phone', PHONE, 'Drag to pan · pinch to zoom'],
+  ['desktop', DESKTOP, 'Drag to pan · scroll to zoom'],
+]) {
+  test.describe(`${device} opening`, () => {
+    test.use({ viewport: size });
+
+    test('a mockup opens fitted and centered, and Center / Fit restores it', async ({ page }) => {
+      await openMockup(page);
+      await expect(page.locator('#picture-toolbar')).toBeVisible();
+      await expect(page.locator('.picture-hint')).toHaveText(hint);
+      const opening = await expectFitted(page, BOX.w, BOX.h);
+      expect(opening.k).toBeLessThan(1);
+
+      await control(page, 'zoom-in').click();
+      await control(page, 'zoom-in').click();
+      await mouseDrag(page, await centre(page), 60, 40);
+      const moved = await state(page);
+      expect(moved.k).toBeGreaterThan(opening.k);
+      expect(moved.x).not.toBe(opening.x);
+
+      await page.getByRole('button', { name: 'Center / Fit' }).click();
+      expect(await state(page)).toEqual(opening);
+    });
+  });
+}
+
+// ============================================================================================
+// 2. Buttons, wheel, mouse drag, double-click, keyboard and focus scrolling.
+// ============================================================================================
+test.describe('mouse and keyboard', () => {
+  test.use({ viewport: DESKTOP });
+
+  test('the zoom buttons step, toggle between 100% and Fit, and stop at both bounds', async ({ page }) => {
+    await openMockup(page);
+    const opening = await state(page);
+    const level = control(page, 'zoom-reset');
+    await level.click();
+    near((await state(page)).k, 1, 0.0001); await expect(level).toHaveText('100%');
+    await level.click();
+    expect(await state(page)).toEqual(opening);
+
+    const plus = control(page, 'zoom-in'); const minus = control(page, 'zoom-out');
+    await plus.click(); near((await state(page)).k, opening.k * 1.25, 0.001);
+    await minus.click(); near((await state(page)).k, opening.k, 0.001);
+
+    while (!(await plus.isDisabled())) await plus.click();
+    near((await state(page)).k, 4, 0.0001, 'maxScale');
+    await expect(minus).toBeEnabled();
+    while (!(await minus.isDisabled())) await minus.click();
+    near((await state(page)).k, Math.min(0.1, opening.k), 0.0001, 'minScale');
+    await expect(plus).toBeEnabled();
+  });
+
+  test('the wheel zooms about the pointer with no border drift', async ({ page }) => {
+    await openMockup(page);
+    const mid = await centre(page);
+    const at = { x: mid.x + 90, y: mid.y + 120 };
+    const k0 = (await state(page)).k;
+    const before = await contentAt(page, at);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.wheel(0, -400); // factor clamps at 2, where a 1px origin error would show
+    await expect.poll(async () => (await state(page)).k).toBeGreaterThan(k0 * 1.9);
+    samePoint(await contentAt(page, at), before, 0.4, 'zoomed in');
+    const zoomed = (await state(page)).k;
+    await page.mouse.wheel(0, 200);
+    await expect.poll(async () => (await state(page)).k).toBeLessThan(zoomed);
+    samePoint(await contentAt(page, at), before, 0.4, 'zoomed out');
+  });
+
+  test('a drag keeps tracking after returning near its start', async ({ page }) => {
+    await openMockup(page);
+    const at = await centre(page);
+    const start = await state(page);
+    await page.mouse.move(at.x, at.y); await page.mouse.down();
+    await page.mouse.move(at.x + 3, at.y + 2);
+    expect(await state(page)).toEqual(start); // under the 6px threshold
+    await page.mouse.move(at.x + 30, at.y + 20);
+    let now = await state(page);
+    near(now.x, start.x + 30, 0.02); near(now.y, start.y + 20, 0.02);
+    await expect(viewport(page)).toHaveClass(/is-panning/);
+    await page.mouse.move(at.x + 2, at.y + 1);
+    now = await state(page);
+    near(now.x, start.x + 2, 0.02); near(now.y, start.y + 1, 0.02);
+    await page.mouse.up();
+    await expect(viewport(page)).not.toHaveClass(/is-panning/);
+  });
+
+  test('releasing outside the canvas leaves no hover pan behind', async ({ page }) => {
+    await openMockup(page);
+    const at = await centre(page); const r = await inner(page);
+    // A captured drag released outside.
+    await page.mouse.move(at.x, at.y); await page.mouse.down();
+    await page.mouse.move(at.x - 40, at.y, { steps: 3 });
+    await page.mouse.move(3, 3); await page.mouse.up();
+    await expect(viewport(page)).not.toHaveClass(/is-panning/);
+    let before = await state(page);
+    await page.mouse.move(at.x, at.y); await page.mouse.move(at.x + 50, at.y + 50, { steps: 4 });
+    expect(await state(page)).toEqual(before);
+    // A press that leaves in one jump, before it was ever captured.
+    const edge = { x: Math.ceil(r.left) + 2, y: at.y };
+    await page.mouse.move(edge.x, edge.y); await page.mouse.down();
+    await page.mouse.move(3, edge.y); await page.mouse.up();
+    before = await state(page);
+    await page.mouse.move(at.x, at.y); await page.mouse.move(at.x + 50, at.y + 50, { steps: 4 });
+    expect(await state(page)).toEqual(before);
+    await expect(viewport(page)).not.toHaveClass(/is-panning/);
+  });
+
+  test('panning is clamped so part of the picture stays on screen', async ({ page }) => {
+    await openMockup(page);
+    const r = await inner(page);
+    const far = { x: Math.floor(r.left + r.w) - 3, y: Math.floor(r.top + r.h) - 3 };
+    const close = { x: Math.ceil(r.left) + 3, y: Math.ceil(r.top) + 3 };
+    const bounds = async () => {
+      const s = await state(page);
+      const keepX = Math.min(48, BOX.w * s.k / 2); const keepY = Math.min(48, BOX.h * s.k / 2);
+      return { s, minX: keepX - BOX.w * s.k, maxX: s.w - keepX, minY: keepY - BOX.h * s.k, maxY: s.h - keepY };
+    };
+    for (let i = 0; i < 4; i++) await mouseDrag(page, close, far.x - close.x, far.y - close.y);
+    let b = await bounds();
+    near(b.s.x, b.maxX, 0.05, 'tx max'); near(b.s.y, b.maxY, 0.05, 'ty max');
+    for (let i = 0; i < 6; i++) await mouseDrag(page, far, close.x - far.x, close.y - far.y);
+    b = await bounds();
+    near(b.s.x, b.minX, 0.05, 'tx min'); near(b.s.y, b.minY, 0.05, 'ty min');
+  });
+
+  test('double-click toggles between fit and a zoom around the pointer', async ({ page }) => {
+    await openMockup(page);
+    const opening = await state(page);
+    const mid = await centre(page);
+    const at = { x: mid.x + 60, y: mid.y + 40 };
+    const under = await contentAt(page, at);
+    await page.mouse.dblclick(at.x, at.y);
+    near((await state(page)).k, Math.min(4, Math.max(1, opening.k * 2)), 0.001);
+    samePoint(await contentAt(page, at), under, 0.4, 'double-click anchor');
+    await page.mouse.dblclick(at.x, at.y);
+    expect(await state(page)).toEqual(opening);
+  });
+
+  test('the keyboard zooms with + - 0 1', async ({ page }) => {
+    await openMockup(page);
+    const opening = await state(page);
+    await page.keyboard.press('1'); near((await state(page)).k, 1, 0.0001);
+    await page.keyboard.press('+'); near((await state(page)).k, 1.25, 0.0001);
+    await page.keyboard.press('-'); near((await state(page)).k, 1, 0.0001);
+    await page.keyboard.press('='); near((await state(page)).k, 1.25, 0.0001);
+    await page.keyboard.press('_'); near((await state(page)).k, 1, 0.0001);
+    await page.keyboard.press('0'); expect(await state(page)).toEqual(opening);
+  });
+
+  test('Tab focus cannot scroll the canvas', async ({ page }) => {
+    await openMockup(page);
+    const scrolled = () => viewport(page).evaluate((el) => ({ scrollTop: el.scrollTop, scrollLeft: el.scrollLeft }));
+    await page.keyboard.press('1');
+    for (let i = 0; i < 4; i++) await control(page, 'zoom-in').click(); // the picture now overflows the canvas
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab');
+      expect(await scrolled()).toEqual({ scrollTop: 0, scrollLeft: 0 });
+    }
+    // A scroll the browser makes on its own is undone too.
+    await viewport(page).evaluate((el) => { el.scrollTop = 40; el.scrollLeft = 40; });
+    await expect.poll(scrolled).toEqual({ scrollTop: 0, scrollLeft: 0 });
+  });
+});
+
+// ============================================================================================
+// 3. Touch gestures.
+// ============================================================================================
+test.describe('touch', () => {
+  test.use({ viewport: PHONE, hasTouch: true });
+
+  test('one finger pans', async ({ page }) => {
+    await openMockup(page);
+    const v = viewport(page); const at = await centre(page); const before = await state(page);
+    await finger(v, 'pointerdown', 1, at.x, at.y);
+    await finger(v, 'pointermove', 1, at.x + 40, at.y + 30);
+    await finger(v, 'pointerup', 1, at.x + 40, at.y + 30);
+    const after = await state(page);
+    near(after.x, before.x + 40, 0.02); near(after.y, before.y + 30, 0.02);
+    expect(after.k).toBe(before.k);
+  });
+
+  test('a pinch starts from where the fingers are, holds its midpoint and does not jump on lift', async ({ page }) => {
+    await openMockup(page);
+    const v = viewport(page); const { x, y } = await centre(page); const opening = await state(page);
+    await finger(v, 'pointerdown', 1, x - 30, y);
+    await finger(v, 'pointermove', 1, x - 26, y); // under 6px: no pan yet
+    expect(await state(page)).toEqual(opening);
+    await finger(v, 'pointerdown', 2, x + 30, y);
+    expect(await state(page)).toEqual(opening);
+
+    const startMid = { x: x + 2, y }; // between x - 26 and x + 30, 56px apart
+    const under = await contentAt(page, startMid);
+    await finger(v, 'pointermove', 1, x - 56, y);
+    await finger(v, 'pointermove', 2, x + 60, y);
+    let now = await state(page);
+    near(now.k, opening.k * (116 / 56), 0.001, 'pinch scale');
+    samePoint(await contentAt(page, startMid), under, 0.4, 'midpoint');
+
+    // Moving both fingers together carries the picture with the midpoint.
+    await finger(v, 'pointermove', 1, x - 36, y + 25);
+    await finger(v, 'pointermove', 2, x + 80, y + 25);
+    now = await state(page);
+    near(now.k, opening.k * (116 / 56), 0.001, 'scale after moving both');
+    samePoint(await contentAt(page, { x: x + 22, y: y + 25 }), under, 0.4, 'moved midpoint');
+
+    await finger(v, 'pointerup', 2, x + 80, y + 25);
+    expect(await state(page)).toEqual(now);
+    await finger(v, 'pointermove', 1, x - 10, y + 60); // the finger left down does not drag
+    expect(await state(page)).toEqual(now);
+    await finger(v, 'pointerup', 1, x - 10, y + 60);
+    expect(await state(page)).toEqual(now);
+
+    await finger(v, 'pointerdown', 1, x, y); // and a fresh finger pans again
+    await finger(v, 'pointermove', 1, x - 30, y - 20);
+    await finger(v, 'pointerup', 1, x - 30, y - 20);
+    near((await state(page)).x, now.x - 30, 0.02);
+  });
+
+  test('a pinch at a pan bound does not slip', async ({ page }) => {
+    await openMockup(page);
+    const v = viewport(page); const r = await inner(page); const { y } = await centre(page);
+    for (let i = 0; i < 3; i++) { // push the picture to the right-hand bound
+      await finger(v, 'pointerdown', 1, r.left + 10, y);
+      await finger(v, 'pointermove', 1, r.left + r.w - 10, y);
+      await finger(v, 'pointerup', 1, r.left + r.w - 10, y);
+    }
+    const bound = await state(page);
+    near(bound.x, bound.w - 48, 0.05, 'at the bound');
+    // Fingers 100px apart, their midpoint 20px left of the picture's left edge. Moving the left finger
+    // 50px outwards scales about the midpoint (past the bound on its own) and moves it left (back inside),
+    // so clamping between the two halves would slip by 10px.
+    const mid = r.left + bound.x - 20;
+    const under = await contentAt(page, { x: mid, y });
+    await finger(v, 'pointerdown', 1, mid - 50, y);
+    await finger(v, 'pointerdown', 2, mid + 50, y);
+    await finger(v, 'pointermove', 1, mid - 100, y);
+    const after = await state(page);
+    near(after.k, bound.k * 1.5, 0.001);
+    near(after.x, bound.x - 15, 0.1, 'tx after the pinch');
+    samePoint(await contentAt(page, { x: mid - 25, y }), under, 0.4, 'anchored point');
+    await finger(v, 'pointerup', 1, mid - 100, y);
+    await finger(v, 'pointerup', 2, mid + 50, y);
+  });
+
+  test('a pinch in spot mode leaves the pin alone, and the next tap moves it', async ({ page }) => {
+    await openMockup(page);
+    await startSpot(page);
+    const { x, y } = await centre(page);
+    await page.touchscreen.tap(x, y);
+    await expect(page.locator('.spot-pin')).toBeVisible();
+    const pin = await pinStyle(page);
+    const before = await state(page);
+
+    const layer = page.locator('.spot-layer');
+    await finger(layer, 'pointerdown', 11, x - 30, y);
+    await finger(layer, 'pointerdown', 12, x + 30, y);
+    await finger(layer, 'pointermove', 11, x - 60, y + 10);
+    await finger(layer, 'pointermove', 12, x + 60, y + 10);
+    await finger(layer, 'pointerup', 11, x - 60, y + 10);
+    await finger(layer, 'pointerup', 12, x + 60, y + 10);
+    // A click trailing the pinch is swallowed.
+    await layer.dispatchEvent('click', { clientX: x - 60, clientY: y + 10 });
+    expect((await state(page)).k).toBeGreaterThan(before.k);
+    await expect(page.locator('.spot-pin')).toBeVisible();
+    expect(await pinStyle(page)).toEqual(pin);
+
+    await page.touchscreen.tap(x + 25, y + 35);
+    await expect.poll(() => pinStyle(page)).not.toEqual(pin);
+    samePoint(await pinCentre(page), { x: x + 25, y: y + 35 }, 2, 'moved pin');
+  });
+
+  test('a trusted two-finger pinch zooms about its midpoint without jumping on lift', async ({ page, context, browserName }) => {
+    test.skip(browserName !== 'chromium', 'CDP touch dispatch is Chromium-only');
+    await openMockup(page);
+    await startSpot(page);
+    const { x, y } = await centre(page);
+    await page.touchscreen.tap(x, y);
+    await expect(page.locator('.spot-pin')).toBeVisible();
+    const pin = await pinStyle(page);
+    await page.evaluate(() => { window.__ups = 0; window.addEventListener('pointerup', () => { window.__ups += 1; }); });
+
+    const cdp = await context.newCDPSession(page);
+    const send = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+    const left = (px) => ({ id: 1, x: px, y }); const right = (px) => ({ id: 2, x: px, y });
+    const before = await state(page);
+    const under = await contentAt(page, { x, y });
+    await send('touchStart', [left(x - 30)]);
+    await send('touchStart', [left(x - 30), right(x + 30)]);
+    for (const spread of [40, 50, 60]) await send('touchMove', [left(x - spread), right(x + spread)]);
+    await expect.poll(async () => (await state(page)).k).toBeGreaterThan(before.k * 1.9);
+    near((await state(page)).k, before.k * 2, 0.05, 'trusted pinch scale');
+    samePoint(await contentAt(page, { x, y }), under, 1.5, 'trusted midpoint');
+
+    const pinched = await state(page);
+    await send('touchEnd', [right(x + 60)]); // one finger lifts
+    await expect.poll(() => page.evaluate(() => window.__ups)).toBe(1);
+    expect(await state(page)).toEqual(pinched);
+    await send('touchEnd', []);
+    await expect.poll(() => page.evaluate(() => window.__ups)).toBe(2);
+    expect(await state(page)).toEqual(pinched);
+    await cdp.detach();
+
+    expect(await pinStyle(page)).toEqual(pin);
+    await page.touchscreen.tap(x + 20, y + 30);
+    await expect.poll(() => pinStyle(page)).not.toEqual(pin);
+  });
+});
+
+// ============================================================================================
+// 4. Spot comments at any zoom.
+// ============================================================================================
+for (const [device, size, hasTouch, verb] of [
+  ['desktop mouse', DESKTOP, false, 'Click'],
+  ['phone touch', PHONE, true, 'Tap'],
+]) {
+  test.describe(`spot comments, ${device}`, () => {
+    test.use({ viewport: size, hasTouch });
+    const press = (page, p) => (hasTouch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
+
+    for (const zoom of ['below 100%', 'about 200%']) {
+      test(`places the pin and sends design coordinates at ${zoom}`, async ({ page }) => {
+        await openMockup(page);
+        const bodies = [];
+        await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
+        await startSpot(page);
+        await expect(page.locator('.picture-hint')).toHaveText(`${verb} the picture to place a pin`);
+        if (zoom === 'about 200%') {
+          await page.keyboard.press('1');
+          for (let i = 0; i < 3; i++) await page.keyboard.press('+');
+          near((await state(page)).k, 1.953125, 0.001);
+        } else expect((await state(page)).k).toBeLessThan(1);
+        const k = (await state(page)).k;
+        const mid = await centre(page);
+        const at = { x: mid.x + 23, y: mid.y - 31 };
+        const want = await designAt(page, at);
+        const canvas = await viewport(page).boundingBox(); const held = await state(page);
+
+        await press(page, at);
+        await expect(page.locator('.spot-pin')).toBeVisible();
+        await expect(page.locator('.picture-hint')).toHaveText(`${verb} the picture to move the pin`);
+        await settled(page);
+        // The first pin neither resizes the canvas nor shifts the picture.
+        expect(await viewport(page).boundingBox()).toEqual(canvas);
+        expect(await state(page)).toEqual(held);
+        samePoint(await pinCentre(page), at, k / 2 + 1, 'pin centre');
+
+        await page.locator('.spot-text').fill('Here');
+        await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
+        await expect.poll(() => bodies.length).toBe(1);
+        const sent = /at x=(\d+), y=(\d+): Here$/.exec(bodies[0].text);
+        expect(sent, bodies[0].text).not.toBeNull();
+        near(Number(sent[1]), want.x, 1, 'sent x'); near(Number(sent[2]), want.y, 1, 'sent y');
+      });
+    }
+
+    test('drags pan, Cancel spot comment discards, and double-click does not zoom', async ({ page }) => {
+      await openMockup(page);
+      await startSpot(page);
+      // Zoomed in, so there is something to pan.
+      await control(page, 'zoom-in').click();
+      const at = await centre(page);
+      const drag = async (dx, dy) => {
+        if (!hasTouch) return mouseDrag(page, at, dx, dy);
+        const layer = page.locator('.spot-layer');
+        await finger(layer, 'pointerdown', 21, at.x, at.y);
+        await finger(layer, 'pointermove', 21, at.x + dx, at.y + dy);
+        await finger(layer, 'pointerup', 21, at.x + dx, at.y + dy);
+        await layer.dispatchEvent('click', { clientX: at.x + dx, clientY: at.y + dy }); // a click trailing the drag
+      };
+
+      let before = await state(page);
+      await drag(40, 30);
+      near((await state(page)).x, before.x + 40, 0.02); near((await state(page)).y, before.y + 30, 0.02);
+      await expect(page.locator('.spot-pin')).toBeHidden();
+      await expect(page.locator('.picture-hint')).toHaveText(`${verb} the picture to place a pin`);
+
+      await press(page, at);
+      await expect(page.locator('.spot-pin')).toBeVisible();
+      const pin = await pinStyle(page);
+      before = await state(page);
+      await drag(-35, -25);
+      near((await state(page)).x, before.x - 35, 0.02);
+      expect(await pinStyle(page)).toEqual(pin);
+
+      const zoom = (await state(page)).k;
+      if (hasTouch) await viewport(page).dispatchEvent('dblclick', { clientX: at.x, clientY: at.y });
+      else await page.mouse.dblclick(at.x, at.y);
+      expect((await state(page)).k).toBe(zoom);
+
+      await page.locator('.spot-text').fill('Never mind');
+      await page.getByRole('button', { name: 'Cancel spot comment' }).click();
+      await expect(page.locator('.spot-layer')).toBeHidden();
+      await expect(page.locator('.spot-box')).toBeHidden();
+      await expect(page.getByRole('button', { name: 'Comment on a spot' })).toBeVisible();
+      await expect(page.locator('.picture-hint')).toHaveText(hasTouch ? 'Drag to pan · pinch to zoom' : 'Drag to pan · scroll to zoom');
+      await startSpot(page);
+      await expect(page.locator('.spot-pin')).toBeHidden();
+      await expect(page.locator('.spot-text')).toHaveValue('');
+    });
+  });
+}
+
+test.describe('spot comment with the soft keyboard up', () => {
+  test.use({ viewport: PHONE, hasTouch: true });
+
+  test('the composer stays below the canvas and the page scrolls to Send and Cancel', async ({ page }) => {
+    await openMockup(page);
+    await startSpot(page);
+    const at = await centre(page);
+    await page.touchscreen.tap(at.x, at.y);
+    await page.locator('.spot-text').fill('Typing');
+
+    const sheet = page.locator('.picture-page');
+    await sheet.evaluate((el) => el.style.setProperty('--picture-vh', '360px'));
+    await settled(page);
+    await expect(page.locator('.spot-box')).toHaveCSS('position', 'static');
+    const canvas = await viewport(page).boundingBox();
+    const composer = await page.locator('.spot-box').boundingBox();
+    expect(canvas.height).toBeGreaterThanOrEqual(120);
+    expect(composer.y).toBeGreaterThanOrEqual(canvas.y + canvas.height - 0.5);
+    expect(await sheet.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+
+    await sheet.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    expect(await sheet.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    const visible = await sheet.boundingBox();
+    for (const name of ['Send', 'Cancel']) {
+      const b = await page.locator('.spot-box').getByRole('button', { name, exact: true }).boundingBox();
+      expect(b.y, name).toBeGreaterThanOrEqual(visible.y - 0.5);
+      expect(b.y + b.height, name).toBeLessThanOrEqual(visible.y + visible.height + 0.5);
+    }
+    // Scrolled down, the composer still does not cover the canvas.
+    const scrolledCanvas = await viewport(page).boundingBox();
+    expect((await page.locator('.spot-box').boundingBox()).y).toBeGreaterThanOrEqual(scrolledCanvas.y + scrolledCanvas.height - 0.5);
+
+    // A real visual-viewport resize drives the same height through picture.js.
+    await page.setViewportSize({ width: PHONE.width, height: 420 });
+    await expect.poll(() => sheet.evaluate((el) => el.style.getPropertyValue('--picture-vh'))).toBe('420px');
+  });
+});
+
+// ============================================================================================
+// 5. Screenshots.
+// ============================================================================================
+test.describe('screenshot', () => {
+  test.use({ viewport: PHONE });
+
+  test('opens fitted, zooms past 100%, pans, centers, and downloads the original', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    const dir = path.join(ctx.machine.uploadsDir, made.id); await fs.mkdir(dir, { recursive: true });
+    const file = path.join(dir, '1-wide.png'); const png = solid(1200, 300); await fs.writeFile(file, png);
+    const card = await ctx.post(made.id, { kind: 'image', path: file, title: 'Wide screenshot' });
+    await openPicture(page, { made, card }, '&view=image');
+    const img = page.locator('#picture img.picture-shot');
+    await expect.poll(() => img.evaluate((n) => n.complete && n.naturalWidth)).toBe(1200);
+    await expect(control(page, 'zoom-in')).toBeEnabled();
+    await expect(page.locator('#download')).toBeVisible();
+    await settled(page);
+    const opening = await expectFitted(page, 1200, 300);
+
+    const download = page.locator('#download');
+    const href = await download.getAttribute('href');
+    expect(href).toContain(`/threads/${made.id}/files/`);
+
+    await control(page, 'zoom-reset').click();
+    near((await state(page)).k, 1, 0.0001);
+    near(await img.evaluate((n) => n.getBoundingClientRect().width), 1200, 0.5);
+    await control(page, 'zoom-in').click();
+    expect((await state(page)).k).toBeGreaterThan(1);
+
+    const before = await state(page);
+    await mouseDrag(page, await centre(page), 40, 30);
+    const panned = await state(page);
+    near(panned.x, before.x + 40, 0.02); near(panned.y, before.y + 30, 0.02);
+
+    await page.getByRole('button', { name: 'Center / Fit' }).click();
+    expect(await state(page)).toEqual(opening);
+
+    await expect(download).toHaveAttribute('href', href);
+    const got = await download.evaluate(async (n) => { const res = await fetch(n.href); return { status: res.status, bytes: (await res.arrayBuffer()).byteLength }; });
+    expect(got).toEqual({ status: 200, bytes: png.length });
+  });
+});
+
+// ============================================================================================
+// 6. The graph viewer's Center button.
+// ============================================================================================
+test.describe('graph viewer', () => {
+  test.use({ viewport: DESKTOP });
+
+  for (const where of ['directly', 'on the picture page']) {
+    test(`Center restores the opening view ${where}`, async ({ page }) => {
+      const seeded = await seed('graph');
+      let view = page;
+      if (where === 'directly') await page.goto(`${ctx.server.url}/?path=${encodeURIComponent(path.join(seeded.dir, 'flow.json'))}`);
+      else {
+        await openPicture(page, seeded);
+        view = page.frameLocator('#picture iframe.picture-frame');
+        await expect(page.locator('#picture-toolbar')).toBeHidden();
+      }
+      const svg = view.locator('svg#canvas');
+      const root = view.locator('svg#canvas > g').first();
+      await expect(root.locator('g.node[data-id="only"]')).toBeVisible();
+      await expect(svg).toHaveAttribute('data-zoom', '1');
+      await settled(page);
+      const parse = async () => {
+        const m = /^translate\(([-\d.e]+),([-\d.e]+)\) scale\(([-\d.e]+)\)$/.exec(await root.getAttribute('transform'));
+        return { x: Number(m[1]), y: Number(m[2]), k: Number(m[3]) };
+      };
+      const opening = await root.getAttribute('transform'); // as fitToView() left it on load
+
+      await view.locator('#zoom-in').click();
+      const zoomed = await parse();
+      expect(zoomed.k).toBeGreaterThan(1);
+      const box = await svg.boundingBox();
+      await page.mouse.move(box.x + 40, box.y + box.height - 40);
+      await page.mouse.down({ button: 'middle' });
+      await page.mouse.move(box.x + 110, box.y + box.height - 90, { steps: 4 });
+      await page.mouse.up({ button: 'middle' });
+      const panned = await parse();
+      expect(panned.k).toBe(zoomed.k);
+      near(panned.x, zoomed.x + 70, 0.5, 'pan x'); near(panned.y, zoomed.y - 50, 0.5, 'pan y');
+
+      await view.locator('#zoom-center').click();
+      await expect(root).toHaveAttribute('transform', opening);
+      await expect(svg).toHaveAttribute('data-zoom', '1');
+    });
+  }
+});
+
+// ============================================================================================
+// 7. Forms and plain HTML get no toolbar.
+// ============================================================================================
+for (const format of ['form', 'html']) {
+  test(`a ${format} artifact renders as before, with no zoom toolbar`, async ({ page }) => {
+    await openPicture(page, await seed(format));
+    if (format === 'form') await expect(page.locator('#picture .diagram-form')).toContainText('A form');
+    else {
+      await expect(page.locator('#picture iframe.picture-frame')).toHaveAttribute('sandbox', '');
+      await expect(page.frameLocator('#picture iframe.picture-frame').locator('#proof')).toHaveText('Home');
+    }
+    await expect(page.locator('#picture-toolbar')).toBeHidden();
+    await expect(page.locator('.picture-viewport')).toHaveCount(0);
+    await expect(page.locator('#picture')).not.toHaveClass(/is-viewport/);
+  });
+}
