@@ -12,13 +12,6 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q2: How big should the background groups in Settings be?
-- **Context:** On Settings tabs like **AI providers**, **You**, **Usage and balancing**, **Project tools**, and **Shared tools**, headings and descriptions currently sit in separate strips from the lists and controls under them, whereas **Models** and **Balancing** already group each section's heading, description, and boxes into one cohesive panel.
-- **Options:**
-  1. `per-section` — One cohesive block per logical section (e.g. Harnesses heading + list together; Accounts heading + provider groups together; Theme heading + controls together; Background heading + controls together; Project/Shared tools grouped into one block), with the background still peeking through between major sections.
-  2. `whole-tab` — One single large panel for the whole right-hand Settings tab, with the background only showing in the outer margins.
-- **Recommendation:** `per-section` — keeps related headings and controls cleanly grouped without hiding the background image behind one giant wall.
-
 ### Q3: Agree the mockups
 - **Context:** Designer started to show the grouped Settings and New thread layouts over a custom background on desktop and phone.
 - **Options:** Confirm the mockups or request adjustments.
@@ -37,6 +30,7 @@ get buried as this file grows.
 |---|---|---|---|
 | 1 | Plan mode set to `thorough`. | Collin picked Thorough on the mode question card. | user |
 | 2 | Scope includes Settings (all 9 tabs), New thread, Agents, and Features. | Collin picked grouping all four pages so stacked floating headings are consistent across the app. | user |
+| 3 | Settings uses one cohesive block per logical section (not one giant wall for the whole tab). | Collin picked per-section grouping so headings, descriptions, and controls stay grouped together while the background still peeks through between major sections. | user |
 
 ## Spec
 
