@@ -354,7 +354,7 @@ Verify the outcomes promised in `IDEA.md` on Collin's 16-core machine and record
 | T3 | S4: reusable reset helpers (`server.js`, `app-machine.js`, `app.js`, `app-threads-world.js`) & `helpers-reset.test.js` | `viewer/test/helpers/{server,app-machine,app,app-threads-world}.js`, `viewer/test/helpers-reset.test.js` | standard / gpt-6.1-terra | wc-a3ebd12288cd-worker-3 | `node --test viewer/test/helpers-reset.test.js`, `node --test viewer/test/server-reset.test.js` | done |
 | T4 | S5 Batch A: reuse server in 14 pure `startWorld` browser specs | 14 Batch A specs in `viewer/test/*.spec.js` | standard / gpt-6.1-terra | wc-a3ebd12288cd-worker-4 | `npm --prefix viewer run test:browser -- <Batch A 14 specs>` | done |
 | T5 | S5 Batch B: reuse server in 13 pure `startWorld` browser specs | 13 Batch B specs in `viewer/test/*.spec.js` | standard / gpt-6.1-terra | wc-a3ebd12288cd-worker-5 | `npm --prefix viewer run test:browser -- <Batch B 13 specs>` | done |
-| T6 | S5 Batch C: reuse server in 14 hybrid / `setup` / `startServer` browser specs | 14 Batch C specs in `viewer/test/*.spec.js` | standard / gpt-6.1-terra | wc-a3ebd12288cd-worker-6 | `npm --prefix viewer run test:browser -- <Batch C 14 specs>` | in-progress |
+| T6 | S5 Batch C: reuse server in 14 hybrid / `setup` / `startServer` browser specs | 14 Batch C specs in `viewer/test/*.spec.js` | standard / gpt-6.1-terra | wc-a3ebd12288cd-worker-6 | `npm --prefix viewer run test:browser -- <Batch C 14 specs>` | done |
 
 ## Log
 
@@ -373,3 +373,6 @@ Verify the outcomes promised in `IDEA.md` on Collin's 16-core machine and record
 - 2026-11-28 — Choice: T4, `viewer/test/app-doc.spec.js`: share the resettable world at file scope so both viewport groups reuse it.
 - 2026-11-28 — Choice: T4, Batch A specs: use `ctx.close()` cleanup method in `afterAll` (stops both server and machine; `ctx.stop()` is not defined on `startWorld`).
 - 2026-11-28 — T4 accepted (band: scout): 14 Batch A browser specs converted to shared resettable world (226/226 passed) and merged.
+- 2026-11-28 — Choice: T6, `viewer/test/app-threads.spec.js`: moved `working indicator` describe block onto the file-wide `ctx` initialized with `bin/gh` on `PATH` (benign; test does not invoke `gh`).
+- 2026-11-28 — Choice: T6, `viewer/test/app-new-thread.spec.js`: kept unguarded `await close(ctx)` in `afterAll`.
+- 2026-11-28 — T6 accepted (band: bigger-scout): 14 Batch C browser specs converted to shared resettable servers (416 passed, 4 pre-existing skipped) and merged.
