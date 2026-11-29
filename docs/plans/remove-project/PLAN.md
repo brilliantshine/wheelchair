@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q3: What happens to project settings and archived threads when disconnecting?
-- **Context:** Wheelchair stores archived thread history, project lead conversations, verification defaults, project-scoped templates, project-scoped lessons, and machine-local tool keys separately from the saved directory list. (Repository `.mcp.json` is never touched.)
-- **Options:**
-  1. Keep archived threads and project settings dormant (hidden from Projects and New Thread, but preserved if reconnected later; saved directory entry and unused `projects.json` entry are removed).
-  2. Clear Wheelchair-side project settings (verification default, project-scoped templates/lessons, machine-local tool keys) on disconnect while keeping archived thread history and repo files untouched.
-- **Recommendation:** Option 1 — non-destructive, avoids breaking same-path projects on another machine (since templates, verification defaults, and lessons are keyed by path without machine), and restores settings cleanly if reconnected.
-
 ### Q4: Agree the mockups
 - **Context:** Visible UI addition on the Projects tab (Settings panel) and confirmation flow on desktop and phone.
 - **Options:** Review and approve mockups produced by the designer.
@@ -40,6 +33,7 @@ Log and is deleted from here.
 | D2 | Scope project disconnection to `(machine, normalized path)` rather than path alone. | Two machines can have repositories at the same folder path; disconnecting one must not hide the other. | defaulted |
 | D3 | Removing a project automatically stops any running sessions and project lead and archives all active (unarchived) ordinary threads for that `(machine, normalized path)`, after showing the active thread and running-session counts in the confirmation prompt. | One-step disconnect without tedious manual archiving, while making the impact explicit before confirming. | user |
 | D4 | Keep disconnected projects hidden from Projects and New Thread by recording `(machine, normalized path)` in hub settings; reconnect only when the user explicitly adds the folder path again in New Thread or Saved directories (no separate Disconnected projects list in Settings). | Keeps Settings uncluttered while ensuring folder scans and past threads do not make a removed project reappear. | user |
+| D5 | Keep archived thread history, project lead history, verification defaults, project-scoped templates and lessons, and machine-local tool keys dormant on disconnect rather than deleting them; remove only the matching `saved_dirs` entry and remove the path from `projects.json` when no other connected machine uses it. | Non-destructive, avoids affecting same-path projects on other machines, and restores settings cleanly if reconnected later. | user |
 
 ## Spec
 
@@ -53,7 +47,11 @@ Log and is deleted from here.
 - Disconnected `(machine, normalized path)` entries are excluded from the Projects catalog (sidebar, phone picker, All projects) and from `/new-thread` discovery (`found` and `previous` lists), so refreshing or rescanning folders does not bring them back.
 - Reconnecting happens automatically when the user explicitly adds that `(machine, normalized path)` again—either by saving the directory in Settings → Saved directories or by starting a new thread with that explicit folder path in New Thread.
 
-*(Remaining Spec sections to be filled as decisions land.)*
+### 3. Dormant settings and archived threads
+- Archived thread records, project lead records (stopped), verification defaults, project-scoped templates, project-scoped lessons, machine-local tool keys, and repository `.mcp.json` files are left untouched so reconnecting restores them.
+- The path is removed from `projects.json` only if no other connected machine still references it (via saved directories or active threads); otherwise it stays in `projects.json`.
+
+*(Remaining Spec details and validation commands to be finalized once mockups are agreed.)*
 
 ## Accepted Risks
 
