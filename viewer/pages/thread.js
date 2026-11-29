@@ -55,7 +55,7 @@
   let archiveAsk = false;
   let exportAsk = false;
   let verifySaving = false;  // a verification change is in flight
-  let verifySeq = 0;         // bumped around each change, so a poll that started before one never undoes it
+  let verifySeq = 0;         // bumped around each change, so a poll that overlaps one never undoes it
   let verifyError = '';
   let handoffState = null;
   let handoffKey = null;
@@ -1798,8 +1798,8 @@
       const res = await fetch(T + '/chat');
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
-      // Read before a verification change finished: the next poll has the newer value.
-      if (data && seq !== verifySeq) return;
+      // Read before or during a verification change: the next poll has the newer value.
+      if (data && (verifySaving || seq !== verifySeq)) return;
       data = out; showError('');
       const key = out.thread.handed_off && JSON.stringify(out.thread.handed_off);
       if (key && key !== handoffKey) {
