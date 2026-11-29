@@ -9,8 +9,9 @@ const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8AARAxg8j8AG/ID/fPnS7EAAAAASUVORK5CYII=', 'base64');
 test.use({ viewport: { width: 390, height: 844 } });
 let ctx;
-test.beforeEach(async ({ page }) => { ctx = await startWorld(); ctx.machine.uploadsDir = path.join(ctx.state, 'uploads'); await signIn(page, ctx); });
-test.afterEach(async () => { await ctx.close(); });
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.beforeEach(async ({ page }) => { await ctx.reset(); ctx.machine.uploadsDir = path.join(ctx.state, 'uploads'); await signIn(page, ctx); });
+test.afterAll(async () => { await ctx?.close(); });
 
 test('forms and static sandboxed HTML render without overflow or network', async ({ page }) => {
   const requests = [];

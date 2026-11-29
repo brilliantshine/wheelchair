@@ -6,8 +6,9 @@ const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 let ctx;
-test.beforeEach(async ({ page }) => { ctx = await startWorld(); ctx.machine.uploadsDir = path.join(ctx.state, 'uploads'); await signIn(page, ctx); });
-test.afterEach(async () => { await ctx.close(); });
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.beforeEach(async ({ page }) => { await ctx.reset(); ctx.machine.uploadsDir = path.join(ctx.state, 'uploads'); await signIn(page, ctx); });
+test.afterAll(async () => { await ctx?.close(); });
 
 async function sent(files) {
   const made = await ctx.make({ cli: 'claude' });

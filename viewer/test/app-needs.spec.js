@@ -8,8 +8,9 @@ const { startWorld, signIn } = require('./helpers/app-threads-world');
 test.describe('needs cards', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
   let ctx;
-  test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-  test.afterEach(async () => { await ctx.close(); });
+  test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+  test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
+  test.afterAll(async () => { await ctx?.close(); });
 
   test('Keep going shows on a lead needs card, not on a system one, and closes it', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });

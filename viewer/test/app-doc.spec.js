@@ -31,12 +31,14 @@ async function noSideScroll(page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
 }
 
+let ctx;
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
+test.afterAll(async () => { await ctx?.close(); });
+
 for (const [label, size] of SIZES) {
   test.describe(label, () => {
     test.use({ viewport: size });
-    let ctx;
-    test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-    test.afterEach(async () => { await ctx.close(); });
 
     const docUrl = (id, file) => `${ctx.server.url}/app/doc?thread=${id}&file=${file}`;
     async function liveThread() {

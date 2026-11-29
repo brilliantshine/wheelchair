@@ -8,8 +8,9 @@ const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 let ctx;
-test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
-test.afterEach(async () => { await ctx.close(); });
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
+test.afterAll(async () => { await ctx?.close(); });
 
 let shots = process.env.FILES_SHOTS;
 async function shotDir() { return shots || (shots = await makeTemp('wc-files-shots-')); }
