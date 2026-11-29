@@ -540,7 +540,12 @@
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(sent),
       }).catch(() => { throw new Error('Could not reach the hub.'); });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || body.detail || body.message || `http ${response.status}`);
+      if (!response.ok) {
+        const summary = body.error || body.detail || body.message || `http ${response.status}`;
+        const blocked = (Array.isArray(body.failed) ? body.failed : [])
+          .map((f) => `${f.title || f.id}: ${f.reason}`).join('; ');
+        throw new Error(blocked ? `${summary} ${blocked}` : summary);
+      }
       result = { machine: body.machine || target.machine, path: body.path || target.path };
     } catch (e) {
       failure = e.message;

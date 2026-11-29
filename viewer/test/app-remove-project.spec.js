@@ -165,6 +165,20 @@ test.describe('desktop', () => {
     await expect(section(page).getByRole('alert')).toHaveCount(0);
   });
 
+  test('an archive conflict names each blocking thread and its reason', async ({ page }) => {
+    const error = 'Some active threads could not be archived; resolve the problems and try again.';
+    await page.route('**/wheelchair/api/projects/remove', (route) => route.fulfill({ status: 409, json: {
+      error, archived: [],
+      failed: [{ id: 't1', title: 'Fix the import', reason: 'rebase in progress' }, { id: 't2', title: '', reason: 'merge in progress' }],
+    } }));
+    await openConfirm(page);
+    await goButton(page).click();
+    await expect(section(page).getByRole('alert'))
+      .toHaveText(`${error} Fix the import: rebase in progress; t2: merge in progress`);
+    await expect(confirmBox(page)).toBeVisible();
+    await expect(row(page, ALPHA)).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('an unreachable machine or hub shows the error and keeps the project', async ({ page }) => {
     let offline = true;
     await page.route('**/wheelchair/api/projects/remove', (route) => (offline
