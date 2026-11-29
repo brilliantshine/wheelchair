@@ -257,9 +257,12 @@ iframe.diagram { display: block; width: 100%; height: 340px; border: 0; backgrou
 @media (min-width: 900px) { .files-panel, #head-files { display: none !important; } }
 
 @media (max-width: 899px) {
-  .thread-head { padding: 8px 12px; gap: 6px 8px; flex-wrap: wrap; }
+  .thread-head { padding: 8px 12px; gap: 4px 8px; flex-wrap: wrap; }
   .thread-head .back { display: inline-flex; }
   .thread-head h1 { font-size: 15px; }
+  /* The verification control gives the buttons a second row; the details line stays one swipeable
+     line so the sticky header does not grow and cover more of the chat. */
+  .thread-head .meta { white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
   #head-files:not([hidden]) { display: flex; }
   #files-toggle { min-height: 44px; }
   .files-panel .file-list a { display: flex; align-items: center; min-height: 44px; }
