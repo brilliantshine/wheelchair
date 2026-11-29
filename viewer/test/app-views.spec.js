@@ -626,13 +626,18 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
 test('old Features URLs redirect to Projects preserving the query', async ({ page, request }) => {
   const unauthenticated = await request.get(`${context.server.url}/app/features`, { maxRedirects: 0 });
   expect(unauthenticated.status()).toBe(401);
-  await openPage(page, context, '/app/projects');
+  const signIn = await request.get(`${context.server.url}/?token=${encodeURIComponent(context.server.token)}`, { maxRedirects: 0 });
+  const cookie = (signIn.headers()['set-cookie'] || '').split(';')[0];
+  expect(cookie).toBeTruthy();
   for (const query of ['', '?machine=hub&project=%2Frepo%2F']) {
-    const response = await page.request.get(`${context.server.url}/app/features${query}`, { maxRedirects: 0 });
+    const response = await request.get(`${context.server.url}/app/features${query}`, { maxRedirects: 0, headers: { cookie } });
     expect(response.status()).toBe(302);
     expect(response.headers().location).toBe(`/wheelchair/app/projects${query}`);
     expect(response.headers()['cache-control']).toBe('no-store');
   }
+  await openPage(page, context, '/app/projects');
+  await page.goto(`${context.server.url}/app/features?machine=hub&project=%2Frepo%2F`);
+  await expect(page).toHaveURL(/\/wheelchair\/app\/projects\?machine=hub&project=%2Frepo%2F(?:&tab=work)?$/);
 });
 
 test('Projects uses a stacked sidebar at 700px and a compact selector on phones', async ({ page }) => {
