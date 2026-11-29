@@ -2,7 +2,13 @@
 slug: graphs-to-artifacts
 date: 2026-11-28
 implemented-by: standard / gpt-6.1-terra (T1-T4), standard / claude-sonnet-5-5 (T5)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1-T4), standard / claude-sonnet-5-5 (T5)
+  - round: 1
+    lane: gpt / gpt-6.2-sol
+    checks: standard / gpt-6.1-terra (T1-T4), standard / claude-sonnet-5-5 (T5)
 ---
 
 # Completion Report — Rename graphs to artifacts
@@ -107,4 +113,9 @@ RESULT 67 passed, 0 failed
 
 ## Remediation rounds
 
-(None yet.)
+### Remediation 1 (after Attempt 1 on `405a3970fd6793307909563d95c7d5ebc02eec4e`)
+
+- **R1-1** (`gpt / gpt-6-luna`): updated `protocol/app/lead.md:1078` so revising a pre-upgrade flow in `graphs/` updates it in place (keeping existing saved `diagram` cards working) rather than moving it to `artifacts/`. Validated: `node --test viewer/test/protocol-rules.test.js` (`47/47`).
+- **R1-2** (`claude / claude-sonnet-5-5`): added two end-to-end rolling-upgrade tests in `viewer/test/app-spot-comment.spec.js:488-544` covering legacy `diagram` mockup and legacy `image.mockup.graph` resolving under `artifacts/` through hub canonicalization, live iframe URL, spot-comment path, and archived `&dir=artifacts` render (using `makeTemp`). Validated: `npm --prefix viewer run test:browser -- app-spot-comment.spec.js` (`48/48` Chromium + Firefox).
+- **R1-3** (`claude / claude-haiku-5-5`): added `'app-pictures.spec.js'` to `viewer/test/firefox-specs.js:27` per `CONTRIBUTING.md:93`. Validated: `node --test viewer/test/playwright-projects.test.js` (`2/2`) and `npm --prefix viewer run test:browser -- app-pictures.spec.js` (`18/18` Chromium + Firefox).
+- Rare path accepted into `PLAN.md` Accepted Risks (`verification-1`): explicit invalid `?dir=` query param on standalone viewer archive URL (`viewer/index.html:307`).
