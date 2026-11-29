@@ -67,7 +67,7 @@ function waitForExit(child) {
   });
 }
 
-async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, nextPort = freePort } = {}) {
+async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, nextPort = freePort, allowReset = false } = {}) {
   const root = cacheRoot || await makeDir();
   // One writer per state directory. Explicit reuse is for sequential restart tests only.
   const chosenStateDir = stateDir || await makeDir('server-state-');
@@ -78,11 +78,13 @@ async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, n
   if (env?.WHEELCHAIR_AGY === undefined) childEnv.WHEELCHAIR_AGY = '';
   if (env?.WHEELCHAIR_MODELS === undefined) childEnv.WHEELCHAIR_MODELS = path.join(chosenStateDir, 'models');
   const graphPath = open || path.join(graphDir, 'canonical.json');
+  const initialGraph = await fs.readFile(graphPath).catch((error) => { if (error.code === 'ENOENT') return null; throw error; });
   let chosenPort; let child; let token;
   for (let attempt = 0; attempt < 5; attempt++) {
     chosenPort = port === undefined ? await nextPort() : port;
     const args = ['viewer/server.js', '--port', String(chosenPort), '--cache-root', root, '--open', graphPath];
     args.push('--state-dir', chosenStateDir);
+    if (allowReset) args.push('--allow-test-reset');
     child = spawn(process.execPath, args, {
       cwd,
       env: childEnv,
@@ -103,6 +105,17 @@ async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, n
   return {
     root, stateDir: chosenStateDir, graphDir, graphPath, port: chosenPort, child, url: `http://127.0.0.1:${chosenPort}/wheelchair`,
     token,
+    async reset(options = {}) {
+      const headers = { 'x-graph-token': token, origin: `http://127.0.0.1:${chosenPort}` };
+      const body = options.stateDir === undefined ? undefined : JSON.stringify({ stateDir: options.stateDir });
+      if (body !== undefined) headers['content-type'] = 'application/json';
+      const response = await fetch(`http://127.0.0.1:${chosenPort}/wheelchair/api/_test/reset`, { method: 'POST', headers, body });
+      const text = await response.text();
+      if (!response.ok) throw new Error(`reset failed (${response.status}): ${text}`);
+      if (initialGraph === null) await fs.rm(graphPath, { force: true });
+      else { await fs.mkdir(path.dirname(graphPath), { recursive: true }); await fs.writeFile(graphPath, initialGraph); }
+      return JSON.parse(text).stateDir;
+    },
     async stop({ leaveLock = false } = {}) {
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
       const timer = setTimeout(() => child.kill('SIGKILL'), 1500);
