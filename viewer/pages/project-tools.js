@@ -1,7 +1,9 @@
 'use strict';
 
-// The "Project tools" section of the Settings page. Exposes window.ProjectTools.render(container).
-// It talks to the hub's /project-tools routes (docs/plans/project-tools-screen/API.md) and keeps
+// The "Project tools" section of a project's Settings tab on the Projects page. Exposes
+// window.ProjectTools.render(container, { machine, path, onBusyChange }) -> { destroy() }
+// ("bound mode": that one project, no picker). Without options it shows its own machine and
+// project picker. It talks to the hub's /project-tools routes (docs/plans/project-tools-screen/API.md) and keeps
 // no copy of its own beyond the unsaved edits. Key values are only ever sent, never shown back.
 (() => {
   const API = '/wheelchair/api';
@@ -122,7 +124,9 @@
 
   // ---- the section ------------------------------------------------------------------------
 
-  function render(container) {
+  function render(container, options) {
+    const bound = !!(options && options.machine && options.path);
+    let destroyed = false;
     const state = {
       picker: null, machine: '', path: '',
       read: null, token: null, keys: [], tools: {}, sourceTools: {}, windows: new Set(), sourceWindows: [],
@@ -139,20 +143,23 @@
 
     const status = h('div', { class: 'pt-status', role: 'status' });
     const view = h('div', { class: 'pt-view' });
-    const machineSel = h('select', { 'aria-label': 'Machine', id: 'pt-machine' });
-    const projectSel = h('select', { 'aria-label': 'Project', id: 'pt-project' });
+    const machineSel = bound ? null : h('select', { 'aria-label': 'Machine', id: 'pt-machine' });
+    const projectSel = bound ? null : h('select', { 'aria-label': 'Project', id: 'pt-project' });
+    const about = "The tools (MCP servers) agents get in a project, kept in the project's .mcp.json on its default branch.";
 
-    container.replaceChildren(
-      h('div', { class: 'pt' },
-        h('div', {},
-          h('h1', { text: 'Project tools' }),
-          h('p', { class: 'lede', text: "The tools (MCP servers) agents get in a project, kept in the project's .mcp.json on its default branch. Pick a project to see and change them." })),
-        h('div', { class: 'pt-picker' },
-          h('label', {}, h('span', { text: 'Machine' }), machineSel),
-          h('label', {}, h('span', { text: 'Project' }), projectSel)),
-        status, view));
+    // Every DOM query goes through this mount's own root, never the container a later mount reuses.
+    const root = h('div', { class: 'pt' },
+      h('div', {},
+        h(bound ? 'h2' : 'h1', { text: 'Project tools' }),
+        h('p', { class: 'lede', text: bound ? about : about + ' Pick a project to see and change them.' })),
+      !bound && h('div', { class: 'pt-picker' },
+        h('label', {}, h('span', { text: 'Machine' }), machineSel),
+        h('label', {}, h('span', { text: 'Project' }), projectSel)),
+      status, view);
+    container.replaceChildren(root);
 
     function setStatus(parts, bad) {
+      if (destroyed) return;
       status.className = 'pt-status' + (bad ? ' bad' : parts ? ' ok' : '');
       status.replaceChildren(...[].concat(parts || []).map((p) => (typeof p === 'string' ? h('p', { text: p }) : p)));
       if (parts) status.scrollIntoView?.({ block: 'nearest' });
@@ -168,14 +175,15 @@
       return button(text, (ev) => { if (locked()) return; return onclick(ev); }, { ...(extra || {}), 'data-lock': '', disabled: locked() || !!extra?.disabled });
     }
     function applyLock() {
+      if (destroyed) return;
       state.loading = state.loads > 0;
-      machineSel.disabled = locked();
-      projectSel.disabled = locked();
+      if (machineSel) machineSel.disabled = locked();
+      if (projectSel) projectSel.disabled = locked();
       if (state.loading) for (const el of view.querySelectorAll('button,input,select,textarea')) el.disabled = true;
-      if (locked()) for (const el of container.querySelectorAll('[data-lock]')) el.disabled = true;
+      if (locked()) for (const el of root.querySelectorAll('[data-lock]')) el.disabled = true;
     }
-    function startLoad() { state.loads++; applyLock(); }
-    function endLoad() { state.loads = Math.max(0, state.loads - 1); applyLock(); }
+    function startLoad() { if (destroyed) return; state.loads++; applyLock(); }
+    function endLoad() { if (destroyed) return; state.loads = Math.max(0, state.loads - 1); applyLock(); }
 
     // ---- picker -----------------------------------------------------------------------
 
@@ -226,8 +234,8 @@
         setStatus('Could not load the project list: ' + e.message, true);
       }
     }
-    machineSel.addEventListener('change', () => { if (locked()) { machineSel.value = state.machine; return; } setStatus(null); loadPicker(machineSel.value); });
-    projectSel.addEventListener('change', () => {
+    machineSel?.addEventListener('change', () => { if (locked()) { machineSel.value = state.machine; return; } setStatus(null); loadPicker(machineSel.value); });
+    projectSel?.addEventListener('change', () => {
       if (locked()) { projectSel.value = state.path; return; }
       state.gen++;
       state.path = projectSel.value;
@@ -250,6 +258,7 @@
     // ---- reading -----------------------------------------------------------------------
 
     async function readProject(keepStatus) {
+      if (destroyed) return { ok: false, stale: true };
       const seq = ++state.readSeq;
       const machine = state.machine;
       const path = state.path;
@@ -263,7 +272,11 @@
       if (!body || !body.mode || code >= 400) {
         view.replaceChildren();
         const why = (body && (body.reason || body.error)) || (code ? 'http ' + code : 'the hub could not be reached');
-        if (!keepStatus) setStatus("Couldn't read this project: " + why, true);
+        if (!keepStatus) {
+          setStatus("Couldn't read this project: " + why, true);
+          // No picker to choose the project again with. (With keepStatus, the caller offers Reload.)
+          if (bound) view.replaceChildren(h('div', { class: 'actions' }, lockBtn('Retry', () => { setStatus(null); readProject(); })));
+        }
         return { ok: false, reason: why };
       }
       state.read = body;
@@ -299,6 +312,7 @@
     // ---- the view ----------------------------------------------------------------------
 
     function buildView() {
+      if (destroyed) return;
       const r = state.read;
       els = {};
       formState = null;
@@ -348,6 +362,7 @@
     }
 
     function paintWaiting() {
+      if (destroyed) return;
       const r = state.read;
       const kids = [];
       if (r.waiting_error) kids.push(h('p', { class: 'pt-warn', text: "couldn't check for waiting pull requests: " + r.waiting_error }));
@@ -361,6 +376,7 @@
     }
 
     function paintTools() {
+      if (destroyed) return;
       const names = Object.keys(state.tools);
       const kids = names.map((name) => toolCard(name));
       if (!names.length) kids.push(h('p', { class: 'hint', text: 'No tools yet.' }));
@@ -473,6 +489,7 @@
       if (now) flushChecks(); else store.timer = setTimeout(flushChecks, 500);
     }
     async function flushChecks() {
+      if (destroyed) return;
       store.timer = null;
       checkGuard();
       const needed = neededKeys();
@@ -540,6 +557,7 @@
       return kids;
     }
     function repaintLines() {
+      if (destroyed) return;
       for (const ln of [...lines]) {
         if (!ln.el.isConnected) { lines.delete(ln); continue; }
         ln.paint();
@@ -892,7 +910,7 @@
       !deepEqual([...marksOf()].sort(), [...state.sourceWindows].sort());
 
     function paintSave() {
-      if (!els.save) return;
+      if (destroyed || !els.save) return;
       const dirty = isDirty();
       const hasKeys = Object.values(state.pending).some(Boolean);
       const btn = lockBtn('Save', saveTools, { class: 'primary', id: 'pt-save', disabled: !dirty && !hasKeys });
@@ -913,10 +931,13 @@
     }
 
     function setBusy(v) {
+      if (destroyed) return;   // destroy() already reported not busy
+      const changed = Boolean(state.busy) !== Boolean(v);
       state.busy = v;
       applyLock();
-      if (!v && !state.loading) for (const b of container.querySelectorAll('[data-lock]')) b.disabled = false;
+      if (!v && !state.loading) for (const b of root.querySelectorAll('[data-lock]')) b.disabled = false;
       paintSave();
+      if (changed) options?.onBusyChange?.(Boolean(state.busy));
     }
 
     async function saveTools() {
@@ -1050,6 +1071,7 @@
     }
 
     function paintKeys() {
+      if (destroyed) return;
       if (!els.keys) return;
       const rows = keyRowNames();
       const list = h('div', { class: 'pt-keylist' }, rows.map(([name, isSet]) => keyRow(name, isSet)));
@@ -1106,7 +1128,25 @@
         h('div', { class: 'pt-key-ctl' }, value, setBtn, rm), err, confirmHost);
     }
 
-    loadPicker('hub');
+    function destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      state.gen++;
+      state.readSeq++;
+      unitySeq++;
+      clearTimeout(unityPollTimer);
+      unityPollTimer = null;
+      clearTimeout(store.timer);
+      store.timer = null;
+      options?.onBusyChange?.(false);
+    }
+
+    if (bound) {
+      state.machine = options.machine;
+      state.path = options.path;
+      readProject();
+    } else loadPicker('hub');
+    return { destroy };
   }
 
   window.ProjectTools = { render, windowsEligible, WINDOWS_URL };
