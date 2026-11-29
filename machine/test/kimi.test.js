@@ -163,7 +163,11 @@ test('effective login home and executable fallback use absolute paths', () => {
   }
 });
 
-test('new login clears previous result and uses exact target', async () => {
+test('new login clears previous result and uses exact target', async t => {
+  const bin = makeTempSync('kimi-login-bin-'), old = process.env.PATH;
+  fs.writeFileSync(path.join(bin, 'kimi'), '#!/bin/sh\necho 2.6.3\n', { mode: 0o755 });
+  t.after(() => { process.env.PATH = old; });
+  process.env.PATH = `${bin}:${old}`;
   const machine = Object.create(MachineService.prototype), calls = [];
   machine.logins = { 'default-kimi': { cli: 'kimi', dir: null, result: { state: 'done' } } };
   machine.tmux = args => { calls.push(args); return { ok: true, stdout: '' }; };

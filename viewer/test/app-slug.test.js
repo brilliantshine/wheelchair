@@ -14,12 +14,13 @@ const { newPlanDirectories, findSlug, features, addNeeds } = require('../app/vie
 
 function git(cwd, ...args) { return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }); }
 
-async function repoWithOldPlans() {
+async function repoWithOldPlans(defaultBranch = 'main') {
   const root = await makeTemp('app-slug-');
   const origin = path.join(root, 'origin.git');
   const work = path.join(root, 'work');
-  execFileSync('git', ['init', '-q', '--bare', origin]);
-  execFileSync('git', ['clone', '-q', origin, work]);
+  execFileSync('git', ['init', '-q', '--bare', '-b', defaultBranch, origin]);
+  execFileSync('git', ['init', '-q', '-b', defaultBranch, work]);
+  git(work, 'remote', 'add', 'origin', origin);
   git(work, 'config', 'user.email', 't@example.com'); git(work, 'config', 'user.name', 't');
   for (const name of ['aaa-old', 'zzz-old']) {
     await fs.mkdir(path.join(work, 'docs', 'plans', name), { recursive: true });
@@ -76,7 +77,7 @@ test('a file committed into an existing plan directory does not claim that plan'
 });
 
 test('finds a committed plan on a no-track worktree branch against origin/default', async () => {
-  const { root, work, branch } = await repoWithOldPlans();
+  const { root, work, branch } = await repoWithOldPlans('trunk');
   const noTrack = path.join(root, 'no-track');
   try {
     git(work, 'worktree', 'add', '--no-track', '-b', 'wc/no-track', noTrack, `origin/${branch}`);

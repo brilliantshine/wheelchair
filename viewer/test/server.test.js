@@ -592,8 +592,11 @@ test('the global write lock serializes concurrent writes and retry retains both 
     const [a, b] = await Promise.all([graphPut(ctx, left, initial.hash), graphPut(ctx, right, initial.hash)]);
     reading = false; await reader; assert.ok(reads > 0);
     assert.equal([a.status, b.status].filter((status) => status === 200).length, 1);
+    assert.equal([a.status, b.status].filter((status) => status === 409).length, 1);
     const stale = a.status === 409 ? a : b;
-    const retry = copy((await getGraph(ctx)).graph); entry(retry, 'inspect').note = 'right';
+    const retry = copy((await getGraph(ctx)).graph);
+    if (a.status === 409) entry(retry, 'gather').note = 'left';
+    else entry(retry, 'inspect').note = 'right';
     expect(await graphPut(ctx, retry, stale.body.hash), 200);
     const bytes = await fs.readFile(ctx.graphPath); assert.doesNotThrow(() => JSON.parse(bytes));
     assert.equal(entry((await getGraph(ctx)).graph, 'gather').note, 'left');
