@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: How should you reconnect a removed project later?
-- **Context:** Automatic folder scans on a machine will keep finding the folder on disk, so Wheelchair needs to remember disconnected projects to keep them hidden.
-- **Options:**
-  1. Show a "Disconnected projects" list in Settings with a one-tap Reconnect button, and also reconnect automatically if you re-add the folder path in New Thread or Saved directories.
-  2. Reconnect only by re-adding the folder path in New Thread or Saved directories (no extra list in Settings).
-- **Recommendation:** Option 1 — one-tap Reconnect in Settings is much easier on a phone than retyping a full folder path.
-
 ### Q3: What happens to project settings and archived threads when disconnecting?
 - **Context:** Wheelchair stores archived thread history, project lead conversations, verification defaults, project-scoped templates, project-scoped lessons, and machine-local tool keys separately from the saved directory list. (Repository `.mcp.json` is never touched.)
 - **Options:**
@@ -46,6 +39,7 @@ Log and is deleted from here.
 | D1 | Place the "Remove from Wheelchair" control at the bottom of the selected project's Settings tab rather than in the sidebar or Work tab. | Keeps a destructive action out of the main navigation and avoids accidental taps on phones, matching how settings are organized on the Projects page. | defaulted |
 | D2 | Scope project disconnection to `(machine, normalized path)` rather than path alone. | Two machines can have repositories at the same folder path; disconnecting one must not hide the other. | defaulted |
 | D3 | Removing a project automatically stops any running sessions and project lead and archives all active (unarchived) ordinary threads for that `(machine, normalized path)`, after showing the active thread and running-session counts in the confirmation prompt. | One-step disconnect without tedious manual archiving, while making the impact explicit before confirming. | user |
+| D4 | Keep disconnected projects hidden from Projects and New Thread by recording `(machine, normalized path)` in hub settings; reconnect only when the user explicitly adds the folder path again in New Thread or Saved directories (no separate Disconnected projects list in Settings). | Keeps Settings uncluttered while ensuring folder scans and past threads do not make a removed project reappear. | user |
 
 ## Spec
 
@@ -53,6 +47,11 @@ Log and is deleted from here.
 - Before confirming removal, the Projects UI shows how many active (unarchived) ordinary threads and live agent sessions will be stopped and archived for the selected `(machine, normalized path)`.
 - On confirmation, the hub stops any live project lead session for that `(machine, normalized path)` and stops and archives every active ordinary thread belonging to that `(machine, normalized path)`.
 - The repository folder and working files on disk are never deleted or modified.
+
+### 2. Staying disconnected and reconnecting
+- Disconnecting records `(machine, normalized path)` in a persisted disconnected-projects list in hub settings and removes any matching entry from `saved_dirs`.
+- Disconnected `(machine, normalized path)` entries are excluded from the Projects catalog (sidebar, phone picker, All projects) and from `/new-thread` discovery (`found` and `previous` lists), so refreshing or rescanning folders does not bring them back.
+- Reconnecting happens automatically when the user explicitly adds that `(machine, normalized path)` again—either by saving the directory in Settings → Saved directories or by starting a new thread with that explicit folder path in New Thread.
 
 *(Remaining Spec sections to be filled as decisions land.)*
 
