@@ -30,4 +30,6 @@ module.exports = [
   'app-remove-project.spec.js', // Phone layout and horizontal scroll containment.
   'app-picture-zoom.spec.js', // Zoom, pan and touch gestures on the picture page.
   'app-mockups.spec.js', // Mockup geometry and scroll.
+  'app-new-thread.spec.js', // Phone layout and horizontal scroll containment.
+  'project-setup.spec.js', // Horizontal scroll containment on desktop and phone.
 ];

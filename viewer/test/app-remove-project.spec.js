@@ -120,7 +120,7 @@ test.describe('desktop', () => {
     await expect(row(page, BETA)).toHaveCount(1);
     await expect(row(page, ALPHA)).toHaveCount(0);
 
-    await page.goto(`${ctx.server.url}/app/new`);
+    await page.goto(`${ctx.server.url}/app/new?setup=saved`);
     await expect(page.locator('#nt-project option', { hasText: 'beta' })).toHaveCount(1);
     await expect(page.locator('#nt-project option', { hasText: 'alpha' })).toHaveCount(0);
     await page.locator('#add-name').fill('alpha');

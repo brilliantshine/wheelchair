@@ -1,5 +1,7 @@
 # Map: New thread and stub flow
 
+> Project setup, discovery and identity paths rechecked against `4d78f10dab6b5cfcaadf4c1bcb3903bd529b4395`; see [project setup and clone](../plans/project-setup-clone/MAP.md). Other claims retain their stated checked commits.
+
 > Project catalog and removal-related paths were rechecked against `d42af89f3efc1b7a064b742f7bf345d05bd90410`; see [project catalog and retained state](project-catalog-removal.md). Other claims below retain their stated checked commits.
 
 Checked against: `8f8b262c5270c8ae4d38aa0b65feb7e028b53566` (origin/main). Files covered: `viewer/pages/new.html`, `viewer/pages/new.js`, `viewer/pages/new.css`, `viewer/pages/threads.js`, `viewer/pages/thread.js`, `viewer/app/threads.js`, `viewer/app/routes.js`, `viewer/app/cards.js`, `viewer/app/peers.js`, `viewer/app/chat.js`, `connectors/hub-common.js`, `protocol/app/lead.md`, `protocol/app/cards.md`, `protocol/app/cards-lead.md`, `viewer/test/app-new-thread.spec.js`, `viewer/test/app-threads.spec.js`, `viewer/test/app-hub.test.js`, `viewer/test/app-lead-list.test.js`, `viewer/test/app-chat.test.js`.

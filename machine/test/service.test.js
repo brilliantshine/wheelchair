@@ -1220,8 +1220,8 @@ test('/v1/projects lists git folders, expands ~, and checks paths', async () => 
       const get = query => api(env, 'GET', `/v1/projects?${query}`, undefined, hubHeader);
       const listed = await get(`folder=${encodeURIComponent('~/code')}`);
       assert.equal(listed.status, 200);
-      assert.deepEqual(listed.body, { found: ['alpha', 'filegit', 'linked'].map(name => ({ name, path: path.join(code, name) })) });
-      assert.equal((await get('folder=~')).body.found.length, 0);
+      assert.deepEqual(listed.body, { found: ['alpha', 'filegit'].map(name => ({ name, path: path.join(code, name) })) });
+      assert.deepEqual((await get('folder=~')).body.found.map(p => p.name), ['alpha', 'filegit']);
       assert.deepEqual((await get(`folder=${encodeURIComponent(path.join(code, 'nope'))}`)).body, { found: [], folder_error: 'does not exist' });
       assert.deepEqual((await get(`folder=${encodeURIComponent(path.join(code, 'afile'))}`)).body, { found: [], folder_error: 'is not a directory' });
       assert.equal((await get('folder=relative/dir')).status, 400);
@@ -2009,4 +2009,93 @@ test('spooled receipt id becomes the drained hub card id', async () => {
     assert.equal(thread.cards.length, 1);
     assert.equal(thread.cards[0].id, result.body.id);
   } finally { await env.close(); if (server.listening) await new Promise(resolve => server.close(resolve)); }
+});
+test('project setup routes require hub authorization', async () => {
+  const root = await temp(); const env = await service(root);
+  try {
+    for (const [method, route] of [['GET', '/v1/projects/browse'], ['POST', '/v1/projects/check-duplicate'], ['POST', '/v1/projects/clone'], ['POST', '/v1/projects/init']]) {
+      assert.equal((await api(env, method, route, method === 'POST' ? {} : undefined, {})).status, 401);
+    }
+  } finally { await env.close(); }
+});
+
+test('project setup routes require hub authorization and object bodies', async () => {
+  const root = await temp(); const env = await service(root);
+  try {
+    const endpoints = ['/v1/projects/check-duplicate', '/v1/projects/clone', '/v1/projects/init'];
+    for (const endpoint of endpoints) {
+      for (const headers of [{}, { 'x-wheelchair-session-token': 'alpha' }]) {
+        assert.equal((await api(env, 'POST', endpoint, {}, headers)).status, 401);
+      }
+      for (const body of [null, [], 'text', 1]) {
+        assert.equal((await api(env, 'POST', endpoint, body, hubHeader)).status, 400);
+      }
+    }
+    for (const headers of [{}, { 'x-wheelchair-session-token': 'alpha' }]) {
+      assert.equal((await api(env, 'GET', '/v1/projects/browse', undefined, headers)).status, 401);
+    }
+    const query = value => `/v1/projects/browse?${new URLSearchParams(value)}`;
+    assert.equal((await api(env, 'GET', query({ root: path.join(root, 'missing') }), undefined, hubHeader)).status, 400);
+    const repo = path.join(root, 'repo'); await fs.mkdir(path.join(repo, '.git'), { recursive: true });
+    const outside = await temp(); await fs.symlink(outside, path.join(root, 'outside'));
+    const listing = await api(env, 'GET', query({ root }), undefined, hubHeader);
+    assert.equal(listing.status, 200); assert.equal(listing.body.parent, null);
+    assert.equal(listing.body.dirs.find(d => d.name === 'repo').is_git, true);
+    assert.equal(listing.body.dirs.some(d => d.name === 'outside'), false);
+    const subdir = await api(env, 'GET', query({ root, path: repo }), undefined, hubHeader);
+    assert.equal(subdir.body.parent, root);
+    assert.equal((await api(env, 'GET', query({ root, path: outside }), undefined, hubHeader)).status, 400);
+    assert.equal((await api(env, 'POST', endpoints[0], { path: root }, hubHeader)).status, 400);
+  } finally { await env.close(); }
+});
+
+test('project setup HTTP routes run git and handle collisions and failures', async () => {
+  const root = await temp(); const env = await service(root);
+  const git = `#!/bin/sh
+printf 'git %s\n' "$*" >> "$FAKE_LOG"
+case "$*" in
+  clone*) mkdir -p "$3/.git"; [ "\${PROJECT_FAIL:-}" != clone ] || { echo auth-failed >&2; exit 1; } ;;
+  *'remote get-url origin'*) echo https://github.com/user/repo.git ;;
+  *'init -b main'*) mkdir -p "$2/.git"; [ "\${PROJECT_FAIL:-}" != init ] || { echo init-failed >&2; exit 1; } ;;
+  *'config user.name'*|*'config user.email'*) exit 1 ;;
+  *'commit -m'*) [ "\${PROJECT_FAIL:-}" != commit ] || { echo commit-failed >&2; exit 1; } ;;
+  *'push -u origin main'*) [ "\${PROJECT_FAIL:-}" != push ] || { echo push-failed >&2; exit 1; } ;;
+esac
+`;
+  const gh = `#!/bin/sh
+printf 'gh %s\n' "$*" >> "$FAKE_LOG"
+case "$*" in
+  'api user --jq .login') echo user ;;
+  'config get git_protocol --host github.com') echo https ;;
+  *isEmpty*) [ "\${PROJECT_FAIL:-}" != inaccessible ] || exit 1; [ "\${PROJECT_FAIL:-}" != empty ] || { echo '{"nameWithOwner":"user/repo","isEmpty":true}'; exit; }; echo '{"nameWithOwner":"user/repo","isEmpty":false,"defaultBranchRef":{"name":"main"}}' ;;
+  'repo view '*) [ "\${PROJECT_FAIL:-}" != collision ] || exit 0; [ "\${PROJECT_FAIL:-}" != network ] || { echo network-failed >&2; exit 1; }; echo 404-not-found >&2; exit 1 ;;
+  'repo create '*) [ "\${PROJECT_FAIL:-}" != create ] || { echo create-failed >&2; exit 1; } ;;
+esac
+`;
+  const prior = process.env.PROJECT_FAIL;
+  try {
+    await write(path.join(env.fake.bin, 'git'), git, 0o755); await write(path.join(env.fake.bin, 'gh'), gh, 0o755);
+    const post = (route, body) => api(env, 'POST', `/v1/projects/${route}`, body, hubHeader);
+    assert.equal((await post('clone', { url: 'invalid', default_folder: root })).status, 400);
+    for (const failure of ['inaccessible', 'empty']) { process.env.PROJECT_FAIL = failure; assert.equal((await post('clone', { url: 'user/repo', default_folder: root })).status, 400); }
+    process.env.PROJECT_FAIL = 'clone'; const empty = path.join(root, 'empty'); await fs.mkdir(empty);
+    assert.equal((await post('clone', { url: 'user/repo', folder: empty, default_folder: root })).status, 502); assert.deepEqual(await fs.readdir(empty), []);
+    delete process.env.PROJECT_FAIL;
+    assert.equal((await post('clone', { url: 'user/repo', default_folder: root })).status, 201);
+    const duplicate = await post('check-duplicate', { path: path.join(root, 'repo'), default_folder: root, saved_paths: [] }); assert.equal(duplicate.body.duplicate, true);
+    assert.equal((await post('clone', { url: 'user/repo', folder: 'other', default_folder: root })).body.duplicate, true);
+    assert.equal((await post('init', { path: 'bad', default_folder: root, visibility: 'internal' })).status, 400);
+    const occupied = path.join(root, 'occupied'); await fs.mkdir(occupied); await fs.writeFile(path.join(occupied, 'file'), 'x');
+    assert.equal((await post('init', { path: occupied })).status, 409);
+    for (const [failure, status] of [['collision', 409], ['network', 502], ['init', 502], ['commit', 502], ['create', 502]]) {
+      process.env.PROJECT_FAIL = failure; const dest = path.join(root, `new-${failure}`);
+      assert.equal((await post('init', { path: dest })).status, status);
+      await assert.rejects(fs.stat(dest), { code: 'ENOENT' });
+    }
+    process.env.PROJECT_FAIL = 'push'; const pushDest = path.join(root, 'push-fail');
+    const pushed = await post('init', { path: pushDest, visibility: 'public' }); assert.equal(pushed.status, 502); assert.match(pushed.body.error, /https:\/\/github.com\/user\/push-fail/); assert.match(pushed.body.error, /push-fail/); assert.ok((await fs.stat(path.join(pushDest, '.git'))).isDirectory());
+    delete process.env.PROJECT_FAIL;
+    const created = await post('init', { path: path.join(root, 'success') }); assert.equal(created.status, 201);
+    const commands = await log(env); assert.match(commands, /git clone https:\/\/github.com\/user\/repo.git/); assert.doesNotMatch(commands, /gh repo clone/); assert.match(commands, /commit.gpgsign=false/); assert.match(commands, /user.name=wheelchair/); assert.match(commands, /gh repo create user\/success --private/); assert.match(commands, /gh repo create user\/push-fail --public/);
+  } finally { if (prior === undefined) delete process.env.PROJECT_FAIL; else process.env.PROJECT_FAIL = prior; await env.close(); }
 });

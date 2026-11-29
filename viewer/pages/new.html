@@ -25,6 +25,12 @@
       <span id="nt-found-error" class="hint warn" hidden></span>
       <span id="nt-no-folder" class="hint" hidden>Set a default project folder in <a href="/wheelchair/app/settings#threads">Settings</a></span>
       <span id="nt-empty" class="hint" hidden>Nothing to pick yet. Save a directory below.</span></div>
+    <div id="nt-duplicate-notice" class="dup-notice" role="status" hidden>
+      <strong>Duplicate detected</strong>
+      <span id="nt-duplicate-text"></span>
+      <code id="nt-duplicate-path"></code>
+      <a id="nt-duplicate-link" href="/wheelchair/app/projects">Open its Projects page</a>
+    </div>
     <div class="field"><label for="nt-verification">Verification</label>
       <select id="nt-verification" aria-describedby="nt-verification-hint">
         <option value="">Project default (Full)</option>
@@ -44,16 +50,70 @@
     <input type="file" id="handoff-file" accept=".json,application/json" hidden>
     <div id="import-result" role="status" hidden></div>
   </form>
-  <section class="saved" aria-labelledby="saved-h">
-    <h2 id="saved-h">Saved directories</h2>
-    <p class="hint">Saved for the machine chosen above.</p>
-    <ul id="saved-list"></ul>
-    <p id="saved-empty" class="dim" hidden>Nothing saved for this machine.</p>
-    <form id="add-form" class="add-row" novalidate>
-      <input id="add-name" aria-label="Name" placeholder="Name" autocomplete="off">
-      <input id="add-path" aria-label="Path" placeholder="/path/to/repo or ~/repo" autocomplete="off">
-      <button type="submit" id="add-go">Save</button>
-    </form>
-    <div id="add-error" class="error-banner" role="alert" hidden></div>
-  </section>
+  <div class="saved">
+    <section class="setup" aria-labelledby="setup-h">
+      <h2 id="setup-h" class="setup-title">
+        <button type="button" id="setup-toggle" aria-expanded="false" aria-controls="setup-body">
+          <span class="setup-words"><span class="setup-name">Add or set up a project</span>
+            <span class="hint">Create, clone, or save a folder on this machine.</span></span>
+          <span class="chevron" aria-hidden="true">⌄</span>
+        </button>
+      </h2>
+      <div id="setup-body" class="setup-body" hidden>
+        <div class="setup-tabs" role="tablist" aria-label="Ways to add a project">
+          <button type="button" role="tab" id="tab-new" data-tab="new" aria-controls="panel-new" aria-selected="true">New project</button>
+          <button type="button" role="tab" id="tab-clone" data-tab="clone" aria-controls="panel-clone" aria-selected="false">Clone from GitHub</button>
+          <button type="button" role="tab" id="tab-saved" data-tab="saved" aria-controls="panel-saved" aria-selected="false">Save existing folder</button>
+        </div>
+
+        <div id="panel-new" role="tabpanel" aria-labelledby="tab-new">
+          <p class="hint intro">Create a project on this machine and get it ready to work in.</p>
+          <form id="init-form" class="setup-form" novalidate>
+            <div class="field"><label for="init-path">Project folder</label>
+              <div class="path-row"><input id="init-path" placeholder="/path/to/my-project" autocomplete="off" spellcheck="false">
+                <button type="button" class="browse-btn" data-for="init-path" aria-expanded="false" aria-controls="folder-browser">Browse…</button></div>
+              <span class="hint">Choose a folder or enter a path, including a new folder name.</span></div>
+            <div class="field"><label for="init-visibility">Repository visibility</label>
+              <select id="init-visibility"><option value="private">Private</option><option value="public">Public</option></select>
+              <span class="hint">Uses this machine’s existing GitHub access.</span></div>
+            <button type="submit" id="init-go" class="primary setup-action">Initialize git &amp; set up project</button>
+          </form>
+          <div id="init-error" class="error-banner" role="alert" hidden></div>
+        </div>
+
+        <div id="panel-clone" role="tabpanel" aria-labelledby="tab-clone" hidden>
+          <p class="hint intro">Clone an accessible GitHub repository onto this machine.</p>
+          <form id="clone-form" class="setup-form" novalidate>
+            <div class="field"><label for="clone-url">GitHub URL</label>
+              <input id="clone-url" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false"></div>
+            <div class="field"><label for="clone-folder">Destination folder (optional)</label>
+              <div class="path-row"><input id="clone-folder" placeholder="Leave blank to use the default" autocomplete="off" spellcheck="false">
+                <button type="button" class="browse-btn" data-for="clone-folder" aria-expanded="false" aria-controls="folder-browser">Browse…</button></div>
+              <span id="clone-hint" class="hint" hidden></span></div>
+            <button type="submit" id="clone-go" class="primary setup-action">Clone</button>
+          </form>
+          <div id="clone-error" class="error-banner" role="alert" hidden></div>
+        </div>
+
+        <div id="panel-saved" role="tabpanel" aria-labelledby="tab-saved" hidden>
+          <p class="hint intro">Saved for the machine chosen above.</p>
+          <ul id="saved-list"></ul>
+          <p id="saved-empty" class="dim" hidden>Nothing saved for this machine.</p>
+          <form id="add-form" class="add-row" novalidate>
+            <input id="add-name" aria-label="Name" placeholder="Name" autocomplete="off">
+            <input id="add-path" aria-label="Path" placeholder="/path/to/repo or ~/repo" autocomplete="off">
+            <button type="submit" id="add-go">Save</button>
+          </form>
+          <div id="add-error" class="error-banner" role="alert" hidden></div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div id="folder-browser" class="folder-browser" role="group" aria-label="Choose a folder" hidden>
+    <div class="fb-head"><code id="fb-path"></code><button type="button" id="fb-up" hidden>Up</button></div>
+    <div id="fb-error" class="error-banner" role="alert" hidden></div>
+    <p id="fb-status" class="hint" role="status" hidden></p>
+    <ul id="fb-list"></ul>
+    <button type="button" id="fb-use" disabled>Use this folder</button>
+  </div>
 </main>

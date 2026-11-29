@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 const projectLead = require('./lib/project-lead');
+const projectSetup = require('./lib/projects');
 const { wrapEntries, cacheKey } = require('./lib/win-tool-wrap');
 const { TryService } = require('./lib/try');
 const { providers, loadRecipes } = require('./lib/harness-recipes');
@@ -2012,7 +2013,7 @@ class MachineService {
       child.stdin.end(prompt);
     });
   }
-  // GET /v1/projects: reads only. `folder` lists git repos one level down; `check` vets one path.
+  // GET /v1/projects: reads only. `folder` scans three levels; `check` vets one path.
   async projects(params) {
     const folder = params.get('folder'); const check = params.get('check');
     if (folder === null && check === null) die('folder or check is required');
@@ -2031,12 +2032,8 @@ class MachineService {
       const type = await kind(dir);
       if (!type) error = 'does not exist'; else if (type !== 'dir') error = 'is not a directory';
       else {
-        let names = []; try { names = await fsp.readdir(dir); } catch (e) { error = e.code === 'EACCES' ? 'cannot be read' : 'does not exist'; }
-        for (const name of names.sort()) {
-          if (name.startsWith('.') || !nameOk(name)) continue;
-          const full = path.join(dir, name);
-          if (await kind(full) === 'dir' && await hasGit(full)) found.push({ name, path: full });
-        }
+        try { found.push(...await projectSetup.scanProjects(dir, 3)); }
+        catch (e) { error = e.code === 'EACCES' ? 'cannot be read' : 'does not exist'; }
       }
       out.found = found; if (error) out.folder_error = error;
     }
@@ -2360,6 +2357,13 @@ class MachineService {
         finally { release(); }
         const result = await this.sharedKeysPage.listing(written, input);
         return send(response, result.status, result.body);
+      }
+      if (request.method === 'GET' && url.pathname === '/v1/projects/browse') { await this.authorize(request, 'hub'); return send(response, 200, await projectSetup.browse(url.searchParams)); }
+      if (request.method === 'POST' && ['/v1/projects/check-duplicate', '/v1/projects/clone', '/v1/projects/init'].includes(url.pathname)) {
+        await this.authorize(request, 'hub'); const input = await bodyOf(request);
+        if (!input || typeof input !== 'object' || Array.isArray(input)) die('body must be a JSON object');
+        if (url.pathname.endsWith('/check-duplicate')) return send(response, 200, await projectSetup.checkDuplicate(input));
+        const result = await projectSetup.setup(input, url.pathname.endsWith('/clone') ? 'clone' : 'init'); return send(response, result.status, result.body);
       }
       if (request.method === 'GET' && url.pathname === '/v1/projects') { await this.authorize(request, 'hub'); return send(response, 200, await this.projects(url.searchParams)); }
       if (request.method === 'GET' && url.pathname === '/v1/spend') {

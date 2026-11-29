@@ -1,5 +1,7 @@
 # Map: the Threads list
 
+> Project setup, discovery and identity paths rechecked against `4d78f10dab6b5cfcaadf4c1bcb3903bd529b4395`; see [project setup and clone](../plans/project-setup-clone/MAP.md). Other claims retain their stated checked commits.
+
 > Project catalog and removal-related paths were rechecked against `d42af89f3efc1b7a064b742f7bf345d05bd90410`; see [project catalog and retained state](project-catalog-removal.md). Other claims below retain their stated checked commits.
 
 Checked against: `7c380321f4556a08b63485203d613feeeae1f640` (origin/main)
