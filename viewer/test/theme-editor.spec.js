@@ -103,7 +103,7 @@ test('controls preview mode, preset, hex and quick swatches without saving', asy
   await expect.poll(() => css(page, '--accent')).toBe('#123456');
   await expect(hex(page)).toHaveValue('#123456');
 
-  expect(await stored(page)).toEqual({ mode: 'dark', preset: 'default', accent: null, revision: 0 });
+  expect(await stored(page)).toEqual({ mode: 'dark', preset: 'default', accent: null, custom: [], revision: 0 });
 });
 
 test('preset keeps a custom accent; resets restore preset accent and default preset but not mode', async ({ page }) => {
@@ -149,7 +149,7 @@ test('Reset discards the preview; Save persists across reload', async ({ page })
   await save(page);
   await expect(button(page, 'Save theme')).toBeDisabled();
   await expect(button(page, 'Reset')).toBeDisabled();
-  expect(await stored(page)).toEqual({ mode: 'light', preset: 'slate', accent: '#d6a53b', revision: 1 });
+  expect(await stored(page)).toEqual({ mode: 'light', preset: 'slate', accent: '#d6a53b', custom: [], revision: 1 });
 
   await page.reload();
   await expect(button(page, 'Slate')).toHaveAttribute('aria-pressed', 'true');
@@ -189,7 +189,7 @@ test('a clean editor adopts a refreshed theme and its revision before the first 
   await expect(button(page, 'Save theme')).toBeDisabled();
   await button(page, 'Forest').click();
   await save(page);
-  expect(await stored(page)).toEqual({ mode: 'light', preset: 'forest', accent: '#e06c75', revision: 2 });
+  expect(await stored(page)).toEqual({ mode: 'light', preset: 'forest', accent: '#e06c75', custom: [], revision: 2 });
 });
 
 test('a saved theme reaches a second browser that stays open, by polling', async ({ browser, page }) => {
@@ -284,7 +284,7 @@ test('saving locks every control; a failed save shows the reason and unlocks', a
   await button(page, 'Use accent #a78bfa').click();
   await button(page, 'Save theme').click();
   await put.seen;
-  await expect(editor(page).locator('button, input')).toHaveCount(21);
+  await expect(editor(page).locator('button, input')).toHaveCount(24);
   await expect(editor(page).locator('button:enabled, input:enabled')).toHaveCount(0);
   put.release();
   await expect(editor(page).getByRole('alert').filter({ hasText: 'Could not write settings.json' })).toBeVisible();
@@ -425,3 +425,175 @@ for (const [width, height, columns] of [[1280, 900, 6], [390, 844, 3]]) {
     expect(await page.evaluate(() => document.querySelector('.block[data-block="theme"]').nextElementSibling.dataset.block)).toBe('background');
   });
 }
+
+const sample = { id: 'custom-123456789abc', name: 'Sample',
+  dark: { bg: '#101010', panel: '#202020', ink: '#eeeeee', line: '#444444', accent: '#abcdef' },
+  light: { bg: '#fafafa', panel: '#eeeeee', ink: '#111111', line: '#aaaaaa', accent: '#123456' } };
+const creator = (page) => page.getByRole('group', { name: 'Custom theme creator' });
+const tile = (page) => page.locator('.theme-custom').filter({ hasText: 'Sample' });
+const outerMode = (page, name) => page.getByLabel('Color mode').getByRole('button', { name, exact: true });
+async function seedCustom(page, overrides = {}) {
+  await open(page);
+  await putElsewhere(page, { mode: 'dark', preset: 'default', accent: null, custom: [sample], ...overrides });
+  await page.evaluate(() => window.wcTheme.refresh());
+  await expect(tile(page)).toBeVisible();
+}
+
+test('creator previews variants, safeguards contrast and locks all controls during save', async ({ page }) => {
+  await open(page);
+  await button(page, '+ New theme').click();
+  await creator(page).getByLabel('Theme name').fill('New palette');
+  await creator(page).getByLabel('Start from preset').selectOption('forest');
+  await creator(page).getByLabel('Accent hex').fill('#123456');
+  await expect.poll(() => css(page, '--accent')).toBe('#123456');
+  await page.getByLabel('Palette variant').getByRole('button', { name: 'Light' }).click();
+  await creator(page).getByLabel('Accent hex').fill('#aabbcc');
+  await expect.poll(() => css(page, '--accent')).toBe('#aabbcc');
+  await page.getByLabel('Palette variant').getByRole('button', { name: 'Dark' }).click();
+  for (const color of ['#ffffff', '#000000']) {
+    for (const name of ['Background', 'Surface', 'Text', 'Border', 'Accent']) {
+      await creator(page).getByLabel(`${name} hex`).fill(color);
+    }
+    await expect(page.locator('.theme-box')).toHaveClass(/theme-low-contrast/);
+    await expect(creator(page).getByText('△ Low contrast', { exact: false }).first()).toBeVisible();
+    const ratios = await page.locator('.theme-box').evaluate((box) => {
+      const lum = (s) => { const c = s.match(/[\d.]+/g).slice(0, 3).map(Number).map(v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126*c[0]+.7152*c[1]+.0722*c[2]; };
+      return [...box.querySelectorAll('.theme-field-label, .theme-contrast, button')].filter(n => n.getClientRects().length && (n.matches('.theme-field-label, .theme-contrast') || ['Cancel', 'Reset'].includes(n.textContent))).map(n => {
+        let bg = n; while (bg && getComputedStyle(bg).backgroundColor === 'rgba(0, 0, 0, 0)') bg = bg.parentElement;
+        const a = lum(getComputedStyle(n).color), b = lum(getComputedStyle(bg).backgroundColor); return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+      });
+    });
+    expect(ratios.length).toBeGreaterThan(5);
+    for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
+  }
+  const put = await hold(page, 'PUT', async (route, wait) => { await wait(); await route.continue(); });
+  await creator(page).getByRole('button', { name: 'Save theme' }).click();
+  await put.seen;
+  await expect(page.locator('.theme-box button:enabled, .theme-box input:enabled, .theme-box select:enabled')).toHaveCount(0);
+  put.release();
+  await expect(creator(page)).toHaveCount(0);
+  expect((await stored(page)).custom[0].name).toBe('New palette');
+  expect((await stored(page)).preset).toBe((await stored(page)).custom[0].id);
+});
+
+test('inactive and active edits, outer locking and single flow', async ({ page }) => {
+  await seedCustom(page);
+  await tile(page).getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect.poll(() => css(page, '--bg')).toBe(sample.dark.bg);
+  await expect(outerMode(page, 'Dark')).toBeDisabled();
+  await expect(button(page, '+ New theme')).toBeDisabled();
+  await expect(button(page, 'Reset')).toBeEnabled();
+  await creator(page).getByLabel('Theme name').fill('Sample edited');
+  await creator(page).getByRole('button', { name: 'Save theme' }).click();
+  await expect(creator(page)).toHaveCount(0);
+  expect((await stored(page)).preset).toBe('default');
+  await button(page, 'Light').click();
+  await expect(button(page, '+ New theme')).toBeDisabled();
+  await expect(tile(page).getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
+  await expect(tile(page).getByRole('button', { name: 'Delete', exact: true })).toBeDisabled();
+  await expect(page.getByText('Save or reset your preview first.')).toBeVisible();
+  await button(page, 'Reset').click();
+  await tile(page).locator('.theme-custom-pick').click();
+  await hex(page).fill('#aabbcc');
+  await save(page);
+  await tile(page).getByRole('button', { name: 'Edit', exact: true }).click();
+  await creator(page).getByLabel('Theme name').fill('Sample again');
+  await creator(page).getByRole('button', { name: 'Save theme' }).click();
+  await expect(creator(page)).toHaveCount(0);
+  expect((await stored(page)).accent).toBe('#aabbcc');
+  await tile(page).getByRole('button', { name: 'Edit', exact: true }).click();
+  await creator(page).getByLabel('Accent hex').fill('#334455');
+  await creator(page).getByRole('button', { name: 'Save theme' }).click();
+  await expect(creator(page)).toHaveCount(0);
+  expect((await stored(page)).accent).toBeNull();
+});
+
+test('delete pins confirmation, locks during request, recovers from errors and falls back', async ({ page }) => {
+  await seedCustom(page, { preset: sample.id, accent: '#aabbcc' });
+  await tile(page).getByRole('button', { name: 'Delete', exact: true }).click();
+  const confirm = page.getByLabel('Confirm theme deletion');
+  await expect(confirm).toContainText('Delete "Sample"?');
+  await expect(outerMode(page, 'Dark')).toBeDisabled();
+  await expect(button(page, '+ New theme')).toBeDisabled();
+  const put = await hold(page, 'PUT', async (route, wait) => { await wait(); await route.fulfill({ status: 500, json: { error: 'Delete failed' } }); });
+  await confirm.getByRole('button', { name: 'Confirm delete' }).click();
+  await put.seen;
+  await expect(page.locator('.theme-box button:enabled, .theme-box input:enabled')).toHaveCount(0);
+  put.release();
+  await expect(confirm).toContainText('Delete failed');
+  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  await expect(button(page, 'Reset')).toBeEnabled();
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await putElsewhere(page, { mode: 'light', preset: sample.id, accent: '#aabbcc', custom: [sample] });
+  await expect(confirm).toContainText('Delete "Sample"?');
+  await confirm.getByRole('button', { name: 'Confirm delete' }).click();
+  await expect(page.getByText(CONFLICT)).toBeVisible();
+  await expect(button(page, 'Reset')).toBeEnabled();
+  await button(page, 'Reset').click();
+  await tile(page).getByRole('button', { name: 'Delete', exact: true }).click();
+  await confirm.getByRole('button', { name: 'Confirm delete' }).click();
+  await expect(tile(page)).toHaveCount(0);
+  expect(await stored(page)).toMatchObject({ preset: 'default', accent: null, custom: [] });
+});
+
+for (const editing of [false, true]) {
+  test(`creator ${editing ? 'edit' : 'create'} conflict preserves draft and retries`, async ({ page }) => {
+    await seedCustom(page);
+    if (editing) await tile(page).getByRole('button', { name: 'Edit', exact: true }).click();
+    else await button(page, '+ New theme').click();
+    await creator(page).getByLabel('Theme name').fill('My draft');
+    const changed = { ...sample, name: 'Changed elsewhere' };
+    await putElsewhere(page, { mode: 'dark', preset: 'default', accent: null, custom: [changed] });
+    await creator(page).getByRole('button', { name: 'Save theme' }).click();
+    await expect(creator(page).getByText(/Theme changed elsewhere/)).toBeVisible();
+    await creator(page).getByRole('button', { name: 'Load latest & retry' }).click();
+    await expect(creator(page).getByLabel('Theme name')).toHaveValue('My draft');
+    if (editing) await expect(creator(page).getByText('This theme was also edited elsewhere; saving will replace it with your draft.')).toBeVisible();
+    await creator(page).getByRole('button', { name: 'Save theme' }).click();
+    await expect(creator(page)).toHaveCount(0);
+    expect((await stored(page)).custom.some(x => x.name === 'My draft')).toBe(true);
+    if (editing) {
+      await page.locator('.theme-custom').filter({ hasText: 'My draft' }).getByRole('button', { name: 'Edit', exact: true }).click();
+      await creator(page).getByLabel('Theme name').fill('Discard me');
+      await button(page, 'Reset').click();
+      await expect(creator(page)).toHaveCount(0);
+      expect((await stored(page)).custom.some(x => x.name === 'Discard me')).toBe(false);
+    }
+  });
+}
+
+test('leaving You discards creator preview', async ({ page }) => {
+  await seedCustom(page);
+  await tile(page).getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect.poll(() => css(page, '--bg')).toBe(sample.dark.bg);
+  await page.locator('#sections a[data-section="threads"]').click();
+  await expect.poll(() => preset(page)).toBe('default');
+  await page.locator('#sections a[data-section="you"]').click();
+  await expect(creator(page)).toHaveCount(0);
+});
+
+for (const [width, height] of [[1280, 900], [390, 844]]) {
+  test(`creator layout fits at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page);
+    await button(page, '+ New theme').click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    if (width === 390) {
+      await expect(page.locator('.theme-creator-row')).toHaveCSS('order', '-1');
+      expect((await page.locator('.theme-creator-row').boundingBox()).y).toBeLessThan((await page.locator('.theme-presets').boundingBox()).y);
+    }
+  });
+}
+
+test('system custom theme refreshes display on OS change without losing typed hex', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await seedCustom(page, { mode: 'system', preset: sample.id });
+  await expect(hex(page)).toHaveValue(sample.dark.accent);
+  await hex(page).fill('#12');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect.poll(() => mode(page)).toBe('light');
+  await expect(hex(page)).toHaveValue('#12');
+  await expect(tile(page).locator('.theme-bar i').nth(1)).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+  await button(page, 'Reset').click();
+  await expect(hex(page)).toHaveValue(sample.light.accent);
+});
