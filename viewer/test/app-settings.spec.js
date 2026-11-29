@@ -24,8 +24,8 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await context.server.stop(); });
 
-const KEYS = ['you', 'providers', 'usage', 'models', 'leads', 'threads', 'behavior', 'tools', 'shared-tools'];
-const TITLES = ['You', 'AI providers', 'Usage and balancing', 'Models', 'Assistant and project leads', 'Threads', 'Agent behavior', 'Project tools', 'Shared tools'];
+const KEYS = ['you', 'providers', 'usage', 'models', 'leads', 'threads', 'behavior', 'shared-tools'];
+const TITLES = ['You', 'AI providers', 'Usage and balancing', 'Models', 'Assistant and project leads', 'Threads', 'Agent behavior', 'Shared tools'];
 const settings = (page) => page.evaluate(async () => (await fetch('/wheelchair/api/settings')).json());
 const tab = (page, name) => page.getByRole('tab', { name, exact: true }).click();
 const pills = (page, cell) => page.getByRole('radiogroup', { name: `${cell} effort`, exact: true });
@@ -43,14 +43,14 @@ test.describe('desktop', () => {
   test('the nav shows Settings and the route serves', async ({ page }) => {
     await openPage(page, context, '/app/settings');
     const links = page.locator('#app-nav .seg a');
-    await expect(links).toHaveText([/Features/, /Threads/, /Agents/, /Settings/]);
+    await expect(links).toHaveText([/Projects/, /Threads/, /Agents/, /Settings/]);
     await expect(page.locator('#app-nav .seg a[aria-current="page"]')).toHaveText('Settings');
     await expect(page.locator('#app-nav .seg .lbl')).toBeVisible();
     await expect(page.locator('#app-nav .seg .gear')).toBeHidden();
     await expect(page.locator('.catview h1')).toHaveText('You');
   });
 
-  test('nine categories in order, kept across a reload through the hash', async ({ page }) => {
+  test('eight categories in order, kept across a reload through the hash', async ({ page }) => {
     await openPage(page, context, '/app/settings');
     const nav = page.locator('#sections a');
     await expect(nav).toHaveText(TITLES);
@@ -342,7 +342,7 @@ test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test('the Settings link shows a gear, is wide enough to tap, and opens Settings', async ({ page }) => {
-    await openPage(page, context, '/app/features');
+    await openPage(page, context, '/app/projects');
     const link = page.locator('#app-nav .seg a[href="/wheelchair/app/settings"]');
     await expect(link.locator('.gear')).toBeVisible();
     await expect(link.locator('.lbl')).toBeHidden();
@@ -2226,5 +2226,17 @@ test.describe('live refresh', () => {
       if (status === 409) await expect(refusal).toBeVisible();
       else await expect(refusal).toHaveCount(0);
     });
+  }
+});
+
+test('old Project tools links show a dismissible migration notice', async ({ page }) => {
+  for (const initial of [true, false]) {
+    await openPage(page, context, initial ? '/app/settings#tools' : '/app/settings');
+    if (!initial) await page.evaluate(() => { location.hash = 'tools'; });
+    await expect(page).toHaveURL(/\/app\/projects$/);
+    const notice = page.locator('#moved-notice');
+    await expect(notice).toContainText('Project tools moved here');
+    await notice.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(notice).toBeHidden();
   }
 });

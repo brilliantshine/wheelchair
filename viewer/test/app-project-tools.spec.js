@@ -1,6 +1,6 @@
 'use strict';
 
-// The Project tools section of Settings, against a real viewer server whose hub routes for the
+// The Project tools section of Projects, against a real viewer server whose hub routes for the
 // picker and /project-tools/* are stubbed in the page (page.route), recording request bodies.
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -39,9 +39,10 @@ const readBody = (over = {}) => ({
 // Stubs the picker and /project-tools/*; `replies` queues [status, body] for save/remove-key.
 async function stub(page, { read = readBody(), replies = [], gate = null, unity = [], unityGate = null, winStatus = null, keyStatus = null } = {}) {
   const calls = { read: [], save: [], remove: [], unity: [], status: [], statusAt: [], keyStatus: [] };
+  await page.route('**/wheelchair/api/sessions', route => route.fulfill({ json: [{ machine: 'hub', hub: true, reachable: true, sessions: [] }] }));
   let latest = typeof read === 'object' ? read : readBody();
   await page.route('**/wheelchair/api/new-thread*', (route) => route.fulfill({ json: {
-    machine: 'hub', machines: ['hub', 'node-2'], default_folder: '/tmp', saved: [{ name: 'alpha', path: '/tmp/proj-alpha' }, { name: 'beta', path: '/tmp/proj-beta' }], found: [], previous: [] } }));
+    machine: 'hub', machines: ['hub', 'node-2'], default_folder: '/tmp', saved: [], found: [{ name: 'alpha', path: '/tmp/proj-alpha' }, { name: 'beta', path: '/tmp/proj-beta' }], previous: [] } }));
   await page.route('**/wheelchair/api/project-tools/*', async (route) => {
     const kind = new URL(route.request().url()).pathname.split('/').pop();
     const body = JSON.parse(route.request().postData() || '{}');
@@ -71,8 +72,7 @@ async function stub(page, { read = readBody(), replies = [], gate = null, unity 
 }
 async function open(page, opts) {
   const calls = await stub(page, opts);
-  await openPage(page, context, '/app/settings#tools');
-  await page.locator('#pt-project').selectOption('/tmp/proj-alpha');
+  await openPage(page, context, '/app/projects?machine=hub&project=%2Ftmp%2Fproj-alpha&tab=settings');
   await expect(page.locator('.pt-keys')).toBeVisible();
   return calls;
 }
@@ -91,7 +91,7 @@ test('shows tools, key status, skip reasons, key warnings, waiting pull requests
     waiting: [{ number: 12, url: 'https://github.com/o/n/pull/12', title: 'Add search', branch: 'wc-tools/abc' }],
     waiting_error: null,
   }) });
-  await expect(page.locator('#sections a[aria-current="page"]')).toHaveText('Project tools');
+  await expect(page.locator('.pt-picker')).toHaveCount(0);
   await expect(tool(page, 'db')).toContainText('npx -y db-mcp');
   await expect(tool(page, 'db')).toContainText('command');
   await expect(tool(page, 'db')).toContainText('MODE = ro');
@@ -410,12 +410,12 @@ test('the pickers are locked while a save is pending, and the reply lands on its
   await page.getByLabel('Value for API_KEY').fill('v');
   await page.getByRole('button', { name: 'Set API_KEY' }).click();
   await expect.poll(() => calls.save.length).toBe(1);
-  await expect(page.locator('#pt-project')).toBeDisabled();
-  await expect(page.locator('#pt-machine')).toBeDisabled();
+  await expect(page.locator('#side-projects button').first()).toBeDisabled();
+  await expect(page.locator('#project-picker')).toBeDisabled();
   release();
   await expect(page.locator('.pt-status')).toHaveText('Saved');
   await expect(keyRow(page, 'ALPHA_K')).toBeVisible();
-  await expect(page.locator('#pt-project')).toBeEnabled();
+  await expect(page.locator('#side-projects button').first()).toBeEnabled();
 });
 
 test('arguments with a variable are read-only and kept as sent', async ({ page }) => {
@@ -478,8 +478,7 @@ test('an unreadable source still shows waiting pull requests', async ({ page }) 
 
 async function openBare(page, opts) {
   const calls = await stub(page, opts);
-  await openPage(page, context, '/app/settings#tools');
-  await expect(page.locator('#pt-project')).toBeVisible();
+  await openPage(page, context, '/app/projects?machine=hub&project=%2Ftmp%2Fproj-alpha&tab=settings');
   return calls;
 }
 const betaRead = () => readBody({ keys: ['BETA_K'], references: {}, token: { project: '/b', baseline: null, key_revision: 7 }, mode: 'keys-only', source: null });
@@ -513,33 +512,6 @@ test('machine key warnings show for read-only tools and rows, and follow the key
   await expect(tool(page, 'al')).toContainText('needs TOKEN, not set on this machine');
 });
 
-test('the machine picker is locked while the project list loads', async ({ page }) => {
-  let release;
-  const gate = new Promise((r) => { release = r; });
-  await openBare(page, {});
-  await page.route('**/wheelchair/api/new-thread*', async (route) => {
-    await gate;
-    return route.fulfill({ json: { machine: 'node-2', machines: ['hub', 'node-2'], default_folder: '/tmp', saved: [{ name: 'gamma', path: '/tmp/proj-gamma' }], found: [], previous: [] } });
-  });
-  await page.locator('#pt-machine').selectOption('node-2');
-  await expect(page.locator('#pt-machine')).toBeDisabled();
-  await expect(page.locator('#pt-project')).toBeDisabled();
-  release();
-  await expect(page.locator('#pt-project option[value="/tmp/proj-gamma"]')).toHaveCount(1);
-  await expect(page.locator('#pt-machine')).toBeEnabled();
-});
-
-test('the pickers are locked while a read is pending', async ({ page }) => {
-  let release;
-  const gate = new Promise((r) => { release = r; });
-  await openBare(page, { read: async () => { await gate; return readBody(); } });
-  await page.locator('#pt-project').selectOption('/tmp/proj-alpha');
-  await expect(page.locator('#pt-project')).toBeDisabled();
-  release();
-  await expect(tool(page, 'db')).toBeVisible();
-  await expect(page.locator('#pt-project')).toBeEnabled();
-});
-
 test('the pickers are locked during the reload after opened', async ({ page }) => {
   let release;
   const gate = new Promise((r) => { release = r; });
@@ -552,7 +524,7 @@ test('the pickers are locked during the reload after opened', async ({ page }) =
   await page.getByRole('button', { name: 'Keep changes' }).click();
   await page.locator('#pt-save').click();
   await expect.poll(() => calls.read.length).toBe(2);
-  await expect(page.locator('#pt-project')).toBeDisabled();
+  await expect(page.locator('#side-projects button').first()).toBeDisabled();
   release();
   await expect(page.locator('.pt-status a')).toHaveAttribute('href', 'https://github.com/o/n/pull/77');
 });
@@ -564,10 +536,10 @@ test('the pickers are locked while a remove-key reply is pending', async ({ page
   await keyRow(page, 'API_KEY').getByRole('button', { name: 'Remove API_KEY' }).click();
   await page.getByRole('button', { name: 'Yes, remove API_KEY' }).click();
   await expect.poll(() => calls.remove.length).toBe(1);
-  await expect(page.locator('#pt-project')).toBeDisabled();
+  await expect(page.locator('#side-projects button').first()).toBeDisabled();
   release();
   await expect(page.locator('.pt-status')).toHaveText('Key removed');
-  await expect(page.locator('#pt-project')).toBeEnabled();
+  await expect(page.locator('#side-projects button').first()).toBeEnabled();
 });
 
 test('a __proto__ header survives an edit of its tool URL', async ({ page }) => {
@@ -623,48 +595,6 @@ test('a $ in the text before a key is refused', async ({ page }) => {
 });
 
 const NEEDS_TOKEN = 'needs TOKEN, not set on this machine';
-
-test('loading locks the section: machine change, project pick and the reload after opened', async ({ page }) => {
-  let releasePicker; let releaseRead; let releaseSave;
-  const pickerGate = new Promise((r) => { releasePicker = r; });
-  const readGate = new Promise((r) => { releaseRead = r; });
-  const saveGate = new Promise((r) => { releaseSave = r; });
-  let releaseReload;
-  const reloadGate = new Promise((r) => { releaseReload = r; });
-  let reads = 0;
-  await openBare(page, { replies: [[200, { outcome: 'opened', key_revision: 1, keys: ['API_KEY'], pr_url: 'https://github.com/o/n/pull/1', warnings: [] }]], gate: saveGate,
-    read: async () => { reads++; if (reads === 1) await readGate; if (reads === 2) await reloadGate; return readBody(); } });
-  await page.route('**/wheelchair/api/new-thread*', async (route) => {
-    if (new URL(route.request().url()).searchParams.get('machine') === 'node-2') await pickerGate;
-    return route.fulfill({ json: { machine: new URL(route.request().url()).searchParams.get('machine'), machines: ['hub', 'node-2'], default_folder: '/tmp', saved: [{ name: 'alpha', path: '/tmp/proj-alpha' }], found: [], previous: [] } });
-  });
-  await page.locator('#pt-machine').selectOption('node-2');
-  await expect(page.locator('#pt-project option')).toHaveCount(1);
-  await expect(page.locator('#pt-machine')).toBeDisabled();
-  await expect(page.locator('#pt-project')).toBeDisabled();
-  releasePicker();
-  await expect(page.locator('#pt-project option[value="/tmp/proj-alpha"]')).toHaveCount(1);
-  await expect(page.locator('#pt-project')).toBeEnabled();
-  await expect(page.locator('#pt-machine')).toBeEnabled();
-  // a project pick locks until the read answers
-  await page.locator('#pt-project').selectOption('/tmp/proj-alpha');
-  await expect(page.locator('#pt-project')).toBeDisabled();
-  await expect(page.locator('.pt-view button:enabled')).toHaveCount(0);
-  releaseRead();
-  await expect(page.locator('.pt-keys')).toBeVisible();
-  await expect(page.locator('#pt-project')).toBeEnabled();
-  // after an opened Save the section is locked until the reload answers
-  await tool(page, 'web').getByRole('button', { name: 'Edit web' }).click();
-  await page.getByLabel('URL', { exact: true }).fill('https://y.example/mcp');
-  await page.getByRole('button', { name: 'Keep changes' }).click();
-  await page.locator('#pt-save').click();
-  releaseSave();
-  await expect(page.locator('.pt-view button:enabled')).toHaveCount(0);
-  await expect(page.locator('#pt-project')).toBeDisabled();
-  await expect(page.locator('#pt-machine')).toBeDisabled();
-  releaseReload();
-  await expect(page.locator('#pt-project')).toBeEnabled();
-});
 
 test('key warnings and shared with follow the loaded checks, not draft edits', async ({ page }) => {
   const mcpServers = { a: { command: 'x', env: { TOKEN: '${TOKEN}' } }, b: { command: 'y', env: { ALIAS: '${TOKEN}' } } };
@@ -1280,7 +1210,8 @@ test('Cancel, Keep changes, a reload and the Unity poll end with a line for the 
   await page.getByRole('button', { name: 'Add MCP for Unity' }).click();
   await expect(page.getByText('Ready')).toBeVisible({ timeout: 10000 });
   await expect(line(page, 'loc')).toContainText('Reachable on Windows');
-  await page.locator('#pt-project').selectOption('/tmp/proj-beta');
+  await page.locator('#side-projects button[data-path="/tmp/proj-beta"]').click();
+  await page.getByRole('tab', { name: 'Settings', exact: true }).click();
   await expect(tool(page, 'loc')).toBeVisible();
   await expect(line(page, 'loc')).toContainText('Reachable on Windows');
   await expect(line(page, 'loc')).not.toContainText('Checking');
@@ -1313,7 +1244,8 @@ test('a reply that arrives after switching project or for an old URL is not appl
   const calls = await open(page, { read: winRead({ windows: ['loc'] }),
     winStatus: async (n, body) => { if (n === 1) { await held; return { wsl: true, status: { 0: { state: 'unreachable', reason: 'stale-reply' } } }; } return answer('reachable')(n, body); } });
   await expect.poll(() => calls.status.length).toBe(1);
-  await page.locator('#pt-project').selectOption('/tmp/proj-beta');
+  await page.locator('#side-projects button[data-path="/tmp/proj-beta"]').click();
+  await page.getByRole('tab', { name: 'Settings', exact: true }).click();
   await expect(line(page, 'loc')).toContainText('Reachable on Windows');
   release();
   await page.waitForTimeout(300);
@@ -1546,7 +1478,8 @@ test('capture folder tool screens', async ({ page, browserName }) => {
   await capture('tools-mixed-desktop.png');
   mixed = false;
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('#pt-project').selectOption('/tmp/proj-beta');
+  await page.locator('#side-projects button[data-path="/tmp/proj-beta"]').click();
+  await page.getByRole('tab', { name: 'Settings', exact: true }).click();
   await expect(page.locator('.pt-folder-tools')).toContainText('No folder tools yet.');
   await capture('tools-empty-phone.png');
 });
@@ -1654,4 +1587,51 @@ test('key-only writes retain unrelated pending values for a combined save', asyn
   await expect(page.locator('.pt-status a')).toHaveAttribute('href', 'https://example.test/pr');
   expect(calls.save[1].keys).toEqual({ FRESH_KEY: 'pending-value' });
   expect(calls.read).toHaveLength(2);
+});
+
+test('bound tools read immediately and Retry recovers a failed initial read', async ({ page }) => {
+  const calls = await stub(page, { read: n => n === 1 ? [500, { error: 'unavailable' }] : readBody() });
+  await openPage(page, context, '/app/projects?machine=hub&project=%2Ftmp%2Fproj-alpha&tab=settings');
+  await expect(page.locator('.pt-picker, #pt-machine, #pt-project')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(tool(page, 'db')).toBeVisible();
+  expect(calls.read.map(({ machine, path }) => ({ machine, path }))).toEqual([
+    { machine: 'hub', path: '/tmp/proj-alpha' }, { machine: 'hub', path: '/tmp/proj-alpha' },
+  ]);
+});
+
+test('save locks project switching while tab changes retain an open draft', async ({ page }) => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  try {
+    const calls = await open(page, { gate });
+    await tool(page, 'web').getByRole('button', { name: 'Edit web' }).click();
+    await page.getByLabel('URL', { exact: true }).fill('https://draft.example/mcp');
+    await page.getByLabel('Value for API_KEY').fill('secret');
+    await page.getByRole('button', { name: 'Set API_KEY' }).click();
+    await expect.poll(() => calls.save.length).toBe(1);
+    await expect(page.locator('#side-projects button:disabled')).toHaveCount(await page.locator('#side-projects button').count());
+    await expect(page.locator('#project-picker')).toBeDisabled();
+    await page.getByRole('tab', { name: 'Work' }).click();
+    await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+    await expect(page.getByLabel('URL', { exact: true })).toHaveValue('https://draft.example/mcp');
+  } finally { release(); }
+  await expect(page.locator('#project-picker')).toBeEnabled();
+});
+
+test('a late read from the previous project leaves the new mount usable', async ({ page }) => {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  try {
+    const calls = await stub(page, { read: async (_n, body) => { if (body.path === '/tmp/proj-alpha') await held; return readBody(); } });
+    await openPage(page, context, '/app/projects?machine=hub&project=%2Ftmp%2Fproj-alpha&tab=settings');
+    await expect.poll(() => calls.read.length).toBe(1);
+    await page.locator('#side-projects button[data-path="/tmp/proj-beta"]').click();
+    await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+    await expect(tool(page, 'web')).toBeVisible();
+    release();
+    await expect.poll(() => calls.read.length).toBe(2);
+    await tool(page, 'web').getByRole('button', { name: 'Edit web' }).click();
+    await expect(page.getByLabel('URL', { exact: true })).toBeEnabled();
+  } finally { release(); }
 });
