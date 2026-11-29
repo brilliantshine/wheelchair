@@ -61,7 +61,8 @@ html.background-active body { position: relative; isolation: isolate; }
    The name row keeps its normal width, so its name cap and the "Ask about this" button work as without a background. */
 .background-active :is(.lead-by-name, .tool > summary, .ctx > *) { background-color: var(--bg); padding: 2px 10px; border-radius: 10px; }
 .background-active .tool > summary { width: fit-content; }
-.background-active #working { text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+.background-active :is(#working, .settings #loading) { text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+.background-active .settings #loading { background-color: transparent; }
 .background-active #export-reason { width: fit-content; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; padding: 4px 10px; border-radius: 10px; }
 
 /* Status remains explicit in labels; translucent content panels would expose the image. */
