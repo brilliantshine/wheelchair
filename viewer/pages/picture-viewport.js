@@ -41,6 +41,9 @@
     const inBtn = control('zoom-in', '+', 'Zoom in');
     const fitBtn = control('zoom-fit', 'Center / Fit');
     toolbarEl.textContent = ''; toolbarEl.append(hintEl, group); toolbarEl.hidden = false;
+    // The page's viewport-only layout (picture.css) must not reach forms, plain HTML or graphs.
+    const pageEl = bodyEl.closest('.picture-page');
+    if (pageEl) pageEl.classList.add('has-viewport');
     bodyEl.classList.add('is-viewport');
     bodyEl.appendChild(viewportEl);
 
@@ -257,6 +260,8 @@
         window.removeEventListener('pointerup', onPointerEnd);
         window.removeEventListener('pointercancel', onPointerEnd);
         window.removeEventListener('keydown', onKey);
+        if (pageEl) pageEl.classList.remove('has-viewport');
+        bodyEl.classList.remove('is-viewport');
       },
     };
   }

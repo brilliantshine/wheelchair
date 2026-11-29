@@ -458,6 +458,7 @@ for (const [device, size, hasTouch, verb] of [
         await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
         await startSpot(page);
         await expect(page.locator('.picture-hint')).toHaveText(`${verb} the picture to place a pin`);
+        expect((await page.locator('.spot-text').boundingBox()).height).toBeLessThanOrEqual(60);
         if (zoom === 'about 200%') {
           await page.keyboard.press('1');
           for (let i = 0; i < 3; i++) await page.keyboard.press('+');
@@ -675,5 +676,14 @@ for (const format of ['form', 'html']) {
     await expect(page.locator('#picture-toolbar')).toBeHidden();
     await expect(page.locator('.picture-viewport')).toHaveCount(0);
     await expect(page.locator('#picture')).not.toHaveClass(/is-viewport/);
+
+    // On a phone the page keeps its plain layout: no viewport styles, Download at the bar's right edge.
+    await page.setViewportSize(PHONE);
+    await settled(page);
+    await expect(page.locator('.picture-page')).not.toHaveClass(/has-viewport/);
+    await expect(page.locator('#download')).toBeVisible();
+    const bar = await page.locator('.picture-bar').boundingBox();
+    const download = await page.locator('#download').boundingBox();
+    near(download.x + download.width, bar.x + bar.width, 2, 'Download right edge');
   });
 }
