@@ -135,6 +135,27 @@ async function handle(hub, request, response, url, machineAuthenticated) {
     const result = await removeProject(hub, body || {});
     return send(response, result.status, result.body);
   }
+  if (bits.join('/') === 'projects/browse' && request.method === 'GET') {
+    const machine = await pickerMachineName(hub, url.searchParams.get('machine') || 'hub');
+    const value = await settings.load(hub);
+    if (!value.default_project_folder) throw appError(400, 'Set a default project folder in Settings first.');
+    const query = new URLSearchParams({ root: value.default_project_folder, path: url.searchParams.get('path') || '' });
+    return send(response, 200, await hub.call(machine, `/v1/projects/browse?${query}`, 'GET', undefined, 15000));
+  }
+  if (bits[0] === 'projects' && bits.length === 2 && ['init', 'clone'].includes(bits[1]) && request.method === 'POST') {
+    const machine = await pickerMachineName(hub, body.machine || 'hub');
+    hub.projectSetupInFlight ||= new Set();
+    if (hub.projectSetupInFlight.has(machine)) throw appError(409, 'Another project setup or clone is already in progress on this machine.');
+    hub.projectSetupInFlight.add(machine);
+    try {
+      const value = await settings.load(hub);
+      const input = { default_folder: value.default_project_folder, known_paths: await knownProjectPaths(hub, machine), disconnected_paths: await disconnectedProjectPaths(hub, machine) };
+      for (const field of bits[1] === 'init' ? ['path', 'visibility'] : ['url', 'folder']) if (body[field] !== undefined) input[field] = body[field];
+      const result = await hub.call(machine, `/v1/projects/${bits[1]}`, 'POST', input, 120000);
+      if (!await ensureSelectable(hub, machine, result.project, { reconnect: !result.duplicate })) throw appError(409, `${result.project.path} was disconnected. Use Save existing folder to reconnect it.`);
+      return send(response, result.duplicate ? 200 : 201, { duplicate: result.duplicate, ...(result.reason === undefined ? {} : { reason: result.reason }), project: result.project });
+    } finally { hub.projectSetupInFlight.delete(machine); }
+  }
   if (bits[0] === 'projects' && request.method === 'GET') {
     return send(response, 200, { projects: await hub.projects() });
   }
@@ -243,6 +264,56 @@ async function removeProject(hub, body) {
   } finally { hub.removingProjects.delete(key); }
 }
 
+async function pickerMachineName(hub, machine) {
+  const machines = await hub.state.machines();
+  const known = await hub.state.resolveMachine(machines, machine);
+  if (!known) throw appError(404, `unknown machine: ${machine}`);
+  return known === await hub.state.resolveMachine(machines, 'hub') ? 'hub' : machine;
+}
+
+async function savedProjectPaths(hub, machine) {
+  const machines = await hub.state.machines(), known = await hub.state.resolveMachine(machines, machine);
+  const value = await settings.load(hub), paths = [];
+  for (const entry of value.saved_dirs) if (await hub.state.resolveMachine(machines, entry.machine) === known) paths.push(normalizeProjectPath(entry.path));
+  return [...new Set(paths)];
+}
+
+async function disconnectedProjectPaths(hub, machine) {
+  const canonical = await settings.canonicalMachine(hub, machine);
+  return (await settings.load(hub)).disconnected_projects.filter(entry => entry.machine === canonical).map(entry => normalizeProjectPath(entry.path));
+}
+
+async function knownProjectPaths(hub, machine) {
+  const machines = await hub.state.machines(), known = await hub.state.resolveMachine(machines, machine);
+  const paths = await savedProjectPaths(hub, machine);
+  for (const thread of await hub.allThreads()) if (!special(thread) && thread.project && await hub.state.resolveMachine(machines, thread.machine) === known) paths.push(normalizeProjectPath(thread.project));
+  const hidden = new Set(await disconnectedProjectPaths(hub, machine));
+  return [...new Set(paths)].filter(path => !hidden.has(path));
+}
+
+async function ensureSelectable(hub, machine, project, { reconnect = false } = {}) {
+  const canonical = await settings.canonicalMachine(hub, machine), target = normalizeProjectPath(project.path);
+  let disconnected = false;
+  await settings.update(hub, current => {
+    if (settings.isDisconnected(current, canonical, target)) {
+      if (!reconnect) disconnected = true;
+      else current.disconnected_projects = current.disconnected_projects.filter(entry => !settings.isDisconnected({ disconnected_projects: [entry] }, canonical, target));
+    }
+  });
+  if (disconnected) return false;
+  const listed = await newThread(hub, machine);
+  const present = [...listed.found.map(item => item.path), ...listed.saved.map(item => item.path), ...listed.previous].some(path => normalizeProjectPath(path) === target);
+  // Check the disconnect marker again inside the settings transaction after the machine call.
+  await settings.update(hub, current => {
+    if (settings.isDisconnected(current, canonical, target)) { disconnected = true; return; }
+    if (present || current.saved_dirs.some(entry => entry.machine === machine && normalizeProjectPath(entry.path) === target)) return;
+    let name = project.name, n = 2;
+    while (current.saved_dirs.some(entry => entry.machine === machine && entry.name === name)) name = `${project.name}-${n++}`;
+    current.saved_dirs.push({ name, path: target, machine });
+  });
+  return !disconnected;
+}
+
 async function newThread(hub, machine) {
   const machines = await hub.state.machines();
   const resolved = await hub.state.resolveMachine(machines, 'hub');
@@ -255,7 +326,7 @@ async function newThread(hub, machine) {
   result.found = [];
   if (value.default_project_folder) {
     try {
-      const listed = await hub.call(machine, `/v1/projects?folder=${encodeURIComponent(value.default_project_folder)}`, 'GET');
+      const listed = await hub.call(machine, `/v1/projects?folder=${encodeURIComponent(value.default_project_folder)}`, 'GET', undefined, 15000);
       result.found = Array.isArray(listed.found) ? listed.found : [];
       if (listed.folder_error) result.found_error = listed.folder_error;
     } catch (error) {
@@ -290,18 +361,29 @@ async function addSavedDir(hub, body) {
   if (name === '.' || name === '..') throw appError(400, "name can't be . or ..");
   if (name.length > 60) throw appError(400, 'name is too long (maximum 60 characters)');
   if (typeof body.path !== 'string' || !body.path.trim()) throw appError(400, 'path is required');
-  const machine = typeof body.machine === 'string' && body.machine ? body.machine : 'hub';
+  const machine = await pickerMachineName(hub, typeof body.machine === 'string' && body.machine ? body.machine : 'hub');
   const duplicate = (value) => value.saved_dirs.some((entry) => entry.name === name && entry.machine === machine);
   if (duplicate(await settings.load(hub))) throw appError(409, `${name} is already saved for ${machine}`);
   const checked = await threadsModule.checkProject(hub, machine, body.path.trim());
   if (!checked.ok) throw appError(400, `${checked.path || body.path.trim()} ${checked.reason || 'is not usable'} on ${machine}`);
   const canonical = await settings.canonicalMachine(hub, machine);
+  const initial = await settings.load(hub);
+  if (!settings.isDisconnected(initial, canonical, checked.path)) {
+    let match;
+    try {
+      match = await hub.call(machine, '/v1/projects/check-duplicate', 'POST', { path: checked.path, default_folder: initial.default_project_folder, known_paths: await knownProjectPaths(hub, machine), saved_paths: await savedProjectPaths(hub, machine), disconnected_paths: await disconnectedProjectPaths(hub, machine) }, 15000);
+    } catch (error) { if (error.status !== 404) throw error; }
+    if (match?.duplicate && await ensureSelectable(hub, machine, match.project, { reconnect: false })) {
+      const current = await settings.load(hub);
+      return { status: 200, body: { duplicate: true, reason: match.reason, project: match.project, saved: current.saved_dirs.filter(entry => entry.machine === machine) } };
+    }
+  }
   const value = await settings.update(hub, (current) => {
     current.disconnected_projects = current.disconnected_projects.filter((entry) => !settings.isDisconnected({ disconnected_projects: [entry] }, canonical, checked.path));
     if (duplicate(current)) throw appError(409, `${name} is already saved for ${machine}`);
     current.saved_dirs.push({ name, path: normalizeProjectPath(checked.path), machine });
   });
-  return { saved: value.saved_dirs.filter((entry) => entry.machine === machine) };
+  return { status: 201, body: { duplicate: false, saved: value.saved_dirs.filter((entry) => entry.machine === machine) } };
 }
 
 async function reservedLabel(hub, value) {
@@ -567,7 +649,8 @@ async function handleSettings(hub, request, response, url, bits, body) {
     return send(response, 200, { ...(assistantError ? { assistant_error: assistantError } : {}), assistant: value.assistant, project_leads: value.project_leads, lead_name_list: value.lead_name_list, lead_names: value.lead_names, permission_mode: value.permission_mode, codex_mode: value.codex_mode, shared_tools_repo: value.shared_tools_repo, aside_access: value.aside_access, auto_merge: value.auto_merge, auto_merge_delete_branch: value.auto_merge_delete_branch, tool_steps: value.tool_steps, review_families: value.review_families, other_agents: value.other_agents, provider_orders: value.provider_orders, lead_tier_notice_dismissed: value.lead_tier_notice_dismissed, default_project_folder: value.default_project_folder, user_name: value.user_name, escalation: value.escalation, escalation_text: settings.escalationSentences(value.escalation).join('\n') });
   }
   if (bits[1] === 'saved-dirs' && bits.length === 2 && request.method === 'POST') {
-    return send(response, 201, await addSavedDir(hub, body));
+    const result = await addSavedDir(hub, body);
+    return send(response, result.status, result.body);
   }
   if (bits[1] === 'saved-dirs' && bits[2] && bits.length === 3 && request.method === 'DELETE') {
     const machine = url.searchParams.get('machine') || 'hub';
