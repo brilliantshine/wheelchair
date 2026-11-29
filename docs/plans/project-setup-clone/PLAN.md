@@ -1,6 +1,6 @@
 ---
 slug: project-setup-clone
-status: ready-for-review
+status: approved
 created: 2026-11-29
 ---
 
@@ -41,6 +41,19 @@ get buried as this file grows.
 | 16 | Serialize setup/clone operations per machine on the hub (`hub.projectSetupInFlight` keyed by `pickerMachine`) with no redundant machine-side lock, and keep duplicate routing simple (no `ls-remote` gate on duplicate matches; no automatic retry-push state machine after a failed post-create push). | Eliminates cross-operation lock-key races and duplicate locking while keeping error recovery predictable without fragile remote-ownership heuristics. | review-round-3 |
 
 ## Spec
+
+```mermaid
+flowchart LR
+  UI["New thread screen (New project / Clone / Save)"] --> Hub["Hub routes (/projects/init, /clone, /browse, /settings/saved-dirs)"]
+  Hub --> Lock["Per-machine lock + settings/known/disconnected paths"]
+  Lock --> Machine["Machine service (/v1/projects/*)"]
+  Machine --> Dup{"Duplicate in accessible folders?"}
+  Dup -- "Yes" --> Route["Auto-select existing project + Duplicate notice"]
+  Dup -- "No (Clone)" --> Clone["gh repo view -> plain git clone"]
+  Dup -- "No (Init)" --> Init["Empty check -> git init + README -> gh repo create -> plain git push"]
+  Clone --> Select["ensureSelectable + reload New thread picker"]
+  Init --> Select
+```
 
 ### Mockups
 
@@ -131,7 +144,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
         - `slug = data.nameWithOwner.toLowerCase()`, `repoName = data.nameWithOwner.split('/')[1]`.
         - Determine `cloneUrl = cloneUrlFor(data.nameWithOwner, await resolveGitProtocol(parsed.protocol))`.
      3. Resolve `dest`:
-        - If `folder` is empty/omitted: require `default_folder` (else HTTP 400 `'Set a default project folder in Settings or enter a destination folder.'`), `dest = await resolveDestination(repoName, default_folder)`.
+        - If `folder` is empty/omitted: require `default_folder` (else HTTP 400 `'Set a default project folder in Settings or enter a destination folder.'`); derive `dest = path.join(expandPath(default_folder), repoName)` (allowing valid non-`.`/`..` repo names such as `.github` as the default leaf, and verifying `isWithinRoot` on the resolved parent).
         - Otherwise `dest = await resolveDestination(folder, default_folder)`.
      4. Duplicate and destination checks:
         - Run `findCatalogDuplicate({ defaultFolder: default_folder, knownPaths: known_paths, disconnectedPaths: disconnected_paths, targetPath: dest, targetOrigin: slug, pathFirst: false })`.
@@ -258,6 +271,8 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 | If `gh repo create` succeeds but plain `git push -u origin main` fails (for example on a network drop or a machine where `gh` works but plain `git` credentials are not configured), an empty remote and local `.git` with `origin` remain | Leaving `.git` intact and returning a clear 502 naming the GitHub repo URL and local folder lets the user fix git credentials and push manually without fragile automatic push-resumption heuristics. | review-round-3 |
 | Pre-existing fork checkouts cloned outside wheelchair with `gh repo clone` may still have `gh-resolved` pointing at the upstream parent when routed to as a duplicate | Wheelchair guarantees fresh clones use plain `git clone` (origin-only) and does not mutate git config on pre-existing user-cloned repositories. | review-round-3 |
 | Hub-to-machine connection drop mid-clone followed by an immediate retry to a different explicit destination outside discovery can start a second clone before the first finishes | Rare path per `realism.md` (requires a hub-to-machine connection drop during clone combined with an immediate retry to a different out-of-root destination). | review-round-5 |
+| Disconnecting a symlinked repo inside `default_project_folder` and then picking its realpath via Browse in Init/Clone can auto-save the resolved path instead of returning 409 | Rare path per `realism.md` (requires a symlinked checkout inside `default_project_folder`, disconnecting that symlink, and then choosing the realpath target via Browse). | review-round-6 |
+| Clone rollback on a pre-existing dangling symlink at the exact destination path could remove that dangling symlink if `git clone` fails | Rare path per `realism.md` (requires both a pre-existing dangling symlink at the exact destination and a subsequent clone failure). | review-round-6 |
 
 ## Check Once Built
 
@@ -388,15 +403,16 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 
 ### Round 6 — 2026-11-29
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Changed since Round 5:**
-- Excluded `c.real === targetReal` from the origin pass in `findCatalogDuplicate` when `pathFirst` is true (`check-duplicate`) so pinning a `previous`-only GitHub checkout under a saved name never matches itself (§1.4).
-- Returned HTTP 409 directing the user to Save existing folder when Init/Clone hits a disconnected duplicate (`ensureSelectable` returns `false`, §2.4).
-- Updated `isInsideGitMetadata` to check `resolveNearestExistingReal(target)` and its ancestors (§1.1), set `createdReadme = true` before writing `README.md` (§1.8), added `browser.spec.js` to §5, and recorded the hub-drop + different-path retry rare path in Accepted Risks.
+**Changed since Round 5:** See Round 5 resolutions above.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Init/Clone on disconnected exact path returns 409 instead of auto-reconnecting | declined | Collin explicitly chose to keep 409 (requiring Save existing folder to reconnect) over auto-reconnecting |
+| mechanics | major | Disconnecting a symlinked repo inside `default_project_folder` then selecting its realpath via Browse in Init/Clone can bypass 409 | accepted-risk | Rare path per `realism.md` (requires symlink inside default folder + disconnect + choosing resolved target via Browse); recorded in Accepted Risks |
+| mechanics | major | Clone rollback can delete a pre-existing dangling symlink at destination if clone fails | accepted-risk | Rare path per `realism.md` (requires pre-existing dangling symlink at exact destination + clone failure); recorded in Accepted Risks |
+| mechanics | minor | Dot-prefixed GitHub repo (e.g. `.github`) with blank destination rejected by relative-path dot rule | upheld | Allowed valid non-`.`/`..` repo names as the default leaf in §1.7 step 3 |
 
 ## Prior Work
 
