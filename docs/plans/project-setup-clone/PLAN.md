@@ -278,6 +278,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 | An in-root symlink at depth ≤ 2 pointing to a directory 4+ levels below `default_project_folder` is listed by `browse` and returns HTTP 400 when clicked | Rare path per `realism.md` (requires an in-root symlink jumping across the depth-3 boundary inside `default_project_folder`). | verification-2 |
 | Clone intro copy wraps to 1 line on 390px phone in the app's bundled Inter font vs 2 lines in the mockup's system font (shifting the Clone button by ~19px) | Font-metric rendering difference between `@fontsource/inter` and the standalone mockup HTML; identical copy and layout. | verification-2 |
 | Entering `https://github.com/acme/.git` in the Clone URL box previews `~/code/.git` before the machine rejects the URL on submit | Rare path per `realism.md` (requires typing a nonexistent literal `.git` repo URL; the machine still rejects it with HTTP 400). | verification-3 |
+| Save existing folder clears `#add-name` and `#add-path` after HTTP 201 before `GET /new-thread` reload completes (`viewer/pages/new.js:340`) | Rare path per `realism.md` (sub-second race during the reload after the directory is already saved on the hub; a page refresh shows the saved directory). | lead-check |
 
 ## Check Once Built
 
