@@ -1,6 +1,6 @@
 ---
 slug: remove-project
-status: approved
+status: implementing
 created: 2026-11-29
 ---
 
