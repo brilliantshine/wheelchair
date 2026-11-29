@@ -424,7 +424,7 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Machine-side project setup, cloning, browsing, and duplicate detection (§1) | `machine/lib/projects.js`, `machine/service.js`, `machine/API.md`, `machine/AGENTS.md`, `machine/test/projects-setup.test.js`, `machine/test/service.test.js` | standard (gpt / gpt-6.1-terra) | `wc-8daac2213fc6-worker` | `node --test machine/test/projects-setup.test.js machine/test/service.test.js` && `node --test machine/test/name-guard.test.js` | in-progress |
-| T2 | Hub routes for project setup, clone, browse, and duplicate-aware saved-dirs (§2) | `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/helpers/app-machine.js`, `viewer/test/project-setup.test.js` | standard (gpt / gpt-6.1-terra) | `wc-8daac2213fc6-worker-2` | `node --test viewer/test/project-setup.test.js viewer/test/app-new-thread.test.js viewer/test/app-remove-project.test.js` && `node --test machine/test/name-guard.test.js` | in-progress |
+| T2 | Hub routes for project setup, clone, browse, and duplicate-aware saved-dirs (§2) | `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/helpers/app-machine.js`, `viewer/test/project-setup.test.js` | standard (gpt / gpt-6.1-terra) | `wc-8daac2213fc6-worker-2` | `node --test viewer/test/project-setup.test.js viewer/test/app-new-thread.test.js viewer/test/app-remove-project.test.js` && `node --test machine/test/name-guard.test.js` | done |
 | T3 | New thread setup/clone/browse/duplicate UI, Projects link, and browser specs (§3) | `viewer/pages/new.html`, `viewer/pages/new.css`, `viewer/pages/new.js`, `viewer/pages/projects.html`, `viewer/pages/projects.js`, `viewer/test/app-new-thread.spec.js`, `viewer/test/project-setup.spec.js`, `viewer/test/firefox-specs.js` | standard (claude / claude-sonnet-5-5) | pending | `npm --prefix viewer run test:browser -- project-setup.spec.js app-new-thread.spec.js browser.spec.js` && `node --test machine/test/name-guard.test.js` | pending |
 
 ## Log
@@ -435,3 +435,5 @@ Create `machine/lib/projects.js` (registered in `machine/AGENTS.md` and `machine
 - 2026-11-29: Round 2 triaged (1 user-decision settled as Decision 14, 15 upheld, 1 declined, 1 rare-path accepted-risk). Starting Round 3.
 - 2026-11-29: Round 3 triaged (11 upheld, 1 accepted-risk; simplified Init/duplicate-routing per Decision 16). Starting Round 4.
 - 2026-11-29: Round 4 triaged (12 findings upheld; all resolved with small targeted fixes). Starting Round 5.
+- 2026-11-29 — Choice: T2, viewer/test/helpers/app-machine.js: exposed projectSetupReplies keyed by route suffix, supporting functions and scripted arrays.
+- 2026-11-29 — T2 accepted (band: scout): hub routes, app-machine double, and hub API tests passed (36/36 + 2/2 name-guard).
