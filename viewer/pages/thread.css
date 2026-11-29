@@ -200,8 +200,8 @@ button.picked { border-color: var(--good-line); }
 .bullet button.x:hover { color: var(--ink); }
 .card-error { font-size: 12px; color: var(--bad-text); margin-top: 8px; }
 
-#chat > .card-diagram, #cards > .card-diagram { padding: 0; border-width: 1px; }
-.card-diagram.card-diagram { background: var(--figure); border-color: var(--line); overflow: clip; }
+#chat > .card-artifact, #cards > .card-artifact, #chat > .card-diagram, #cards > .card-diagram { padding: 0; border-width: 1px; }
+.card-artifact.card-artifact, .card-diagram.card-diagram { background: var(--figure); border-color: var(--line); overflow: clip; }
 .diagram-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line);
   background: var(--panel-3); }
 .diagram-bar h3 { flex: 1 1 200px; font-size: 13px; }
@@ -329,7 +329,7 @@ body.aside-open .col-side { padding: 0; }
 @media (prefers-reduced-motion: reduce) { .working .spinner { animation: none; } }
 
 /* Diagram forms and attachments */
-.card-diagram { container-type: inline-size; min-width: 0; }
+.card-artifact, .card-diagram { container-type: inline-size; min-width: 0; }
 .diagram-form, .form-content { overflow-wrap: anywhere; min-width: 0; }
 .diagram-form { padding: 16px; }
 .form-content > .form-detail, .form-content > strong { display: block; margin: 12px 16px; }
@@ -472,7 +472,7 @@ iframe.mockup-frame { display: block; position: absolute; top: 0; left: 0; borde
 .spot-box .spot-text:focus { outline: none; border-color: var(--accent-line); }
 .spot-box .spot-text:focus-visible { outline: 2px solid var(--accent-vis); outline-offset: 1px; }
 .spot-box .spot-hint { margin: 0; font-size: 13px; }
-.card-diagram .spot-box { background: var(--figure); padding: 8px 14px; }
+.card-artifact .spot-box, .card-diagram .spot-box { background: var(--figure); padding: 8px 14px; }
 .spot-box .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .spot-error { color: var(--bad-text); font-size: 13px; }
 .spot-btn { white-space: nowrap; }

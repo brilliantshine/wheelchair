@@ -8,6 +8,7 @@ const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 let ctx;
 test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 test.afterEach(async () => { await ctx.close(); });
 
 const node = (id, x, y) => ({ id, label: id, kind: 'step', exclusive: false, ref: null, note: null, graph: null, x, y });
@@ -135,7 +136,7 @@ test.describe('phone', () => {
     const A = { ...FORM, events: [{ when: 'Monday', label: 'VersionOnScreen' }] };
     const B = { ...FORM, events: [{ when: 'Monday', label: 'VersionSavedLater' }] };
     let hits = 0;
-    await page.route(/\/diagram-form\?/, async (route) => {
+    await page.route(/\/artifact-form\?/, async (route) => {
       hits++; await route.fulfill({ contentType: 'application/json', body: JSON.stringify(hits === 1 ? A : B) });
     });
     await open(page, made, { graph: 'steps', title: 'Steps', format: 'form' });

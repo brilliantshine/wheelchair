@@ -8,6 +8,7 @@ const { startWorld, signIn } = require('./helpers/app-threads-world');
 let ctx;
 test.use({ viewport: { width: 390, height: 844 } });
 test.beforeEach(async ({ page }) => { ctx = await startWorld(); await signIn(page, ctx); });
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 test.afterEach(async () => { await ctx.close(); });
 
 const TEXT = (x, y, c) => `Comment on mockup "Home mockup" (docs/plans/dark/graphs/home.html, 600x900) at x=${x}, y=${y}: ${c}`;
@@ -423,4 +424,60 @@ test('R9 newest short thread mockup can scroll completely above the box', async 
   const layer = await page.locator('.spot-layer').boundingBox();
   const box = await page.locator('.spot-box').boundingBox();
   expect(layer.y + layer.height).toBeLessThanOrEqual(box.y + 1);
+});
+
+// Canonical mockups live under artifacts/, and the comment names that file.
+async function seedArtifacts() {
+  const made = await ctx.make({ cli: 'claude' });
+  const worktree = path.join(ctx.state, 'worktree');
+  const dir = path.join(worktree, 'docs/plans/dark/artifacts'); await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'home.html'), '<body style="margin:0;background:#def"><h1 id="proof" style="margin:0">Mockup home</h1></body>');
+  ctx.machine.uploadsDir = path.join(ctx.state, 'uploads');
+  await ctx.patch(made.id, (t) => { t.worktree = worktree; t.slug = 'dark'; });
+  return made;
+}
+async function sendSpot(page, host, bodies) {
+  await page.locator(host).getByRole('button', { name: 'Comment on a spot' }).click();
+  await page.locator('.spot-layer').evaluate((n) => n.scrollIntoView({ block: 'start' }));
+  const r = await page.locator('.spot-layer').boundingBox();
+  await page.mouse.click(r.x + r.width / 2, 400); // below the sticky header
+  await page.locator('.spot-text').fill('corner');
+  await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+}
+const NAMED = (title) => new RegExp(`^Comment on mockup "${title}" \\(docs/plans/dark/artifacts/home\\.html, 390x844\\) at x=\\d+, y=\\d+: corner$`);
+
+test('an artifact mockup card sends its artifacts/ path from the thread and from the picture page', async ({ page }) => {
+  const made = await seedArtifacts();
+  const card = await ctx.post(made.id, { kind: 'artifact', plan: 'dark', artifact: 'home', title: 'Home mockup', format: 'mockup', width: 390, height: 844 });
+  const bodies = [];
+  await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await sendSpot(page, '.card-artifact', bodies);
+  expect(bodies[0].text).toMatch(NAMED('Home mockup'));
+
+  bodies.length = 0;
+  await openPicture(page, made, card);
+  await sendSpot(page, '#picture-bar', bodies);
+  expect(bodies[0].text).toMatch(NAMED('Home mockup'));
+});
+
+test('an image card with mockup.artifact draws from artifacts/ and names it in comments, on both pages', async ({ page }) => {
+  const made = await seedArtifacts();
+  const up = path.join(ctx.machine.uploadsDir, made.id); await fs.mkdir(up, { recursive: true });
+  const file = path.join(up, '1-shot.png');
+  await fs.writeFile(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+  const card = await ctx.post(made.id, { kind: 'image', path: file, title: 'Home screen', mockup: { artifact: 'home', width: 390, height: 844 } });
+  const bodies = [];
+  await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.frameLocator('.image-half iframe').locator('#proof')).toBeVisible();
+  await sendSpot(page, '.image-half .mockup-links', bodies);
+  expect(bodies[0].text).toMatch(NAMED('Home screen'));
+
+  bodies.length = 0;
+  await openPicture(page, made, card);
+  await expect(page.frameLocator('#picture iframe').locator('#proof')).toBeVisible();
+  await sendSpot(page, '#picture-bar', bodies);
+  expect(bodies[0].text).toMatch(NAMED('Home screen'));
 });

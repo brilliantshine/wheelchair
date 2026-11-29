@@ -81,7 +81,7 @@
         c.drawImage(img, 0, 0, canvas.width, canvas.height);
         resolve(canvas);
       };
-      img.onerror = () => reject(new Error('The graph could not be drawn to an image.'));
+      img.onerror = () => reject(new Error('The artifact could not be drawn to an image.'));
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text);
     });
   }
