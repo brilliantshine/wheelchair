@@ -270,5 +270,27 @@ test('trailing slashes on project paths are normalized across threads, projects,
 
     const nt = await api(context, '/new-thread?machine=hub');
     assert.deepEqual(nt.body.previous, ['/srv/dup']);
+
+    // Existing project-scoped templates and lessons with trailing slashes still apply after normalization.
+    const settingsPath = path.join(context.state, 'settings.json');
+    const rawSettings = JSON.parse(await fs.readFile(settingsPath, 'utf8'));
+    rawSettings.templates = [{
+      id: 't-trail', name: 'Trail', role: 'worker', scope: '/srv/dup/', in_use: true,
+      switches: { packages: 'ask', unsettled: 'decide' }, text: 'follow trailing slash rule',
+    }];
+    rawSettings.lessons = {
+      ...(rawSettings.lessons || {}),
+      worker: [{ id: 'L123456', text: 'check trailing slash lesson', project: '/srv/dup/', saved_by: 'agent', saved_at: '2026-11-28T00:00:00.000Z' }],
+    };
+    await fs.writeFile(settingsPath, JSON.stringify(rawSettings));
+    const afterSettings = await api(context, '/settings');
+    assert.equal(afterSettings.body.templates[0].scope, '/srv/dup');
+    assert.equal(afterSettings.body.templates[0].scope_missing, false);
+    assert.equal(afterSettings.body.lessons.worker[0].project, '/srv/dup');
+    const settingsMod = require('../app/settings.js');
+    const loaded = settingsMod.normalize(JSON.parse(await fs.readFile(settingsPath, 'utf8')));
+    const layers = settingsMod.roleLayers(loaded, 'worker', '/srv/dup', 'claude');
+    assert.match(layers.text, /follow trailing slash rule/);
+    assert.match(layers.text, /check trailing slash lesson/);
   });
 });

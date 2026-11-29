@@ -789,3 +789,21 @@ test('Projects sidebar merges entries that differ only by a trailing slash', asy
   await expect(rows.first()).toContainText('1');
   await expect(rows.first()).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('Threads page picks the first project lead when duplicate path spellings exist', async ({ page }) => {
+  await page.route('**/api/project-lead', r => r.fulfill({ json: { on: true } }));
+  await page.route('**/api/threads*', r => r.fulfill({
+    json: {
+      threads: [
+        { id: 'lead-newest', project_lead: true, machine: 'hub', machine_key: 'hub', project: '/srv/dup/', title: 'dup lead', updated_at: '2026-11-28T02:00:00.000Z', created_at: '2026-11-28T02:00:00.000Z', sessions: [] },
+        { id: 'lead-older', project_lead: true, machine: 'hub', machine_key: 'hub', project: '/srv/dup', title: 'dup lead', updated_at: '2026-11-28T01:00:00.000Z', created_at: '2026-11-28T01:00:00.000Z', sessions: [] },
+        { id: 'work-1', machine: 'hub', machine_key: 'hub', project: '/srv/dup', title: 'Fix thing', updated_at: '2026-11-28T02:00:00.000Z', created_at: '2026-11-28T02:00:00.000Z', sessions: [] },
+      ],
+    },
+  }));
+  await page.route('**/api/features', r => r.fulfill({ json: { idea: [], planning: [], review: [], building: [], verifying: [], done: [], needs: [] } }));
+  await openPage(page, context, '/app/threads');
+  const leadLink = page.locator('li.lead-row a.row-link');
+  await expect(leadLink).toHaveCount(1);
+  await expect(leadLink).toHaveAttribute('href', '/wheelchair/app/thread?id=lead-newest');
+});

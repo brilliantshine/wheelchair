@@ -178,7 +178,12 @@
       if (!sameName.has(name)) sameName.set(name, []);
       sameName.get(name).push(first);
     }
-    const leads = new Map(threads.filter((t) => t.project_lead).map((t) => [projectKey(t), t]));
+    const leads = new Map();
+    for (const t of threads) {
+      if (!t.project_lead) continue;
+      const key = projectKey(t);
+      if (!leads.has(key)) leads.set(key, t);
+    }
     for (const [key, members] of groups) {
       const first = members[0];
       const twins = sameName.get(base(first.project));
