@@ -1,18 +1,14 @@
 # Map: load-sensitive tests
 
-Checked against: `5d097be234b7ed2f93ef31c4885a56813f217434` (origin/main)
-Files covered: `test-support/full-run.sh`, `test-support/test/full-run.test.js`, `test-support/browser-workers.js`, `viewer/playwright.config.js`, `viewer/test/helpers/server.js`, `viewer/test/helpers/app.js`, `viewer/test/helpers/app-machine.js`, `machine/test/run.sh`, `machine/test/switch-http.test.js`.
+Checked against: `fca9c01d935a1fc986273730f990c23e46f1d59d` (origin/main). Files covered: `test-support/full-run.sh`, `test-support/browser-workers.js`, `test-support/node-concurrency.js`, `test-support/run-dir.js`, `machine/test/run.sh`, `viewer/playwright.config.js`, `viewer/test/helpers/server.js`, `viewer/test/helpers/app-views-setup.js`, `viewer/test/server.test.js`, `viewer/test/app-settings.spec.js`, `viewer/server.js`, `viewer/pages/settings.js`.
 
-## Flow
-
-A full run overlaps browser workers with a sequence of other suites; TERM/HUP signal both process groups and escalate after 45 seconds (`test-support/full-run.sh:34-65,72-110`). The runner fixture tests both signals and demands both children stop, plus no summary (`test-support/test/full-run.test.js:60-71`).
+A full run starts Playwright beside the sequential Node and other suites, each reporting its own result (`test-support/full-run.sh:100-143`). Browser workers and Node test concurrency each use independent CPU-based limits up to six (`test-support/browser-workers.js:7-12,48-60`, `test-support/node-concurrency.js:5-11`, `machine/test/run.sh:13-17`, `viewer/playwright.config.js:12-19`).
 
 ```text
-full run -> browser workers -----------------> result
-         -> node and other suites -----------> result
-         -> TERM/HUP -> signal process groups -> cleanup
+full run -> browser workers -> browser result
+         -> node suites     -> suite results -> summary
 ```
 
-The browser worker decision is fixed at startup, based on PID files, while machine and viewer Node invocations have no explicit concurrency setting (`test-support/browser-workers.js:48-60`; `machine/test/run.sh:12-13`; `test-support/full-run.sh:104-106`). Each viewer server waits five seconds for startup and retries only recognized port collisions; its stop escalates after 1.5 seconds (`viewer/test/helpers/server.js:42-59,70-111`). App setup adds a fake machine and its own state directory (`viewer/test/helpers/app.js:9-30`). The machine switch fixture uses isolated state and explicit polling (`machine/test/switch-http.test.js:18-40,136-159`).
+Servers use isolated state and cache directories; startup has a five-second URL deadline and only retries recognized port collisions (`viewer/test/helpers/server.js:42-59,70-103`). Temporary run directories track owners and children for cleanup, not resource admission (`test-support/run-dir.js:73-107,121-144`). The reported lock test contains an actual outcome-order bug and Settings tests contain asynchronous waits; their detailed paths and limits are in `docs/plans/fix-full-run-tests/MAP.md`.
 
-Not checked: actual failing logs, all per-test deadlines, other process ownership, or a load reproduction.
+Not checked: a fresh load reproduction, process CPU utilization, every browser timeout, all child ownership, or role and picker gates. The earlier version covered those gates only indirectly; `docs/maps/full-test-runs.md` has a historical overview and must be rechecked for changed files before reuse.
