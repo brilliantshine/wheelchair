@@ -1,6 +1,6 @@
 'use strict';
 
-// The Settings page: eight categories (CATEGORIES), each a column of blocks that repaint on
+// The Settings page: nine categories (CATEGORIES), each a column of blocks that repaint on
 // their own, so one block's save or timer never drops what is typed in another. Everything
 // reads from and writes to the hub's /settings routes (viewer/app/API.md); the page keeps no
 // copy of its own beyond the unsaved editor drafts.
@@ -3463,7 +3463,8 @@
         return () => window.scrollBy(0, anchor.getBoundingClientRect().top - before.top);
       }
     }
-    const next = host.nextElementSibling;
+    // The first block shares a group with the heading, so its next block is the group's neighbour.
+    const next = host.nextElementSibling || (host.parentElement?.classList.contains('cat-lead-group') ? host.parentElement.nextElementSibling : null);
     if (!next || !window.scrollY || !host.childElementCount || host.getBoundingClientRect().bottom > top) return () => {};
     const was = next.getBoundingClientRect().top;
     return () => window.scrollBy(0, next.getBoundingClientRect().top - was);
@@ -3496,9 +3497,14 @@
     deferredBlocks.clear();
     quietDeferred.clear();
     enterBlocks(cat.blocks);
-    panel.append(h('div', { class: 'catview', 'data-category': cat.key },
-      cat.lede && h('div', { class: 'cat-head' }, h('h1', { text: cat.title }), h('p', { class: 'lede', text: cat.lede }), cat.note && noteEl()),
-      cat.blocks.map((name) => h('div', { class: 'block', 'data-block': name }))));
+    const blocks = cat.blocks.map((name) => h('div', { class: 'block', 'data-block': name }));
+    // The heading and the first block share one group, which is one panel over a background image.
+    // The heading stays outside the block, whose repaints replace everything in it.
+    if (cat.lede && blocks.length) {
+      const head = h('div', { class: 'cat-head' }, h('h1', { text: cat.title }), h('p', { class: 'lede', text: cat.lede }), cat.note && noteEl());
+      blocks.unshift(h('div', { class: 'cat-lead-group' }, head, blocks.shift()));
+    }
+    panel.append(h('div', { class: 'catview', 'data-category': cat.key }, blocks));
     paint(...cat.blocks);
   }
 

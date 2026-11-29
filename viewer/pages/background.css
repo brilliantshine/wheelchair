@@ -9,8 +9,6 @@ html.background-active body { position: relative; isolation: isolate; }
 .background-active .settings .sections { border-right: 0; }
 .background-active .settings .sections a { background-color: var(--panel); }
 .background-active .settings .sections a[aria-current="page"] { background-color: var(--panel-2); }
-.background-active .settings .panel > :is(.models, .writing, .background-editor) > div:first-child { background-color: var(--bg); padding: 12px; border-radius: 10px; }
-.background-active .settings :is(.tpl-list, .tpl-edit) { background-color: var(--bg); }
 .background-active :is(#new-form, .new-screen .saved) { padding: 12px; border-radius: 10px; }
 .background-active .new-screen > h1 { width: fit-content; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; padding: 8px 14px; border-radius: 10px; }
 .background-active .placeholder { border-radius: 14px; }
@@ -44,15 +42,3 @@ html.background-active body { position: relative; isolation: isolate; }
 /* Status remains explicit in labels; translucent content panels would expose the image. */
 .background-active :is(.v-group.empty .stage-head, .bubble.human.pending, .sent-attachments.pending,
   .card-needs.is-answered, .card-merged.is-answered, .card-question.is-resolved, .card.is-retracted) { opacity: 1; }
-
-/* Settings groups are content panels; the main column and its gutters stay clear. */
-.background-active .settings :is(.models > section, .writing > section, .writing > .actions,
-  .writing > div:last-child, .pt > *, .harnesses > :not(.box, .h-notice)) {
-  background-color: var(--bg);
-  padding: 14px 16px;
-  border-radius: 14px;
-}
-.background-active .settings :is(.writing > .actions, .writing > div:last-child) {
-  padding: 12px 14px;
-  border-radius: 12px;
-}

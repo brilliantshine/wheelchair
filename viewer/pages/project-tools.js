@@ -144,13 +144,15 @@
 
     container.replaceChildren(
       h('div', { class: 'pt' },
-        h('div', {},
-          h('h1', { text: 'Project tools' }),
-          h('p', { class: 'lede', text: "The tools (MCP servers) agents get in a project, kept in the project's .mcp.json on its default branch. Pick a project to see and change them." })),
-        h('div', { class: 'pt-picker' },
-          h('label', {}, h('span', { text: 'Machine' }), machineSel),
-          h('label', {}, h('span', { text: 'Project' }), projectSel)),
-        status, view));
+        h('div', { class: 'pt-head-group' },
+          h('div', {},
+            h('h1', { text: 'Project tools' }),
+            h('p', { class: 'lede', text: "The tools (MCP servers) agents get in a project, kept in the project's .mcp.json on its default branch. Pick a project to see and change them." })),
+          h('div', { class: 'pt-picker' },
+            h('label', {}, h('span', { text: 'Machine' }), machineSel),
+            h('label', {}, h('span', { text: 'Project' }), projectSel)),
+          status),
+        view));
 
     function setStatus(parts, bad) {
       status.className = 'pt-status' + (bad ? ' bad' : parts ? ' ok' : '');
