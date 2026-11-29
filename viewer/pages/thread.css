@@ -476,7 +476,7 @@ iframe.mockup-frame { display: block; position: absolute; top: 0; left: 0; borde
 .spot-layer.inset { inset: 1px; }
 .spot-layer[hidden], .spot-box[hidden], .spot-pin[hidden] { display: none; }
 .spot-layer.pending { cursor: default; opacity: .7; }
-.spot-pin { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #e5484d; border: 2px solid #fff; box-shadow: 0 0 0 1px #0006; pointer-events: none; box-sizing: border-box; }
+.spot-pin { position: absolute; width: 16px; height: 16px; transform: translate(-50%, -50%) scale(var(--spot-inv-scale, 1)); transform-origin: center; border-radius: 50%; background: #e5484d; border: 2px solid #fff; box-shadow: 0 0 0 1px #0006; pointer-events: none; box-sizing: border-box; }
 .spot-box { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; align-self: stretch;
   position: sticky; bottom: calc(var(--composer-h, 0px) + 8px); z-index: 3; background: var(--panel); padding: 8px 0; }
 .spot-box .spot-text { width: 100%; min-width: 0; min-height: 0; box-sizing: border-box; resize: vertical; font: inherit; font-size: 14px;

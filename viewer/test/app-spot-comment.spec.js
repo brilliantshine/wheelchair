@@ -223,6 +223,10 @@ async function openPicture(page, made, card) {
   await expect(page.locator('#picture iframe')).toHaveAttribute('scrolling', 'no');
 }
 
+async function waitForPictureLayout(page) {
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
 async function expectInside(rect, bounds) {
   expect.soft(rect.x).toBeGreaterThanOrEqual(bounds.x - 1);
   expect.soft(rect.y).toBeGreaterThanOrEqual(bounds.y - 1);
@@ -264,6 +268,7 @@ test('a tall picture mockup keeps the pin and comment controls visible without s
   const { made, card } = await seed(390, 844);
   await openPicture(page, made, card);
   await page.getByRole('button', { name: 'Comment on a spot' }).click();
+  await waitForPictureLayout(page);
   const pane = page.locator('.picture-body');
   const before = await pane.evaluate((el) => ({ top: el.scrollTop, left: el.scrollLeft }));
   const layer = await page.locator('.spot-layer').boundingBox();
@@ -275,7 +280,7 @@ test('a tall picture mockup keeps the pin and comment controls visible without s
   expect.soft(Math.abs(after.top - before.top)).toBeLessThanOrEqual(1);
   expect.soft(Math.abs(after.left - before.left)).toBeLessThanOrEqual(1);
   const bounds = await pane.boundingBox();
-  await expectInside(await page.locator('.spot-pin').boundingBox(), bounds);
+  await expectInside(await page.locator('.spot-pin').boundingBox(), await page.locator('.picture-viewport').boundingBox());
   for (const control of spotControls(page)) {
     await expect(control).toBeVisible();
     await expectInside(await control.boundingBox(), bounds);
@@ -286,31 +291,35 @@ test('on the picture page, a tap on the right of a wide mockup keeps the pin in 
   const { made, card } = await seed(1000, 600);
   await openPicture(page, made, card);
   await page.getByRole('button', { name: 'Comment on a spot' }).click();
-  const pane = page.locator('.picture-body');
-  await pane.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
-  const before = await pane.evaluate((el) => el.scrollLeft);
+  await waitForPictureLayout(page);
+  await page.locator('[data-action="zoom-reset"]').click();
+  const viewport = page.locator('.picture-viewport');
+  const bounds = await viewport.boundingBox();
+  async function drag(from, to) {
+    await page.mouse.move(bounds.x + bounds.width * from, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width * to, bounds.y + bounds.height / 2, { steps: 5 });
+    await page.mouse.up();
+  }
+  await drag(0.85, 0.25);
   const layer = await page.locator('.spot-layer').boundingBox();
-  await page.mouse.click(layer.x + layer.width * 0.9, layer.y + layer.height * 0.2);
-  const after = await pane.evaluate((el) => el.scrollLeft);
-  expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
-  const pin = await page.locator('.spot-pin').boundingBox();
-  const box = await pane.boundingBox();
-  expect(pin.x).toBeGreaterThanOrEqual(box.x - 1);
-  expect(pin.x + pin.width).toBeLessThanOrEqual(box.x + box.width + 1);
-  const controls = [page.locator('.spot-text'), page.locator('.spot-box').getByRole('button', { name: 'Send' }),
-    page.locator('.spot-box').getByRole('button', { name: 'Cancel' })];
-  async function expectInsidePane() {
-    const bounds = await pane.boundingBox();
-    for (const control of controls) {
+  const left = Math.max(layer.x, bounds.x);
+  const right = Math.min(layer.x + layer.width, bounds.x + bounds.width);
+  const top = Math.max(layer.y, bounds.y);
+  const bottom = Math.min(layer.y + layer.height, bounds.y + bounds.height);
+  await page.mouse.click(left + (right - left) * 0.8, top + (bottom - top) * 0.5);
+  await expect(page.locator('.spot-pin')).toBeVisible();
+  await expectInside(await page.locator('.spot-pin').boundingBox(), bounds);
+  async function expectControlsInside() {
+    const body = await page.locator('.picture-body').boundingBox();
+    for (const control of spotControls(page)) {
       await expect(control).toBeVisible();
-      const rect = await control.boundingBox();
-      expect(rect.x).toBeGreaterThanOrEqual(bounds.x - 1);
-      expect(rect.x + rect.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+      await expectInside(await control.boundingBox(), body);
     }
   }
-  await expectInsidePane();
-  await pane.evaluate((el) => { el.scrollLeft -= 200; });
-  await expectInsidePane();
+  await expectControlsInside();
+  await drag(0.3, 0.6);
+  await expectControlsInside();
 });
 
 test('the picture page sends the same format and shows Sent to the thread', async ({ page }) => {
@@ -319,8 +328,15 @@ test('the picture page sends the same format and shows Sent to the thread', asyn
   await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
   await openPicture(page, made, card);
   await page.getByRole('button', { name: 'Comment on a spot' }).click();
-  const f = await page.locator('#picture iframe').boundingBox();
-  await page.mouse.click(f.x + 1 + 100.4, f.y + 1 + 200.4); // 1px border; the layer sits inside it
+  await waitForPictureLayout(page);
+  await page.locator('[data-action="zoom-reset"]').click();
+  const bounds = await page.locator('.picture-viewport').boundingBox();
+  await page.mouse.move(bounds.x + bounds.width * 0.2, bounds.y + bounds.height * 0.2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.8, bounds.y + bounds.height * 0.8, { steps: 5 });
+  await page.mouse.up();
+  const r = await page.locator('.spot-layer').boundingBox();
+  await page.mouse.click(Math.ceil(r.x + 99.5), Math.ceil(r.y + 199.5));
   await page.locator('.spot-text').fill('Move it');
   await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
   await expect(page.locator('#spot-sent')).toBeVisible();
@@ -440,9 +456,10 @@ async function seedArtifacts() {
 }
 async function sendSpot(page, host, bodies) {
   await page.locator(host).getByRole('button', { name: 'Comment on a spot' }).click();
-  await page.locator('.spot-layer').evaluate((n) => n.scrollIntoView({ block: 'start' }));
+  if (host !== '#picture-bar') await page.locator('.spot-layer').evaluate((n) => n.scrollIntoView({ block: 'start' }));
+  else await waitForPictureLayout(page);
   const r = await page.locator('.spot-layer').boundingBox();
-  await page.mouse.click(r.x + r.width / 2, 400); // below the sticky header
+  await page.mouse.click(r.x + r.width / 2, host === '#picture-bar' ? r.y + r.height / 2 : 400); // thread: below the sticky header
   await page.locator('.spot-text').fill('corner');
   await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
   await expect.poll(() => bodies.length).toBe(1);
