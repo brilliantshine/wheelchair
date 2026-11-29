@@ -80,7 +80,8 @@ async function resolveDestination(raw, defaultFolder) {
     fail('path is required');
   let candidate;
   if (!raw.startsWith('/') && !raw.startsWith('~')) {
-    if (raw.split('/').some((s) => !s || s.startsWith('.')))
+    const rel = raw.trim().replace(/\/+$/, '');
+    if (!rel || rel.split('/').some((s) => !s || s.startsWith('.')))
       fail('invalid relative path');
     if (!defaultFolder)
       fail(
@@ -89,7 +90,7 @@ async function resolveDestination(raw, defaultFolder) {
     const root = expandPath(defaultFolder);
     if (!path.isAbsolute(root)) fail('default folder must be absolute');
     const real = await readableRoot(root);
-    candidate = path.join(root, raw);
+    candidate = path.join(root, rel);
     if (!isWithinRoot(real, await resolveNearestExistingReal(candidate)))
       fail('path is outside the default project folder');
   } else candidate = expandPath(raw);
