@@ -940,7 +940,7 @@ function withMutex(work) {
 function configFromArgs(argv) {
   const options = { port: DEFAULT_PORT, cacheRoot: null, stateDir: null, open: null, stop: false, show: false,
     browser: process.env.WHEELCHAIR_NO_BROWSER !== '1', service: false, rotateToken: false,
-    url: false, ifStale: false, registerPlan: null };
+    url: false, ifStale: false, registerPlan: null, allowTestReset: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--port') {
@@ -966,6 +966,8 @@ function configFromArgs(argv) {
       options.stop = true;
     } else if (arg === '--if-stale') {
       options.ifStale = true;
+    } else if (arg === '--allow-test-reset') {
+      options.allowTestReset = true;
     } else if (arg === '--service') {
       options.service = true;
       options.browser = false;
@@ -980,8 +982,29 @@ function configFromArgs(argv) {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
+  if (options.allowTestReset) validateTestRoots(options);
   if (options.cacheRoot === null) options.cacheRoot = path.join(os.homedir(), '.cache', 'agent-graphs');
   return options;
+}
+
+// Resolve existing ancestors before creating anything, including symlinked parents.
+function canonicalFuture(target) {
+  let parent = path.resolve(target), suffix = [];
+  while (!fs.existsSync(parent)) {
+    const next = path.dirname(parent);
+    if (next === parent) throw new Error('Cannot resolve fixture root.');
+    suffix.unshift(path.basename(parent)); parent = next;
+  }
+  return path.resolve(fs.realpathSync(parent), ...suffix);
+}
+function validateTestRoots(config) {
+  if (config.service || !config.stateDir || !config.cacheRoot) throw new Error('Refusing test reset: explicit state and cache roots are required and service mode is forbidden.');
+  const roots = [config.stateDir, config.cacheRoot].map(canonicalFuture);
+  const defaults = [path.join(os.homedir(), '.local', 'state', 'wheelchair'), path.join(os.homedir(), '.cache', 'agent-graphs')].map(canonicalFuture);
+  const overlaps = (a, b) => inside(a, b) || inside(b, a);
+  if (overlaps(...roots) || roots.some(root => defaults.some(base => overlaps(root, base)))) throw new Error('Refusing test reset: fixture roots overlap each other or user storage.');
+  for (const root of roots) fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  [config.stateDir, config.cacheRoot] = roots.map(root => fs.realpathSync(root));
 }
 
 function lockPath(config) { return path.join(config.cacheRoot, '.server'); }
@@ -2081,10 +2104,57 @@ async function startServer(config) {
   const token = await ensureToken(config);
   const lock = { pid: process.pid, port: config.port, token, start_id: crypto.randomBytes(16).toString('hex') };
   const state = { config, lock, port: config.port, server: null, watched: new Map(), code: await currentCode(), codeVersion: bootCodeVersion(), app: null,
-    appInit: null,
+    appInit: null, activeStateDir: config.stateDir, inFlight: new Set(), resetting: null, resetNumber: 0,
     servedOrigin: await servedOrigin(config), closing: false, lastRegistryPrune: 0,
     ownRegistration: config.open ? { path: config.open, opened: true, ...(await registrationMetadata()) } : null };
   const server = http.createServer(async (request, response) => {
+    const url = new URL(request.url, `http://127.0.0.1:${state.port}`);
+    if (request.method === 'POST' && url.pathname === `${VIEWER_PREFIX}/api/_test/reset`) {
+      try {
+        if (!config.allowTestReset) { sendJson(response, 404, { error: 'not-found', detail: 'Not found.' }); return; }
+        requirePutAuth(request, state);
+        const chunks = []; for await (const chunk of request) chunks.push(chunk);
+        let body;
+        try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}; }
+        catch { fail(400, 'bad-body', 'Invalid JSON body.'); }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'bad-body', 'Expected an object.');
+        let nextStateDir;
+        if (Object.hasOwn(body, 'stateDir')) {
+          try {
+            if (typeof body.stateDir !== 'string') throw new Error();
+            nextStateDir = fs.realpathSync(body.stateDir);
+            if (!fs.statSync(nextStateDir).isDirectory() || nextStateDir === config.stateDir || !inside(config.stateDir, nextStateDir)) throw new Error();
+          } catch { fail(400, 'bad-path', 'State directory must be an existing directory inside the fixture root.'); }
+        }
+        while (state.resetting) await state.resetting.catch(() => {});
+        const reset = (async () => {
+          if (!nextStateDir) {
+            do { nextStateDir = path.join(config.stateDir, `run-${++state.resetNumber}`); } while (fs.existsSync(nextStateDir));
+            await fsp.mkdir(nextStateDir);
+          }
+          await Promise.allSettled([...state.inFlight]);
+          if (state.appInit) await state.appInit.catch(() => {});
+          if (state.app) await state.app.close();
+          state.app = null; state.appInit = null; state.activeStateDir = nextStateDir;
+          state.watched.clear(); state.lastRegistryPrune = 0;
+          await Promise.all([registeredPath(config), plansPath(config)].map(file => fsp.rm(file, { force: true })));
+          if (state.ownRegistration) {
+            const { path: graphPath, opened, session, harness } = state.ownRegistration;
+            await withMutex(() => registerPath(config, graphPath, opened, session, harness));
+          }
+        })();
+        state.resetting = reset;
+        try { await reset; } finally { if (state.resetting === reset) state.resetting = null; }
+        sendJson(response, 200, { ok: true, stateDir: nextStateDir });
+      } catch (error) { sendError(response, error); }
+      return;
+    }
+    while (state.resetting) await state.resetting.catch(() => {});
+    const handler = routeRequest(request, response);
+    state.inFlight.add(handler);
+    try { await handler; } finally { state.inFlight.delete(handler); }
+  });
+  async function routeRequest(request, response) {
     try {
       const url = new URL(request.url, `http://127.0.0.1:${state.port}`);
       if (url.pathname !== VIEWER_PREFIX && !url.pathname.startsWith(`${VIEWER_PREFIX}/`)) {
@@ -2104,7 +2174,7 @@ async function startServer(config) {
         sendJson(response, 200, body); return;
       }
       if (url.pathname.startsWith(`${VIEWER_PREFIX}/api/`)) {
-        if (!state.app) { const { Hub } = require('./app/hub.js'); state.app = new Hub({ stateDir: config.stateDir || path.join(os.homedir(), '.local', 'state', 'wheelchair'), root: path.resolve(__dirname, '..'), codeVersion: state.codeVersion,
+        if (!state.app) { const { Hub } = require('./app/hub.js'); state.app = new Hub({ stateDir: state.activeStateDir || path.join(os.homedir(), '.local', 'state', 'wheelchair'), root: path.resolve(__dirname, '..'), codeVersion: state.codeVersion,
           registerPlan: (planPath) => withMutex(() => registerPlanPath(config, planPath, null, 'other')),
           registerGraph: (graphPath) => withMutex(() => registerPath(config, graphPath, false, null, 'other')),
           graphCacheRoot: config.cacheRoot,
@@ -2150,7 +2220,7 @@ async function startServer(config) {
       requireReadAuth(request, url, state);
       fail(404, 'no-route', 'The requested route does not exist.');
     } catch (error) { sendError(response, error); }
-  });
+  }
   state.server = server;
   try {
     await withMutex(async () => {
@@ -2165,10 +2235,16 @@ async function startServer(config) {
   }
   const close = () => {
     if (state.closing) return; state.closing = true;
-    server.close(async () => { await removeOwnServerRecord(config, lock.start_id); });
+    server.close(async () => {
+      if (state.resetting) await state.resetting.catch(() => {});
+      await Promise.allSettled([...state.inFlight]);
+      if (state.appInit) await state.appInit.catch(() => {});
+      if (state.app) await state.app.close().catch(() => {});
+      await removeOwnServerRecord(config, lock.start_id);
+    });
   };
   server.on('error', async (error) => {
-    if (!state.closing) { state.closing = true; server.close(async () => { await removeOwnServerRecord(config, lock.start_id); }); }
+    close();
     console.error(error.message); process.exitCode = 1;
   });
   process.once('SIGTERM', close); process.once('SIGINT', close);

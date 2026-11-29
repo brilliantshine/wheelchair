@@ -49,4 +49,5 @@ async function list(thread, hub) {
   }
   return cache.get(key);
 }
-module.exports = { FILES, eligible, list, readLive, validSlug };
+function clearCache() { cache.clear(); }
+module.exports = { clearCache, FILES, eligible, list, readLive, validSlug };

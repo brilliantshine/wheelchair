@@ -193,7 +193,14 @@ async function sweepEntry(hub, target) {
   }));
 }
 async function sweep(hub) { for (const entry of await revokes(hub)) await sweepEntry(hub, entry); }
-function startSweep(hub) { sweep(hub).catch(() => {}); const timer = setInterval(() => sweep(hub).catch(() => {}), 600000); timer.unref(); }
+function startSweep(hub) {
+  const run = () => {
+    if (hub.closed || hub.handoffSweepPromise) return;
+    const promise = sweep(hub).catch(() => {}).finally(() => { if (hub.handoffSweepPromise === promise) hub.handoffSweepPromise = null; });
+    hub.handoffSweepPromise = promise;
+  };
+  run(); hub.handoffSweepTimer = setInterval(run, 600000); hub.handoffSweepTimer.unref();
+}
 async function dismiss(hub, target) {
   return hub.withThread(target.thread_id, () => revokeLock(hub, async () => {
     const entries = await revokes(hub); await writeRevokes(hub, entries.filter((entry) => !(entry.thread_id === target.thread_id && entry.sha === target.sha && entry.last_result === 'failed'))); return { ok: true };

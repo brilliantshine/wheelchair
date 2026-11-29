@@ -8,7 +8,8 @@ const { currentDone, addCard } = require('./cards.js');
 const settings = require('./settings.js');
 const { special } = require('./assistant.js');
 const timing = { retryMs: 20000, waitMs: 120000, mergeTimeoutMs: 60000 };
-const runs = new Set();
+const runsByHub = new WeakMap();
+const allRuns = new Set();
 const unavailable = "couldn't reach GitHub to check the pull request; try again in a minute";
 
 function notice(thread, head, reason, outcome) {
@@ -108,8 +109,10 @@ async function attempt(hub, threadId, checkCardId) {
 }
 
 function afterCheck(hub, threadId, checkCardId) {
-  const promise = attempt(hub, threadId, checkCardId).catch(error => console.error('auto-merge:', error)).finally(() => runs.delete(promise));
-  runs.add(promise);
+  if (!runsByHub.has(hub)) runsByHub.set(hub, new Set());
+  const runs = runsByHub.get(hub);
+  const promise = attempt(hub, threadId, checkCardId).catch(error => console.error('auto-merge:', error)).finally(() => { runs.delete(promise); allRuns.delete(promise); });
+  runs.add(promise); allRuns.add(promise);
 }
-async function settled() { while (runs.size) await Promise.all([...runs]); }
+async function settled(hub) { const runs = hub ? (runsByHub.get(hub) || new Set()) : allRuns; while (runs.size) await Promise.all([...runs]); }
 module.exports = { afterCheck, settled, timing };
