@@ -137,7 +137,9 @@ async function chat(hub, id) {
     items.push(...await sessionChatItems(hub, thread, session));
   }
   // Settings "Tool steps: Hide" drops the lead's tool calls (commands, file reads) entirely.
-  const { tool_steps: toolSteps } = await require('./settings.js').load(hub);
+  const settingsStore = require('./settings.js');
+  const settings = await settingsStore.load(hub);
+  const { tool_steps: toolSteps } = settings;
   const shown = withPeerItems(toolSteps === 'hide' ? items.filter((item) => item.type !== 'tool') : items, thread);
   // The pull request each thread produced, from its latest done card, so the page can link it
   // and a stub can link the one it waits on.
@@ -147,6 +149,10 @@ async function chat(hub, id) {
     !card.replaced && card.kind === 'needs' && card.system && require('./card.js').blockingNeeds(thread, card.id) ? { ...card, blocking: true } : card);
   const publicThread = {
     ...thread,
+    verification: thread.verification || null,
+    project_verification: settingsStore.projectVerificationFor(settings, thread.project),
+    effective_verification: settingsStore.effectiveVerification(thread, settings),
+    verification_locked: Boolean(require('./assistant.js').special(thread) || thread.archived || require('./handoff.js').frozen(hub, thread) || await views.readStatus(thread) === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier')),
     sessions: thread.sessions.map(publicSession),
     cards,
     pr_url: prOf(thread),
@@ -162,7 +168,7 @@ async function chat(hub, id) {
     // Only messages waiting for a lead count: the note under the composer is about what the
     // user sent. Queues for workers, sub-leads or reviewers (often left behind by stopped ones)
     // are not the user's and never say the lead is busy.
-    queued: Object.entries(thread.queues || {}).flatMap(([name, queue]) => { const session = (thread.sessions || []).find((item) => item.name === name); if (!session) return queue; return session.role === 'lead' ? queue.filter((entry) => !require('./peer-log.js').heldEntry(session, entry)) : []; }).length,
+    queued: Object.entries(thread.queues || {}).flatMap(([name, queue]) => { const session = (thread.sessions || []).find((item) => item.name === name); if (!session) return queue.filter((entry) => entry.source !== 'app'); return session.role === 'lead' ? queue.filter((entry) => entry.source !== 'app' && !require('./peer-log.js').heldEntry(session, entry)) : []; }).length,
   };
 }
 

@@ -243,7 +243,7 @@
       case 'escalation': return [d.escalation, d.escalation_text];
       case 'assistants': return [d.models, d.provider_orders, d.lead_order, d.worker_order, d.other_agents, d.harnesses];
       case 'conversations': return [d.assistant, d.project_leads];
-      case 'thread-view': return [d.tool_steps, d.auto_merge, d.auto_merge_delete_branch, d.default_project_folder];
+      case 'thread-view': return [d.tool_steps, d.auto_merge, d.auto_merge_delete_branch, d.default_project_folder, d.projects, d.project_verification];
       case 'permission': return [d.permission_mode, d.codex_mode, d.aside_access];
       case 'lead-names': return [d.lead_name_list, d.lead_names];
       case 'templates': return [(d.templates || []).map(stripVolatileTemplate), d.lessons, d.lesson_history, d.lesson_waiting];
@@ -1351,12 +1351,79 @@
 
   // ---------------------------------------------------------------- Threads
 
+  const VERIFICATION = [['full', 'Full'], ['quick', 'Quick'], ['skip', 'Skip']];
+  const verificationOf = (project) => (data.project_verification && Object.hasOwn(data.project_verification, project) ? data.project_verification[project] : 'full');
+  // Per project, kept across re-renders: the last save's words, and the queue that keeps the
+  // clicks on one project in order.
+  const verificationSaves = new Map();
+  const verificationSave = (project) => {
+    if (!verificationSaves.has(project)) verificationSaves.set(project, { queue: Promise.resolve(), ticket: 0, text: '', bad: false });
+    return verificationSaves.get(project);
+  };
+
+  // Bring one project's row up to date in place, so a save never repaints the rest of the block.
+  function drawVerification(project) {
+    const row = [...panel.querySelectorAll('.verify-row')].find((el) => el.dataset.project === project);
+    if (!row) return;
+    const save = verificationSave(project);
+    for (const button of row.querySelectorAll('[role="radio"]')) button.setAttribute('aria-checked', String(button.dataset.value === verificationOf(project)));
+    row.querySelector('.verify-status').textContent = save.bad ? '' : save.text;
+    inlineErr(row.querySelector('.what'), save.bad ? save.text : '');
+  }
+
+  function saveVerification(project, verification) {
+    const save = verificationSave(project);
+    const ticket = ++save.ticket;
+    save.queue = save.queue.then(async () => {
+      // A later click replaces this one; a click on the saved choice has nothing to send.
+      if (ticket !== save.ticket || verificationOf(project) === verification) return;
+      try {
+        await api('/settings/project-verification', { method: 'PUT', body: { project, verification } });
+        const next = { ...data.project_verification };
+        if (verification === 'full') delete next[project];
+        else next[project] = verification;
+        data.project_verification = next;
+        markRendered('thread-view');
+        Object.assign(save, { text: 'Saved', bad: false });
+      } catch (e) { Object.assign(save, { text: e.message, bad: true }); }
+      drawVerification(project);
+    });
+  }
+
+  function verificationRow(project) {
+    const name = project.split('/').filter(Boolean).pop() || project;
+    const save = verificationSave(project);
+    const seg = h('div', { class: 'seg-radio', role: 'radiogroup', 'aria-label': `Verification for ${project}` },
+      VERIFICATION.map(([value, text]) => h('button', {
+        type: 'button', role: 'radio', 'aria-checked': String(verificationOf(project) === value), text, 'data-value': value,
+        onclick: () => saveVerification(project, value),
+      })));
+    const row = h('div', { class: 'row-line verify-row', 'data-project': project },
+      h('div', { class: 'what' }, h('strong', { text: name }), h('span', { class: 'verify-path', text: project })),
+      h('span', { class: 'note verify-status', role: 'status', text: save.bad ? '' : save.text }),
+      seg);
+    if (save.bad) inlineErr(row.querySelector('.what'), save.text);
+    return row;
+  }
+
+  function renderVerificationDefaults() {
+    const projects = data.projects || [];
+    const legend = [['Full', 'Existing verification and post-done check'], ['Quick', 'One verifier checks build, tests and the main request; no post-done check'], ['Skip', 'No verification or post-done check']];
+    return h('section', { 'aria-labelledby': 'verification-heading', class: 'verify-defaults' },
+      h('h2', { id: 'verification-heading', text: 'Verification defaults' }),
+      h('p', { class: 'hint', text: 'Choose the default for new threads in each project. You can override it for a thread.' }),
+      rows(
+        projects.length ? projects.map(verificationRow) : h('p', { class: 'hint verify-empty', text: 'Projects appear here once you start a thread in them.' }),
+        h('div', { class: 'verify-legend' }, legend.map(([level, words]) => h('div', {}, h('b', { text: level }), ` · ${words}`)))));
+  }
+
   function renderThreadView() {
     const AUTO_MERGE_HINT = 'When on, a thread merges its own pull request once an agent has seen at least one Check it yourself step work and none broke. A thread where you chose to push something that failed its check, or a thread handed over from another machine, is never merged automatically. It applies to pull requests checked after it is turned on. It never merges past failing checks, conflicts or GitHub\'s rules.';
-    return group('models', 'thread-view', 'Threads', rows(
+    const view = group('models', 'thread-view', 'Threads', rows(
       h('div', { class: 'row-line' },
         h('div', { class: 'what' }, h('span', { text: 'Tool steps' }), h('span', { class: 'hint', text: data.tool_steps === 'hide' ? 'Hidden: a thread shows only messages and cards.' : 'Commands and file reads show as folded lines between messages.' })),
-        modeGroup('thread-view', 'tool_steps', 'Tool steps', [['show', 'Show'], ['hide', 'Hide']])),
+        modeGroup('thread-view', 'tool_steps', 'Tool steps', [['show', 'Show'], ['hide', 'Hide']]))),
+      renderVerificationDefaults(), rows(
       h('div', { class: 'row-line' },
         h('div', { class: 'what' }, h('span', { text: 'Merge pull requests when done' }), h('span', { class: 'hint', text: AUTO_MERGE_HINT })),
         modeGroup('thread-view', 'auto_merge', 'Merge pull requests when done', [['off', 'Off'], ['on', 'On']], 'Saved')),
@@ -1364,6 +1431,7 @@
         h('div', { class: 'what' }, h('span', { text: 'Delete the branch after merging' }), h('span', { class: 'hint', text: 'When a thread merges its own pull request, it also deletes that branch on GitHub. The thread keeps its own copy on this machine.' })),
         modeGroup('thread-view', 'auto_merge_delete_branch', 'Delete the branch after merging', [['off', 'Off'], ['on', 'On']], 'Saved')) : null,
       folderRow()));
+    return view;
   }
 
   function renderPermission() {

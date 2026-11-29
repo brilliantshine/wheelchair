@@ -161,6 +161,7 @@ const fields = {
     head: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
     note: (value) => value === undefined || text(value),
     verified: (value) => value === undefined || typeof value === 'boolean',
+    verification: (value) => value === undefined || ['quick', 'skip'].includes(value),
   },
   check: {
     head: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
@@ -224,6 +225,7 @@ function validate(kind, card, role, options = {}) {
   for (const [key, check] of Object.entries(spec)) {
     if (!check(card[key])) return { ok: false, reason: `invalid or missing field: ${key}` };
   }
+  if (kind === 'done' && card.verified === true && card.verification !== undefined) return { ok: false, reason: 'verified cannot be combined with verification' };
   if (['artifact', 'diagram'].includes(kind) && (card.format === 'mockup' ? !dimension(card.width) || !dimension(card.height) : card.width !== undefined || card.height !== undefined)) return { ok: false, reason: 'width and height are required only for mockup diagrams' };
   if (kind === 'stub' && card.duplicate !== undefined && card.adds_to === undefined) return { ok: false, reason: 'duplicate requires adds_to' };
   if (kind === 'stub' && card.adds_to !== undefined && (card.depends_on_parent || card.commits !== undefined)) return { ok: false, reason: "an addition can't depend on this thread's unmerged work; post your own stub" };

@@ -77,6 +77,8 @@ Every spec runs in Chromium; the specs in `viewer/test/firefox-specs.js` also ru
 
 ## Test picker and full run
 
+The pre-push full-run requirement applies to `full` verification threads; `quick` and `skip` threads do not run it.
+
 Verifiers and workers run the tests that cover a change; one full run covers each pushed commit.
 
 ```bash

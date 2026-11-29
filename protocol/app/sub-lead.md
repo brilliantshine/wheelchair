@@ -32,7 +32,11 @@ For any request to make or change a tool, read `protocol/tools.md`.
 
 ## Starting, and resuming after a restart
 
-1. Read IDEA.md, then the whole PLAN.md, then MAP.md.
+1. Read IDEA.md, then the whole PLAN.md, then MAP.md. When implementation tasks finish,
+   read `verification` from `wc.js session list` as in Finishing and verifying; missing means
+   `full`. On restart while `status: verifying`, never switch to `skip`: finish as `quick`
+   if session list says `quick`, otherwise `full`. Apply the level rules below to restart
+   recovery, including lighter-mode deferrals.
 1a. In a lighter mode, if `status: verifying`, read the Log before changing status. If it
    contains `Deferred and finished at the user's choice` (or the older form
    `Deferred and finished at Collin's choice`), send the done result described below and
@@ -226,6 +230,27 @@ When the rules say to ask first, send the lead a `message` naming the task, what
 and the step you propose, then wait for the answer.
 
 ## Finishing and verifying
+
+Read `verification` from `wc.js session list` right when implementation tasks finish;
+missing means `full`. The following level rules override conflicting instructions in the
+numbered steps, including on restart. `full` is unchanged.
+
+For `skip`, once tasks finish and task checks pass, write and commit COMPLETION.md; leave
+PLAN.md at `status: implementing`, do not set `status: verifying`, start no verifier and run
+no repo full-run. Immediately send `result` (`task: build`, `outcome: done`, `report:
+COMPLETION.md`, `commit: <HEAD>`) with summary `Verification skipped`. The lead transitions
+`implementing` -> `done` directly.
+
+For `quick`, once tasks finish and task checks pass, write COMPLETION.md, set `status:
+verifying` in PLAN.md and commit both. Start exactly one top-tier verifier, never two:
+use `--not-provider <builder>` if `review_families` is `both` and one family built, else
+no provider flag. Its brief says `Quick verification` and names PLAN.md, COMPLETION.md,
+Accepted Risks and Check Once Built, plus Deferred in lighter plan modes. Do not run the
+repo `Test picker and full run` command. Remediation, surviving-gap escalation (two attempts),
+lighter-mode deferrals and restart recovery follow Full, with one Quick verifier and no
+full-run. On PASS or lighter-mode "Defer them and finish", post `phase: clean` and send
+`result` (`task: build`, `outcome: done`, `report: COMPLETION.md`, `commit: <HEAD>`)
+whose summary explicitly states `Quick verification passed`.
 
 When every task is done and the task checks have passed (in a project whose root `AGENTS.md`
 has a `Test picker and full run` heading, the project is opted in and the checks are the ones

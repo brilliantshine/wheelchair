@@ -437,9 +437,22 @@ test('export download includes exactly the saved lessons for the thread', async 
   assert.deepEqual(downloaded.bytes, result.bytes);
 });
 
- test('handoff exports and validates artifact and legacy diagram history', () => {
+test('handoff exports and validates artifact and legacy diagram history', () => {
   const thread = { id, title: 'Title', slug: 'plan', sent: [], cards: [{ at, kind: 'artifact', title: 'New' }, { at, kind: 'diagram', title: 'Old' }] };
   const file = buildHandoffFile(thread, { head: 'a'.repeat(40), stage: 'approved', repository: 'github.com/owner/repo' });
   assert.deepEqual(file.history.map(({ kind, text }) => [kind, text]), [['artifact', 'New'], ['diagram', 'Old']]);
   assert.ok(valid(file));
+});
+
+test('handoff carries only explicit valid verification overrides', () => {
+  const options = { head: 'a'.repeat(40), stage: 'approved', repository: 'github.com/owner/repo' };
+  const thread = { id, title: 'Title', slug: 'plan' };
+  for (const value of [undefined, null, 'full', 'quick', 'skip']) {
+    const file = buildHandoffFile({ ...thread, verification: value }, options);
+    assert.equal(Object.hasOwn(file.thread, 'verification'), value != null);
+    if (value != null) assert.equal(file.thread.verification, value);
+    assert.equal(valid(file), true);
+  }
+  const file = sample(); file.thread.verification = null; assert.equal(valid(file), true);
+  for (const value of ['other', '', 1, true, {}, []]) { file.thread.verification = value; assert.equal(valid(file), false); }
 });
