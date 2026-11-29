@@ -201,7 +201,7 @@ flowchart LR
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Fix `sudo-helper/install.sh` umask/dir permissions and `sudo-helper/test/install-test.sh` umask 0002 + worktree guard fixture (Spec 1) | `sudo-helper/install.sh`, `sudo-helper/test/install-test.sh` | standard / gpt-6.1-terra | `wc-c6db73dcfdf9-worker` | `bash sudo-helper/test/install-test.sh`, `(umask 0002 && bash sudo-helper/test/install-test.sh)` | in-progress |
+| T1 | Fix `sudo-helper/install.sh` umask/dir permissions and `sudo-helper/test/install-test.sh` umask 0002 + worktree guard fixture (Spec 1) | `sudo-helper/install.sh`, `sudo-helper/test/install-test.sh` | standard / gpt-6.1-terra | `wc-c6db73dcfdf9-worker` | `bash sudo-helper/test/install-test.sh`, `(umask 0002 && bash sudo-helper/test/install-test.sh)` | done |
 | T2 | Fix `aside-turns.test.js` env restore, `harness-install.test.js` local node shim + PATH, and `kimi.test.js` fake kimi binary (Spec 2, 3, 4) | `machine/test/aside-turns.test.js`, `machine/test/harness-install.test.js`, `machine/test/kimi.test.js` | standard / gpt-6.1-terra | `wc-c6db73dcfdf9-worker-2` | `node --test machine/test/aside-turns.test.js`, `node --test machine/test/harness-install.test.js`, `node --test machine/test/kimi.test.js` | in-progress |
 | T3 | Parameterize `repoWithOldPlans` in `app-slug.test.js` and reapply 409 loser in `server.test.js` (Spec 5, 6) | `viewer/test/app-slug.test.js`, `viewer/test/server.test.js` | standard / gpt-6.1-terra | `wc-c6db73dcfdf9-worker-3` | `node --test viewer/test/app-slug.test.js`, `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=init.defaultBranch GIT_CONFIG_VALUE_0=master node --test viewer/test/app-slug.test.js`, `node --test viewer/test/server.test.js` | in-progress |
 
@@ -212,3 +212,4 @@ flowchart LR
 - 2026-11-29: Triaged Round 2 (4 counted findings: 2 blocking, 2 minor; intent lens clean). Updated Spec items 3 and 7, logged D12–D13, updated Check Once Built C1; starting Round 3.
 - 2026-11-29: Triaged Round 3 (3 blocking findings, all on Spec 7; Spec items 1–6 clean). User chose "Split it off" — removed Spec 7, updated IDEA.md Not doing, logged D14 (`idea-change`), posted follow-up stub, and started Round 4 on the reduced Spec.
 - 2026-11-29: Round 4 clean (1 minor intent finding on `IDEA.md:33` wording, fixed; 0 mechanics findings). Added Spec Mermaid diagram, set `status: approved`, ran Ready check, and posted approval card.
+- 2026-11-29 — T1 accepted (band: scout): merged `wc-c6db73dcfdf9-w1` (`4541306c`); `sudo-helper/install.sh` umask 022 + explicit `$dir` and `sudo-helper/test/install-test.sh` umask 0002 + worktree guard fixture verified.
