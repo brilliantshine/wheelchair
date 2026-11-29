@@ -38,7 +38,7 @@ it has a branch, or the order matters. No shape, no picture — at every level, 
   carry the whole answer, said shorter, because the picture is always redundant with them
   and a turn gets read where no viewer runs.
 
-When an answer earns a picture, read `{{WHEELCHAIR_ROOT}}/protocol/graphs.md` and follow
+When an answer earns a picture, read `{{WHEELCHAIR_ROOT}}/protocol/artifacts.md` and follow
 it. Fill in the graph's `explanation` field: one or two sentences saying what the picture
 shows, what to look at, and what it leaves out.
 

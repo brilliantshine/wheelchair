@@ -1,7 +1,7 @@
 # `viewer/` — the graph viewer: a Node server and the browser pages it serves
 
 Owned by [the repo root](../AGENTS.md). Started by an agent turn, never read as guidance.
-The graph format and the drawing rules live in `protocol/graphs.md`; nothing here carries
+The graph format and the drawing rules live in `protocol/artifacts.md`; nothing here carries
 its own copy of them except the few constants named below.
 
 The organizing idea: **the server is the one place a graph is validated, laid out and
@@ -65,14 +65,14 @@ render and send edits; a rule that decides whether a graph is accepted belongs i
 
 ## Boundaries
 
-- **A graph path is accepted only inside a plan's `graphs/` directory or the cache root.**
+- **A graph path is accepted only inside a plan's `artifacts/` or legacy `graphs/` directory or the cache root.**
   `server.js` resolves symlinks before checking, so a path that merely looks like one of
   those is refused. A change to path handling is a change to what the server will write.
 - **An agent's `PUT /graph` may not claim a position in its prose.** That check sits in
   `checkAgentProse`, not in `validateGraph`, which also runs on every read: refusing a
   committed graph there would make it unopenable.
 - **Layout constants exist twice and must change together.** `server.js` and `index.html`
-  share no module, and both copy `protocol/graphs.md`. The browser suite is what catches
+  share no module, and both copy `protocol/artifacts.md`. The browser suite is what catches
   them drifting, so a change to one side runs it.
 - **Unknown keys are dropped by canonicalization.** A write carrying a field the running
   build predates returns `200` with the field gone. This is why the root router forbids

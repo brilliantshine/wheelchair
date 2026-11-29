@@ -19,6 +19,11 @@ const glob = pattern => {
     const c = pattern[i];
     if (c === '*' && pattern[i + 1] === '*') { i++; if (pattern[i + 1] === '/') { i++; re += '(?:.*/)?'; } else re += '.*'; }
     else if (c === '*') re += '[^/]*';
+    else if (c === '{' && pattern.indexOf('}', i + 1) !== -1 && pattern.slice(i + 1, pattern.indexOf('}', i + 1)).includes(',')) {
+      const end = pattern.indexOf('}', i + 1);
+      const alternatives = pattern.slice(i + 1, end).split(',').map(part => glob(part).source.slice(1, -1));
+      re += `(?:${alternatives.join('|')})`; i = end;
+    }
     else re += c.replace(/[\\^$+.?()|[\]{}]/g, '\\$&');
   }
   return new RegExp(re + '$');
