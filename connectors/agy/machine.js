@@ -217,7 +217,25 @@ module.exports = {
     if (pane.includes('Do you trust the contents of this project?')) return { step: 'trust', keys: ['Enter'] };
     return null;
   },
-  parseLogin(pane) { const joined = pane.replace(/\r/g, '').replace(/\n(?=\S)/g, ''); const url = joined.match(/https:\/\/accounts\.google\.com\/[^\s]+/)?.[0] || null; return url ? { url, code: null, wantsCode: /paste the authorization code/i.test(pane) } : null; },
+  parseLogin(pane) {
+    const lines = pane.replace(/\r/g, '').split('\n');
+    let url = null;
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(/https:\/\/accounts\.google\.com\/[^\s]*/);
+      if (!m) continue;
+      url = m[0];
+      if (m.index + m[0].length === lines[i].trimEnd().length) {
+        for (let j = i + 1; j < lines.length; j++) {
+          const part = lines[j].trim();
+          if (!part || !/^[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/.test(part)) break;
+          url += part;
+        }
+      }
+      if (url === 'https://accounts.google.com/') { url = null; continue; }
+      break;
+    }
+    return url ? { url, code: null, wantsCode: /paste the authorization code/i.test(pane) } : null;
+  },
   loginDone(pane) { return pane.includes('? for shortcuts') && !pane.includes('Welcome to Antigravity CLI!') && !onboarding.some(s => pane.includes(s)); },
   loginStatus() { return c.status('agy', ['models'], {}, out => !/Please sign in/i.test(out)); },
   seed() {},

@@ -131,6 +131,10 @@ async function handle(hub, request, response, url, machineAuthenticated) {
   if (bits[0] === 'features' && request.method === 'GET') {
     return send(response, 200, await hub.features());
   }
+  if (bits.join('/') === 'projects/remove' && request.method === 'POST') {
+    const result = await removeProject(hub, body || {});
+    return send(response, result.status, result.body);
+  }
   if (bits[0] === 'projects' && request.method === 'GET') {
     return send(response, 200, { projects: await hub.projects() });
   }
@@ -194,6 +198,51 @@ async function upload(hub, request, response, url, id) {
 }
 
 // Spec "Hub", Routes: everything the New thread screen needs for one machine in one answer.
+async function removeProject(hub, body) {
+  if (typeof body.path !== 'string' || !body.path.trim()) throw appError(400, 'path is required');
+  if (body.machine !== undefined && typeof body.machine !== 'string') throw appError(400, 'machine must be a string');
+  if (body.expected_active_thread_ids !== undefined && (!Array.isArray(body.expected_active_thread_ids) || body.expected_active_thread_ids.some((id) => typeof id !== 'string'))) throw appError(400, 'expected_active_thread_ids must be an array of thread ids');
+  if (body.expected_live_sessions !== undefined && (!Number.isInteger(body.expected_live_sessions) || body.expected_live_sessions < 0)) throw appError(400, 'expected_live_sessions must be a non-negative integer');
+  const machines = await hub.state.machines();
+  const machine = await settings.canonicalMachine(hub, body.machine, machines);
+  const path = normalizeProjectPath(body.path.trim());
+  const key = settings.projectKey(machine, path);
+  await hub.withProject(key, () => {
+    if (hub.removingProjects.has(key)) throw appError(409, 'This project is already being removed');
+    hub.removingProjects.add(key);
+  });
+  try {
+    const matching = [];
+    for (const thread of await hub.allThreads()) if (thread.project && settings.projectKey(await settings.canonicalMachine(hub, thread.machine, machines), thread.project) === key) matching.push(thread);
+    const active = matching.filter((thread) => !special(thread) && !thread.archived);
+    const leads = matching.filter((thread) => thread.project_lead);
+    const live = [...active, ...(await projectLead.isOn(hub) ? leads : [])].reduce((n, thread) => n + (thread.sessions || []).filter((session) => session.live).length, 0);
+    const ids = active.map((thread) => thread.id).sort();
+    if ((body.expected_active_thread_ids !== undefined && JSON.stringify([...new Set(body.expected_active_thread_ids)].sort()) !== JSON.stringify([...new Set(ids)].sort())) || (body.expected_live_sessions !== undefined && body.expected_live_sessions !== live)) return { status: 409, body: { error: 'Active threads or running agents changed while you were confirming; review the updated count and try again.', active_threads: active.length, active_thread_ids: ids, live_sessions: live } };
+    for (const lead of leads) await hub.withThread(lead.id, async () => { const current = await hub.thread(lead.id); if (current.sessions.some((session) => session.live)) await projectLead.stop(hub, current); });
+    let archived = 0; const failed = [];
+    for (const thread of active) {
+      try {
+        const result = await hub.archive(thread.id);
+        const current = await hub.threadSnapshot(thread.id);
+        if (!current.archived) failed.push({ id: thread.id, title: thread.title || thread.id, reason: result?.pending ? 'waiting for a session to stop' : result?.kept?.some((item) => item.reason === 'rebase in progress') ? 'rebase in progress' : 'could not remove uploads' });
+        else archived++;
+      } catch (error) { failed.push({ id: thread.id, title: thread.title || thread.id, reason: error.message, status: error.status || 502 }); }
+    }
+    if (failed.length) {
+      const offline = failed.every((item) => item.status === 502 || item.status === 504 || (item.status === 404 && /^unknown machine:/i.test(item.reason || '')));
+      return { status: offline ? 502 : 409, body: { error: offline ? 'The machine must be reachable to archive active threads before disconnecting.' : 'Some active threads could not be archived; resolve the problems and try again.', archived, failed } };
+    }
+    await settings.update(hub, async (value) => {
+      const kept = [];
+      for (const entry of value.saved_dirs) if (!entry || settings.projectKey(await settings.canonicalMachine(hub, entry.machine, machines), entry.path) !== key) kept.push(entry);
+      value.saved_dirs = kept;
+      if (!settings.isDisconnected(value, machine, path)) value.disconnected_projects.push({ machine, path });
+    });
+    return { status: 200, body: { ok: true, machine, path, archived } };
+  } finally { hub.removingProjects.delete(key); }
+}
+
 async function newThread(hub, machine) {
   const machines = await hub.state.machines();
   const resolved = await hub.state.resolveMachine(machines, 'hub');
@@ -220,6 +269,10 @@ async function newThread(hub, machine) {
   }
   matching.sort((left, right) => String(right.created_at).localeCompare(String(left.created_at)));
   result.previous = [...new Set(matching.map((thread) => thread.project))];
+  const canonical = await settings.canonicalMachine(hub, machine, machines);
+  const hidden = new Set(value.disconnected_projects.filter((entry) => entry.machine === canonical).map((entry) => entry.path));
+  result.found = result.found.filter((item) => !hidden.has(normalizeProjectPath(item.path)));
+  result.previous = result.previous.filter((item) => !hidden.has(normalizeProjectPath(item)));
   return result;
 }
 
@@ -242,7 +295,9 @@ async function addSavedDir(hub, body) {
   if (duplicate(await settings.load(hub))) throw appError(409, `${name} is already saved for ${machine}`);
   const checked = await threadsModule.checkProject(hub, machine, body.path.trim());
   if (!checked.ok) throw appError(400, `${checked.path || body.path.trim()} ${checked.reason || 'is not usable'} on ${machine}`);
+  const canonical = await settings.canonicalMachine(hub, machine);
   const value = await settings.update(hub, (current) => {
+    current.disconnected_projects = current.disconnected_projects.filter((entry) => !settings.isDisconnected({ disconnected_projects: [entry] }, canonical, checked.path));
     if (duplicate(current)) throw appError(409, `${name} is already saved for ${machine}`);
     current.saved_dirs.push({ name, path: normalizeProjectPath(checked.path), machine });
   });
@@ -939,4 +994,4 @@ async function invokeSettings(hub, method, relPath, body = {}) {
   return { status, body: result };
 }
 
-module.exports = { handle, readBody, send, newThread, listThreads, invokeSettings, HTML_HEADERS, UPLOAD_LIMIT };
+module.exports = { removeProject, handle, readBody, send, newThread, listThreads, invokeSettings, HTML_HEADERS, UPLOAD_LIMIT };

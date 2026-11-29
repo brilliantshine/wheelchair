@@ -148,7 +148,10 @@ async function startAdvance(hub, thread, file) {
   await hub.restartLead(result.id).catch(() => {}); return result;
 }
 async function undo(hub, id) {
-  const result = await hub.withThread(id, async () => {
+  const target = await hub.thread(id);
+  const result = await require('./settings.js').withProject(hub, target.machine, target.project, async () => {
+    await require('./settings.js').projectAdmission(hub, target.machine, target.project);
+    return hub.withThread(id, async () => {
     const thread = await hub.thread(id);
     if (thread.handoff_op) { if (thread.handoff_op.kind !== 'undo') throw appError(409, 'Retry the unfinished import first'); }
     else {
@@ -159,6 +162,7 @@ async function undo(hub, id) {
       return runLocked(hub, thread, false, true);
     }
     return runLocked(hub, thread);
+    });
   });
   await hub.restartLead(id).catch(() => {}); return result;
 }

@@ -306,6 +306,7 @@ function sessionProject(thread) {
 }
 
 async function startSession(hub, thread, input) {
+  if (!thread.assistant) await settingsStore.projectAdmission(hub, thread.machine, thread.project);
   if (thread.project_lead) await projectLead.guard(hub, thread);
   require('./handoff.js').refuseFrozen(hub, thread);
   const role = input.role;

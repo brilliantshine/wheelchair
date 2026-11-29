@@ -44,13 +44,16 @@ function serialize(hub, action) {
 
 function ensure(hub, { machine, path }) {
   return serialize(hub, async () => {
+    const canonical = await settings.canonicalMachine(hub, machine);
+    if (hub.removingProjects?.has(settings.projectKey(canonical, path))) throw appError(409, 'This project is being removed');
+    if (settings.isDisconnected(await settings.load(hub), canonical, path)) throw appError(404, 'no such project');
     if (!await isOn(hub)) throw appError(404, 'project leads are off');
     const [registry, threads] = await Promise.all([hub.machines(), hub.allThreads()]);
     const key = await identity(hub, registry, machine, path);
     const project = (await projects(hub, registry, threads)).get(key);
     if (!project) throw appError(404, 'no such project');
     const existing = await find(hub, registry, threads, key);
-    if (existing) return existing;
+    if (existing) return hub.withThread(existing.id, async () => { const current = await hub.thread(existing.id); await guard(hub, current); if (current.stop_pending) { delete current.stop_pending; await hub.save(current); } return current; });
     const thread = {
       ...require('./threads.js').emptyThread({ project: project.path, machine: project.machine }),
       project_lead: true,
@@ -79,6 +82,8 @@ async function status(hub, id) {
 }
 
 async function message(hub, thread, text) {
+  await guard(hub, thread);
+  if (thread.stop_pending) { delete thread.stop_pending; await hub.save(thread); }
   let lead = [...thread.sessions].reverse().find((item) => item.role === 'lead');
   const first = !lead;
   if (first) {
@@ -127,7 +132,7 @@ function change(hub, on) {
     const threads = (await hub.allThreads()).filter((thread) => thread.project_lead);
     await Promise.all(threads.map((thread) => hub.withThread(thread.id, async () => {
       const current = await hub.thread(thread.id);
-      if (on) { delete current.stop_pending; await hub.save(current); }
+      if (on) { const machine = await settings.canonicalMachine(hub, current.machine); if (!settings.isDisconnected(await settings.load(hub), machine, current.project)) { delete current.stop_pending; await hub.save(current); } }
       else if (!await isOn(hub)) await stop(hub, current);
     })));
   });
@@ -140,17 +145,15 @@ function machineSeen(hub, machine) {
   hub.projectLeadRetries.add(machine);
   setImmediate(async () => {
     try {
-      if (await isOn(hub)) return;
       const registry = await hub.machines();
       const key = await machineKey(hub, registry, machine);
       if (!key) return;
       for (const thread of await hub.allThreads()) {
         if (!thread.project_lead || !thread.stop_pending || await machineKey(hub, registry, thread.machine) !== key) continue;
         await hub.withThread(thread.id, async () => {
-          if (!await isOn(hub)) {
-            const current = await hub.thread(thread.id);
-            if (current.stop_pending) await stop(hub, current);
-          }
+          const current = await hub.thread(thread.id);
+          const canonical = await settings.canonicalMachine(hub, current.machine, registry);
+          if (current.stop_pending && (!await isOn(hub) || settings.isDisconnected(await settings.load(hub), canonical, current.project))) await stop(hub, current);
         });
       }
     } catch {} finally { hub.projectLeadRetries.delete(machine); }
@@ -158,11 +161,15 @@ function machineSeen(hub, machine) {
 }
 
 async function guard(hub, thread) {
-  if (thread.project_lead && !await isOn(hub)) throw appError(404, 'project leads are off');
+  if (!thread.project_lead) return;
+  const canonical = await settings.canonicalMachine(hub, thread.machine);
+  if (hub.removingProjects?.has(settings.projectKey(canonical, thread.project))) throw appError(409, 'This project is being removed');
+  if (settings.isDisconnected(await settings.load(hub), canonical, thread.project)) throw appError(409, 'this project is disconnected');
+  if (!await isOn(hub)) throw appError(404, 'project leads are off');
 }
 
 async function inboundRefusal(hub) {
   return `a project lead takes messages only from ${(await settings.load(hub)).user_name || 'the user'}`;
 }
 
-module.exports = { isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, inboundRefusal };
+module.exports = { stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, inboundRefusal };

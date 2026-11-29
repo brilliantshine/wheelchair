@@ -81,6 +81,26 @@ test('Antigravity screens, hooks, binding and command', () => {
     const sample = `${pane}\npaste the authorization code below`;
     const parsed = a.parseLogin(sample); assert.match(parsed.url, /^https:\/\/accounts\.google\.com\//); assert.equal(parsed.wantsCode, true);
   }
+  const indentedWrap = [
+    ' Your browser should open automatically. If not:',
+    '',
+    ' https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=123&code_challenge=AAA   ',
+    ' BBB&code_challenge_method=S256&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback',
+    ' &response_type=code&scope=openid+email&state=XYZ123',
+    '',
+    " If you aren't automatically redirected, paste the authorization code below:",
+  ].join('\n');
+  assert.deepEqual(a.parseLogin(indentedWrap), {
+    url: 'https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=123&code_challenge=AAABBB&code_challenge_method=S256&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&scope=openid+email&state=XYZ123',
+    code: null,
+    wantsCode: true,
+  });
+  const unindentedWrap = 'https://accounts.google.com/o/oauth2/auth?a=1\n&b=2\n────────\nIf you want more';
+  assert.deepEqual(a.parseLogin(unindentedWrap), {
+    url: 'https://accounts.google.com/o/oauth2/auth?a=1&b=2',
+    code: null,
+    wantsCode: false,
+  });
   const steps = { 'login-menu.txt': ['method', ['Enter']], 'onboard-1-theme.txt': ['theme', ['Enter']], 'onboard-2-data.txt': ['data', ['Enter', 'Down', 'Right', 'Enter']], 'onboard-3-trust.txt': ['trust', ['Enter']] };
   for (const [name, [step, keys]] of Object.entries(steps)) assert.deepEqual(a.loginPrompt(fixture(name)), { step, keys });
   for (const name of ['idle.txt', 'login-link-joined.txt']) assert.equal(a.loginPrompt(fixture(name)), null);
