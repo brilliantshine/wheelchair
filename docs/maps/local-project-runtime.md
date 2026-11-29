@@ -1,5 +1,7 @@
 # Map: local project runtime
 
+> Project catalog and removal-related paths were rechecked against `d42af89f3efc1b7a064b742f7bf345d05bd90410`; see [project catalog and retained state](project-catalog-removal.md). Other claims below retain their stated checked commits.
+
 Checked against: `4cfa20cd5aafa0418afabb829c9a4c73430a435f` (origin/main and worktree HEAD).
 Files covered: `machine/adapters/`, `machine/service.js`, `machine/lib/aside-turns.js`, `viewer/app/state.js`, `viewer/app/settings.js`, `viewer/app/sessions.js`, `viewer/app/routes.js`, `viewer/app/threads.js`, `viewer/pages/thread.js`, `install.sh`, `protocol/app/verifier.md`, `protocol/app/cards-lead.md`.
 
