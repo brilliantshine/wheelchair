@@ -9,6 +9,12 @@ verified-by:
   - round: 1
     lane: gpt / gpt-6.2-sol
     checks: standard / gpt-6.1-terra (T1-T4), standard / claude-sonnet-5-5 (T5)
+  - round: 2
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1-T4), standard / claude-sonnet-5-5 (T5), light / gpt-6-luna (R1-1), standard / claude-sonnet-5-5 (R1-2), light / claude-haiku-5-5 (R1-3)
+  - round: 2
+    lane: gpt / gpt-6.2-sol
+    checks: standard / gpt-6.1-terra (T1-T4), standard / claude-sonnet-5-5 (T5), light / gpt-6-luna (R1-1), standard / claude-sonnet-5-5 (R1-2), light / claude-haiku-5-5 (R1-3)
 ---
 
 # Completion Report — Rename graphs to artifacts
@@ -119,3 +125,9 @@ RESULT 67 passed, 0 failed
 - **R1-2** (`claude / claude-sonnet-5-5`): added two end-to-end rolling-upgrade tests in `viewer/test/app-spot-comment.spec.js:488-544` covering legacy `diagram` mockup and legacy `image.mockup.graph` resolving under `artifacts/` through hub canonicalization, live iframe URL, spot-comment path, and archived `&dir=artifacts` render (using `makeTemp`). Validated: `npm --prefix viewer run test:browser -- app-spot-comment.spec.js` (`48/48` Chromium + Firefox).
 - **R1-3** (`claude / claude-haiku-5-5`): added `'app-pictures.spec.js'` to `viewer/test/firefox-specs.js:27` per `CONTRIBUTING.md:93`. Validated: `node --test viewer/test/playwright-projects.test.js` (`2/2`) and `npm --prefix viewer run test:browser -- app-pictures.spec.js` (`18/18` Chromium + Firefox).
 - Rare path accepted into `PLAN.md` Accepted Risks (`verification-1`): explicit invalid `?dir=` query param on standalone viewer archive URL (`viewer/index.html:307`).
+
+### Remediation 2 (after Attempt 2 on `c396cf0b74d27154198327686f13b03820fa061e`)
+
+- **R2-1** (`gpt / gpt-6-luna`): clarified `protocol/app/lead.md:1078` so revising a pre-upgrade flow in `graphs/` keeps its existing `diagram` card (or posts a legacy `diagram` card rather than an `artifact` card). Validated: `node --test viewer/test/protocol-rules.test.js` (`47/47`).
+- **R2-2** (`gpt / gpt-6-luna`): added compatibility note under `### image` in `protocol/app/cards.md:126` (`For a pre-upgrade mockup stored under graphs/, use {graph, width, height}.`). Validated: `node --test viewer/test/protocol-rules.test.js` (`47/47`).
+- **R2-3** (`claude / claude-haiku-5-5`): guarded `page.unrouteAll({ behavior: 'ignoreErrors' })` with `.catch(() => {})` in `viewer/test/app-pictures.spec.js:12` (matching `viewer/test/theme-rendering.spec.js:26`). Validated: `npm --prefix viewer run test:browser -- app-pictures.spec.js` (`18/18` Chromium + Firefox).
