@@ -323,3 +323,4 @@ flowchart TD
 - 2026-11-29 — T2 accepted (band: self): posted 3 build screenshots (`image` cards with mockups), merged `wc-f13730ee60ce-w4`, 345 passed / 30 skipped Playwright tests (Chromium + Firefox) and 12/12 `playwright-projects`/`app-pages` tests pass. Set `status: verifying`, wrote `COMPLETION.md`.
 - 2026-11-29 — Choice: R1-2, `viewer/pages/projects.js`: appended `<title || id>: <reason>` entries joined by `; ` after a space on any non-OK response carrying `body.failed`.
 - 2026-11-29 — R1-2 accepted (band: self): merged `wc-f13730ee60ce-w7`, 18/18 Chromium + Firefox Playwright tests pass.
+- 2026-11-29 — R1-1 accepted (band: self): merged `wc-f13730ee60ce-w6`, 147/147 Node tests pass. Starting verification attempt 2.
