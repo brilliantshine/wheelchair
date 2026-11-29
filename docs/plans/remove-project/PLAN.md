@@ -1,6 +1,6 @@
 ---
 slug: remove-project
-status: verifying
+status: done
 created: 2026-11-29
 ---
 
