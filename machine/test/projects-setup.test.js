@@ -56,9 +56,17 @@ test('discovery, browse and destination stay contained', async () => {
   assert.equal(result.parent, null);
   await assert.rejects(p.resolveDestination('../escape', root));
   await assert.rejects(
+    p.resolveDestination('a//b', root),
+    (e) => e.status === 400,
+  );
+  await assert.rejects(
     p.resolveDestination(path.join(root, 'metadata', 'new'), root),
   );
   assert.equal(await p.resolveDestination('new', root), path.join(root, 'new'));
+  assert.equal(
+    await p.resolveDestination('widget/', root),
+    path.join(root, 'widget'),
+  );
 });
 test('duplicate checks do not match a previous-only checkout to itself', async () => {
   const root = await makeTemp('projects-');
