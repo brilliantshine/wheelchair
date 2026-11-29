@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: How should concurrent full runs on the same machine be coordinated?
-- **Context:** Today `test-support/full-run.sh` starts `viewer-browser` (up to 8 workers) alongside uncapped `node --test` (default 15 workers on a 16-core machine). When 2+ threads verify at once, they pile 40+ processes onto 16 cores and crawl.
-- **Options:**
-  - `queue` — Queue full runs one at a time with a machine-wide lock (automatically released if a run is killed), while capping CPU per run so 3–4 other threads' agents and targeted checks stay responsive.
-  - `split` — Allow up to 2 full runs side by side by splitting both browser workers and `node --test` concurrency across active runs (still queuing a 3rd).
-- **Recommendation:** `queue` — One full run at a time with capped CPU finishes predictably without thrashing or load-induced flakes, and leaves steady headroom for 3–4 other threads.
-
 ### Overlap with 39c41c57c986 (Rework Features into Projects): edits 9 browser spec files under `viewer/test/`
 - **Context:** Active thread `39c41c57c986` ("Rework Features into Projects", currently verifying) edits `app-new-thread.spec.js`, `app-project-tools.spec.js`, `app-settings.spec.js`, `app-ui.spec.js`, `app-verification-options.spec.js`, `app-views.spec.js`, `background-rendering.spec.js`, `firefox-specs.js`, and `theme-rendering.spec.js` (none of `test-support/` or `viewer/test/helpers/`).
 - **Options:** Keep the plan as it is (we may merge around those specs if it lands first) or leave those 9 specs out of this plan for now.
@@ -56,10 +49,13 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 |---|----------|-----------|--------|
 | D1 | Plan mode is `thorough` | Reusing servers and queuing runs across threads can cause sneaky flakiness if isolation or lock-cleanup edge cases are skipped | user |
 | D2 | Keep tests local (no GitHub CI offload) and preserve all existing test coverage | User chose local Option 1 + Option 2 and IDEA.md keeps all current checks including Firefox specs | user |
+| D3 | Queue concurrent `full-run.sh` runs one at a time via a machine-wide lock, and cap per-run CPU (`node --test --test-concurrency` + browser workers) | Prevents 2+ verifying threads from piling 40+ processes onto 16 cores and keeps 3–4 other threads responsive | user |
 
 ## Spec
 
-*(Grows as decisions land.)*
+### 1. Multi-thread CPU control and full-run queue (draft — grows as remaining decisions land)
+- `test-support/full-run.sh` acquires a machine-wide lock (auto-released by the OS if the process exits or is killed) before running suites, printing a clear waiting message while queued and handling TERM/HUP cleanly while waiting.
+- Cap `node --test --test-concurrency` in `test-support/full-run.sh`, `machine/test/run.sh`, and standalone `viewer/package.json` / `test-support/pick-tests.js` Node runs, and cap solo browser workers in `test-support/browser-workers.js` so one full run leaves CPU headroom for 3–4 other threads.
 
 ## Accepted Risks
 
