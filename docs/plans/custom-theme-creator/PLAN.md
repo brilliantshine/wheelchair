@@ -1,6 +1,6 @@
 ---
 slug: custom-theme-creator
-status: ready-for-review
+status: approved
 created: 2026-11-29
 ---
 
@@ -43,6 +43,19 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 - `docs/plans/custom-theme-creator/artifacts/theme-creator-desktop.html` — Settings → You, Theme card with built-in presets, saved custom themes, and inline Custom Theme Creator open (`1280 × 900`).
 - `docs/plans/custom-theme-creator/artifacts/theme-creator-phone.html` — Settings → You, Theme card with inline Custom Theme Creator moved to the top (`order: -1` at `<= 700px`) and stacked for mobile (`390 × 844`).
+
+### Flow
+
+```mermaid
+flowchart LR
+  UI["Settings -> You Theme card"] -->|"New / Edit (clean state)"| Creator["Inline Creator (Dark & Light 5-color draft)"]
+  Creator -->|"Live preview (token-owned)"| Palette["theme-palette.js (deriveSurfaces + bidirectional accessible)"]
+  Palette -->|"68 CSS vars + low-contrast safeguard"| Page["Current page + preview strip"]
+  Creator -->|"Save theme (PUT + revision)"| Hub["viewer/app/theme.js (32 KiB limit, queued atomic write)"]
+  Hub -->|"409 conflict"| Retry["Load latest & retry / Reset"]
+  Hub -->|"200 saved"| Cache["localStorage wc-theme-v1"]
+  Cache -->|"Pre-paint + storage/poll sync"| AllPages["App pages, doc.html, index.html"]
+```
 
 ### 1. Hub Storage, Validation & API (`viewer/app/theme.js`, `viewer/app/settings.js`, `viewer/app/API.md`)
 
@@ -161,7 +174,7 @@ Expose on `window.wcThemePalette` / `module.exports` (in addition to existing ex
     - Select `core = customEntry[resolvedMode]`.
     - Compute `surfaces = deriveSurfaces(core, resolvedMode)`.
     - Compute `effectiveAccent = validHex(theme.accent) ? theme.accent : core.accent`.
-    - Compute `semantic` (same dark/light `statusKeys`, with light `--term-bg` falling back to `surfaces['--figure']`).
+    - Compute `semanticMode = luminance(core.bg) < 0.5 ? 'dark' : 'light'` and `semantic` from `status[semanticMode]` (with light `--term-bg` falling back to `surfaces['--figure']`), so status colors (`--good-text`, `--warn`, `--bad-text`) stay readable even when a user puts a light background in a Dark variant.
     - Call `deriveAccent` and `buildGraphVars` with their existing signatures (`viewer/pages/theme-palette.js:272,285`), enabling bidirectional lightness search in `accessible(color, surfaces, floor, mode, fallback, bidirectional)` when `presetId` is a custom theme (i.e., `CUSTOM_ID_RE.test(presetId)` — built-in presets keep `bidirectional = false` so existing preset outputs are unchanged):
       - `derived = deriveAccent(effectiveAccent, resolvedMode, surfaces, customEntry.id)`
       - `graphVars = buildGraphVars(customEntry.id, resolvedMode, effectiveAccent, surfaces, semantic, derived)`
@@ -292,7 +305,7 @@ Creator contents:
 ### 7. Validation Commands
 
 1. `node --test viewer/test/theme.test.js`
-   Covers: `theme.js` normalization (missing `custom` -> `[]`, missing custom preset -> `'default'`, invalid custom entries -> default), `PUT` validation (32 KiB limit / 413, 24-theme cap, duplicate IDs, trimmed/invalid names, uppercase hex lowercasing, 4-key legacy `PUT` preserving `custom`, 5-key `PUT`, unchanged-save no-op, 409 conflict), and `theme-palette.js` (`deriveSurfaces` asserting the exact reference hex values for Default Dark & Default Light, verifying all 12 built-in preset/polarity pairs, a light-background custom palette in Dark mode (`bg: '#ffffff', panel: '#ffffff', ink: '#767676', line: '#cccccc', accent: '#aaaaaa'`), AND a reverse-pass fixture in Dark mode (`bg: '#b0b0b0', panel: '#b0b0b0', ink: '#454545', line: '#cccccc'`) satisfy `contrast(--ink-2, s) >= 4.5`, `contrast(--dim, s) >= 4.5`, and `contrast(--idle, s) >= 3.0` for `s` in `[--bg, --panel, --panel-2]`, plus verifying bidirectional custom accent/graph derivation on the white-Dark fixture gives `--accent-text` and `--graph-child-text` >= 4.5:1 against `--bg`, `--panel`, `--accent-chip` and preserves hue instead of falling back to `--ink` when a darker shade passes, `extractCoreColors`, `evaluateCustomContrast` including `Math.min` border check on `#2a2f38`, custom `resolveTheme` producing all 68 CSS vars, and fallback on missing ID).
+   Covers: `theme.js` normalization (missing `custom` -> `[]`, missing custom preset -> `'default'`, invalid custom entries -> default), `PUT` validation (32 KiB limit / 413, 24-theme cap, duplicate IDs, trimmed/invalid names, uppercase hex lowercasing, 4-key legacy `PUT` preserving `custom`, 5-key `PUT`, unchanged-save no-op, 409 conflict), and `theme-palette.js` (`deriveSurfaces` asserting the exact reference hex values for Default Dark & Default Light, verifying all 12 built-in preset/polarity pairs, a light-background custom palette in Dark mode (`bg: '#ffffff', panel: '#ffffff', ink: '#767676', line: '#cccccc', accent: '#7aa8d9'`), AND a reverse-pass fixture in Dark mode (`bg: '#b0b0b0', panel: '#b0b0b0', ink: '#454545', line: '#cccccc'`) satisfy `contrast(--ink-2, s) >= 4.5`, `contrast(--dim, s) >= 4.5`, and `contrast(--idle, s) >= 3.0` for `s` in `[--bg, --panel, --panel-2]`, plus verifying bidirectional custom accent/graph derivation on the white-Dark chromatic fixture gives `--accent-text` >= 4.5:1 against `--bg`/`--panel`/`--accent-chip`, `--graph-child-stroke` >= 3.0:1 and different from `--ink`, and `semantic` uses light status tokens on light `core.bg`, `extractCoreColors`, `evaluateCustomContrast` including `Math.min` border check on `#2a2f38`, custom `resolveTheme` producing all 68 CSS vars, and fallback on missing ID).
 2. `npm --prefix viewer run test:browser -- theme-editor.spec.js theme-rendering.spec.js`
    Runs in both Chromium and Firefox (`viewer/test/firefox-specs.js`). Covers:
    - Creating a custom theme from a preset, switching Dark/Light variants in the creator with live preview, low-contrast non-blocking warning and `.theme-low-contrast` legibility safeguard (asserting computed text contrast >= 4.5:1 on labels, `Cancel`, `Reset`, and the contrast warning on BOTH all-white `#ffffff` AND all-black `#000000` Dark palettes), saving and activating (with all creator controls and `Cancel` disabled while the save request is in flight).
@@ -313,6 +326,8 @@ Creator contents:
 |------|--------------|-------|
 | Unpaired UTF-16 surrogates in 24 max-length custom theme names could serialize to ~11.7 KiB JSON instead of ~8.8 KiB. | Rare path (`realism.md`): ordinary keyboard input never produces unpaired surrogates, and ~11.7 KiB is still well below the 32 KiB `PUT` limit and `localStorage` limits. | review-round-3 |
 | Derived muted text tokens (`--ink-2`, `--dim`, `--idle`) mix `bg` and `ink`, so starting from a built-in preset and saving unchanged shifts those muted hues 8–30 RGB units toward neutral compared to hand-tuned preset muted shades. | Intentional continuous derivation from the 5 core colors with readability floors (`>= 4.5:1` / `>= 3.0:1`), avoiding a discontinuous snap when a user tweaks a single core color. | review-round-4 |
+| `Load latest & retry` on a `create` draft when another tab concurrently filled the custom list to 24 themes gets a `400` on retry until a slot is freed. | Rare path (`realism.md`): requires 23 existing custom themes plus a simultaneous 24th-theme save in a second tab; the draft stays open with the inline error and no work is lost. | review-round-6 |
+| After `409` + `Load latest & retry` in `edit` mode, if another tab concurrently edited the exact same theme's accent AND set a newer outer accent override while this tab only edited another color, comparing against `v.baseSaved` may clear the outer override. | Rare path (`realism.md`): requires two tabs concurrently editing different fields of the exact same theme plus an outer accent override; worst outcome is re-selecting the accent override. | review-round-6 |
 
 ## Check Once Built
 
@@ -419,12 +434,18 @@ Creator contents:
 
 ### Round 6 — 2026-11-29
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 5:**
 - Spec §2 & §7: enabled bidirectional `accessible()` search for custom themes in `deriveAccent`/`buildGraphVars` (preserving built-in presets unchanged), added reverse-pass fixture (`bg:#b0b0b0, panel:#b0b0b0, ink:#454545, line:#cccccc` in Dark mode) and white-Dark accent/graph contrast checks.
 - Spec §4 & §7: added explicit `conflictNotice` in `Load latest & retry` when another tab edited the same theme; specified non-409 delete failure re-enables confirmation controls; added tests for both and for held delete `PUT` lock.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Custom light-in-dark palette used dark `status[resolvedMode]` tokens on white bg (`--bad-text` 2.27:1). | upheld | Computed `semanticMode = luminance(core.bg) < 0.5 ? 'dark' : 'light'` for custom themes in Spec §2 and added check in Spec §7. |
+| mechanics | major | `Load latest & retry` on `create` when another tab simultaneously filled the 24-theme cap gets `400`. | accepted-risk | Rare path (`realism.md`): recorded in Accepted Risks (`review-round-6`); draft stays open with inline error. |
+| mechanics | major | After `409` + `Load latest & retry` in `edit` mode, concurrent same-theme accent + outer-override edit across two tabs may clear outer override. | accepted-risk | Rare path (`realism.md`): recorded in Accepted Risks (`review-round-6`). |
+| mechanics | minor | White-Dark fixture used grayscale `#aaaaaa` accent and checked `--graph-child-text` instead of `--graph-child-stroke`. | upheld | Switched fixture accent to chromatic `#7aa8d9` and asserted `--graph-child-stroke` >= 3.0:1 and distinct from `--ink` in Spec §7. |
 
 ## Prior Work
 
@@ -445,3 +466,4 @@ Creator contents:
 - 2026-11-29: Round 3 review complete (9 counted findings: 0 blocking, 5 major, 4 minor; 1 rare-path accepted risk). All 9 upheld and fixed in Spec (including Decision #10 simplification). Review budget (3 rounds) reached; posting `needs` card before starting Round 4.
 - 2026-11-29: Collin confirmed Decision #11 (simple flow + readability safeguards), resetting review budget. Round 4 review complete (4 findings: 0 blocking, 3 major upheld and fixed, 1 minor recorded as accepted risk). Starting Round 5.
 - 2026-11-29: Round 5 review complete (5 findings: 0 blocking, 3 major, 2 minor). All 5 upheld and fixed in Spec. Starting Round 6.
+- 2026-11-29: Round 6 review CLEAN (0 blocking, 0 upheld majors; 2 rare-path accepted risks recorded; 2 minor findings upheld and fixed). Added Mermaid flow diagram, ran Ready check (`wc.js session list` ok, `codex/preflight.sh` fresh with 109h remaining), set `status: approved`, and posting approval card.
