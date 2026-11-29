@@ -79,6 +79,26 @@
 .proj-verify-row .note:empty { display: none; }
 .proj-legend { padding: 10px 16px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.6; color: var(--dim); }
 .proj-legend b { color: var(--ink-2); font-weight: 600; }
+/* Removing the project from Wheelchair, at the bottom of its Settings tab. */
+.proj-remove { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.proj-remove h2 { font-size: 16px; }
+.proj-remove-box { display: flex; flex-direction: column; gap: 10px; margin-top: 3px; padding: 12px 16px; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.proj-remove-body { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; }
+.proj-remove-body.confirm { gap: 10px; }
+.proj-remove-body p, .proj-remove-box > p { margin: 0; }
+.proj-remove-body strong { font-size: 14px; font-weight: 600; color: var(--ink); }
+.proj-remove-body ul { margin: 0; padding-left: 19px; line-height: 1.6; }
+.proj-remove-body .proj-remove-safe { color: var(--ink); }
+.proj-remove-body .proj-remove-note { font-size: 12px; color: var(--dim); }
+.proj-remove-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.view .proj-remove button { min-height: 36px; padding: 7px 14px; border-radius: 8px; font-size: 13px; }
+@media (max-width: 700px) {
+  .proj-remove-box { padding: 16px; }
+  .proj-remove-actions { width: 100%; }
+  .view .proj-remove button { min-height: 44px; }
+  .proj-remove-actions button { flex: 1; }
+}
+
 /* Project tools keeps its Settings styling (.panel), without the page-column box around it. */
 .view .proj-tools.panel { display: block; flex: none; max-width: none; padding: 0; }
 .view .proj-tools.panel .pt .lede { margin: 5px 0 0; font-size: 12px; line-height: 1.5; color: var(--dim); }
@@ -95,7 +115,7 @@
 .proj-picker:focus-within { outline: 2px solid var(--accent-vis); outline-offset: 1px; }
 .proj-picker:has(select:disabled) { opacity: .5; }
 
-.background-active :is(.proj-head, .proj-verify, .proj-tools .pt-head-group, .proj-tools .pt-view > :not(:empty)) {
+.background-active :is(.proj-head, .proj-verify, .proj-remove, .proj-tools .pt-head-group, .proj-tools .pt-view > :not(:empty)) {
   background-color: var(--bg);
   padding: 14px 16px;
   border-radius: 14px;

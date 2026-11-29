@@ -83,8 +83,11 @@ async function createThread(hub, input) {
     const title = truncateTitle(named.split(/\r?\n/, 1)[0], 60);
     if (title) thread.title = title;
   }
-  await hub.save(thread);
-  await hub.state.addProject(thread.project);
+  await require('./settings.js').withProject(hub, thread.machine, thread.project, async () => {
+    await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
+    await hub.save(thread);
+    await hub.state.addProject(thread.project);
+  });
   if (isStub) return thread;
   let lead;
   try { lead = await hub.withThread(thread.id, async () => {
@@ -116,8 +119,11 @@ async function createStub(hub, parent, card) {
     depends_on_parent: card.depends_on_parent,
     commits: card.commits || [],
   };
-  card.thread_id = child.id;
-  await hub.withThread(child.id, () => hub.save(child));
+  await require('./settings.js').withProject(hub, child.machine, child.project, async () => {
+    await require('./settings.js').projectAdmission(hub, child.machine, child.project);
+    card.thread_id = child.id;
+    await hub.withThread(child.id, () => hub.save(child));
+  });
   return child;
 }
 
@@ -144,6 +150,7 @@ async function openStub(hub, id, input = {}) {
 
 async function restartLead(hub, id, by) {
   const thread = await hub.thread(id);
+  if (!thread.assistant) await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
   if (by === 'assistant' && thread.archived) throw appError(409, 'this thread is archived');
   require('./handoff.js').refuseFrozen(hub, thread);
   const liveLead = thread.sessions.some((session) => session.role === 'lead' && session.live);

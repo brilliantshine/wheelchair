@@ -46,6 +46,8 @@ class Hub {
     this.lastSeen = new Map();
     this.seenSaved = new Map();
     this.threadLocks = new Map();
+    this.projectLocks = new Map();
+    this.removingProjects = new Set();
     this.runningHandoffOps = new Set();
     this.uploadsInFlight = new Map();
     this.handoffStatus = new Map();
@@ -163,6 +165,13 @@ class Hub {
       if (this.threadLocks.get(id) === retained) this.threadLocks.delete(id);
     });
     this.threadLocks.set(id, retained);
+    return work;
+  }
+  withProject(key, operation) {
+    const previous = this.projectLocks.get(key) || Promise.resolve();
+    const work = previous.catch(() => {}).then(operation);
+    const retained = work.catch(() => {}).finally(() => { if (this.projectLocks.get(key) === retained) this.projectLocks.delete(key); });
+    this.projectLocks.set(key, retained);
     return work;
   }
   async withChatThread(id, operation) {

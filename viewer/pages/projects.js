@@ -34,6 +34,7 @@
 
   let features = null;      // the last accepted /features
   let threads = [];
+  let threadsLoaded = false;
   let groups = [];          // the last successful /sessions
   let sessionsSettled = false;
   let sessionsOk = false;
@@ -60,6 +61,12 @@
   let busy = false;         // a Project tools save is in flight: no project switching
   let mounted = null;       // { key, handle }
   let movedNotice = !selection && params.get('from') === 'tools';
+  // The inline "Remove project" confirmation, and the key of the removal now in flight.
+  let removal = { open: false, error: '' };
+  let removing = '';
+  let removeGen = 0;        // moves when a removal starts or ends: older /settings polls are dropped
+  const locked = () => busy || Boolean(removing); // no project switching
+  const resetRemoval = () => { removal = { open: false, error: '' }; };
 
   const canon = (machine) => (!machine || machine === 'hub' || hubAliases.has(machine) ? 'hub' : machine);
   const machineName = (machine) => (machine === 'hub' ? hubName || 'hub' : machine);
@@ -76,7 +83,8 @@
   }
 
   function select(next) {
-    if (busy) return;
+    if (locked()) return;
+    resetRemoval();
     selection = next;
     aliasPending = false;
     tab = selection ? tab : 'work';
@@ -87,7 +95,7 @@
 
   // Switching project from the sidebar or selector opens its Work tab.
   function choose(entry) {
-    if (busy) return;
+    if (locked()) return;
     const same = entry && selection && keyOf(entry.machine, entry.path) === keyOf(selection.machine, selection.path);
     if (!same) tab = 'work';
     select(entry ? { machine: entry.machine, path: entry.path } : null);
@@ -102,12 +110,31 @@
   }
   const threadKey = (t) => (t && t.project ? keyOf(canon(t.machine), t.project) : null);
 
+  // Projects removed from Wheelchair. The one being removed right now stays until the hub answers.
+  function disconnectedKeys() {
+    const keys = new Set((settings?.disconnected_projects || []).map((d) => keyOf(canon(d.machine), d.path)));
+    keys.delete(removing);
+    return keys;
+  }
+
+  // The selected project was removed elsewhere (another tab): fall back to All projects.
+  function dropDisconnected() {
+    if (!selection || !disconnectedKeys().has(keyOf(canon(selection.machine), selection.path))) return;
+    selection = null;
+    aliasPending = false;
+    tab = 'work';
+    resetRemoval();
+    syncUrl();
+  }
+
   function buildCatalog(byId) {
     const entries = new Map();
+    const disconnected = disconnectedKeys();
     const touch = (machine, rawPath) => {
       const path = normPath(rawPath);
       if (typeof path !== 'string' || !path) return null;
       const key = keyOf(machine, path);
+      if (disconnected.has(keyOf(canon(machine), path))) return null;
       if (!entries.has(key)) entries.set(key, { key, machine, path, saved: '', active: 0, needs: 0 });
       return entries.get(key);
     };
@@ -177,7 +204,7 @@
 
   function renderSideProjects(catalog) {
     const selected = selection ? keyOf(selection.machine, selection.path) : '';
-    paint('projects', [catalog, selected, busy], () => {
+    paint('projects', [catalog, selected, locked()], () => {
       const root = $('side-projects');
       const focused = root.contains(document.activeElement) ? document.activeElement.dataset.key : null;
       const row = (entry, label, sub, active, needs) => {
@@ -186,7 +213,7 @@
         button.type = 'button';
         button.dataset.key = key;
         if (entry) { button.dataset.machine = entry.machine; button.dataset.path = entry.path; button.title = entry.path; }
-        button.disabled = busy;
+        button.disabled = locked();
         button.setAttribute('aria-pressed', String(selected === key));
         const name = el('span', 'side-name', label);
         if (sub) name.append(el('small', 'side-sub', sub));
@@ -206,7 +233,7 @@
     const selected = selection ? keyOf(selection.machine, selection.path) : '';
     const options = catalog.list.map((e) => [e.key, e.sub ? `${e.label} · ${e.sub}` : e.label]);
     const current = catalog.list.find((e) => e.key === selected);
-    paint('picker', [options, selected, busy, current && (current.sub || machineName(current.machine))], () => {
+    paint('picker', [options, selected, locked(), current && (current.sub || machineName(current.machine))], () => {
       const picker = $('project-picker');
       picker.replaceChildren(...[['', 'All projects'], ...options].map(([value, text]) => {
         const option = el('option', '', text);
@@ -214,7 +241,7 @@
         return option;
       }));
       picker.value = selected;
-      picker.disabled = busy;
+      picker.disabled = locked();
       $('picker-name').textContent = current ? current.label : 'All projects';
       $('picker-sub').textContent = current ? `· ${current.sub || machineName(current.machine)}` : '';
     });
@@ -360,6 +387,7 @@
     $('project-machine').textContent = machineName(selection.machine);
     for (const button of document.querySelectorAll('.proj-tabs [role="tab"]')) {
       button.setAttribute('aria-selected', String(button.dataset.tab === tab));
+      button.disabled = Boolean(removing);
     }
   }
 
@@ -433,6 +461,115 @@
     });
   }
 
+  // ---- remove project -------------------------------------------------------------------
+
+  // What removing the selected project would stop and archive, as the hub counts it.
+  function removalImpact() {
+    const key = keyOf(canon(selection.machine), selection.path);
+    const mine = threads.filter((t) => !t.assistant && threadKey(t) === key);
+    const active = mine.filter((t) => !t.project_lead && !t.archived);
+    const live = [...active, ...mine.filter((t) => t.project_lead)]
+      .reduce((n, t) => n + (t.sessions || []).filter((s) => s.live === true).length, 0);
+    return { activeThreadIds: active.map((t) => t.id).sort(), liveSessions: live };
+  }
+
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  function renderRemove(catalog) {
+    if (!selection) return;
+    const ready = threadsLoaded && Boolean(settings) && sessionsSettled && !aliasPending;
+    $('remove-idle').hidden = removal.open;
+    $('remove-confirm').hidden = !removal.open;
+    $('remove-open').disabled = !ready || locked();
+    $('remove-error').hidden = !removal.error;
+    if ($('remove-error').textContent !== removal.error) $('remove-error').textContent = removal.error;
+    $('remove-cancel').disabled = Boolean(removing);
+    $('remove-go').disabled = !ready || locked();
+    $('remove-go').textContent = removing ? 'Removing…' : 'Remove project';
+    // While the request is in flight the copy stays as it was confirmed.
+    if (!removal.open || removing) return;
+    const entry = catalog.list.find((e) => e.key === keyOf(selection.machine, selection.path));
+    const { activeThreadIds, liveSessions } = removalImpact();
+    const count = activeThreadIds.length;
+    const items = [];
+    if (count) {
+      if (liveSessions) items.push(`Stop ${plural(liveSessions, 'running agent')}.`);
+      items.push(`Stop and archive ${plural(count, 'active thread')}.`);
+      items.push('Archiving saves any uncommitted thread work to its branch and removes Wheelchair\'s thread worktrees.');
+    } else if (liveSessions) {
+      items.push(`Stop the project lead (${plural(liveSessions, 'running agent')}).`);
+    }
+    items.push('Remove the project from Projects.');
+    $('remove-title').textContent = `Remove ${entry.label} from Wheelchair?`;
+    $('remove-summary').textContent = `This project has ${count ? plural(count, 'active thread') : 'no active threads'}. Removing it will:`;
+    paint('remove-impact', items, () => $('remove-impact').replaceChildren(...items.map((text) => el('li', '', text))));
+    removal.expected = { expected_active_thread_ids: activeThreadIds, expected_live_sessions: liveSessions };
+  }
+
+  // The hub removed it: forget it here at once, then let the polls confirm.
+  function forgetProject(res) {
+    const machine = canon(res.machine);
+    const path = normPath(res.path);
+    const same = (m, p) => canon(m) === machine && normPath(p) === path;
+    const gone = settings.disconnected_projects || [];
+    settings = {
+      ...settings,
+      disconnected_projects: gone.some((d) => same(d.machine, d.path)) ? gone : [...gone, { machine: res.machine, path: res.path }],
+      saved_dirs: (settings.saved_dirs || []).filter((d) => !same(d.machine, d.path)),
+    };
+    for (const [name, found] of discovery) {
+      if (canon(name) !== machine) continue;
+      found.found = found.found.filter((item) => normPath(item.path) !== path);
+      found.previous = found.previous.filter((p) => normPath(p) !== path);
+    }
+  }
+
+  async function removeProject() {
+    if (!selection || locked() || !removal.open) return;
+    const target = { machine: selection.machine, path: selection.path };
+    const sent = { ...target, ...removal.expected };
+    removing = keyOf(canon(target.machine), target.path);
+    removal.error = '';
+    writeGen += 1;
+    removeGen += 1;
+    refreshView();
+    let result = null;
+    let failure = '';
+    try {
+      const response = await fetch(`${API}/projects/remove`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(sent),
+      }).catch(() => { throw new Error('Could not reach the hub.'); });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const summary = body.error || body.detail || body.message || `http ${response.status}`;
+        const blocked = (Array.isArray(body.failed) ? body.failed : [])
+          .map((f) => `${f.title || f.id}: ${f.reason}`).join('; ');
+        throw new Error(blocked ? `${summary} ${blocked}` : summary);
+      }
+      result = { machine: body.machine || target.machine, path: body.path || target.path };
+    } catch (e) {
+      failure = e.message;
+    }
+    writeGen += 1;
+    removeGen += 1;
+    removing = '';
+    if (result) {
+      forgetProject(result);
+      selection = null;
+      tab = 'work';
+      resetRemoval();
+      syncUrl();
+      loadSettings();
+    } else {
+      removal.error = failure;
+      // The hub may have committed before the answer was lost: reread on the next poll.
+      lastSettingsRev = null;
+    }
+    refreshView();
+    loadThreads();
+    loadFeatures();
+  }
+
   // ---- project tools --------------------------------------------------------------------
 
   // One mount per selected project, made when its Settings tab is first shown and kept (hidden)
@@ -463,6 +600,7 @@
   }
 
   function refreshView() {
+    dropDisconnected();
     syncTools();
     const byId = threadIndex();
     const catalog = buildCatalog(byId);
@@ -472,6 +610,7 @@
     renderHead(catalog);
     renderWork(byId);
     renderVerification(catalog);
+    renderRemove(catalog);
   }
 
   // ---- loading --------------------------------------------------------------------------
@@ -518,6 +657,7 @@
   function loadThreads() {
     return ordered('threads', '/threads?view=list', (body) => {
       threads = body.threads || [];
+      threadsLoaded = true;
       learnAliases();
       refreshView();
     });
@@ -526,7 +666,7 @@
   // A selection made before the hub's hostname was known moves to 'hub' once /sessions has
   // answered; a Project tools save in flight puts that off to a later poll.
   function settleAlias() {
-    if (sessionsOk && !busy && selection && canon(selection.machine) !== selection.machine) {
+    if (sessionsOk && !locked() && selection && canon(selection.machine) !== selection.machine) {
       selection = { machine: canon(selection.machine), path: selection.path };
       syncUrl();
     }
@@ -565,8 +705,11 @@
 
   async function loadSettings() {
     const pollStartGen = writeGen;
+    const pollStartRemove = removeGen;
     let next;
     try { next = await json('/settings'); } catch { return; }
+    // A snapshot read around a removal could bring the removed project back.
+    if (removeGen !== pollStartRemove) return;
     if (isOlderRev(next.settings_revision, settings?.settings_revision)) return;
     const previous = settings;
     settings = next;
@@ -638,14 +781,15 @@
 
   $('project-picker').addEventListener('change', (event) => {
     const picker = event.target;
-    if (busy) { picker.value = selection ? keyOf(selection.machine, selection.path) : ''; return; }
+    if (locked()) { picker.value = selection ? keyOf(selection.machine, selection.path) : ''; return; }
     if (!picker.value) { choose(null); return; }
     const [machine, path] = JSON.parse(picker.value);
     choose({ machine, path });
   });
   for (const button of document.querySelectorAll('.proj-tabs [role="tab"]')) {
     button.addEventListener('click', () => {
-      if (!selection) return;
+      if (!selection || removing) return;
+      if (tab !== button.dataset.tab) resetRemoval();
       tab = button.dataset.tab;
       syncUrl();
       refreshView();
@@ -654,6 +798,17 @@
   for (const button of $('verify-levels').children) {
     button.addEventListener('click', () => { if (selection) saveVerification(selection.path, button.dataset.value); });
   }
+  $('remove-open').addEventListener('click', () => {
+    removal = { open: true, error: '' };
+    refreshView();
+    $('remove-cancel').focus();
+  });
+  $('remove-cancel').addEventListener('click', () => {
+    resetRemoval();
+    refreshView();
+    $('remove-open').focus();
+  });
+  $('remove-go').addEventListener('click', removeProject);
   $('moved-dismiss').addEventListener('click', () => { movedNotice = false; refreshView(); });
 
   if (params.has('from')) syncUrl();
