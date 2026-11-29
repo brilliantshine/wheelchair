@@ -27,8 +27,10 @@ get buried as this file grows.
 | 2 | Scope includes Settings (all 9 tabs), New thread, Agents, and Features. | Collin picked grouping all four pages so stacked floating headings are consistent across the app. | user |
 | 3 | Settings uses one cohesive block per logical section (not one giant wall for the whole tab). | Collin picked per-section grouping so headings, descriptions, and controls stay grouped together while the background still peeks through between major sections. | user |
 | 4 | Agreed all five mockups (`settings-ai-providers-desktop.html`, `new-thread-desktop.html`, `new-thread-phone.html`, `agents-desktop.html`, `features-desktop.html`), plus make the connector lines between agent nodes bolder/higher-contrast when a background image is active. | Collin approved the mockups (including the compact top-left Agents header and top-right zoom/Fit controls) and noted the lines between Agents nodes fade against a background image. | user |
-| 5 | Cover `Shared tools` in `viewer/test/background-settings-surfaces.spec.js` and update the stale "eight categories" comment in `viewer/pages/settings.js:3` to nine. | Keeps test coverage and source comments accurate for all 9 Settings categories. | defaulted |
+| 5 | Cover `Shared tools` (`shared-tools`) in `viewer/test/background-settings-surfaces.spec.js` and update the stale "eight categories" comment in `viewer/pages/settings.js:3` to nine. | Keeps test coverage and source comments accurate for all 9 Settings categories. | defaulted |
 | 6 | Remove the dead `.background-active .settings .panel > :is(...)` selector in `viewer/pages/background.css:12` and consolidate duplicate Settings active-surface rules between `background.css` and `settings.css`. | Prevents cascade conflicts and dead CSS while keeping `.settings .panel` transparent so gutters show the background image. | defaulted |
+| 7 | On Project tools, group header + picker + non-empty status into `.pt-head-group` and give each logical section inside `.pt-view` its own panel rather than one panel for all of `.pt`. | Honors Decision #3 (per-section grouping with background peeking between sections) and eliminates nested box-inside-box on Shared tools. | review-round-1 |
+| 8 | Scope `#new-form > h1` centering to `.background-active`, keeping plain-mode New thread left-aligned with familiar spacing. | Keeps the non-background page unchanged per IDEA.md while matching the agreed mockups when a background is active. | review-round-1 |
 
 ## Spec
 
@@ -50,34 +52,37 @@ Goal: When `html.background-active` is set, replace fragmented per-line/per-head
 
 - **Category header + first block grouping (`.cat-lead-group`):**
   - In `viewer/pages/settings.js` (category rendering around line 3499), whenever a category has a `.cat-head` (all categories except `tools`, which renders its own heading inside `.pt`) and at least one `.block`, wrap `.cat-head` and the **first** `.block` in a `<div class="cat-lead-group">` container inside `.catview`.
+  - Give `.cat-lead-group` `display: flex; flex-direction: column; gap: 26px;` in `viewer/pages/settings.css` (alongside `.catview, .block`), so without a background image the 26px vertical spacing between `.cat-head` and the first block is preserved identically.
   - `.cat-head` remains a sibling of `.block` inside `.cat-lead-group` (never inside `.block`), so Settings live-refresh (`replaceChildren()` on `.block`) never wipes `.cat-head`.
+  - **Preserve `holdPlace()` scroll-anchor fallback (`viewer/pages/settings.js:3453, 3466, 3479`):** when `host.nextElementSibling` is null and `host.parentElement?.classList.contains('cat-lead-group')`, fall back to `host.parentElement.nextElementSibling` so an above-viewport refresh of the first block (such as Harnesses or Usage) still anchors to the next block in both plain and background modes.
   - Under `.background-active`, `.cat-lead-group` receives the single opaque panel surface (`background-color: var(--bg); padding: 14px 16px; border-radius: 14px;`), and inner `.cat-head` and the first `.block`'s own section/container do **not** get redundant nested `--bg` padding/radius boxes inside `.cat-lead-group` (avoiding double-padding or box-inside-box).
-  - For **Agent behavior** (`behavior`), `.cat-lead-group` wraps `.cat-head` and `.block[data-block="templates"]` (`.tpl-list` and `.tpl-edit` sit cleanly inside that panel without redundant outer padding conflicts).
-- **Per-section grouping for every Settings block (subsequent blocks and blocks inside `.cat-lead-group`):**
-  - **You:**
-    - `Name`: inside `.cat-lead-group` with `.cat-head` ("You").
-    - `Diagrams` and `Enter`: each `.models > section` remains one panel.
-    - `Writing` (`.block[data-block="writing"] > .writing`): becomes **one** cohesive panel under `.background-active` (header div, subsections, `.actions`, and non-empty error host all inside the single `.writing` panel; remove separate per-child boxes on `.writing > div:first-child`, `.writing > section`, `.writing > .actions`, `.writing > div:last-child`).
-    - `Theme` (`.block[data-block="theme"] > .theme-editor`): `.theme-editor` becomes **one** cohesive panel containing `.theme-head` and `.box.theme-box` (remove standalone pill styling on `.theme-head`).
-    - `Background` (`.block[data-block="background"] > .background-editor`): `.background-editor` becomes **one** cohesive panel containing its header `div` and `.box` (remove standalone pill styling on `.background-editor > div:first-child`). Keep `.block[data-block="background"] > .stale-banner` as a direct child of `.block[data-block="background"]` (with an opaque `--bg` surface if visible over a background) so existing stale-banner selectors continue to match.
-  - **AI providers:**
-    - `Harnesses`: inside `.cat-lead-group` with `.cat-head` ("AI providers"), so the category title, Harnesses heading/description, optional machine picker, optional `.h-notice` (keeps `var(--warn-bg)`), and `.box.h-rows` (or empty/error/offline state) all sit together in **one** panel (matching `settings-ai-providers-desktop.html`).
-    - `Accounts` (`.block[data-block="accounts"] > .models.accounts`): `.models.accounts` becomes **one** cohesive panel containing the Accounts heading/description, `#signin-host`, and all `section.prov-group` provider groups (remove separate boxes on `.models.accounts > div:first-child` and individual `section.prov-group` inside `.models.accounts`, matching `settings-ai-providers-desktop.html`).
-  - **Usage and balancing:**
-    - `Usage`: inside `.cat-lead-group` with `.cat-head` ("Usage and balancing"), so the category title, Usage heading/description, and `section.usage-bars` sit in **one** panel.
-    - `Balancing`: `.models.balance > section.balancing` remains **one** panel.
-  - **Models:**
-    - `Agents`: inside `.cat-lead-group` with `.cat-head` ("Models").
-    - `Provider ladders`, `Tier models`, `Escalation`, `Assistants`: each `.models > section` remains **one** panel.
-  - **Assistant and project leads:**
-    - `Conversations`: inside `.cat-lead-group` with `.cat-head`.
-  - **Threads:**
-    - `thread-view`: inside `.cat-lead-group` with `.cat-head`.
-    - `permission`, `lead-names`: each `.models > section` remains **one** panel.
-  - **Project tools (`.pt`):**
-    - `.pt` itself becomes **one** cohesive panel under `.background-active` (containing its header `div`, `.pt-picker`, non-empty `.pt-status`, and `.pt-view`), replacing the fragmented `.pt > *` rule.
-  - **Shared tools (`.pt.pt-shared`):**
-    - Inside `.cat-lead-group` with `.cat-head` ("Shared tools"), so the category title, project picker, hint, status message, machine picker, and `section.pt-keys` sit in **one** panel.
+  - **Agent behavior (`behavior`) `.tpl` reset under `.background-active`:** `.cat-lead-group` wraps `.cat-head` and `.block[data-block="templates"]`. Because `settings.css:73` and `:141` give `.tpl` negative margins (`margin: -24px -32px -48px` on desktop, `-48px` bottom on phone) and `background.css:13` gives `.tpl-list`/`.tpl-edit` independent `--bg` backgrounds, add an explicit `.background-active .cat-lead-group .tpl` reset (`margin: 0` on both desktop and phone) and remove the redundant outer `--bg` on `.tpl-list`/`.tpl-edit` inside `.cat-lead-group` so the template panes stay cleanly inside `.cat-lead-group` without overflowing or double-boxing.
+- **Per-section surface owners for every Settings block:**
+  - **You (`you`):**
+    - `Name`: inside `.cat-lead-group` with `.cat-head` ("You") — surface owner is `.cat-lead-group`.
+    - `Diagrams` and `Enter`: each standalone `.models > section` (outside `.cat-lead-group` and outside `.models.accounts`) is its own surface owner.
+    - `Writing` (`.block[data-block="writing"] > .writing`): `.writing` itself is **one** surface owner under `.background-active` (header div, subsections, `.actions`, and non-empty error host all inside the single `.writing` panel; remove separate per-child boxes on `.writing > div:first-child`, `.writing > section`, `.writing > .actions`, `.writing > div:last-child`).
+    - `Theme` (`.block[data-block="theme"] > .theme-editor`): `.theme-editor` is **one** surface owner containing `.theme-head` and `.box.theme-box` (remove standalone pill styling on `.theme-head`).
+    - `Background` (`.block[data-block="background"] > .background-editor`): `.background-editor` is **one** surface owner containing its header `div` and `.box` (remove standalone pill styling on `.background-editor > div:first-child`). Keep `.block[data-block="background"] > .stale-banner` as a direct child of `.block[data-block="background"]` (with an opaque `--bg` surface if visible over a background) so existing stale-banner selectors continue to match.
+  - **AI providers (`providers`):**
+    - `Harnesses`: inside `.cat-lead-group` with `.cat-head` ("AI providers") — surface owner is `.cat-lead-group` (contains category title, Harnesses heading/description, optional machine picker, optional `.h-notice` keeping `var(--warn-bg)`, and `.box.h-rows` or empty/error/offline state, matching `settings-ai-providers-desktop.html`).
+    - `Accounts` (`.block[data-block="accounts"] > .models.accounts`): `.models.accounts` itself is **one** surface owner containing the Accounts heading/description, `#signin-host`, and all `section.prov-group` provider groups (no nested boxes on `.models.accounts > div:first-child` or `section.prov-group`, matching `settings-ai-providers-desktop.html`).
+  - **Usage and balancing (`usage`):**
+    - `Usage`: inside `.cat-lead-group` with `.cat-head` ("Usage and balancing") — surface owner is `.cat-lead-group` (contains category title, Usage heading/description, and `section.usage-bars`).
+    - `Balancing`: standalone `.models.balance > section.balancing` is **one** surface owner.
+  - **Models (`models`):**
+    - `Agents`: inside `.cat-lead-group` with `.cat-head` ("Models") — surface owner is `.cat-lead-group`.
+    - `Provider ladders`, `Tier models`, `Escalation`, `Assistants`: each standalone `.models > section` is **one** surface owner.
+  - **Assistant and project leads (`leads`):**
+    - `Conversations`: inside `.cat-lead-group` with `.cat-head` — surface owner is `.cat-lead-group`.
+  - **Threads (`threads`):**
+    - `thread-view`: inside `.cat-lead-group` with `.cat-head` — surface owner is `.cat-lead-group`.
+    - `permission`, `lead-names`: each standalone `.models > section` is **one** surface owner.
+  - **Project tools (`tools`, no `.cat-head`):**
+    - In `viewer/pages/project-tools.js` (around lines 146–157), wrap the header `div` (`h1` + `p.lede`), `.pt-picker`, and `.pt-status` (still hidden when `:empty`) in `<div class="pt-head-group">` inside `.pt`, keeping `.pt-view` as its sibling.
+    - Under `.background-active`, keep `.pt` and `.pt-view` transparent (per Decision #3) and make `.pt-head-group` and each non-empty direct child section of `.pt-view` (`p.pt-notice`, `section.pt-folder-tools`, `div.pt-box`, `p.pt-warn`, `els.waiting`, the Tools `section`, `section.pt-keys`, `div.pt-notes` — excluding `:empty`) its own cohesive opaque `--bg` panel (`padding: 14px 16px; border-radius: 14px;`), removing the old `.pt > *` rule.
+  - **Shared tools (`shared-tools`):**
+    - Inside `.cat-lead-group` with `.cat-head` ("Shared tools") — surface owner is `.cat-lead-group` (contains category title, project picker, hint, status message, machine picker, and `section.pt-keys`, with no nested box on `.pt.pt-shared`).
     - Hide empty `p.hint[role="status"]:empty` inside `.pt-shared` (`display: none`) so an empty status node takes no space.
 - **Phone Settings root view (`.cat-root`):**
   - Under `.background-active`, style `.cat-root` as **one** cohesive panel (`background-color: var(--bg); padding: 14px 16px; border-radius: 14px;`) containing its `h1`, `.lede`, and `.category-list` (removing separate boxes on `.cat-root > h1` and `.cat-root > .lede`). Keep `.back` surfaced on phone category views.
@@ -89,10 +94,11 @@ Goal: When `html.background-active` is set, replace fragmented per-line/per-head
 ### 2. New thread (`viewer/pages/new.html`, `viewer/pages/new.css`, `viewer/pages/background.css`)
 
 - Move `<h1>New thread</h1>` inside `<form id="new-form">` as its first child (matching `new-thread-desktop.html` and `new-thread-phone.html`).
-- In `viewer/pages/new.css`, update `.new-screen > h1` to `#new-form > h1` with `font-size: 22px; font-weight: 600; text-align: center; margin: 0 0 4px;`.
+- In `viewer/pages/new.css`, update `.new-screen > h1` to `#new-form > h1` with `font-size: 22px; font-weight: 600; margin: 0 0 10px;` (keeping plain-mode New thread left-aligned with familiar spacing per IDEA.md).
 - Under `.background-active` in `viewer/pages/background.css`:
   - Remove `.new-screen > h1` from the surface list and remove its fit-content pill rule (`background.css:15`).
-  - Keep `#new-form` and `.new-screen .saved` as two separate opaque `--bg` blocks (`padding: 16px; border-radius: 12px;` or existing `padding: 12px`/`14px 16px` matching the mockups), with `New thread` centered at the top inside `#new-form` and `Saved directories` unchanged as its own block below.
+  - Style `#new-form > h1` with `text-align: center; margin: 0 0 4px;` so it sits centered at the top inside `#new-form`.
+  - Style `#new-form` and `.new-screen .saved` as two separate opaque `--bg` blocks with exact mockup metrics: `padding: 14px 16px; border-radius: 14px;` on desktop, and `padding: 12px;` at `@media (max-width: 899px)`.
 - Verify no JS in `viewer/pages/new.js` depends on `h1` being a direct child of `.new-screen`.
 
 ### 3. Agents (`viewer/pages/agents.js`, `viewer/pages/views.css`, `viewer/pages/background.css`)
@@ -100,7 +106,7 @@ Goal: When `html.background-active` is set, replace fragmented per-line/per-head
 - **Grouped compact header + top-right zoom controls (matching `agents-desktop.html`):**
   - In `viewer/pages/agents.js`, wrap the top controls of `section.agents-main` into a `.agents-top` container containing:
     1. `.agents-header`: holds `.agents-heading`, `.agents-thread`, `.agents-count`, `.agents-finished-bar`, and `.agents-path-legend` (when `paths.length > 0`, placed inside `.agents-header` as in `agents-desktop.html`, rather than floating separately below the tree).
-    2. `.agents-toolbar`: zoom `-`, percentage, `+`, and `Fit` controls.
+    2. `.agents-toolbar`: moved **unchanged** with all four existing controls (`-`, `100%` Full size button, `+`, and `Fit` — never drop the Full size button).
   - On desktop (`>= 900px`), `.agents-top` lays out `.agents-header` on the left (compact, `width: fit-content; max-width: 100%;`) and `.agents-toolbar` on the right (`display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px;`).
   - On phone (`<= 899px`), `.agents-toolbar` stays `display: none` (unchanged), `.agents-back` stays above `.agents-top` and surfaced under `.background-active`, and `.agents-header` fits cleanly without horizontal overflow.
   - Keep `:empty { display: none; }` on `.agents-thread`, `.agents-count`, `.agents-finished-bar`, `.agents-path-legend` so empty rows take no space inside `.agents-header`.
@@ -108,7 +114,7 @@ Goal: When `html.background-active` is set, replace fragmented per-line/per-head
     - Give `.agents-header` a single compact opaque surface (`background-color: var(--bg); padding: 10px 14px; border-radius: 12px; width: fit-content; max-width: 100%; box-sizing: border-box;`).
     - Give `.agents-toolbar` a compact opaque surface (`background-color: var(--bg); padding: 6px 10px; border-radius: 10px;`).
     - Remove the individual floating pill rules on `.agents-heading`, `.agents-thread`, `.agents-count`, `.agents-finished-bar`, and `.agents-path-legend` (so they do not double-box inside `.agents-header`).
-    - Give `#empty.v-empty` padding and border-radius (`padding: 12px 14px; border-radius: 10px;`) when `.background-active` is on.
+    - Give `#empty.v-empty` and `.agent-unreachable` opaque `--bg` surfaces with padding and border-radius (`padding: 10px 14px; border-radius: 10px;`, hidden when `:empty`) when `.background-active` is on, so empty states and unreachable-machine errors stay readable over a background image.
 - **Bolder connector lines between nodes over a background:**
   - Under `.background-active` (in `viewer/pages/background.css`):
     - Desktop tree lines: `.agents-children:before` and `.agents-children > .agents-branch:before` use `border-left-width: 2px; border-left-color: var(--ink-2); filter: drop-shadow(0 0 2px var(--bg));`; `.agents-children > .agents-branch:after` uses `border-top-width: 2px; border-top-color: var(--ink-2); filter: drop-shadow(0 0 2px var(--bg));`.
@@ -127,10 +133,10 @@ Goal: When `html.background-active` is set, replace fragmented per-line/per-head
 ### 5. Edge Cases & Constraints
 
 - **Dark and light themes:** All panel backgrounds use `var(--bg)` and text/borders use theme tokens (`var(--ink-2)`, `var(--line)`, `var(--panel)`), never hardcoded dark colors.
-- **No horizontal overflow:** At both `1280×800`/`1280×850` desktop and `390×844` phone viewports, `document.documentElement.scrollWidth <= window.innerWidth` on Settings (all 9 tabs), New thread, Agents, and Features.
-- **Opaque content surfaces:** Every text/control container over a background image has an opaque `rgb(...)` computed background on itself or an ancestor within `body`, with `opacity === 1` on every ancestor up to `html`.
+- **No horizontal overflow:** At both `1280×800`/`1280×850` desktop and `390×844` phone viewports, `document.documentElement.scrollWidth <= window.innerWidth` on Settings (all 9 tabs + phone `.cat-root`), New thread, Agents, and Features.
+- **Opaque grouped surfaces:** Every grouped surface owner (and its ancestors up to `html`) has an opaque `rgb(...)` computed background and `opacity === 1` (deliberately dimmed individual controls such as disabled buttons or offline sidebar rows are not affected).
 - **Transparent gutters:** `.settings .panel` remains `rgba(0, 0, 0, 0)` so the custom background (including animated GIFs) remains visible in the gutters and between sections.
-- **No background image:** When `html.background-active` is absent, no extra background boxes or padding regressions appear; New thread's centered `<h1>New thread</h1>` inside `#new-form` and Agents' `.agents-top` row remain clean and natural.
+- **No background image / image removal:** Removing the background image removes `html.background-active`, restoring plain-mode layout (left-aligned New thread heading, 26px `.cat-lead-group` gap, normal 1px Agents tree lines, no extra boxes).
 
 ### 6. Non-goals
 
@@ -140,19 +146,23 @@ Goal: When `html.background-active` is set, replace fragmented per-line/per-head
 
 ### 7. Browser Tests & Validation
 
-Update and extend existing Playwright specs (all three are already on `viewer/test/firefox-specs.js`, so Chromium + Firefox both run them):
+Update and extend existing Playwright specs (all three background specs are on `viewer/test/firefox-specs.js`, so running via `npm --prefix viewer run test:browser -- <specs>` runs both Chromium and Firefox):
 - `viewer/test/background-rendering.spec.js`:
-  - Update New thread checks to `#new-form > h1` (centered, inside `#new-form`'s bounding box, and `.new-screen .saved` separate below `#new-form`).
-  - Update Features checks to assert `#needs` (when visible) / `.v-features` grouped panel has opaque background, padding, and radius, and `.v-group.empty .stage-head` has `opacity === 1` and opaque ancestor.
-  - Update Agents checks to assert `.agents-header` and desktop `.agents-toolbar` have opaque surfaces with padding/radius, `.agents-toolbar` sits to the right of `.agents-header` on desktop, and tree connector `.agents-children:before` has `2px` border width when `.background-active` is on.
+  - **New thread** (desktop `1280` and phone `390`, plus light theme and image removal): assert `#new-form > h1` is centered under `.background-active` and lies inside `#new-form`'s bounding box, `.new-screen .saved` remains a separate block below `#new-form`, and removing the image restores left-aligned non-boxed plain layout.
+  - **Features** (desktop `1280` and phone `390`): seed an open `question` card (as in `app-views.spec.js:44`) so `#needs` is visible; assert `#needs.v-needs` and `.v-features` are opaque padded rounded panels, `.v-group.empty .stage-head` has `opacity === 1` and opaque ancestor, and `#needs` hides when no open needs items exist or are filtered out.
+  - **Agents** (desktop `1280` and phone `390`): seed a visible child session under the lead (as in `app-views.spec.js:60`) so `.agents-children` renders; assert `.agents-header` and desktop `.agents-toolbar` (with its `100%` Full size button intact) have opaque padded rounded surfaces, `.agents-toolbar` sits to the right of `.agents-header` on desktop, and `.agents-children:before` has `2px` border width under `.background-active`.
+  - **Phone Settings root (`390`):** assert `.cat-root` is one opaque padded rounded panel with no horizontal overflow.
 - `viewer/test/background-settings-surfaces.spec.js`:
-  - Include `shared` (`Shared tools`) so all 9 Settings categories are verified.
-  - Assert grouped surfaces (`.cat-lead-group`, `.writing`, `.theme-editor`, `.background-editor`, `.models.accounts`, `.pt`, `.models > section`) are opaque, padded, rounded, with no horizontal overflow and transparent `.settings .panel`.
-  - Assert that single-line headings inside grouped panels (e.g. `Harnesses`, `Accounts`, `Theme`, `Background`) share the same opaque group panel as their controls rather than separate ungrouped boxes.
+  - Add `'shared-tools'` (exact category key from `viewer/pages/settings.js:20`) so all 9 Settings categories are verified.
+  - Assert opaque coverage on visible content across all 9 categories, transparent `.settings .panel`, and no horizontal overflow.
+  - Assert padding and border-radius specifically on the actual **surface owners** (`.cat-lead-group`, `.writing`, `.theme-editor`, `.background-editor`, `.models.accounts`, `.pt-head-group`, standalone `.models > section` outside `.cat-lead-group` and `.models.accounts`) — not on nested children that inherit coverage from their group panel — and verify single-line headings inside grouped panels (`Harnesses`, `Accounts`, `Theme`, `Background`) share their group panel's bounding box rather than floating in separate boxes.
+- `viewer/test/app-settings-hold.spec.js`:
+  - Add a regression check that an above-viewport refresh of the first block inside `.cat-lead-group` with no focused/hovered/pressed anchor still anchors to the next block via the `.cat-lead-group` fallback.
 
-Targeted validation commands:
+Targeted validation commands (run from checkout root):
 ```bash
-npx --prefix viewer playwright test viewer/test/background-rendering.spec.js viewer/test/background-settings-surfaces.spec.js viewer/test/background-editor.spec.js
+npm --prefix viewer run test:browser -- background-rendering.spec.js background-settings-surfaces.spec.js background-editor.spec.js app-settings-hold.spec.js app-settings.spec.js app-views.spec.js app-new-thread.spec.js app-project-tools.spec.js app-harnesses.spec.js app-accounts.spec.js
+node --test machine/test/name-guard.test.js
 ```
 
 ## Accepted Risks
@@ -164,8 +174,46 @@ npx --prefix viewer playwright test viewer/test/background-rendering.spec.js vie
 
 | # | What to check | Round |
 |---|---|---|
+| 1 | Open Agents with a long thread title and a question path near the desktop breakpoint (`900px`), use Fit, and let a poll redraw the tree; confirm `.agents-header` wraps cleanly, `.agents-toolbar` remains usable, and the question-path SVG overlay stays aligned after the redraw. | review-round-1 |
 
 ## Review Rounds
+
+### Round 1 — 2026-11-28
+
+**Lanes:** `claude` / `claude-opus-5-5` (intent); `gpt` / `gpt-6.2-sol` (mechanics); cross-family: yes.
+
+**Changed since Round 0:** n/a (first round — whole Spec in scope)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+| mechanics | blocking | `npx --prefix viewer playwright test` from checkout root misses `viewer/playwright.config.js` and Firefox. | upheld | Switched to `npm --prefix viewer run test:browser -- <specs>`. |
+| mechanics | blocking | Category key is `shared-tools`, not `shared`. | upheld | Fixed key to `shared-tools` in Spec §1 & §7. |
+| mechanics | blocking | Agents rendering fixture is lead-only, so `.agents-children` never renders for the `2px` connector assertion. | upheld | Specified seeding a visible child session in `background-rendering.spec.js`. |
+| mechanics | major | `holdPlace()` scroll-anchor fallback uses `host.nextElementSibling`, which is null after wrapping the first block in `.cat-lead-group`. | upheld | Added `.cat-lead-group` parent fallback in Spec §1 and regression test in `app-settings-hold.spec.js`. |
+| mechanics | major | Agent behavior `.tpl` negative margins (`-24px -32px -48px`, phone `-48px`) and `.tpl-list`/`.tpl-edit` rules bleed outside `.cat-lead-group`. | upheld | Added explicit `.background-active .cat-lead-group .tpl` `margin: 0` reset and removed redundant inner `--bg` in Spec §1. |
+| mechanics | major | Keep existing Agents `Full size` (`100%`) button in `.agents-toolbar`. | upheld | Specified moving `.agents-toolbar` unchanged with all 4 controls including `100%` Full size. |
+| mechanics | minor | Test matrix should assert padding/radius on actual surface owners, not nested `.pt`/`.models > section` inside group panels. | upheld | Named exact surface owners in Spec §1 & §7. |
+| mechanics | minor | Seed open Needs you item in `background-rendering.spec.js` and assert both visible and hidden `#needs` states. | upheld | Added open `question` card seeding and both-state assertions in Spec §7. |
+| mechanics | minor | Add phone states (New thread, Features, Settings `.cat-root`), light theme, image removal, existing affected specs, and `name-guard.test.js`. | upheld | Added all missing test states and targeted validation commands in Spec §7. |
+| mechanics | minor | Scope opacity criterion to grouped surfaces/ancestors and specify `.agent-unreachable` surface. | upheld | Scoped opacity rule in Spec §5 and added `.agent-unreachable` surface in Spec §3. |
+| mechanics | minor | Check once built: Agents long thread title + question path near desktop breakpoint + Fit + poll redraw. | check-once-built | Added to Check Once Built #1. |
+| intent | major | Project tools `.pt` as one panel violates Decision #3 (per-section grouping). | upheld | Split Project tools into `.pt-head-group` + per-section panels inside `.pt-view` (Decision #7, Spec §1). |
+| intent | minor | Shared tools `.pt.pt-shared` would double-box under `.pt` rule. | upheld | Resolved by removing blanket `.pt` rule; `.cat-lead-group` owns Shared tools' surface. |
+| intent | minor | Centering New thread `h1` without `.background-active` changes plain page look. | upheld | Scoped centering to `.background-active` (Decision #8, Spec §2). |
+| intent | minor | Agents toolbar omitted `100%` Full size button. | upheld | Specified keeping `.agents-toolbar` unchanged (same as mechanics #6). |
+| intent | minor | `.cat-lead-group` needs `display: flex; flex-direction: column; gap: 26px;` to keep plain-mode spacing. | upheld | Added flex/gap rule for `.cat-lead-group` in Spec §1. |
+| intent | minor | Shared tools key is `shared-tools`, not `shared`. | upheld | Fixed to `shared-tools` (same as mechanics #2). |
+| intent | minor | State concrete New thread padding/radius values from mockups. | upheld | Specified `14px 16px` / `14px` desktop, `12px` at `<= 899px` in Spec §2. |
+| intent | minor | Include affected existing specs in targeted validation list. | upheld | Added affected Playwright specs and `name-guard.test.js` in Spec §7. |
+
+### Round 2 — 2026-11-28
+
+**Changed since Round 1:**
+- Spec §1: Added flex/26px gap on `.cat-lead-group` for plain mode; added `holdPlace()` next-sibling fallback through `.cat-lead-group`; added `.background-active .cat-lead-group .tpl` `margin: 0` reset; split Project tools into `.pt-head-group` + per-section panels inside `.pt-view` (keeping `.pt` and `.pt-view` transparent and fixing Shared tools double-boxing); named exact surface owners for every Settings category.
+- Spec §2: Scoped `#new-form > h1` centering to `.background-active` and specified exact mockup padding/radius (`14px 16px` / `14px` desktop, `12px` phone).
+- Spec §3: Explicitly kept `.agents-toolbar` unchanged (including `100%` Full size button) and added `.agent-unreachable` opaque surface.
+- Spec §5: Scoped `opacity === 1` requirement to grouped surfaces and their ancestors.
+- Spec §7: Fixed Playwright command to `npm --prefix viewer run test:browser -- <specs>`, fixed `shared-tools` key, added child-session and Needs-you seeding, added phone/light-theme/image-removal coverage, named surface-owner assertions, added `app-settings-hold.spec.js` regression test, and added all affected existing specs + `machine/test/name-guard.test.js`.
 
 ## Prior Work
 
@@ -181,3 +229,4 @@ npx --prefix viewer playwright test viewer/test/background-rendering.spec.js vie
 
 - 2026-11-28: IDEA.md confirmed, MAP.md completed, PLAN.md created.
 - 2026-11-28: Q1 (4-page scope), Q2 (per-section Settings grouping), and Q3 (all 5 mockups + bolder Agents tree lines) settled; status set to `ready-for-review`.
+- 2026-11-28: Triaged Round 1 (18 findings upheld and fixed, 1 check-once-built recorded); starting Round 2.
