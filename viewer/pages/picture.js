@@ -12,6 +12,9 @@
   const messageEl = $('message'); const pictureEl = $('picture'); const titleEl = $('picture-title');
   if (id) { $('back').href = '/wheelchair/app/thread?id=' + encodeURIComponent(id); $('spot-back').href = $('back').href; }
   document.title = 'Picture · wheelchair';
+  // A phone's soft keyboard can shrink only the visual viewport; the page's height follows it.
+  const visual = window.visualViewport;
+  if (visual) visual.addEventListener('resize', () => { document.querySelector('.picture-page').style.setProperty('--picture-vh', visual.height + 'px'); });
 
   function say(text) { pictureEl.textContent = ''; messageEl.hidden = false; messageEl.textContent = text; }
   function title(text) { titleEl.textContent = text; document.title = text + ' · wheelchair'; }
@@ -58,7 +61,12 @@
     });
   }
 
-  // The screenshot view: an image card's file at its natural pixel size, scrolling inside the picture area.
+  // Mounts zoom, pan and center around a fixed-size picture.
+  function viewportFor(contentEl, width, height, getSpotActive) {
+    return window.WCPictureViewport.attach({ toolbarEl: $('picture-toolbar'), bodyEl: pictureEl, contentEl, width, height, getSpotActive });
+  }
+
+  // The screenshot view: an image card's file, opened fitted, zoomable up from its natural pixel size.
   function showImage(card, thread) {
     title(card.title || 'Screenshot');
     const kept = !thread.archived || (Array.isArray(thread.kept_files) && thread.kept_files.includes(card.file));
@@ -66,7 +74,7 @@
     messageEl.hidden = true;
     const url = T() + '/files/' + encodeURIComponent(card.file);
     const img = document.createElement('img'); img.className = 'picture-shot'; img.src = url; img.alt = card.title || '';
-    pictureEl.appendChild(img);
+    viewportFor(img);
     dlEl.hidden = false; dlEl.href = url; dlEl.setAttribute('download', card.name || card.file);
   }
 
@@ -77,10 +85,15 @@
   }
   // Comment on a spot, on this page: checked at load and again on Send, with no live state in between.
   function offerSpotComment(wrap, thread, spec, cardId) {
+    let spotActive = false;
+    const viewport = viewportFor(wrap, spec.width, spec.height, () => spotActive);
     const noteEl = $('spot-note'); const sentEl = $('spot-sent');
     const why = cantSendWhy(thread);
     if (why) { noteEl.hidden = false; noteEl.textContent = 'Comments on a spot cannot be sent: ' + why + '.'; }
-    const btn = window.WCDiagram.spot(wrap, wrap, spec, {
+    const btn = window.WCDiagram.spot(wrap, viewport.viewportEl, spec, {
+      toggleCancel: true,
+      canPlace: () => !viewport.consumeSuppressedClick(),
+      onToggle: (active, placed) => { spotActive = active; viewport.setHint(active ? viewport.spotHint(placed) : viewport.defaultHint()); },
       key: cardId + '|' + window.WCDiagram.artifactName(spec), inset: true,
       canSend: () => !why,
       send: async (text) => {
@@ -117,10 +130,9 @@
       const file = window.WCDiagram.artifactName(spec);
       const src = window.WCDiagram.source({ format: 'mockup', ...spec }, ctx);
       const f = document.createElement('iframe'); f.className = 'picture-mockup'; f.src = src; f.title = titleEl.textContent; f.setAttribute('sandbox', '');
-      f.style.width = m.width + 'px'; f.style.height = m.height + 'px'; f.setAttribute('scrolling', 'no');
+      f.style.width = m.width + 'px'; f.style.height = m.height + 'px'; f.setAttribute('scrolling', 'no'); f.tabIndex = -1;
       const wrap = document.createElement('div'); wrap.className = 'picture-mockup-wrap'; wrap.appendChild(f);
-      const content = document.createElement('div'); content.className = 'picture-mockup-content'; content.appendChild(wrap);
-      pictureEl.appendChild(content);
+      // Mounts the viewport and moves the wrapper into it.
       offerSpotComment(wrap, thread, { ...spec, width: m.width, height: m.height, title: card.title || file }, card.id);
       const htmlEl = $('download-html'); htmlEl.hidden = false; htmlEl.href = src + '&download=1';
       offerPng(file, () => window.WCPictureExport.mockupCanvas(src, m.width, m.height),
