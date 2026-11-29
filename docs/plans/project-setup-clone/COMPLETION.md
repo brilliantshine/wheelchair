@@ -19,6 +19,14 @@ verified-by:
     lane: gpt / gpt-6.2-sol
     checks: Remediation 1 (gpt / gpt-6.1-terra: R1-1, R1-2; claude / claude-sonnet-5-5: R1-3)
     verdict: FAIL (all 4 Remediation 1 fixes confirmed; 2 new normal-use gaps fixed in Remediation 2; 3 rare paths / font-metric diffs recorded in Accepted Risks)
+  - round: 3
+    lane: claude / claude-opus-5-5
+    checks: Remediation 2 (gpt / gpt-6-luna: R2-1; claude / claude-haiku-5-5: R2-2)
+    verdict: PASS
+  - round: 3
+    lane: gpt / gpt-6.2-sol
+    checks: Remediation 2 (gpt / gpt-6-luna: R2-1; claude / claude-haiku-5-5: R2-2)
+    verdict: PASS (1 rare path for https://github.com/acme/.git recorded in Accepted Risks)
 ---
 
 # Completion Report — Easier project setup and cloning
@@ -92,6 +100,19 @@ verified-by:
 ℹ pass 2
 ℹ fail 0
 ℹ duration_ms 246.128498
+```
+
+6. Full run (`bash test-support/full-run.sh`, `summary.txt`):
+```text
+commit c083efeced07cf3f02691a53689c252c86bf849a
+suite viewer-browser exit 0 seconds 580
+suite viewer-node exit 0 seconds 140
+suite machine exit 0 seconds 174
+suite test-support exit 0 seconds 40
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 21
+suite install exit 0 seconds 42
+suite sudo-helper exit 0 seconds 9
 ```
 
 ## Known gaps / residual risks
