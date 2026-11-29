@@ -1,6 +1,6 @@
 ---
 slug: fewer-full-test-runs
-status: ready-for-review
+status: approved
 created: 2026-11-28
 ---
 
@@ -36,6 +36,21 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ## Spec
 
+```mermaid
+flowchart TD
+  C["Commit ready (build, fix, or PR repair)"] --> V["Run verifier(s) with targeted Spec + picked tests"]
+  V -->|"Gaps found"| F["Fix / remediate (no full run started)"]
+  F --> V
+  V -->|"Passed"| Cov{"Commit already covered?"}
+  Cov -->|"Yes"| Done["Mark clean and finish / push"]
+  Cov -->|"No"| Full["Start full-run.sh in background and wait"]
+  Full -->|"Passed (or main baseline only)"| Done
+  Full -->|"No summary (setup/dirty tree)"| FixSetup["Fix setup and re-run (no attempt charged)"]
+  FixSetup --> Full
+  Full -->|"Non-baseline failure (must-fix)"| Retry["Fix and re-verify with failing files/suite named"]
+  Retry --> V
+```
+
 ### 1. Sub-lead: defer the full run until after verifiers pass (`protocol/app/sub-lead.md`)
 
 In `protocol/app/sub-lead.md`, under **Finishing and verifying** (applies only to `full` verification in an opted-in project whose root `AGENTS.md` has a `Test picker and full run` heading):
@@ -48,21 +63,23 @@ In `protocol/app/sub-lead.md`, under **Finishing and verifying** (applies only t
 2. **Step 4 (running the full run after verifiers pass):**
    - Once the merged gap list is empty after rare-path judgment, in an opted-in project, if the verified commit is not already covered (covered = a commit with a passing full run, or any descendant `Y` of a covered commit `X` where the picker selects nothing for `X..Y`), start the full-run command named in root `AGENTS.md` on that verified commit now in the background (with logs in a scratch directory outside the repository) and wait for it to finish (as `sub-lead.md` already requires: never end a turn while waiting on background work).
    - **Pass condition:** unchanged — `summary.txt` names that commit and every suite exit is 0, or every failure is confirmed already on main by the verifier's method (same test, same error at the comparison commit).
+   - **Setup exit (no `summary.txt`):** if the full-run runner exits before writing `summary.txt` (for example, a dirty tracked checkout or runner setup error), fix the setup issue and re-run the full run on that commit without charging a fix attempt.
    - **On pass:** paste `summary.txt` (and any failures confirmed on main) into `COMPLETION.md`, commit it (that PLAN.md/COMPLETION.md-only commit stays covered), post `phase: clean`, and send the build `result` (`task: build`, `outcome: done`, `report: COMPLETION.md`, `commit: <verified commit>`).
-   - **On failure** (any failure not confirmed already on main): a non-baseline full-run failure is always `must-fix` — it is **never** judged a rare path and **never** deferrable as hardening in a lighter mode (including if a retry verifier reports it still failing). It enters step 5 remediation for the current verification attempt, recording the failed commit and the failing test file(s) (or failing suite command when the failure cannot be narrowed to a file) in `REMEDIATION-N.md` so a restarted sub-lead recovers them, and counts toward the existing two-attempt budget (if it survives two fix attempts, escalate to the user via step 6's surviving-gap `question` card; if the user chooses to ship it as it is, the build finishes without a passing full run and `lead.md` omits `done.verified` and notes it per existing rules). After remediation commits a fix, the next attempt starts in step 3 with verifier(s) first, naming those failing test file(s) or suite command in the brief so the verifier re-runs them, with picker base = the commit whose full run failed. Step 4 runs the full run again only after those verifier(s) pass.
+   - **On failure** (any failure not confirmed already on main): a non-baseline full-run failure is always `must-fix` — it is **never** judged a rare path and **never** deferrable as hardening in a lighter mode (including if a retry verifier reports it still failing). It enters step 5 remediation for the current verification attempt, recording the failed commit and the failing test file(s) (or failing suite command when the failure cannot be narrowed to a file) in `REMEDIATION-N.md` so a restarted sub-lead recovers them, and counts toward the existing two-attempt budget (if it survives two fix attempts, escalate to the user via step 6's surviving-gap `question` card; if the user chooses to ship a surviving gap as it is, no full run is required and `lead.md` omits `done.verified` and notes that the full test suite was not run). After remediation commits a fix, the next attempt starts in step 3 with verifier(s) first, naming those failing test file(s) or suite command in the brief so the verifier re-runs them, with picker base = the commit whose full run failed. Step 4 runs the full run again only after those verifier(s) pass.
 
-3. **Step 4a (lighter modes — "Defer them and finish") & Step 1a (restart):**
+3. **Step 4a (lighter modes — "Defer them and finish") & Step 1 / 1a (restart):**
    - In step 4a, when "Defer them and finish" is chosen, record the target commit in the Log line: `Deferred and finished at the user's choice (<commit>)`. In an opted-in project, if that commit is not yet covered, run the full run on it before sending the build `result`; any non-baseline failure is `must-fix` and triggers remediation as in step 4.
-   - In step 1a (restart while `status: verifying`), `Deferred and finished at the user's choice (<commit>)` (or legacy forms without a hash, anchored to the commit that added that Log line) short-circuits to finishing (running the full run if not yet covered) **only** when `HEAD` is that target commit or a `docs/plans/`-only descendant of it (no code commits since `<commit>`). If remediation has already committed code past `<commit>`, leave `verifying` in place and start a fresh verification attempt on `HEAD` (verifiers first, recovering any failed commit and retry commands from the latest `REMEDIATION-N.md`, then full run once they pass).
+   - On **any** restart while `status: verifying` (both `thorough` in step 1 and lighter modes in step 1a), recover any pending full-run failure's failed commit and retry commands from `REMEDIATION-N.md` (including across later remediation files if a retry verifier also failed) so the replacement sub-lead keeps the required picker base and retry commands in its verifier brief.
+   - In step 1a (lighter-mode restart), `Deferred and finished at the user's choice (<commit>)` (or legacy forms without a hash, anchored to the commit that added that Log line) short-circuits to finishing (running the full run if not yet covered) **only** when `HEAD` is that target commit or a `docs/plans/`-only descendant of it (no code commits since `<commit>`). If remediation has already committed code past `<commit>`, leave `verifying` in place and start a fresh verification attempt on `HEAD` (verifiers first, then full run once they pass).
 
 ### 2. Lead: defer the full run until after verifiers pass (`protocol/app/lead.md`)
 
 In `protocol/app/lead.md` (applies only to `full` verification in a project whose root `AGENTS.md` has a `Test picker and full run` heading):
 
 1. **Picker and full run (lines 120–141):**
-   - Replace `"started in the background alongside the verifier; stop a full run whose commit a fix replaced"` with: run the full run on the exact commit **only after the verifier passes** (including after dropping rare-path gaps) and before pushing, unless the commit is already covered. Never start a full run alongside a verifier or during an unverified intermediate fix.
+   - Replace `"started in the background alongside the verifier; stop a full run whose commit a fix replaced"` with: run the full run on the exact commit **only after the verifier passes** (including after dropping rare-path gaps) and before pushing, unless the commit is already covered. Never start a full run alongside a verifier or during an unverified intermediate fix. If the full-run runner exits before writing `summary.txt` (setup error or dirty tracked tree), resolve the setup issue and re-run without charging a fix attempt.
    - Keep the pass condition (`summary.txt` names that commit with all exit 0, or every failure confirmed already on main and written to `baseline.txt` beside `summary.txt` and repeated in `done.note`), the **Covered** definition, and the verifier brief fields (comparison commit, picker base, `Full run: by the starter`).
-   - Clarify retry after a full-run failure: a non-baseline full-run failure is never dropped as a rare path (including if a retry verifier reports it still failing) and counts as a failed check under the governing rule (small/after-done fix: two attempts then push-as-is/drop question; PR repair in step 7: two attempts then `needs` card). When retrying after a full-run failure, fix locally, commit, re-verify with a verifier first (picker base = the commit whose full run failed, naming the failing test file(s) or the failing suite command when the failure cannot be narrowed to a file), and run the full run again only after the verifier passes.
+   - Clarify retry after a full-run failure: a non-baseline full-run failure is never dropped as a rare path (including if a retry verifier reports it still failing) and counts as a failed check under the governing rule (small/after-done fix: two attempts then push-as-is/drop question; PR repair in step 7: two attempts then `needs` card). When the user chooses to push a surviving gap as it is, no full run is required and `done.note` notes that the fix failed its check and the full test suite was not run. When retrying after a full-run failure, fix locally, commit, re-verify with a verifier first (picker base = the commit whose full run failed, naming the failing test file(s) or the failing suite command when the failure cannot be narrowed to a file), and run the full run again only after the verifier passes.
 
 2. **Step 1 (small fix, lines 201–206):**
    - Update `(in a project with a Test picker and full run heading, add the bases and start the full run as above)` so the verifier brief includes the bases and `Full run: by the starter`, and the full run starts only **after** the verifier passes (unless the commit is already covered or the user chose to push it as it is).
@@ -77,10 +94,11 @@ In `protocol/app/lead.md` (applies only to `full` verification in a project whos
 
 ### 3. Verifier: align full-run wording and authorize brief-named retry commands (`protocol/app/verifier.md`)
 
-In `protocol/app/verifier.md`, under **How to check → Picker and full run** (lines 44–54):
+In `protocol/app/verifier.md`, under **How to check → Picker and full run** and **Comparing a failure with main** (lines 44–66):
 - Explicitly allow running any failing test file(s) or suite command the starter's brief explicitly names from a prior failed check, in addition to every Spec validation command as written and individual test files the picker prints.
 - Still forbid running the full-run command itself or any whole suite selected only by the picker (not named by a Spec command or a retry brief).
 - Update the explanation for skipping picked whole suites from `"because the starter's full run covers it on the same commit"` to `"because the starter runs the full run on the same commit after verifiers pass"`, so verifiers do not assume a full run is already executing concurrently. (Note: sequencing verifiers before the full run is how IDEA.md's goal of eliminating concurrent overlap on the same commit is achieved while keeping targeted verifier checks fast.)
+- In **Comparing a failure with main** (line 58), align the unit wording with D7: `"When a failure cannot be narrowed to a file (such as a whole-only suite or a suite-level check), the suite command is the unit"`.
 
 ### 4. Protocol rules test (`viewer/test/protocol-rules.test.js`)
 
@@ -99,7 +117,7 @@ Add a test in `viewer/test/protocol-rules.test.js` verifying the post-verifier f
 ### Validation commands
 
 - `node --test viewer/test/protocol-rules.test.js`
-- Protocol stage-handoff walkthrough (per `CONTRIBUTING.md`): read the edited sections of `protocol/app/sub-lead.md`, `protocol/app/lead.md`, and `protocol/app/verifier.md` together and verify end-to-end consistency across: (a) sub-lead step 3 verifier brief → verifier execution (including retry-named failing files/suite commands) → step 4 post-pass full run → `COMPLETION.md` + build `result` → lead push & `done.verified`; (b) lighter-mode "Defer them and finish" + step 1a restart; (c) lead small-fix, after-done, step 6 merge, and step 7 repair flows.
+- Protocol stage-handoff walkthrough (per `CONTRIBUTING.md`): read the edited sections of `protocol/app/sub-lead.md`, `protocol/app/lead.md`, and `protocol/app/verifier.md` together and verify end-to-end consistency across: (a) sub-lead step 3 verifier brief → verifier execution (including retry-named failing files/suite commands) → step 4 post-pass full run → `COMPLETION.md` + build `result` → lead push & `done.verified`; (b) lighter-mode "Defer them and finish" + step 1/1a restart; (c) lead small-fix, after-done, step 6 merge, and step 7 repair flows.
 
 ## Accepted Risks
 
@@ -155,7 +173,7 @@ Add a test in `viewer/test/protocol-rules.test.js` verifying the post-verifier f
 
 ### Round 3 — 2026-11-29
 
-**Lanes:** *(pending)*
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 2:**
 - Spec 1.2: Changed full-run launch from "in the foreground" back to starting in the background after verifiers pass and waiting for it to finish (avoiding shell timeouts under `flock`).
@@ -166,6 +184,10 @@ Add a test in `viewer/test/protocol-rules.test.js` verifying the post-verifier f
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Push-as-is after two failed verifier attempts skips the full run, and `done.note` should explicitly mention that the full test suite was not run | upheld | Spec 1.2 & 2.1 updated: note in `done.note` that the full test suite was not run when pushing a surviving gap as it is |
+| mechanics | major | Spec 1.3 put `REMEDIATION-N.md` retry-metadata recovery under lighter-mode step 1a rather than every `status: verifying` restart | downgraded | Minor: worst outcome on an uncommon restart is one redundant full-run retry, not lost work, and Spec 1.2 already stated restart recovery; fixed by moving the recovery rule to general `status: verifying` restart in Spec 1.3 |
+| mechanics | major | `verifier.md:58` baseline comparison still said "suite that only runs whole" instead of matching D7's "cannot be narrowed to a file" | downgraded | Minor: pre-existing wording in `verifier.md:58` not regressed by this plan; fixed with a one-phrase alignment in Spec 3 |
+| mechanics | major | Spec did not explicitly state how to recover if `full-run.sh` exits before writing `summary.txt` (e.g. dirty tracked tree) | downgraded | Minor: pre-existing `full-run.sh` behavior not worsened by deferring the run; fixed with one sentence in Spec 1.2 & 2.1 treating a no-summary exit as a setup block (fix and re-run without charging an attempt) |
 
 ## Prior Work
 
@@ -178,3 +200,5 @@ Add a test in `viewer/test/protocol-rules.test.js` verifying the post-verifier f
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- 2026-11-29: Ready check passed — `wc.js session list` answered with hub and machine service reachable (`review_families: "both"`, `verification: "full"`, `project_tools.problems: []`); `codex/preflight.sh` passed (`token fresh, 239h remaining`).
