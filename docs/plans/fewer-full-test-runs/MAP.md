@@ -1,0 +1,22 @@
+# Map: fewer full test runs
+
+Checked against: `6c2aad2f94461bdcce7960a12ef8d6d03f85011e` (origin/main)
+Files covered: `docs/maps/full-test-runs.md`, `protocol/app/lead.md`, `protocol/app/sub-lead.md`, `protocol/app/verifier.md`, `protocol/app/repo-law.md`, `AGENTS.md`, `CONTRIBUTING.md`, `test-support/full-run.sh`, `test-support/pick-tests.js`, `test-support/test-map.json`, `viewer/app/settings.js`, `viewer/app/state.js`, `viewer/app/routes.js`, `viewer/app/threads.js`, `viewer/app/sessions.js`, `viewer/app/handoff.js`, `viewer/app/handoff-ops.js`, `viewer/pages/projects.html`, `viewer/pages/projects.js`, `viewer/pages/new.html`, `viewer/pages/new.js`, `viewer/pages/thread.js`.
+
+## Flow
+
+A project default or thread override chooses the verification level. After task checks, full verification starts one or two verifiers and a full run on the same commit; remediation replaces that commit and repeats the full run. Passing both gates produces a build result, then the lead pushes a covered commit (`viewer/app/settings.js:57-63`, `protocol/app/sub-lead.md:255-283,300-310`, `protocol/app/lead.md:131-134`).
+
+```text
+project default -> thread override -> task checks -> verification attempt
+                                                  -> verifiers -> picked tests + Spec commands
+                                                  -> full run -> summary -> pass or remediation
+                                                                           -> new attempt
+```
+
+- Intermediate runs are explicitly required today, including lead-owned small fixes, after-done fixes and repairs; a failure can trigger remediation and counts toward the applicable attempt budget. A passing run also covers a descendant when the picker selects nothing between commits; other pushes, including a default-branch merge, need coverage (`protocol/app/sub-lead.md:281-283,300-310`, `protocol/app/lead.md:120-141,579-590,787-790`). The done card's `verified` field additionally depends on the checked commit, subsequent changes and shipped gaps (`protocol/app/lead.md:744-754`).
+- Full runs serialize with other full runs when `flock` exists, but not with verifier commands. Picked whole suites are skipped; individual picked tests and all Spec commands still run, so they can overlap full-run coverage and multiple verifiers can duplicate them (`test-support/full-run.sh:66-84,100-143`, `protocol/app/verifier.md:44-54`). The summary reports suite exits and elapsed time, not individual test outcomes; failures require logs and comparison against the same test and error on the comparison commit (`test-support/full-run.sh:156-160`, `protocol/app/verifier.md:56-67`). Repo law keeps targeted commands in briefs even when full runs cover whole suites (`protocol/app/repo-law.md:19-24`). See `docs/maps/full-test-runs.md` for picker fallbacks and runner details.
+- `quick` runs one verifier on main behavior and targeted commands without picker expansion or a repo full run; `skip` runs neither verifier nor full run after task checks. These affect remediation, post-done checking and how completion is reported, not merely test scheduling (`protocol/app/sub-lead.md:232-253`, `protocol/app/verifier.md:84-91`, `protocol/app/lead.md:143-161`). Root validation and repo law limit the pre-push full-run requirement to full threads (`AGENTS.md:78-86`, `CONTRIBUTING.md:73-80`, `protocol/app/repo-law.md:19-24`).
+- Full is the implicit fallback: settings retain only per-project quick/skip entries in hub `settings.json`, keyed by project path; saving full deletes the entry (`viewer/app/settings.js:57-67,347`, `viewer/app/state.js:75,238-253`, `viewer/app/routes.js:263-270`). Projects has the default control, New thread offers an optional override, and the thread page can change it until verification is running (`viewer/pages/projects.html:56-72`, `viewer/pages/projects.js:373-389,392-415`, `viewer/pages/new.html:28-35`, `viewer/pages/new.js:71-80,264-264`, `viewer/pages/thread.js:241-270`, `viewer/app/routes.js:669-688`). Creation stores a nullable override; effective level goes into lead/sub-lead session layers for quick/skip, and live changes notify them (`viewer/app/threads.js:24-30,63-77`, `viewer/app/sessions.js:373`, `viewer/app/settings.js:260`, `viewer/app/routes.js:677-687`). Handoffs preserve an explicit override, not the source project's implicit default (`viewer/app/handoff.js:77`, `viewer/app/handoff-ops.js:102`).
+
+Not checked: every picker map entry, timing measurements, all app tests or all unrelated role gates.
