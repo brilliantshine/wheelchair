@@ -239,7 +239,7 @@ async function main(argv) {
   if (group === 'session' && !full && ['start', 'list'].includes(operation)) {
     const response = JSON.parse(result.output);
     const output = operation === 'list'
-      ? { sessions: response.sessions.map(compact), review_families: response.review_families }
+      ? { sessions: response.sessions.map(compact), review_families: response.review_families, verification: response.verification }
       : { session: compact(response.session), ...(Object.hasOwn(response, 'note') ? { note: response.note } : {}) };
     process.stdout.write(`${JSON.stringify(output)}\n`);
   } else process.stdout.write(`${result.output}\n`);

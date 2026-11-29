@@ -54,6 +54,9 @@
   }
   let archiveAsk = false;
   let exportAsk = false;
+  let verifySaving = false;  // a verification change is in flight
+  let verifySeq = 0;         // bumped around each change, so a poll that overlaps one never undoes it
+  let verifyError = '';
   let handoffState = null;
   let handoffKey = null;
   const mergedArchiveAsk = {};
@@ -233,6 +236,47 @@
   // Mid-turn: a delivered message the lead has not finished answering.
   function leadWorking() { return leads().some((s) => s.live && s.ready && s.turn_ended === false); }
 
+  // ---- head: verification level ----
+  const LEVELS = { full: 'Full', quick: 'Quick', skip: 'Skip' };
+  // The closed control reads "Verification: Quick"; "(default)" marks a level inherited from the project.
+  function verificationControl(t) {
+    const amber = t.effective_verification === 'quick' || t.effective_verification === 'skip';
+    const select = el('select', 'btn small verify-select' + (amber ? ' amber' : ''));
+    select.id = 'verification';
+    select.setAttribute('aria-label', 'Verification');
+    const option = (value, text) => { const o = el('option', '', text); o.value = value; select.appendChild(o); };
+    option('', 'Verification: ' + (LEVELS[t.project_verification] || 'Full') + ' (default)');
+    for (const [value, label] of Object.entries(LEVELS)) option(value, 'Verification: ' + label);
+    select.value = t.verification || '';
+    select.disabled = !!t.verification_locked || verifySaving;
+    if (t.verification_locked) select.title = t.archived ? 'Archived' : frozen() ? 'Handoff in progress' : 'Locked while verifying';
+    else select.title = t.verification ? 'Set for this thread' : "Inherited from the project's default";
+    select.addEventListener('change', () => setVerification(select.value));
+    return select;
+  }
+  async function setVerification(value) {
+    verifySaving = true; verifyError = ''; verifySeq++;
+    const t = thread();
+    const before = { verification: t.verification, effective_verification: t.effective_verification };
+    Object.assign(t, { verification: value || null, effective_verification: value || t.project_verification || 'full' });
+    renderHead();
+    let failed = false;
+    try {
+      const res = await fetch(T + '/verification', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ verification: value || null }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
+      Object.assign(thread(), { verification: out.verification, project_verification: out.project_verification, effective_verification: out.effective_verification, verification_locked: out.verification_locked });
+    } catch (e) {
+      failed = true;
+      Object.assign(thread(), before);
+      verifyError = 'Verification not changed: ' + e.message;
+    }
+    verifySaving = false; verifySeq++;
+    renderHead();
+    // A refusal usually means the thread moved on (verifying, handed off): read it again.
+    if (failed) poll();
+  }
+
   // ---- head ----
   function leadSession() {
     const all = leads();
@@ -273,7 +317,7 @@
       line.appendChild(term);
     }
     const agents = el('a', 'btn small', 'Agents'); agents.href = '/wheelchair/app/agents?lead=' + encodeURIComponent(id);
-    if (!special(t)) line.appendChild(agents);
+    if (!special(t)) line.append(verificationControl(t), agents);
     if (!special(t)) {
       const wrap = el('div', 'export-action');
       if (exportAsk) {
@@ -294,6 +338,11 @@
         line.appendChild(button('Confirm archive', 'danger small archive', doArchive));
         line.appendChild(button('Cancel', 'small archive', () => { archiveAsk = false; sigs.head = null; renderHead(); }));
       }
+    }
+    if (verifyError && !special(t)) {
+      const err = el('span', 'verify-error', verifyError);
+      err.setAttribute('role', 'alert');
+      line.appendChild(err);
     }
     headEl.appendChild(line);
     const reason = $('export-reason');
@@ -1347,6 +1396,14 @@
         box.appendChild(top);
         const inset = el('div', 'done-body');
         if (card.note) inset.appendChild(prose('dim', card.note));
+        // From the card alone: changing the thread's level never relabels an earlier done card.
+        const checked = card.verification === 'quick' ? ['Quick-checked', 'One verifier checked the build, tests and main request. No post-done agent check.']
+          : card.verification === 'skip' ? ['Verification skipped', 'No verification or post-done agent check was run.'] : null;
+        if (checked) {
+          const status = el('div', 'done-status');
+          status.append(el('strong', '', checked[0]), el('span', '', checked[1]));
+          inset.appendChild(status);
+        }
         inset.appendChild(el('div', 'eyebrow', 'What you can do now'));
         for (const c of card.can_do || []) {
           inset.appendChild(threadLinkRow(card, c));
@@ -1682,7 +1739,7 @@
     sync('copy', [t.archived, t.project, t.machine], renderCopy);
     document.body.classList.toggle('assistant-thread', special(t));
     document.title = titleOf(t) + ' - thread';
-    sync('head', [t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at])], renderHead);
+    sync('head', [t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError], renderHead);
     sync('files', [t.worktree, slug(), t.archived, data.cards.filter((c) => c.kind === 'diagram'), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
     sync('stub', [t.stub, t.sessions.length, t.depends_on_parent, t.ready, t.context, t.parent_pr_url], renderStub);
     sync('wait', [waitingLine(), accountNames], renderWait);
@@ -1736,10 +1793,13 @@
   let busy = false;
   async function poll() {
     if (busy) return; busy = true;
+    const seq = verifySeq;
     try {
       const res = await fetch(T + '/chat');
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
+      // Read before or during a verification change: the next poll has the newer value.
+      if (data && (verifySaving || seq !== verifySeq)) return;
       data = out; showError('');
       const key = out.thread.handed_off && JSON.stringify(out.thread.handed_off);
       if (key && key !== handoffKey) {

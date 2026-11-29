@@ -85,3 +85,24 @@ test('target PR uses its head branch only for the exact URL', () => {
   assert.deepEqual(judgePr({ ...view, headRefName: 'author/fix' }, target, { ...card, pr_url: 'https://github.com/o/r/pull/2' }), { ok: false, reason: "that pull request is not this thread's (its branch is author/fix)" });
   assert.deepEqual(judgePr({ ...view, headRefName: 'author/fix', baseRefName: 'other' }, target, card), { ok: false, reason: 'that pull request targets other' });
 });
+
+test('done verification validates and is retained by the hub', async () => {
+  const f = await fixture(`printf '%s' '${JSON.stringify(view)}'`);
+  try {
+    for (const value of [undefined, 'quick', 'skip']) {
+      const input = value === undefined ? { ...card } : { ...card, verification: value };
+      assert.equal(validate('done', input, 'lead').ok, true);
+      await f.hub.acceptCard(payload(value === undefined ? {} : { verification: value }));
+      const stored = (await f.hub.thread('one')).cards.at(-1);
+      assert.equal(stored.verification, value);
+    }
+    for (const value of ['full', '', null, 1, true, {}, []]) {
+      assert.equal(validate('done', { ...card, verification: value }, 'lead').ok, false);
+      await assert.rejects(f.hub.acceptCard(payload({ verification: value })), { status: 422 });
+    }
+    for (const value of ['quick', 'skip']) {
+      assert.equal(validate('done', { ...card, verification: value, verified: true }, 'lead').ok, false);
+      await assert.rejects(f.hub.acceptCard(payload({ verification: value, verified: true })), { status: 422 });
+    }
+  } finally { f.restore(); }
+});

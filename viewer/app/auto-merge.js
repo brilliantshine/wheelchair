@@ -25,7 +25,7 @@ async function attempt(hub, threadId, checkCardId) {
     if (special(thread) || (await settings.load(hub)).auto_merge !== 'on') return;
     const check = thread.cards.find(c => c.id === checkCardId && c.kind === 'check');
     const done = currentDone(thread);
-    if (!check || !done || check.head !== done.head) return;
+    if (!check || !done || ['quick', 'skip'].includes(done.verification) || check.head !== done.head) return;
     if (thread.target_pr && done.pr_url === thread.target_pr.url) return;
     const head = done.head;
     if (thread.auto_merge_attempts?.[head]) return;

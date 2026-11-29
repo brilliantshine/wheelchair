@@ -8,6 +8,13 @@
   const projectEl = $('nt-project');
   const goEl = $('nt-go');
   const saveEl = $('nt-save');
+  const verifyEl = $('nt-verification');
+  const LEVELS = { full: 'Full', quick: 'Quick', skip: 'Skip' };
+  const LEVEL_WORDS = {
+    full: 'Full: existing verification and post-done check.',
+    quick: 'Quick: one verifier checks the build, tests and main request. No post-done check.',
+    skip: 'Skip: no verification or post-done check.',
+  };
   let state = null;       // the last /new-thread answer
   let loadSeq = 0;
   let started = false;    // a thread exists: Start stays off and its error stays up
@@ -60,6 +67,15 @@
     syncProject(seen.size);
   }
 
+  // The first option names the picked project's default; the hint describes what is in effect.
+  function syncVerification() {
+    const map = (state && state.project_verification) || {};
+    const project = projectEl.value;
+    const level = Object.hasOwn(map, project) && LEVELS[map[project]] ? map[project] : 'full';
+    verifyEl.options[0].textContent = 'Project default (' + LEVELS[level] + ')';
+    $('nt-verification-hint').textContent = LEVEL_WORDS[verifyEl.value || level];
+  }
+
   function syncProject(count) {
     const empty = count === 0;
     projectEl.disabled = empty;
@@ -72,6 +88,7 @@
     show($('nt-note'), state.default_folder ? 'Only git repositories in ' + state.default_folder + ' are listed.' : '');
     show($('nt-found-error'), state.found_error || '');
     $('nt-no-folder').hidden = !!state.default_folder;
+    syncVerification();
   }
 
   function fillSaved() {
@@ -146,6 +163,7 @@
     load('');
   });
   projectEl.addEventListener('change', () => syncProject(projectEl.options.length));
+  verifyEl.addEventListener('change', syncVerification);
 
   $('add-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -239,6 +257,7 @@
     if (goEl.disabled || sending || started) return;
     if (!state || state.machine !== machineEl.value) return;
     const body = { project: projectEl.value, machine: state.machine };
+    if (verifyEl.value) body.verification = verifyEl.value;
     const message = messageEl.value.trim();
     const files = attachments.slice();
     if (message && !files.length) body.message = message;
@@ -272,6 +291,7 @@
     const message = messageEl.value.trim();
     const files = attachments.slice();
     const body = { project: projectEl.value, machine: state.machine, stub: true, message };
+    if (verifyEl.value) body.verification = verifyEl.value;
     if (files.length) { body.files = files.length; if (!message) body.title = files[0].name; }
     goEl.disabled = true; setSending(true);
     let data;
@@ -320,5 +340,6 @@
     } catch (e) { show($('form-error'), e.message); }
     finally { setSending(false); syncProject(projectEl.options.length); }
   });
+  syncVerification();
   load('');
 })();

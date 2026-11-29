@@ -501,3 +501,19 @@ button.danger { color: var(--bad-text); }
   .theme-message { flex-basis: 100%; }
   .panel .theme-actions button { min-height: 40px; }
 }
+
+/* ---- Verification defaults (Threads) ---- */
+.panel .verify-defaults { gap: 6px; }
+.verify-defaults > h2, .verify-defaults > p { margin: 0; }
+.verify-defaults > .box { margin-top: 6px; overflow: hidden; }
+.verify-row .what strong { font-weight: 600; overflow-wrap: anywhere; }
+.verify-path { font: 11px/1.5 var(--mono); color: var(--dim); overflow-wrap: anywhere; }
+.panel .verify-status { margin: 0; min-height: 0; }
+.verify-status:empty { display: none; }
+.panel .verify-empty { margin: 0; padding: 12px 16px; }
+.verify-legend { padding: 12px 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--dim); line-height: 1.6; }
+.verify-legend b { color: var(--ink-2); font-weight: 600; }
+@media (max-width: 899px) {
+  .verify-legend { line-height: 1.45; }
+  .verify-row .verify-status { order: 3; }
+}

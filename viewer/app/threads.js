@@ -27,6 +27,7 @@ function emptyThread(input) {
     project: input.project,
     machine: input.machine || 'hub',
     stub: false,
+    verification: null,
     context: '',
     depends_on_parent: false,
     waiting_on_parent: false,
@@ -63,6 +64,7 @@ async function createThread(hub, input) {
   if (!input || typeof input.project !== 'string' || !input.project) {
     throw appError(400, 'project is required');
   }
+  if (input.verification != null && input.verification !== '' && !require('./settings.js').VERIFICATION_LEVELS.includes(input.verification)) throw appError(400, 'invalid verification level');
   const isStub = input.stub === true;
   const files = input.files === undefined ? 0 : input.files;
   const message = typeof input.message === 'string' ? input.message.trim() : '';
@@ -72,6 +74,7 @@ async function createThread(hub, input) {
   const checked = await checkProject(hub, machine, input.project);
   if (!checked.ok) throw appError(400, `${checked.path || input.project} ${checked.reason || 'is not usable'} on ${machine}`);
   const thread = emptyThread({ ...input, project: checked.path });
+  thread.verification = input.verification || null;
   // `title` names a thread whose first message comes later (the New thread screen sends it
   // after uploading attachments, which need the thread's id first).
   if (isStub) Object.assign(thread, { stub: true, context: message, parent: null, depends_on_parent: false, commits: [], ...(files >= 1 ? { saving_files: true } : {}) });
