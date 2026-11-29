@@ -253,6 +253,20 @@ get buried as this file grows.
 | mechanics | minor | §7 tells `projects.js` to update settings lists from response, which only returns `{ machine, path, settings_revision }` | upheld | Specified explicit local list mutation in §7 using returned `{ machine, path, settings_revision }` |
 | mechanics | minor | §8 validation command omits `app-handoff-import.test.js` and `app-handoff-ops.test.js` | upheld | Added both test files to §8 |
 
+### Round 4 — 2026-11-29
+
+**Lanes:** *(pending)*
+
+**Changed since Round 3:**
+- Scoped `live_sessions` in §3 freshness check to include a project lead only when `projectLead.isOn(hub)` is true, matching `visible()` in `viewer/app/assistant.js`.
+- Added disconnected/removing project gate to `restartLead` (`viewer/app/threads.js:145`) and `startSession` (`viewer/app/sessions.js`) in §3 and §5.
+- Specified explicit local `settings.disconnected_projects` and `settings.saved_dirs` mutation in §7 using `{ machine, path, settings_revision }` returned by `POST /projects/remove`.
+- Added `viewer/test/app-handoff-import.test.js` and `viewer/test/app-handoff-ops.test.js` to §8 validation commands.
+- Recorded 5 rare-path findings from Round 3 in Accepted Risks.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
