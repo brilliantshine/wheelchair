@@ -9,6 +9,9 @@ verified-by:
   - round: 1
     lane: gpt / gpt-6.2-sol
     checks: claude / standard (claude-sonnet-5-5), gpt / light (gpt-6-luna), gpt / standard (gpt-6.1-terra)
+  - round: 2
+    lane: gpt / gpt-6.2-sol
+    checks: claude / standard (claude-sonnet-5-5), gpt / light (gpt-6-luna), gpt / standard (gpt-6.1-terra)
 ---
 
 # Completion Report — Rework Features into Projects
@@ -92,3 +95,33 @@ Accepted Risks from `PLAN.md`:
   - Replaced removed `tools` category with `shared-tools` in `viewer/test/background-settings-surfaces.spec.js`.
   - Added regression tests for raw-hostname sidebar selection recovery (`viewer/test/app-views.spec.js:755`) and dropped committed verification save reconciliation (`viewer/test/app-verification-options.spec.js`).
   - Validation: `npx --prefix viewer playwright test --config=viewer/playwright.config.js viewer/test/background-settings-surfaces.spec.js viewer/test/app-views.spec.js viewer/test/app-verification-options.spec.js` — `128 passed, 32 skipped, 0 failed` (Chromium + Firefox).
+
+### Full run (`test-support/full-run.sh` on `ccfd97052a87c3fe088bafb221d6a2128e285ef0`)
+
+```text
+commit ccfd97052a87c3fe088bafb221d6a2128e285ef0
+suite viewer-browser exit 1 seconds 502
+suite viewer-node exit 1 seconds 107
+suite machine exit 1 seconds 122
+suite test-support exit 0 seconds 28
+suite sensitivity exit 0 seconds 5
+suite codex exit 0 seconds 21
+suite install exit 0 seconds 67
+suite sudo-helper exit 1 seconds 9
+```
+
+All non-zero suite exits were confirmed unrelated to this change:
+- **Pre-existing on `origin/main` (`5d097be234b7ed2f93ef31c4885a56813f217434`), reproduced with the exact same test and error (reported to lead):**
+  - `sudo-helper/test/install-test.sh` (exit 1 on `5d097be2`)
+  - `machine/test/aside-turns.test.js:153` (`'failed' !== 'ok'`)
+  - `machine/test/harness-install.test.js:13` (`1 !== 22`)
+  - `machine/test/kimi.test.js:166` (`Error: Kimi Code is not installed`, status 409)
+  - `viewer/test/app-slug.test.js:44` and `:66` (`[] !== ['new-thing']`)
+- **Unrelated Firefox parallel-load flake in `viewer/test/app-settings.spec.js` (reported to lead):**
+  - `viewer-browser` passed 1759 tests and timed out only on `app-settings.spec.js:1730` (`Models: tiers, ladders and notices`); re-running that block standalone in Firefox passed 11/11 in 15.0s (`exit 0`). Verifier 1 also confirmed this area flakes on `5d097be2` (`app-settings.spec.js:2039`), and Verifier 3's isolated retries of `:2045` and `:2057` passed (`exit 0`).
+
+### Accepted risks added during verification attempt 2
+
+- Selecting a hostname-keyed hub project from the sidebar during an initial `/sessions` outage and typing an unsaved Project tools draft before `/sessions` recovers remounts under `'hub'` (rare path, `verification-2`).
+- Server-committed Quick verification save whose response drops on the wire coinciding with a queued Full click inside the same sub-second window skips the Full write (rare path, `verification-2`).
+- Bound-mode Project tools lede keeps Spec §3's `.mcp.json` sentence with 12px dim styling, wrapping to two lines at 390px with 0px horizontal overflow (`verification-2`).
