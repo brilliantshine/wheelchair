@@ -9,7 +9,13 @@ function special(thread) { return !!(thread.assistant || thread.project_lead); }
 async function visible(hub, threads) {
   if (!threads.some(special)) return threads;
   const value = await settings.load(hub);
-  return threads.filter((thread) => (!thread.assistant || value.assistant === 'on') && (!thread.project_lead || value.project_leads === 'on'));
+  const visible = [];
+  for (const thread of threads) {
+    if (thread.assistant && value.assistant !== 'on') continue;
+    if (thread.project_lead && (value.project_leads !== 'on' || settings.isDisconnected(value, await settings.canonicalMachine(hub, thread.machine), thread.project))) continue;
+    visible.push(thread);
+  }
+  return visible;
 }
 async function guard(hub, id) {
   // A read-only snapshot: hub.thread() can save a provider migration, and this runs outside the thread's lock.
