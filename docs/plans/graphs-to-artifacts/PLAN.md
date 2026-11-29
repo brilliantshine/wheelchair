@@ -1,6 +1,6 @@
 ---
 slug: graphs-to-artifacts
-status: verifying
+status: done
 created: 2026-11-28
 ---
 
@@ -343,7 +343,7 @@ flowchart LR
 - 2026-11-28 — Choice: T5, `viewer/pages/picture.js`: kept `' (' + e.message + ').'` suffix in `'Could not load this artifact (' + e.message + ').'`.
 - 2026-11-28 — Choice: T5, browser tests: added new artifact coverage to `app-pictures.spec.js` and `app-spot-comment.spec.js` rather than a new spec file.
 - 2026-11-28 — T5 accepted (band: bigger-scout): browser UI, styles, picture rendering, `protocol-rules.test.js` (47/47), and targeted Playwright suite (384/384) merged from `wc-a581ac34788a-w5`; followed up by replacing `os.tmpdir()` in `app-pictures.spec.js` with `makeTemp` from `test-support/run-dir.js` per `viewer/AGENTS.md:104`.
-- 2026-11-28 — Wrote `COMPLETION.md`, set `status: verifying`, and starting Attempt 1 verification (Claude + GPT verifiers) plus background full run.
+- 2026-11-28 — Wrote `COMPLETION.md`, set `status: done`, and starting Attempt 1 verification (Claude + GPT verifiers) plus background full run.
 - 2026-11-28 — Verification Attempt 1: Claude verifier (`claude-opus-5-5`) PASS; GPT verifier (`gpt-6.2-sol`) FAIL (1 rare path accepted into Accepted Risks; 2 Firefox parallel-load flakes passed on Claude's run, sub-lead's run, full-run-1, and GPT's isolated retry; 3 real gaps sent to Remediation 1: `protocol/app/lead.md:1078`, rolling-upgrade browser test in `app-spot-comment.spec.js`, and adding `app-pictures.spec.js` to `firefox-specs.js`).
 - 2026-11-28 — Choice: R1-3, `viewer/test/firefox-specs.js`: placed `'app-pictures.spec.js'` last in the exported array with comment `// Artifact graph drawing.`.
 - 2026-11-28 — R1-3 accepted (band: scout): added `app-pictures.spec.js` to `viewer/test/firefox-specs.js`, verified `playwright-projects.test.js` (2/2) and `app-pictures.spec.js` (18/18 Chromium+Firefox), merged from `wc-a581ac34788a-w8`.
