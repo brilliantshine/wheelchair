@@ -84,8 +84,8 @@ async function handle(hub, request, response, url, bits, send) {
     catch { return send(response, 500, { error: 'Could not read settings.json' }); }
     const settings = require('./settings.js').normalize(raw), current = settings.theme;
     const nextCustom = hasCustom ? custom : current.custom;
-    if (!PRESETS.includes(body.preset) && !nextCustom.some(item => item.id === body.preset)) return send(response, 400, { error: 'Invalid theme metadata' });
     if (body.revision !== current.revision) return send(response, 409, { error: 'Theme changed elsewhere', ...current });
+    if (!PRESETS.includes(body.preset) && !nextCustom.some(item => item.id === body.preset)) return send(response, 400, { error: 'Invalid theme metadata' });
     if (body.mode === current.mode && body.preset === current.preset && body.accent === current.accent && JSON.stringify(nextCustom) === JSON.stringify(current.custom)) return send(response, 200, current);
     if (current.revision === Number.MAX_SAFE_INTEGER) return send(response, 400, { error: 'Revision limit reached' });
     settings.theme = { mode: body.mode, preset: body.preset, accent: body.accent, custom: nextCustom, revision: current.revision + 1 };

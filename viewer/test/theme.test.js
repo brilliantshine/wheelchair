@@ -200,3 +200,19 @@ test('theme API validates custom themes, legacy saves and body boundaries', asyn
     r=await put(' '.repeat(32769)); assert.equal(r.status,413); assert.deepEqual(await r.json(),{error:'Request body too large'});
   } finally { await ctx.stop(); }
 });
+
+test('theme API reports a conflict when a stale preset was deleted', async () => {
+  const ctx=await startServer();
+  async function put(value) {
+    return fetch(`${ctx.url}/api/settings/theme`,{method:'PUT',headers:{'x-graph-token':ctx.token,origin:new URL(ctx.url).origin,'content-type':'application/json'},body:JSON.stringify(value)});
+  }
+  try {
+    const entry=customTheme();
+    let r=await put(metadata({preset:entry.id,custom:[entry]})); assert.equal(r.status,200);
+    const saved=await r.json(); assert.equal(saved.revision,1);
+    r=await put({...saved,preset:'default',custom:[]}); assert.equal(r.status,200);
+    const current=await r.json(); assert.deepEqual(current,metadata({revision:2}));
+    r=await put({mode:saved.mode,preset:entry.id,accent:saved.accent,revision:saved.revision});
+    assert.equal(r.status,409); assert.deepEqual(await r.json(),{error:'Theme changed elsewhere',...current});
+  } finally { await ctx.stop(); }
+});
