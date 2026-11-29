@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: Should each custom theme define a dark & light pair, or a single dark/light palette?
-- **Context:** All six built-in presets define both a dark and a light palette, so System mode switches automatically with the OS. A custom theme starts from a built-in preset.
-- **Options:**
-  1. Dark & light pair (each custom theme stores both dark and light palettes, pre-filled from the starting preset; edit whichever side(s) you want; System mode switches cleanly).
-  2. Single dark or light palette (each custom theme is strictly dark or light; simpler to edit, and ignores OS polarity switching while active).
-  3. Single palette + separate Dark/Light theme pickers in System mode.
-- **Recommendation:** Option 1 (Dark & light pair) — matches built-in presets, keeps System mode seamless, and pre-filling from the starting preset means you only edit the side(s) you care about.
-
 ### Q2: Which core colors should the creator expose, and should it warn on low contrast?
 - **Context:** Wheelchair's palette has 13 surface tokens plus accent and derived tokens (`docs/maps/theme-creator-runtime.md`). Exposing a focused core set and deriving the rest keeps the creator fast on desktop and phone.
 - **Options:**
@@ -58,10 +50,16 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 2 | Maintain full backward compatibility: missing `theme.custom` normalizes to `[]`, built-in presets keep working unchanged, and a `preset` pointing to a missing/deleted custom theme falls back to `default`. | Existing hubs and cached browsers must upgrade without errors or broken themes. | defaulted |
 | 3 | Deleting the currently active custom theme switches the active `preset` back to `default` in the same revision-checked save, with a confirmation prompt before deleting. | Prevents dangling active preset IDs and accidental deletion. | defaulted |
 | 4 | Cache the active custom theme's palette in `localStorage` so pre-paint bootstrap renders custom themes synchronously with zero flash, and sync saved changes across tabs via storage events and hub polling just like built-in presets. | Preserves the existing pre-paint and cross-tab sync contract. | defaulted |
+| 5 | Each custom theme defines a dark & light pair (`dark` and `light` palettes), pre-filled from the starting preset (or cloned custom theme), so System mode switches automatically just like built-in presets. | Matches built-in presets, keeps System mode seamless, and avoids forcing the user to edit both sides unless they want to. | user |
 
 ## Spec
 
-*In progress — will be filled in as Open Questions settle.*
+### Data Model & Storage (in progress)
+- Custom themes are stored in `settings.json` under `theme.custom` (array of up to 24 custom theme objects), alongside `mode`, `preset`, `accent`, and `revision`.
+- Each custom theme has `{ id, name, dark: { ...coreColors }, light: { ...coreColors } }` so Dark, Light, and System modes work identically to built-in presets.
+- New custom themes are pre-filled for both `dark` and `light` from the chosen starting preset (or an existing custom theme).
+- Deleting the currently active custom theme resets `preset` to `"default"` in the same revision-checked save.
+- `PUT /settings/theme` body limit is raised from 4 KiB to 32 KiB. Missing `theme.custom` normalizes to `[]`; an active `preset` referencing a missing custom theme falls back to `"default"`.
 
 ## Accepted Risks
 
