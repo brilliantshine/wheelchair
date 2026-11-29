@@ -36,18 +36,22 @@ For any request to make or change a tool, read `protocol/tools.md`.
    read `verification` from `wc.js session list` as in Finishing and verifying; missing means
    `full`. On restart while `status: verifying`, never switch to `skip`: finish as `quick`
    if session list says `quick`, otherwise `full`. Apply the level rules below to restart
-   recovery, including lighter-mode deferrals.
-1a. In a lighter mode, if `status: verifying`, read the Log before changing status. If it
-   contains `Deferred and finished at the user's choice` (or the older form
-   `Deferred and finished at Collin's choice`), send the done result described below and
-   do nothing else (in an opted-in project, the full run must first have passed for that
-   commit: run it if the Log does not show one). If your brief carries that choice, save
-   those rows with that Log line, commit and message the lead, then send that result
-   without a new attempt (the same full-run condition applies).
+   recovery, including lighter-mode deferrals. On any restart while `status: verifying`,
+   recover a pending full-run failure's failed commit and retry commands from
+   `REMEDIATION-N.md`, including later remediation files if a retry verifier also failed;
+   retain them for the picker base and verifier brief in step 3.
+1a. In a lighter mode, if `status: verifying`, read the Log before changing status. A
+   `Deferred and finished at the user's choice (<commit>)` line names its target commit;
+   for a legacy line without a hash (including `Deferred and finished at Collin's choice`),
+   use the commit that added the line. Only if HEAD is that target or a `docs/plans/`-only
+   descendant (no code commits since the target), finish as described in step 4a, running
+   the full run first if required and not yet covered. If remediation committed code past
+   the target, leave `verifying` in place and start a fresh attempt on HEAD. If your brief
+   carries that choice, save the rows and target in that Log line, commit and message the
+   lead, then finish under the same condition.
    Otherwise skip steps 2 and 3: leave `verifying` in place, apply any per-gap answer in
    your brief not yet logged, and start a new verification attempt on the current
-   committed tip.
-   `All-deferred re-check used` means the allowance is spent.
+   committed tip. `All-deferred re-check used` means the allowance is spent.
 2. Set `status: implementing` in PLAN.md as your first act, and commit it
    (`wc.js git commit` with the exact path).
 3. **Resuming.** If `status` was already `implementing` when you started, an earlier
@@ -278,9 +282,12 @@ already run, not a whole-suite run; elsewhere run the full validation):
    The picker base is the comparison commit for the first attempt; for a re-check
    after remediation, the commit the previous attempt checked; for a re-check of that same
    commit, the previous picker base, with the commands that failed last time named so they are
-   re-run. Start the full run (the full-run command the project's `AGENTS.md` names) on the
-   same commit now, in the background, with logs in a scratch directory outside the repository; stop a full run whose commit a fix replaced, and repeat
-   it on the new commit.
+   re-run. After a full-run failure, use the failed commit as picker base and name the
+   failing test file(s), or the failing suite command if it cannot be narrowed to a file,
+   in the brief. Keep these retry commands and base through later remediation rounds until
+   the failure is resolved. In an opted-in project, do not start the full run while
+   verifiers are running or during intermediate remediation rounds; start it only in step 4
+   after verifiers pass.
    Its brief gives it the PLAN.md and COMPLETION.md paths (its role rules are already in its
    starting instructions, so the brief never tells it to read its role file), and says nothing
    of this conversation. Its report arrives as a `result`; stop it
@@ -297,17 +304,31 @@ already run, not a whole-suite run; elsewhere run the full validation):
    outcome is decided on the merged list after that; rare gaps never go to remediation or
    count toward the two-attempt rule. When you cannot tell,
    `message` the lead with `asks: true` and decide the attempt's outcome after the answer.
-4. **PASS**: once the merged list is empty after rare-path judgment, and in an opted-in
-   project the full run has passed for the commit you report, post `phase: clean`,
-   then send the lead a `result` (`task` `build`, `outcome` `done`, `report` COMPLETION.md,
-   `commit` the
-   commit verified). A full run passes when its `summary.txt` names that commit and every suite
-   exit is 0. In an opted-in project, before sending the `result`, paste `summary.txt` (and any failures confirmed on
-   main) into COMPLETION.md and commit it; that PLAN.md/COMPLETION.md-only commit stays
-   covered by the full run. A full-run failure is a gap like a
-   verifier's (same realism judgment, remediation and two-attempt rule), except a failure you
-   confirm is already on main by the verifier's method (same test, same error at the
-   comparison commit): that does not fail the gate and is listed in COMPLETION.md.
+4. **PASS**: once the merged list is empty after rare-path judgment, in an opted-in
+   project check whether the verified commit is covered: a commit with a passing full run
+   is covered, as is any descendant Y of a covered commit X when the picker selects nothing
+   for X..Y. If it is not covered, start the full-run command named in root `AGENTS.md` on
+   the verified commit in the background, with logs in a scratch directory outside the
+   repository, and wait for it to finish. Never end a turn while waiting on background work.
+   A full run passes when its `summary.txt` names that commit and every suite exit is 0,
+   or every failure is confirmed already on main by the verifier's method (same test, same
+   error at the comparison commit). If the runner exits before writing `summary.txt`, fix
+   the setup issue and rerun on that commit without charging a fix attempt.
+
+   On pass, paste `summary.txt` and any failures confirmed on main into COMPLETION.md and
+   commit it; that PLAN.md/COMPLETION.md-only commit stays covered. Post `phase: clean`
+   only after the verifiers and required full run pass, then send the lead a `result`
+   (`task` `build`, `outcome` `done`, `report` COMPLETION.md, `commit` the verified commit).
+   A non-baseline full-run failure is always `must-fix`: never judge it a rare path or
+   defer it as hardening in a lighter mode, including when a retry verifier reports it still
+   failing. Enter step 5 remediation for the current attempt and record the failed commit
+   and failing test file(s), or failing suite command when it cannot be narrowed to a file,
+   in `REMEDIATION-N.md`. It counts toward the existing two-attempt budget. After a fix
+   commits, start the next attempt in step 3 with verifiers first and those retry commands
+   and failed commit as picker base; run the full run again only after they pass. If the
+   failure survives two fix attempts, escalate through step 6. If the user chooses to ship
+   the surviving gap as it is, no full run is required; the lead omits `done.verified` and
+   notes that the full test suite was not run.
 4a. In a lighter mode, when the merged list is non-empty after rare-path judgment and before
    remediation, send the lead one `message` with `asks: true` listing every gap, each
    marked `hardening` or `must-fix`, any surviving two fix attempts, and the evidence.
@@ -323,11 +344,13 @@ already run, not a whole-suite run; elsewhere run the full validation):
    this re-check at most once per build. If it was already used, the lead answers per gap
    as usual, except when every gap is deferrable hardening: wait for the user's choice.
    "Fix them" sends every gap to remediation. "Defer them and finish" saves and commits
-   the rows with `Deferred and finished at the user's choice` in the same commit, messages
-   the lead, and sends a build `result` with outcome `done`, that commit, and a summary
-   saying the gaps were deferred at the user's choice, with no further verification. In an
-   opted-in project (step 3), the full run must still have passed for that commit (step 4);
-   if it has not, run it first and treat a failure as in step 4.
+   the rows with `Deferred and finished at the user's choice (<commit>)` in the same commit,
+   naming the current commit before that Log commit as the target, and messages the lead.
+   In an opted-in project, if that commit
+   is not covered, run the full run on it before sending the build `result`; a non-baseline
+   failure is `must-fix` and triggers remediation as in step 4. On pass, send the result
+   with outcome `done`, that commit, and a summary saying the gaps were deferred at the
+   user's choice, with no further verification.
 
    A surviving gap takes precedence: save other deferred hardening first, then stop and
    message the lead as in step 6. After the user answers, act on their answer for that gap;
