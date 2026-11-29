@@ -71,6 +71,18 @@ test('clean editor follows shared save and reset; stale draft conflicts then Can
     await expect(other.getByLabel('Visibility')).toHaveValue('100');
     const banner = other.locator('.block[data-block="background"] > .stale-banner');
     await expect(banner).toContainText('Updated elsewhere.');
+    // Over a custom background the banner takes the page surface, not the warning fill.
+    await expect(other.locator('html')).toHaveClass(/\bbackground-active\b/);
+    const bg = await other.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement('div'));
+      probe.style.backgroundColor = 'var(--bg)';
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    });
+    expect(bg).toMatch(/^rgb\(/);
+    await expect(banner).toBeVisible();
+    await expect(banner).toHaveCSS('background-color', bg);
     const conflict = other.waitForResponse(r => r.url().includes('/settings/background') && r.request().method() === 'PUT');
     await other.locator('.background-editor').getByRole('button', { name: 'Save', exact: true }).click();
     expect((await conflict).status()).toBe(409);

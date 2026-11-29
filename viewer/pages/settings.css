@@ -324,6 +324,8 @@ button.danger { color: var(--bad-text); }
 .background-active .settings .cat-lead-group .tpl { margin: 0; border-top: 0; }
 .background-active .settings .back { background-color: var(--bg); padding: 6px 10px; border-radius: 8px; }
 .background-active .settings .category-list { background-color: var(--panel); }
+/* The Background block's banner keeps its border, on the page surface. */
+.background-active .settings .block[data-block="background"] > .stale-banner { background-color: var(--bg); }
 /* An empty save status takes no room, so a row with one sits like the others. */
 .panel .row-line .ctl .note:empty { min-height: 0; margin: 0; }
 .panel .background-editor .note:empty { min-height: 0; margin: -6px 0; }
