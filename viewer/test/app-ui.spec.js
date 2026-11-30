@@ -105,19 +105,37 @@ test.describe('thread page layout', () => {
     const initial = await list.boundingBox();
     expect(Math.round(initial.width)).toBe(310);
 
-    // Drag wider past the max clamp (400px).
+    // Drag wider from near the top (beside the sticky header) and near the bottom (beside the composer).
     const box = await handle.boundingBox();
-    const cy = box.y + box.height / 2;
-    await page.mouse.move(box.x + box.width / 2, cy);
+    const headBox = await page.locator('#head').boundingBox();
+    const compBox = await page.locator('#composer').boundingBox();
+    const topY = headBox.y + headBox.height / 2;
+    await page.mouse.move(box.x + box.width / 2, topY);
     await page.mouse.down();
-    await page.mouse.move(650, cy, { steps: 6 });
+    await page.mouse.move(box.x + box.width / 2 + 40, topY, { steps: 4 });
+    await page.mouse.up();
+    expect(Math.round((await list.boundingBox()).width)).toBe(350);
+
+    const boxMid = await handle.boundingBox();
+    const botY = compBox.y + compBox.height / 2;
+    await page.mouse.move(boxMid.x + boxMid.width / 2, botY);
+    await page.mouse.down();
+    await page.mouse.move(650, botY, { steps: 6 });
     await page.mouse.up();
     expect(Math.round((await list.boundingBox()).width)).toBe(400);
 
-    // Width persists across reload.
+    // Width persists across reload, and narrowing the viewport clamps both width and ARIA values.
     await page.reload();
     await expect(list).toBeVisible();
     expect(Math.round((await list.boundingBox()).width)).toBe(400);
+    await page.setViewportSize({ width: 1099, height: 800 });
+    expect(Math.round((await list.boundingBox()).width)).toBe(320);
+    await expect(handle).toHaveAttribute('aria-valuenow', '320');
+    await expect(handle).toHaveAttribute('aria-valuemax', '320');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    expect(Math.round((await list.boundingBox()).width)).toBe(400);
+    await expect(handle).toHaveAttribute('aria-valuenow', '400');
+    await expect(handle).toHaveAttribute('aria-valuemax', '400');
 
     // Drag narrower past the min clamp (240px).
     const box2 = await handle.boundingBox();

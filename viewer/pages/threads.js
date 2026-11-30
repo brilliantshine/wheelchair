@@ -390,6 +390,7 @@
         resetWidth();
       }
     });
+    window.addEventListener('resize', () => syncAria());
   }
 
   if (new URLSearchParams(location.search).get('new')) location.replace('/wheelchair/app/new');

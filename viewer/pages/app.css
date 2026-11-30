@@ -120,6 +120,7 @@ label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 4px; 
 .shell.no-side { grid-template-columns: var(--list-track) minmax(0, 1fr); }
 .col-list-resize { display: none; }
 @media (min-width: 900px) {
+  .col-list { z-index: 10; }
   .col-list-resize { display: block; position: fixed; top: var(--nav-h); bottom: 0;
     left: calc(var(--list-track) - 4px); width: 8px; cursor: col-resize; z-index: 15; }
   .col-list-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px;
