@@ -29,6 +29,7 @@
   function base(p) { return String(p || '').split('/').filter(Boolean).pop() || String(p || ''); }
   const normPath = (p) => (typeof p === 'string' && p.length > 1 ? p.replace(/\/+$/, '') || '/' : p);
   const keyOf = (machine, path) => JSON.stringify([machine, normPath(path)]);
+  const MR = window.MultiRepo;
 
   // ---- data -----------------------------------------------------------------------------
 
@@ -66,7 +67,17 @@
   let removing = '';
   let removeGen = 0;        // moves when a removal starts or ends: older /settings polls are dropped
   const locked = () => busy || Boolean(removing); // no project switching
-  const resetRemoval = () => { removal = { open: false, error: '' }; };
+  const resetRemoval = () => { removal = { open: false, error: '' }; deletion = { open: false, error: '', busy: false }; };
+  let deletion = { open: false, error: '', busy: false }; // the inline "Delete group" confirmation
+
+  // ---- multi-repo groups ----------------------------------------------------------------
+  const allGroups = () => settings?.multi_repo_projects || [];
+  const groupByPath = (path) => allGroups().find((g) => MR.key(g.id) === path) || null;
+  const selectedGroup = () => (selection && MR.isKey(selection.path) ? groupByPath(selection.path) : null);
+  // A group's name, from the saved groups or (for a deleted one) a thread's own copy.
+  const groupName = (path) => groupByPath(path)?.name
+    || threads.find((t) => t.project === path && t.multi_repo)?.multi_repo.name || 'Multi-repo project';
+  const folderName = (path) => (MR.isKey(path) ? groupName(path) : base(path));
 
   const canon = (machine) => (!machine || machine === 'hub' || hubAliases.has(machine) ? 'hub' : machine);
   const machineName = (machine) => (machine === 'hub' ? hubName || 'hub' : machine);
@@ -141,7 +152,12 @@
     // Until the first /sessions answer the hub's hostname is not known, so nothing is listed.
     if (sessionsSettled) {
       // The assistant and project leads are conversations, not work in a project.
-      for (const t of threads) if (!t.assistant && !t.project_lead) touch(canon(t.machine), t.project);
+      // A multi-repo row comes only from the saved groups, so a deleted one never comes back.
+      for (const t of threads) if (!t.assistant && !t.project_lead && !MR.isKey(t.project)) touch(canon(t.machine), t.project);
+      for (const g of allGroups()) {
+        const entry = touch(canon(g.machine), MR.key(g.id));
+        if (entry) entry.group = g;
+      }
       for (const dir of settings?.saved_dirs || []) {
         const entry = touch(canon(dir.machine), dir.path);
         if (entry && !entry.saved) entry.saved = dir.name || '';
@@ -171,17 +187,19 @@
     const list = [...entries.values()];
     const labels = new Map();
     for (const entry of list) {
-      entry.label = entry.saved || base(entry.path);
+      if (MR.isKey(entry.path)) entry.group = entry.group || groupByPath(entry.path);
+      entry.label = entry.group ? entry.group.name : entry.saved || folderName(entry.path);
       if (!labels.has(entry.label)) labels.set(entry.label, []);
       labels.get(entry.label).push(entry);
     }
     // Two rows with one label are told apart by machine, and by exact path on one machine.
     for (const entry of list) {
       const twins = labels.get(entry.label);
+      if (entry.group) { entry.sub = `${MR.count(entry.group)} \u00b7 ${machineName(entry.machine)}`; continue; }
       const parts = [];
       if (twins.length > 1) {
         if (twins.some((other) => other.machine !== entry.machine)) parts.push(machineName(entry.machine));
-        if (twins.some((other) => other !== entry && other.machine === entry.machine)) parts.push(entry.path);
+        if (twins.some((other) => other !== entry && other.machine === entry.machine && !other.group)) parts.push(entry.path);
       }
       entry.sub = parts.join(' · ');
     }
@@ -212,7 +230,7 @@
         const button = el('button', `side-row${selected === key ? ' on' : ''}`);
         button.type = 'button';
         button.dataset.key = key;
-        if (entry) { button.dataset.machine = entry.machine; button.dataset.path = entry.path; button.title = entry.path; }
+        if (entry) { button.dataset.machine = entry.machine; button.dataset.path = entry.path; button.title = entry.group ? entry.group.name : entry.path; }
         button.disabled = locked();
         button.setAttribute('aria-pressed', String(selected === key));
         const name = el('span', 'side-name', label);
@@ -274,10 +292,10 @@
   // What each thread shows on a card: its folder name, slug, title and stage.
   function cardInfo(byId) {
     const info = new Map();
-    for (const t of threads) info.set(t.id, { project: base(t.project), title: t.title || t.slug || '', slug: t.slug || '' });
+    for (const t of threads) info.set(t.id, { project: folderName(t.project), title: t.title || t.slug || '', slug: t.slug || '' });
     for (const [stage] of STAGES) {
       for (const f of features?.[stage] || []) {
-        info.set(f.id, { ...info.get(f.id), project: base(f.project), slug: f.slug, stage });
+        info.set(f.id, { ...info.get(f.id), project: folderName(f.project), slug: f.slug, stage });
       }
     }
     return info;
@@ -304,7 +322,7 @@
       items: (features?.[key] || []).filter((f) => keep(f.id)).map((f) => ({
         href: threadHref(f.id),
         title: info.get(f.id)?.title || f.slug,
-        meta: selected ? f.slug : `${base(f.project)} / ${f.slug}`,
+        meta: selected ? f.slug : `${folderName(f.project)} / ${f.slug}`,
         waiting: waiting.has(f.id),
         status: f.status || key,
       })),
@@ -383,12 +401,88 @@
     }
     const entry = catalog.list.find((e) => e.key === keyOf(selection.machine, selection.path));
     $('project-name').textContent = entry.label;
-    $('project-path').textContent = selection.path;
+    const group = selectedGroup();
+    $('project-path').textContent = MR.isKey(selection.path)
+      ? (group ? `${group.repos.length} repositories` : 'Multi-repo project') : selection.path;
     $('project-machine').textContent = machineName(selection.machine);
     for (const button of document.querySelectorAll('.proj-tabs [role="tab"]')) {
       button.setAttribute('aria-selected', String(button.dataset.tab === tab));
       button.disabled = Boolean(removing);
     }
+  }
+
+  // ---- a multi-repo project's repos -----------------------------------------------------
+
+  function renderGroup() {
+    const group = selectedGroup();
+    $('group-repos').hidden = !group;
+    if (!group) return;
+    $('group-on').textContent = `All on ${machineName(canon(group.machine))}`;
+    paint('group', group, () => $('group-list').replaceChildren(...group.repos.map((repo) => {
+      const item = el('li', 'box mr-card');
+      const top = el('div', 'mr-card-top');
+      top.append(el('strong', '', repo.alias));
+      if (repo.alias === group.primary) top.append(el('span', 'badge good', 'Primary'));
+      const path = el('span', 'mr-path', MR.shortHome(repo.path));
+      path.title = repo.path;
+      item.append(top, path);
+      return item;
+    })));
+    $('group-edit').disabled = deletion.busy;
+    $('group-delete').disabled = deletion.busy || deletion.open;
+    $('group-confirm').hidden = !deletion.open;
+    $('group-confirm-title').textContent = `Delete the group \u201c${group.name}\u201d?`;
+    $('group-cancel').disabled = deletion.busy;
+    $('group-go').disabled = deletion.busy;
+    $('group-go').textContent = deletion.busy ? 'Deleting\u2026' : 'Delete group';
+    $('group-error').hidden = !deletion.error;
+    $('group-error').textContent = deletion.error;
+  }
+
+  // A saved group shows at once; the reread confirms it, and older polls are dropped.
+  function keepGroup(project) {
+    if (settings) {
+      const rest = allGroups().filter((g) => g.id !== project.id);
+      settings = { ...settings, multi_repo_projects: [...rest, project] };
+    }
+    removeGen += 1;
+    lastSettingsRev = null;
+    choose({ machine: canon(project.machine), path: MR.key(project.id) });
+    refreshView();
+    loadSettings();
+  }
+
+  async function deleteGroup() {
+    const group = selectedGroup();
+    if (!group || deletion.busy) return;
+    deletion = { open: true, error: '', busy: true };
+    refreshView();
+    try {
+      const response = await fetch(`${API}/multi-repo-projects/${encodeURIComponent(group.id)}`, { method: 'DELETE' })
+        .catch(() => { throw new Error('Could not reach the hub.'); });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.detail || body.error || `http ${response.status}`);
+      if (settings) settings = { ...settings, multi_repo_projects: allGroups().filter((g) => g.id !== group.id) };
+      removeGen += 1;
+      if (selection?.path === MR.key(group.id)) { selection = null; tab = 'work'; resetRemoval(); syncUrl(); }
+      else deletion = { open: false, error: '', busy: false };
+    } catch (e) {
+      deletion = { open: true, error: e.message, busy: false };
+    }
+    lastSettingsRev = null;
+    refreshView();
+    loadSettings();
+    loadThreads();
+  }
+
+  // A selected group deleted elsewhere (another tab) falls back to All projects.
+  function dropDeletedGroup() {
+    if (!settings || !selection || !MR.isKey(selection.path) || selectedGroup()) return;
+    selection = null;
+    aliasPending = false;
+    tab = 'work';
+    resetRemoval();
+    syncUrl();
   }
 
   // ---- verification default -------------------------------------------------------------
@@ -476,7 +570,8 @@
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   function renderRemove(catalog) {
-    if (!selection) return;
+    $('remove-section').hidden = Boolean(selection) && MR.isKey(selection.path);
+    if (!selection || MR.isKey(selection.path)) return;
     const ready = threadsLoaded && Boolean(settings) && sessionsSettled && !aliasPending;
     $('remove-idle').hidden = removal.open;
     $('remove-confirm').hidden = !removal.open;
@@ -575,7 +670,10 @@
   // One mount per selected project, made when its Settings tab is first shown and kept (hidden)
   // while its Work tab is open, so drafts and saves survive.
   function syncTools() {
-    const key = selection ? keyOf(selection.machine, selection.path) : '';
+    // A group's tools are its primary repo's: changing the primary mounts again.
+    const group = selectedGroup();
+    const primary = group ? MR.primaryOf(group) : null;
+    const key = selection ? keyOf(selection.machine, selection.path) + (primary ? JSON.stringify(primary) : '') : '';
     if (mounted && mounted.key !== key) {
       const old = mounted;
       mounted = null;
@@ -584,6 +682,8 @@
       old.host.remove();
     }
     if (mounted || !selection || tab !== 'settings' || aliasPending || !window.ProjectTools) return;
+    // Which repo a group's tools live in is not known before the settings are.
+    if (MR.isKey(selection.path) && !group) return;
     const host = el('div');
     const mount = { key, host, handle: null };
     mounted = mount;
@@ -591,6 +691,7 @@
     mount.handle = window.ProjectTools.render(host, {
       machine: selection.machine,
       path: selection.path,
+      ...(group ? { group } : {}),
       onBusyChange: (value) => {
         if (mounted !== mount || busy === Boolean(value)) return;
         busy = Boolean(value);
@@ -607,6 +708,7 @@
 
   function refreshView() {
     dropDisconnected();
+    dropDeletedGroup();
     renderNewProjectLink();
     syncTools();
     const byId = threadIndex();
@@ -615,6 +717,7 @@
     renderPicker(catalog);
     renderSideMachines();
     renderHead(catalog);
+    renderGroup();
     renderWork(byId);
     renderVerification(catalog);
     renderRemove(catalog);
@@ -816,6 +919,25 @@
     $('remove-open').focus();
   });
   $('remove-go').addEventListener('click', removeProject);
+  $('new-multi').addEventListener('click', () => {
+    if (locked()) return;
+    window.MultiRepoSheet.open({ machine: selection ? selection.machine : 'hub', onSaved: keepGroup });
+  });
+  $('group-edit').addEventListener('click', () => {
+    const group = selectedGroup();
+    if (group && !locked()) window.MultiRepoSheet.open({ project: group, onSaved: keepGroup });
+  });
+  $('group-delete').addEventListener('click', () => {
+    deletion = { open: true, error: '', busy: false };
+    refreshView();
+    $('group-cancel').focus();
+  });
+  $('group-cancel').addEventListener('click', () => {
+    deletion = { open: false, error: '', busy: false };
+    refreshView();
+    $('group-delete').focus();
+  });
+  $('group-go').addEventListener('click', deleteGroup);
   $('moved-dismiss').addEventListener('click', () => { movedNotice = false; refreshView(); });
 
   if (params.has('from')) syncUrl();

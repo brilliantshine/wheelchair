@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/wheelchair/assets/pages/settings.css">
 <script src="/wheelchair/assets/pages/nav.js" defer></script>
 <script src="/wheelchair/assets/pages/project-tools.js" defer></script>
+<script src="/wheelchair/assets/pages/new.js" defer></script>
 <script src="/wheelchair/assets/pages/projects.js" defer></script>
 <header id="app-nav" data-current="projects"></header>
 <div class="home">
@@ -23,7 +24,8 @@
     <div id="side-machines"></div>
   </nav>
   <main class="view home-main">
-    <div class="proj-actions"><a id="new-project-link" class="btn small" href="/wheelchair/app/new?setup=new">New project / Clone</a></div>
+    <div class="proj-actions"><a id="new-project-link" class="btn small" href="/wheelchair/app/new?setup=new">New project / Clone</a>
+      <button type="button" id="new-multi" class="small primary" aria-label="New multi-repo project" title="New multi-repo project">+ Multi-repo project</button></div>
     <div class="proj-picker">
       <span class="proj-picker-text" aria-hidden="true">Project: <strong id="picker-name">All projects</strong> <small id="picker-sub"></small></span>
       <span class="proj-picker-caret" aria-hidden="true">⌄</span>
@@ -43,6 +45,26 @@
       </div>
     </div>
     <div id="panel-work" class="proj-work">
+      <section id="group-repos" class="mr-group" aria-labelledby="group-repos-title" hidden>
+        <div class="mr-group-head">
+          <h2 id="group-repos-title">Repositories</h2>
+          <span id="group-on" class="dim"></span>
+          <span class="mr-group-actions">
+            <button type="button" id="group-edit" class="small">Manage repos</button>
+            <button type="button" id="group-delete" class="small danger">Delete group</button>
+          </span>
+        </div>
+        <ul id="group-list" class="mr-cards"></ul>
+        <div id="group-confirm" class="box mr-confirm" role="group" aria-labelledby="group-confirm-title" hidden>
+          <strong id="group-confirm-title"></strong>
+          <p>The repos on disk and existing threads are kept. The group leaves Projects and New thread, and its project lead stops.</p>
+          <p id="group-error" class="mr-error" role="alert" hidden></p>
+          <div class="mr-confirm-actions">
+            <button type="button" id="group-cancel">Cancel</button>
+            <button type="button" id="group-go" class="danger">Delete group</button>
+          </div>
+        </div>
+      </section>
       <section id="needs" class="v-needs" hidden aria-label="Needs you">
         <div class="section-head"><h2>Needs you</h2><span id="needs-sub" class="section-sub"></span></div>
         <ul id="needs-list" class="needs-grid"></ul>
@@ -76,7 +98,7 @@
         <p id="verify-shared" class="proj-hint" hidden></p>
       </section>
       <div id="project-tools" class="panel proj-tools"></div>
-      <section class="proj-remove" aria-labelledby="remove-heading">
+      <section id="remove-section" class="proj-remove" aria-labelledby="remove-heading">
         <h2 id="remove-heading">Remove project</h2>
         <p class="proj-hint">Disconnect this project from Wheelchair.</p>
         <div class="box proj-remove-box">
