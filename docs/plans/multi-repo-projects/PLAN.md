@@ -1,6 +1,6 @@
 ---
 slug: multi-repo-projects
-status: ready-for-review
+status: approved
 created: 2026-11-29
 ---
 
@@ -42,6 +42,17 @@ get buried as this file grows.
 
 ## Spec
 
+```mermaid
+flowchart LR
+  A["Group 2+ repos into one project and mark a primary repo"] -->|start thread| B["Create one workspace with a branch worktree per repo"]
+  B -->|primary repo| C["Map, plan, and review in the primary repo"]
+  C -->|approved| D["Build and verify across all repos together"]
+  D -->|verified| E["Push changed repos and open one pull request each"]
+  E -->|auto-merge on| F{"Do all pull requests pass checks?"}
+  F -->|all ready| G["Merge pull requests in declared order"]
+  F -->|any blocked| H["Hold and alert if a check or merge fails"]
+```
+
 ### Mockups
 
 | Path | Screen / state | Size |
@@ -77,7 +88,7 @@ get buried as this file grows.
   - Each `alias` must match `/^[a-zA-Z0-9._-]+$/`, length 1–64, not `.` or `..`, and be unique within the project (case-insensitive). When omitted on input, default to `path.basename(path)` sanitized to allowed chars, appending `-2`, `-3`, ... on collision.
   - `primary` must match one entry's `alias` (defaults to `repos[0].alias` on create). Removing the current primary repo is refused (`400`) unless the update simultaneously sets `primary` to a remaining repo's alias.
 - **Hub routes (`viewer/app/routes.js`):**
-  - `GET /wheelchair/api/multi-repo-projects` (and included in `GET /wheelchair/api/projects` / `GET /wheelchair/api/settings` snapshots): returns `multi_repo_projects` alongside single-repo projects. In `viewer/app/routes.js:336`, exclude `"multi:*"` synthetic keys from `previous` / single-repo folder discovery so deleted multi-repo groups never reappear as selectable folder projects; selectable multi-repo projects come strictly from `settings.multi_repo_projects`. In `knownProjects` (`viewer/app/routes.js:665-695`, `viewer/app/settings.js:450-454`), exclude historical `"multi:*"` keys from `projects.json` and include only current `settings.multi_repo_projects` keys (`"multi:<id>"`)—preserving existing saved template assignments—and update `projectLabel` (`viewer/pages/settings.js:1402-1405,1557-1562`) to display `multi_repo_projects[].name` instead of `"multi:<id>"`.
+  - `GET /wheelchair/api/multi-repo-projects` (and included in `GET /wheelchair/api/projects` / `GET /wheelchair/api/settings` snapshots): returns `multi_repo_projects` alongside single-repo projects. In `viewer/app/routes.js:336`, exclude `"multi:*"` synthetic keys from `previous` / single-repo folder discovery so deleted multi-repo groups never reappear as selectable folder projects; selectable multi-repo projects come strictly from `settings.multi_repo_projects`. In `knownProjects` (`viewer/app/routes.js:665-695`, `viewer/app/settings.js:450-454`), exclude historical `"multi:*"` keys from `projects.json` and include only current `settings.multi_repo_projects` keys (`"multi:<id>"`)—preserving existing saved template assignments—update `projectLabel` (`viewer/pages/settings.js:1402-1405,1557-1562`) to display `multi_repo_projects[].name` instead of `"multi:<id>"`, and include `projects` / `multi_repo_projects` in the Settings render signature (`viewer/pages/settings.js:163,247`) so live refreshes update scope names and drop deleted groups.
   - `POST /wheelchair/api/multi-repo-projects`: validates inputs + calls machine to validate member repos, generates `id`, persists in `settings.json`, returns `201 { project }`.
   - `PUT /wheelchair/api/multi-repo-projects/:id`: updates `name`, `repos`, and/or `primary` (machine is immutable); validates all rules above; persists and returns `200 { project }`.
   - `DELETE /wheelchair/api/multi-repo-projects/:id`: removes the group from `settings.multi_repo_projects` and stops its project lead session if live (recording `stop_pending` if the machine is offline); never deletes git repos on disk or existing threads. Existing threads keep their `thread.multi_repo` snapshot.
@@ -179,7 +190,7 @@ get buried as this file grows.
 - **Project tools & keys (`viewer/app/routes.js`, `machine/lib/project-tools.js`, `machine/service.js`, `connectors/claude/machine.js`, `viewer/pages/project-tools.js`):**
   - Tools and keys remain stored per git repo (`.mcp.json`, `.wheelchair/tools/`, git-common-dir key store).
   - On a multi-repo project's Settings tab, display and edit the **primary repo's** tools and keys (calling the existing per-repo routes with the primary repo's `path`), with a plain note that secondary repos' tools are not loaded in multi-repo threads.
-  - When launching a tool-bearing session (including live account switches) in a multi-repo thread, machine loads project tools, keys, and `sharedTools.findSharedProject` (`machine/service.js:1003`) from `session.primary_worktree` only; updates `threadWorktree` detection (`machine/service.js:771,800,989`, `viewer/app/sessions.js:175`) to recognize multi-repo shared workspace roots (`<stateDir>/workspaces/<thread-id>/`) and their `primary_worktree` for shared-checkout `folder` diagnostics, and emits skipped-secondary-repo notices through the existing `project_tools.skipped` diagnostics field (`viewer/app/sessions.js:154-179,289,465,786`, preserved across start, retry, and account switch so the hub's rebuilt public `problems` list includes them for every session); preserves `session.primary_worktree` as `cwd` for ordinary stdio MCP servers (resolving path-containing relative `command`s—those containing `/`, such as `./bin/server`—against `session.primary_worktree` while bare executable names like `node` or `npx` still resolve via `PATH`, setting `cwd: session.primary_worktree` for Codex `connectors/codex/machine.js:77-92`, and wrapping stdio launch cwd in the generated MCP config for both Claude `connectors/claude/machine.js:74-86` and Antigravity `connectors/agy/machine.js:100`); passes **one generated MCP config** (containing the validated, filtered primary-repo servers and folder tools after applying Windows skips and wrappers, never the raw `.mcp.json`) via Claude's `--mcp-config` (`machine/service.js:1064-1099`); and routes `wc.js tool` discovery, keyed execution, and key status (`machine/service.js:2576-2615`) against `session.primary_worktree || session.worktree`.
+  - When launching a tool-bearing session (including live account switches) in a multi-repo thread, machine loads project tools, keys, and `sharedTools.findSharedProject` (`machine/service.js:1003`) from `session.primary_worktree` only; updates `threadWorktree` detection (`machine/service.js:771,800,989`, `viewer/app/sessions.js:175`) to recognize multi-repo shared workspace roots (`<stateDir>/workspaces/<thread-id>/`) and their `primary_worktree` for shared-checkout `folder` diagnostics, and appends skipped-secondary-repo notices to the existing `folder` problems list (`machine/service.js:1021`, stored in `stored.state.folder` at `viewer/app/sessions.js:174` and rendered by `projectToolProblems` at `sessions.js:155`, preserved across start, retry, and account switch); preserves `session.primary_worktree` as `cwd` for ordinary stdio MCP servers (resolving path-containing relative `command`s—those containing `/`, such as `./bin/server`—against `session.primary_worktree` while bare executable names like `node` or `npx` still resolve via `PATH`, setting `cwd: session.primary_worktree` for Codex `connectors/codex/machine.js:77-92`, and wrapping stdio launch cwd in the generated MCP config for both Claude `connectors/claude/machine.js:74-86` and Antigravity `connectors/agy/machine.js:100`); passes **one generated MCP config** (containing the validated, filtered primary-repo servers and folder tools after applying Windows skips and wrappers, never the raw `.mcp.json`) via Claude's `--mcp-config` (`machine/service.js:1064-1099`); and routes `wc.js tool` discovery, keyed execution, and key status (`machine/service.js:2576-2615`) against `session.primary_worktree || session.worktree`.
 - **Try, Handoff, and Windows bridge (single-repo only):**
   - **Try (`machine/lib/try.js`, `viewer/app/routes.js`, `viewer/pages/thread.js`):** Single-repo Try unchanged. On a multi-repo thread, Try routes return `422` (`"Try is not supported for multi-repo threads yet"`), and the Thread page hides/disables Try with that reason.
   - **Handoff (`viewer/app/handoff.js`, `viewer/app/routes.js`, `viewer/pages/thread.js`):** Single-repo handoff unchanged. Exporting a multi-repo thread returns `422` (`"Handoff is not supported for multi-repo threads yet"`), and the Thread page hides/disables Export with that reason.
@@ -237,7 +248,7 @@ get buried as this file grows.
 - `node --test viewer/test/pr-wait.test.js viewer/test/app-permit.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-merged.test.js viewer/test/project-lead.test.js viewer/test/app-settings.test.js`
 - `bash machine/test/run.sh machine/test/multi-repo-workspace.test.js machine/test/name-guard.test.js machine/test/project-mcp-agy.test.js machine/test/project-tools-state.test.js`
 - `node --test viewer/test/protocol-rules.test.js`
-- `npm --prefix viewer run test:browser -- app-multi-repo.spec.js browser.spec.js`
+- `npm --prefix viewer run test:browser -- app-multi-repo.spec.js browser.spec.js app-settings.spec.js`
 - Manual protocol review per `CONTRIBUTING.md` ensuring each updated role document still produces the exact inputs the next role expects.
 
 ## Accepted Risks
@@ -252,6 +263,8 @@ get buried as this file grows.
 | After-done fix opening a new secondary PR that is merged externally before `done` is posted, coinciding with a lead restart and default-branch fetch | Rare path (`realism.md`): requires three unlikely events together (in-place after-done fix adding a brand-new secondary repo PR + external merge before `done` + lead restart) | review-round-10 |
 | Last old PR in `done.prs` merging externally during an in-progress after-done fix that is opening a new secondary PR before replacement `done` lands | Rare path (`realism.md`): requires an after-done fix adding a brand-new secondary PR simultaneously with external merge of the last old PR; matches single-repo `pollMerged` (`threads.js:538`) | review-round-11 |
 | Machine crash mid-`git worktree add` leaving a half-written member directory without valid `.git` registration or `node_modules` links | Rare path (`realism.md`): crash that leaves partially written/corrupted checkout state on disk | review-round-11 |
+| Machine crash between two completed worktree-creation steps followed by archiving without restarting | Rare path (`realism.md`): requires a machine-service crash inside the sub-second window between worktree creations and archiving instead of restarting | review-round-15 |
+| Hub crash in the milliseconds between saving multi-repo group deletion to `settings.json` and the machine stop call returning | Rare path (`realism.md`): sub-second crash window; `project-lead-actions.js` already refuses every action on a deleted group | review-round-15 |
 
 ## Check Once Built
 
@@ -560,18 +573,18 @@ get buried as this file grows.
 
 ### Round 15 — 2026-11-30
 
-**Lanes:** pending launch.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 14:**
-- Spec §1: filtered historical `"multi:*"` keys from `projects.json` out of `knownProjects` (preserving existing template assignments) and updated `projectLabel` (`pages/settings.js:1402-1405`) to show `multi_repo_projects[].name`.
-- Spec §2: fixed `machine/service.js:1825` / `:1826` citations.
-- Spec §3: scoped all-`done` `outsideUrls` collection to outside multi-repo threads (single-repo unchanged); removed `waiting_closed_prs` to match single-repo waiting + "Start now anyway".
-- Spec §4: emitted skipped-secondary-repo notices via `project_tools.skipped` (`sessions.js:154-179,289,465,786`) so hub rebuild preserves them across start, retry, and account switch.
-- Spec §6: checked for missing PRs on changed member repos before taking the all-`CLOSED` exit in restart recovery.
-- Spec §8: added `viewer/test/app-settings.test.js`.
+- Spec §1–§4, §6, and §8 updated with Round 14 fixes (see Round 14 table).
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | `project_tools.skipped` does not exist; append skipped-secondary notices to existing `folder` problems list (`machine/service.js:1021`, `sessions.js:155,174`) | upheld | Switched to existing `folder` problems list (`machine/service.js:1021`) in Spec §4 |
+| mechanics | major | `project_tools.skipped` does not exist in snapshot/rebuild (`sessions.js:154,175`) | downgraded | Downgraded to minor (worst outcome is a missing diagnostic notice for skipped secondary-repo tools, never losing user work or a decision) and fixed in Spec §4 to append to existing `folder` list (`machine/service.js:1021`) |
+| mechanics | major | Machine crash between two worktree-creation steps followed by Archive without restarting | accepted-risk | Rare path (`realism.md`): recorded in Accepted Risks (`review-round-15`) |
+| mechanics | major | Hub crash in milliseconds between saving group deletion and machine stop call returning | accepted-risk | Rare path (`realism.md`): recorded in Accepted Risks (`review-round-15`) |
+| mechanics | minor | Include `projects`/`multi_repo_projects` in Settings render signature (`viewer/pages/settings.js:163,247`) and add `app-settings.spec.js` to §8 | upheld | Updated Spec §1 render signature and added `app-settings.spec.js` to Spec §8 |
 
 ## Prior Work
 
@@ -595,3 +608,4 @@ get buried as this file grows.
 - 2026-11-30: Triaged Round 5 (15 upheld, 1 declined) and Round 6 (6 upheld, 2 declined); user chose "Run one more review pass" (review budget reset) and launched Round 7 review.
 - 2026-11-30: Triaged Round 7 (9 upheld), Round 8 (10 upheld), and Round 9 (5 upheld, 3 rare-path accepted risks); user chose "Run one more review pass" (review budget reset) and launched Round 10 review.
 - 2026-11-30: Triaged Round 10 (6 upheld, 1 rare-path), Round 11 (4 upheld, 2 rare-paths), and Round 12 (6 upheld, 0 blocking); user chose "Run one more review pass" (review budget reset) and launched Round 13 review.
+- 2026-11-30: Triaged Round 13 (10 upheld), Round 14 (9 upheld), and Round 15 (clean: 0 blocking/major upheld, 3 minor resolved, 2 rare-path accepted risks). Added Spec Mermaid diagram, set `status: approved`, ran Ready check (`session list` ok, `codex/preflight.sh` fresh 86h remaining), and posted `approval` card.
