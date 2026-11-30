@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: How is a multi-repo project created and managed?
-- **Context:** Today a project is a single `(machine, folder path)` with a `.git` root (`viewer/app/settings.js:465`, `machine/lib/projects.js:216`). A multi-repo project groups 2+ git repos on the same machine.
-- **Options:**
-  1. **Pick repos in wheelchair (with optional folder scan):** Create a named multi-repo project on the Projects page, pick 2+ repos on that machine (or scan a parent folder to add its child repos at once), and add/remove repos later. Repos can live anywhere on disk.
-  2. **Pick repos manually only:** Same hub-managed project, without a parent-folder scan shortcut.
-  3. **Parent folder on disk:** Pick a parent directory whose subdirectories are git repos; wheelchair derives membership automatically from that folder.
-- **Recommendation:** Option 1 — no forced folder layout on disk, plus one-click import when repos already share a parent folder.
-
 ### Q2: Where do plan files (`docs/plans/<slug>/` and `docs/maps/`) live for a multi-repo thread?
 - **Context:** Single-repo threads store `IDEA.md`, `PLAN.md`, `MAP.md`, and `artifacts/` under `docs/plans/<slug>/` inside the repo (`viewer/app/views.js:69`, `viewer/app/documents.js:13`).
 - **Options:**
@@ -68,10 +60,16 @@ Log and is deleted from here.
 | 1 | Plan mode is `thorough` | User chose Thorough mode | user |
 | 2 | Core workflow is one thread across multiple repos (plan, edit, verify together; one PR per changed repo) | User chose "One thread across multiple repos" over project groups or umbrella+child threads | user |
 | 3 | Existing single-repo projects and threads keep their exact current identity, storage, and behavior with no migration | Keeps backward compatibility and zero risk to existing threads (`IDEA.md` Constraint) | defaulted |
+| 4 | Multi-repo projects are hub-managed named groups of 2+ git repos on one machine, created by picking repos or scanning a parent folder, and editable later | User chose "Pick repos + folder scan": no forced disk layout while staying one-click for repos sharing a parent folder | user |
 
 ## Spec
 
-(In progress — grows as decisions land.)
+### 1. Multi-repo project definition, storage, and management
+
+- A multi-repo project is stored in hub `settings.json` (e.g., `multi_repo_projects`: array of `{ id, name, machine, repos: [{ alias, path }], primary? }`), identified by a stable project id (distinct from single-repo `(machine, path)` keys so single-repo projects remain untouched).
+- Every repo in a multi-repo project must be a valid git repository on that project's `machine`, with unique normalized paths and unique short aliases (defaulting to the folder basename, disambiguated if two repos share a basename). Minimum 2 repos to create.
+- On the **Projects** page, the user can create a multi-repo project by naming it, selecting a machine, and adding repos either individually (from discovered/saved repos or browsed paths) or via a "Scan folder" action that uses the machine's project scanner to list child git repos under a chosen parent folder for one-click selection.
+- Users can later rename a multi-repo project, add or remove member repos (down to 2, or delete the group without deleting any git repos on disk), and pick it in **New thread** alongside single-repo projects.
 
 ### Mockups
 
