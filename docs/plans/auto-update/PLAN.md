@@ -1,6 +1,6 @@
 ---
 slug: auto-update
-status: ready-for-review
+status: approved
 created: 2026-11-30
 ---
 
@@ -37,6 +37,24 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ## Spec
 
+### Overview Flow
+
+```mermaid
+flowchart TD
+  A["Hourly timer (if Auto-update on) or Update now button"] --> B["Check remote target (main or latest GitHub release)"]
+  B --> C{"Update available and not a downgrade?"}
+  C -- "no" --> D["Show up to date or ahead of release"]
+  C -- "yes" --> E{"Any agent actively mid-turn?"}
+  E -- "yes (auto)" --> F["Wait until idle, then re-check"]
+  E -- "yes (manual)" --> G["Warn in Settings and ask to confirm"]
+  G -- "confirm" --> H["Check serving mode, clean tree, branch and unpushed commits"]
+  E -- "no" --> H
+  H -- "blocked" --> I["Show plain reason in Settings; change nothing"]
+  H -- "safe" --> J["Spawn detached updater to check out target and run installer"]
+  J --> K["Installer restarts viewer and machine services"]
+  K --> L["Settings reconnects and confirms both services run the new version"]
+```
+
 ### Mockups
 
 | Path | Screen / State | Size |
@@ -54,6 +72,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - Accept `auto_update` in `PUT /wheelchair/api/settings/preferences` (`viewer/app/routes.js`):
   - Must be a plain object with only `enabled` and/or `channel` keys (reject unknown keys, non-boolean `enabled`, or channel outside `['main', 'release']` with HTTP 400).
   - Merges provided fields into `value.auto_update` inside `settings.update(hub, ...)` (which bumps the `settings` revision).
+  - When `enabled` becomes `false`, immediately clear `pending_auto_update` and `deferred_reason` on the hub and bump `hub.bumpSettingsRevision('updates')`.
   - When `channel` changes, bump `hub.bumpSettingsRevision('updates')`.
 
 ### 2. Hub Update Controller, Routes, Boot & Scheduler (`viewer/app/auto-update.js`, `viewer/app/hub.js`, `viewer/app/routes.js`, `viewer/server.js`)
@@ -71,7 +90,7 @@ Create `viewer/app/auto-update.js` to own hub-side update state, idle detection,
   - `POST /v1/update/apply`: timeout `15_000` ms (local checks + detached spawn only; no network I/O).
 
 #### Revision domain
-- Add `updates: 0` to `hub.settingsRevs` in `viewer/app/hub.js`. Bump `hub.bumpSettingsRevision('updates')` whenever an update check, run, preference channel change, or deferred-pending transition occurs.
+- Add `updates: 0` to `hub.settingsRevs` in `viewer/app/hub.js`. Bump `hub.bumpSettingsRevision('updates')` whenever an update check, run, preference change, or deferred-pending transition occurs.
 - In `GET /wheelchair/api/settings/updates`, compare the machine's persisted state timestamp (`updated_at` / `failed_at` / `last_checked_at`) against the last seen timestamp on `hub`; if it changed, bump `updates` revision.
 
 #### Active-turn (idle) detection
@@ -93,7 +112,7 @@ Create `viewer/app/auto-update.js` to own hub-side update state, idle detection,
 - **Restart verification**: If the machine reports `state === 'succeeded'` with a `to_sha`, compare `to_sha` against BOTH `hub.codeVersion` (running viewer boot commit) and `machineStatus.boot_sha` (running machine service boot commit):
   - If both equal `to_sha`: expose `state: 'up_to_date'`, `updated_at`, `current_sha: hub.codeVersion`, `current_label`.
   - If either running service still has a different boot commit: expose `state: 'error'`, `error_phase: 'run'`, `error: 'Update installed files, but wheelchair did not restart onto the new version. Restart wheelchair manually or check auto-update.log.'` and `update_available: true` so the user can retry.
-- **Channel mismatch hiding**: If the persisted `channel` differs from the current `settings.auto_update.channel` AND the persisted state is a check outcome (`up_to_date`, `update_available`, `ahead_of_release`, or `state === 'error' && error_phase === 'check'`), report `state: 'idle'`, `update_available: false`, `ahead_of_release: false`, `target_sha: null`, `target_label: null`, `note: null`, `error: null` until a fresh check runs for the new channel. Never hide `state === 'updating'` or a terminal install error (`state === 'error' && error_phase === 'run'`) when `channel` changes.
+- **Channel mismatch hiding**: If the persisted `channel` differs from the current `settings.auto_update.channel` AND the persisted state is a check outcome (`up_to_date`, `update_available`, `ahead_of_release`, or `state === 'error' && error_phase === 'check'`), hide the old channel's check fields (`state: 'idle'`, `update_available: false`, `ahead_of_release: false`, `target_sha: null`, `target_label: null`, `note: null`), clearing `error` and `error_phase` **only** when `error_phase !== 'run'` (so a preserved prior install failure remains visible across a channel switch). Never hide `state === 'updating'` or `error_phase === 'run'` when `channel` changes.
 - Returns JSON:
   ```json
   {
@@ -146,11 +165,11 @@ Create `viewer/app/auto-update.js` to own hub-side update state, idle detection,
   1. Load `const before = (await settings.load(hub)).auto_update`. If `!before.enabled`, clear `pending_auto_update` and return.
   2. Run `POST /v1/update/check` on the `hub` machine with `{ channel: before.channel, hub_boot_sha: hub.codeVersion }`.
   3. **Re-read preferences after network fetch**: load `const after = (await settings.load(hub)).auto_update`. If `!after.enabled` or `after.channel !== before.channel`, clear `pending_auto_update` and return without applying.
-  4. If `!check.update_available` or `!check.serving` or `check.last_failed_sha === check.target_sha` or `check.last_attempted_sha === check.target_sha`: clear `pending_auto_update`, bump `updates` revision, and return (never auto-apply on a non-serving hub, and never auto-retry a target commit that already failed `install.sh` or failed to restart services — leave retrying that commit to manual **Update now**).
+  4. If `!check.update_available` or `!check.serving` or (check.target_sha && check.last_attempted_sha === check.target_sha): clear `pending_auto_update`, bump `updates` revision, and return (never auto-apply on a non-serving hub, and never auto-retry a target commit that was already attempted and failed `install.sh` or failed to restart services — leave retrying that commit to manual **Update now**).
   5. Check `activeTurns(hub)` right after the fetch:
      - If idle: clear `pending_auto_update` and call `POST /v1/update/apply` with `{ channel: after.channel, expected_target: check.target_sha, target_label: check.target_label, target_tag: check.target_tag || null }`, then bump `updates` revision.
      - If busy: set `pending_auto_update = true` and `deferred_reason = 'Waiting for active turns to finish'`, bump `updates` revision, and do not apply yet.
-- **Idle follow-through**: On `Hub.init()`'s existing 60-second `waitTimer`, call `autoUpdate.flushPending(hub)`. If `pending_auto_update` is true and `activeTurns(hub)` is now idle, run `periodicTick(hub)` (which re-checks preferences, target, serving, failed/attempted SHA skip, and idle state before applying).
+- **Idle follow-through**: On `Hub.init()`'s existing 60-second `waitTimer`, call `autoUpdate.flushPending(hub)`. If `pending_auto_update` is true and `activeTurns(hub)` is now idle, run `periodicTick(hub)` (which re-checks preferences, target, serving, attempted-SHA skip, and idle state before applying).
 
 ### 3. Machine Service Update Endpoints & Detached Runner (`machine/service.js`, `machine/update-runner.js`, `machine/API.md`)
 
@@ -169,8 +188,8 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
 - Persisted state file: `path.join(this.stateDir, 'auto-update-state.json')` written atomically (temp file + rename).
 - Runner log file: `path.join(this.stateDir, 'auto-update.log')`.
 - **Failure & attempt tracking**: `auto-update-state.json` persists:
-  - `last_failed_sha` and `last_failed_error`: set when `install.sh` fails or stale-lock recovery triggers; preserved across `check` and `apply` `updating` writes; cleared **only** when `machine/update-runner.js` writes `state: 'succeeded'` after `install.sh` exits 0.
-  - `last_attempted_sha`: set to `expected_target` whenever `POST /v1/update/apply` spawns the runner, and preserved across checks so `periodicTick` never loops on a commit whose install succeeded with exit 0 but failed restart verification.
+  - `last_failed_sha` and `last_failed_error`: set when `install.sh` fails or stale-lock recovery triggers; preserved across `check` and `apply` `updating` writes; cleared **only** when `machine/update-runner.js` writes `state: 'succeeded'` after `install.sh` exits 0. Used by `check` so a failed install at the current SHA still sets `update_available: true`.
+  - `last_attempted_sha`: set to `expected_target` whenever `POST /v1/update/apply` spawns the runner, and preserved across checks so `periodicTick` skips auto-retrying any commit already attempted (whether `install.sh` failed or services failed to restart).
 - **Stale-lock recovery**: When reading state in `GET /v1/update/status`, `POST /v1/update/check`, or `POST /v1/update/apply`, if `state === 'updating'` and `pid` is present:
   - Test liveness with `process.kill(pid, 0)` (`ESRCH` = dead, `EPERM` = alive).
   - If the runner PID is dead (without having written a terminal `succeeded` or `error` record): never infer success from boot commits alone — mark `state: 'error'`, `error_phase: 'run'`, `last_failed_sha: target_sha`, `last_failed_error: 'Previous update stopped before finishing. Check auto-update.log and try again.'`, `failed_at: new Date().toISOString()`, `error: 'Previous update stopped before finishing. Check auto-update.log and try again.'` and persist.
@@ -205,7 +224,7 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
     - Single source of truth: run `gh release view --json tagName,isDraft,isPrerelease` in `this.root` (timeout 15s). Never fall back to local `git tag` lists.
     - If `gh` exits non-zero because no release exists (stderr matches `release not found`): `update_available = false`, `ahead_of_release = false`, `state = 'up_to_date'`, `note = 'No published releases found'`, `target_sha = null`, `target_label = null`.
     - If `gh` fails for any other reason (not installed, not logged in, network error): persist `state: 'error'`, `error_phase: 'check'`, `error: 'Could not check GitHub releases via gh: <first stderr line>'`, `last_checked_at` (preserving `last_failed_sha`, `last_failed_error`, `last_attempted_sha`), and return `200` with the error state.
-    - Verify `!isDraft && !isPrerelease` and `tagName` is non-empty; fetch only that tag via `git -C <this.root> fetch --no-tags origin tag <tagName>` (timeout 30s; never `--prune-tags`).
+    - Verify `!isDraft && !isPrerelease` and `tagName` is non-empty; fetch only that tag via `git -C <this.root> fetch --no-tags origin tag <tagName>` (timeout 30s; never `--prune-tags`). **Check exit code**: on non-zero exit or timeout, persist `state: 'error'`, `error_phase: 'check'`, `error: 'Could not fetch release tag ' + tagName + ': <first stderr line>'`, `last_checked_at` (preserving `last_failed_sha`, `last_failed_error`, `last_attempted_sha`) and return `200` without calling `rev-list`.
     - Resolve `target_sha = git -C <this.root> rev-list -n 1 refs/tags/<tagName>` and `target_label = tagName`, `target_tag = tagName`.
     - **No-downgrade ancestry check across `hub_sha`, `machine_sha`, AND `head_sha`**:
       - If `!atOrBehind(hub_sha, target_sha) || !atOrBehind(machine_sha, target_sha) || !atOrBehind(head_sha, target_sha)`:
@@ -216,7 +235,7 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
         - `ahead_of_release = false`.
         - `state = update_available ? 'update_available' : 'up_to_date'`.
 - Compute `current_label`: exact `v*` tag pointing at `hub_sha` (`git tag --points-at <hub_sha> 'v*'`), else `main@${hub_sha.slice(0, 7)}` if `hub_sha === head_sha` and on branch `main`, else `hub_sha.slice(0, 7)`.
-- **Preserving failure reason on clean check**: when `update_available` is true AND `last_failed_sha === target_sha` (or `last_attempted_sha === target_sha`), preserve `error: last_failed_error || 'Previous update to ' + target_label + ' did not finish restarting. Press Update now to retry.'` and `error_phase: 'run'` alongside `state: 'update_available'` (so hourly checks never erase why auto-update is waiting for manual retry). Otherwise set `error: null`, `error_phase: null`.
+- **Preserving failure reason on clean check**: when `update_available` is true AND `target_sha` is non-null AND `last_attempted_sha === target_sha`, preserve `error: last_failed_error || 'Previous update to ' + target_label + ' did not finish restarting. Press Update now to retry.'` and `error_phase: 'run'` alongside `state: 'update_available'` (so hourly checks never erase why auto-update is waiting for manual retry). Otherwise set `error: null`, `error_phase: null`.
 - Persist updated check fields (preserving `last_failed_sha`, `last_failed_error`, `last_attempted_sha`) to `auto-update-state.json` and return `200` (with `serving: isServing()`).
 
 #### `POST /v1/update/apply` `{ channel: 'main' | 'release', expected_target: string, target_label: string, target_tag?: string | null }`
@@ -253,20 +272,20 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
 - Add a 9th category to `CATEGORIES` in `viewer/pages/settings.js`:
   `{ key: 'updates', title: 'Updates', line: 'Auto-update, release channel and manual updates', lede: 'Keep wheelchair up to date on the hub machine.', note: true, blocks: ['updates'] }`
 - Wire the `updates` revision domain into `pollRevision` so changes to `updates` revision refresh the `updates` block automatically. Additionally, while the `updates` category is open and visible (`!document.hidden`), refresh `GET /wheelchair/api/settings/updates` on the existing 5-second Settings poll tick (and on category open / visibility regain) so an already-open Updates tab always discovers a detached runner's terminal write even if it missed `updating`.
-- Render the `updates` block following the agreed mockups (`mockup-updates-mobile.html` and `mockup-updates-desktop.html`):
+- Render the `updates` block following the agreed mockups (`mockup-updates-mobile.html` and `mockup-updates-desktop.html`), reusing the mockups' `.alert` and `.status` card styling for all notices and error states:
   - **Update settings** box:
     - **Auto-update** switch (`role="switch"`, `aria-checked`) calling `PUT /wheelchair/api/settings/preferences` with `{ auto_update: { enabled } }`.
     - **Update channel** segmented radiogroup (`Main (latest changes)` / `Releases only`) calling `PUT /wheelchair/api/settings/preferences` with `{ auto_update: { channel } }`.
   - **Update status** box:
-    - When `serving === false`, show a plain notice: `"Auto-update requires wheelchair to run as a background service. Run ./install.sh --serve on the hub machine to enable it."` and disable **Update now** (Check now still works).
+    - When `serving === false`, show an inline `.alert` notice: `"Auto-update requires wheelchair to run as a background service. Run ./install.sh --serve on the hub machine to enable it."` and disable **Update now** (Check now still works).
     - Status indicator dot + headline (`Up to date · <label>`, `Update available: <label>`, `Ahead of latest release (<label>)`, `Updating to <label>…`, `Restarting wheelchair…`, `Update failed`) and subtitle (`Current version: … · Last checked …`, plus `note` when present, plus `Waiting for active turns to finish` when `pending_auto_update` is true).
-    - Inline error alert box whenever `error` is non-null (both when `state === 'error'` AND when `state === 'update_available'` with a preserved prior-install failure reason, appending `"Auto-update won't retry this version automatically — press Update now to retry."` when `enabled` is true and `last_failed_sha === target_sha || last_attempted_sha === target_sha`).
-    - Inline mid-turn warning banner when **Update now** returns `409 active_turns`, showing how many agents are mid-turn with **Update anyway** (`POST /wheelchair/api/settings/updates/run` with `{ force: true }`) and **Cancel** buttons.
+    - Inline `.alert` error box whenever `error` is non-null (both when `state === 'error'` AND when `state === 'update_available'` with a preserved prior-install failure reason). Append `"Auto-update won't retry this version automatically — press Update now to retry."` **only** when `enabled === true && Boolean(target_sha) && last_attempted_sha === target_sha`.
+    - Inline mid-turn `.alert` warning banner when **Update now** returns `409 active_turns`, showing how many agents are mid-turn with **Update anyway** (`POST /wheelchair/api/settings/updates/run` with `{ force: true }`) and **Cancel** buttons.
     - Actions row: primary **Update now** button (disabled while checking, updating, when `serving === false`, or when `ahead_of_release` is true with no update available) and secondary **Check now** button (disabled while checking or updating).
   - **Restart reconnect handling**: while `state === 'updating'`, poll `GET /wheelchair/api/settings/updates` every 3 seconds using an `AbortController` with a 10-second per-request timeout (so a hung TCP connection aborts instead of stalling indefinitely).
     - On a network fetch failure/abort (viewer restarting) OR a response with `machine_unreachable: true` (viewer restarted before machine finished restarting), start a 90-second reconnect deadline (if not already started) and show `"Restarting wheelchair…"`. Reset the reconnect deadline if a healthy `state === 'updating'` response arrives (so a long `install.sh` dependency download never consumes the 90-second restart grace window).
-    - Once both hub and machine answer with a new `updates_revision` boot id or `state !== 'updating'`, reload the page (when the boot id changed) or repaint the final status.
-    - **90-second timeout**: if the 90-second reconnect deadline expires while still unreachable or `machine_unreachable: true`, stop polling, show the inline error `"Wheelchair did not come back within 90 seconds. Reload the page or check the hub machine."`, and re-enable **Check now** and **Update now** alongside a **Reload page** button.
+    - Once both hub and machine answer with a reachable terminal state (`state !== 'updating' && !machine_unreachable`), reload the page if the `updates_revision` boot id changed, or repaint the final status otherwise (never reload while `state === 'updating'`, so the reconnect loop stays intact across the machine restart).
+    - **90-second timeout**: if the 90-second reconnect deadline expires while still unreachable or `machine_unreachable: true`, stop polling, show the inline `.alert` error `"Wheelchair did not come back within 90 seconds. Reload the page or check the hub machine."`, and re-enable **Check now** and **Update now** alongside a **Reload page** button.
 
 ### 5. Documentation & Routers
 
@@ -401,15 +420,19 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
 
 ### Round 6 — 2026-11-30
 
-**Lanes:** pending start.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Changed since Round 5:**
-- Spec §2: Added `last_failed_error` and `last_attempted_sha` to status payload; skipped auto-apply in `periodicTick` when `check.last_attempted_sha === check.target_sha`; checked `error_phase === 'check'` in `/run` so a preserved prior-run error does not block manual retry.
-- Spec §3: Initialized `this.root = options.root || ROOT` in `MachineService` constructor (`machine/service.js:50,325`); persisted `last_failed_error` and `last_attempted_sha`; preserved `error` and `error_phase: 'run'` on clean check when `target_sha` matches `last_failed_sha` or `last_attempted_sha`.
-- Spec §4: Rendered inline error box whenever `error` is non-null (including preserved prior-install failure reason); added 10-second `AbortController` timeout per 3s reconnect poll; refreshed `/settings/updates` on the 5s Settings poll tick while Updates category is open and visible.
+**Changed since Round 5:** `this.root = options.root || ROOT`, `last_failed_error` and `last_attempted_sha`, preserved prior-run error on clean check, 10s `AbortController` timeout on reconnect poll, 5s Updates refresh when tab is open and visible.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
+| intent | minor | `periodicTick` and preserved-error checks tested both `last_failed_sha` and `last_attempted_sha`, though `last_attempted_sha` covers both | upheld | Simplified both checks to `last_attempted_sha === target_sha`, keeping `last_failed_sha` solely for `update_available` (Spec §2, §3) |
+| intent | minor | Added notices (not-serving, won't-retry, 90s timeout) not explicitly tied to existing mockup styles | upheld | Specified reusing the mockups' `.alert` and `.status` card styling for all notices and error states (Spec §4) |
+| mechanics | major | Switching channels cleared preserved `run` error attached to `state: 'update_available'` | downgraded (minor) | Does not lose user work or a decision; fixed in Spec §2 to preserve `error`/`error_phase` whenever `error_phase === 'run'` |
+| mechanics | major | Reconnect rule could reload Settings on viewer boot-id change while machine still reported `updating` | downgraded (minor) | Reloaded page immediately fetches status and resumes polling without losing work; fixed in Spec §4 to reload only once `state !== 'updating' && !machine_unreachable` |
+| mechanics | major | Release check lacked an explicit failure branch on `git fetch --no-tags origin tag <tagName>` | downgraded (minor) | Requires a network drop between `gh` and `git fetch` plus a stale local tag of the same name; fixed in Spec §3 with an explicit exit-code check before `rev-list` |
+| mechanics | minor | Retry warning could match when both `target_sha` and `last_attempted_sha` are `null` | upheld | Required `enabled === true && Boolean(target_sha) && last_attempted_sha === target_sha` (Spec §4) |
+| mechanics | minor | Disabling auto-update while waiting for active turns left `pending_auto_update` shown until idle | upheld | Clear `pending_auto_update` and `deferred_reason` immediately when `PUT /settings/preferences` sets `enabled: false` (Spec §1) |
 
 ## Prior Work
 
@@ -435,4 +458,5 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
 - 2026-11-30: Triaged Round 2 (10 findings, all upheld and resolved in Spec). Started Review Round 3.
 - 2026-11-30: Triaged Round 3 (11 upheld findings resolved in Spec, 1 rare-path accepted risk). Reached 3-round review budget; Collin chose to run another review pass (Thorough), resetting budget.
 - 2026-11-30: Triaged Round 4 (7 upheld findings resolved in Spec). Started Review Round 5.
-- 2026-11-30: Triaged Round 5 (6 upheld findings resolved in Spec). Starting Review Round 6.
+- 2026-11-30: Triaged Round 5 (6 upheld findings resolved in Spec). Started Review Round 6.
+- 2026-11-30: Round 6 clean (0 blocking, 0 upheld major; 3 downgraded majors and 4 minors all fixed in Spec). Added Mermaid overview diagram, set `status: approved`. Ready check passed (`wc.js session list` ok, `codex/preflight.sh` fresh with 84h remaining). Posting approval card.
