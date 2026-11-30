@@ -18,7 +18,7 @@ that makes it checkable: `viewer/app/card.js` validates against it.
 | `verifier.md` | a verifier | Falsifying claims against the Spec or the reported problem; names the commit it checked |
 | `realism.md` | lead, sub-lead, reviewer, verifier | The realism bar: normal use vs rare path, the always-fixed list, check once built; the machine loads it into those four roles' starting instructions |
 | `repo-law.md` | lead, sub-lead, worker, mapper, designer, reviewer, verifier | The shared project law; the machine loads it after `realism.md`'s place for those seven roles, not asides or a `role_prompt` override |
-| `aside.md` | an aside: one headless turn of a side conversation about part of a lead message | Who it is (a read-only copy of the lead's conversation), the `[wc:aside …]` message headers, the ask, simpler and draw actions, stepping up, and the one-line summary for the main thread |
+| `aside.md` | an aside: one headless turn of a side conversation about part of a lead message | Who it is (a read-only copy or seeded excerpt of the lead's conversation; full access when enabled), the `[wc:aside …]` message headers, the ask, simpler and draw actions, stepping up, and the one-line summary for the main thread |
 | `cards.md` | every card-posting role: lead, sub-lead, worker, mapper, designer, project lead | Shared card rules, kinds, markers and commands |
 | `cards-lead.md` | lead and project lead only | Lead-only card kind sections and fields |
 

@@ -149,10 +149,22 @@ test('routes anchor lead messages, expose summaries, hand off and archive', asyn
     const data = { message_id: 'lead#0', start: 0, end: 5, quote: 'Hello', action: 'ask' };
     assert.equal((await request('POST', '/asides', { ...data, message_id: 'worker#0' })).status, 400);
     let before = await hub.thread('routes');
-    before.sessions[0].provider = 'gemini'; before.sessions[0].cli_session_id = null; await hub.save(before);
+    before.sessions[0].provider = 'gemini'; before.sessions[0].cli_session_id = null; before.sessions[0].agy_conversation_id = 'agy-parent'; await hub.save(before);
     const unavailable = await request('POST', '/asides', data);
     assert.equal(unavailable.status, 400);
-    assert.equal(unavailable.error, "Side conversations aren't available on Antigravity sessions yet");
+    assert.equal(unavailable.error, 'Side conversations on Antigravity require Full access in Settings');
+    await settings.update(hub, value => { value.aside_access = 'full'; });
+    const agyAside = await request('POST', '/asides', data); assert.equal(agyAside.status, 201); assert.equal(agyAside.body.fork_parent, 'agy-parent'); assert.equal(agyAside.body.seed_context, undefined);
+    before = await hub.thread('routes'); before.asides[0].seed_context = 'private context'; await hub.save(before);
+    assert.equal((await request('GET', `/asides/${agyAside.body.id}`)).body.seed_context, undefined);
+    for (const query of ['', '?view=list']) {
+      const req = Readable.from([]); req.method = 'GET'; let listedBody;
+      await handle(hub, req, { writeHead() {}, end(bytes) { listedBody = JSON.parse(bytes); } }, new URL(`http://localhost/wheelchair/api/threads${query}`), false);
+      assert.equal(listedBody.threads.find(t => t.id === 'routes').asides[0].seed_context, undefined);
+    }
+    const openStub = hub.openStub; hub.openStub = async () => hub.thread('routes');
+    try { assert.equal((await request('POST', '/open', {})).body.asides[0].seed_context, undefined); } finally { hub.openStub = openStub; }
+    before = await hub.thread('routes'); before.asides = [];
     before.sessions[0].provider = 'kimi'; await hub.save(before);
     assert.equal((await request('POST', '/asides', data)).error, "Side conversations aren't available on Kimi Code sessions yet");
     before.sessions[0].provider = 'openrouter'; before.sessions[0].cli_session_id = 'pi-parent'; await hub.save(before);
@@ -548,4 +560,57 @@ test('archived artifact routes isolate directories and preserve legacy aliases',
       await assert.rejects(read(route, query), { status: 404 });
     }
   }
+});
+
+test('seed context retains parsed main-thread messages through the anchor within the cap', () => {
+  const { transcriptItems } = require('../app/hub.js');
+  const rows = [{ type: 'USER_INPUT', content: 'first question' }, { type: 'PLANNER_RESPONSE', content: 'first answer' }, { type: 'USER_INPUT', content: 'second question' }, { type: 'PLANNER_RESPONSE', content: 'anchored answer' }, { type: 'USER_INPUT', content: 'later' }];
+  const items = transcriptItems('agy', rows.map(JSON.stringify).join('\n'), {}, 'lead');
+  const anchor = items.filter(x => x.type === 'assistant').at(-1).id;
+  assert.equal(asides.buildSeedContext(items, anchor), 'User:\nfirst question\n\nAssistant:\nfirst answer\n\nUser:\nsecond question\n\nAssistant:\nanchored answer');
+  const big = [{ type: 'human', text: 'x'.repeat(16000) }, { type: 'assistant', id: 'a', text: 'anchor' }];
+  const trimmed = asides.buildSeedContext(big, 'a');
+  assert.match(trimmed, /^\[\.\.\.earlier conversation omitted\.\.\.\]\n\nAssistant:\nanchor$/); assert.ok(trimmed.length <= 16000);
+  big[1].text = 'z'.repeat(15980); const oversized = asides.buildSeedContext(big, 'a');
+  assert.ok(oversized.startsWith('[...earlier conversation omitted...]\n\n')); assert.equal(oversized.length, 16000); assert.ok(oversized.endsWith('z'.repeat(100)));
+});
+
+test('full access gates new turns but preserves accepted turns and refreshes dispatch access', async () => {
+  const dir = await makeTemp('wc-asides-agy-'); const hub = new Hub({ stateDir: dir }); await hub.state.init();
+  const original = settings.modelCommand; settings.modelCommand = async () => ({ stdout: 'model' });
+  const message = { kind: 'start', text: 'question' };
+  const aside = { id: 'a', anchor: { quote: 'anchor' }, action: 'ask', provider: 'gemini', account: 'default-gemini', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [message], turn: null, history: [], failed: null, seed_context: 'User:\nhello' };
+  await hub.save({ id: 'agy', project: '/tmp/repo', worktree: '/tmp/repo', machine: 'hub', sessions: [], asides: [aside], cards: [], pinned: {}, queues: {}, sent: [] });
+  let posts = [], result = null, flip = false;
+  hub.call = async (_, route, method, body) => {
+    if (method === 'GET') { if (flip) await settings.update(hub, s => { s.aside_access = 'full'; }); if (result) return result; const e = new Error('missing'); e.status = 404; throw e; }
+    if (route === '/v1/aside-turns' && method === 'POST') { posts.push(body); return {}; } return {};
+  };
+  try {
+    await asides.pump(hub, 'agy'); let a = (await hub.thread('agy')).asides[0]; assert.deepEqual(a.pending, [message]); assert.match(a.failed, /require Full access/); assert.equal(posts.length, 0);
+    let t = await hub.thread('agy'); a = t.asides[0]; a.failed = null; a.pending = []; a.turn = { id: 'turn', state: 'dispatching', message, model: 'model' }; await hub.save(t);
+    await asides.pump(hub, 'agy'); a = (await hub.thread('agy')).asides[0]; assert.deepEqual(a.pending, [message]); assert.equal(a.turn, null); assert.equal(posts.length, 0);
+    t = await hub.thread('agy'); a = t.asides[0]; a.failed = null; a.pending = []; a.turn = { id: 'turn2', state: 'dispatching', message, model: 'model' }; await hub.save(t);
+    flip = true; await asides.pump(hub, 'agy'); flip = false; assert.equal(posts[0].access, 'full'); assert.equal(posts[0].mode, 'fork'); assert.match(posts[0].prompt, /^\[Main thread context/);
+    await settings.update(hub, s => { s.aside_access = 'read-only'; }); result = { state: 'ok', reply: 'answer', conversation_id: 'fork' };
+    await asides.pump(hub, 'agy'); a = (await hub.thread('agy')).asides[0]; assert.equal(a.history[0].reply, 'answer'); assert.equal(posts.length, 1);
+    t = await hub.thread('agy'); t.asides[0].pending.push({ kind: 'ask', text: 'again' }); await hub.save(t); await settings.update(hub, s => { s.aside_access = 'full'; }); result = null;
+    await asides.pump(hub, 'agy'); assert.equal(posts[1].mode, 'resume'); assert.doesNotMatch(posts[1].prompt, /Main thread context/);
+    t = await hub.thread('agy'); t.asides[0].turn.state = 'dispatching'; await hub.save(t); await settings.update(hub, s => { s.aside_access = 'read-only'; }); result = { state: 'running' }; await asides.pump(hub, 'agy');
+    result = { state: 'ok', reply: 'second', conversation_id: 'fork' }; await asides.pump(hub, 'agy'); a = (await hub.thread('agy')).asides[0]; assert.equal(a.history[1].reply, 'second'); assert.equal(posts.length, 2);
+  } finally { settings.modelCommand = original; }
+});
+
+
+test('creation saves context from parsed Antigravity transcript through its anchor', async () => {
+  const chat = require('../app/chat.js'), originalChat = chat.chat, originalModel = settings.modelCommand, originalLoad = settings.load;
+  const rows = [{ type: 'USER_INPUT', content: 'Collin asks' }, { type: 'PLANNER_RESPONSE', content: 'lead replies' }, { type: 'USER_INPUT', content: 'Collin follows up' }, { type: 'PLANNER_RESPONSE', content: 'lead answers' }, { type: 'USER_INPUT', content: 'later' }];
+  const items = require('../app/hub.js').transcriptItems('agy', rows.map(JSON.stringify).join('\n'), {}, 'lead');
+  chat.chat = async () => ({ items }); settings.modelCommand = async () => ({ stdout: 'model' }); settings.load = async () => ({ aside_access: 'full' });
+  try {
+    const thread = { id: 'seed', sessions: [{ role: 'lead', live: true, provider: 'gemini', agy_conversation_id: 'parent' }], asides: [] };
+    const aside = await asides.create({ save: async () => {} }, thread, { message_id: items.filter(i => i.type === 'assistant').at(-1).id, start: 0, end: 1, quote: 'x', action: 'ask' });
+    assert.equal(aside.seed_context, 'User:\nCollin asks\n\nAssistant:\nlead replies\n\nUser:\nCollin follows up\n\nAssistant:\nlead answers');
+    assert.equal(asides.brief(aside).seed_context, undefined);
+  } finally { chat.chat = originalChat; settings.modelCommand = originalModel; settings.load = originalLoad; }
 });

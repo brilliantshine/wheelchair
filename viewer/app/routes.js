@@ -776,7 +776,7 @@ async function listThreads(hub, lean = true) {
     // (cards, sent messages, briefs), which is most of the bytes and none of the list.
 
     return all.map((record) => {
-      const thread = { ...record, machine_key: machineKeys.get(record.machine) };
+      const thread = { ...record, ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
       if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, ...summary } = thread;
       // A small fix writes no plan, so it has no stage; its done card is what says it finished.
@@ -893,7 +893,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       const aside = asides.find(thread, bits[3]);
       if (bits.length === 4 && request.method === 'GET') {
         for (const entry of aside.history) if (entry.graph && hub.registerGraph) await hub.registerGraph(entry.graph);
-        return { status: 200, body: { ...aside, heavy_usable: !!(await asides.model(hub, aside.provider, 'heavy')) } };
+        return { status: 200, body: { ...asides.publicAside(aside), heavy_usable: !!(await asides.model(hub, aside.provider, 'heavy')) } };
       }
       if (bits.length !== 5 || request.method !== 'POST') throw appError(404, 'route not found');
       await asides.change(hub, thread, aside, bits[4], body);
@@ -1000,7 +1000,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (request.method === 'POST' && bits[2] === 'open') {
     const result = await hub.openStub(id, body);
-    const clean = (thread) => ({ ...thread, sessions: thread.sessions.map(publicSession) });
+    const clean = (thread) => ({ ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), sessions: thread.sessions.map(publicSession) });
     return send(response, 200, result.waiting ? { ...result, thread: clean(result.thread) } : clean(result));
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'undo-handoff') return send(response, 200, await hub.undoHandoff(id));
