@@ -15,6 +15,11 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
+### Overlap with d1205f545b2a (Antigravity Gemini usage burn): both threads add independent settings, routes, and machine endpoints in `viewer/app/settings.js`, `viewer/app/routes.js`, `viewer/pages/settings.js`, and `machine/service.js`
+- **Context:** The "Antigravity Gemini usage burn" thread is adding session compaction settings in the same Settings and machine service files. Neither thread changes shared Settings infrastructure; both add separate fields/sections.
+- **Options:** Keep the plan as it is, or leave the Settings UI/machine changes out of this plan.
+- **Recommendation:** Keep the plan as it is (separate features, no conflicting behavior).
+
 ### Q5: Agree the mockups
 - **Context:** Designer is refreshing `docs/plans/auto-update/artifacts/mockup-updates-mobile.html` (390×844) and `docs/plans/auto-update/artifacts/mockup-updates-desktop.html` (1280×800) to remove multi-machine rows for the hub-only design.
 - **Options:** Agree or give feedback once the refreshed mockups arrive.
