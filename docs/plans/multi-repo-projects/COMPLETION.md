@@ -9,6 +9,12 @@ verified-by:
   - round: 1
     lane: top (gpt / gpt-6.2-sol)
     checks: standard (gpt-6.1-terra, claude-sonnet-5-5)
+  - round: 2
+    lane: top (claude / claude-opus-5-5)
+    checks: standard (gpt-6.1-terra, claude-sonnet-5-5)
+  - round: 2
+    lane: top (gpt / gpt-6.2-sol)
+    checks: standard (gpt-6.1-terra, claude-sonnet-5-5)
 ---
 
 # Completion Report — Native multi-repo projects
@@ -79,3 +85,15 @@ Attempt 1 verifiers: `claude / claude-opus-5-5` reported `PASS`; `gpt / gpt-6.2-
   8. `viewer/pages/new.js` (+ `viewer/pages/app.css` cleanup): removed duplicate `×` removal button from Create/Edit multi-repo sheet rows (matching `mockup-create-multi-repo-modal.html`).
   9. `viewer/test/firefox-specs.js`: added `'app-multi-repo.spec.js'` per `CONTRIBUTING.md:95`.
   - Validated: `npm --prefix viewer run test:browser -- app-multi-repo.spec.js` (22/22 pass across Chromium and Firefox).
+
+### Remediation 2 (after Verification Attempt 2 on `a8f10157`)
+
+Attempt 2 verifiers (`claude / claude-opus-5-5` and `gpt / gpt-6.2-sol`) confirmed all Remediation 1 fixes (Gaps 1–6, 8, 9) and surfaced 3 remaining gaps (plus 2 items recorded in `PLAN.md` Accepted Risks under `verification-2`):
+
+- **R3 (`gpt / gpt-6.1-terra`, `1d574ef8`, `band: scout`):**
+  - `viewer/app/wc.js`: fixed `--repo` parsing (`takeRepo`) so flag-named aliases (`--repo`, `--tricky`) are consumed as values without being re-parsed as flags while duplicate `--repo` flags remain rejected.
+  - Validated: `node --test viewer/test/app-settings.test.js` (33/33 pass).
+- **R4 (`claude / claude-sonnet-5-5`, `66478b66`, `band: scout`):**
+  - `viewer/test/app-multi-repo.spec.js`: set `pr_states_head = done.head` in the manual-merge test so the hub exposes `pr_states`.
+  - `viewer/pages/thread.js`: render `CLOSED` PRs as `N · Closed` / `"Closed on GitHub"` and include `pr_states` in card/chat redraw signatures.
+  - Validated: `npm --prefix viewer run test:browser -- app-multi-repo.spec.js` (24/24 pass across Chromium and Firefox).
