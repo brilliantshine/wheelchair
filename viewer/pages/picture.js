@@ -124,7 +124,7 @@
     const card = (chat.cards || []).find((c) => c.id === cardId && (c.kind === 'artifact' || c.kind === 'diagram' || (c.kind === 'image' && c.mockup)));
     if (!card) return say('This picture was not found in the thread.');
     const thread = chat.thread;
-    const ctx = { id: id, archived: !!thread.archived, worktree: thread.worktree };
+    const ctx = { id: id, archived: !!thread.archived, worktree: thread.worktree, primary_worktree: thread.primary_worktree };
     if (card.kind === 'image' || card.format === 'mockup') {
       const m = card.kind === 'image' ? card.mockup : card;
       if (card.kind === 'image' && !thread.slug) return say('Mockup not found.');

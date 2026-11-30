@@ -1,8 +1,9 @@
 'use strict';
 
 // The "Project tools" section of a project's Settings tab on the Projects page. Exposes
-// window.ProjectTools.render(container, { machine, path, onBusyChange }) -> { destroy() }
-// ("bound mode": that one project, no picker). Without options it shows its own machine and
+// window.ProjectTools.render(container, { machine, path, group?, onBusyChange }) -> { destroy() }
+// ("bound mode": that one project, no picker). With `group` (a multi-repo project) it shows and
+// edits the tools and keys of the group's primary repo, through the same per-repo routes. Without options it shows its own machine and
 // project picker. It talks to the hub's /project-tools routes (docs/plans/project-tools-screen/API.md) and keeps
 // no copy of its own beyond the unsaved edits. Key values are only ever sent, never shown back.
 (() => {
@@ -126,6 +127,8 @@
 
   function render(container, options) {
     const bound = !!(options && options.machine && options.path);
+    const group = bound ? options.group : null;
+    const primary = group ? group.repos.find((r) => r.alias === group.primary) || group.repos[0] : null;
     let destroyed = false;
     const state = {
       picker: null, machine: '', path: '',
@@ -152,7 +155,8 @@
       h('div', { class: 'pt-head-group' },
         h('div', {},
           h(bound ? 'h2' : 'h1', { text: 'Project tools' }),
-          h('p', { class: 'lede', text: bound ? about : about + ' Pick a project to see and change them.' })),
+          h('p', { class: 'lede', text: bound ? about : about + ' Pick a project to see and change them.' }),
+          primary && h('p', { class: 'mr-note', text: `Showing the tools and keys of the primary repo, ${primary.alias}. Tools in the other repos are not loaded in multi-repo threads.` })),
         !bound && h('div', { class: 'pt-picker' },
           h('label', {}, h('span', { text: 'Machine' }), machineSel),
           h('label', {}, h('span', { text: 'Project' }), projectSel)),
@@ -1145,7 +1149,7 @@
 
     if (bound) {
       state.machine = options.machine;
-      state.path = options.path;
+      state.path = primary ? primary.path : options.path;
       readProject();
     } else loadPicker('hub');
     return { destroy };
