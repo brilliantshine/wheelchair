@@ -229,7 +229,9 @@ function startOptions(input) {
   if (!CODEX_MODES.includes(codexMode)) die('codex_mode must be sandboxed or unrestricted');
   if (input.effort !== undefined && input.effort !== null && !EFFORTS.includes(input.effort)) die(`effort must be one of ${EFFORTS.join(', ')}`);
   if (input.role_layers !== undefined && input.role_layers !== null && typeof input.role_layers !== 'string') die('role_layers must be text');
-  return { permission_mode: mode, codex_mode: codexMode, effort: input.effort || null };
+  const limit = input.compaction_limit ?? null, bounds = connectors.manifest(input.cli)?.settings?.compaction;
+  if (limit !== null && (!bounds || !Number.isInteger(limit) || limit < bounds.min || limit > bounds.max)) die('invalid compaction_limit');
+  return { permission_mode: mode, codex_mode: codexMode, effort: input.effort || null, compaction_limit: limit };
 }
 function shellQuote(value) { return `'${String(value).replace(/'/g, `'\\''`)}'`; }
 function maybeTailscaleIp() {
@@ -301,7 +303,7 @@ class MachineService {
     this.idleTurnGraceMs = options.idleTurnGraceMs ?? 20_000;
     this.submitQueues = new Map(); this.submitting = new Set(); this.idleSince = new Map();
     this.turnEndSeq = new Map(); this.pendingPastes = new Map(); this.readyChecks = new Set();
-    this.acceptedSubmits = new Map();
+    this.acceptedSubmits = new Map(); this.compactionWatchers = new Map();
     this.toolRuns = new Map();
     this.projectToolsBoot = crypto.randomUUID();
     this.projectToolsState = new Map();
@@ -482,6 +484,11 @@ class MachineService {
     this.screenTimer.unref();
     await mkdir(path.join(this.stateDir, 'spool', 'cards'));
     await mkdir(path.join(this.stateDir, 'spool', 'events'));
+    this.recoveringCompactions = true;
+    await this.prepareOfflineHooks();
+    await this.drainSpool('events');
+    this.recoveringCompactions = false;
+    await this.recoverCompactions();
     this.pollTimer = setInterval(() => this.pollReadiness().catch(error => this.log(error)), 2000);
     this.pollTimer.unref();
     this.stepsTimer = setInterval(() => this.pollSteps().catch(error => this.log(error)), 2000);
@@ -876,7 +883,7 @@ class MachineService {
   }
   async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt) {
     const worktree = created.worktree;
-    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, effort: options.effort, thread_id: input.thread_id, token: input.token,
+    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token,
       worktree, created_worktree: createdWorktree, attempt_id: input.attempt_id || null, started_by: input.started_by || null,
       branch: input.assistant === true || input.project_lead === true ? null : created.branch || input.branch || null, default_branch: input.assistant === true || input.project_lead === true ? null : created.defaultBranch || input.default_branch || input.defaultBranch || null,
       ...(input.assistant === true ? { assistant: true } : {}),
@@ -1192,6 +1199,7 @@ class MachineService {
   }
   abortToolRuns(name) { for (const controller of this.toolRuns?.get(name) || []) controller.abort(); }
   clearSubmitState(name) {
+    this.stopCompactionWatcher(name);
     for (const state of [this.submitQueues, this.submitting, this.idleSince, this.turnEndSeq, this.pendingPastes, this.readyChecks, this.acceptedSubmits]) state?.delete(name);
   }
   async stopFatal(session) {
@@ -1203,6 +1211,7 @@ class MachineService {
     const live = this.liveTmux();
     if (!live || live.has(session.name)) return { pending: true, end_reason: session.end_reason };
     session.status = 'stopped'; session.prompt_open = false; session.stopped_at = new Date().toISOString();
+    if (session.compacting) await this.finishCompaction(session, false, 'session ended during compaction');
     await this.persistSessions();
     if (session.role === 'verifier' && session.created_worktree) {
       const removed = command('git', ['-C', session.worktree, 'worktree', 'remove', '--force', session.worktree]);
@@ -1310,7 +1319,7 @@ class MachineService {
     const watched = Object.values(this.sessions);
     await Promise.all([
       ...watched.filter(s => adapters[s.cli]?.idleTurnState).map(async s => {
-        if (s.status !== 'ready' || s.prompt_open || s.end_reason || this.submitting?.has(s.name) || !s.turn_active) { this.idleSince.delete(s.name); return; }
+        if (s.status !== 'ready' || s.compacting || s.prompt_open || s.end_reason || this.submitting?.has(s.name) || !s.turn_active) { this.idleSince.delete(s.name); return; }
         let check;
         try { check = adapters[s.cli].idleTurnState(s, this.pane(s.name)); } catch { this.idleSince.delete(s.name); return; }
         if (check?.state !== 'idle-finished' || !check.event) { this.idleSince.delete(s.name); return; }
@@ -1363,6 +1372,115 @@ class MachineService {
     };
     retry.timer = setTimeout(check, 500); retry.timer.unref();
   }
+  clearCompactionInput(name) {
+    this.tmux(['send-keys', '-t', name, 'Escape']);
+    this.tmux(['send-keys', '-t', name, 'C-u']);
+  }
+  stopCompactionWatcher(name) {
+    const watcher = this.compactionWatchers?.get(name);
+    if (watcher) { clearTimeout(watcher.timer); this.compactionWatchers.delete(name); }
+  }
+  async finishCompaction(session, ok, error) {
+    this.stopCompactionWatcher(session.name);
+    session.compacting = null;
+    session.context_tokens = adapters[session.cli].contextTokens(session);
+    await this.persistSessions();
+    await this.emitEvent({ type: 'compact-ended', session: session.name, thread_id: session.thread_id, ok, ...(error ? { error } : {}), context_tokens: session.context_tokens });
+  }
+  async prepareOfflineHooks() {
+    const dir = path.join(this.stateDir, 'spool', 'events');
+    for (const file of (await fsp.readdir(dir)).filter(f => f.endsWith('.json')).sort()) {
+      const payload = await readJson(path.join(dir, file), null);
+      if (!payload || payload.prepared === true) continue;
+      try {
+        const result = await this.hook(payload.session, payload, { spooled: true });
+        if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
+        else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: payload.delivery_id || this.deliveryId(file) })}\n`);
+      } catch (error) { await this.rejectSpool('events', file, error.message || String(error)); }
+    }
+  }
+  async recoverCompactions() {
+    const live = this.liveTmux();
+    for (const session of Object.values(this.sessions)) {
+      if (!session.compacting) continue;
+      if (session.status === 'ready' && (!live || live.has(session.name))) this.watchCompaction(session.name);
+      else await this.finishCompaction(session, false, 'session ended during compaction');
+    }
+  }
+  watchCompaction(name) {
+    this.compactionWatchers ||= new Map();
+    if (this.compactionWatchers.has(name)) return;
+    const watcher = {}; this.compactionWatchers.set(name, watcher);
+    const poll = async () => {
+      if (this.compactionWatchers.get(name) !== watcher) return;
+      const session = this.sessions[name];
+      if (!session?.compacting) { this.stopCompactionWatcher(name); return; }
+      const adapter = adapters[session.cli], live = this.liveTmux();
+      if (session.status === 'stopped' || (live && !live.has(name))) { await this.finishCompaction(session, false, 'session ended during compaction'); return; }
+      let pane, ready = false, state = 'running';
+      try { pane = this.pane(name); ready = adapter.compactReady(session, pane); state = adapter.compactState(session, pane, { transcriptSize: session.compacting.baseline_size }); } catch { /* keep the guard until the pane can be checked */ }
+      if (!session.compacting.cancelling && state === 'done') { await this.finishCompaction(session, true); return; }
+      if (!session.compacting.cancelling && (state === 'failed' || Date.now() - session.compacting.started_at >= (this.compactTimeoutMs ?? 90000))) {
+        session.compacting.cancelling = true;
+        session.compacting.error ||= state === 'failed' ? 'compaction failed' : 'compaction timed out';
+        await this.persistSessions();
+        if (!ready) this.clearCompactionInput(name);
+      }
+      if (session.compacting.cancelling && ready) { await this.finishCompaction(session, false, session.compacting.error || 'compaction failed'); return; }
+      if (this.compactionWatchers.get(name) === watcher) { watcher.timer = setTimeout(() => poll().catch(error => this.log(error)), this.compactPollMs ?? 500); watcher.timer.unref(); }
+    };
+    poll().catch(error => { this.stopCompactionWatcher(name); this.log(error); });
+  }
+  async compact(name) {
+    const session = this.managed(name);
+    const check = () => {
+      const live = this.liveTmux();
+      if (this.sessions[name] !== session || !live || !live.has(name) || session.status !== 'ready' || session.end_reason || session.turn_active || session.compacting || !connectors.manifest(session.cli)?.capabilities.runtimeCompact)
+        throw Object.assign(new Error('session is not ready for compaction'), { status: 409 });
+    };
+    check(); this.submitQueues ||= new Map();
+    const prev = this.submitQueues.get(name) || Promise.resolve();
+    const next = prev.catch(() => {}).then(async () => {
+      check(); const adapter = adapters[session.cli];
+      const deadline = Date.now() + (this.compactIdleWaitMs ?? 5000);
+      while (!adapter.compactReady(session, this.pane(name))) {
+        if (Date.now() >= deadline) throw Object.assign(new Error('session is not idle'), { status: 409 });
+        await new Promise(resolve => setTimeout(resolve, Math.min(100, Math.max(0, deadline - Date.now())))); check();
+      }
+      check(); const baseline = adapter.submitBaseline(session, this.pane(name));
+      session.compacting = { started_at: Date.now(), baseline_size: baseline.transcriptSize, cancelling: false, error: null };
+      await this.persistSessions();
+      const active = () => session.compacting && !session.compacting.cancelling;
+      const enter = () => { if (!this.tmux(['send-keys', '-t', name, 'Enter']).ok) throw new Error('enter failed'); };
+      const paste = async () => {
+        const buffer = `wc-${crypto.randomUUID()}`;
+        if (!this.tmux(['load-buffer', '-b', buffer, '-'], { input: adapter.compactCommand() }).ok) throw new Error('load failed');
+        if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', name]).ok) { this.tmux(['delete-buffer', '-b', buffer]); throw new Error('paste failed'); }
+        if ((this.pasteSettleMs ?? 50) > 0) await new Promise(resolve => setTimeout(resolve, this.pasteSettleMs ?? 50));
+        if (active()) { enter(); entered = true; }
+      };
+      let verdict = 'dropped', entered = false;
+      try {
+        for (let attempt = 0; attempt <= (this.submitMaxRetries ?? 2); attempt++) {
+          if (!active()) return { ok: true };
+          if (attempt === 0 || verdict === 'dropped') await paste(); else { enter(); entered = true; }
+          if (!active()) return { ok: true };
+          const until = Date.now() + (this.submitVerifyTimeoutMs ?? 1000);
+          do {
+            if (!active()) return { ok: true };
+            verdict = adapter.compactAccepted(session, this.pane(name), baseline);
+            if (verdict === 'accepted') break;
+            if (Date.now() < until) await new Promise(resolve => setTimeout(resolve, Math.min(this.submitVerifyPollMs ?? 100, Math.max(0, until - Date.now()))));
+          } while (Date.now() < until);
+          if (verdict === 'accepted' || verdict === 'inconclusive') { if (active()) this.watchCompaction(name); return { ok: true }; }
+        }
+      } catch { if (!active()) return { ok: true }; if (entered) { this.watchCompaction(name); return { ok: true }; } }
+      if (active()) { session.compacting = null; await this.persistSessions(); this.clearCompactionInput(name); }
+      throw Object.assign(new Error('session did not accept compaction command'), { status: 503 });
+    });
+    this.submitQueues.set(name, next);
+    try { return await next; } finally { if (this.submitQueues.get(name) === next) this.submitQueues.delete(name); }
+  }
   async submit(name, text, { allowStarting = false, submitId = null } = {}) {
     this.managed(name);
     this.submitQueues ||= new Map();
@@ -1385,6 +1503,7 @@ class MachineService {
         throw Object.assign(new Error('session is not ready'), { status: 409 });
     };
     assertLive();
+    if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
     if (submitId && this.acceptedSubmits.get(name)?.has(submitId)) return { ok: true, duplicate: true };
     const recordAccepted = () => {
       if (!submitId) return;
@@ -1451,8 +1570,9 @@ class MachineService {
   raw(name, keys) {
     const session = this.managed(name);
     if (session.end_reason) throw Object.assign(new Error(session.end_reason), { status: 409 });
+    if (session.compacting && !session.compacting.cancelling) throw Object.assign(new Error('session is compacting'), { status: 409 });
     let pre = null; const adapter = adapters[session.cli];
-    if ((keys === 'Enter' || keys === 'C-m') && session.status === 'ready' && adapter?.idleTurnState && adapter?.submitBaseline) {
+    if (!session.compacting && (keys === 'Enter' || keys === 'C-m') && session.status === 'ready' && adapter?.idleTurnState && adapter?.submitBaseline) {
       try { pre = adapter.submitBaseline(session, this.pane(name)); } catch {}
     }
     const result = this.tmux(['send-keys', '-t', name, keys]);
@@ -1472,6 +1592,7 @@ class MachineService {
     this.copyHashes?.delete(name);
     session.prompt_open = false;
     session.status = 'stopped'; session.stopped_at = new Date().toISOString();
+    if (session.compacting) await this.finishCompaction(session, false, 'session ended during compaction');
     this.screens.killSession(name);
     this.win?.onStop(session);
     await this.persistSessions();
@@ -1773,6 +1894,24 @@ class MachineService {
     const current = this.managed(session);
     if (current.status === 'switching') return { ignored: true };
     const adapter = adapters[current.cli];
+    if (current.compacting) {
+      if (['turn-ended', 'prompt'].includes(event.type)) return { ignored: true };
+      if (['turn-failed', 'limit-hit'].includes(event.type)) {
+        const live = this.liveTmux();
+        let busy = current.status !== 'stopped' && (!live || live.has(session));
+        if (busy) { try { busy = !adapter.compactReady(current, this.pane(session)); } catch { busy = true; } }
+        if (busy) {
+          current.compacting.cancelling = true; current.compacting.error = event.error || 'compaction failed';
+          await this.persistSessions(); this.clearCompactionInput(session); if (!this.recoveringCompactions) this.watchCompaction(session);
+          return { ignored: true };
+        }
+        this.stopCompactionWatcher(session); current.compacting = null; current.context_tokens = adapter.contextTokens(current);
+        await this.persistSessions();
+        const forwarded = { type: 'compact-ended', session, thread_id: current.thread_id, ok: false, error: event.error || 'compaction failed', context_tokens: current.context_tokens, prepared: true };
+        if (spooled) return { ok: true, event: forwarded };
+        await this.emitEvent(forwarded); return { ok: true };
+      }
+    }
     if (adapter.beforeTurnEvent) event = await adapter.beforeTurnEvent(this, current, event);
     if (event.transcript_path) { current.source_transcript = event.transcript_path; await this.copyTranscript(current, event.transcript_path); }
     if (event.type === 'turn-ended') {
@@ -1783,6 +1922,7 @@ class MachineService {
         // The hub closes any still-running steps at the turn boundary.
         current.steps_state = { open: {}, yielded: null };
       }
+      if (Number.isInteger(result.context_tokens) && result.context_tokens > 0) { current.context_tokens = result.context_tokens; event = { ...event, context_tokens: result.context_tokens }; }
       if (result.reading) {
         const { reached, ...reading } = result.reading;
         reading.account = current.account || defaultAccount(current.cli);
@@ -2478,6 +2618,7 @@ class MachineService {
         }
         if (request.method === 'GET' && pathBits[3] === 'transcript') return send(response, 200, await this.transcript(name, url.searchParams.get('offset') || 0, url.searchParams.get('known')));
         if (request.method === 'POST' && pathBits[3] === 'switch' && pathBits.length === 4) return send(response, 202, await this.switchSession(name, await bodyOf(request)));
+        if (request.method === 'POST' && pathBits[3] === 'compact' && pathBits.length === 4) return send(response, 200, await this.compact(name));
         if (request.method === 'POST' && pathBits[3] === 'submit') { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id }); return send(response, 200, result); }
         if (request.method === 'POST' && pathBits[3] === 'keys') { const input = await bodyOf(request); this.raw(name, String(input.keys || '')); return send(response, 200, { ok: true }); }
       }
@@ -2640,7 +2781,7 @@ class MachineService {
     this.spoolTimer.unref();
     this.sudoTimer = setInterval(() => this.sudo.tick().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_SUDO_POLL_MS || 2000));
     this.sudoTimer.unref();
-    this.server.once('close', () => { clearInterval(this.spoolTimer); clearInterval(this.pollTimer); clearInterval(this.stepsTimer); clearInterval(this.kimiTimer); clearInterval(this.trustTimer); clearInterval(this.sudoTimer); clearInterval(this.screenTimer); clearInterval(this.winTimer); clearInterval(this.win.healthTimer); clearInterval(this.agyToolsTimer); clearInterval(this.copyHashesTimer); this.screens.stopTimers(); });
+    this.server.once('close', () => { clearInterval(this.spoolTimer); clearInterval(this.pollTimer); clearInterval(this.stepsTimer); clearInterval(this.kimiTimer); clearInterval(this.trustTimer); clearInterval(this.sudoTimer); clearInterval(this.screenTimer); clearInterval(this.winTimer); clearInterval(this.win.healthTimer); clearInterval(this.agyToolsTimer); clearInterval(this.copyHashesTimer); this.screens.stopTimers(); for (const name of this.compactionWatchers.keys()) this.stopCompactionWatcher(name); });
     process.stdout.write(`machine service listening on ${this.config.host}:${this.config.port}\n`);
     await this.drainSpool('events'); await this.drainSpool('cards');
   }
