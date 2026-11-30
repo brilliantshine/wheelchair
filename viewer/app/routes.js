@@ -845,9 +845,11 @@ async function listThreads(hub, lean = true) {
     // `?view=list` is what the pages poll: each thread's summary without its history
     // (cards, sent messages, briefs), which is most of the bytes and none of the list.
 
+    const byId = new Map(all.map(t => [t.id, t]));
     return all.map((record) => {
       const thread = { ...record, ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
       if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
+      if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: require('./packages.js').itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, ...summary } = thread;
       // A small fix writes no plan, so it has no stage; its done card is what says it finished.
       const doneCard = (cards || []).some((card) => card.kind === 'done' && !card.replaced);

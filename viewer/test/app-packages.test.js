@@ -426,3 +426,14 @@ test('22 coordinator archive guards running members and finished summaries, and 
     const saved = await h.thread(t.id); assert.equal(saved.archived, true); assert.ok(saved.package.stopped_at);
   } finally { await close(ctx); }
 });
+
+test('S10 coordinator agent payload lists roadmap items and member state', () => {
+  const { buildAgents } = require('../app/agents.js');
+  const coordinator = { id: 'c', title: 'Package', sessions: [{ name: 'lead', role: 'lead', live: true }], cards: [], package: { items: [{ id: 'a', title: 'First', needs: [], thread: 'm' }, { id: 'b', title: 'Second', needs: ['a'], thread: null }] } };
+  const member = { id: 'm', title: 'First', lead_name: 'Ada', sessions: [], archived: true };
+  const result = buildAgents([coordinator, member], { m: 'building' }).find(x => x.thread_id === 'c');
+  assert.deepEqual(result.package_items, [
+    { item_id: 'a', title: 'First', state: 'archived', waiting_on: null, thread_id: 'm', lead_name: 'Ada', stage: 'building', archived: true },
+    { item_id: 'b', title: 'Second', state: 'waiting', waiting_on: 1, thread_id: null, lead_name: null, stage: 'idea', archived: false },
+  ]);
+});

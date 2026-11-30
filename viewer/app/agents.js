@@ -67,6 +67,7 @@ function accountLabels(session, accounts) {
 }
 
 function buildAgents(threads, stages = {}, accounts = []) {
+  const byId = new Map(threads.map(t => [t.id, t]));
   return threads.filter((thread) => !thread.archived).sort((a, b) => String(b.user_at || b.created_at || '').localeCompare(String(a.user_at || a.created_at || ''))).flatMap((thread) => {
     const sessions = thread.sessions || [];
     const leads = sessions.filter((s) => s.role === 'lead').sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
@@ -131,7 +132,7 @@ function buildAgents(threads, stages = {}, accounts = []) {
     }
     const finished = !sessions.some((s) => s.live === true);
     const finishedAt = sessions.map((s) => s.ended_at).filter(Boolean).sort().pop();
-    return [{ thread_id: thread.id, thread_title: thread.title, lead_name: thread.lead_name, machine: thread.machine, project: thread.multi_repo?.name || path.basename(thread.project || ''), stage: stages[thread.id] || 'idea', finished, ...(finished && finishedAt ? { finished_at: finishedAt } : {}), question_paths, rounds: { review }, asides: (thread.asides || []).filter((a) => a.status === 'open').map((a) => ({ kind: 'aside', id: a.id, number: a.number, display_title: `Side conversation ${a.number}`, state: a.turn || a.pending?.length ? 'working' : 'idle' })), counts, session: root, children: root.children }];
+    return [{ ...(thread.package ? { package_items: require('./packages.js').itemStates(thread, byId).map(item => { const member = byId.get(item.thread_id); return { item_id: item.item_id, title: item.title, state: item.state, waiting_on: item.waiting_on, thread_id: item.thread_id, lead_name: member?.lead_name || null, stage: stages[item.thread_id] || 'idea', archived: !!member?.archived }; }) } : {}), thread_id: thread.id, thread_title: thread.title, lead_name: thread.lead_name, machine: thread.machine, project: thread.multi_repo?.name || path.basename(thread.project || ''), stage: stages[thread.id] || 'idea', finished, ...(finished && finishedAt ? { finished_at: finishedAt } : {}), question_paths, rounds: { review }, asides: (thread.asides || []).filter((a) => a.status === 'open').map((a) => ({ kind: 'aside', id: a.id, number: a.number, display_title: `Side conversation ${a.number}`, state: a.turn || a.pending?.length ? 'working' : 'idle' })), counts, session: root, children: root.children }];
   });
 }
 
