@@ -370,6 +370,8 @@ html[data-theme-mode="light"] .activity-trail { stroke-opacity: .75; }
 .package-count { font-size: 11px; color: var(--dim); }
 .package-members { list-style: none; margin: 0 0 0 18px; padding: 0 0 0 8px; border-left: 1px solid var(--line-2); }
 .package-archived { opacity: .55; }
+.package-unopened-dot { background: transparent; border: 1px solid var(--accent-vis); }
+.package-title .badge { color: var(--accent-text); border-color: var(--accent-line); background: var(--accent-chip); }
 
 @media (max-width: 899px) {
   .agents-package-tree .agents-sizer > .agents-branch { display: flex; flex-direction: column; align-items: center; }

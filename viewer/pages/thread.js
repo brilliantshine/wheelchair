@@ -322,8 +322,8 @@
       if (newest && newest.live) chip.href = '/wheelchair/app/agents?lead=' + encodeURIComponent(id);
       titleLine.appendChild(chip);
     }
-    if (t.package) titleLine.appendChild(el('span', 'badge', 'Package'));
-    if (t.package_of) { const parent = packageSummaries.find(x => x.id === t.package_of); const chip = el('a', 'lead-chip', 'Part of ' + (parent?.title || 'package')); chip.href = '/wheelchair/app/thread?id=' + encodeURIComponent(t.package_of); titleLine.appendChild(chip); }
+    if (t.package) titleLine.appendChild(el('span', 'badge package-badge', 'Package'));
+    if (t.package_of) { const parent = packageSummaries.find(x => x.id === t.package_of); const chip = el('a', 'lead-chip package-badge', 'Part of ' + (parent?.title || 'package')); chip.href = '/wheelchair/app/thread?id=' + encodeURIComponent(t.package_of); titleLine.appendChild(chip); }
     block.appendChild(titleLine);
     const where = slug() ? projectName(t) + ' / ' + slug() : projectName(t);
     if (t.assistant) block.appendChild(el('div', 'meta', 'Across your projects'));

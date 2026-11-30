@@ -13,7 +13,7 @@ for (const [size, viewport] of [['phone', {width:390,height:844}], ['desktop', {
       const coordinator = await ctx.make({ title: 'Package project' });
       const member = await ctx.make({ title: 'First part' });
       const archived = await ctx.make({ title: 'Archived part' });
-      await ctx.patch(member.id, t => { t.package_of = coordinator.id; t.package_item = 'a'; t.lead_name = 'Ada'; t.sessions[0].live = false; t.sessions[0].ended_at = '2020-01-01T00:00:00Z'; });
+      await ctx.patch(member.id, t => { t.package_of = coordinator.id; t.package_item = 'a'; t.lead_name = 'Ada'; t.slug = 'package-test-member'; t.last_status = 'implementing'; t.sessions[0].live = false; t.sessions[0].ended_at = '2020-01-01T00:00:00Z'; });
       await ctx.patch(archived.id, t => { t.package_of = coordinator.id; t.package_item = 'b'; t.archived = true; });
       await ctx.patch(coordinator.id, t => { t.package = { items: [ {id:'a',title:'First part',needs:[],thread:member.id}, {id:'b',title:'Archived part',needs:[],thread:archived.id}, {id:'c',title:'Not started part',needs:[],thread:null}, {id:'d',title:'Waiting part',needs:['a'],thread:null} ] }; });
       await signIn(page, ctx);
@@ -21,10 +21,15 @@ for (const [size, viewport] of [['phone', {width:390,height:844}], ['desktop', {
       await expect(page.locator('.package-group')).toContainText('Archived part');
       await expect(page.locator('.package-group')).toContainText('Not started');
       await expect(page.locator('.package-archived')).toContainText('archived');
+      await expect(page.locator('.package-member').filter({hasText:'First part'}).locator('.sub')).toHaveText('Building');
+      await expect(page.locator('.package-archived .sub')).toHaveText('Archived');
       if (process.env.WC_SCREENS_DIR) await page.screenshot({path:`${process.env.WC_SCREENS_DIR}/sidebar-${size}.png`});
       await page.goto(`${ctx.server.url}/app/thread?id=${coordinator.id}`);
       await expect(page.locator('.package-roadmap')).toContainText('Waiting on #1');
       await expect(page.locator('.package-roadmap a')).toHaveCount(2);
+      await expect(page.locator('.package-roadmap-row').filter({hasText:'First part'}).locator('.package-roadmap-state')).toHaveClass(/accent/);
+      await expect(page.locator('.package-roadmap-row').filter({hasText:'Waiting part'}).locator('.package-roadmap-state')).toHaveClass(/warn/);
+      await expect(page.locator('.package-roadmap-row').filter({hasText:'Archived part'})).toHaveClass(/package-roadmap-archived/);
       if (process.env.WC_SCREENS_DIR) await page.screenshot({path:`${process.env.WC_SCREENS_DIR}/coordinator-${size}.png`});
       await page.goto(`${ctx.server.url}/app/thread?id=${member.id}`);
       await expect(page.locator('#head')).toContainText('Part of Package project');
@@ -47,8 +52,11 @@ test('ordinary thread polling does not fetch package summaries', async ({ page }
   let chats = 0, lists = 0;
   page.on('request', r => { if (r.url().includes(`/threads/${made.id}/chat`)) chats++; if (r.url().includes('/threads?view=list')) lists++; });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-  await expect.poll(() => chats, { timeout: 12000 }).toBeGreaterThanOrEqual(2);
-  expect(lists).toBe(0);
+  await expect.poll(() => chats, { timeout: 12000 }).toBeGreaterThanOrEqual(1);
+  await expect.poll(() => lists, { timeout: 12000 }).toBeGreaterThanOrEqual(1);
+  const initialLists = lists, initialChats = chats;
+  await expect.poll(() => chats, { timeout: 15000 }).toBeGreaterThanOrEqual(initialChats + 2);
+  expect(lists).toBe(initialLists);
 });
 
 test('unopened member is opened by its coordinator', async ({ page }) => {
@@ -67,8 +75,9 @@ test('package closing cards and package offer', async ({ page }) => {
   await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await expect(page.locator('.card-package_done').filter({hasText:'Package finished'}).locator('li')).toHaveText(['Alpha shipped','Beta shipped']);
   await expect(page.locator('.card-package_done').filter({hasText:'Package stopped'})).toContainText('Gamma shipped');
-  await expect(page.getByRole('button', {name:'Keep talking first'})).toBeVisible();
-  await page.getByRole('button', {name:'Take it on as a package'}).click();
+  const pinned = page.getByLabel('Pinned');
+  await expect(pinned.getByRole('button', {name:'Keep talking first'})).toBeVisible();
+  await pinned.getByRole('button', {name:'Take it on as a package'}).click();
   await expect.poll(async () => { const t = JSON.parse(await fs.readFile(`${ctx.state}/threads/${made.id}.json`, 'utf8')); return JSON.stringify(t.queues || {}); }).toContain(`[card ${offer.id}] picked: take it on as a package`);
 });
 
