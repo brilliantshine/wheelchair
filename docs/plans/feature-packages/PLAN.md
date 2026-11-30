@@ -43,6 +43,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 16 | Decision 10 narrowed: the coordinator acts in member threads only when Collin explicitly asks, never on its own initiative, and never presses a member's card unasked. | Review round 1: acting unasked could take Collin's decisions (plan approval, mode, mockups). | review-round-1 |
 | 17 | The roadmap Collin confirms is bound to a revision; nothing opens until the current revision is confirmed. | Review round 1: a restart could otherwise open an unconfirmed roadmap. | review-round-1 |
 | 18 | A coordinator cannot be archived while its package has unfinished parts. | Review round 1: archiving it early strands members waiting to open. | review-round-1 |
+| 19 | Supersedes Decision 3: a thread can become a package at step 1 or any time before Start building is accepted. Split-off stubs and members still never become packages. | Collin picked "Yes, until building starts": size often shows only after mapping. | user |
 
 ## Spec
 
@@ -77,18 +78,25 @@ record has `merge_noticed_url` set (the existing merge poll, `viewer/app/threads
 
 - `offer` gains optional boolean `package`. With `package: true` the buttons are "Take it
   on as a package" and "Keep talking first"; the press arrives as
-  `[card <id>] picked: take it on as a package`. Same one-open/at-most-twice offer rules as
-  today. The hub refuses `package: true` (422 "this thread cannot become a package") when the
-  thread record has `package_of`, `parent` or `package`: members, split-off stubs and
-  existing packages never become packages.
+  `[card <id>] picked: take it on as a package`. Package offers are counted apart from
+  planning offers: one package offer, a second only if the first was answered "keep
+  talking first" or retracted, never a third. The hub refuses `package: true` (422 "this
+  thread cannot become a package") when the thread record has `package_of`, `parent` or
+  `package` (members, split-off stubs and existing packages never become packages), or
+  when the thread has ever had a sub-lead session (building has started).
 - On that press the hub sets `thread.package = { created_at, rev: 0, confirmed_rev: null,
   items: [], finished_at: null }` in the same save that records the press. A second such
   press is refused like any answered card.
-- `protocol/app/lead.md` step 1 gains: an ask too big for one planned feature (it needs
-  several pull requests that each stand on their own, not one feature plus hardening) gets
-  an offer with `package: true`. A feature thread never offers a package later; splits
-  stay stubs (Decisions 3–4). On the press the lead reads
+- `protocol/app/lead.md` gains: an ask too big for one planned feature (it needs several
+  pull requests that each stand on their own, not one feature plus hardening) gets an
+  offer with `package: true`, either at step 1 or at any point before Start building is
+  accepted, when mapping or planning shows it. Splitting a part off stays a stub, never a
+  package (Decisions 4, 19). On the press the lead stops its mapper, designer and
+  reviewers, retracts its open question, approval, idea and deferred cards, leaves any
+  `docs/plans/<slug>/` files as notes for the roadmap, then reads
   `<root>/protocol/app/coordinator.md` and follows it from then on.
+- A coordinator thread shows as a package everywhere (S8–S10) whatever its PLAN.md
+  `status:` says.
 - `cards-lead.md` documents `offer.package` and the new press text;
   `viewer/pages/thread.js` renders the package button labels.
 
@@ -264,7 +272,8 @@ package (see Deferred).
 
 New tests, each run on its own:
 
-- `node --test viewer/test/app-packages.test.js` (new): S1 round-trip; S2 offer validation
+- `node --test viewer/test/app-packages.test.js` (new): S1 round-trip; S2 offer validation (incl. refused after a sub-lead started,
+  separate package-offer count)
   and press sets `package`; S4 machine relay and caller check, roadmap refusals and link
   preservation, confirmation only for the current `rev`, `open` refused before
   confirmation and before prerequisites merge, archived-but-merged prerequisite accepted,
@@ -307,7 +316,7 @@ New tests, each run on its own:
 |------|----------|---------|--------------|------------|
 | intent | major | Coordinator may act unasked and press members' decision cards | upheld | S3.6 explicit request only; Decision 16 |
 | intent | major | Agents tree omits not-started items shown in mockups | upheld | S10 `package_items` covers every item |
-| intent | minor | Package only possible from step 1; mid-planning discovery has no path | user-decision | Asked Collin |
+| intent | minor | Package only possible from step 1; mid-planning discovery has no path | user-decision | Collin: yes until building starts; S2, Decision 19 |
 | intent | minor | Double-click goes to two kinds of page | declined | Collin asked for "the lead agent page": a member with a lead opens its Agents view; archived ones can't be shown there (Agents API drops archived), so their thread page is the only option |
 | intent | minor | Decision 6 contradicts S4 | upheld | Decision 15 |
 | intent | minor | Package `message` action duplicates lead messages | upheld | Dropped from S4 |
