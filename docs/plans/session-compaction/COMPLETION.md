@@ -1,7 +1,7 @@
 ---
 slug: session-compaction
 date: 2026-11-30
-implemented-by: standard (gpt / gpt-6.1-terra: T1, T3, T4, R1-1, R1-2, R2-1; claude / claude-sonnet-5-5: T2)
+implemented-by: standard (gpt / gpt-6.1-terra: T1, T3, T4, R1-1, R1-2, R2-1; claude / claude-sonnet-5-5: T2) + light (gpt / gpt-6-luna: R3-1)
 verified-by:
   - round: 1
     lane: claude / claude-opus-5-5
@@ -13,6 +13,12 @@ verified-by:
     lane: claude / claude-opus-5-5
     checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5)
   - round: 2
+    lane: gpt / gpt-6.2-sol
+    checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5)
+  - round: 3
+    lane: claude / claude-opus-5-5
+    checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5)
+  - round: 3
     lane: gpt / gpt-6.2-sol
     checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5)
 ---
@@ -86,3 +92,9 @@ All task-level targeted validations from Spec §7 were re-run by the sub-lead on
 
 - **R2-1 (GAP 1 — stop-during-compaction deadlock):** Updated `finishCompaction(session, ok, error, { wait = true } = {})` in `machine/service.js` so `stop()` and `stopFatal()` pass `{ wait: false }`, persisting cleared compaction state immediately and deferring `emitEvent` via `setImmediate` so `DELETE /v1/sessions/:name` never deadlocks against the hub's `withThread` lock. Also cleared `target.compacting` / `target.compacting_since` in `viewer/app/sessions.js` (`stopSession()`), updated `machine/API.md` for `/keys` returning `{ ok: true, compacting }`, and added a lock-cycle regression test in `machine/test/session-compaction.test.js`.
 - **Validation:** `node --test viewer/test/app-compaction.test.js machine/test/session-compaction.test.js machine/test/name-guard.test.js` -> 21 passed, 0 failed.
+
+### Remediation 3 (after Attempt 3 full-run failure on `72bb1467`)
+
+- **Check Once Built #1:** Verified live during Attempt 3 by `wc-d1205f545b2a-verifier-6` (GPT): in an isolated live Antigravity session with a test role instruction, the hub triggered compaction at 170,465 tokens using the 160k default, and the first real turn after compaction used 12,550 tokens and followed the role instruction.
+- **R3-1 (Full-run failure in `machine/test/accounts.test.js:123`):** Updated `stop-role.json` `onTurnEnded` expectation from `{}` to `{ context_tokens: 9430 }` to match Spec §4.
+- **Validation:** `node --test machine/test/accounts.test.js machine/test/session-compaction.test.js` -> 25 passed, 0 failed.
