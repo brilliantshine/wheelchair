@@ -437,3 +437,4 @@ flowchart TD
 - 2026-11-30 — R1-2 accepted (band: scout): `raw()` / `POST /v1/sessions/:name/keys` returns `{ ok: true, compacting }` and hub `/keys` skips `turn_ended = false` only when `sent?.compacting` is true; regression tests added. Starting Attempt 2 verification.
 - 2026-11-30 — Choice: R2-1, machine/test/session-compaction.test.js: used a simulated serialized hub with a real machine HTTP handler to reproduce the lock cycle without starting a separate hub service.
 - 2026-11-30 — R2-1 accepted (band: scout): `finishCompaction(..., { wait: false })` defers `emitEvent` via `setImmediate` in `stop()` / `stopFatal()`, `stopSession()` clears `compacting`, `machine/API.md` updated, and deadlock regression test added. Starting Attempt 3 verification.
+- 2026-11-30 — R3-1 accepted (band: scout): updated `machine/test/accounts.test.js:123` to expect `{ context_tokens: 9430 }` from `onTurnEnded` (full-run failure from `72bb1467`). Starting Attempt 4 verification.
