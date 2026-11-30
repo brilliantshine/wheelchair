@@ -246,6 +246,11 @@ Round clean: no blocking or major finding upheld.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Guide pages: threads (incl. moved "What a feature leaves behind", "Finding your way"), plan modes, review and verification, stubs, pull requests | `docs/guide/{threads,plan-modes,review-and-verification,stubs,pull-requests}.md` | Standard / gpt-6.1-terra (asked claude, none free) | wc-555424863806-worker | link + source checks (Validation 1–2) | in progress |
+| T2 | Guide pages: cards, agents and models, assistant and project lead, machines, settings | `docs/guide/{cards,agents-and-models,assistant-and-project-lead,machines,settings}.md` | Standard / gpt-6.1-terra (asked claude, none free) | wc-555424863806-worker-2 | Validation 1–2 | in progress |
+| T3 | Guide pages: projects and tools (incl. moved "Project MCP tools"), multi-repo, handoffs (moved), sudo, asides/diagrams/mockups (moved "Pictures") | `docs/guide/{projects-and-tools,multi-repo,handoffs,sudo,asides-diagrams-mockups}.md` | Standard / gpt-6.1-terra (asked claude, none free) | wc-555424863806-worker-3 | Validation 1–2 | in progress |
+| T4 | S2 role pointers, S3 README and AGENTS.md, S4 CONTRIBUTING.md | `protocol/app/{lead,project-lead,assistant}.md`, `README.md`, `AGENTS.md`, `CONTRIBUTING.md` | Standard / gpt-6.1-terra (asked claude, none free) | wc-555424863806-worker-4 | greps; read in place (Validation 5–6) | in progress |
+| T5 | `recipes.md` and the index `docs/guide/README.md` (after T1–T3 merge) | `docs/guide/{README,recipes}.md` | Standard | — | Validation 1–3 | not started |
 
 ## Log
 
