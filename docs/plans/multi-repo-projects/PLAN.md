@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q5: Should thread handoff (export/import) support multi-repo threads in this change?
-- **Context:** Single-repo handoff exports one GitHub repository, branch, head, and stage (`viewer/app/handoff.js:77`, `viewer/app/handoff-import.js:37`). Supporting multi-repo handoff requires a v2 handoff format carrying all changed repos, claim commits across them, and matching every repo on import.
-- **Options:**
-  1. **Support multi-repo handoff too:** Extend the handoff file format to carry all repos/branches/heads in a multi-repo thread, push/claim them on export, and match all repos on import.
-  2. **Keep handoff single-repo for now:** Refuse export on multi-repo threads with a plain message ("Handoff is only supported for single-repo threads right now") and leave multi-repo handoff for a later thread.
-- **Recommendation:** Option 2 — avoids adding complex multi-repo claim/divergence logic to an already large change, while failing cleanly and predictably.
-
 ### Q6: Agree the mockups
 - **Context:** Multi-repo projects add visible UI on the Projects page (creating/editing a multi-repo project and viewing its repos), New thread modal (picking a multi-repo project), and the Thread Done card (showing multiple PRs).
 - **Options:** Review and iterate on designer mockups until agreed.
@@ -46,6 +39,7 @@ Log and is deleted from here.
 | 8 | Each multi-repo project gets one Project Lead with a read-only workspace containing sparse clones of all member repos (refreshed together) and scoped to that multi-repo project's threads | Natural extension of single-repo Project Lead to a multi-repo project | defaulted |
 | 9 | Project tools and keys remain stored per git repo (`.mcp.json`, `.wheelchair/tools/`, per-repo key store); the multi-repo project's Settings tab lets the user pick a member repo to edit its tools/keys, and a multi-repo thread merges tools from all member repos (namespacing collisions as `<alias>_<tool>` or reporting them in the project-tools card) | Avoids inventing a second non-git tool storage layer while making every member repo's tools available to agents | defaulted |
 | 10 | Try on a multi-repo thread switches every changed repo in the project to its thread branch together (checking cleanliness on all of them first) and restores them together | Keeps Try safe and atomic across repos | defaulted |
+| 11 | Thread handoff (export/import) stays single-repo for now; exporting a multi-repo thread is refused with a plain message | User chose "Keep handoff single-repo for now" to keep scope focused and reliable | user |
 
 ## Spec
 
@@ -72,11 +66,12 @@ Log and is deleted from here.
 - **Merged card & stubs (`threads.js`):** A multi-repo thread's `merged` card posts once all PRs in `done.prs` are merged; a `depends_on_parent: true` stub waits until every PR in the parent's `done.prs` has merged.
 - **After-done fixes & Check it yourself:** Step 9 checks `gh pr view` per PR in `done.prs`; fixes can update any open PR(s) and post a new `done` card with the updated `prs` array. Step 10 (`check` card) keys on a composite head digest (or `heads` map / primary+sorted heads) matching the latest `done` card.
 
-### 4. Project lead, project tools/keys, and Try
+### 4. Project lead, project tools/keys, Try, and Handoff
 
 - **Project lead:** Keyed by the multi-repo project's `id` (with `machine`). Its read-only folder is a workspace containing sparse clones of every member repo; `refresh` updates all of them together. Its `threads`/`thread`/`start` actions operate on all threads belonging to that multi-repo project.
 - **Project tools & keys:** Stored per repo as today. On the multi-repo project's **Settings** tab, a repo selector lets the user view/edit tools and keys for each member repo. At session start, the machine merges tools from all member repos (flagging duplicate server names in the project-tools problem card rather than silently overwriting).
 - **Try:** Switching a multi-repo thread checks all changed member repos for cleanliness first; if any is dirty, refuses without switching any repo. On success, checks out each changed repo's thread branch and records the previous refs per repo so restoring switches all of them back together.
+- **Handoff:** Single-repo export/import stays unchanged. Attempting to export a multi-repo thread is refused with a clear 422 message ("Handoff is not supported for multi-repo threads yet"), and the thread UI hides or disables the Export button with that tooltip on multi-repo threads.
 
 ### Mockups
 
