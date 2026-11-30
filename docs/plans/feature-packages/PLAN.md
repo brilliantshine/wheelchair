@@ -243,6 +243,15 @@ New tests, each run on its own:
 
 ## Review Rounds
 
+### Round 1 — 2026-11-30
+
+**Lanes:** intent lens; mechanics lens; cross-family: pending.
+
+**Changed since Round 0:** n/a (first round — whole Spec in scope)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
