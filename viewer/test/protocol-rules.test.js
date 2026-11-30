@@ -9,7 +9,7 @@ const root = path.resolve(__dirname, '../..');
 const read = role => fs.readFileSync(path.join(root, 'protocol/app', `${role}.md`), 'utf8');
 const paragraphHas = (text, ...words) => text.split(/\n\s*\n/).some(p => words.every(word => p.includes(word)));
 
-for (const role of ['worker', 'mapper', 'designer', 'sub-lead', 'lead', 'cards']) {
+for (const role of ['worker', 'mapper', 'designer', 'sub-lead', 'lead', 'coordinator', 'cards']) {
   test(`${role} permits its own commands`, () => {
     assert.ok(read(role).includes('own `wc.js` and `card.js`'));
   });
@@ -31,7 +31,7 @@ for (const role of ['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', 'ver
 }
 
 const roles = ['lead', 'sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'verifier'];
-const leadKinds = ['offer', 'idea', 'deferred', 'question', 'approval', 'needs', 'resolve', 'done', 'check', 'merged', 'artifact', 'file', 'stub', 'sudo', 'reach', 'permit', 'retract', 'title'];
+const leadKinds = ['offer', 'idea', 'deferred', 'question', 'approval', 'needs', 'resolve', 'done', 'package_done', 'check', 'merged', 'artifact', 'file', 'stub', 'sudo', 'reach', 'permit', 'retract', 'title'];
 const sharedKinds = ['progress', 'image', 'message', 'result', 'lesson'];
 const sections = text => [...text.matchAll(/^### `([^`]+)`$/gm)].map(match => match[1]);
 
