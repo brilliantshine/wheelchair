@@ -46,7 +46,7 @@ async function readJson(file, fallback) {
 }
 
 function normalizeProjectPath(project) {
-  if (typeof project !== 'string' || !project) return project;
+  if (typeof project !== 'string' || !project || project.startsWith('multi:')) return project;
   return project.length > 1 ? project.replace(/\/+$/, '') || '/' : project;
 }
 

@@ -157,8 +157,9 @@ const fields = {
     title: text,
     can_do: (value) => array(value, text),
     left_as_is: (value) => array(value, text),
-    pr_url: text,
-    head: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
+    pr_url: (value) => value === undefined || text(value),
+    head: (value) => value === undefined || (typeof value === 'string' && /^[0-9a-f]{40}$/.test(value)),
+    prs: (value) => value === undefined || (array(value, item => object(item) && Object.keys(item).every(k => ['repo', 'pr_url', 'head'].includes(k)) && text(item.repo) && typeof item.pr_url === 'string' && /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+$/.test(item.pr_url) && typeof item.head === 'string' && /^[0-9a-f]{40}$/.test(item.head), 1) && new Set(value.map(p => p.repo)).size === value.length && new Set(value.map(p => p.pr_url)).size === value.length),
     note: (value) => value === undefined || text(value),
     verified: (value) => value === undefined || typeof value === 'boolean',
     verification: (value) => value === undefined || ['quick', 'skip'].includes(value),
@@ -198,6 +199,7 @@ const fields = {
     summary: text,
     report: (value) => value === undefined || text(value),
     commit: (value) => value === undefined || text(value),
+    commits: (value) => value === undefined || (object(value) && Object.entries(value).every(([alias, sha]) => text(alias) && typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha))),
   },
 };
 
@@ -225,6 +227,7 @@ function validate(kind, card, role, options = {}) {
   for (const [key, check] of Object.entries(spec)) {
     if (!check(card[key])) return { ok: false, reason: `invalid or missing field: ${key}` };
   }
+  if (kind === 'done' && (card.prs === undefined ? !text(card.pr_url) || !/^[0-9a-f]{40}$/.test(card.head || '') : card.pr_url !== undefined || card.head !== undefined)) return { ok: false, reason: 'provide either pr_url and head or prs' };
   if (kind === 'done' && card.verified === true && card.verification !== undefined) return { ok: false, reason: 'verified cannot be combined with verification' };
   if (['artifact', 'diagram'].includes(kind) && (card.format === 'mockup' ? !dimension(card.width) || !dimension(card.height) : card.width !== undefined || card.height !== undefined)) return { ok: false, reason: 'width and height are required only for mockup diagrams' };
   if (kind === 'stub' && card.duplicate !== undefined && card.adds_to === undefined) return { ok: false, reason: 'duplicate requires adds_to' };
@@ -320,8 +323,8 @@ function post(urlText, token, body) {
 }
 
 function cardFile(card, ext) {
-  let top;
-  try { top = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { top = process.cwd(); }
+  let top = process.env.WHEELCHAIR_PRIMARY_WORKTREE;
+  try { if (!top) top = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { top = process.cwd(); }
   const base = path.join(top, 'docs', 'plans', card.plan);
   if (card.kind === 'artifact') return path.join(base, 'artifacts', `${card.artifact}${ext}`);
   const legacy = path.join(base, 'graphs', `${card.graph}${ext}`);
@@ -375,6 +378,7 @@ async function main(argv) {
   const body = JSON.parse(result.body);
   const receipt = ['title', 'resolve', 'retract'].includes(kind) ? { ok: true } : { id: body.id, kind };
   // A lesson's receipt names the lesson, including a repeat the hub saved earlier (no new card id then).
+  if (kind === 'done' && typeof body.head === 'string') receipt.head = body.head;
   if (kind === 'lesson' && typeof body.lesson === 'string') receipt.lesson = body.lesson;
   if (body.spooled === true) receipt.queued = true;
   if (body.held === true) receipt.held = true;

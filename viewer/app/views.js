@@ -1,4 +1,5 @@
 'use strict';
+const { primaryRepo } = require('./multi-repo.js');
 
 // Spec "Feature status" and "Views": Features and Sessions response data.
 const fs = require('node:fs/promises');
@@ -36,8 +37,8 @@ async function features(hub) {
     let thread = listed;
     const needs = [];
     addNeeds(needs, thread);
-    if (!special(thread) && !thread.target_pr && !thread.slug && thread.worktree && !await require('./remote-plan.js').isRemote(hub, thread)) {
-      const names = await newPlanDirectories(thread.worktree, thread.default_branch || 'main');
+    if (!special(thread) && !thread.target_pr && !thread.slug && primaryRepo(thread).worktree && !await require('./remote-plan.js').isRemote(hub, thread)) {
+      const names = await newPlanDirectories(primaryRepo(thread).worktree, primaryRepo(thread).default_branch || 'main');
       if (names.length === 1) { thread = structuredClone(thread); await recordSlug(hub, thread, names[0]); }
     }
     if (special(thread)) return { needs };
@@ -62,7 +63,7 @@ async function recordSlug(hub, snapshot, slug) {
     if (thread.slug) { snapshot.slug = thread.slug; return; }
     thread.slug = slug;
     await hub.save(thread);
-    if (hub.registerPlan) await hub.registerPlan(path.join(thread.worktree, 'docs', 'plans', slug));
+    if (hub.registerPlan) await hub.registerPlan(path.join(primaryRepo(thread).worktree, 'docs', 'plans', slug));
   });
 }
 
@@ -101,10 +102,10 @@ async function newPlanDirectories(worktree, defaultBranch = 'main') {
 // the thread list, which every page polls, from spawning git for each one on every poll. A
 // worktree the archive failed to remove is still searched.
 async function discoverSlug(thread, hub) {
-  if (special(thread) || thread.target_pr || thread.slug || !thread.worktree) return null;
+  if (special(thread) || thread.target_pr || thread.slug || !primaryRepo(thread).worktree) return null;
   if (hub && await require('./remote-plan.js').isRemote(hub, thread)) return null;
-  if (thread.archived && await fs.stat(thread.worktree).then(() => false, (error) => error.code === 'ENOENT' || error.code === 'ENOTDIR')) return null;
-  const names = await newPlanDirectories(thread.worktree, thread.default_branch || 'main');
+  if (thread.archived && await fs.stat(primaryRepo(thread).worktree).then(() => false, (error) => error.code === 'ENOENT' || error.code === 'ENOTDIR')) return null;
+  const names = await newPlanDirectories(primaryRepo(thread).worktree, primaryRepo(thread).default_branch || 'main');
   return names.length === 1 ? names[0] : null;
 }
 
@@ -113,12 +114,12 @@ async function findSlug(hub, thread) {
   if (!slug) return;
   thread.slug = slug;
   await hub.save(thread);
-  if (hub.registerPlan) await hub.registerPlan(path.join(thread.worktree, 'docs', 'plans', thread.slug));
+  if (hub.registerPlan) await hub.registerPlan(path.join(primaryRepo(thread).worktree, 'docs', 'plans', thread.slug));
 }
 
 async function readStatus(thread) {
-  if (!thread.worktree || !thread.slug) return thread.last_status;
-  const file = path.join(thread.worktree, 'docs', 'plans', thread.slug, 'PLAN.md');
+  if (!primaryRepo(thread).worktree || !thread.slug) return thread.last_status;
+  const file = path.join(primaryRepo(thread).worktree, 'docs', 'plans', thread.slug, 'PLAN.md');
   const contents = await fs.readFile(file, 'utf8').catch(() => '');
   return contents.match(/^status:\s*([^\s#]+)/m)?.[1] || thread.last_status;
 }
@@ -127,7 +128,7 @@ async function readStatus(thread) {
 // is recorded under the lock from a fresh read of both, so an older read never overwrites a newer
 // one and an unchanged status is never saved.
 async function currentStatus(hub, snapshot) {
-  if (!snapshot.worktree) return snapshot.last_status;
+  if (!primaryRepo(snapshot).worktree) return snapshot.last_status;
   const status = await readStatus(snapshot);
   if (status === snapshot.last_status) return status;
   return hub.withThread(snapshot.id, async () => {
