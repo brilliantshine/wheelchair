@@ -320,7 +320,9 @@ get buried as this file grows.
 | mechanics | minor | Allow `file` and `image` card paths inside recorded member worktrees under `<stateDir>/workspaces/` (`machine/service.js:431-447`) | upheld | Extended `file`/`image` card path boundary to `Object.values(session.repos).map(r => r.worktree)` in Spec §2 |
 | mechanics | minor | Add `browser.spec.js` to Spec §8 targeted browser validation (`test-support/test-map.json:30-35`) | upheld | Updated Spec §8 to `npm --prefix viewer run test:browser -- app-multi-repo.spec.js browser.spec.js` |
 
-### Round 4 — pending user budget decision
+### Round 4 — 2026-11-29
+
+**Lanes:** pending launch.
 
 **Changed since Round 3:**
 - Spec §2: sent `project_dir: primaryRepo(thread).path` + `multi_repo` on live account switch; transferred `created_worktree: false` off dead original worker on replacement; added `WHEELCHAIR_PRIMARY_WORKTREE` / `thread.primary_worktree` routing for `card.js:322-335`, `thread.js:1493`, and `diagram.js:16-29`; added aggregated `wc.js diff size` and `<stateDir>/workspaces/` member-worktree allowance for `file`/`image` cards.
@@ -347,3 +349,4 @@ get buried as this file grows.
 - 2026-11-29: Triaged Round 1 (24 findings, all upheld; cut multi-repo Try via Decision #13), updated Spec, and launched Round 2 review.
 - 2026-11-29: Triaged Round 2 (20 upheld, 1 rare-path accepted-risk; cut hub-restart auto-resume and scoped out Windows bridge via Decision #14), updated Spec, and launched Round 3 review.
 - 2026-11-29: Triaged Round 3 (13 upheld, 1 rare-path accepted-risk; cut cross-repo tool merging via Decision #15), updated Spec, and paused at the 3-round review budget to ask the user whether to run another review pass or talk through the remaining areas.
+- 2026-11-29: User chose "Run another review pass" (review budget reset); launched Round 4 review.
