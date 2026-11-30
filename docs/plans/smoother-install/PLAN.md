@@ -403,7 +403,7 @@ Required tools:
 
 ### Round 9 — 2026-11-30
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 8:**
 - Spec §1 Step 4: dropped unreachable Homebrew-shadowing hint from final `tailscale_ready` failure message.
@@ -412,6 +412,10 @@ Required tools:
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Test 11 does not seed a stale `machine.json` before invoking bootstrap and assert `./install.sh --serve` was never called. | upheld | Pending user decision on splitting off Step 5's HTTP readiness & stale-IP verification. |
+| mechanics | blocking | Viewer routes the machine secret using `address`/`host` in `machines.json`, so checking only `machine.json` before restart can still leave the local `machines.json` entry pointing at an old IP. | upheld | Pending user decision on splitting off Step 5's HTTP readiness & stale-IP verification. |
+| mechanics | major | Step 5 derives the local viewer probe from `machine.json`'s `hub_url` (which is the machine callback URL and may point to a remote hub on workers) instead of the local viewer endpoint (`127.0.0.1:7373`). | upheld | Pending user decision on splitting off Step 5's HTTP readiness & stale-IP verification. |
+| mechanics | minor | Test 11 should seed stale `machine.json` before invoking bootstrap and assert `./install.sh --serve` was never called. | upheld | Pending user decision on splitting off Step 5's HTTP readiness & stale-IP verification. |
 
 ## Prior Work
 
@@ -439,3 +443,4 @@ Required tools:
 - 2026-11-30: User chose "Run another check pass" (budget reset); starting Round 7.
 - 2026-11-30: Round 7 triaged (4 findings, all upheld) and fixed in Spec; starting Round 8.
 - 2026-11-30: Round 8 triaged (4 findings: 3 upheld, 1 downgraded to minor) and fixed in Spec; starting Round 9.
+- 2026-11-30: Round 9 triaged (4 findings, all upheld, all in Step 5's HTTP readiness & stale-IP verification — 3rd consecutive round for that part with rest of Spec settled). Offering split per `lead.md`.
