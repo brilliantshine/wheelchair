@@ -1,4 +1,6 @@
 [
+  { "glob": "viewer/app/packages.js", "tests": ["viewer/test/app-packages.test.js"] },
+  { "glob": "viewer/test/app-packages.test.js", "tests": ["viewer/test/app-packages.test.js"] },
   {
     "glob": "protocol/**",
     "tests": [

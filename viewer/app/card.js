@@ -21,6 +21,7 @@ const shown = new Set([
   'progress',
   'needs',
   'done',
+  'package_done',
   'check',
   'artifact',
   'diagram',
@@ -44,6 +45,7 @@ const roles = {
   progress: ['lead', 'sub-lead'],
   needs: ['lead'],
   done: ['lead'],
+  package_done: ['lead'],
   check: ['lead'],
   artifact: ['lead'],
   diagram: ['lead'],
@@ -99,7 +101,7 @@ const fields = {
     only_ai: (v) => v === undefined || v === 'any' || (typeof v === 'string' && Object.hasOwn(PROVIDERS, v)),
     only_project: (v) => v === undefined || typeof v === 'boolean',
   },
-  offer: { summary: text },
+  offer: { summary: text, package: (v) => v === undefined || typeof v === 'boolean' },
   idea: {
     bullets: (value) => array(value, (item) => object(item) && text(item.id) && text(item.text), 1),
   },
@@ -111,6 +113,7 @@ const fields = {
     locked: (value) => value === undefined || typeof value === 'boolean',
   },
   question: {
+    roadmap_rev: (v) => v === undefined || (Number.isInteger(v) && v >= 0),
     fits: text,
     about_thread: (value) => value === undefined || (typeof value === 'string' && /^[0-9a-f]{12}$/.test(value)),
     question: text,
@@ -153,6 +156,7 @@ const fields = {
     body: text,
     items: (value) => value === undefined || array(value, text),
   },
+  package_done: { title: text, shipped: (v) => array(v, text), note: (v) => v === undefined || text(v), abandoned: (v) => v === undefined || typeof v === 'boolean' },
   done: {
     title: text,
     can_do: (value) => array(value, text),
