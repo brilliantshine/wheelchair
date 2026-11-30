@@ -2287,13 +2287,19 @@ class MachineService {
     try { return root !== base && !root.startsWith(base + path.sep) && fs.lstatSync(path.join(root, '.git')).isDirectory(); } catch { return false; }
   }
   async updateCheck(input, previous) {
-    if (!['main', 'release'].includes(input.channel)) die('invalid channel');
+    if (!input || typeof input !== 'object' || !['main', 'release'].includes(input.channel)) die('invalid channel');
     const root = this.root, git = (...args) => updateGit.git(root, ...args), channel = input.channel;
     const hub = typeof input.hub_boot_sha === 'string' && /^[0-9a-f]{40}$/.test(input.hub_boot_sha) ? input.hub_boot_sha : this.version;
     const head = git('rev-parse', 'HEAD'), main = updateGit.localMainSha(root);
     const tag = git('tag', '--points-at', hub, 'v*').split('\n').filter(Boolean)[0];
     const current_label = tag || (hub === head && updateGit.branch(root) === 'main' ? `main@${hub.slice(0, 7)}` : hub.slice(0, 7));
-    const fields = { ...previous, channel, current_sha: hub, current_label, last_checked_at: new Date().toISOString(), target_sha: null, target_label: null, target_tag: null, note: null, ahead_of_release: false, update_available: false, error: null, error_phase: null };
+    const fields = {
+      channel, current_sha: hub, current_label, last_checked_at: new Date().toISOString(),
+      updated_at: previous.updated_at || null, target_sha: null, target_label: null, target_tag: null,
+      note: null, ahead_of_release: false, update_available: false, error: null, error_phase: null,
+      last_failed_sha: previous.last_failed_sha || null, last_failed_error: previous.last_failed_error || null,
+      last_attempted_sha: previous.last_attempted_sha || null,
+    };
     const save = async () => { await atomicWrite(this.updateFile(), json(fields)); return { ...fields, boot_sha: this.version, serving: this.updateServing() }; };
     const fail = async message => { Object.assign(fields, { state: 'error', error_phase: 'check', error: message }); return save(); };
     try {
@@ -2327,7 +2333,7 @@ class MachineService {
   }
   async updateApply(input, previous) {
     const root = this.root, git = (...args) => updateGit.git(root, ...args);
-    if (!['main', 'release'].includes(input.channel) || typeof input.expected_target !== 'string' || !/^[0-9a-f]{40}$/.test(input.expected_target) || typeof input.target_label !== 'string' || !input.target_label) die('invalid update body');
+    if (!input || typeof input !== 'object' || !['main', 'release'].includes(input.channel) || typeof input.expected_target !== 'string' || !/^[0-9a-f]{40}$/.test(input.expected_target) || typeof input.target_label !== 'string' || !input.target_label) die('invalid update body');
     try {
       if (git('cat-file', '-t', input.expected_target) !== 'commit') die('invalid update target');
       if (input.channel === 'release' && (typeof input.target_tag !== 'string' || !input.target_tag || git('rev-list', '-n', '1', `refs/tags/${input.target_tag}`) !== input.expected_target)) die('invalid release tag');
