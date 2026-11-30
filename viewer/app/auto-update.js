@@ -37,7 +37,8 @@ async function status(hub) {
     if (result.status < 200 || result.status >= 300 || !result.body || typeof result.body !== 'object') throw new Error('status failed');
     data = result.body;
     const stamp = [data.updated_at, data.failed_at, data.last_checked_at].join('|');
-    if (hub.updateStateTimestamp !== stamp) { hub.updateStateTimestamp = stamp; bump(hub); }
+    if (hub.updateStateTimestamp !== undefined && hub.updateStateTimestamp !== stamp) bump(hub);
+    hub.updateStateTimestamp = stamp;
   } catch {
     data = { state: 'error', error_phase: 'status', machine_unreachable: true, error: 'Hub machine service is unreachable' };
   }
