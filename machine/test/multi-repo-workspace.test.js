@@ -246,3 +246,76 @@ test('archive keeps a worktree whose WIP commit fails', async () => {
     assert.deepEqual(Object.keys(f.machine.sessions[lead.name].repos), ['b']);
   } finally { await f.close(); }
 });
+
+test('project lead clones reconcile additions, removals and repointed aliases', async () => {
+  const f = await fixture();
+  try {
+    const c = repo(f.root, 'c');
+    fs.writeFileSync(path.join(f.a, '.mcp.json'), '{}'); git(f.a, 'add', '.mcp.json'); git(f.a, 'commit', '-m', 'config');
+    const result = await f.start('lead', 'wc-test-project-lead', { project_lead: true, prompt_role: 'project-lead', project_machine: 'local' });
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    const workspace = path.join(f.root, 'state', 'worktrees', 'multi-m', 'project-lead-123456789abc');
+    assert.equal(result.body.worktree, workspace);
+    assert.equal(fs.existsSync(path.join(workspace, 'a', '.mcp.json')), false);
+    const multi = { ...f.multi, repos: [{ alias: 'a', path: c }, { alias: 'c', path: f.a }] };
+    const refreshed = await f.call('/v1/project-lead/refresh', { project_dir: f.a, thread_id: '123456789abc', multi_repo: multi });
+    assert.equal(refreshed.status, 200, JSON.stringify(refreshed.body));
+    assert.deepEqual(Object.keys(refreshed.body.commits).sort(), ['a', 'c']);
+    assert.equal(refreshed.body.commits.a, git(c, 'rev-parse', 'HEAD'));
+    assert.equal(git(path.join(workspace, 'a'), 'remote', 'get-url', 'origin'), c);
+    assert.equal(fs.existsSync(path.join(workspace, 'b')), false);
+    assert.equal(fs.existsSync(path.join(workspace, 'c', '.mcp.json')), false);
+  } finally { await f.close(); }
+});
+
+test('multi-repo agent refuses Windows bridge and routes tool discovery to primary', async () => {
+  const f = await fixture();
+  try {
+    const started = await f.start('lead', 'wc-test-lead'); assert.equal(started.status, 201);
+    const win = await f.call('/v1/agent/win', { operation: 'info' }, 'wc-test-lead');
+    assert.equal(win.status, 422); assert.equal(win.body.error, 'Windows bridge is not supported on multi-repo threads yet');
+    const tools = await f.call('/v1/agent/tools', {}, 'wc-test-lead');
+    assert.equal(tools.body.worktree, started.body.primary_worktree);
+    assert.equal(f.machine.threadWorktree({ thread_id: '123456789abc', multi_repo: f.multi, primary_worktree: started.body.primary_worktree }, started.body.worktree), true);
+  } finally { await f.close(); }
+});
+
+test('multi-repo connectors use filtered primary MCP servers with primary cwd', () => {
+  const primary = '/work/primary';
+  const mcp = { names: ['relative', 'bare', 'skipped'], servers: { relative: { command: './bin/server', args: ['x'] }, bare: { command: 'node', args: ['server.js'] }, skipped: { type: 'http', url: 'http://localhost:1234' } }, windows: ['skipped'] };
+  const session = { name: 'wc-test', cli_session_id: 'id', primary_worktree: primary, codex_mode: 'unrestricted' };
+  const context = { stateDir: '/state', promptPath: '/prompt', tools: true, mcp, replaceEntries: { skipped: null }, extraServers: [] };
+  const input = { role: 'lead' };
+  const claude = require('../../connectors/claude/machine').command(input, session, '/work', context);
+  const entries = claude.mcpConfig.data.mcpServers;
+  assert.deepEqual(Object.keys(entries).sort(), ['bare', 'relative']);
+  assert.equal(entries.relative.args[4], '/work/primary/bin/server'); assert.equal(entries.bare.args[4], 'node');
+  assert.deepEqual(claude.settings.disabledMcpjsonServers, mcp.names);
+  const agy = require('../../connectors/agy/machine').command(input, session, '/work', context);
+  const agyEntries = JSON.parse(agy.toolFiles.files[1].text).mcpServers;
+  assert.equal(agyEntries.relative.args[4], '/work/primary/bin/server'); assert.equal(agyEntries.bare.args[4], 'node'); assert.equal(agyEntries.skipped, undefined);
+  const codex = require('../../connectors/codex/machine').command(input, session, '/work', context);
+  assert.ok(codex.argv.includes('mcp_servers.project_relative.cwd="/work/primary"'));
+  assert.ok(codex.argv.includes('mcp_servers.project_relative.command="/work/primary/bin/server"'));
+  assert.ok(codex.argv.includes('mcp_servers.project_bare.command="node"'));
+  assert.equal(codex.argv.some(arg => arg.includes('project_skipped')), false);
+});
+
+test('launch loads primary tools and reports secondary and Windows tools', async () => {
+  const f = await fixture();
+  try {
+    const started = await f.start('lead', 'wc-test-lead'); assert.equal(started.status, 201);
+    const session = f.machine.sessions['wc-test-lead'], primary = session.primary_worktree, secondary = session.repos.b.worktree;
+    fs.writeFileSync(path.join(primary, '.mcp.json'), JSON.stringify({ mcpServers: { local: { command: './bin/server' }, win: { type: 'http', url: 'http://localhost:1234/mcp' } }, wheelchair: { windows: ['win'] } }));
+    fs.writeFileSync(path.join(secondary, '.mcp.json'), JSON.stringify({ mcpServers: { ignored: { command: 'node' } } }));
+    const input = { role: 'lead', cli: 'claude', thread_id: session.thread_id, project: 'multi:m', project_dir: f.a, multi_repo: f.multi };
+    const adapter = require('../../connectors/claude/machine');
+    const prepare = MachineService.prototype.prepareLaunch;
+    await prepare.call(f.machine, input, session, adapter, session.worktree, path.join(f.root, 'prompt'), '', false);
+    const config = JSON.parse(fs.readFileSync(path.join(f.root, 'state', 'settings', 'wc-test-lead.mcp.json'), 'utf8')).mcpServers;
+    assert.deepEqual(Object.keys(config), ['local']);
+    assert.equal(config.local.args[4], path.join(primary, 'bin/server'));
+    assert.ok(session.project_tools.folder.some(x => x.text.includes('b: secondary repo')));
+    assert.ok(session.project_tools.folder.some(x => x.text.includes('Windows tools are not supported')));
+  } finally { await f.close(); }
+});
