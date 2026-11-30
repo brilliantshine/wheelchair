@@ -1582,6 +1582,7 @@ class MachineService {
       session.turn_active = true; session.turn_transcript_offset = pre.transcriptSize ?? 0; this.idleSince?.delete(name);
       this.persistSessions().catch(() => {});
     }
+    return { ok: true, compacting: Boolean(session.compacting) };
   }
   async stop(name) {
     const session = this.managed(name);
@@ -2622,7 +2623,7 @@ class MachineService {
         if (request.method === 'POST' && pathBits[3] === 'switch' && pathBits.length === 4) return send(response, 202, await this.switchSession(name, await bodyOf(request)));
         if (request.method === 'POST' && pathBits[3] === 'compact' && pathBits.length === 4) return send(response, 200, await this.compact(name));
         if (request.method === 'POST' && pathBits[3] === 'submit') { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id }); return send(response, 200, result); }
-        if (request.method === 'POST' && pathBits[3] === 'keys') { const input = await bodyOf(request); this.raw(name, String(input.keys || '')); return send(response, 200, { ok: true }); }
+        if (request.method === 'POST' && pathBits[3] === 'keys') { const input = await bodyOf(request); return send(response, 200, this.raw(name, String(input.keys || ''))); }
       }
       if (request.method === 'POST' && pathBits[0] === 'v1' && pathBits[1] === 'sudo' && pathBits.length === 4 && pathBits[3] === 'cancel' && /^[0-9a-f]{32}$/.test(pathBits[2])) {
         await this.authorize(request, 'hub');

@@ -89,18 +89,46 @@ test('same turn timestamp does not request compaction twice', async () => {
   } finally { settings.load = originalLoad; global.Date = RealDate; }
 });
 
-test('terminal Enter preserves ended turn during compaction', async () => {
-  const { setup, close, api, thread } = require('./helpers/app.js');
-  const { Hub } = require('../app/hub.js');
-  const c = await setup();
+async function terminalKey(f, key) {
+  const { Readable } = require('node:stream');
+  const request = Readable.from([Buffer.from(JSON.stringify({ keys: key }))]);
+  request.method = 'POST';
+  const response = { writeHead(status) { this.status = status; }, end(body) { this.body = JSON.parse(body); } };
+  f.hub.threadBySession = async () => f.thread;
+  f.hub.session = (_, name) => f.thread.sessions.find(session => session.name === name);
+  await require('../app/routes.js').handle(f.hub, request, response, new URL(`http://localhost/wheelchair/api/sessions/${f.target.name}/keys`), false);
+  assert.equal(response.status, 200);
+  return response.body;
+}
+
+test('terminal Enter preserves ended turn during cancellation', async () => {
+  const f = fixture(async () => ({ ok: true, compacting: true }));
+  Object.assign(f.target, { turn_ended: true, compacting: true, compacting_since: new Date().toISOString() });
+  assert.deepEqual(await terminalKey(f, 'Enter'), { ok: true, compacting: true });
+  assert.equal(f.target.turn_ended, true);
+});
+
+test('terminal Enter during idle gate prevents queued delivery after compact fails', async () => {
+  const original = settings.load; settings.load = async () => ({ compaction_limits: { gemini: 100 }, style_version: 0 });
+  let failCompact; const calls = [];
+  const f = fixture(async (_, path) => {
+    calls.push(path);
+    if (path.endsWith('/compact')) return new Promise((_, reject) => { failCompact = reject; });
+    if (path.endsWith('/keys')) return { ok: true, compacting: false };
+    return {};
+  });
   try {
-    const t = await thread(c); const name = t.sessions[0].name;
-    const hub = new Hub({ stateDir: c.state });
-    const state = await hub.thread(t.id); const target = state.sessions[0];
-    Object.assign(target, { turn_ended: true, compacting: true, compacting_since: new Date().toISOString() });
-    await hub.save(state);
-    const response = await api(c, `/sessions/${name}/keys`, { method: 'POST', body: { keys: 'Enter' } });
-    assert.equal(response.status, 200);
-    assert.equal((await hub.thread(t.id)).sessions[0].turn_ended, true);
-  } finally { await close(c); }
+    await sessions.event(f.hub, { thread_id: 'test', session: f.target.name, type: 'turn-ended', context_tokens: 100 });
+    await sessions.enqueue(f.hub, f.thread, f.target.name, 'queued', 'user');
+    await tick();
+    assert.ok(failCompact);
+    assert.deepEqual(await terminalKey(f, 'C-m'), { ok: true, compacting: false });
+    assert.equal(f.target.turn_ended, false);
+    assert.ok(f.target.turn_started_at);
+    failCompact(Object.assign(new Error('session is not idle'), { status: 409 }));
+    await tick(); await tick();
+    assert.equal(f.target.compacting, false);
+    assert.equal(f.target.queue.length, 1);
+    assert.equal(calls.some(path => path.endsWith('/submit')), false);
+  } finally { settings.load = original; }
 });
