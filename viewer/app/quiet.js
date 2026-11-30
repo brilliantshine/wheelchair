@@ -34,10 +34,10 @@ async function checkQuiet(hub) {
   await Promise.all(threads.filter(t => !t.archived).map(async listed => {
     try { await hub.withThread(listed.id, async () => {
       const thread = await hub.thread(listed.id); if (thread.archived) return;
-      const { enqueue, deliver } = require('./sessions.js');
+      const { enqueue, deliver, isCompacting } = require('./sessions.js');
       let changed = false; const targets = new Set();
       for (const s of thread.sessions) {
-        if (s.switching) continue;
+        if (s.switching || isCompacting(s)) continue;
         const stage = s.quiet_stage || 0;
         const starter = thread.sessions.find(x => x.name === s.started_by);
         if (s.quiet_check_at && (!watched(s) || !s.owes_reply)) { delete s.quiet_check_at; changed = true; }

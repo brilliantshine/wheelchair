@@ -14,6 +14,7 @@ const VIEWPORTS = {
 let context;
 test.beforeAll(async () => { context = await setupViews(); });
 test.afterAll(async () => { await closeViews(context); });
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 for (const [label, viewport] of Object.entries(VIEWPORTS)) {
   test.describe(label, () => {
@@ -576,6 +577,24 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await page.waitForTimeout(200);
       expect(count()).toBe(afterReload);
     });
+
+    for (const failure of ['http', 'network']) {
+      test(`terminal aborts a queued paste after ${failure} failure`, async ({ page }) => {
+        const name = context.seed.made['build-one'].sessions[0].name;
+        const keys = [];
+        await page.route('**/keys', async route => {
+          keys.push(route.request().postDataJSON().keys);
+          if (failure === 'http') await route.fulfill({ status: 409, body: 'busy' });
+          else await route.abort('failed');
+        });
+        await openPage(page, context, `/app/terminal?name=${name}`);
+        await page.getByRole('button', { name: 'View only' }).click();
+        await page.evaluate(() => window.termView._onDataForTest('abc\r'));
+        await expect.poll(() => keys.length).toBe(1);
+        await page.waitForTimeout(300);
+        expect(keys).toEqual(['a']);
+      });
+    }
 
     test('the terminal shows the pane and sends typed keys without an extra Enter', async ({ page }) => {
       const name = context.seed.made['build-one'].sessions[0].name;

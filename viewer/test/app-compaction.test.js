@@ -1,0 +1,106 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const sessions = require('../app/sessions.js');
+const settings = require('../app/settings.js');
+
+function fixture(call) {
+  const target = { name: 'wc-test-lead', role: 'lead', provider: 'gemini', live: true, ready: true, turn_ended: false, queue: [] };
+  const thread = { id: 'test', machine: 'machine', sessions: [target], cards: [], queues: {}, sent: [] };
+  const hub = { thread: async () => thread, save: async () => {}, withThread: async (_, fn) => fn(), call, appendSent: async () => {} };
+  return { target, thread, hub };
+}
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test('runtime compaction holds the queue until compact-ended and returns before machine response', async () => {
+  const original = settings.load; settings.load = async () => ({ compaction_limits: { gemini: 100 }, style_version: 0 });
+  let finish, called; const calls = [];
+  const f = fixture(async (_, path, method, body) => { calls.push({ path, body }); if (path.endsWith('/compact')) { called = true; return new Promise(resolve => { finish = resolve; }); } return {}; });
+  try {
+    assert.deepEqual(await sessions.event(f.hub, { thread_id: 'test', session: f.target.name, type: 'turn-ended', context_tokens: 100, delivery_id: 'one' }), { ok: true });
+    assert.equal(called, undefined); assert.equal(f.target.compacting, true);
+    await sessions.enqueue(f.hub, f.thread, f.target.name, 'queued', 'user');
+    await assert.rejects(sessions.sendNow(f.hub, f.thread, f.target.queue[0].at), { status: 409 });
+    await tick(); assert.equal(called, true); assert.equal(calls.length, 1);
+    finish({}); await tick(); await tick();
+    assert.equal(f.target.last_compacted_turn_at, f.target.turn_ended_at);
+    const quietAt = f.target.quiet_check_at;
+    await sessions.event(f.hub, { thread_id: 'test', session: f.target.name, type: 'compact-ended', context_tokens: 12, delivery_id: 'two' });
+    assert.equal(f.target.context_tokens, 12); assert.equal(f.target.compacting, false);
+    assert.equal(f.target.quiet_check_at, quietAt); assert.equal(f.target.queue.length, 0);
+    assert.equal(calls.filter(c => c.path.endsWith('/compact')).length, 1);
+    assert.equal(calls.at(-1).body.text, 'queued');
+  } finally { settings.load = original; }
+});
+
+test('failed compact releases queue without consuming turn guard', async () => {
+  const original = settings.load; settings.load = async () => ({ compaction_limits: { gemini: 100 }, style_version: 0 });
+  const f = fixture(async (_, path) => { if (path.endsWith('/compact')) throw Object.assign(new Error('session is not idle'), { status: 409 }); return {}; });
+  try {
+    await sessions.event(f.hub, { thread_id: 'test', session: f.target.name, type: 'turn-ended', context_tokens: 100 });
+    await sessions.enqueue(f.hub, f.thread, f.target.name, 'queued', 'user');
+    await tick(); await tick();
+    assert.equal(f.target.compacting, false); assert.equal(f.target.last_compacted_turn_at, undefined); assert.equal(f.target.queue.length, 0);
+  } finally { settings.load = original; }
+});
+
+test('submit compact conflict silently re-arms hold and expiry releases it', async () => {
+  const f = fixture(async () => { throw Object.assign(new Error('session is compacting'), { status: 409 }); });
+  f.target.role = 'worker'; f.target.turn_ended = true; f.target.queue.push({ text: 'queued', source: 'user' });
+  assert.equal(await sessions.deliver(f.hub, f.thread, f.target), false);
+  assert.equal(sessions.isCompacting(f.target), true); assert.equal(f.target.delivery_error, undefined); assert.equal(f.target.queue.length, 1);
+  f.target.compacting_since = new Date(Date.now() - sessions.COMPACT_HOLD_TIMEOUT_MS - 1).toISOString();
+  assert.equal(sessions.isCompacting(f.target), false); assert.equal(f.target.compacting_since, undefined);
+});
+
+test('launch payload follows connector compaction mode', async () => {
+  const { setup, close, api } = require('./helpers/app.js');
+  const c = await setup();
+  try {
+    const providers = [['claude', 'claude', true], ['gpt', 'codex', true], ['gemini', 'agy', false], ['kimi', 'kimi', false]];
+    for (const [provider, cli] of providers) {
+      c.machine.status[cli] = { installed: true, logged_in: true };
+      if (!c.machine.status.accounts.some(a => a.id === `default-${provider}`)) c.machine.status.accounts.push({ id: `default-${provider}`, cli, logged_in: true });
+    }
+    await require('node:fs/promises').writeFile(c.models, 'gemini.heavy = gemini-3.8-flash @medium\nkimi.heavy = kimi-k2.5\n');
+    for (const [provider, cli, expected] of providers) {
+      const order = await api(c, '/settings/balancing', { method: 'PUT', body: { lead_order: [provider] } });
+      assert.equal(order.status, 200);
+      const result = await api(c, '/threads', { method: 'POST', body: { project: `/tmp/compact-${provider}`, cli } });
+      assert.equal(result.status, 201, JSON.stringify(result.body));
+      assert.equal(result.body.sessions[0].provider, provider, JSON.stringify(result.body.sessions[0]));
+      const start = c.machine.calls.filter(call => call.path === '/v1/sessions').at(-1).body;
+      assert.equal(Object.hasOwn(start, 'compaction_limit'), expected, provider);
+      if (expected) assert.equal(start.compaction_limit, null);
+    }
+  } finally { await close(c); }
+});
+
+test('same turn timestamp does not request compaction twice', async () => {
+  const originalLoad = settings.load, RealDate = Date;
+  settings.load = async () => ({ compaction_limits: { gemini: 100 }, style_version: 0 });
+  global.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : ['2026-01-01T00:00:00.000Z'])); } static now() { return new RealDate('2026-01-01T00:00:00.000Z').getTime(); } };
+  const calls = [];
+  const f = fixture(async (_, path) => { calls.push(path); return {}; });
+  f.target.last_compacted_turn_at = '2026-01-01T00:00:00.000Z';
+  try {
+    await sessions.event(f.hub, { thread_id: 'test', session: f.target.name, type: 'turn-ended', context_tokens: 100 });
+    await tick(); assert.equal(f.target.compacting, undefined); assert.deepEqual(calls, []);
+  } finally { settings.load = originalLoad; global.Date = RealDate; }
+});
+
+test('terminal Enter preserves ended turn during compaction', async () => {
+  const { setup, close, api, thread } = require('./helpers/app.js');
+  const { Hub } = require('../app/hub.js');
+  const c = await setup();
+  try {
+    const t = await thread(c); const name = t.sessions[0].name;
+    const hub = new Hub({ stateDir: c.state });
+    const state = await hub.thread(t.id); const target = state.sessions[0];
+    Object.assign(target, { turn_ended: true, compacting: true, compacting_since: new Date().toISOString() });
+    await hub.save(state);
+    const response = await api(c, `/sessions/${name}/keys`, { method: 'POST', body: { keys: 'Enter' } });
+    assert.equal(response.status, 200);
+    assert.equal((await hub.thread(t.id)).sessions[0].turn_ended, true);
+  } finally { await close(c); }
+});

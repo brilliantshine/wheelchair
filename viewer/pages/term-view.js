@@ -98,7 +98,10 @@
           const response = await fetch(`${base}/keys`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: key }) });
           if (!response.ok) throw new Error(`keys ${response.status}`);
         } catch (failure) {
-          if (active && queuedGeneration === generation) options.onStatus(`send failed: ${failure.message}`, false);
+          if (queuedGeneration === generation) {
+            generation++;
+            if (active) options.onStatus(`send failed: ${failure.message}`, false);
+          }
         }
       });
     }

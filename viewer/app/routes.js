@@ -1067,9 +1067,11 @@ async function handleSessions(hub, request, response, bits, body) {
       );
       if (String(body.keys || '') === 'Enter' || String(body.keys || '') === 'C-m') {
         const target = hub.session(current, bits[1]);
-        target.turn_ended = false;
-        target.turn_started_at = new Date().toISOString();
-        await hub.save(current);
+        if (!require('./sessions.js').isCompacting(target)) {
+          target.turn_ended = false;
+          target.turn_started_at = new Date().toISOString();
+          await hub.save(current);
+        }
       }
       return sent;
     });
