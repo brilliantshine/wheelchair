@@ -42,14 +42,14 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ### 1. Bootstrap script (`install/bootstrap.sh`)
 
-Create an executable Bash script `install/bootstrap.sh` (`#!/usr/bin/env bash`, `set -euo pipefail`) that is **Bash 3.2+ compatible** (no associative arrays, `mapfile`/`readarray`, `${var,,}`, or `|&`, so it runs on macOS's default `/bin/bash` as well as Linux). Clean up any temporary files created during the run via a `trap` on `EXIT`.
+Create an executable Bash script `install/bootstrap.sh` (`#!/usr/bin/env bash`, `set -euo pipefail`) that is **Bash 3.2+ compatible** (no associative arrays, `mapfile`/`readarray`, `${var,,}`, or `|&`, so it runs on macOS's default `/bin/bash` as well as Linux). Clean up any temporary files or staging directories created during the run via a `trap` on `EXIT`.
 
 #### Arguments and environment variables
 - `--dir <path>`: target clone directory (overrides `WHEELCHAIR_DIR`).
 - `-h` / `--help`: print short usage and exit 0.
 - Missing value after `--dir` or any unknown flag: print usage to stderr and exit 2.
 - Default target directory resolution (when neither `--dir` nor `WHEELCHAIR_DIR` is set):
-  - If the current working directory (`$PWD`) is already a canonical wheelchair checkout (passes the wheelchair checkout check below and is not a worktree), reuse `$PWD` and print a note naming that path.
+  - If the current working directory (`$PWD`) is already a canonical wheelchair checkout (has `.git` directory, `install.sh`, `install/guard.sh`, and `viewer/server.js`, and is not a worktree — regardless of whether its `origin` is upstream or a fork), reuse `$PWD` and print a note naming that path.
   - Otherwise default to `$HOME/wheelchair`.
 - Environment overrides:
   - `WHEELCHAIR_DIR`: target clone directory (overridden by `--dir`).
@@ -57,11 +57,14 @@ Create an executable Bash script `install/bootstrap.sh` (`#!/usr/bin/env bash`, 
   - `WHEELCHAIR_BRANCH`: optional branch passed to `git clone --branch` when set.
   - Testing seams (matching `install.sh` conventions):
     - `WHEELCHAIR_PLATFORM`: overrides `uname -s` (`Linux` or `Darwin`).
+    - `WHEELCHAIR_ARCH`: overrides `uname -m` (`arm64` or `x86_64`).
     - `WHEELCHAIR_TAILSCALE_APP`: overrides `/Applications/Tailscale.app/Contents/MacOS/Tailscale`.
+    - `WHEELCHAIR_TAILSCALE_APP_BUNDLE`: overrides `/Applications/Tailscale.app` for distinguishing GUI vs CLI-only macOS Tailscale.
     - `WHEELCHAIR_SYSTEMD_RUN_DIR`: overrides `/run/systemd/system`.
     - `WHEELCHAIR_WSL_ENV`: `1` forces WSL2 detection, `0` disables it; when unset, detect WSL2 via `WSL_DISTRO_NAME` being non-empty or `/proc/version` containing `microsoft` (case-insensitive).
+    - `WHEELCHAIR_WSL_MOUNT_ROOT`: overrides `/mnt` for the WSL2 Windows-drive guard so fixtures run portably on Linux and macOS without a real `/mnt/c`.
     - `WHEELCHAIR_BOOTSTRAP_TTY`: `1` treats the session as interactive (without opening `/dev/tty`), `0` treats it as non-interactive; when unset, interactive means `[ -t 0 ] || (exec 3</dev/tty) 2>/dev/null` (actually testing that `/dev/tty` can be opened, not just `[ -r /dev/tty ]`).
-    - `WHEELCHAIR_EUID`: overrides `id -u` for root-refusal testing.
+    - `WHEELCHAIR_EUID`: overrides `id -u` for root-refusal and macOS `launchctl print gui/<uid>` testing.
     - `WHEELCHAIR_NODESOURCE_URL` / `WHEELCHAIR_TAILSCALE_INSTALL_URL` / `WHEELCHAIR_HOMEBREW_INSTALL_URL`: optional URL overrides for fixture testing (defaulting to the official URLs below).
 
 #### Interactive input handling (pipe-safe)
@@ -69,17 +72,19 @@ Create an executable Bash script `install/bootstrap.sh` (`#!/usr/bin/env bash`, 
 - Helper `run_interactive <cmd...>`: runs `"$@"` directly when `[ -t 0 ]` or `WHEELCHAIR_BOOTSTRAP_TTY=1`; when `! [ -t 0 ]` and `has_tty` is true (and `WHEELCHAIR_BOOTSTRAP_TTY` is unset), runs `"$@" </dev/tty`. Never redirects stdin when `WHEELCHAIR_BOOTSTRAP_TTY=0` or when `has_tty` is false.
 - Helper `run_sudo <cmd...>`: never pipes script content into `sudo`; runs `run_interactive sudo "$@"` (requiring `command -v sudo`, exiting 1 with a clear message if `sudo` is missing). All remote installer scripts (NodeSource, Tailscale) are downloaded to a temp file with `curl -fsSL <url> -o "$tmp"` first, verified non-empty, and then executed via `run_sudo bash "$tmp"` or `run_sudo sh "$tmp"` so piped stdin is never clobbered.
 
-#### Step 1: Invoking-user, platform, path, and systemd pre-checks
+#### Step 1: Invoking-user, platform, path, and service-manager pre-checks
 1. **Refuse root:** check `${WHEELCHAIR_EUID:-$(id -u)}`. If `0`, print `"Run this installer as your normal user, not as root/sudo. It will prompt for sudo only when installing system packages."` to stderr and exit 1 before making any changes.
-2. **Platform check:** read platform via `${WHEELCHAIR_PLATFORM:-$(uname -s)}`. If neither `Linux` nor `Darwin`, print a plain error naming the unsupported OS and pointing to `README.md`, and exit 1.
+2. **Platform & service-manager check:**
+   - Read platform via `${WHEELCHAIR_PLATFORM:-$(uname -s)}`. If neither `Linux` nor `Darwin`, print a plain error naming the unsupported OS and pointing to `README.md`, and exit 1.
+   - On `Darwin`, require `command -v launchctl >/dev/null 2>&1` (matching `install.sh`'s `platform_supports_serving`), exiting 1 with a clear message if absent.
 3. **Target path resolution and validation:**
-   - Reject any target path containing whitespace (`[[:space:]]`) with a clear error explaining that spaces in the install path are not supported by systemd service units, and exit 1.
-   - Resolve the physical path of `$target_dir` before cloning or reusing by walking up to its nearest existing ancestor directory, resolving that ancestor with `cd "$ancestor" && pwd -P`, and re-appending the remaining path suffix.
-   - **Protected worktree path check (matching `install/guard.sh:15-31`):** unless `WHEELCHAIR_ALLOW_WORKTREE=1`, resolve `$HOME/.local/state/wheelchair/worktrees` (if it exists) with `pwd -P` and refuse if the resolved `$target_dir` equals or is inside that directory, exiting 1 with a clear message.
+   - Resolve the physical path of `$target_dir` before any path check, clone, or reuse by walking up to its nearest existing ancestor directory, resolving that ancestor with `cd "$ancestor" && pwd -P`, and re-appending the remaining path suffix.
+   - **Whitespace check (on the resolved physical path):** reject any resolved physical `$target_dir` containing whitespace (`[[:space:]]`) with a clear error explaining that spaces in the install path are not supported by systemd service units, and exit 1. (Catches both literal spaces and relative paths or symlinks into directories with spaces.)
+   - **Protected worktree path check (matching `install/guard.sh:15-31`):** unless `WHEELCHAIR_ALLOW_WORKTREE=1`, resolve `$HOME/.local/state/wheelchair/worktrees` (if it exists) with `pwd -P` and refuse if the resolved physical `$target_dir` equals or is inside that directory, exiting 1 with a clear message.
    - **WSL2 checks (when `Linux` and WSL2 detected):**
-     - Refuse if the resolved physical `$target_dir` equals `/mnt/[a-zA-Z]` or starts with `/mnt/[a-zA-Z]/` (catches literal `/mnt/c/...`, relative paths from a Windows-drive CWD, and symlinks pointing into `/mnt/...`), explaining that Windows drives break git and file permissions and recommending `~/wheelchair`, exit 1.
-     - Check `[ -d "${WHEELCHAIR_SYSTEMD_RUN_DIR:-/run/systemd/system}" ]`. If absent, print the exact `/etc/wsl.conf` snippet (`[boot]` / `systemd=true`) and `wsl --shutdown` instructions and exit 1.
-   - **Linux systemd check (non-WSL2):** if `Linux` (non-WSL2) and `[ ! -d "${WHEELCHAIR_SYSTEMD_RUN_DIR:-/run/systemd/system}" ]`, print a clear error explaining that wheelchair's serving setup requires systemd on Linux and exit 1.
+     - Using `mount_root="${WHEELCHAIR_WSL_MOUNT_ROOT:-/mnt}"` (resolved physically if it exists), refuse if the resolved physical `$target_dir` equals `"$mount_root"/[a-zA-Z]` or starts with `"$mount_root"/[a-zA-Z]/` (catches literal `/mnt/c/...`, relative paths from a Windows-drive CWD, and symlinks pointing into `/mnt/...`), explaining that Windows drives break git and file permissions and recommending `~/wheelchair`, exit 1.
+     - Check `[ -d "${WHEELCHAIR_SYSTEMD_RUN_DIR:-/run/systemd/system}" ] && command -v systemctl >/dev/null 2>&1`. If absent, print the exact `/etc/wsl.conf` snippet (`[boot]` / `systemd=true`) and `wsl --shutdown` instructions and exit 1.
+   - **Linux systemd check (non-WSL2):** if `Linux` (non-WSL2) and (`[ ! -d "${WHEELCHAIR_SYSTEMD_RUN_DIR:-/run/systemd/system}" ]` or `! command -v systemctl >/dev/null 2>&1`), print a clear error explaining that wheelchair's serving setup requires systemd on Linux and exit 1.
 
 #### Step 2: Dependency check and installation
 Required tools:
@@ -99,7 +104,9 @@ Required tools:
   - Print the exact list of missing tools (naming `node (20+)` and/or `npm` as appropriate), point to `README.md`, and exit 1.
 - **macOS (`Darwin`):**
   - Check `xcode-select -p >/dev/null 2>&1` first. If missing: print that Xcode Command Line Tools are required, run `xcode-select --install` if `has_tty`, and exit 1 telling the user to re-run once Xcode Command Line Tools finish installing.
-  - If `! command -v brew`: check `/opt/homebrew/bin/brew` and `/usr/local/bin/brew` and `eval "$(<brew> shellenv)"` if found. If still missing: when `has_tty`, download `${WHEELCHAIR_HOMEBREW_INSTALL_URL:-https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh}` to a temp file and run `run_interactive bash "$tmp"`, then `eval` its `shellenv`; when non-interactive, print instructions to install Homebrew from `https://brew.sh` and exit 1.
+  - If `! command -v brew`: check `/opt/homebrew/bin/brew` and `/usr/local/bin/brew` and `eval "$(<brew> shellenv)"` if found. If still missing:
+    - Read arch via `${WHEELCHAIR_ARCH:-$(uname -m)}`. If `x86_64` (Intel Mac), print that Homebrew's automated installer requires Apple Silicon and instruct the user to install Homebrew (or the required tools manually per `README.md`) before re-running, then exit 1.
+    - Otherwise (Apple Silicon): when `has_tty`, download `${WHEELCHAIR_HOMEBREW_INSTALL_URL:-https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh}` to a temp file and run `run_interactive bash "$tmp"`, then `eval` its `shellenv`; when non-interactive, print instructions to install Homebrew from `https://brew.sh` and exit 1.
   - Install only the missing formulas among `git`, `curl`, `tmux`, `python3`, `gh` via `brew install ...`.
   - If `! node_ok`:
     - If `brew list --formula node >/dev/null 2>&1`: run `brew upgrade node || true`; if `! node_ok` still (e.g. `npm` missing), run `brew reinstall node`.
@@ -107,17 +114,20 @@ Required tools:
   - If Tailscale CLI is missing: run `brew install --cask tailscale`.
 - **Post-install verification:** re-check every required tool (`git` usable, `curl`, `tmux`, `python3`, `gh`, `node_ok`, Tailscale CLI).
   - If `! node_ok` specifically when `command -v node` exists, print the active `$(command -v node)` path and version, explain that an older Node or a Node without `npm` (such as from `nvm`, `mise`, or `asdf`) may be ahead on `PATH`, and exit 1.
+  - On `Linux`, verify the resolved physical path of `$(command -v node)` contains no whitespace (since `install.sh:455,468` interpolates `$node_path` unquoted into systemd `ExecStart`); if it contains whitespace, print a clear error naming the path and exit 1.
   - If any other required tool is still missing, print what is missing and exit 1.
 
 #### Step 3: Clone or reuse wheelchair
 - Helper `normalize_repo_url`: strips trailing `/` and `.git` and normalizes `git@github.com:owner/repo` to `https://github.com/owner/repo` for comparison.
 - If `$target_dir` does not exist:
-  - Create its parent directory (`mkdir -p "$(dirname "$target_dir")"`) and run `git clone` (`--branch "$WHEELCHAIR_BRANCH"` if set) `"$repo_url" "$target_dir"`.
+  - Create its parent directory (`mkdir -p "$(dirname "$target_dir")"`).
+  - Clone into a sibling staging directory (`stage="$(dirname "$target_dir")/.wheelchair-clone.$$"`, registered for cleanup on `EXIT`) via `git clone` (`--branch "$WHEELCHAIR_BRANCH"` if set) `"$repo_url" "$stage"`.
+  - Only after `git clone` succeeds, atomically publish it with `mv "$stage" "$target_dir"`. (If killed or failed mid-clone, `$target_dir` is never left half-populated, so re-running recovers cleanly.)
 - If `$target_dir` already exists:
   - If `[ -f "$target_dir/.git" ]` (linked worktree): exit 1 with a clear message explaining that wheelchair must be installed from a canonical clone, not a worktree.
   - Verify it is a wheelchair checkout: require `[ -d "$target_dir/.git" ] && [ -f "$target_dir/install.sh" ] && [ -f "$target_dir/install/guard.sh" ] && [ -f "$target_dir/viewer/server.js" ]`.
-  - Also verify its `origin` remote (if present) matches `normalize_repo_url "$repo_url"` (or, when `WHEELCHAIR_REPO_URL` was not overridden, matches `https://github.com/brilliantshine/wheelchair`). If the directory is not a matching wheelchair checkout, print a clear error telling the user `$target_dir` already exists and does not match the expected wheelchair repo, suggest passing `--dir <other-path>` or `WHEELCHAIR_DIR=<other-path>`, and exit 1 without modifying or executing anything.
-  - Otherwise, reuse `$target_dir` as-is (do **not** run `git pull`, preserving local branches and matching `IDEA.md`'s non-goal).
+  - Unless `$target_dir` was auto-reused from `$PWD` (no `--dir` or `WHEELCHAIR_DIR` passed), also verify its `origin` remote matches `normalize_repo_url "$repo_url"` (when `origin` exists; refuse if missing or different). If the directory is not a matching wheelchair checkout, print a clear error telling the user `$target_dir` already exists and does not match the expected wheelchair repo, suggest passing `--dir <other-path>` or `WHEELCHAIR_DIR=<other-path>`, and exit 1 without modifying or executing anything.
+  - Reuse `$target_dir` as-is (do **not** run `git pull`, preserving local branches and matching `IDEA.md`'s non-goal).
 
 #### Step 4: Inline sign-ins (`gh` and Tailscale)
 1. **GitHub CLI (`gh`):**
@@ -131,57 +141,67 @@ Required tools:
    - If `! tailscale_ready`:
      - On `Linux`:
        - If WSL2 is detected, print a reminder: `"Note (WSL2): make sure Tailscale on Windows is quit before signing in inside WSL2, or tailnet traffic will break."`
-       - If `[ -d "${WHEELCHAIR_SYSTEMD_RUN_DIR:-/run/systemd/system}" ]` and `command -v systemctl >/dev/null 2>&1`: ensure `tailscaled` is active (`systemctl is-active --quiet tailscaled || run_sudo systemctl enable --now tailscaled`).
+       - Ensure `tailscaled` is active (`systemctl is-active --quiet tailscaled || run_sudo systemctl enable --now tailscaled`).
        - If `has_tty`, print `"Sign in to Tailscale so your phone and browser can reach wheelchair:"` and run `run_sudo "$ts" up`.
      - On `Darwin`:
-       - If `has_tty`, run `open -a Tailscale >/dev/null 2>&1 || true`, print `"Sign in to the Tailscale menu bar app, then press Enter to continue:"`, and read a line via `run_interactive` (or `read -r _ </dev/tty` when `! [ -t 0 ] && [ "${WHEELCHAIR_BOOTSTRAP_TTY:-}" != 1 ]`).
+       - Distinguish GUI vs CLI-only Tailscale: if `[ -d "${WHEELCHAIR_TAILSCALE_APP_BUNDLE:-/Applications/Tailscale.app}" ]` or `$ts` is inside a `.app/` path, and `has_tty`, run `open -a "${WHEELCHAIR_TAILSCALE_APP_BUNDLE:-Tailscale}" >/dev/null 2>&1 || true`, print `"Sign in to the Tailscale menu bar app, then press Enter to continue:"`, and read a line interactively.
+       - Otherwise (CLI-only Tailscale installed via Homebrew formula on `PATH`), if `has_tty`, print `"Sign in to Tailscale so your phone and browser can reach wheelchair:"` and run `run_sudo "$ts" up`.
      - Re-check `tailscale_ready`. If still not ready (or `! has_tty`), print platform-appropriate Tailscale sign-in instructions and `"Then re-run this installer."` to stderr and exit 1.
 
-#### Step 5: Run `./install.sh --serve` and verify serving state
+#### Step 5: Run `./install.sh --serve` and verify serving & service readiness
 - Change directory to `$target_dir` and run `run_interactive ./install.sh --serve`.
 - Propagate `./install.sh --serve`'s exit code if non-zero.
-- After `./install.sh --serve` exits 0, verify `"$HOME/.cache/agent-graphs/.serving"` exists (confirming serving was actually configured rather than skipped). If absent, print a clear error explaining that serving setup did not complete and exit 1.
+- After `./install.sh --serve` exits 0, verify serving actually succeeded:
+  1. Parse `"$HOME/.cache/agent-graphs/.serving"` with `python3` and require `serve is True` and a non-empty `origin` string (matching `install.sh`'s `is_serving`, so a stale `{"serve": false}` file fails).
+  2. Verify both user services are active/loaded:
+     - On `Linux`: `systemctl --user is-active --quiet wheelchair-viewer.service` AND `systemctl --user is-active --quiet wheelchair-machine.service`.
+     - On `Darwin`: `launchctl print "gui/${WHEELCHAIR_EUID:-$(id -u)}/com.wheelchair.viewer" >/dev/null 2>&1` AND `launchctl print "gui/${WHEELCHAIR_EUID:-$(id -u)}/com.wheelchair.machine" >/dev/null 2>&1`.
+  3. If either check fails, print a clear error naming what did not start and exit 1.
 - Print a short closing note reminding the user that if they skipped a `tailscale serve` prompt, they should run the printed `tailscale serve` commands so other devices can reach the app.
 - Never install or touch `sudo-helper`.
 
 ### 2. Documentation (`README.md` and `AGENTS.md`)
 
 - **`README.md`:**
-  - Under `## Using the app` → `### First time`, lead with a **Quick install** block:
+  - Under `## Using the app` → `### First time`, lead with a **Quick install** block using a per-run private temp file cleaned up on exit:
     ```bash
-    curl -fsSL https://raw.githubusercontent.com/brilliantshine/wheelchair/main/install/bootstrap.sh -o /tmp/wheelchair-bootstrap.sh && bash /tmp/wheelchair-bootstrap.sh
+    (t=$(mktemp); trap 'rm -f "$t"' EXIT; curl -fsSL https://raw.githubusercontent.com/brilliantshine/wheelchair/main/install/bootstrap.sh -o "$t" && bash "$t")
     ```
   - Note in plain language:
     - Requires `curl` (already installed on macOS and most Debian/Ubuntu machines; otherwise `sudo apt install curl`).
-    - Supports Debian/Ubuntu, WSL2 (enable systemd in `/etc/wsl.conf` and quit Tailscale on Windows first), and macOS.
+    - Supports Debian/Ubuntu, WSL2 (enable systemd in `/etc/wsl.conf` and quit Tailscale on Windows first), and macOS (Apple Silicon auto-installs Homebrew; Intel Macs install Homebrew first).
     - Installs missing dependencies, clones to `~/wheelchair` (`--dir <path>` or `WHEELCHAIR_DIR=<path>` to change it), runs GitHub and Tailscale sign-ins if needed, and runs `./install.sh --serve`. Safe to re-run if you stop partway.
   - Keep steps 1–2 of the manual path under `#### Manual setup`, and keep the shared post-install steps (accepting `tailscale serve` mappings, opening the printed token link, following the home page checklist to install and sign in to an agent) in a shared `#### After install` subsection so Quick install users see them directly.
+  - At the top of `### On macOS` and `### On Windows`, add a one-line pointer to **Quick install** above, framing the manual steps below as the fallback.
 - **`AGENTS.md`:**
   - Update the `install/` row in the "Where to go" table to list `bootstrap.sh` (one-command dependency, clone, sign-in, and install bootstrapper) and `test/bootstrap-test.sh` (bootstrap fixtures).
 
 ### 3. Tests (`install/test/bootstrap-test.sh` and `install/test/run.sh`)
 
 - Add `install/test/bootstrap-test.sh` (Bash 3.2 compatible, isolated temp homes/dirs, local bare git repo for `WHEELCHAIR_REPO_URL`, command shims only — no real network, sudo, or home changes).
-- Invoke `bash "$repo/install/test/bootstrap-test.sh"` from `install/test/run.sh` (using `install/test/run.sh`'s existing `$repo` variable, not `$ROOT`) so existing CI and `test-support/full-run.sh` run it automatically (including macOS CI).
+- Invoke `bash "$repo/install/test/bootstrap-test.sh"` from `install/test/run.sh` (using `install/test/run.sh`'s existing `$repo` variable) so existing CI and `test-support/full-run.sh` run it automatically (including macOS CI).
 - Test cases in `install/test/bootstrap-test.sh`:
-  1. **All dependencies present & signed in:** clones local bare repo into `WHEELCHAIR_DIR`, skips package managers, invokes `./install.sh --serve`, verifies `.serving` exists, exits 0.
-  2. **Idempotent re-run & CWD reuse:** re-running on an existing matching wheelchair clone reuses it without pulling or re-cloning, invokes `./install.sh --serve`, exits 0; running from inside an existing wheelchair checkout with no `--dir`/`WHEELCHAIR_DIR` reuses that checkout.
-  3. **Existing unrelated directory / wrong-origin git repo:** refuses cleanly with non-zero exit (both non-git directory and a git repo with an `install.sh` from a different origin) without modifying or executing anything.
-  4. **Linked worktree & protected worktree path:** refuses cleanly when target `.git` is a file, and refuses when target (directly or via symlink) lands under `$HOME/.local/state/wheelchair/worktrees`.
-  5. **Root refusal & spaces in path:** refuses when `WHEELCHAIR_EUID=0`; refuses `--dir "/tmp/my wheelchair"`.
-  6. **Debian/Ubuntu missing deps (`apt-get` shim):** installs only missing tools, downloads NodeSource (`setup_22.x`) and Tailscale scripts to temp files and verifies the downloaded payload actually reaches the interpreter via `sudo` (not clobbered by `/dev/tty`), upgrades Node when < 20, skips already-present tools, and continues to clone + `./install.sh --serve`.
-  7. **macOS missing deps (`WHEELCHAIR_PLATFORM=Darwin`, `brew` shim):**
+  1. **All dependencies present & signed in:** clones local bare repo into `WHEELCHAIR_DIR`, skips package managers, invokes `./install.sh --serve`, verifies `.serving` (`serve: true` + `origin`) and service readiness, exits 0.
+  2. **Idempotent re-run & CWD reuse (including fork CWD):** re-running on an existing matching wheelchair clone reuses it without pulling or re-cloning, invokes `./install.sh --serve`, exits 0; running from inside an existing fork wheelchair checkout with no `--dir`/`WHEELCHAIR_DIR` reuses that checkout.
+  3. **Interrupted/failed clone recovery:** a failing first `git clone` leaves no partial `$target_dir` (staging dir cleaned up), and the next run succeeds cleanly.
+  4. **Existing unrelated directory / wrong-origin git repo:** refuses cleanly with non-zero exit for (a) a non-git directory and (b) a git repo containing all three wheelchair marker files (`install.sh`, `install/guard.sh`, `viewer/server.js`) whose `origin` differs from `WHEELCHAIR_REPO_URL` (asserting origin mismatch caused refusal), without modifying or executing anything.
+  5. **Linked worktree & protected worktree path:** refuses cleanly when target `.git` is a file, and refuses when target (directly or via symlink) lands under `$HOME/.local/state/wheelchair/worktrees`.
+  6. **Root refusal & spaces in physical path / Node path:** refuses when `WHEELCHAIR_EUID=0`; refuses literal `--dir "/tmp/my wheelchair"`, relative path from a directory with spaces, symlink into a directory with spaces, and a Linux `node` executable whose physical path contains spaces.
+  7. **Debian/Ubuntu missing deps (`apt-get` shim):** installs only missing tools, downloads NodeSource (`setup_22.x`) and Tailscale scripts to temp files and verifies the downloaded payload actually reaches the interpreter via `sudo` (not clobbered by `/dev/tty`), upgrades Node when < 20, skips already-present tools, and continues to clone + `./install.sh --serve`.
+  8. **macOS missing deps (`WHEELCHAIR_PLATFORM=Darwin`, `brew` shim):**
      - Stub `/usr/bin/git` launcher with `xcode-select -p` failing: detects missing Xcode tools and exits 1 with Xcode message before running `brew` or `git clone`.
+     - Intel Mac (`WHEELCHAIR_ARCH=x86_64`) without `brew`: exits 1 with manual Homebrew guidance instead of running Homebrew's installer.
      - Missing formulas, Node < 20 or missing `npm`, and missing Tailscale: installs via `brew` and continues to clone + `./install.sh --serve`.
+     - CLI-only Tailscale on macOS (no `Tailscale.app` bundle): runs `sudo tailscale up` instead of `open -a Tailscale`.
      - Stale Node still ahead on `PATH` after install: prints active Node path/version guidance and exits 1.
-  8. **Unsupported Linux (no `apt-get`, missing deps) & missing systemd:** prints missing tools and exits non-zero; refuses Linux without systemd dir.
-  9. **WSL2 guards:** rejects literal `/mnt/c/wheelchair`, relative path from a `/mnt/c` working directory, and a Linux symlink pointing into `/mnt/c`; rejects missing systemd dir and prints `/etc/wsl.conf` instructions; prints Windows Tailscale warning on WSL2 sign-in.
-  10. **Inline sign-in recovery & failure + TTY handling:**
+  9. **Unsupported Linux (no `apt-get`, missing deps) & missing systemd:** prints missing tools and exits non-zero; refuses Linux without systemd dir or `systemctl`.
+  10. **WSL2 guards (portable via `WHEELCHAIR_WSL_MOUNT_ROOT`):** rejects literal `$mount_root/c/wheelchair`, relative path from a `$mount_root/c` working directory, and a symlink pointing into `$mount_root/c`; rejects missing systemd dir and prints `/etc/wsl.conf` instructions; prints Windows Tailscale warning on WSL2 sign-in.
+  11. **Inline sign-in recovery & failure + TTY handling + serving verification:**
       - Runs `gh auth login --hostname ...` when `gh auth status --hostname ...` fails and continues once it succeeds.
       - Handles Tailscale `status --json` exiting non-zero (starts `tailscaled` + runs `sudo tailscale up`) AND handles `BackendState: "Stopped"` with a stale `Self.DNSName` (does not treat as ready; runs `sudo tailscale up`).
-      - Fails non-zero before `./install.sh --serve` when `WHEELCHAIR_BOOTSTRAP_TTY=0` or when there is no controlling terminal (`</dev/tty` cannot open) and sign-in is needed.
-      - Fails non-zero if `./install.sh --serve` exits 0 without creating `.serving`.
-  11. **CLI flag handling:** `--dir <path>` overrides clone target; `--help` exits 0; unknown flag or missing `--dir` value exits 2.
+      - Fails non-zero before `./install.sh --serve` when `WHEELCHAIR_BOOTSTRAP_TTY=0` or when there is no controlling terminal and sign-in is needed.
+      - Fails non-zero if `./install.sh --serve` exits 0 with stale `{"serve": false}` in `.serving` or when viewer/machine service readiness check fails.
+  12. **CLI flag handling:** `--dir <path>` overrides clone target; `--help` exits 0; unknown flag or missing `--dir` value exits 2.
 
 ### 4. Non-goals (from `IDEA.md`)
 - No AI-agent-driven install prompt or workflow.
@@ -222,7 +242,7 @@ Required tools:
 | mechanics | blocking | Redirecting every `sudo` from `/dev/tty` replaces piped script stdin for NodeSource and Tailscale installers. | upheld | Download remote scripts to a temp file first, then run `run_sudo bash "$tmp"` / `run_sudo sh "$tmp"` (Spec §1, Decision 12, Test 6). |
 | mechanics | blocking | Checkout check accepted any git repo with `install.sh` before executing it. | upheld | Require `.git` dir, `install.sh`, `install/guard.sh`, `viewer/server.js`, and matching `origin` remote (Spec §1 Step 3, Test 3). |
 | mechanics | blocking | Tailscale sign-in + exit 0 from `install.sh --serve` does not confirm serving succeeded (non-systemd Linux, skipped `.serving`, deferred mapping). | upheld | Require systemd dir on all Linux before running, verify `.serving` exists after `install.sh --serve`, and print closing reminder for deferred Tailscale serve prompts (Spec §1 Steps 1 & 5, Test 10). |
-| mechanics | major | `bash <(curl ...)` requires `curl` and can silently exit 0 on download failure. | upheld | Switched README command to `curl -fsSL ... -o /tmp/wheelchair-bootstrap.sh && bash /tmp/wheelchair-bootstrap.sh` and noted `curl` prerequisite (Spec §2). |
+| mechanics | major | `bash <(curl ...)` requires `curl` and can silently exit 0 on download failure. | upheld | Switched README command to download-then-run and noted `curl` prerequisite (Spec §2). |
 | mechanics | major | `[ -r /dev/tty ]` can succeed with no controlling terminal and abort under `set -e`. | upheld | Check `(exec 3</dev/tty) 2>/dev/null` in `has_tty`, honor `WHEELCHAIR_BOOTSTRAP_TTY=0`, and test both (Spec §1, Test 10). |
 | mechanics | major | Fresh macOS exposes a stub `/usr/bin/git` launcher before Xcode Command Line Tools are installed. | upheld | Check `xcode-select -p` first on Darwin and check `git --version` usability (Spec §1 Step 2, Test 7). |
 | mechanics | major | macOS Node repair missed Node >= 20 without `npm`, and stale version-manager Node can shadow newly installed system Node on `PATH`. | upheld | Handle missing `npm` via `brew upgrade`/`reinstall node` and diagnose shadowing `PATH` Node in post-install verification (Spec §1 Step 2, Test 7). |
@@ -237,12 +257,38 @@ Required tools:
 
 ### Round 2 — 2026-11-30
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 1:**
-- Spec §1 (Arguments, Interactive input, Steps 1–5): refused UID 0 and whitespace in target path; resolved physical target path for WSL2 `/mnt/` and protected worktree-dir checks; switched remote installers to download-to-temp-file before `sudo`; upgraded apt NodeSource to `setup_22.x`; added macOS `xcode-select -p` + `git --version` usability check, missing-`npm` brew repair, and PATH-shadowing Node diagnostic; hardened `has_tty` to open `/dev/tty`; hardened checkout reuse (required `install/guard.sh`, `viewer/server.js`, matching origin; removed `git pull`; added CWD checkout reuse); scoped `gh auth status`/`login` to `--hostname` (with `--active` when supported); checked Tailscale `BackendState == "Running"` + non-empty `DNSName` safely under `set -e`; added Linux non-WSL systemd pre-check, WSL2 Windows Tailscale warning, and post-`install.sh` `.serving` verification.
-- Spec §2 (`README.md`): switched one-liner to download-then-run (`curl -fsSL ... -o /tmp/wheelchair-bootstrap.sh && bash /tmp/wheelchair-bootstrap.sh`), noted `curl` prerequisite and WSL2 Windows Tailscale warning, and split shared post-install steps into `#### After install`.
-- Spec §3 & §5 (Tests & validation): used `$repo` in `install/test/run.sh`, separated `bash -n` calls, and expanded `bootstrap-test.sh` cases to cover all new guards and fixes.
+- Spec §1 (Arguments, Interactive input, Steps 1–5), Spec §2 (`README.md`), Spec §3 & §5 (Tests & validation) — all 20 Round 1 findings addressed.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Checking `.serving` existence does not prove `serve: true` + non-empty `origin` (`install.sh` writes `{"serve": false}`). | upheld | Parse `.serving` JSON in Step 5 for `serve is True` + non-empty `origin`, and check `systemctl`/`launchctl` in Step 1. |
+| intent | minor | CWD auto-reuse enforced upstream `origin` match, causing forks to clone a second copy into `~/wheelchair`. | upheld | Skip `origin` match when auto-reusing `$PWD` (require only checkout markers and not-a-worktree) in Spec §1 & Test 2. |
+| intent | minor | `README.md`'s "On macOS" and "On Windows" sections still lead with manual setup without pointing to Quick install. | upheld | Added one-line pointers to Quick install at the top of both sections in Spec §2. |
+| intent | minor | Rare path: fixed `/tmp/wheelchair-bootstrap.sh` path in README one-liner can collide on multi-user machines. | upheld | Switched README one-liner to `(t=$(mktemp); trap 'rm -f "$t"' EXIT; curl -fsSL ... -o "$t" && bash "$t")` in Spec §2. |
+| mechanics | blocking | `.serving` existence can pass on stale `serve: false` or failed service startup. | upheld | Step 5 parses `.serving` for `serve: true` + `origin` AND verifies viewer/machine service readiness (`systemctl --user is-active` / `launchctl print`); added fixtures in Test 11. |
+| mechanics | blocking | Predictable `/tmp` filename in README one-liner can collide or be redirected. | downgraded | Downgraded to `minor` (multi-user `/tmp` collision is rare on personal dev machines) and fixed via per-run `mktemp` + `EXIT` trap in Spec §2. |
+| mechanics | blocking | Fresh Intel Mac without Homebrew hits upstream Homebrew installer that rejects Intel. | downgraded | Downgraded to `major` (affects fresh Intel Macs without brew) and fixed: detect `WHEELCHAIR_ARCH`/`uname -m == x86_64` and print manual guidance instead of running brew installer (Spec §1 Step 2, Test 8). |
+| mechanics | blocking | macOS CLI-only Tailscale (`brew install tailscale`) has no `Tailscale.app`, so `open -a Tailscale` fails. | upheld | Distinguish GUI (`Tailscale.app` bundle) vs CLI-only Tailscale on Darwin and run `run_sudo "$ts" up` for CLI-only (Spec §1 Step 4, Test 8). |
+| mechanics | blocking | WSL relative-CWD fixture required a real `/mnt/c` directory, breaking portability on Linux/macOS CI. | upheld | Added `WHEELCHAIR_WSL_MOUNT_ROOT` testing seam (default `/mnt`) in Spec §1 & Test 10. |
+| mechanics | blocking | Cloning directly into `$target_dir` leaves a partial directory if interrupted. | upheld | Clone into sibling staging dir (cleaned on `EXIT`) and atomically `mv` into `$target_dir` on success (Spec §1 Step 3, Test 3). |
+| mechanics | major | Whitespace check ran before physical resolution and did not check `node` executable path. | upheld | Check whitespace on resolved physical `$target_dir` (Step 1) and resolved physical `node` path on Linux (Step 2, Test 6). |
+| mechanics | minor | Wrong-origin fixture lacked all three marker files, so it could pass without testing origin mismatch. | upheld | Updated Test 4 to include all three marker files and assert origin-mismatch refusal. |
+
+### Round 3 — 2026-11-30
+
+**Lanes:** pending
+
+**Changed since Round 2:**
+- Spec §1 Step 1: check `systemctl` on Linux and `launchctl` on Darwin; resolve physical `$target_dir` BEFORE checking whitespace; add `WHEELCHAIR_WSL_MOUNT_ROOT` seam (default `/mnt`) and `WHEELCHAIR_ARCH` / `WHEELCHAIR_TAILSCALE_APP_BUNDLE` seams.
+- Spec §1 Step 2: on Intel Mac (`x86_64`) without `brew`, print manual Homebrew guidance instead of running upstream brew installer; on Linux post-install, check physical `node` path has no whitespace.
+- Spec §1 Step 3: clone into sibling staging dir (cleaned on `EXIT`) and atomically `mv` to `$target_dir`; skip `origin` match when auto-reusing `$PWD` (forks).
+- Spec §1 Step 4: distinguish GUI (`Tailscale.app`) vs CLI-only Tailscale on Darwin (`run_sudo "$ts" up` for CLI-only).
+- Spec §1 Step 5: parse `.serving` JSON for `serve is True` + non-empty `origin` and verify both viewer and machine services are active/loaded (`systemctl --user is-active` on Linux, `launchctl print` on Darwin).
+- Spec §2 (`README.md`): use private `mktemp` + `EXIT` trap in one-liner; add Quick install pointers to `On macOS` and `On Windows`.
+- Spec §3 (Tests): added fixtures for interrupted clone recovery, fork CWD reuse, wrong-origin with all 3 markers, spaces in resolved path & Linux `node` path, Intel Mac without `brew`, macOS CLI-only Tailscale, portable WSL mount root, and stale `.serving` / failed service startup.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -264,3 +310,4 @@ Required tools:
 - 2026-11-30: Q2 answered (inline sign-ins).
 - 2026-11-30: Q3 answered (`~/wheelchair`, overridable). Checked `session leads`: no active overlaps. Finalized Spec and set `status: ready-for-review`.
 - 2026-11-30: Round 1 triaged (20 findings, all upheld) and fixed in Spec; starting Round 2.
+- 2026-11-30: Round 2 triaged (12 findings: 10 upheld, 2 downgraded and fixed) and fixed in Spec; starting Round 3.
