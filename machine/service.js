@@ -1435,7 +1435,8 @@ class MachineService {
     const session = this.managed(name);
     const check = () => {
       const live = this.liveTmux();
-      if (this.sessions[name] !== session || !live || !live.has(name) || session.status !== 'ready' || session.end_reason || session.turn_active || session.compacting || !connectors.manifest(session.cli)?.capabilities.runtimeCompact)
+      if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
+      if (this.sessions[name] !== session || !live || !live.has(name) || session.status !== 'ready' || session.end_reason || session.turn_active || !connectors.manifest(session.cli)?.capabilities.runtimeCompact)
         throw Object.assign(new Error('session is not ready for compaction'), { status: 409 });
     };
     check(); this.submitQueues ||= new Map();
