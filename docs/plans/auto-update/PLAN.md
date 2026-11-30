@@ -33,7 +33,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 8 | Agreed mockups: use the refreshed hub-only mockups `docs/plans/auto-update/artifacts/mockup-updates-mobile.html` (390×844) and `docs/plans/auto-update/artifacts/mockup-updates-desktop.html` (1280×800). | Both screens match the hub-only design, cover update-available, error, and busy-turn states, and fit the existing Settings page layout. | user |
 | 9 | Release channel uses GitHub releases (`gh release view`) as its sole source, with no local-tag fallback; release ancestry checks both directions and rejects git errors; `check` and `apply` are split so idle and preference checks run after network fetch right before spawning the runner. | Prevents installing unpublished tags or downgrading/jumping to divergent commits, and eliminates the fetch-window race between idle/settings checks and apply. | review-round-1 |
 | 10 | Auto-update apply requires serving mode (`serve: true` + non-empty `origin` in `.serving`) and refuses non-`main` branches; failed installs do not roll back Git; `--service` mode eagerly initializes `Hub` at boot so background update checks run even with zero open tabs. | Prevents `install.sh` from stopping a non-serving viewer without restarting it, avoids reverting files under an already-restarted viewer, and ensures periodic checks actually run on quiet service boots. | review-round-2 |
-| 11 | Serving check reads `~/.cache/agent-graphs/.serving` (`serve: true` and non-empty `origin`, matching `install.sh:36-37,248-250`) and surfaces `serving: false` in status so `periodicTick` skips `apply` cleanly; both `main` and `release` channels enforce `atOrBehind` across `hub_sha`, `machine_sha`, and `head_sha`; `machine/update-runner.js` scrubs sign-in tokens before writing `auto-update.log` and records explicit `last_failed_sha` / `last_installed_sha`; `activeTurns` also counts queued `s.queue` messages. | Fixes the real `.serving` path, prevents token leaks in `auto-update.log`, prevents downgrading `head_sha` or `main`, closes the prompt-submission idle gap, and ensures failed installs are always retryable. | review-round-3 |
+| 11 | Serving check reads `~/.cache/agent-graphs/.serving` (`serve: true` and non-empty `origin`, matching `install.sh:36-37,248-250`) and surfaces `serving: false` in status so `periodicTick` skips `apply` cleanly; both `main` and `release` channels enforce `atOrBehind` across `hub_sha`, `machine_sha`, and `head_sha`; `machine/update-runner.js` scrubs sign-in tokens before writing `auto-update.log` and records explicit `last_failed_sha`; `activeTurns` also counts deliverable queued `s.queue` messages. | Fixes the real `.serving` path, prevents token leaks in `auto-update.log`, prevents downgrading `head_sha` or `main`, closes the prompt-submission idle gap, and ensures failed installs are always retryable. | review-round-3 |
 
 ## Spec
 
@@ -79,21 +79,21 @@ Create `viewer/app/auto-update.js` to own hub-side update state, idle detection,
   1. Every session `s` in `thread.sessions || []` where `s.live === true` AND `s.status !== 'waiting'` (queued sessions waiting for provider capacity at `viewer/app/sessions.js:322-336` are not active turns) and any of:
      - `!s.ready` or `s.status === 'starting'`
      - `!s.turn_ended` (catches both `false` and `undefined` while a ready session is processing its first prompt)
-     - `Array.isArray(s.queue) && s.queue.length > 0` (catches a prompt currently being submitted via `deliver()` in `viewer/app/sessions.js:568-599` before `turn_ended` flips to `false`)
+     - `Array.isArray(s.queue) && s.queue.length > 0 && !isHeld(s)` (catches a prompt actively being submitted via `deliver()` in `viewer/app/sessions.js:568-599` before `turn_ended` flips to `false`, while NOT treating a session held for a usage limit, permission, or switch as active; `isHeld(s)` matches `viewer/app/sessions.js:559-561`: `Boolean(s.switching || s.permission_open || s.needs_open || (s.limited_until && Date.parse(s.limited_until) > Date.now()))`)
      - `Array.isArray(s.steps) && s.steps.some((step) => !step.ended_at)`
      - `Array.isArray(s.turns) && s.turns.some((turn) => !turn.ended_at)`
   2. Every side conversation (`aside`) in `thread.asides || []` where `Boolean(aside.turn)` OR (`aside.status === 'open' && Array.isArray(aside.pending) && aside.pending.length > 0 && !aside.failed`).
 - Returns `{ busy: count > 0, count, threads: uniqueThreadSummaries }` where each summary has `{ id, title }`.
-- Idle open threads whose live sessions are `ready: true`, `turn_ended: true`, with empty `queue`, no open steps/turns, and no active asides, plus capacity-queued `status: 'waiting'` sessions, do **not** count as busy.
+- Idle open threads whose live sessions are `ready: true`, `turn_ended: true`, with no deliverable queued prompts, no open steps/turns, and no active asides, plus capacity-queued `status: 'waiting'` sessions and limit-held idle sessions, do **not** count as busy.
 
 #### Running-version verification in status (`GET /wheelchair/api/settings/updates`)
 - Loads `auto_update` preference from `settings.load(hub)`.
-- Queries `GET /v1/update/status` on the `hub` machine via `passThrough`. If the machine is unreachable, returns `200` with `state: 'error'`, `machine_unreachable: true`, `error: 'Hub machine service is unreachable'` (and `current_sha: hub.codeVersion`, `updates_revision`, `busy`, `enabled`, `channel`, `serving: null`).
+- Queries `GET /v1/update/status` on the `hub` machine via `passThrough`. If the machine is unreachable, returns `200` with `state: 'error'`, `error_phase: 'status'`, `machine_unreachable: true`, `error: 'Hub machine service is unreachable'` (and `current_sha: hub.codeVersion`, `updates_revision`, `busy`, `enabled`, `channel`, `serving: null`).
 - Computes `activeTurns(hub)`.
 - **Restart verification**: If the machine reports `state === 'succeeded'` with a `to_sha`, compare `to_sha` against BOTH `hub.codeVersion` (running viewer boot commit) and `machineStatus.boot_sha` (running machine service boot commit):
   - If both equal `to_sha`: expose `state: 'up_to_date'`, `updated_at`, `current_sha: hub.codeVersion`, `current_label`.
-  - If either running service still has a different boot commit: expose `state: 'error'`, `error: 'Update installed files, but wheelchair did not restart onto the new version. Restart wheelchair manually or check auto-update.log.'` and `update_available: true` so the user can retry.
-- **Channel mismatch hiding**: If the persisted `channel` differs from the current `settings.auto_update.channel` AND the persisted `state` is a check result (`up_to_date`, `update_available`, `ahead_of_release`), report `state: 'idle'`, `update_available: false`, `ahead_of_release: false`, `target_sha: null`, `target_label: null`, `note: null` until a fresh check runs for the new channel. Never hide `state === 'updating'` or a terminal run `error` when `channel` changes.
+  - If either running service still has a different boot commit: expose `state: 'error'`, `error_phase: 'run'`, `error: 'Update installed files, but wheelchair did not restart onto the new version. Restart wheelchair manually or check auto-update.log.'` and `update_available: true` so the user can retry.
+- **Channel mismatch hiding**: If the persisted `channel` differs from the current `settings.auto_update.channel` AND the persisted state is a check outcome (`up_to_date`, `update_available`, `ahead_of_release`, or `state === 'error' && error_phase === 'check'`), report `state: 'idle'`, `update_available: false`, `ahead_of_release: false`, `target_sha: null`, `target_label: null`, `note: null`, `error: null` until a fresh check runs for the new channel. Never hide `state === 'updating'` or a terminal install error (`state === 'error' && error_phase === 'run'`) when `channel` changes.
 - Returns JSON:
   ```json
   {
@@ -103,11 +103,13 @@ Create `viewer/app/auto-update.js` to own hub-side update state, idle detection,
     "current_sha": "<40-char hub.codeVersion>",
     "current_label": "v0.3.0",
     "state": "idle | checking | up_to_date | update_available | ahead_of_release | updating | error",
+    "error_phase": "check | run | status | null",
     "machine_unreachable": false,
     "update_available": false,
     "ahead_of_release": false,
     "target_sha": null,
     "target_label": null,
+    "last_failed_sha": null,
     "last_checked_at": "ISO-8601 | null",
     "updated_at": "ISO-8601 | null",
     "pending_auto_update": false,
@@ -132,7 +134,7 @@ Create `viewer/app/auto-update.js` to own hub-side update state, idle detection,
      2. **Re-read preferences after network fetch**: load `const after = (await settings.load(hub)).auto_update`. If `after.channel !== before.channel`, bump `updates` revision and return `409` with `{ error: 'channel_changed', message: 'Update channel changed while checking. Press Update now again.' }`.
      3. Check `activeTurns(hub)` AFTER the network fetch finishes. If `busy` and `!force`, return `409` with `{ error: 'active_turns', message: 'An agent is currently mid-turn. Confirm to update anyway.', count, threads }`.
      4. Call `POST /v1/update/apply` on the `hub` machine with `{ channel: after.channel, expected_target: check.target_sha, target_label: check.target_label, target_tag: check.target_tag || null }` (fast local-only safety check + detached spawn).
-     5. Relay `409` refusals (`dirty_tree`, `unpushed_commits`, `wrong_branch`, `not_serving`, `worktree_checkout`, `update_in_progress`) with their `{ error, message }` after bumping `updates` revision.
+     5. Relay `409` refusals (`dirty_tree`, `unpushed_commits`, `wrong_branch`, `not_serving`, `ahead_of_target`, `worktree_checkout`, `update_in_progress`) with their `{ error, message }` after bumping `updates` revision.
      6. On `202`, clear `pending_auto_update`, bump `updates` revision, and return `202` with the updating status payload.
 
 #### Periodic scheduler (`viewer/app/hub.js`, `viewer/app/auto-update.js`)
@@ -142,11 +144,11 @@ Create `viewer/app/auto-update.js` to own hub-side update state, idle detection,
   1. Load `const before = (await settings.load(hub)).auto_update`. If `!before.enabled`, clear `pending_auto_update` and return.
   2. Run `POST /v1/update/check` on the `hub` machine with `{ channel: before.channel, hub_boot_sha: hub.codeVersion }`.
   3. **Re-read preferences after network fetch**: load `const after = (await settings.load(hub)).auto_update`. If `!after.enabled` or `after.channel !== before.channel`, clear `pending_auto_update` and return without applying.
-  4. If `!check.update_available` or `!check.serving`: clear `pending_auto_update`, bump `updates` revision, and return (never call `apply` on a non-serving hub, so hourly checks do not overwrite update-available status with a repeating `not_serving` error).
+  4. If `!check.update_available` or `!check.serving` or `check.last_failed_sha === check.target_sha`: clear `pending_auto_update`, bump `updates` revision, and return (never auto-apply on a non-serving hub, and never auto-retry a target commit that already failed `install.sh` — leave retrying a failed install to manual **Update now**).
   5. Check `activeTurns(hub)` right after the fetch:
      - If idle: clear `pending_auto_update` and call `POST /v1/update/apply` with `{ channel: after.channel, expected_target: check.target_sha, target_label: check.target_label, target_tag: check.target_tag || null }`, then bump `updates` revision.
      - If busy: set `pending_auto_update = true` and `deferred_reason = 'Waiting for active turns to finish'`, bump `updates` revision, and do not apply yet.
-- **Idle follow-through**: On `Hub.init()`'s existing 60-second `waitTimer`, call `autoUpdate.flushPending(hub)`. If `pending_auto_update` is true and `activeTurns(hub)` is now idle, run `periodicTick(hub)` (which re-checks preferences, target, serving, and idle state before applying).
+- **Idle follow-through**: On `Hub.init()`'s existing 60-second `waitTimer`, call `autoUpdate.flushPending(hub)`. If `pending_auto_update` is true and `activeTurns(hub)` is now idle, run `periodicTick(hub)` (which re-checks preferences, target, serving, failed-SHA skip, and idle state before applying).
 
 ### 3. Machine Service Update Endpoints & Detached Runner (`machine/service.js`, `machine/update-runner.js`, `machine/API.md`)
 
@@ -161,10 +163,10 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
 - `machine/service.js` holds an in-process boolean `this.updateOpInFlight = false`. Both `POST /v1/update/check` and `POST /v1/update/apply` check `this.updateOpInFlight` synchronously on entry, set it to `true` before any `await`, and clear it in `finally`. Concurrent calls receive `409` (`{ error: 'update_in_progress', message: 'An update check or install is already in progress.' }`).
 - Persisted state file: `path.join(this.stateDir, 'auto-update-state.json')` written atomically (temp file + rename).
 - Runner log file: `path.join(this.stateDir, 'auto-update.log')`.
-- **Installer completion tracking**: `auto-update-state.json` persists `last_failed_sha` (set when `install.sh` fails or a runner dies without writing a terminal result, cleared only when `machine/update-runner.js` records `state: 'succeeded'` after `install.sh` exits 0). Checks preserve `last_failed_sha` until a runner succeeds for that SHA.
+- **Installer completion tracking**: `auto-update-state.json` persists `last_failed_sha` (set when `install.sh` fails or a runner dies without writing a terminal result; preserved across `check` and `apply` `updating` writes; cleared **only** when `machine/update-runner.js` writes `state: 'succeeded'` after `install.sh` exits 0).
 - **Stale-lock recovery**: When reading state in `GET /v1/update/status`, `POST /v1/update/check`, or `POST /v1/update/apply`, if `state === 'updating'` and `pid` is present:
   - Test liveness with `process.kill(pid, 0)` (`ESRCH` = dead, `EPERM` = alive).
-  - If the runner PID is dead (without having written a terminal `succeeded` or `error` record): never infer success from boot commits alone — mark `state: 'error'`, `last_failed_sha: target_sha`, `failed_at: new Date().toISOString()`, `error: 'Previous update stopped before finishing. Check auto-update.log and try again.'` and persist.
+  - If the runner PID is dead (without having written a terminal `succeeded` or `error` record): never infer success from boot commits alone — mark `state: 'error'`, `error_phase: 'run'`, `last_failed_sha: target_sha`, `failed_at: new Date().toISOString()`, `error: 'Previous update stopped before finishing. Check auto-update.log and try again.'` and persist.
 - `GET /v1/update/status` always includes `boot_sha: this.version` and `serving: isServing()` alongside the persisted state.
 
 #### Canonical clone guard
@@ -172,30 +174,33 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
   - `fs.lstatSync(path.join(this.root, '.git')).isDirectory()` is true (not a linked worktree `.git` file), and `this.root` is not under `~/.local/state/wheelchair/worktrees`.
   - On violation, return `409` `{ error: 'worktree_checkout', message: 'Auto-update only runs from the canonical wheelchair checkout, not a worktree.' }`.
 
+#### Shared ancestry helper (`atOrBehind`)
+- Helper `isAncestor(root, a, b)` runs `git -C <root> merge-base --is-ancestor <a> <b>`:
+  - Exit `0` → `true`.
+  - Exit `1` → `false`.
+  - Any other exit code or spawn error → throws a git error (never treated as `update_available`).
+- Helper `atOrBehind(root, sha, target)` is `sha === target || isAncestor(root, sha, target)`.
+- Helper `localMainSha(root)` returns `git -C <root> rev-parse --verify refs/heads/main` if `refs/heads/main` exists, else `null`.
+
 #### `POST /v1/update/check` `{ channel: 'main' | 'release', hub_boot_sha?: string }`
 - Validate `channel` is `'main'` or `'release'` (400 otherwise).
 - Reject with `409 update_in_progress` if `this.updateOpInFlight` or persisted state is `updating` with a live runner PID.
-- Read running and checkout baselines: `hub_sha = (typeof body.hub_boot_sha === 'string' && /^[0-9a-f]{40}$/.test(body.hub_boot_sha)) ? body.hub_boot_sha : this.version`, `machine_sha = this.version`, and git `head_sha = git -C <this.root> rev-parse HEAD`. Also read existing `last_failed_sha` from `auto-update-state.json`.
-- Helper `isAncestor(a, b)` runs `git -C <this.root> merge-base --is-ancestor <a> <b>`:
-  - Exit `0` → `true`.
-  - Exit `1` → `false`.
-  - Any other exit code or spawn error → throws a git error (aborts check with `state: 'error'`, never treated as `update_available`).
-- Helper `atOrBehind(sha, target)` is `sha === target || isAncestor(sha, target)`.
+- Read baselines: `hub_sha = (typeof body.hub_boot_sha === 'string' && /^[0-9a-f]{40}$/.test(body.hub_boot_sha)) ? body.hub_boot_sha : this.version`, `machine_sha = this.version`, `head_sha = git -C <this.root> rev-parse HEAD`, `main_sha = localMainSha(this.root)`, and existing `last_failed_sha` from `auto-update-state.json`.
 - Resolve target without pruning or modifying local tags:
   - **`channel === 'main'`**:
-    - Run `git -C <this.root> fetch --no-tags origin main` (timeout 30s).
+    - Run `git -C <this.root> fetch --no-tags origin main` (timeout 30s). On failure, persist `state: 'error'`, `error_phase: 'check'`, `error: <plain message>`, `last_checked_at` (preserving `last_failed_sha`) and return `200`.
     - `target_sha = git -C <this.root> rev-parse FETCH_HEAD`.
     - `target_label = 'main@' + target_sha.slice(0, 7)`.
-    - Check `atOrBehind` for all three (`hub_sha`, `machine_sha`, `head_sha`) against `target_sha`:
+    - Check `atOrBehind` for `hub_sha`, `machine_sha`, `head_sha`, AND (if `main_sha`) `main_sha` against `target_sha`:
       - If any is NOT at or behind `target_sha`: `update_available = false`, `ahead_of_release = false`, `state = 'up_to_date'`, `note = 'Your wheelchair folder is ahead of origin/main; waiting until origin/main catches up.'`.
       - Else: `update_available = (target_sha !== hub_sha || target_sha !== machine_sha || target_sha !== head_sha || last_failed_sha === target_sha)` and `state = update_available ? 'update_available' : 'up_to_date'`.
   - **`channel === 'release'`**:
     - Single source of truth: run `gh release view --json tagName,isDraft,isPrerelease` in `this.root` (timeout 15s). Never fall back to local `git tag` lists.
     - If `gh` exits non-zero because no release exists (stderr matches `release not found`): `update_available = false`, `ahead_of_release = false`, `state = 'up_to_date'`, `note = 'No published releases found'`, `target_sha = null`, `target_label = null`.
-    - If `gh` fails for any other reason (not installed, not logged in, network error): persist `state: 'error'`, `error: 'Could not check GitHub releases via gh: <first stderr line>'`, `last_checked_at`, and return `200` with the error state.
+    - If `gh` fails for any other reason (not installed, not logged in, network error): persist `state: 'error'`, `error_phase: 'check'`, `error: 'Could not check GitHub releases via gh: <first stderr line>'`, `last_checked_at` (preserving `last_failed_sha`), and return `200` with the error state.
     - Verify `!isDraft && !isPrerelease` and `tagName` is non-empty; fetch only that tag via `git -C <this.root> fetch --no-tags origin tag <tagName>` (timeout 30s; never `--prune-tags`).
     - Resolve `target_sha = git -C <this.root> rev-list -n 1 refs/tags/<tagName>` and `target_label = tagName`, `target_tag = tagName`.
-    - **No-downgrade ancestry check across all three (`hub_sha`, `machine_sha`, AND `head_sha`)**:
+    - **No-downgrade ancestry check across `hub_sha`, `machine_sha`, AND `head_sha`**:
       - If `!atOrBehind(hub_sha, target_sha) || !atOrBehind(machine_sha, target_sha) || !atOrBehind(head_sha, target_sha)`:
         - If `isAncestor(target_sha, hub_sha) || isAncestor(target_sha, machine_sha) || isAncestor(target_sha, head_sha)`: `update_available = false`, `ahead_of_release = true`, `state = 'ahead_of_release'`, `note = 'Ahead of latest release (' + tagName + '). Switch to Main to pull latest commits, or wait for the next newer release.'`.
         - Else (divergent history): `update_available = false`, `ahead_of_release = true`, `state = 'ahead_of_release'`, `note = 'Current commit is not an ancestor of ' + tagName + '. Waiting for a newer release instead of overwriting.'`.
@@ -204,38 +209,36 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
         - `ahead_of_release = false`.
         - `state = update_available ? 'update_available' : 'up_to_date'`.
 - Compute `current_label`: exact `v*` tag pointing at `hub_sha` (`git tag --points-at <hub_sha> 'v*'`), else `main@${hub_sha.slice(0, 7)}` if `hub_sha === head_sha` and on branch `main`, else `hub_sha.slice(0, 7)`.
-- Persist updated check fields (preserving `last_failed_sha`) to `auto-update-state.json` and return `200` (with `serving: isServing()`).
+- Persist updated check fields (preserving `last_failed_sha`, setting `error: null`, `error_phase: null` on clean check) to `auto-update-state.json` and return `200` (with `serving: isServing()`).
 
 #### `POST /v1/update/apply` `{ channel: 'main' | 'release', expected_target: string, target_label: string, target_tag?: string | null }`
 - Performs NO network I/O (uses the commit already fetched by `/v1/update/check`).
 - Guarded by `this.updateOpInFlight`, canonical-clone guard, and live-PID lock check (`409` if busy).
 - Validate `channel` (`'main' | 'release'`), `expected_target` (40-char hex commit present locally via `git cat-file -t <expected_target>` === `'commit'`), and `target_tag` (when `channel === 'release'`, must resolve locally to `expected_target`).
 - **Safety checks before checkout**:
-  1. **Serving mode required**: check `isServing()` (`~/.cache/agent-graphs/.serving` has `serve: true` and non-empty `origin`). If false, return `409` `{ error: 'not_serving', message: 'Auto-update requires wheelchair to run as a background service. Run ./install.sh --serve on the hub machine first.' }` (do not overwrite `state` with an error on `not_serving` if called via check/status; on manual apply, return 409 clearly).
-  2. **Allowed branch**: read `from_branch` (`git symbolic-ref --short HEAD`, or `null` if detached). If `from_branch !== null && from_branch !== 'main'`, persist `state: 'error'` and return `409` `{ error: 'wrong_branch', message: 'The wheelchair folder is on branch "' + from_branch + '". Switch it back to main before updating.' }`.
-  3. **Clean working tree**: `git -C <this.root> status --porcelain --untracked-files=no` must be empty, and none of `.git/MERGE_HEAD`, `.git/REBASE_HEAD`, `.git/CHERRY_PICK_HEAD`, `.git/rebase-merge`, `.git/rebase-apply` may exist. On violation, persist `state: 'error'` and return `409` `{ error: 'dirty_tree', message: 'Local uncommitted changes in the wheelchair folder would be overwritten. Commit or stash them before updating.' }`.
-  4. **Unpushed local commits guard**: helper `isPublished(ref)` is true if `git branch -r --contains <ref>` is non-empty OR `git tag --points-at <ref>` is non-empty.
-     - Check `HEAD`.
-     - When `channel === 'main'` and `refs/heads/main` exists (`git show-ref --verify --quiet refs/heads/main`), ALSO check `refs/heads/main`.
-     - If either fails `isPublished`, persist `state: 'error'` and return `409` `{ error: 'unpushed_commits', message: 'There are local commits in the wheelchair folder that are not on origin. Push or remove them before updating.' }`.
-- Record `from_sha` (`git rev-parse HEAD`).
+  1. **Serving mode required**: check `isServing()` (`~/.cache/agent-graphs/.serving` has `serve: true` and non-empty `origin`). If false, return `409` `{ error: 'not_serving', message: 'Auto-update requires wheelchair to run as a background service. Run ./install.sh --serve on the hub machine first.' }`.
+  2. **Allowed branch**: read `from_branch` (`git symbolic-ref --short HEAD`, or `null` if detached). If `from_branch !== null && from_branch !== 'main'`, persist `state: 'error'`, `error_phase: 'run'` and return `409` `{ error: 'wrong_branch', message: 'The wheelchair folder is on branch "' + from_branch + '". Switch it back to main before updating.' }`.
+  3. **Clean working tree**: `git -C <this.root> status --porcelain --untracked-files=no` must be empty, and none of `.git/MERGE_HEAD`, `.git/REBASE_HEAD`, `.git/CHERRY_PICK_HEAD`, `.git/rebase-merge`, `.git/rebase-apply` may exist. On violation, persist `state: 'error'`, `error_phase: 'run'` and return `409` `{ error: 'dirty_tree', message: 'Local uncommitted changes in the wheelchair folder would be overwritten. Commit or stash them before updating.' }`.
+  4. **Unpushed local commits guard**: helper `isPublished(ref)` is true if `git branch -r --contains <ref>` is non-empty OR `git tag --points-at <ref>` is non-empty. Check `HEAD`, and (when `channel === 'main'` and `refs/heads/main` exists) `refs/heads/main`. On violation, persist `state: 'error'`, `error_phase: 'run'` and return `409` `{ error: 'unpushed_commits', message: 'There are local commits in the wheelchair folder that are not on origin. Push or remove them before updating.' }`.
+  5. **No-downgrade ancestry re-check**: verify `atOrBehind(this.root, head_sha, expected_target)` AND (when `channel === 'main'` and `main_sha` exists) `atOrBehind(this.root, main_sha, expected_target)`. On violation, persist `state: 'error'`, `error_phase: 'run'` and return `409` `{ error: 'ahead_of_target', message: 'The wheelchair folder is ahead of the target version; refusing to downgrade.' }`.
+- Record `from_sha` (`git rev-parse HEAD`) and preserve existing `last_failed_sha`.
 - Spawn `node <this.root>/machine/update-runner.js` detached (`detached: true`, `stdio: 'ignore'`, `env: process.env`) with args `--root <this.root> --state-file <stateFile> --log-file <logFile> --channel <channel> --target-sha <expected_target> --target-label <target_label> --from-sha <from_sha>` (plus `--target-tag <target_tag>` when `channel === 'release'`), and call `child.unref()`.
-- Atomically persist `{ state: 'updating', pid: child.pid, started_at, channel, from_sha, target_sha: expected_target, target_label, boot_sha: this.version, last_failed_sha: null, error: null }` BEFORE releasing `this.updateOpInFlight`, and return `202`.
+- Atomically persist `{ state: 'updating', pid: child.pid, started_at, channel, from_sha, target_sha: expected_target, target_label, boot_sha: this.version, last_failed_sha: existingLastFailedSha, error: null, error_phase: null }` BEFORE releasing `this.updateOpInFlight`, and return `202`.
 
 #### Detached Runner (`machine/update-runner.js`)
 - Runs independently of `wheelchair-machine` and `wheelchair-viewer`, surviving `systemctl --user restart wheelchair-viewer.service wheelchair-machine.service` (`KillMode=process`, `install.sh:472`) and macOS `launchctl bootout/bootstrap` (`AbandonProcessGroup=true`, `install.sh:400`).
 - **Token-scrubbed logging**: captures stdout and stderr of child commands (`git` and `install.sh`) and scrubs any sign-in token parameters (`/[?&]token=[^\s&'"]+/gi` → `?token=[redacted]`) before appending to `--log-file` (`auto-update.log`), so the viewer sign-in token printed by `install.sh` (`install.sh:491`, `viewer/server.js:2357`) is never written to disk.
 - Steps:
-  1. Re-run the allowed-branch, clean-tree, and unpushed-commit safety checks (`HEAD`, and `refs/heads/main` on `main` channel); abort and write `state: 'error'` on violation.
+  1. Re-run the allowed-branch, clean-tree, unpushed-commit, and `atOrBehind` ancestry checks (`HEAD`, and `refs/heads/main` on `main` channel); abort and write `state: 'error'`, `error_phase: 'run'`, `last_failed_sha: target_sha` on violation.
   2. Checkout target (skip checkout if `HEAD` is already at `target_sha` on the right ref):
      - `channel === 'main'`: `git -C <root> checkout -B main <target_sha>`
      - `channel === 'release'`: `git -C <root> checkout --detach <target_tag>`
   3. Run `bash <root>/install.sh` (configurable via `WHEELCHAIR_UPDATE_INSTALL_CMD` for tests) with `stdin: 'ignore'` (non-TTY so `has_terminal()` is false and no interactive prompts run).
   4. On non-zero exit from git or `install.sh`:
      - Do **not** roll back the git checkout.
-     - Atomically write `{ state: 'error', error: <plain scrubbed summary>, failed_at, channel, from_sha, target_sha, target_label, last_failed_sha: target_sha }` to `--state-file` and exit non-zero.
+     - Atomically write `{ state: 'error', error_phase: 'run', error: <plain scrubbed summary>, failed_at, channel, from_sha, target_sha, target_label, last_failed_sha: target_sha }` to `--state-file` and exit non-zero.
   5. On exit 0:
-     - Atomically write `{ state: 'succeeded', updated_at, last_checked_at: updated_at, channel, from_sha, to_sha: target_sha, target_label, current_sha: target_sha, current_label: target_label, update_available: false, ahead_of_release: false, last_failed_sha: null, error: null }` to `--state-file` and exit 0.
+     - Atomically write `{ state: 'succeeded', updated_at, last_checked_at: updated_at, channel, from_sha, to_sha: target_sha, target_label, current_sha: target_sha, current_label: target_label, update_available: false, ahead_of_release: false, last_failed_sha: null, error: null, error_phase: null }` to `--state-file` and exit 0.
 
 ### 4. Settings Page UI (`viewer/pages/settings.js`, `viewer/pages/settings.css`)
 
@@ -252,9 +255,10 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
     - Inline error alert box when `state === 'error'` showing the plain-language reason.
     - Inline mid-turn warning banner when **Update now** returns `409 active_turns`, showing how many agents are mid-turn with **Update anyway** (`POST /wheelchair/api/settings/updates/run` with `{ force: true }`) and **Cancel** buttons.
     - Actions row: primary **Update now** button (disabled while checking, updating, when `serving === false`, or when `ahead_of_release` is true with no update available) and secondary **Check now** button (disabled while checking or updating).
-  - **Restart reconnect handling**: while `state === 'updating'` (or within a 90-second restart grace window after observing `updating`), poll `GET /wheelchair/api/settings/updates` every 3 seconds. Treat BOTH network fetch failures (viewer restarting) AND responses with `machine_unreachable: true` (viewer restarted before machine service finished restarting) as `"Restarting wheelchair…"` and keep polling.
-    - Once the hub and machine both answer with a new `updates_revision` boot id or `state !== 'updating'`, reload the page (when the boot id changed) or repaint the final status.
-    - **90-second timeout**: if the grace window expires while still unreachable or `machine_unreachable: true`, stop polling, show the inline error `"Wheelchair did not come back within 90 seconds. Reload the page or check the hub machine."`, and re-enable **Check now** and **Update now** (with a **Reload page** action).
+  - **Restart reconnect handling**: while `state === 'updating'`, poll `GET /wheelchair/api/settings/updates` every 3 seconds.
+    - On a network fetch failure (viewer restarting) OR a response with `machine_unreachable: true` (viewer restarted before machine finished restarting), start a 90-second reconnect deadline (if not already started) and show `"Restarting wheelchair…"`. Reset the reconnect deadline if a healthy `state === 'updating'` response arrives (so a long `install.sh` dependency download never consumes the 90-second restart grace window).
+    - Once both hub and machine answer with a new `updates_revision` boot id or `state !== 'updating'`, reload the page (when the boot id changed) or repaint the final status.
+    - **90-second timeout**: if the 90-second reconnect deadline expires while still unreachable or `machine_unreachable: true`, stop polling, show the inline error `"Wheelchair did not come back within 90 seconds. Reload the page or check the hub machine."`, and re-enable **Check now** and **Update now** alongside a **Reload page** button.
 
 ### 5. Documentation & Routers
 
@@ -281,7 +285,7 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
 | Risk | Why accepted | Round |
 |---|---|---|
 | A user starting a new agent turn during the brief `install.sh` execution window (after idle check + runner spawn, before `install.sh` restarts services) may experience a service restart mid-turn. | Splitting check and apply eliminates the 45s fetch window; `install.sh` is a standalone shell script that should not be coupled to hub HTTP callbacks, and tmux agent processes survive `KillMode=process` / `AbandonProcessGroup=true`. | review-round-1 |
-| Rare path: a detached `update-runner.js` exiting before `machine/service.js` finishes writing its `updating` state file could have its terminal status overwritten by the parent's `updating` write, causing stale-lock recovery to report an unexpected stop. | Requires the entire git checkout + `install.sh` run (seconds) to finish before a single synchronous-ish atomic write in the parent (milliseconds); recoverable by pressing Update now again. | review-round-3 |
+| Rare path: a detached `update-runner.js` exiting before `machine/service.js` finishes writing its `updating` state file could have its terminal status overwritten by the parent's `updating` write, causing stale-lock recovery to report an unexpected stop. | Requires the entire git checkout + `install.sh` run (seconds) to finish before a single atomic write in the parent (milliseconds); recoverable by pressing Update now again. | review-round-3 |
 
 ## Check Once Built
 
@@ -356,15 +360,30 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
 | mechanics | major | 90-second reconnect grace window lacked terminal timeout UI behavior | upheld | Added 90-second timeout error banner, re-enabled actions, and Reload page button (Spec §4) |
 | mechanics | minor | Rare path: runner could write terminal result before parent writes `updating` PID | accepted-risk | Recorded in Accepted Risks (`realism.md` sub-second race; recoverable via retry) |
 
-### Round 4 — 2026-11-30 (ready to start on user's Keep going)
+### Round 4 — 2026-11-30
 
-**Lanes:** pending user budget reset.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Changed since Round 3:**
-- Spec §2: Added `s.queue?.length > 0` to `activeTurns`; exposed `serving` in status; scoped channel-mismatch hiding to check states only (preserving `updating` and run errors); skipped `apply` in `periodicTick` when `!check.serving`.
-- Spec §3: Fixed `isServing()` to read `~/.cache/agent-graphs/.serving` (`serve === true` and non-empty `origin`) with `./install.sh --serve` message; extended `atOrBehind` to `hub_sha`, `machine_sha`, AND `head_sha` on both `main` and `release` channels; tracked `last_failed_sha` explicitly and stopped inferring success in stale-lock recovery; captured and scrubbed `?token=...` from runner stdout/stderr before writing `auto-update.log`.
-- Spec §4: Added non-serving UI notice/disabled Update now; added 90-second reconnect timeout error banner and Reload page action.
-- Accepted Risks: Added rare runner-vs-parent PID write race.
+**Changed since Round 3:** `.serving` path + non-empty `origin` + `./install.sh --serve`, `serving` in status + `periodicTick` skip, `atOrBehind` across all 3 SHAs on both channels, `last_failed_sha` + strict stale-lock recovery, `s.queue` in `activeTurns`, token scrubbing in runner log, channel-mismatch scoping, 90s timeout UI.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+| intent | minor | `periodicTick` auto-retried `last_failed_sha` every idle hour | upheld | Added `check.last_failed_sha === check.target_sha` skip to `periodicTick`, leaving retry to manual Update now (Spec §2) |
+| mechanics | blocking | `apply` and `update-runner.js` did not recheck `atOrBehind` ancestry against live `HEAD` | upheld | Added `atOrBehind` re-check in `POST /v1/update/apply` and `machine/update-runner.js` step 1 (Spec §3) |
+| mechanics | major | Switching to Main from detached release could move local `main` backward because `refs/heads/main` was omitted from `atOrBehind` | upheld | Included `refs/heads/main` (when it exists) in `atOrBehind` on `main` channel across check, apply, and runner (Spec §3) |
+| mechanics | major | Counting every non-empty `s.queue` as active blocked auto-updates when a session was held for a provider limit | upheld | Scoped `s.queue` check in `activeTurns` to `!isHeld(s)` matching `sessions.js:559-561` (Spec §2) |
+| mechanics | minor | Starting 90s reconnect deadline when `updating` begins could time out during a slow `install.sh` dependency download | upheld | Start 90s reconnect deadline only on first disconnect/`machine_unreachable` and reset it on any healthy `updating` response (Spec §4) |
+| mechanics | minor | Switching from Releases to Main left a GitHub release lookup error displayed under Main | upheld | Added `error_phase: 'check' | 'run' | 'status'` so channel mismatch hides stale `check` errors while preserving `run` errors (Spec §2, §3) |
+| mechanics | minor | `apply` cleared `last_failed_sha` when writing `updating`, contradicting runner-only clearing | upheld | Preserved `existingLastFailedSha` in `apply`'s `updating` write; only runner exit 0 clears it (Spec §3) |
+
+### Round 5 — 2026-11-30
+
+**Lanes:** pending start.
+
+**Changed since Round 4:**
+- Spec §2: Scoped `s.queue` in `activeTurns` to `!isHeld(s)`; added `error_phase: 'check' | 'run' | 'status'` so channel mismatch hides stale `check` errors while preserving `updating` and `run` errors; skipped auto-apply in `periodicTick` when `check.last_failed_sha === check.target_sha`.
+- Spec §3: Included `refs/heads/main` (when present) in `atOrBehind` on `main` channel; re-checked `atOrBehind` inside `POST /v1/update/apply` and `machine/update-runner.js` step 1; preserved `last_failed_sha` across `apply`'s `updating` write (cleared only on runner exit 0).
+- Spec §4: Started 90-second reconnect deadline only on first disconnect/`machine_unreachable` and reset it on any healthy `updating` response.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
@@ -390,5 +409,6 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
 - 2026-11-30: Overlap with `d1205f545b2a` settled — keep plan as-is (Decision #7).
 - 2026-11-30: Collin agreed to refreshed hub-only mockups (Decision #8). Stopped designer. Ran pre-review `session leads` check: no new overlaps. Set `status: ready-for-review` and started Review Round 1.
 - 2026-11-30: Triaged Round 1 (17 findings, all upheld and resolved in Spec). Started Review Round 2.
-- 2026-11-30: Triaged Round 2 (10 findings, all upheld and resolved in Spec). Starting Review Round 3.
-- 2026-11-30: Triaged Round 3 (11 upheld findings resolved in Spec, 1 rare-path accepted risk). Reached 3-round review budget; posting `needs` card to ask Collin to Keep going (Round 4) or Talk about it.
+- 2026-11-30: Triaged Round 2 (10 findings, all upheld and resolved in Spec). Started Review Round 3.
+- 2026-11-30: Triaged Round 3 (11 upheld findings resolved in Spec, 1 rare-path accepted risk). Reached 3-round review budget; Collin chose to run another review pass (Thorough), resetting budget.
+- 2026-11-30: Triaged Round 4 (7 upheld findings resolved in Spec). Starting Review Round 5.
