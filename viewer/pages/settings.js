@@ -3495,12 +3495,7 @@
     paintUpdates();
     try {
       const result = await request(`${UPDATES_ROUTE}/${action}`, { method: 'POST', body });
-      const ticket = ++up.issued;
-      // Accepted, but the machine is already restarting: wait for it like any other restart.
-      if (action === 'run' && result.machine_unreachable) {
-        applyUpdates({ ...result, state: 'updating', error: null, target_label: result.target_label || up.status?.target_label }, ticket);
-        if (updateWatch) armReconnect();
-      } else applyUpdates(result, ticket);
+      applyUpdates(result, ++up.issued);
     } catch (e) {
       if (e.status === 409 && e.body?.error === 'active_turns') up.confirm = e.body;
       else {
@@ -3558,7 +3553,10 @@
 
   const updateSubtitle = () => {
     const s = up.status;
-    return s ? `Current version: ${s.current_label || s.current_sha?.slice(0, 7) || 'unknown'} · Last checked ${ago(s.last_checked_at)}` : '';
+    if (!s) return '';
+    // A failed update's headline no longer names the target, so keep it here.
+    const target = s.state === 'error' && s.update_available && (s.target_label || s.target_sha?.slice(0, 7));
+    return `Current version: ${s.current_label || s.current_sha?.slice(0, 7) || 'unknown'} · Last checked ${ago(s.last_checked_at)}${target ? ` · Update available: ${target}` : ''}`;
   };
 
   const upAlert = (title, ...lines) => h('div', { class: 'alert', role: 'alert' },

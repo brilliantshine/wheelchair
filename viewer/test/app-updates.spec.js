@@ -161,6 +161,29 @@ test.describe('desktop', () => {
     await page.reload();
     await expect(headline(page)).toHaveText('Update failed');
     await expect(alert).toContainText('install.sh failed: disk full');
+    await expect(block(page)).not.toContainText('Update available: v0.4.0');
+
+    world.status = status({ ...failed, state: 'error' });
+    await page.reload();
+    await expect(headline(page)).toHaveText('Update failed');
+    await expect(block(page)).toContainText('Last checked 10 minutes ago · Update available: v0.4.0');
+  });
+
+  test('Update now with the hub machine unreachable shows the error at once and keeps the buttons', async ({ page }) => {
+    const world = await stub(page, status());
+    world.post = () => {
+      world.status = status({ state: 'error', error_phase: 'status', machine_unreachable: true, error: 'Hub machine service is unreachable' });
+      return { status: 200, json: world.status };
+    };
+    await open(page);
+    await expect(headline(page)).toHaveText('Update available: v0.4.0');
+    await updateNow(page).click();
+    await expect(headline(page)).toHaveText('Update failed');
+    await expect(block(page).locator('.alert')).toContainText('Hub machine service is unreachable');
+    await expect(block(page)).not.toContainText('Restarting wheelchair…');
+    await expect(updateNow(page)).toBeEnabled();
+    await expect(checkNow(page)).toBeEnabled();
+    expect(world.posts).toEqual([{ action: 'run', body: {} }]);
   });
 
   test('a refused update shows the reason', async ({ page }) => {
