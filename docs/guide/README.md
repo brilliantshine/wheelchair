@@ -1,0 +1,141 @@
+# The wheelchair guide
+
+This guide explains what wheelchair can do and how to approach things in plain words, organised by question. Each answer ends with a `Source:` line pointing at the files it was checked against; setup and install are in the [repo README](../../README.md).
+
+## Threads
+
+- [What is a thread?](threads.md#what-is-a-thread)
+- [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
+- [What happens when a feature goes into planning?](threads.md#what-happens-when-a-feature-goes-into-planning)
+- [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app)
+- [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
+- [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread)
+
+## Plan modes
+
+- [What are the three plan modes?](plan-modes.md#what-are-the-three-plan-modes)
+- [What is the Deferred list?](plan-modes.md#what-is-the-deferred-list)
+- [Can I pull a deferred item back into the build?](plan-modes.md#can-i-pull-a-deferred-item-back-into-the-build)
+- [Can I change the plan mode?](plan-modes.md#can-i-change-the-plan-mode)
+- [What happens to deferred work when the feature is done?](plan-modes.md#what-happens-to-deferred-work-when-the-feature-is-done)
+
+## Review and verification
+
+- [How is a plan reviewed?](review-and-verification.md#how-is-a-plan-reviewed)
+- [What do full quick and skip verification mean?](review-and-verification.md#what-do-full-quick-and-skip-verification-mean)
+- [What happens when verification finds a gap?](review-and-verification.md#what-happens-when-verification-finds-a-gap)
+- [What is Check it yourself?](review-and-verification.md#what-is-check-it-yourself)
+
+## Cards and decisions
+
+- [What kinds of cards will I see?](cards.md#what-kinds-of-cards-will-i-see)
+- [How do I answer a question?](cards.md#how-do-i-answer-a-question)
+- [What does an approval card do?](cards.md#what-does-an-approval-card-do)
+- [What does Needs you mean?](cards.md#what-does-needs-you-mean)
+- [What are sudo reach and permit cards?](cards.md#what-are-sudo-reach-and-permit-cards)
+- [What does choice for you mean on the progress line?](cards.md#what-does-choice-for-you-mean-on-the-progress-line)
+- [What do done check and merged cards tell me?](cards.md#what-do-done-check-and-merged-cards-tell-me)
+
+## Agents and models
+
+- [What do the different agents do?](agents-and-models.md#what-do-the-different-agents-do)
+- [Which AI providers can I use?](agents-and-models.md#which-ai-providers-can-i-use)
+- [What happens when an account reaches its usage limit?](agents-and-models.md#what-happens-when-an-account-reaches-its-usage-limit)
+- [How are models chosen?](agents-and-models.md#how-are-models-chosen)
+- [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals)
+
+## Personal assistant and project lead
+
+- [How do I turn them on?](assistant-and-project-lead.md#how-do-i-turn-them-on)
+- [What can the personal assistant do?](assistant-and-project-lead.md#what-can-the-personal-assistant-do)
+- [What can the personal assistant not do?](assistant-and-project-lead.md#what-can-the-personal-assistant-not-do)
+- [What can a project lead do?](assistant-and-project-lead.md#what-can-a-project-lead-do)
+- [What can a project lead not do?](assistant-and-project-lead.md#what-can-a-project-lead-not-do)
+
+## Projects and tools
+
+- [What is a project?](projects-and-tools.md#what-is-a-project)
+- [What can I see on the Projects page?](projects-and-tools.md#what-can-i-see-on-the-projects-page)
+- [How do I give agents tools?](projects-and-tools.md#how-do-i-give-agents-tools)
+- [Which agents get project tools?](projects-and-tools.md#which-agents-get-project-tools)
+- [Where do I put a tool's API key?](projects-and-tools.md#where-do-i-put-a-tools-api-key)
+- [Can I share tools across projects?](projects-and-tools.md#can-i-share-tools-across-projects)
+
+## Multi-repo projects
+
+- [What is a multi-repo project?](multi-repo.md#what-is-a-multi-repo-project)
+- [How do I start work across repositories?](multi-repo.md#how-do-i-start-work-across-repositories)
+- [How many pull requests does a thread make?](multi-repo.md#how-many-pull-requests-does-a-thread-make)
+- [Can I export a multi-repo thread?](multi-repo.md#can-i-export-a-multi-repo-thread)
+
+## Stubs and follow-ups
+
+- [When does a follow-up become a stub?](stubs.md#when-does-a-follow-up-become-a-stub)
+- [How do I start a thread about something left out?](stubs.md#how-do-i-start-a-thread-about-something-left-out)
+- [Can I save an idea without starting work?](stubs.md#can-i-save-an-idea-without-starting-work)
+- [Does deferred work get a follow-up automatically?](stubs.md#does-deferred-work-get-a-follow-up-automatically)
+
+## Pull requests
+
+- [How many pull requests does a thread make?](pull-requests.md#how-many-pull-requests-does-a-thread-make)
+- [How do I turn on automatic merging?](pull-requests.md#how-do-i-turn-on-automatic-merging)
+- [When does the app try to merge?](pull-requests.md#when-does-the-app-try-to-merge)
+- [When does the app tell me it cannot merge automatically?](pull-requests.md#when-does-the-app-tell-me-it-cannot-merge-automatically)
+- [What does the app wait for on GitHub?](pull-requests.md#what-does-the-app-wait-for-on-github)
+- [What happens when a project has several pull requests?](pull-requests.md#what-happens-when-a-project-has-several-pull-requests)
+- [What if I find a problem after done?](pull-requests.md#what-if-i-find-a-problem-after-done)
+
+## Handoffs
+
+- [When can I export a thread?](handoffs.md#when-can-i-export-a-thread)
+- [What travels in a handoff?](handoffs.md#what-travels-in-a-handoff)
+- [How do I import a handoff?](handoffs.md#how-do-i-import-a-handoff)
+- [What if I already have the thread?](handoffs.md#what-if-i-already-have-the-thread)
+- [Can I undo a handoff?](handoffs.md#can-i-undo-a-handoff)
+- [What is the claim commit?](handoffs.md#what-is-the-claim-commit)
+
+## Asides, diagrams and mockups
+
+- [How do I ask about part of an answer?](asides-diagrams-mockups.md#how-do-i-ask-about-part-of-an-answer)
+- [How do I bring an aside back to the thread?](asides-diagrams-mockups.md#how-do-i-bring-an-aside-back-to-the-thread)
+- [When will I see a diagram?](asides-diagrams-mockups.md#when-will-i-see-a-diagram)
+- [Where can I find pictures?](asides-diagrams-mockups.md#where-can-i-find-pictures)
+- [Can I see a screen before it is built?](asides-diagrams-mockups.md#can-i-see-a-screen-before-it-is-built)
+
+## Root commands
+
+- [How does an agent ask to run a root command?](sudo.md#how-does-an-agent-ask-to-run-a-root-command)
+- [What can I do with a sudo card?](sudo.md#what-can-i-do-with-a-sudo-card)
+- [How do I install the root helper?](sudo.md#how-do-i-install-the-root-helper)
+- [Can an agent run sudo itself?](sudo.md#can-an-agent-run-sudo-itself)
+
+## Machines and Windows
+
+- [How do I choose a machine for a thread?](machines.md#how-do-i-choose-a-machine-for-a-thread)
+- [What does the Ready check check?](machines.md#what-does-the-ready-check-check)
+- [Can I use a Mac?](machines.md#can-i-use-a-mac)
+- [Can I use Windows?](machines.md#can-i-use-windows)
+- [Can agents use Windows apps and project tools?](machines.md#can-agents-use-windows-apps-and-project-tools)
+
+## Settings and appearance
+
+- [Can I choose the default verification level?](settings.md#can-i-choose-the-default-verification-level)
+- [Can I choose who reviews and checks work?](settings.md#can-i-choose-who-reviews-and-checks-work)
+- [Can I set model tiers and escalation?](settings.md#can-i-set-model-tiers-and-escalation)
+- [Can I save capacity for leads?](settings.md#can-i-save-capacity-for-leads)
+- [How often will agents draw diagrams?](settings.md#how-often-will-agents-draw-diagrams)
+- [Can I change lessons and behavior templates?](settings.md#can-i-change-lessons-and-behavior-templates)
+- [Can I change the writing style and appearance?](settings.md#can-i-change-the-writing-style-and-appearance)
+- [Can I turn the assistant and project leads on or off?](settings.md#can-i-turn-the-assistant-and-project-leads-on-or-off)
+
+## How do I approach…
+
+- [How do I fix something small?](recipes.md#how-do-i-fix-something-small)
+- [How do I turn a big idea into a feature?](recipes.md#how-do-i-turn-a-big-idea-into-a-feature)
+- [How do I work on two things at once in the same project?](recipes.md#how-do-i-work-on-two-things-at-once-in-the-same-project)
+- [How do I change several repositories together?](recipes.md#how-do-i-change-several-repositories-together)
+- [How do I pick up a thread on another machine or account?](recipes.md#how-do-i-pick-up-a-thread-on-another-machine-or-account)
+- [How do I see where things stand across projects?](recipes.md#how-do-i-see-where-things-stand-across-projects)
+- [How do I give agents a tool or an API key?](recipes.md#how-do-i-give-agents-a-tool-or-an-api-key)
+- [How do I use a different AI for some of the work?](recipes.md#how-do-i-use-a-different-ai-for-some-of-the-work)
+- [How do I let an agent run a command that needs root?](recipes.md#how-do-i-let-an-agent-run-a-command-that-needs-root)
