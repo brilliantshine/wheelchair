@@ -638,3 +638,5 @@ flowchart LR
 - 2026-11-30 — T5 accepted (band: self): merged `wc-8dde1d84ec1a-w10` (`d0d50d48`), posted 3 mockup-compared screenshots, fixed `multi-repo-flow.json` layout, `agents.js`, `assistant-popup.js`, and `viewer/AGENTS.md`.
 - 2026-11-30 — Choice: R2, `viewer/pages/thread.js`: a `merged` card marks just the PRs it lists, and all three merge sources (`merged` card, auto-merge record, `thread.pr_states`) are combined.
 - 2026-11-30 — R2 accepted (band: scout): merged `wc-8dde1d84ec1a-w12` (`927c12b5`), 22/22 passed in `app-multi-repo.spec.js` across Chromium and Firefox; removed unused `.mr-remove` CSS rule and posted updated Create-sheet screenshot.
+- 2026-11-30 — Choice: R1, `viewer/app/pr-wait.py`: permit fractional `WC_PR_WAIT_CALL_TIMEOUT` values for fast timeout tests, with a 0.01-second minimum.
+- 2026-11-30 — R1 accepted (band: scout): merged `wc-8dde1d84ec1a-w11` (`09648dee`), 134/134 node tests and 18/18 machine tests passed.
