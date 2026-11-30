@@ -15,6 +15,12 @@ verified-by:
   - round: 2
     lane: top (gpt / gpt-6.2-sol)
     checks: standard (gpt-6.1-terra, claude-sonnet-5-5)
+  - round: 3
+    lane: top (claude / claude-opus-5-5)
+    checks: standard (gpt-6.1-terra, claude-sonnet-5-5)
+  - round: 3
+    lane: top (gpt / gpt-6.2-sol)
+    checks: standard (gpt-6.1-terra, claude-sonnet-5-5)
 ---
 
 # Completion Report — Native multi-repo projects
@@ -97,3 +103,14 @@ Attempt 2 verifiers (`claude / claude-opus-5-5` and `gpt / gpt-6.2-sol`) confirm
   - `viewer/test/app-multi-repo.spec.js`: set `pr_states_head = done.head` in the manual-merge test so the hub exposes `pr_states`.
   - `viewer/pages/thread.js`: render `CLOSED` PRs as `N · Closed` / `"Closed on GitHub"` and include `pr_states` in card/chat redraw signatures.
   - Validated: `npm --prefix viewer run test:browser -- app-multi-repo.spec.js` (24/24 pass across Chromium and Firefox).
+
+### Remediation 3 (after Verification Attempt 3 on `073f1e10`)
+
+Attempt 3 verifiers: `claude / claude-opus-5-5` reported `PASS` (364/364 browser + all node/machine/protocol suites); `gpt / gpt-6.2-sol` reported 3 new actionable gaps (plus 3 items recorded in `PLAN.md` Accepted Risks under `verification-3`):
+
+- **R5 (`gpt / gpt-6.1-terra`, `e049eff7`, `band: scout`):**
+  - `viewer/app/sessions.js`: skip `adoptLeadReceipt` for `thread.project_lead` and omit `default_branch` from project-lead start payloads so multi-repo project-lead restarts pass `machine/service.js` validation.
+  - `viewer/app/cards.js`: match multi-repo `origin_slug` + branch across all machines in `permitConflict` while keeping local `path` matching same-machine.
+  - `viewer/app/wc.js`: skip `-m`/`--message` values in `takeRepo` so literal `--repo` commit messages are preserved.
+  - `protocol/app/verifier.md`: specify `git -C <primary> rev-parse HEAD` for the first `COMMIT:` line on multi-repo threads.
+  - Validated: `node --test viewer/test/multi-repo-projects.test.js viewer/test/app-permit.test.js viewer/test/project-lead.test.js viewer/test/app-settings.test.js viewer/test/protocol-rules.test.js` (160/160 pass).
