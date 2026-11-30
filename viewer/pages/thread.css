@@ -512,3 +512,9 @@ body.assistant-thread #composer textarea:focus-visible { outline: 0; }
 .package-roadmap-heading { display: flex; justify-content: space-between; align-items: baseline; }
 .package-roadmap-title { flex: 1; }
 .package-roadmap-number { color: var(--dim); font-size: 11px; }
+
+.package-roadmap-state.good { color: var(--good); }
+.package-roadmap-state.accent { color: var(--accent-vis); }
+.package-roadmap-state.warn { color: var(--warn); }
+.package-roadmap-state.muted { color: var(--dim); }
+.package-roadmap-archived { opacity: .55; }

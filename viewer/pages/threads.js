@@ -112,7 +112,7 @@
       const list = el('ul', 'package-members');
       for (const item of items) {
         const member = threads.find(x => x.id === item.thread_id);
-        if (member) { const child = row(member); child.classList.add('package-member'); if (member.archived) child.classList.add('package-archived'); if (item.state === 'merged') child.querySelector('.sub').prepend('Merged · '); list.append(child); }
+        if (member) { const child = row(member); child.classList.add('package-member'); if (member.archived) child.classList.add('package-archived'); child.querySelector('.sub').textContent = item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : (stages[member.id] || (member.done_card ? 'Done' : QUICK_STAGE[member.progress_stage]) || 'Idea'); list.append(child); }
         else { const child = el('li', 'row package-member'); child.append(el('div', 'top', item.title), el('div', 'sub', item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : item.state === 'stopped' ? 'Stopped' : 'Not started')); list.append(child); }
       }
       li.append(list);

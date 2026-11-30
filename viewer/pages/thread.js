@@ -1781,7 +1781,7 @@
       for (const [index, item] of summary.package.items.entries()) {
         const member = packageSummaries.find(x => x.id === item.thread_id);
         const state = item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : ({not_started:'Not started', stopped:'Stopped', merged:'Merged', archived:'Archived'})[item.state] || (member?.done_card ? 'Done' : packageStages[item.thread_id] || ({building:'Building', verifying:'Verifying', verified:'Verified'})[member?.progress_stage] || 'Idea');
-        const row = el('div', 'package-roadmap-row'); row.append(el('span', 'package-roadmap-number', String(index + 1).padStart(2, '0')), el('span', 'package-roadmap-title', item.title), el('span', 'dim', state));
+        const row = el('div', 'package-roadmap-row' + (item.state === 'archived' ? ' package-roadmap-archived' : '')); const tone = state === 'Done' || state === 'Merged' ? 'good' : state.startsWith('Waiting') ? 'warn' : ['Building', 'Planning', 'Verifying'].includes(state) ? 'accent' : 'muted'; row.append(el('span', 'package-roadmap-number', String(index + 1).padStart(2, '0')), el('span', 'package-roadmap-title', item.title), el('span', 'package-roadmap-state ' + tone, state));
         if (item.thread_id) { const link = el('a', '', 'Open'); link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.thread_id); row.appendChild(link); } roadmap.appendChild(row);
       }
     }
@@ -1943,9 +1943,11 @@
       if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
       // Read before or during a verification change: the next poll has the newer value.
       if (data && (verifySaving || seq !== verifySeq)) return;
+      if (out.thread.package || out.thread.package_of) {
       const [summaryResponse, featureResponse] = await Promise.all([fetch(API + '/threads?view=list'), fetch(API + '/features')]);
       if (featureResponse.ok) { const features = await featureResponse.json(); const nextStages = {}; for (const key of ['idea', 'planning', 'review', 'building', 'verifying', 'done']) for (const f of features[key] || []) nextStages[f.id] = key[0].toUpperCase() + key.slice(1); if (JSON.stringify(packageStages) !== JSON.stringify(nextStages)) sigs.pinned = null; packageStages = nextStages; }
       if (summaryResponse.ok) { const next = (await summaryResponse.json()).threads || []; const related = list => list.filter(x => x.id === id || x.id === out.thread.package_of || x.package_of === id); if (JSON.stringify(related(next)) !== JSON.stringify(related(packageSummaries))) { sigs.head = null; sigs.pinned = null; } packageSummaries = next; }
+      }
       data = out; showError('');
       const key = out.thread.handed_off && JSON.stringify(out.thread.handed_off);
       if (key && key !== handoffKey) {
