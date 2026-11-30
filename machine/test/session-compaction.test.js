@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 const { MachineService } = require('../service');
 const adapter = require('../../connectors/agy/machine');
@@ -112,6 +113,37 @@ test('offline hook preparation precedes recovery and retains cancellation', asyn
   assert.equal(e.session.compacting.error,'offline'); assert.equal(e.service.compactionWatchers.size,0);
   e.service.recoveringCompactions = false; await e.service.recoverCompactions();
   assert.equal(e.session.compacting.cancelling,true); e.service.stopCompactionWatcher('wc-test');
+});
+test('startup delivers spooled events only after the transcript endpoint listens', async t => {
+  const root = await makeTemp('compact-startup-'), secret = path.join(root, 'secret');
+  const transcript = path.join(root, 'source.jsonl'); fs.writeFileSync(secret, 'secret'); fs.writeFileSync(transcript, '{}\n');
+  const dir = path.join(root, 'spool', 'events'); fs.mkdirSync(dir, {recursive:true});
+  fs.writeFileSync(path.join(root, 'sessions.json'), JSON.stringify({'wc-test':{name:'wc-test',cli:'pi',status:'ready',thread_id:'t',source_transcript:transcript}}));
+  fs.writeFileSync(path.join(dir, '000.json'), JSON.stringify({session:'wc-test',thread_id:'t',type:'turn-ended',prepared:true}));
+  let service, calls = 0, callbackStatus, callbackError;
+  const hub = http.createServer(async (req, res) => {
+    calls++;
+    try {
+      const response = await fetch(`http://127.0.0.1:${service.config.port}/v1/sessions/wc-test/transcript`, {headers:{'x-wheelchair-machine-secret':'secret'}});
+      callbackStatus = response.status; await response.text();
+    } catch (error) { callbackError = error; }
+    res.writeHead(200); res.end('{}');
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => hub.close(resolve)));
+  service = new MachineService({stateDir:root,host:'127.0.0.1',port:0,secretFile:secret,hubUrl:`http://127.0.0.1:${hub.address().port}`});
+  service.recoverFromTmux = async () => {}; service.checkVersion = () => {};
+  service.screens.startup = async () => {}; service.win.startup = async () => {};
+  const init = service.init.bind(service);
+  service.init = async () => {
+    await init();
+    await service.drainSpool('events'); // Recovery can request a drain while initializing.
+    assert.equal(calls, 0); assert.ok(fs.existsSync(path.join(dir, '000.json')));
+  };
+  t.after(() => service.server?.listening ? new Promise(resolve => service.server.close(resolve)) : undefined);
+  await service.listen();
+  assert.equal(calls, 1); assert.equal(callbackError, undefined); assert.equal(callbackStatus, 200);
+  assert.deepEqual(fs.readdirSync(dir), []);
 });
 test('account switch passes the original limit to the resumed launch', async t => {
   const e = await setup(), from = path.join(e.service.stateDir,'old'), to = path.join(e.service.stateDir,'new');

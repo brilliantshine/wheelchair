@@ -457,6 +457,7 @@ class MachineService {
     });
   }
   async init() {
+    this.startingUp = true;
     await mkdir(this.stateDir);
     const toolsDir = path.join(this.stateDir, 'project-tools');
     try { for (const name of await fsp.readdir(toolsDir)) if (name.endsWith('.tmp')) await fsp.unlink(path.join(toolsDir, name)).catch(error => this.log(error)); } catch (error) { if (error.code !== 'ENOENT') this.log(error); }
@@ -486,7 +487,6 @@ class MachineService {
     await mkdir(path.join(this.stateDir, 'spool', 'events'));
     this.recoveringCompactions = true;
     await this.prepareOfflineHooks();
-    await this.drainSpool('events');
     this.recoveringCompactions = false;
     await this.recoverCompactions();
     this.pollTimer = setInterval(() => this.pollReadiness().catch(error => this.log(error)), 2000);
@@ -1855,6 +1855,7 @@ class MachineService {
     this.log(`rejected ${kind} spool ${file}: ${reason}`);
   }
   async drainSpool(kind) {
+    if (this.startingUp) return;
     if (this.drains.has(kind)) return this.drains.get(kind);
     const running = this.drainSpoolNow(kind).finally(() => this.drains.delete(kind));
     this.drains.set(kind, running);
@@ -2775,6 +2776,7 @@ class MachineService {
     await this.init();
     this.server = http.createServer((request, response) => this.handle(request, response));
     await new Promise((resolve, reject) => { this.server.once('error', reject); this.server.listen(this.config.port, this.config.host, resolve); });
+    this.startingUp = false;
     // With port 0, sessions must be pointed at the port actually bound (not written to machine.json).
     this.config.port = this.server.address().port;
     // Spec "Machine service on the hub": spools are retried until the hub acknowledges them.
