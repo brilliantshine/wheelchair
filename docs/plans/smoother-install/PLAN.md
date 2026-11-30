@@ -1,6 +1,6 @@
 ---
 slug: smoother-install
-status: ready-for-review
+status: approved
 created: 2026-11-30
 ---
 
@@ -41,6 +41,25 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 14 | Split off post-install HTTP endpoint readiness polling and pre-serve stale `machine.json`/`machines.json` tailnet IP validation into a dependent follow-up thread (superseding the HTTP readiness portion of Decision 13). Keep `.serving` (`serve: true` + non-empty `origin`) and `systemctl --user is-active` / `launchctl print` service checks in this plan. | User accepted the split offer so the settled one-command installer can ship cleanly without blocking on HTTP/stale-IP edge cases. | user |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A["Run one-command installer"] --> B{"Pre-checks pass? (not root, OS, systemd/launchctl, safe path, valid existing dir)"}
+  B -- no --> X["Print plain fix and stop"]
+  B -- yes --> C{"All required tools ready? (git, curl, tmux, python3, gh, Node 20+ & npm, Tailscale)"}
+  C -- yes --> E["Check Linux node path has no spaces"]
+  C -- no --> D["Install missing tools (apt on Debian/Ubuntu, brew on macOS, or list missing tools on other Linux)"]
+  D --> E
+  E --> F{"Target folder already exists?"}
+  F -- yes --> G["Reuse existing wheelchair checkout (no git pull)"]
+  F -- no --> H["Clone into staging folder, then move into target folder"]
+  G --> I["Sign in to GitHub CLI and Tailscale if needed"]
+  H --> I
+  I --> J["Run ./install.sh --serve"]
+  J --> K{"Serving active and both services running?"}
+  K -- no --> X
+  K -- yes --> L["Done: print reminder for any skipped Tailscale serve prompts"]
+```
 
 ### 1. Bootstrap script (`install/bootstrap.sh`)
 
@@ -92,7 +111,7 @@ Create an executable Bash script `install/bootstrap.sh` (`#!/usr/bin/env bash`, 
    - If `$target_dir` already exists, validate it immediately before Step 2 modifies the system:
      - If `[ -f "$target_dir/.git" ]` (linked worktree): exit 1 with a clear message explaining that wheelchair must be installed from a canonical clone, not a worktree.
      - Require `[ -d "$target_dir/.git" ] && [ -f "$target_dir/install.sh" ] && [ -f "$target_dir/install/guard.sh" ] && [ -f "$target_dir/viewer/server.js" ]`.
-     - Unless `$target_dir` was auto-reused from `$PWD` (no `--dir` or `WHEELCHAIR_DIR` passed), also verify its `origin` remote matches `normalize_repo_url "$repo_url"` (reading `git -C "$target_dir" remote get-url origin` when `git` is available, or `.git/config` when `git` is not yet installed; refuse if missing or different). If it does not match, print a clear error naming `$target_dir`, suggest passing `--dir <other-path>` or `WHEELCHAIR_DIR=<other-path>`, and exit 1 without modifying or executing anything.
+     - Unless `$target_dir` was auto-reused from `$PWD` (no `--dir` or `WHEELCHAIR_DIR` passed), also verify its `origin` remote matches `normalize_repo_url "$repo_url"` (reading `git -C "$target_dir" remote get-url origin` only when `git` is usable — on `Darwin`, requiring `xcode-select -p >/dev/null 2>&1` first so Apple's stub `/usr/bin/git` is never invoked before Step 2's Xcode guidance — and falling back to parsing `$target_dir/.git/config` whenever `git` is unavailable or unusable; refuse if missing or different). If it does not match, print a clear error naming `$target_dir`, suggest passing `--dir <other-path>` or `WHEELCHAIR_DIR=<other-path>`, and exit 1 without modifying or executing anything.
 
 #### Step 2: Dependency check and installation
 Required tools:
@@ -207,7 +226,7 @@ Required tools:
       - Runs `gh auth login --hostname ...` when `gh auth status --hostname ...` fails and continues once it succeeds.
       - Handles Tailscale `status --json` exiting non-zero (starts `tailscaled` + runs `sudo tailscale up`) AND handles `BackendState: "Stopped"` with a stale `Self.DNSName` (does not treat as ready; runs `sudo tailscale up`).
       - Fails non-zero before `./install.sh --serve` when `WHEELCHAIR_BOOTSTRAP_TTY=0` or when there is no controlling terminal and sign-in is needed.
-      - Fails non-zero if `./install.sh --serve` exits 0 with stale `{"serve": false}` in `.serving` or when viewer/machine service active/loaded check fails.
+      - Fails non-zero if `./install.sh --serve` exits 0 with: (a) stale `{"serve": false}` in `.serving`, (b) `{"serve": true, "origin": ""}` (empty origin), (c) viewer service check failing while machine service succeeds, or (d) machine service check failing while viewer service succeeds.
   12. **CLI flag handling:** `--dir <path>` overrides clone target; `--help` exits 0; unknown flag or missing `--dir` value exits 2.
 
 ### 4. Non-goals (from `IDEA.md`)
@@ -414,13 +433,15 @@ Required tools:
 
 ### Round 10 — 2026-11-30
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 9:**
 - Decision 14 (user-approved split): removed Step 5's post-install HTTP readiness polling and pre-serve stale `machine.json`/`machines.json` tailnet IP validation (along with `WHEELCHAIR_READY_TIMEOUT` and the corresponding Test 11 assertions), moving them to a dependent follow-up stub thread. Step 5 retains `.serving` (`serve: true` + non-empty `origin`) and `systemctl --user is-active` / `launchctl print` service-readiness checks.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| mechanics | minor | Step 1 existing-target origin check could invoke Apple's stub `/usr/bin/git` before Step 2's Xcode CLT check. | upheld | Use `.git/config` fallback whenever `git` is unavailable or unusable (including when `xcode-select -p` fails on Darwin) in Spec §1 Step 1. |
+| mechanics | minor | Step 5 negative fixtures should independently test `serve: true` with empty `origin` and each service check failing while the other succeeds. | upheld | Added independent negative cases for empty `origin`, viewer-only failure, and machine-only failure in Spec §3 Test 11. |
 
 ## Prior Work
 
@@ -450,3 +471,4 @@ Required tools:
 - 2026-11-30: Round 8 triaged (4 findings: 3 upheld, 1 downgraded to minor) and fixed in Spec; starting Round 9.
 - 2026-11-30: Round 9 triaged (4 findings, all upheld, all in Step 5's HTTP readiness & stale-IP verification — 3rd consecutive round for that part with rest of Spec settled). Offering split per `lead.md`.
 - 2026-11-30: User chose "Split it off" (Decision 14). Removed HTTP readiness polling and stale-IP verification from Spec, posting dependent stub card, and starting Round 10.
+- 2026-11-30: Round 10 clean (0 intent, 2 minor mechanics fixed). Added Spec Mermaid diagram, passed Ready check (`session list` ok, `project_tools.problems: []`, Codex preflight fresh 75h), set `status: approved`, and posted `approval` card.
