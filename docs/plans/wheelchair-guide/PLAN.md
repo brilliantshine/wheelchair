@@ -195,6 +195,20 @@ No other commands: this change has no code, and whole suites belong to the full 
 | mechanics | minor | Link check misses other link forms | upheld | S1 limits guide to inline links |
 | mechanics | minor | Source check passes answers with no or bad sources | upheld | Validation 2 tightened |
 
+### Round 2 — 2026-11-30
+
+**Lanes:** intent — claude; mechanics — other family; cross-family: yes.
+
+**Changed since Round 1:**
+- S1: `recipes.md` page with named goals; inline-only links; `###` answer headings; at least one `Source:` ref per answer.
+- S2: answer naming the guide page, no link.
+- S3: README how-to sections move into the guide; auto-merge correction reworded.
+- Validation 2 tightened; 5 replaced with a rendered-output check; 6 added; no picker step.
+- Decisions 12–13; one Accepted Risk (line-number drift).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
