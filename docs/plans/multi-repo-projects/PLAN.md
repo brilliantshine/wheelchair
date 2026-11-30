@@ -265,6 +265,9 @@ flowchart LR
 | Machine crash mid-`git worktree add` leaving a half-written member directory without valid `.git` registration or `node_modules` links | Rare path (`realism.md`): crash that leaves partially written/corrupted checkout state on disk | review-round-11 |
 | Machine crash between two completed worktree-creation steps followed by archiving without restarting | Rare path (`realism.md`): requires a machine-service crash inside the sub-second window between worktree creations and archiving instead of restarting | review-round-15 |
 | Hub crash in the milliseconds between saving multi-repo group deletion to `settings.json` and the machine stop call returning | Rare path (`realism.md`): sub-second crash window; `project-lead-actions.js` already refuses every action on a deleted group | review-round-15 |
+| Remote-machine live artifact read route (`viewer/pages/diagram.js:20-25`) | Pre-existing single-repo behavior explicitly declined in Review Round 5 as out of scope for multi-repo | verification-1 |
+| Projects Work board first column label `"Idea"` vs mockup `"Mapping"` | Preserves existing single-repo Projects board stage names and existing tests (Decision #3) | verification-1 |
+| 390×844 phone viewport scroll on Done card below existing thread header and composer | Existing app thread header controls and member chips sit above the scrollable chat container; the Done card scrolls cleanly without clipping | verification-1 |
 
 ## Check Once Built
 
