@@ -47,13 +47,25 @@ function flags(args) {
   return output;
 }
 
+function takeRepo(args, missingError) {
+  const rest = []; let repo;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--repo' || arg.startsWith('--repo=')) {
+      if (repo !== undefined) throw new Error('invalid --repo');
+      repo = arg === '--repo' ? args[++i] : arg.slice(7);
+      if (!repo) throw new Error(missingError);
+    } else rest.push(arg);
+  }
+  return { repo, rest };
+}
+
 function gitRequest(operation, tail) {
   const operations = ['fetch', 'commit', 'merge', 'cherry-pick', 'revert', 'push', 'pr', 'worktree-remove'];
   if (!operations.includes(operation)) throw new Error('unsupported git operation');
-  const repoIndexes = tail.map((arg, i) => arg === '--repo' || arg.startsWith('--repo=') ? i : -1).filter(i => i >= 0);
-  if (repoIndexes.length > 1 || (repoIndexes.length && operation === 'worktree-remove')) throw new Error('invalid --repo');
-  let repo;
-  if (repoIndexes.length) { const i = repoIndexes[0]; const inline = tail[i].startsWith('--repo='); repo = inline ? tail[i].slice(7) : tail[i + 1]; if (!repo) throw new Error('invalid --repo'); tail = [...tail.slice(0, i), ...tail.slice(i + (inline ? 1 : 2))]; }
+  const selection = takeRepo(tail, 'invalid --repo');
+  const repo = selection.repo; tail = selection.rest;
+  if (repo !== undefined && operation === 'worktree-remove') throw new Error('invalid --repo');
   const parsed = flags(tail);
   const paths = parsed.paths ? String(parsed.paths).split(',').filter(Boolean) : [];
   if (operation === 'commit' && !paths.length) throw new Error('commit requires --paths');
@@ -148,11 +160,9 @@ function compact(session) {
 }
 
 function diffSize(operation, args) {
-  const input = [...args]; const tricky = input.includes('--tricky');
+  const { repo: selected, rest: input } = takeRepo(args, '--repo requires an alias');
+  const tricky = input.includes('--tricky');
   if (tricky) input.splice(input.indexOf('--tricky'), 1);
-  const repoIndexes = input.map((arg, i) => arg === '--repo' || arg.startsWith('--repo=') ? i : -1).filter(i => i >= 0); let selected;
-  if (repoIndexes.length > 1) throw new Error('invalid --repo');
-  if (repoIndexes.length) { const i = repoIndexes[0], inline = input[i].startsWith('--repo='); selected = inline ? input[i].slice(7) : input[i + 1]; if (!selected) throw new Error('--repo requires an alias'); input.splice(i, inline ? 1 : 2); }
   if (operation !== 'size' || input.length !== 2 || input.some(x => x.startsWith('-'))) throw new Error('usage: wc.js diff size <feature-branch> <worker-branch> [--tricky] [--repo <alias>]');
   const git = (...argv) => execFileSync('git', argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
   const primaryEnv = process.env.WHEELCHAIR_PRIMARY_WORKTREE;

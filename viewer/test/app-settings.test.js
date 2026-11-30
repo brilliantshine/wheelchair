@@ -812,14 +812,19 @@ test('multi-repo helpers validate inputs and agent command payloads', () => {
 test('diff size limits workspace members and accepts hyphen aliases', async () => {
   const { execFileSync } = require('node:child_process'); const dir = await makeTemp('diff-members-');
   const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe', encoding: 'utf8' });
-  for (const name of ['--web', 'other', 'unrelated']) {
+  for (const name of ['--web', '--tricky', 'other', 'unrelated']) {
     const repo = path.join(dir, name); await fs.mkdir(repo); git(repo, 'init', '-q'); git(repo, 'config', 'user.email', 'test@example.com'); git(repo, 'config', 'user.name', 'Test');
     await fs.writeFile(path.join(repo, 'file'), 'first\n'); git(repo, 'add', '.'); git(repo, 'commit', '-qm', 'base');
     if (name !== 'unrelated') { git(repo, 'branch', 'feature'); await fs.writeFile(path.join(repo, 'file'), 'first\nsecond\n'); git(repo, 'commit', '-qam', 'worker'); git(repo, 'branch', 'worker'); }
   }
-  const wc = path.resolve(__dirname, '../app/wc.js'); const env = { ...process.env, WHEELCHAIR_PRIMARY_WORKTREE: path.join(dir, '--web'), WHEELCHAIR_REPOS: '--web,other' };
+  const wc = path.resolve(__dirname, '../app/wc.js'); const env = { ...process.env, WHEELCHAIR_PRIMARY_WORKTREE: path.join(dir, '--web'), WHEELCHAIR_REPOS: '--web,--tricky,other' };
   const run = (...args) => JSON.parse(execFileSync('node', [wc, 'diff', 'size', 'feature', 'worker', ...args], { cwd: dir, env, encoding: 'utf8' }));
-  assert.equal(run().lines, 2); assert.equal(run('--repo', '--web').lines, 1); assert.equal(run('--repo=--web').lines, 1);
-  delete env.WHEELCHAIR_REPOS; assert.equal(run().lines, 2);
+  assert.equal(run().lines, 3); assert.equal(run('--repo', '--web').lines, 1); assert.equal(run('--repo=--web').lines, 1);
+  assert.equal(run('--repo', '--tricky').band, 'scout'); assert.equal(run('--repo', '--tricky', '--tricky').band, 'self');
+  assert.throws(() => run('--repo', '--web', '--repo', 'other'));
+  delete env.WHEELCHAIR_REPOS; assert.equal(run().lines, 3);
   const { gitRequest } = require('../app/wc.js'); assert.equal(gitRequest('fetch', ['--repo', '--web', 'origin']).body.repo, '--web'); assert.equal(gitRequest('fetch', ['--repo=-foo', 'origin']).body.repo, '-foo');
+  const flagAlias = gitRequest('fetch', ['--repo', '--repo', 'origin']).body;
+  assert.equal(flagAlias.repo, '--repo'); assert.deepEqual(flagAlias.args, ['origin']);
+  assert.throws(() => gitRequest('fetch', ['--repo', 'first', '--repo', 'second']));
 });
