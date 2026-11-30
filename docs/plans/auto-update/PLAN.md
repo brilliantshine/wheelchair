@@ -1,6 +1,6 @@
 ---
 slug: auto-update
-status: implementing
+status: verifying
 created: 2026-11-30
 ---
 
@@ -445,7 +445,7 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
 |---|---|---|---|---|---|---|
 | T1 | Machine service `/v1/update/*` endpoints, detached runner `machine/update-runner.js`, docs & tests | `machine/service.js`, `machine/update-runner.js`, `machine/API.md`, `machine/AGENTS.md`, `machine/test/update.test.js` | standard (gpt / gpt-6.1-terra) | `wc-e2552a8c5239-worker` | `node --test machine/test/update.test.js`; `node --test machine/test/name-guard.test.js` | done |
 | T2 | Hub `auto_update` settings, update controller, routes, scheduler, eager `--service` init, docs & tests | `viewer/app/settings.js`, `viewer/app/auto-update.js`, `viewer/app/hub.js`, `viewer/app/routes.js`, `viewer/server.js`, `viewer/AGENTS.md`, `viewer/app/API.md`, `viewer/test/app-settings.test.js`, `viewer/test/app-auto-update.test.js` | standard (gpt / gpt-6.1-terra) | `wc-e2552a8c5239-worker-2` | `node --test viewer/test/app-settings.test.js`; `node --test viewer/test/app-auto-update.test.js`; `node --test machine/test/name-guard.test.js` | done |
-| T3 | Settings page Updates category UI matching mobile & desktop mockups + Playwright spec & screenshots | `viewer/pages/settings.js`, `viewer/pages/settings.css`, `viewer/test/app-updates.spec.js`, `viewer/test/app-settings.spec.js` | standard (claude / claude-sonnet-5-5) | `wc-e2552a8c5239-worker-3` | `npm --prefix viewer run test:browser -- app-updates.spec.js`; `npm --prefix viewer run test:browser -- app-settings.spec.js`; `node --test machine/test/name-guard.test.js` | in-progress |
+| T3 | Settings page Updates category UI matching mobile & desktop mockups + Playwright spec & screenshots | `viewer/pages/settings.js`, `viewer/pages/settings.css`, `viewer/test/app-updates.spec.js`, `viewer/test/app-settings.spec.js` | standard (claude / claude-sonnet-5-5) | `wc-e2552a8c5239-worker-3` | `npm --prefix viewer run test:browser -- app-updates.spec.js`; `npm --prefix viewer run test:browser -- app-settings.spec.js`; `node --test machine/test/name-guard.test.js` | done |
 
 ## Log
 
@@ -468,3 +468,8 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
 - 2026-11-30 — Choice: T2, viewer/app/auto-update.js: A transport failure during manual check or run returns the refreshed status payload so the UI can display the existing machine-unreachable state.
 - 2026-11-30 — Choice: T2, viewer/app/auto-update.js: Timestamp tracking compares all three persisted timestamps together so a change in any one advances the revision.
 - 2026-11-30 — T2 accepted (band: bigger-scout): merged `wc-e2552a8c5239-w2` (`viewer/app/settings.js`, `viewer/app/auto-update.js`, `viewer/app/hub.js`, `viewer/app/routes.js`, `viewer/server.js`, `viewer/AGENTS.md`, `viewer/app/API.md`, `viewer/test/app-settings.test.js`, `viewer/test/app-auto-update.test.js`); validation passed (`app-settings.test.js` 31/31, `app-auto-update.test.js` 7/7, `name-guard.test.js` 2/2).
+- 2026-11-30 — Choice: T3, viewer/pages/settings.js: alert titles are "Update stopped" (run/refused), "Update check failed" (check), and "Update status unavailable" (status); not-serving and timeout notices have no title.
+- 2026-11-30 — Choice: T3, viewer/pages/settings.js: mid-turn banner placed under status card with agent count, optional "Working in:" line, Cancel then Update anyway; leaving category drops watch/confirmation and returning mid-update restarts watch.
+- 2026-11-30 — Choice: T3, viewer/pages/settings.js: 90s timeout headline reads "Wheelchair has not come back" and stops status reads until action or category reopen; `machine_unreachable` on run starts 90s reconnect immediately; Update now stays enabled when up to date; preference saves show "Saved" in page note.
+- 2026-11-30 — Choice: T3, viewer/pages/settings.css & viewer/test/app-updates.spec.js: pill switch matches mockup with `--line-2` off state; screenshots write to `WC_SHOTS_DIR` when set.
+- 2026-11-30 — T3 accepted (band: bigger-scout): posted mobile & desktop screenshot image cards; merged `wc-e2552a8c5239-w3` (`viewer/pages/settings.js`, `viewer/pages/settings.css`, `viewer/test/app-updates.spec.js`); updated `viewer/test/app-settings.spec.js` for 9th category (`updates`).
