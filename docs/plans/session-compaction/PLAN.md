@@ -435,3 +435,5 @@ flowchart TD
 - 2026-11-30 — R1-1 accepted (band: scout): startup defers event spool delivery until HTTP server is listening; regression test added.
 - 2026-11-30 — Choice: R1-2, viewer/test/app-compaction.test.js: used a direct route fixture to control pending machine responses without modifying shared test helpers.
 - 2026-11-30 — R1-2 accepted (band: scout): `raw()` / `POST /v1/sessions/:name/keys` returns `{ ok: true, compacting }` and hub `/keys` skips `turn_ended = false` only when `sent?.compacting` is true; regression tests added. Starting Attempt 2 verification.
+- 2026-11-30 — Choice: R2-1, machine/test/session-compaction.test.js: used a simulated serialized hub with a real machine HTTP handler to reproduce the lock cycle without starting a separate hub service.
+- 2026-11-30 — R2-1 accepted (band: scout): `finishCompaction(..., { wait: false })` defers `emitEvent` via `setImmediate` in `stop()` / `stopFatal()`, `stopSession()` clears `compacting`, `machine/API.md` updated, and deadlock regression test added. Starting Attempt 3 verification.
