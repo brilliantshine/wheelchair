@@ -1,5 +1,8 @@
 # Map: project instruction delivery
 
+> **Stale at `6388cdf1e9bcff6ff04d22aa256328ea439405a7`:** covered files changed since the checked commit below. Current instruction delivery and assistant boundaries were rechecked in [wheelchair-guide MAP](../plans/wheelchair-guide/MAP.md); other claims below are historical and require rechecking before reuse. In particular, project leads and current assistant settings actions postdate or change this account (`viewer/app/sessions.js:453`, `protocol/app/assistant.md:31`, `protocol/app/project-lead.md:1`).
+
+
 Checked against: `74f97719b6fe61f44570daee804f939d7565b96d` (origin/main). Files covered: `machine/service.js`, `machine/lib/aside-turns.js`, `connectors/common.js`, `connectors/{claude,codex,agy,kimi,pi}/machine.js`, `viewer/app/sessions.js`, `protocol/app/{AGENTS,lead,sub-lead,worker,reviewer,verifier,mapper,designer,aside,cards}.md`, `CONTRIBUTING.md`.
 
 ```text
