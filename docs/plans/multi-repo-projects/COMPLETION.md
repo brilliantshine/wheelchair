@@ -120,3 +120,9 @@ Attempt 3 verifiers: `claude / claude-opus-5-5` reported `PASS` (364/364 browser
   - `viewer/app/wc.js`: skip `-m`/`--message` values in `takeRepo` so literal `--repo` commit messages are preserved.
   - `protocol/app/verifier.md`: specify `git -C <primary> rev-parse HEAD` for the first `COMMIT:` line on multi-repo threads.
   - Validated: `node --test viewer/test/multi-repo-projects.test.js viewer/test/app-permit.test.js viewer/test/project-lead.test.js viewer/test/app-settings.test.js viewer/test/protocol-rules.test.js` (160/160 pass).
+
+### Remediation 4 (after full-run failure on `0d7fef48`)
+
+- Full run (`bash test-support/full-run.sh`) on `0d7fef48` passed 7/8 suites (`viewer-browser`, `machine`, `test-support`, `sensitivity`, `codex`, `install`, `sudo-helper`) and failed 1 test in `viewer-node`: `viewer/test/app-done-gate.test.js:49` expected `/invalid or missing field: head/` when `done` omits `head` on a single-repo card.
+- Fixed `viewer/app/card.js:230` to return `'invalid or missing field: pr_url'` / `'invalid or missing field: head'` when `card.prs === undefined`, keeping `'provide either pr_url and head or prs'` when `prs` is combined with `pr_url`/`head`.
+- Validated: `node --test viewer/test/app-done-gate.test.js viewer/test/multi-repo-projects.test.js viewer/test/app-settings.test.js`.
