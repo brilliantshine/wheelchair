@@ -366,7 +366,7 @@ html[data-theme-mode="light"] .activity-trail { stroke-opacity: .75; }
 .package-title { display: flex; align-items: center; gap: 8px; }
 .package-title .title { font-weight: 600; text-decoration: none; color: var(--ink); }
 .package-info { min-width: 0; }
-.package-toggle { border: 0; padding: 0; background: transparent; color: var(--blue); cursor: pointer; }
+.package-toggle { border: 0; padding: 0; background: transparent; color: var(--accent-text); cursor: pointer; }
 .package-count { font-size: 11px; color: var(--dim); }
 .package-members { list-style: none; margin: 0 0 0 18px; padding: 0 0 0 8px; border-left: 1px solid var(--line-2); }
 .package-archived { opacity: .55; }

@@ -1944,9 +1944,11 @@
       // Read before or during a verification change: the next poll has the newer value.
       if (data && (verifySaving || seq !== verifySeq)) return;
       if (out.thread.package || out.thread.package_of) {
+      try {
       const [summaryResponse, featureResponse] = await Promise.all([fetch(API + '/threads?view=list'), fetch(API + '/features')]);
       if (featureResponse.ok) { const features = await featureResponse.json(); const nextStages = {}; for (const key of ['idea', 'planning', 'review', 'building', 'verifying', 'done']) for (const f of features[key] || []) nextStages[f.id] = key[0].toUpperCase() + key.slice(1); if (JSON.stringify(packageStages) !== JSON.stringify(nextStages)) sigs.pinned = null; packageStages = nextStages; }
       if (summaryResponse.ok) { const next = (await summaryResponse.json()).threads || []; const related = list => list.filter(x => x.id === id || x.id === out.thread.package_of || x.package_of === id); if (JSON.stringify(related(next)) !== JSON.stringify(related(packageSummaries))) { sigs.head = null; sigs.pinned = null; } packageSummaries = next; }
+      } catch { /* keep the last package data; the next poll retries */ }
       }
       data = out; showError('');
       const key = out.thread.handed_off && JSON.stringify(out.thread.handed_off);
