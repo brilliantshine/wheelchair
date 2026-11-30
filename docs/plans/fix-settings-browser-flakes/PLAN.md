@@ -212,6 +212,7 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Implement Spec §1, §2, §3a–3d to stabilize the six flaky Settings browser tests under parallel load | `viewer/test/app-settings.spec.js` | standard / gpt-6.1-terra | `wc-cfef085b7bc2-worker` | Chromium slow-upload ×5, Firefox phone layout ×5, full `app-settings.spec.js`, 3× concurrent Chromium+Firefox ×5 | in progress |
 
 ## Log
 
