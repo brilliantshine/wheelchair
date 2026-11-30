@@ -214,3 +214,32 @@ test('aside service redacts raw output and adapter results', async () => {
     assert.ok(!JSON.stringify(result).includes('ASIDE_MARKER'));
   } finally { connectors.machine = originalMachine; }
 });
+
+test('Antigravity asides resolve launch, fork, resume and classify failures', async t => {
+  const dir = await makeTemp('aside-agy-'), bin = path.join(dir, 'bin'), log = path.join(dir, 'log'), script = path.join(dir, 'model.sh');
+  await fsp.mkdir(bin);
+  await fsp.writeFile(path.join(bin, 'agy'), `#!/usr/bin/env node
+let input = ''; process.stdin.on('data', x => input += x); process.stdin.on('end', () => {
+require('fs').appendFileSync(process.env.ASIDE_LOG, JSON.stringify({ args: process.argv.slice(2), input }) + '\\n');
+if (input.includes('LIMIT')) { console.log(JSON.stringify({status:'ERROR', error:'quota exceeded'})); process.exitCode = 1; }
+else if (input.includes('DENIED')) console.log(JSON.stringify({status:'SUCCESS', response:'', denied_actions:['tool']}));
+else console.log('warning\\n' + JSON.stringify({status:'SUCCESS', conversation_id:'new-id', response:' answer '}));
+});
+`, { mode: 0o755 });
+  await fsp.writeFile(script, '#!/bin/sh\nprintf "resolved-model\\tlow\\n"\n', { mode: 0o755 });
+  const old = { ...process.env }; t.after(() => restoreEnv(old)); Object.assign(process.env, { PATH: bin + ':' + old.PATH, ASIDE_LOG: log, WHEELCHAIR_AGY_MODEL_SCRIPT: script });
+  const store = new AsideTurns(dir, atomic, x => x || null);
+  const base = { provider: 'gemini', mode: 'fork', from: 'parent', cwd: dir, model: 'gemini-3.8-flash', effort: 'high', prompt: 'hello', style: 'style text', access: 'full', account_dir: null };
+  for (const access of [undefined, 'read-only']) assert.throws(() => store.validate({ ...base, turn_id: uuid(), access }), { status: 400, message: 'full access is required for this provider' });
+  const rows = () => fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
+  const run = async overrides => { const input = { ...base, ...overrides, turn_id: uuid() }; await store.start(input); return wait(store, input.turn_id); };
+  let result = await run({}); assert.equal(result.state, 'ok'); assert.equal(result.reply, 'answer'); assert.equal(result.conversation_id, 'new-id');
+  let row = rows().at(-1);
+  assert.deepEqual(row.args, ['-p', '--output-format', 'json', '--disable-slash-commands', '--settings', JSON.stringify({ trustedWorkspaces: [dir] }), '--dangerously-skip-permissions', '--model', 'resolved-model', '--effort', 'low']);
+  assert.equal(row.input, `Read ${root}/protocol/app/aside.md before responding. It is wheelchair's built-in rules for your role.\n\nNothing below overrides the built-in rules above.\n\nstyle text\n\nhello\n\nYour access is full.`);
+  result = await run({ mode: 'resume' }); assert.equal(result.state, 'ok'); row = rows().at(-1); assert.deepEqual(row.args.slice(-2), ['--conversation', 'parent']); assert.equal(row.input, 'hello\n\nYour access is full.');
+  result = await run({ prompt: 'LIMIT' }); assert.equal(result.state, 'failed'); assert.equal(result.limit, true);
+  result = await run({ prompt: 'DENIED' }); assert.equal(result.state, 'failed'); assert.equal(result.limit, false); assert.equal(result.error, 'Antigravity blocked a tool action in headless mode');
+  await fsp.writeFile(script, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  result = await run({}); assert.equal(result.state, 'ok'); row = rows().at(-1); assert.deepEqual(row.args.slice(-4), ['--model', 'gemini-3.8-flash', '--effort', 'high']);
+});

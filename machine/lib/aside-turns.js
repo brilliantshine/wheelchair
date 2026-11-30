@@ -62,6 +62,8 @@ class AsideTurns {
     if (!uuid(i.turn_id)) bad('invalid turn_id');
     const adapter = forProvider(i.provider);
     if (!adapter) bad('invalid provider');
+    const manifest = connectors.byProvider(i.provider);
+    if (manifest?.asideRequiresFullAccess && i.access !== 'full') bad('full access is required for this provider');
     if (!['fork', 'resume'].includes(i.mode)) bad('invalid mode');
     if (typeof i.from !== 'string' || !i.from.trim()) bad('from is required');
     if (adapter.asideNewId && i.mode === 'fork' && !uuid(i.new_id)) bad('invalid new_id');
@@ -114,12 +116,12 @@ class AsideTurns {
     const onSpawn = child => { t.pid = child.pid || null; t.pid_start = child.pid ? this.proc.start(child.pid) : null; this.save().catch(() => {}); };
     const timer = setTimeout(() => { if (t.state === 'running') { if (t.pid) this.proc.kill(t.pid); this.finish(t, { state: 'failed', error: 'took too long' }).catch(() => {}); } }, this.timeoutMs);
     try {
-      const prepared = adapter.asidePrepare ? await adapter.asidePrepare(runChild, onSpawn) : { servers: [] };
+      const prepared = adapter.asidePrepare ? await adapter.asidePrepare(runChild, onSpawn, i) : { servers: [] };
       if (prepared.error) return await this.finish(t, { state: 'failed', error: redact(adapter, prepared.error) });
-      const servers = prepared.servers;
+      const servers = prepared.servers || [];
       if (t.state !== 'running') return;
       const message = i.access ? `${i.prompt}\n\nYour access is ${i.access}.` : i.prompt;
-      const r = await runChild(adapter.asideArgv(i, { prompt, servers }), adapter.asideMessage ? adapter.asideMessage(i, prompt, message) : message, onSpawn);
+      const r = await runChild(adapter.asideArgv(i, { prompt, servers, prepared }), adapter.asideMessage ? adapter.asideMessage(i, prompt, message) : message, onSpawn);
       if (t.state !== 'running') return;
       const result = adapter.asideResult(i, { ...r, out: redact(adapter, r.out), err: redact(adapter, r.err) });
       if (result.reply !== undefined) result.reply = redact(adapter, result.reply);
