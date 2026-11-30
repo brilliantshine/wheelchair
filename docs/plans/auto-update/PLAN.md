@@ -15,20 +15,12 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: How should periodic checks and automatic updates work?
-- **Context:** Collin wants an auto-update setting with an "Update now" button and wasn't sure yet about periodic checks. Because installing an update restarts the viewer and machine services, the behavior of the timer and the toggle shapes the whole update loop.
+### Q2: When should automatic updates wait, and what should Update now do if agents are active?
+- **Context:** `install.sh` restarts `wheelchair-viewer` and `wheelchair-machine`. Systemd (`KillMode=process`) and launchd (`AbandonProcessGroup`) keep tmux agent processes alive, but restarting the services briefly disconnects the app and interrupts in-flight turns/HTTP calls. Open threads keep live lead sessions waiting even when idle.
 - **Options:**
-  1. Check periodically and auto-update when idle (when Auto-update is on, check on a schedule and install automatically when idle; when off, manual via Update now)
-  2. Check periodically and notify only (always wait for Update now to install)
-  3. No background timer (only check when opening Settings or pressing Update now)
-- **Recommendation:** Option 1 (Check periodically and auto-update when idle).
-
-### Q2: What should happen if sessions or agents are running when an update wants to restart wheelchair?
-- **Context:** `install.sh` restarts `wheelchair-viewer` and `wheelchair-machine`. Systemd uses `KillMode=process` and launchd uses `AbandonProcessGroup`, so tmux sessions survive, but restarting interrupts in-flight HTTP calls and briefly disconnects the UI.
-- **Options:**
-  1. Auto-updates wait until no agent is mid-turn (idle); "Update now" warns if sessions are busy and lets you proceed or wait.
-  2. Restart immediately whenever an update is triggered (auto or manual).
-  3. Block all updates while any session is live.
+  1. Wait for active turns to finish (auto-updates run once no agent is actively working a turn; waiting threads are fine; Update now warns and asks to confirm if an agent is mid-turn).
+  2. Wait until all sessions are stopped (auto-updates only run when zero live sessions exist; Update now asks to confirm).
+  3. Restart right away (no waiting for active turns on auto or manual updates).
 - **Recommendation:** Option 1.
 
 ### Q3: Should updates roll out to all reachable registered machines or only the hub?
@@ -58,8 +50,8 @@ time as they appear, and emptied before Stage 1 exits.
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---|---|---|---|
-| 1 | 2026-11-30 | How `install.sh` behaves non-interactively during a self-update when `wheelchair-machine` or `wheelchair-viewer` invokes it (restarting its own service mid-script) | no | pending |
-| 2 | 2026-11-30 | How `git` updates a canonical clone cleanly across branch (`main`) and release tags (`v*`) without losing uncommitted changes or failing on detached HEAD | no | pending |
+| 1 | 2026-11-30 | How `install.sh` behaves non-interactively during a self-update when `wheelchair-machine` or `wheelchair-viewer` invokes it (restarting its own service mid-script) | no | investigating |
+| 2 | 2026-11-30 | How `git` updates a canonical clone cleanly across branch (`main`) and release tags (`v*`) without losing uncommitted changes or failing on detached HEAD | no | investigating |
 
 ## Decision Log
 
@@ -67,10 +59,14 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 | # | Decision | Rationale | Source |
 |---|---|---|---|
+| 1 | Periodic checks and automatic installation when idle: when Auto-update is enabled, wheelchair checks on a periodic schedule and automatically installs available updates when idle; when disabled, updates are manual via the "Update now" button. | Gives the Auto-update toggle a clear purpose, keeps wheelchair up to date automatically, and preserves manual control via "Update now". | user |
 
 ## Spec
 
-To be filled as decisions land.
+### Settings & Schedule (in progress)
+- **Auto-update toggle** (`auto_update.enabled`, boolean, default `false` or to be defaulted): when enabled, wheelchair checks periodically (default interval: hourly) and installs available updates automatically once idle. When disabled, no automatic install runs; Collin can still check and trigger an update manually via **Update now**.
+- **Update channel** (`auto_update.channel`, `'main' | 'release'`): choose between pulling changes directly from `main` or waiting for a published release.
+- **Manual trigger**: an **Update now** button in Settings triggers an immediate update check and install (with confirmation if active turns are in progress, pending Q2).
 
 ## Accepted Risks
 
@@ -97,3 +93,4 @@ To be filled as decisions land.
 ## Log
 
 - 2026-11-30: `IDEA.md` confirmed (`mode: thorough`). Checked `session leads`: no overlapping active threads. Checked `gh release list`: real GitHub releases exist (`v0.1.0`, `v0.2.0`, `v0.3.0`).
+- 2026-11-30: Q1 answered — check periodically and auto-update when idle.
