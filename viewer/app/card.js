@@ -227,7 +227,11 @@ function validate(kind, card, role, options = {}) {
   for (const [key, check] of Object.entries(spec)) {
     if (!check(card[key])) return { ok: false, reason: `invalid or missing field: ${key}` };
   }
-  if (kind === 'done' && (card.prs === undefined ? !text(card.pr_url) || !/^[0-9a-f]{40}$/.test(card.head || '') : card.pr_url !== undefined || card.head !== undefined)) return { ok: false, reason: 'provide either pr_url and head or prs' };
+  if (kind === 'done') {
+    if (card.prs !== undefined && (card.pr_url !== undefined || card.head !== undefined)) return { ok: false, reason: 'provide either pr_url and head or prs' };
+    if (card.prs === undefined && !text(card.pr_url)) return { ok: false, reason: 'invalid or missing field: pr_url' };
+    if (card.prs === undefined && !/^[0-9a-f]{40}$/.test(card.head || '')) return { ok: false, reason: 'invalid or missing field: head' };
+  }
   if (kind === 'done' && card.verified === true && card.verification !== undefined) return { ok: false, reason: 'verified cannot be combined with verification' };
   if (['artifact', 'diagram'].includes(kind) && (card.format === 'mockup' ? !dimension(card.width) || !dimension(card.height) : card.width !== undefined || card.height !== undefined)) return { ok: false, reason: 'width and height are required only for mockup diagrams' };
   if (kind === 'stub' && card.duplicate !== undefined && card.adds_to === undefined) return { ok: false, reason: 'duplicate requires adds_to' };
