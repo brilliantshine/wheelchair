@@ -92,9 +92,9 @@ record has `merge_noticed_url` set (the existing merge poll, `viewer/app/threads
   items: [], finished_at: null }` in the same save that records the press, and unpins the
   thread's `deferred` and `progress` cards (the `idea` card stays pinned as the
   package's purpose; unpinned cards stay in the conversation). In the same step the hub withdraws the
-  thread's open `question` and `approval` cards (note "Became a package") and stops its
-  live mapper, designer and reviewer sessions, so a lead that dies right after the press
-  leaves nothing to clean up. A second
+  thread's open `question`, `approval` and `deferred` cards (note "Became a package"; a
+  withdrawn deferred card refuses pull-back presses as today), so no feature decision is
+  left open. The hub stops no sessions: the coordinator does (S3.1, S3.8). A second
   such press is refused like any answered card.
 - `protocol/app/lead.md` gains: an ask too big for one planned feature (it needs several
   pull requests that each stand on their own, not one feature plus hardening) gets an
@@ -113,7 +113,9 @@ record has `merge_noticed_url` set (the existing merge poll, `viewer/app/threads
 The coordinator keeps lead.md's rules on how to talk to Collin, cards, titles, lessons,
 archiving and other leads, and replaces its steps 1–10 with:
 
-1. Map only as much as a rough roadmap needs (a mapper is allowed; no plan review).
+1. On becoming a coordinator, stop any live designer or reviewer this thread started; a
+   running mapper may finish and its map feeds the roadmap. Map only as much as a rough
+   roadmap needs (a mapper is allowed; no plan review).
 2. Write a roadmap: ordered items, each a title in Collin's words, 2–5 lines of scope,
    and `needs` (earlier items whose merge it waits on). Save it with
    `wc.js package roadmap --file <json>`, which prints the new `rev`. Show it with a
@@ -137,11 +139,13 @@ archiving and other leads, and replaces its steps 1–10 with:
    member's card on its own initiative. Use `wc.js package` actions (S4); say in a visible
    reply what was done.
 7. Finishing: when the app says the package is finished, post a `package_done` card (S7).
-8. Restart: run `wc.js package status`, which returns the roadmap with `rev`,
+8. Restart: run `session list` and stop any live designer, reviewer or mapper (a mapper's
+   result would go to the dead lead; start a fresh one if the roadmap still needs it).
+   Run `wc.js package status`, which returns the roadmap with `rev`,
    `confirmed_rev`, `finished_at`, each item's state and member thread. If `rev` is 0, go to
    rule 2. If `confirmed_rev` differs from `rev`, re-post the confirmation card (unless one
    for that rev is still open). Otherwise run `open` for each unblocked item that has no
-   thread, and tell Collin about any unarchived member whose lead failed to start
+   thread, and tell Collin about any unarchived, not-done member with no live lead
    (offering to restart it). If `finished_at` is set, post `package_done`; the hub refuses
    a duplicate, which means it was already posted. Follow these rules, not lead.md's
    restart rules: no approval card, planning agent or review round is restarted.
@@ -175,7 +179,10 @@ package's coordinator may do that").
   item's member is merged. The refusal names the blocking items. `pollMerged` keeps
   checking archived threads that have `package_of` (same all-pull-requests rule as for
   any thread), so a member archived just before its merge was noticed still becomes
-  merged. An item that already has a thread is refused "already open". Otherwise, under
+  merged. An item whose member has any session is refused "already open"; an item whose
+  member exists but has no session (its first start failed before any session was
+  recorded, such as a failed preflight) is started again exactly as `openStub` would, with
+  no new record. Otherwise, under
   the coordinator's thread lock, the hub creates the member record like `createStub` does
   (same project, machine, `parent` = coordinator, `parent_title`, `depends_on_parent:
   false`, `package_of`, `package_item`, `context` = the generated summary below), sets the
@@ -224,6 +231,9 @@ package; its stubs stay ordinary stubs (not package members). Collin talks to it
 
 ### S7. `package_done` card and archiving (`cards-lead.md`, `viewer/app/card.js`, `viewer/app/threads.js`, `viewer/pages/thread.js`)
 
+- `cards-lead.md` documents `question.roadmap_rev` in the `question` section: lead-only,
+  used by a coordinator; a button press on the `confirm` option confirms that revision, a
+  typed answer never does.
 - `package_done`: lead-only, shown, not pinned. Fields: `title` (required), `shipped`
   (array of strings, one per member, required), `note` (optional). Refused unless
   `package.finished_at` is set, and refused ("already posted") when a `package_done` card
@@ -231,7 +241,8 @@ package; its stubs stay ordinary stubs (not package members). Collin talks to it
   the list.
 - Archiving a coordinator is refused (409 "this package still has unfinished parts:
   archive or merge them, or ask the coordinator to drop them") unless the package is
-  finished or has no confirmed roadmap. It never archives members. Member archiving is
+  finished and its `package_done` card is posted, or has never had a roadmap confirmed
+  (`confirmed_rev` is null). It never archives members. Member archiving is
   unchanged.
 
 ### S8. Threads sidebar (`viewer/pages/threads.js`, thread summaries in `viewer/app/views.js`/`routes.js`)
@@ -310,7 +321,8 @@ New tests, each run on its own:
   S10 `package_items` shape; Start building refused after conversion and conversion
   refused after Start building; confirmation by button label only; open route refused for
   members; failed member start recovered by restart with its summary; conversion
-  withdraws questions and approval and stops planning sessions; duplicate `package_done`
+  withdraws question, approval and deferred cards; `open` restarts a zero-session member
+  without a new record; coordinator archive refused before `package_done`; duplicate `package_done`
   refused; empty roadmap refused; archived member's merge noticed.
 - `node --test viewer/test/project-lead.test.js viewer/test/app-agents.test.js viewer/test/app-thread-list.test.js viewer/test/app-new-stub.test.js` (existing, unchanged behaviour).
 - `npm --prefix viewer run test:browser -- app-packages.spec.js` (new): sidebar package
@@ -333,6 +345,7 @@ New tests, each run on its own:
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| A hub crash between writing a new member and linking it to its roadmap item can leave an unlinked member and a duplicate on retry | Rare path (crash in a sub-second window) | review-round-4 |
 | A member archived after its pull request merged but before its `done` card was accepted is never seen as merged, so items needing it stay waiting | Rare path; the coordinator's roadmap-change card lets Collin drop the need | review-round-3 |
 
 ## Review Rounds
@@ -428,6 +441,16 @@ New tests, each run on its own:
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| mechanics | major | Partial session stop at conversion | upheld | Cut: hub stops nothing; coordinator stops designer/reviewer (S3.1, S3.8) |
+| mechanics | major | Zero-session member after failed preflight can't be recovered | upheld | S4 `open` restarts a member with no session |
+| mechanics | major | Old deferred card's pull-back stays live | upheld | S2 withdraws `deferred` at conversion |
+| mechanics | major | Archive possible before `package_done` | upheld | S7 requires `package_done` posted |
+| mechanics | major | Rare path: hub exit between member write and roadmap link duplicates a member | accepted-risk | Rare path (crash in a sub-second window between two writes) |
+| mechanics | minor | Mapper result goes to a dead coordinator | upheld | S3.8 stops and restarts the mapper |
+| mechanics | minor | `roadmap_rev` not in cards-lead.md | upheld | S7 bullet |
+| intent | minor | Restart can't tell failed start from idle lead | upheld | S3.8: "no live lead and not done" |
+| intent | minor | Stopping the mapper at conversion wastes it | upheld | S2: mapper keeps running |
+| intent | minor | "No confirmed roadmap" ambiguous for archive | upheld | S7: `confirmed_rev` is null |
 
 ## Implementation Tasks
 
