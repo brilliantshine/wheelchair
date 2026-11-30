@@ -452,7 +452,7 @@ Required tools:
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky — `install/bootstrap.sh` (Spec §1) and fixtures `install/test/bootstrap-test.sh` + invocation from `install/test/run.sh` (Spec §3) | `install/bootstrap.sh`, `install/test/bootstrap-test.sh`, `install/test/run.sh` (invocation only) | standard / gpt-6.1-terra | wc-7d75f32df197-worker | Spec §5 commands | in progress |
+| T1 | tricky — `install/bootstrap.sh` (Spec §1) and fixtures `install/test/bootstrap-test.sh` + invocation from `install/test/run.sh` (Spec §3) | `install/bootstrap.sh`, `install/test/bootstrap-test.sh`, `install/test/run.sh` (invocation only) | standard / gpt-6.1-terra; attempt 2: standard / gpt-6.1-terra, effort xhigh (rung 1: rewritten brief + effort step after attempt 1 hit the fails-twice guardrail with tests 7 failing and many §3 sub-cases missing) | wc-7d75f32df197-worker (attempt 1, blocked); wc-7d75f32df197-worker-3 (attempt 2) | Spec §5 commands | in progress |
 | T2 | README Quick install / Manual setup / After install split and pointers; `AGENTS.md` `install/` router row (Spec §2) | `README.md`, `AGENTS.md` | standard / gpt-6.1-terra (asked for claude; hub fell back to gpt) | wc-7d75f32df197-worker-2 | grep checks + `pick-tests.js` commands | done |
 
 ## Log
@@ -480,3 +480,4 @@ Required tools:
 - 2026-11-30 — Choice: T2, README.md Quick install: WSL2 named only in the "untested" sentence; Apple Silicon worded "installs Homebrew if needed"; `--dir` shown inline as `bash "$t" --dir <path>`.
 - 2026-11-30 — Choice: T2, AGENTS.md `install/` row: `bootstrap.sh` listed first, `test/bootstrap-test.sh` after `test/run.sh`.
 - 2026-11-30 — T2 accepted (band: scout): Spec §2 items present, cross-references fixed, only `README.md` and `AGENTS.md` changed; worker reported 1 of the 4 choices, scout listed the rest.
+- 2026-11-30: T1 attempt 1 came back blocked (fails-twice guardrail; Test 7 apt failing, several §3 sub-cases missing, `run.sh` not run). Not merged. Rewrote brief (lists defects and missing sub-cases, clarifies the stop rule applies only after the work is believed complete) and started attempt 2 at standard with effort xhigh.
