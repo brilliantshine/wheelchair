@@ -93,7 +93,7 @@ test('archived coordinator group and package node navigation', async ({ page }) 
   await ctx.patch(coordinator.id, t => { t.archived = false; });
   await page.goto(`${ctx.server.url}/app/agents?lead=${coordinator.id}`);
   await expect(page.locator('.package-item')).toHaveCount(2);
-  const before = page.url(); await page.locator('.package-item').filter({hasText:'Unopened item'}).dblclick(); expect(page.url()).toBe(before);
+  const before = page.url(); await page.locator('.package-item').filter({hasText:'Unopened item'}).dblclick(); await page.waitForTimeout(500); expect(page.url()).toBe(before);
   await page.locator(`.package-item[data-thread="${member.id}"]`).dblclick();
   await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + member.id));
 });
