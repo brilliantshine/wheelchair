@@ -13,6 +13,7 @@ agents own neither tmux nor the machine secret.
 | `lib/harness-recipes.js`, `lib/harness-install.js` | Harness install recipes and detached jobs, persisted state, setup and validation. |
 | `test/harness-install.test.js` | Harness install job and route coverage. |
 | `lib/projects.js` | Project discovery, duplicate checks, browsing, cloning and initialization. |
+| `lib/multi-repo.js` | Multi-repo validation, discovery, workspace helpers and changed-repo inspection. |
 | `test/projects-setup.test.js` | Project setup and discovery tests. |
 | `lib/project-lead.js` | Project lead clone creation and serialized refresh from the project repository. |
 | `lib/try.js` | Folder-local Try records, checks, Git switches and metadata-only status. |
