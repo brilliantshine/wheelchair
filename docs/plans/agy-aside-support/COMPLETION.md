@@ -9,6 +9,9 @@ verified-by:
   - round: 2
     lane: "claude / claude-opus-5-5"
     checks: "gpt / gpt-6.1-terra, gpt-6-luna"
+  - round: 3
+    lane: "claude / claude-opus-5-5"
+    checks: "gpt / gpt-6.1-terra, gpt-6-luna"
 ---
 
 # Completion Report — Antigravity aside support
@@ -95,3 +98,29 @@ All targeted validation commands passed:
 - **Validation**:
   - `node --test viewer/test/app-snapshot.test.js viewer/test/app-asides.test.js viewer/test/char-hub-dispatch.test.js viewer/test/minimal-manifest.test.js` — 44/44 passed.
   - `node --test machine/test/name-guard.test.js` — 2/2 passed.
+
+## Full test suite (`full-run.sh`)
+
+Run on verified commit `b7a93279fd9a64efb5c833692bdd55ed58209202` after verification attempt 3 (`VERDICT: PASS`):
+
+```text
+commit b7a93279fd9a64efb5c833692bdd55ed58209202
+suite viewer-browser exit 1 seconds 559
+suite viewer-node exit 0 seconds 132
+suite machine exit 0 seconds 173
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 20
+suite install exit 0 seconds 43
+suite sudo-helper exit 0 seconds 9
+```
+
+### Failures confirmed already on `main` (`6350ecf14d5b58e701cfa31144840ce57ad739b4`)
+
+In `viewer-browser` (2015 passed, 43 skipped, 8 failed), all 8 failures are the same 4 midnight-crossing tests in `viewer/test/app-accounts.spec.js` (lines 617, 625, 632, 640 in both Chromium and Firefox), where `iso(2 * HOUR)` / `iso(3 * HOUR)` near midnight formats with a weekday prefix (`about Mon 01:45 AM` / `about Mon 02:45 AM`) instead of matching `/^Waiting for ..., about \d/`.
+
+Re-running `npm --prefix viewer run test:browser -- test/app-accounts.spec.js -g "lead waiting line"` on comparison commit `6350ecf14d5b58e701cfa31144840ce57ad739b4` reproduced the exact same 8 failures with the exact same error (`8 failed, 2 passed`, exit 1):
+- `[chromium]` & `[firefox]` `test/app-accounts.spec.js:617:3` (`Expected pattern: /^Waiting for GPT to refill, about \d/`, `Received string: "Waiting for GPT to refill, about Mon 02:50 AM"`)
+- `[chromium]` & `[firefox]` `test/app-accounts.spec.js:625:3` (`Expected pattern: /^Waiting for GPT to refill, about \d/`, `Received string: "Waiting for GPT to refill, about Mon 02:50 AM"`)
+- `[chromium]` & `[firefox]` `test/app-accounts.spec.js:632:3` (`Expected pattern: /^Waiting for room, about \d/`, `Received string: "Waiting for room, about Mon 02:50 AM"`)
+- `[chromium]` & `[firefox]` `test/app-accounts.spec.js:640:3` (`Expected pattern: /^Waiting for default to refill, about \d/`, `Received string: "Waiting for default to refill, about Mon 01:50 AM"`)
