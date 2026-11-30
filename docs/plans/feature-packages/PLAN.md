@@ -1,6 +1,6 @@
 ---
 slug: feature-packages
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-11-30
 ---
 
@@ -59,6 +59,24 @@ Terms: **coordinator** = the thread that became a package, and its lead. **Item*
 row of the roadmap. **Member** = the thread opened for an item. **Merged** = the member
 record has `merge_noticed_url` set (the existing merge poll, `viewer/app/threads.js`
 `pollMerged`, which also posts its `merged` card).
+
+```mermaid
+flowchart TD
+  A[Thread's lead finds the ask too big for one feature] --> B[Offer: take it on as a package]
+  B -->|Collin presses| C[Thread becomes the coordinator]
+  C --> D[Coordinator writes the list of member threads and their order]
+  D --> E{Collin presses Confirm?}
+  E -->|types or asks a change| D
+  E -->|yes| F[Coordinator opens every member whose prerequisites are merged]
+  F --> G[Members plan, build and open their own pull requests; Collin talks to them directly]
+  G --> H[App tells the coordinator: done, merged or archived]
+  H --> F
+  H --> I{Every member merged or archived?}
+  I -->|yes| J[Coordinator posts Package finished]
+  J --> K[Collin can archive the coordinator]
+  D -.->|Collin drops the package| L[Stop: nothing new opens; archive running members]
+  L --> K
+```
 
 ### S1. Data model (`viewer/app/threads.js`, `viewer/app/state.js`)
 
@@ -557,3 +575,5 @@ New tests, each run on its own:
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+Ready check 2026-11-30: hub and machine service answer `session list`; claude, codex and gh installed, gh logged in; `codex/preflight.sh` passed.
