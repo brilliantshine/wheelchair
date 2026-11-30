@@ -6,7 +6,7 @@ agents own neither tmux nor the machine secret.
 
 | File | Role |
 |---|---|
-| `service.js` | Dependency-free Node HTTP service, session registry, tmux/git boundary, worktrees (each new one links the clone's installed `node_modules` and lists the links in git's exclude file; `from_remote_branch` builds one at an exact pushed commit), the hub-only `/v1/handoff` actions (claims, branch inspection, kill/running) and durable archive markers, readiness, transcript copies, and durable spools. |
+| `service.js` | Dependency-free Node HTTP service, session registry, tmux/git boundary, worktrees (each new one links the clone's installed `node_modules` and lists the links in git's exclude file; `from_remote_branch` builds one at an exact pushed commit), `/v1/agent/{assistant,project-lead,package}` relays, role prompt composition including the package coordinator layer, the hub-only `/v1/handoff` actions (claims, branch inspection, kill/running) and durable archive markers, readiness, transcript copies, and durable spools. |
 | `update-runner.js` | Detached self-update runner and shared Git safety checks; records update results and scrubs tokens from logs. |
 | `test/update.test.js` | Update endpoints and detached runner tests against isolated repositories. |
 | `../connectors/` (see its [README](../connectors/README.md)) | Every tool's commands, login folders, hook translation and usage parsing live in `connectors/<cli>/machine.js`; the service loads them through `connectors/index.js`. |
