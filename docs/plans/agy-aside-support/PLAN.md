@@ -1,6 +1,6 @@
 ---
 slug: agy-aside-support
-status: ready-for-review
+status: approved
 created: 2026-11-29
 ---
 
@@ -32,7 +32,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 5 | Start a fresh Antigravity conversation per aside seeded with a bounded excerpt of the main thread's conversation up to the selected message, then resume that new aside conversation ID on follow-ups. | Keeps the live lead's conversation completely isolated since `agy` has no native fork flag. | user |
 | 6 | Require Full access in Settings for Antigravity asides; refuse read-only Antigravity asides cleanly on both the hub and machine service. Updated `IDEA.md` "What good looks like" to match. | `agy` lacks a read-only filesystem sandbox or tool-restriction flag, so requiring Full access avoids a false promise of read-only enforcement. | idea-change |
 | 7 | Clarify that omitting `--add-dir` skips Wheelchair's generated plugin while global/workspace Antigravity MCP servers remain reachable in full-access asides (Accepted Risk); keep already-accepted turns polling by `turn_id` even if Settings switches back to Read only, blocking only new turns and unaccepted `404` dispatches. | `agy` has no CLI flag to suppress global/workspace MCP discovery, and polling accepted turns prevents lost replies or duplicate runs when a POST response is dropped. | review-round-1 |
-| 8 | Add a provider-neutral note to `protocol/app/aside.md` (and clarify the seed-block header) stating that when an aside starts with a `[Main thread context ...]` excerpt block, it only holds a partial text excerpt without tool output or files the lead read, so it should read files in the workspace to fill gaps instead of guessing. | Satisfies `CONTRIBUTING.md:17` and prevents seeded asides from assuming they hold a full copy of the lead's tool history. | review-round-2 |
+| 8 | Add a provider-neutral note to `protocol/app/aside.md` (and clarify the seed-block header) stating that when an aside's first message includes a `[Main thread context ...]` excerpt block, it only holds a partial text excerpt without tool output or files the lead read, so it should read files in the workspace to fill gaps instead of guessing. | Satisfies `CONTRIBUTING.md:17` and prevents seeded asides from assuming they hold a full copy of the lead's tool history. | review-round-2 |
 
 ## Spec
 
@@ -44,6 +44,20 @@ Because `agy` has no native conversation fork flag and no read-only tool-restric
 1. Antigravity asides **require `aside_access === 'full'` in Settings**, enforced on both the hub (`viewer/app/asides.js`) and the machine service (`machine/lib/aside-turns.js`).
 2. Each Antigravity aside starts a **fresh headless `agy -p` conversation** seeded with a bounded excerpt of the main thread's chat history up to the anchored message, then resumes that new aside conversation ID on follow-up turns.
 
+```mermaid
+flowchart TD
+  A[User opens an Antigravity side conversation] --> B{Settings has Full access?}
+  B -- no --> C[Refuse with message to enable Full access]
+  B -- yes --> D[Snapshot bounded main-thread excerpt up to selected message]
+  D --> E[Queue first turn and check Full access before dispatch]
+  E --> F[Run fresh headless Antigravity turn with role rules and excerpt on stdin]
+  F --> G[Save returned conversation ID and reply]
+  G --> H[Follow-up turn]
+  H --> I{Settings still Full access?}
+  I -- no --> J[Mark aside failed and keep pending message for retry]
+  I -- yes --> K[Resume saved Antigravity conversation ID without re-sending excerpt]
+```
+
 ### 1. Connector Contract, Manifest, Registry, Protocol, and API Docs
 
 **Files:**
@@ -52,6 +66,7 @@ Because `agy` has no native conversation fork flag and no read-only tool-restric
 - `connectors/agy/manifest.js`
 - `connectors/registry.json` (regenerated via `node connectors/export.js`)
 - `protocol/app/aside.md`
+- `protocol/app/AGENTS.md`
 - `viewer/app/API.md`
 - `machine/API.md`
 
@@ -59,6 +74,7 @@ Because `agy` has no native conversation fork flag and no read-only tool-restric
 1. Add two optional boolean manifest fields to `connectors/contract.js` (`validateManifest` and header comment) and document them in `connectors/README.md` ("Behaviour flags and the rest" and "Aside members"):
    - `asideRequiresFullAccess`: boolean, defaulted `false`. Allowed only when `capabilities.aside` is `true`; if present when `capabilities.aside` is `false`, `validateManifest` throws `${m.cli}: asideRequiresFullAccess`.
    - `asideSeedContext`: boolean, defaulted `false`. Allowed only when `capabilities.aside` is `true`; if present when `capabilities.aside` is `false`, `validateManifest` throws `${m.cli}: asideSeedContext`.
+   - Also update `connectors/README.md:134-139` ("Aside members") to document the 3rd `input` argument passed to `asidePrepare(runChild, onSpawn, input)` and the `prepared` property passed in `asideArgv(input, context)`.
 2. Update `connectors/agy/manifest.js`:
    - Set `capabilities.aside: true`.
    - Add `asideParentField: "agy_conversation_id"`.
@@ -66,8 +82,11 @@ Because `agy` has no native conversation fork flag and no read-only tool-restric
    - Add `asideSeedContext: true`.
 3. Regenerate `connectors/registry.json` with `node connectors/export.js` so `node connectors/export.js --check` exits 0.
 4. Keep `viewer/app/providers.js` shape unchanged (`PROVIDERS.gemini.asideFork` automatically becomes `true` from `m.capabilities.aside`).
-5. Update `protocol/app/aside.md`:
-   - In the opening paragraph (around lines 4–6) and "Each message" (around line 22), add a provider-neutral rule: when the first message starts with a `[Main thread context ...]` excerpt block instead of a native forked history, you only have that text excerpt (without tool output, briefs, or files the lead read); do not guess missing details—read files in the workspace to fill gaps (and still never ask the user to re-explain what is already in the excerpt).
+5. Update `protocol/app/aside.md` and `protocol/app/AGENTS.md`:
+   - In `protocol/app/aside.md` opening paragraph (around lines 4–6) and "Each message" (around lines 17–22), add a provider-neutral rule:
+     - When your first message includes a `[Main thread context ...]` excerpt block instead of a native forked history, you only have that text excerpt (without tool output, briefs, or files the lead read); do not guess missing details—read files in the workspace to fill gaps (and still never ask the user to re-explain what is already in the excerpt).
+     - Update the "Each message" header description (`protocol/app/aside.md:17-20`) to allow the optional `[Main thread context ...]` excerpt block before the `[wc:aside ...]` header line on a seeded first turn.
+   - Update `protocol/app/AGENTS.md:21` so the `aside.md` row describes an aside as a copy or seeded excerpt of the lead's conversation (read-only by default, full access when enabled).
 6. Update HTTP contract docs:
    - `viewer/app/API.md:14` (`POST /threads/:id/asides`): state that Kimi Code sessions return `400`, and providers that require full access (Antigravity) return `400` unless Settings has `aside_access: "full"` (also removing the stale mention of OpenRouter returning `400`).
    - `machine/API.md:24` (`POST /v1/aside-turns`): note that `access: "full"` also runs Antigravity with `--dangerously-skip-permissions`, and providers declaring `asideRequiresFullAccess` (Antigravity) reject requests without `access: "full"` with `400`.
@@ -105,7 +124,7 @@ Because `agy` has no native conversation fork flag and no read-only tool-restric
        - Otherwise, an omission prefix will be prepended, so budget `const budget = Math.max(0, maxChars - OMISSION.length)`.
        - Collect entries walking backward from the last entry into `selected` as long as joining them with `'\n\n'` stays `<= budget`.
        - Reverse `selected` back into **chronological order** (oldest retained message first, anchored message last).
-       - If `selected` is empty (meaning the anchored message alone exceeds `budget`), set the body to `entries[entries.length - 1].slice(-budget)`.
+       - If `selected` is empty (meaning the anchored message alone exceeds `budget`), set the body to `budget > 0 ? entries[entries.length - 1].slice(-budget) : ''`.
        - Return `OMISSION + body` (guaranteed length `<= maxChars` when `maxChars >= OMISSION.length`).
    - In `create(hub, thread, input)`:
      - When `manifest?.asideSeedContext` is true, compute `seed_context = buildSeedContext(chat.items, input.message_id)` and store `seed_context` on the new aside record (omit for providers without `asideSeedContext`).
@@ -242,6 +261,8 @@ npm --prefix viewer run test:browser -- test/app-asides.spec.js
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | Global (`~/.gemini/config/mcp_config.json`) or workspace-discovered Antigravity MCP servers remain reachable during full-access Antigravity asides even though Wheelchair omits its `--add-dir` project-tools plugin. | `agy` has no CLI flag to suppress global or workspace MCP discovery, and Antigravity asides explicitly require Full access in Settings (Decision 6). | review-round-1 |
+| Running a newer hub against an outdated remote `wheelchair-machine` service that does not yet support Antigravity asides could leave an Antigravity aside retrying `400 invalid provider` in `call()`. | Rare path (`realism.md`): requires version skew between hub and a remote machine (`./install.sh` upgrades both services together and `ready.js` flags version mismatches), and matches pre-existing `call()` retry behavior for all providers. | review-round-3 |
+| Calling `buildSeedContext` with `maxChars <= OMISSION.length` (40 chars) cannot fit the omission marker within `maxChars`. | Rare path (`realism.md`): `maxChars` is hardcoded to `16000` in production; guarded `budget > 0` prevents `slice(-0)` returning the entire anchor. | review-round-3 |
 
 ## Check Once Built
 
@@ -290,12 +311,23 @@ npm --prefix viewer run test:browser -- test/app-asides.spec.js
 
 ### Round 3 — 2026-11-29
 
+**Lanes:** claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes.
+
 **Changed since Round 2:**
 - Decision 8, Spec §1.5 & §2.3: added provider-neutral partial-excerpt guidance in `protocol/app/aside.md` and clarified the `[Main thread context ...]` header.
 - Spec §1.6: added updates to `viewer/app/API.md:14` and `machine/API.md:24` documenting Antigravity aside support and its Full-access requirement.
 - Spec §2.2 & §6.5: refreshed `item.body.access = 'full'` from the fresh Settings read on the `404` branch in `call()` before POSTing, and added `404`-branch unit test assertions.
 - Spec §2.3 & §6.5: clarified `buildSeedContext` to select backward, reverse into chronological order before joining, and budget `maxChars - OMISSION.length` whenever any earlier entry is omitted.
 - Spec §2.4 & §6.5: added `POST /threads/:id/open` (`viewer/app/routes.js:1001-1005`) to `seed_context` sanitization and route assertions.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Spec §1.5 said "starts with" a `[Main thread context ...]` block, but stdin starts with the role pointer and writing style first. | upheld | Updated Spec §1.5 and Decision 8 wording to "includes a `[Main thread context ...]` excerpt block". |
+| mechanics | major | Hub upgrade against an outdated remote machine returns `400 invalid provider` and `call()` retries indefinitely. | accepted-risk | Rare path (`realism.md`): requires version skew between hub and a remote machine (`./install.sh` updates both together and `ready.js` flags version mismatches), and matches pre-existing `call()` behavior across all providers. Recorded in Accepted Risks. |
+| mechanics | minor | Update `protocol/app/aside.md:17-20` ("Each message") to allow the optional excerpt block before `[wc:aside ...]`. | upheld | Added to Spec §1.5. |
+| mechanics | minor | Document `asidePrepare`'s 3rd `input` arg and `asideArgv`'s `context.prepared` in `connectors/README.md:134-139`. | upheld | Added to Spec §1.1. |
+| mechanics | minor | Update `protocol/app/AGENTS.md:21` router row for `aside.md` to reflect seeded excerpts and full-access option. | upheld | Added to Spec §1.5. |
+| mechanics | minor | Rare path: `maxChars === OMISSION.length` gives `budget = 0`, where `slice(-0)` returns the full anchor. | accepted-risk | Rare path (`realism.md`): `maxChars` is hardcoded to `16000` in production; added `budget > 0` guard in Spec §2.3 and recorded in Accepted Risks. |
 
 ## Prior Work
 
@@ -313,3 +345,4 @@ npm --prefix viewer run test:browser -- test/app-asides.spec.js
 - 2026-11-29: Q1 settled (fresh seeded conversation) and Q2 settled (require Full access in Settings; IDEA.md updated to match). Plan ready for review.
 - 2026-11-29: Triaged Round 1 (7 upheld findings fixed, 1 check-once-built recorded). Launching Round 2.
 - 2026-11-29: Triaged Round 2 (1 major + 4 minor upheld findings fixed). Launching Round 3.
+- 2026-11-29: Round 3 clean (0 blocking, 0 major upheld; 4 minor fixes applied, 2 rare paths recorded in Accepted Risks). Added Spec Mermaid diagram, set `status: approved`, Ready check passed (`wc.js session list` ok, `codex/preflight.sh` fresh with 89h remaining).
