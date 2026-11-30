@@ -18,10 +18,11 @@ function containsUrl(text, url) {
 }
 
 async function dispatch(hub, input) {
-  if (!await projectLead.isOn(hub)) throw appError(403, 'project leads are off');
   const threads = await hub.allThreads();
   const source = threads.find((thread) => thread.project_lead &&
     thread.sessions.filter((s) => s.role === 'lead' && s.live).at(-1)?.name === input.calling_session);
+  if (source && await projectLead.deleted(hub, source.project)) throw appError(422, 'this multi-repo project was deleted');
+  if (!await projectLead.isOn(hub)) throw appError(403, 'project leads are off');
   if (!source) throw appError(403, 'only a project lead may do that');
   const registry = await hub.machines();
   const key = await projectLead.identity(hub, registry, source.machine, source.project);
@@ -33,7 +34,7 @@ async function dispatch(hub, input) {
   const forbidden = new Set(outside.flatMap((thread) => [thread.id, thread.project, ...thread.sessions.map((s) => s.name)].filter(Boolean)));
   const outsideUrls = new Set(outside.flatMap((thread) => [thread.pr_url,
     typeof thread.target_pr === 'string' && /^https?:\/\//i.test(thread.target_pr) ? thread.target_pr : thread.target_pr?.url,
-    require('./handoff.js').donePr(thread)].filter((url) => typeof url === 'string' && url)));
+    ...(require('./multi-repo.js').isMultiRepoThread(thread) ? (thread.cards || []).filter(c => c.kind === 'done').flatMap(c => (c.prs || []).map(p => p.pr_url)) : [require('./handoff.js').donePr(thread)])].filter((url) => typeof url === 'string' && url)));
   // Cross-thread queues and cards can contain the other lead's message without its id.
   for (const thread of threads.filter((t) => allowed.has(t.id))) {
     for (const entry of thread.peer_log || []) if (!allowed.has(entry.thread)) {
@@ -76,9 +77,13 @@ async function dispatch(hub, input) {
   if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh'].includes(input.action)) throw appError(400, 'unsupported project lead action');
   if (input.action === 'refresh') {
     try {
-      const result = await hub.call(source.machine, '/v1/project-lead/refresh', 'POST', { thread_id: source.id, project_dir: source.project }, 100000);
-      return { ok: true, commit: result.commit };
-    } catch (error) { return { ok: false, error: error.message }; }
+      const multi = require('./multi-repo.js');
+      const group = multi.isMultiRepoKey(source.project) ? await require('./settings.js').getMultiRepoProject(hub, multi.multiRepoId(source.project)) : null;
+      if (multi.isMultiRepoKey(source.project) && !group) throw appError(422, 'this multi-repo project was deleted');
+      const primary = group ? group.repos.find(repo => repo.alias === group.primary) : null;
+      const result = await hub.call(source.machine, '/v1/project-lead/refresh', 'POST', { thread_id: source.id, project_dir: primary?.path || source.project, ...(group ? { multi_repo: group } : {}) }, 100000);
+      return { ok: true, ...(result.commits ? { commits: result.commits } : { commit: result.commit }) };
+    } catch (error) { if (error.status === 422 && require('./multi-repo.js').isMultiRepoKey(source.project)) throw error; return { ok: false, error: error.message }; }
   }
   return require('./assistant-actions.js').run(hub, input, policy);
 }

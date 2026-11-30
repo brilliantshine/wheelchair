@@ -36,6 +36,9 @@ async function run(hub, input, policy) {
       const data = name === 'hub' ? initial : await routes.newThread(hub, name);
       const seen = new Set();
       const projects = [...data.saved, ...data.found, ...data.previous.map((path) => ({ path }))].filter((entry) => entry.path && !seen.has(entry.path) && seen.add(entry.path)).map((entry) => ({ path: entry.path, name: entry.name || require('node:path').basename(entry.path) }));
+      const registry = await hub.machines();
+      const machineKey = await require('./project-lead.js').machineKey(hub, registry, name);
+      for (const group of await require('./settings.js').listMultiRepoProjects(hub)) if (await require('./project-lead.js').machineKey(hub, registry, group.machine) === machineKey) projects.push({ id: group.id, name: group.name, project: `multi:${group.id}`, multi_repo: true, primary: group.primary, repos: group.repos });
       return { name, projects };
     }));
     return { machines };

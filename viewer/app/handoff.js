@@ -111,7 +111,19 @@ function answerAt(card, thread) {
   return sent?.at || card.resolved_at || card.at || card.created_at;
 }
 function donePr(thread, { includeReplaced = false, valid = (url) => Boolean(url) } = {}) {
+  if (require('./multi-repo.js').isMultiRepoThread(thread)) {
+    const urls = donePrs(thread, { includeReplaced, valid });
+    const primary = (multiDone(thread, { includeReplaced, valid })?.prs || []).find(p => p.repo === thread.multi_repo.primary && urls.includes(p.pr_url));
+    return primary?.pr_url || urls[0] || null;
+  }
   return [...(thread.cards || [])].reverse().find((card) => card.kind === 'done' && (includeReplaced && !thread.imported || !card.replaced) && valid(card.pr_url) && (!thread.imported || Date.parse(card.created_at || card.at) > Date.parse(thread.imported.at)))?.pr_url || thread.imported?.pr_url || null;
+}
+function multiDone(thread, { includeReplaced = false, valid = url => Boolean(url) } = {}) {
+  return [...(thread.cards || [])].reverse().find(c => c.kind === 'done' && (includeReplaced && !thread.imported || !c.replaced) && (!thread.imported || Date.parse(c.created_at || c.at) > Date.parse(thread.imported.at)) && c.prs?.some(p => valid(p.pr_url)));
+}
+function donePrs(thread, opts = {}) {
+  if (!require('./multi-repo.js').isMultiRepoThread(thread)) { const url = donePr(thread, opts); return url ? [url] : []; }
+  return (multiDone(thread, opts)?.prs || []).map(p => p.pr_url).filter(opts.valid || (url => Boolean(url)));
 }
 function stageFor(thread, status) {
   const cards = thread.cards || [];
@@ -144,6 +156,7 @@ async function exportThread(hub, id) {
   const { appError } = require('./state.js');
   return hub.withThread(id, async () => {
     let thread = await hub.thread(id);
+    if (require('./multi-repo.js').isMultiRepoThread(thread)) throw appError(422, 'Handoff is not supported for multi-repo threads yet');
     if (special(thread)) throw appError(409, exportReason(hub, thread));
     let status;
     try {
@@ -263,5 +276,5 @@ async function banner(hub, thread) {
   return value;
 }
 
-module.exports = { donePr, historyText, buildHandoffFile, validateHandoffFile, handoffFileName, unfinished, frozen, refuseFrozen, quietReason, stageFor, exportReason, exportThread, savedFile, sweepFiles, banner };
+module.exports = { donePr, donePrs, historyText, buildHandoffFile, validateHandoffFile, handoffFileName, unfinished, frozen, refuseFrozen, quietReason, stageFor, exportReason, exportThread, savedFile, sweepFiles, banner };
 
