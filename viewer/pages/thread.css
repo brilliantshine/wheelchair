@@ -456,7 +456,7 @@ iframe.mockup-frame { display: block; position: absolute; top: 0; left: 0; borde
   .col-side #side-collapse { align-self: flex-start; margin: -8px 0 -14px -8px; }
   body.aside-open #side-collapse { display: none; }
   .shell.on-thread.list-collapsed { grid-template-columns: 44px minmax(0, 1fr) minmax(250px, 320px); }
-  body:not(.aside-open) .shell.on-thread.side-collapsed { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr) 44px; }
+  body:not(.aside-open) .shell.on-thread.side-collapsed { grid-template-columns: var(--list-track) minmax(0, 1fr) 44px; }
   body:not(.aside-open) .shell.on-thread.list-collapsed.side-collapsed { grid-template-columns: 44px minmax(0, 1fr) 44px; }
   .shell.on-thread.list-collapsed .col-list { padding: 12px 8px; align-items: center; }
   .shell.on-thread.list-collapsed .col-list > :not(#list-head),
@@ -467,7 +467,7 @@ iframe.mockup-frame { display: block; position: absolute; top: 0; left: 0; borde
 }
 @media (min-width: 900px) and (max-width: 1099px) {
   .shell.on-thread.list-collapsed { grid-template-columns: 44px minmax(0, 1fr) 250px; }
-  body:not(.aside-open) .shell.on-thread.side-collapsed { grid-template-columns: 220px minmax(0, 1fr) 44px; }
+  body:not(.aside-open) .shell.on-thread.side-collapsed { grid-template-columns: var(--list-track) minmax(0, 1fr) 44px; }
   body:not(.aside-open) .shell.on-thread.list-collapsed.side-collapsed { grid-template-columns: 44px minmax(0, 1fr) 44px; }
 }
 /* Comment on a spot: a transparent layer over the mockup, a pin, and a small box under it. */
@@ -495,7 +495,9 @@ body.assistant-thread #composer .hint { display: none; }
 .bubble.human .by-assistant { display: block; margin-bottom: 4px; font-size: 11px; color: var(--ink-2); }
 body.assistant-thread .col-side, body.assistant-thread #head-files, body.assistant-thread #files-panel, body.assistant-thread #attach { display: none !important; }
 @media (min-width: 900px) {
-  body.assistant-thread .shell.on-thread, body.assistant-thread .shell.on-thread.side-collapsed { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); }
+  body.assistant-thread .shell.on-thread, body.assistant-thread .shell.on-thread.side-collapsed {
+    --list-track: clamp(240px, var(--list-w, 310px), 400px);
+    grid-template-columns: var(--list-track) minmax(0, 1fr); }
   body.assistant-thread .shell.on-thread.list-collapsed, body.assistant-thread .shell.on-thread.list-collapsed.side-collapsed { grid-template-columns: 44px minmax(0, 1fr); }
 }
 
