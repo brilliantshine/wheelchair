@@ -17,14 +17,6 @@ get buried as this file grows.
 - **Options:** Keep the plan as it is (separate fields/sections; normal merge), or change this plan (e.g., leave Settings UI out of this plan for a follow-up).
 - **Recommendation:** Keep the plan as it is — the two features touch separate fields and sections.
 
-### Q1: How should compaction limits be configured in Settings?
-- **Context:** The three tools have very different context cliffs and defaults: Gemini has a 200k long-context cliff (native compaction waits until ~510k), Codex has a 272k cap (native compaction at ~245k), and Claude has flat pricing up to 1M (native compaction at ~967k).
-- **Options:**
-  1. Per-tool token limit (with sensible defaults: Gemini 160k, Claude off/auto, Codex off/auto) — each tool can be set to a token cap or left on its tool default.
-  2. One shared token limit (e.g. 160k) applied across all three tools, with a single on/off toggle.
-  3. Per-tool token limit, all enabled by default (e.g. Gemini 160k, Claude 200k, Codex 180k).
-- **Recommendation:** Option 1 (per-tool limits, with Gemini defaulting to 160k and Claude/Codex defaulting to tool default until you set a cap).
-
 ### Q2: Which agent roles should use the compaction limit?
 - **Context:** Long-lived sessions (`lead`, `sub-lead`, `project-lead`, `assistant`) stay alive for hours and cross 200k routinely. Short-lived sessions (`worker`, `reviewer`, `verifier`, `mapper`, `designer`) finish a single task and exit, though heavy ones can occasionally grow large too.
 - **Options:**
@@ -54,10 +46,16 @@ get buried as this file grows.
 | D1 | Skip designer mockups for Settings compaction controls. | The controls reuse existing Settings page category and input styling; no new screen or visual layout is introduced. | defaulted |
 | D2 | Trigger Antigravity Gemini compaction only between turns when the session is idle and unheld, before delivering the next queued message, with a per-session cooldown/loop guard if context does not shrink below the threshold. | Avoids interrupting active tool loops, racing with incoming messages, or infinite compact loops. | defaulted |
 | D3 | Pass a short preservation hint to Antigravity `/compact` (keep open card IDs, plan status, active branch/task state, and role prompt path) so compacted sessions keep thread state and re-read their role prompt if needed. | Preserves wheelchair coordination state across compaction without modifying role prompt files. | defaulted |
+| D4 | Use per-tool compaction token limits in Settings: Antigravity Gemini defaults to `160000` (160k); Claude and Codex default to `null` (tool default) until configured. Each tool can be cleared/set to tool default or given an explicit token limit. | Gemini is the only tool crossing a 200k pricing cliff today; per-tool limits let Claude and Codex stay on defaults or use their own caps without being forced to 160k. | user |
 
 ## Spec
 
-*(Grows as decisions land.)*
+### Settings model & UI
+- Per-tool compaction token limits stored in hub settings (`compaction_limits: { gemini: 160000, claude: null, codex: null }`), normalized in `viewer/app/settings.js`, validated and updated via `PUT /settings/preferences` in `viewer/app/routes.js`, and exposed in `settings.describe()`.
+- `null` means "tool default" (no wheelchair compaction override); a positive integer token count enables compaction at that threshold (with per-tool minimum bounds, e.g. Claude requires >= 100,000 tokens for `--autocompact`).
+- Settings UI adds a Compaction block under **Usage and balancing** (`viewer/pages/settings.js`) with one token-limit input per tool (Antigravity Gemini, Claude, Codex), showing placeholder/hint for tool default and clear/save support consistent with existing Settings controls and live-refresh (`blockSlice`).
+
+*(More sections added as remaining decisions and watch-list checks land.)*
 
 ## Accepted Risks
 
