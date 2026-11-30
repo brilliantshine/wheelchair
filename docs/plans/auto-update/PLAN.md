@@ -475,3 +475,5 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
 - 2026-11-30 — T3 accepted (band: bigger-scout): posted mobile & desktop screenshot image cards; merged `wc-e2552a8c5239-w3` (`viewer/pages/settings.js`, `viewer/pages/settings.css`, `viewer/test/app-updates.spec.js`); updated `viewer/test/app-settings.spec.js` for 9th category (`updates`).
 - 2026-11-30 — Choice: R1-2, viewer/pages/settings.css: placed `.status button.primary` directly below `.status button.link` and retained existing `padding`/`white-space` on `.seg-radio button`.
 - 2026-11-30 — R1-2 accepted (band: scout): merged `wc-e2552a8c5239-w5` (`viewer/pages/settings.css`).
+- 2026-11-30 — Choice: R1-3, viewer/test/firefox-specs.js: placed `'app-updates.spec.js'` at the end of the unsorted list.
+- 2026-11-30 — R1-3 accepted (band: scout): merged `wc-e2552a8c5239-w6` (`viewer/test/firefox-specs.js`; 24/24 Chromium+Firefox).
