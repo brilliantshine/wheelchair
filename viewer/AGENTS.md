@@ -42,6 +42,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/zip.js`, `app/html-download.js` | Stored ZIP creation and inert HTML download transformation. |
 | `app/assistant.js` | Assistant setting visibility, thread lifecycle and page status, and the shared `special` check for conversation threads. |
 | `app/project-lead.js` | Project lead lifecycle, status, project identity and stopping sessions when switched off. |
+| `app/packages.js` | Package roadmap, member actions, notices and finishing. |
 | `app/project-lead-actions.js` | Project lead action authorization, project-scoped reads and writes. |
 | `app/assistant-actions.js` | Personal assistant action authorization, reads and writes. |
 | `app/chat.js`, `threads.js`, `views.js` | Transcript assembly, thread lifecycle, and view data. |

@@ -69,10 +69,7 @@ async function dispatch(hub, input) {
     cleanChat: (items) => clean(items),
     waitingText: (n) => n.kind === 'reach' ? "a request to talk to another project's lead" : n.kind === 'permit' ? "a request to push to someone else's pull request" : null,
     start: { project: source.project, machine: source.machine },
-    press: async (request) => {
-      const target = await hub.thread(request.thread);
-      if (['sudo', 'reach', 'permit'].includes(target.cards.find((card) => card.id === request.card)?.kind)) throw appError(403, 'that needs you');
-    },
+
   };
   if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh'].includes(input.action)) throw appError(400, 'unsupported project lead action');
   if (input.action === 'refresh') {
@@ -85,6 +82,13 @@ async function dispatch(hub, input) {
       return { ok: true, ...(result.commits ? { commits: result.commits } : { commit: result.commit }) };
     } catch (error) { if (error.status === 422 && require('./multi-repo.js').isMultiRepoKey(source.project)) throw error; return { ok: false, error: error.message }; }
   }
+  return runPolicy(hub, input, policy);
+}
+async function runPolicy(hub, input, policy) {
+  policy.press = async (request) => {
+    const target = await hub.thread(request.thread);
+    if (['sudo', 'reach', 'permit'].includes(target.cards.find(card => card.id === request.card)?.kind)) throw appError(403, 'that needs you');
+  };
   return require('./assistant-actions.js').run(hub, input, policy);
 }
-module.exports = { dispatch };
+module.exports = { dispatch, runPolicy };

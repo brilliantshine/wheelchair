@@ -815,6 +815,10 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     try { return send(response, 200, await require('./project-lead-actions.js').dispatch(hub, body)); }
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
+  if (bits[1] === 'package' && request.method === 'POST') {
+    try { return send(response, 200, await require('./packages.js').dispatch(hub, body)); }
+    catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
+  }
   if (bits[1] === 'session' && request.method === 'POST') {
     return send(response, 200, await hub.sessionRequest(body));
   }
@@ -1067,6 +1071,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, result);
   }
   if (request.method === 'POST' && bits[2] === 'open') {
+    if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
     const result = await hub.openStub(id, body);
     const clean = (thread) => ({ ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), sessions: thread.sessions.map(publicSession) });
     return send(response, 200, result.waiting ? { ...result, thread: clean(result.thread) } : clean(result));

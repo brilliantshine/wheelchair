@@ -130,6 +130,7 @@ async function createStub(hub, parent, card) {
     parent_title: parent.title || parent.id,
     depends_on_parent: card.depends_on_parent,
     commits: card.commits || [],
+    ...(card.package_of ? { package_of: card.package_of, package_item: card.package_item } : {}),
   };
   if (multi.isMultiRepoThread(parent)) {
     const group = !card.depends_on_parent && !(card.commits || []).length && await require('./settings.js').getMultiRepoProject(hub, parent.multi_repo.id);
@@ -262,6 +263,12 @@ async function restartLead(hub, id, by) {
 
 async function archive(hub, id, by) {
   const thread = await hub.thread(id);
+  if (thread.package) {
+    const members = (await hub.allThreads()).filter(t => t.package_of === thread.id);
+    if (members.some(t => !t.archived && !t.merge_noticed_url)) throw appError(409, 'parts are still running: archive or merge them first');
+    if (thread.package.finished_at && !require('./packages.js').hasClosing(thread)) throw appError(409, "the coordinator hasn't posted its closing summary yet");
+    if (!thread.package.finished_at) thread.package.stopped_at ||= new Date().toISOString();
+  }
   if (special(thread)) throw appError(409, thread.project_lead ? "a project lead can't be archived" : "the assistant can't be archived");
   if (require('./handoff.js').unfinished(hub, thread)) throw appError(409, 'Retry the unfinished import first');
   for (const aside of thread.asides || []) {
@@ -495,6 +502,7 @@ async function press(hub, id, cardId, input, by) {
     await hub.save(thread);
     return { queued: false, ready: card.ready };
   }
+  if (input.action === 'start-building' && thread.package) throw appError(422, 'this thread is a package');
   if (input.action === 'start-building') {
     if (card.kind !== 'approval') throw appError(400, 'start building requires an approval card');
     const ready = await readyCheck(hub, thread);
@@ -521,6 +529,13 @@ async function press(hub, id, cardId, input, by) {
   }
   const lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
   if (!lead) throw appError(409, 'no live lead');
+  if (card.kind === 'offer' && card.package && input.action === 'picked' && input.value === 'take it on as a package') {
+    if (!require('./packages.js').canConvert(thread)) throw appError(422, 'this thread cannot become a package');
+    thread.package = { created_at: new Date().toISOString(), rev: 0, confirmed_rev: null, items: [], finished_at: null };
+    delete thread.pinned.deferred; delete thread.pinned.progress; delete thread.pinned.approval;
+    for (const other of thread.cards) if (['question', 'approval', 'deferred'].includes(other.kind) && !other.answered && !other.replaced && !other.retracted_at) require('./cards.js').retractCard(other, 'app', 'Became a package');
+  }
+  if (card.kind === 'question' && input.action === 'picked' && thread.package && card.roadmap_rev === thread.package.rev && card.options.find(o => o.label === input.value)?.id === 'confirm') thread.package.confirmed_rev = card.roadmap_rev;
   const suffixes = {
     'keep-going': 'keep going',
     picked: `picked: ${input.value}`,
@@ -549,6 +564,7 @@ async function press(hub, id, cardId, input, by) {
   // An answered offer leaves the pin; it stays in the conversation.
   if (card.kind === 'offer' && thread.pinned.offer?.id === card.id) delete thread.pinned.offer;
   await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${suffixes[input.action]}`, 'card');
+  if (card.kind === 'question' && card.roadmap_rev !== undefined && thread.package) await require('./packages.js').recompute(hub, thread);
   return { queued: true, text: suffixes[input.action] };
 }
 
@@ -580,7 +596,7 @@ function mergedPr(thread) {
 }
 
 async function pollMerged(hub) {
-  const eligible = (await hub.allThreads()).filter((thread) => !special(thread) && !thread.archived)
+  const eligible = (await hub.allThreads()).filter((thread) => !special(thread) && (!thread.archived || thread.package_of))
     .map((thread) => ({ thread, url: mergedPr(thread) }))
     .filter(({ thread, url }) => url && /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(url) && thread.merge_noticed_url !== url);
   let next = 0;
@@ -597,7 +613,7 @@ async function pollMerged(hub) {
         await hub.withThread(thread.id, async () => {
           const current = await hub.thread(thread.id);
           const latest = require('./cards.js').currentDone(current);
-          if (special(current) || current.archived || mergedPr(current) !== url || current.merge_noticed_url === url || (multi.isMultiRepoThread(current) && latest?.head !== done?.head)) return;
+          if (special(current) || (current.archived && !current.package_of) || mergedPr(current) !== url || current.merge_noticed_url === url || (multi.isMultiRepoThread(current) && latest?.head !== done?.head)) return;
           if (multi.isMultiRepoThread(current)) {
             current.pr_states = Object.fromEntries(urls.map((u, i) => [u, states[i]]));
             current.pr_states_head = done.head;
@@ -609,6 +625,7 @@ async function pollMerged(hub) {
           require('./cards.js').addCard(current, { kind: 'merged', title: 'Pull request merged', pr_url: url, ...(multi.isMultiRepoThread(current) ? { prs: latest.prs } : {}) }, { system: true });
           await hub.save(current);
         });
+        await require('./packages.js').memberEvent(hub, thread.id, 'merged');
       } catch {
         // An unavailable GitHub or a changed thread can be retried on the next sweep.
       }

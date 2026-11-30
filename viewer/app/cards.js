@@ -11,7 +11,7 @@ const { special } = require('./assistant.js');
 const { resolvable, retractable, truncateTitle, validate } = require('./card.js');
 
 const REPLAY = Symbol('replay');
-const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'check', 'stub', 'sudo', 'reach']);
+const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'package_done', 'check', 'stub', 'sudo', 'reach']);
 const PROJECT_LEAD_CARDS = new Set(['question', 'needs', 'resolve', 'retract', 'file', 'image']);
 const SINGLETONS = new Set(['offer', 'idea', 'deferred', 'progress']);
 
@@ -225,10 +225,16 @@ async function acceptCard(hub, payload, doneHead, doneDeadline) {
     }
 
     if (checked.card.kind === 'offer') {
-      const offers = thread.cards.filter((item) => item.kind === 'offer');
+      if (checked.card.package && !require('./packages.js').canConvert(thread)) throw appError(422, 'this thread cannot become a package');
+      const offers = thread.cards.filter((item) => item.kind === 'offer' && Boolean(item.package) === Boolean(checked.card.package));
       if (offers.length > 1 || (offers.length === 1 && offers[0].answered_value !== 'keep talking first' && !offers[0].retracted_at)) {
         throw appError(422, 'the offer was already asked');
       }
+    }
+
+    if (checked.card.kind === 'package_done') {
+      if (!thread.package?.finished_at) throw appError(422, 'this package is not finished');
+      if (require('./packages.js').hasClosing(thread)) throw appError(422, 'already posted');
     }
 
     if (checked.card.kind === 'check') {
@@ -293,7 +299,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline) {
         catch (error) { if (error.status === 404) throw appError(422, 'no such stub'); throw error; }
         if (!target.stub || target.project !== thread.project || !(await peers.sameMachine(hub, await hub.machines(), thread.machine, target.machine))) throw appError(422, 'no such stub');
         if (!peers.candidateStub(hub, target)) throw appError(422, 'that stub is archived, handed off or finished');
-        if ((target.sessions || []).length) throw appError(422, 'that stub has started; post your own stub');
+        if (target.package_of || (target.sessions || []).length) throw appError(422, 'that stub has started; post your own stub');
         const label = checked.card.duplicate ? 'Also came up in' : 'Added from';
         target.context += `\n\n${label} "${peers.threadName(thread)}" (${new Date().toISOString().slice(0, 10)}): ${checked.card.summary}`;
         await hub.save(target);
