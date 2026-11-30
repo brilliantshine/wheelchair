@@ -246,3 +246,93 @@ ul#list li.row.current .title { font-weight: 600; }
 .card.onboarding p { margin: 0; font-size: 12px; }
 .card.onboarding .btn-link { align-self: flex-start; }
 .card.onboarding .btn-link { display: inline-block; padding: 7px 14px; border-radius: 6px; font-size: 13px; font-weight: 600; text-decoration: none; background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); }
+
+/* ---- multi-repo projects (Projects, New thread, the thread page) ---- */
+.mr-path { display: block; font-family: var(--mono); font-size: 11px; font-weight: 400; color: var(--dim); overflow-wrap: anywhere; }
+
+/* The create / edit sheet: a dialog, and a bottom sheet on a phone. */
+dialog.mr-sheet { width: min(520px, 100vw); max-width: 100vw; max-height: min(860px, calc(100dvh - 40px)); padding: 0; overflow: hidden;
+  color: var(--ink); background: var(--panel); border: 1px solid var(--line-2); border-radius: 16px; }
+dialog.mr-sheet[open] { display: flex; flex-direction: column; }
+dialog.mr-sheet::backdrop { background: #0009; }
+.mr-grab { display: none; flex: none; width: 36px; height: 4px; border-radius: 5px; background: var(--line-2); margin: 18px auto 0; }
+.mr-form { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 16px 18px 20px; }
+.mr-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mr-top h2 { font-size: 18px; font-weight: 700; }
+.mr-sheet button.mr-close { border: 0; padding: 0 4px; min-height: 28px; font-size: 22px; line-height: 1; color: var(--dim); }
+.mr-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 2px; margin: 0 -2px; }
+.mr-hint { margin: 5px 0 0; font-size: 12px; line-height: 1.5; color: var(--dim); }
+.mr-field { margin-top: 20px; }
+.mr-field label { margin: 0 0 7px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.mr-field > input { width: 100%; min-height: 40px; border-color: var(--line-2); font-size: 14px; }
+.mr-machine { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mr-machine label { margin: 0; }
+.mr-machine .mr-hint { margin-top: 7px; }
+.mr-machine select { flex: none; min-width: 124px; max-width: 50%; min-height: 40px; border-color: var(--line-2); font-size: 14px; }
+.mr-repohead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 20px 0 4px; }
+.mr-repohead h3 { font-size: 13px; font-weight: 600; }
+.mr-addrow { display: flex; gap: 8px; margin-top: 10px; }
+.mr-addrow input { flex: 1; min-width: 0; }
+.mr-addrow button { flex: none; }
+.mr-list { list-style: none; margin: 12px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; }
+.mr-repo { display: flex; align-items: flex-start; gap: 10px; padding: 10px 11px; border-bottom: 1px solid var(--line); }
+.mr-repo:last-child { border-bottom: 0; }
+.mr-repo input.mr-check { flex: none; width: 18px; height: 18px; min-height: 0; margin: 1px 0 0; accent-color: var(--accent); }
+.mr-repo-name { flex: 1; min-width: 0; }
+.mr-repo input.mr-alias { width: 100%; min-height: 0; padding: 0 4px; margin-left: -5px; border-color: transparent; background: transparent;
+  font-size: 13px; font-weight: 600; border-radius: 4px; }
+.mr-repo input.mr-alias:hover, .mr-repo input.mr-alias:focus { border-color: var(--line-2); background: var(--bg); }
+.mr-repo-name .mr-path { margin-top: 2px; }
+.mr-repo label.mr-primary { display: flex; align-items: center; gap: 4px; margin: 0; white-space: nowrap; color: var(--dim); font-size: 12px; cursor: pointer; }
+.mr-repo label.mr-primary:has(input:checked) { color: var(--accent-text); }
+.mr-repo label.mr-primary input { width: 13px; height: 13px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.mr-error { flex: none; margin: 10px 0 0; font-size: 13px; color: var(--bad-text); overflow-wrap: anywhere; }
+.mr-foot { display: flex; flex: none; gap: 8px; margin-top: 14px; }
+.mr-foot button { flex: 1; min-height: 42px; font-size: 14px; }
+@media (max-width: 599px) {
+  dialog.mr-sheet { width: 100vw; height: calc(100dvh - 58px); max-height: calc(100dvh - 58px); margin: auto 0 0;
+    border-bottom: 0; border-radius: 16px 16px 0 0; }
+  .mr-grab { display: block; }
+  .mr-form { padding-top: 16px; }
+}
+
+/* New thread: the picked group under the Project field. */
+.mr-picked { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); }
+.mr-members { min-width: 0; overflow-wrap: anywhere; }
+#new-form button.mr-new { align-self: flex-start; }
+
+/* Projects: a group's repos and its controls. */
+.home-main > .proj-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; margin-bottom: -16px; }
+.mr-group { min-width: 0; }
+.mr-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+.mr-group-actions { display: flex; gap: 8px; margin-left: auto; }
+.mr-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.mr-cards li.box { min-width: 0; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.mr-card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.mr-card .mr-path { margin-top: 7px; }
+.mr-confirm { margin-top: 10px; padding: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.mr-confirm p { margin: 8px 0 0; color: var(--ink-2); }
+.mr-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.mr-note { margin: 8px 0 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+
+/* Thread page: member chips, and the done card's pull requests. */
+.mr-chips { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 899px) { .mr-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } }
+.card.card-done.mr-done { border-width: 1.5px; border-color: var(--good-line); border-radius: 12px; padding: 16px; }
+.card.mr-done > .eyebrow { color: var(--good-text); margin-bottom: 6px; }
+.card.mr-done > h3 { font-size: 15px; }
+.card.card-done.mr-done .done-body { padding: 0; }
+.mr-prs { list-style: none; margin: 4px 0 6px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.mr-pr { padding: 9px 11px; border-bottom: 1px solid var(--line); }
+.mr-pr:last-child { border-bottom: 0; }
+.mr-pr-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+.mr-pr a { font-size: 13px; font-weight: 600; text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
+.mr-pr-repo { color: var(--ink); margin-right: 3px; }
+/* The card's lines run full width; "Start a thread about it" floats above its line. */
+.card.card-done.mr-done .bullet { position: relative; }
+.card.card-done.mr-done .bullet-text::before { content: none; }
+.card.card-done.mr-done .bullet button.link { position: absolute; right: 0; top: -16px; padding: 1px 4px; background: var(--good-bg); }
+.card.card-done.mr-done .left-as-is .bullet button.link { background: var(--panel); }
+.card.card-done.mr-done .done-body > .bullet { font-size: 13px; color: var(--ink-2); }
+.mr-pr-detail { margin-top: 4px; font-size: 11px; color: var(--dim); }
+.copy-reason { font-size: 12px; margin: 6px 0 0; }

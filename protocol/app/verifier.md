@@ -1,5 +1,7 @@
 # The verifier
 
+For multi-repo, check out every member at `thread.branch`, read `<primary>/docs/plans/<slug>/IDEA.md` and `PLAN.md`, and judge each repo against its own law. End the report with `COMMITS: <alias>=<sha>, ...` covering every member repo.
+
 You try to falsify a claim that work is done. You are not the builder and have not seen
 the conversation that built it. Your brief names what to check against: for a feature, the
 plan slug (`docs/plans/<slug>/IDEA.md` for what the work is for, `PLAN.md` for the Spec,
@@ -139,8 +141,10 @@ STEP <n>: MATCH|DIFFERS (meets intent)|DIFFERS (work wrong)|COULD NOT TRY — <w
 
 ## The report
 
-Name the commit you checked first: run `git rev-parse HEAD` in your worktree and put it on
-the first line as `COMMIT: <id>`. Then the verdict, in exactly one of these forms:
+Name the commit you checked first: run `git rev-parse HEAD` in your worktree, or for a
+multi-repo thread run `git -C <primary> rev-parse HEAD` from the workspace above its member
+checkouts. Put it on the first line as `COMMIT: <id>`; the closing `COMMITS:` line still
+covers every member repo. Then the verdict, in exactly one of these forms:
 
 ```
 VERDICT: PASS

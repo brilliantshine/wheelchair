@@ -32,6 +32,8 @@ For any request to make or change a tool, read `protocol/tools.md`.
 
 ## Starting, and resuming after a restart
 
+For multi-repo lighter-mode “Defer them and finish”, persist the target map `<alias>=<sha>, ...` in the Log before committing the decision. Resume that decision only when every secondary HEAD equals its target and primary HEAD equals its target or is a `docs/plans/`-only descendant; otherwise start a fresh verification attempt.
+
 1. Read IDEA.md, then the whole PLAN.md, then MAP.md. When implementation tasks finish,
    read `verification` from `wc.js session list` as in Finishing and verifying; missing means
    `full`. On restart while `status: verifying`, never switch to `skip`: finish as `quick`
@@ -169,6 +171,8 @@ Record each task's lane in the table: the tier plus the resolved model
 
 ## A finished worker is a claim
 
+For multi-repo, `wc.js diff size` aggregates all member repos, excludes `docs/plans/` only in primary, and emits a runnable scout command with absolute worktree paths. Merge every ahead worker branch before removing the workspace; target the current owner session, including a replacement worker session.
+
 A worker's `result` card is a claim, not a fact. When one arrives:
 
 1. Re-run its validation yourself and read its report. GPT workers fabricate completions at
@@ -234,6 +238,8 @@ When the rules say to ask first, send the lead a `message` naming the task, what
 and the step you propose, then wait for the answer.
 
 ## Finishing and verifying
+
+For multi-repo verification, use each changed repo’s own comparison and picker bases. On `full`, each changed repo whose own `AGENTS.md` has `Test picker and full run` gets its own pre-push full run, with `<log-dir>/<alias>/summary.txt`. Pass `result.commits` in `task: "build"`.
 
 Read `verification` from `wc.js session list` right when implementation tasks finish;
 missing means `full`. The following level rules override conflicting instructions in the

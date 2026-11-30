@@ -311,7 +311,7 @@
       const snap = card.snapshot || {}; const verb = card.action === 'remove' ? 'Removed a lesson for ' : card.action === 'replace' ? 'Updated a lesson for ' : 'Saved a lesson for ';
       const roles = { lead: 'leads', 'sub-lead': 'sub-leads', worker: 'workers', reviewer: 'reviewers', verifier: 'verifiers', mapper: 'mappers', designer: 'designers' };
       box.append(el('p', '', verb + (roles[card.for] || card.for + 's') + ': ' + (snap.text || ''))); if (card.why) box.append(el('p', '', card.why));
-      if (snap.provider) { const provider = (window.WHEELCHAIR_TOOLS || []).find((t) => t.provider === snap.provider); box.append(el('p', '', 'only on ' + (provider ? provider.label : snap.provider))); } if (snap.project) box.append(el('p', '', 'only in ' + String(snap.project).split('/').filter(Boolean).pop()));
+      if (snap.provider) { const provider = (window.WHEELCHAIR_TOOLS || []).find((t) => t.provider === snap.provider); box.append(el('p', '', 'only on ' + (provider ? provider.label : snap.provider))); } if (snap.project) box.append(el('p', '', 'only in ' + (data.thread?.multi_repo && snap.project === data.thread.project ? data.thread.multi_repo.name : String(snap.project).split('/').filter(Boolean).pop())));
       const a = el('a', '', 'Open in Settings'); a.href = '/wheelchair/app/settings#behavior/lessons/' + encodeURIComponent(card.for); box.append(a);
     } else {
       eyebrow(String(card.kind || 'card').toUpperCase());

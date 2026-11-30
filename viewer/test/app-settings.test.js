@@ -763,6 +763,76 @@ test('settings snapshot keeps the revision from before describe starts', async (
   }
 });
 
+test('multi-repo projects persist and template scopes include only current groups', async () => {
+  await withContext(async context => {
+    const hub = { state: new State(context.state) };
+    const group = { id: '123456abcdef', name: 'Suite', machine: 'hub', repos: [{ alias: 'one', path: '/one' }, { alias: 'two', path: '/two' }], primary: 'one' };
+    await settings.createMultiRepoProject(hub, group);
+    const saved = JSON.parse(await fs.readFile(path.join(context.state, 'settings.json'), 'utf8'));
+    assert.deepEqual(saved.multi_repo_projects, [group]);
+    assert.deepEqual(await settings.listMultiRepoProjects(hub), [group]);
+    assert.equal(require('../app/state.js').normalizeProjectPath('multi:123/'), 'multi:123/');
+    await fs.writeFile(path.join(context.state, 'projects.json'), JSON.stringify(['/tmp/project', 'multi:old']));
+    const created = await api(context, '/settings/templates', { method: 'POST', body: workerTemplate('Group', 'multi:123456abcdef') });
+    assert.equal(created.status, 201);
+    await api(context, `/settings/templates/${created.body.id}`, { method: 'PUT', body: { in_use: true } });
+    const snapshot = await api(context, '/settings');
+    assert.ok(snapshot.body.projects.includes('multi:123456abcdef'));
+    assert.ok(!snapshot.body.projects.includes('multi:old'));
+    assert.equal(snapshot.body.templates.find(t => t.id === created.body.id).in_use, true);
+    await settings.deleteMultiRepoProject(hub, group.id);
+    const after = await api(context, '/settings');
+    assert.ok(!after.body.projects.includes('multi:123456abcdef'));
+    const preserved = after.body.templates.find(t => t.id === created.body.id);
+    assert.equal(preserved.scope, 'multi:123456abcdef');
+    assert.equal(preserved.in_use, true);
+    assert.equal(preserved.scope_missing, true);
+  });
+});
+
+test('multi-repo helpers validate inputs and agent command payloads', () => {
+  const multi = require('../app/multi-repo.js');
+  const spec = multi.normalizeMultiRepoInput({ name: '  Example ', repos: [{ path: '/a/service' }, { path: '/b/service' }] });
+  assert.deepEqual(spec, { name: 'Example', primary: 'service', repos: [{ alias: 'service', path: '/a/service' }, { alias: 'service-2', path: '/b/service' }] });
+  assert.equal(multi.normalizeMultiRepoInput({ name: 'X', repos: [{ path: '/a/service' }, { alias: 'service', path: '/b' }] }).repos[0].alias, 'service-2');
+  assert.throws(() => multi.normalizeMultiRepoInput({ ...spec, repos: [{ alias: 'A', path: '/a' }, { alias: 'a', path: '/b' }] }));
+  const thread = { project: 'multi:123', worktree: '/workspace', primary_worktree: '/workspace/service', multi_repo: { ...spec, repos: spec.repos.map(r => ({ ...r, default_branch: 'main' })) } };
+  assert.equal(multi.primaryRepo(thread).worktree, '/workspace/service');
+  assert.equal(multi.primaryRepo(thread).path, '/a/service');
+  const git = require('../app/wc.js').gitRequest('commit', ['--repo', 'service', '--paths', 'file', '--message', 'change']);
+  assert.equal(git.body.repo, 'service');
+  for (const flag of ['-m', '--message']) {
+    const literal = require('../app/wc.js').gitRequest('commit', ['--paths', 'a', flag, '--repo']);
+    assert.equal(literal.body.message, '--repo'); assert.equal(Object.hasOwn(literal.body, 'repo'), false);
+  }
+  assert.deepEqual(git.body.args, []);
+  assert.throws(() => require('../app/wc.js').gitRequest('worktree-remove', ['--repo', 'service']));
+  const card = require('../app/card.js');
+  const done = { title: 'Done', can_do: [], left_as_is: [], prs: [{ repo: 'service', pr_url: 'https://github.com/a/b/pull/1', head: 'a'.repeat(40) }] };
+  assert.equal(card.validate('done', done, 'lead').ok, true);
+  assert.equal(card.validate('done', { ...done, head: 'a'.repeat(40) }, 'lead').ok, false);
+});
+
+test('diff size limits workspace members and accepts hyphen aliases', async () => {
+  const { execFileSync } = require('node:child_process'); const dir = await makeTemp('diff-members-');
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe', encoding: 'utf8' });
+  for (const name of ['--web', '--tricky', 'other', 'unrelated']) {
+    const repo = path.join(dir, name); await fs.mkdir(repo); git(repo, 'init', '-q'); git(repo, 'config', 'user.email', 'test@example.com'); git(repo, 'config', 'user.name', 'Test');
+    await fs.writeFile(path.join(repo, 'file'), 'first\n'); git(repo, 'add', '.'); git(repo, 'commit', '-qm', 'base');
+    if (name !== 'unrelated') { git(repo, 'branch', 'feature'); await fs.writeFile(path.join(repo, 'file'), 'first\nsecond\n'); git(repo, 'commit', '-qam', 'worker'); git(repo, 'branch', 'worker'); }
+  }
+  const wc = path.resolve(__dirname, '../app/wc.js'); const env = { ...process.env, WHEELCHAIR_PRIMARY_WORKTREE: path.join(dir, '--web'), WHEELCHAIR_REPOS: '--web,--tricky,other' };
+  const run = (...args) => JSON.parse(execFileSync('node', [wc, 'diff', 'size', 'feature', 'worker', ...args], { cwd: dir, env, encoding: 'utf8' }));
+  assert.equal(run().lines, 3); assert.equal(run('--repo', '--web').lines, 1); assert.equal(run('--repo=--web').lines, 1);
+  assert.equal(run('--repo', '--tricky').band, 'scout'); assert.equal(run('--repo', '--tricky', '--tricky').band, 'self');
+  assert.throws(() => run('--repo', '--web', '--repo', 'other'));
+  delete env.WHEELCHAIR_REPOS; assert.equal(run().lines, 3);
+  const { gitRequest } = require('../app/wc.js'); assert.equal(gitRequest('fetch', ['--repo', '--web', 'origin']).body.repo, '--web'); assert.equal(gitRequest('fetch', ['--repo=-foo', 'origin']).body.repo, '-foo');
+  const flagAlias = gitRequest('fetch', ['--repo', '--repo', 'origin']).body;
+  assert.equal(flagAlias.repo, '--repo'); assert.deepEqual(flagAlias.args, ['origin']);
+  assert.throws(() => gitRequest('fetch', ['--repo', 'first', '--repo', 'second']));
+});
+
 test('auto-update preferences default, normalize and validate', async () => {
   assert.deepEqual(settings.defaults().auto_update, { enabled: false, channel: 'release' });
   assert.deepEqual(settings.normalize({ auto_update: { enabled: 'yes', channel: 'bad' } }).auto_update, { enabled: false, channel: 'release' });

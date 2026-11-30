@@ -167,6 +167,8 @@ test('verification levels carry the build outcome across roles', () => {
   assert.match(sub, /never switch to `skip`/);
   assert.match(verifier, /overrides the\s+conflicting parts of How to check/);
   assert.match(verifier, /`COMMIT:` \/ `VERDICT:` \/ `GAP:`/);
+  assert.ok(verifier.includes('`git -C <primary> rev-parse HEAD`'));
+  assert.match(verifier, /closing `COMMITS:` line still\s+covers every member repo/);
 });
 
 test('done and check rules preserve verification evidence', () => {

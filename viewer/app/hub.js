@@ -91,12 +91,14 @@ class Hub {
       if (changed) await this.save(thread);
     }
     if (this.registerPlan) for (const thread of await this.allThreads()) {
-      if (!thread.archived && thread.slug && thread.worktree) {
-        try { await this.registerPlan(path.join(thread.worktree, 'docs', 'plans', thread.slug)); }
+      const worktree = require('./multi-repo.js').primaryRepo(thread).worktree;
+      if (!thread.archived && thread.slug && worktree) {
+        try { await this.registerPlan(path.join(worktree, 'docs', 'plans', thread.slug)); }
         catch (error) { console.error('Could not register plan:', error); }
       }
     }
     if (this.closed) return;
+    await require('./auto-merge.js').reconcile(this);
     require('./handoff-ops.js').startSweep(this);
     for (const [name, machine] of Object.entries(await this.state.machines())) {
       if (machine.last_seen) this.lastSeen.set(name, machine.last_seen);
@@ -235,6 +237,7 @@ class Hub {
   }
   retryQueues() { return sessions.retryQueues(this); }
   async acceptCard(payload) {
+    let head, deadline;
     if (payload.kind === 'done') {
       const thread = await this.state.thread(payload.thread_id);
       if (!special(thread)) {
@@ -242,13 +245,42 @@ class Hub {
         const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, ...input } = payload;
         const checked = validate('done', input, session.role, { machine: true });
         if (checked.ok) {
-          const result = await require('./pr-gate.js').checkPr(thread, checked.card);
-          if (!result.ok) throw appError(422, result.reason);
+          const multi = require('./multi-repo.js');
+          if (multi.isMultiRepoThread(thread)) {
+            if (!checked.card.prs) throw appError(422, 'prs required for multi-repo threads');
+            for (const entry of checked.card.prs) {
+              const member = multi.memberRepo(thread, entry.repo);
+              if (!member) throw appError(422, `unknown repository: ${entry.repo}`);
+              const slug = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+$/.exec(entry.pr_url)?.[1];
+              if (!member.origin_slug || slug?.toLowerCase() !== member.origin_slug.toLowerCase()) throw appError(422, `pull request does not match ${entry.repo}`);
+            }
+            head = multi.compositeDoneHead(checked.card.prs);
+            deadline = Date.now() + 20000;
+            let timer;
+            const checks = Promise.all([
+              ...checked.card.prs.map(entry => { const member = multi.memberRepo(thread, entry.repo); return require('./pr-gate.js').checkPr({ ...thread, default_branch: member.default_branch }, entry); }),
+              this.call(thread.machine, '/v1/threads/changed-repos', 'POST', { worktree: thread.worktree, repos: thread.multi_repo.repos }, 20000).catch(() => { throw appError(503, `${thread.machine} is not reachable`); }),
+            ]);
+            let results;
+            try { results = await Promise.race([checks, new Promise((_, reject) => { timer = setTimeout(() => reject(appError(422, 'timed out checking pull requests on GitHub; try again')), 20000); })]); } finally { clearTimeout(timer); }
+            const changed = results.pop();
+            for (const result of results) if (!result.ok) throw appError(422, result.reason);
+            if (changed.changed.some(alias => !checked.card.prs.some(p => p.repo === alias))) throw appError(422, 'a changed repository is missing from prs');
+          } else {
+            if (checked.card.prs) throw appError(422, 'prs is only supported on multi-repo threads');
+            const result = await require('./pr-gate.js').checkPr(thread, checked.card);
+            if (!result.ok) throw appError(422, result.reason);
+          }
         }
       }
     }
-    const result = await this.withThread(payload.thread_id, () => cards.acceptCard(this, payload));
-    if (!result.targetThread) return result;
+    const result = await this.withThread(payload.thread_id, async () => {
+      if (deadline) {
+        if (Date.now() >= deadline) throw appError(422, 'timed out checking pull requests on GitHub; try again');
+      }
+      return cards.acceptCard(this, payload, head, deadline);
+    });
+    if (!result.targetThread) return head && result.kind === 'done' && !result[cards.REPLAY] ? { id: result.id, kind: 'done', head: result.head } : result;
     const delivery = await this.withThread(result.targetThread, async () => {
       const chosen = await this.updateThread(result.targetThread, (thread) => {
         const peers = require('./peers.js');

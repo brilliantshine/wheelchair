@@ -224,7 +224,14 @@
   function thread() { return data.thread; }
   // The assistant and the project leads: a conversation with no branch, plan, PR, asides, export or attachments.
   function special(t) { return !!(t.assistant || t.project_lead); }
-  function titleOf(t) { return t.assistant ? 'Personal assistant' : t.title || slug() || base(t.project); }
+  // A multi-repo thread carries its own copy of the group: { name, primary, repos }.
+  const isMulti = (t) => !!(t.multi_repo && t.multi_repo.repos && t.multi_repo.repos.length >= 2);
+  const projectName = (t) => (isMulti(t) ? t.multi_repo.name : base(t.project));
+  // The checkout plan files, diagrams and mockups are read from.
+  const planRoot = (t) => t.primary_worktree || t.worktree;
+  const TRY_MULTI = 'Try is not supported for multi-repo threads yet';
+  const EXPORT_MULTI = 'Handoff is not supported for multi-repo threads yet';
+  function titleOf(t) { return t.assistant ? 'Personal assistant' : t.title || slug() || projectName(t); }
   const isArtifact = (c) => c.kind === 'artifact' || c.kind === 'diagram'; // `diagram` is the legacy kind
   function slug() {
     const t = thread();
@@ -234,7 +241,7 @@
   }
   function planDir() {
     const t = thread(); const s = slug();
-    return t.worktree && s ? t.worktree + '/docs/plans/' + s : '';
+    return planRoot(t) && s ? planRoot(t) + '/docs/plans/' + s : '';
   }
   function leads() { return thread().sessions.filter((s) => s.role === 'lead'); }
   function frozen() { return !!(thread().handed_off || thread().handoff_op); }
@@ -313,18 +320,30 @@
       titleLine.appendChild(chip);
     }
     block.appendChild(titleLine);
-    const where = slug() ? base(t.project) + ' / ' + slug() : base(t.project);
+    const where = slug() ? projectName(t) + ' / ' + slug() : projectName(t);
     if (t.assistant) block.appendChild(el('div', 'meta', 'Across your projects'));
-    else if (t.project_lead) block.appendChild(el('div', 'meta', base(t.project) + ' on ' + t.machine));
+    else if (t.project_lead) block.appendChild(el('div', 'meta', projectName(t) + ' on ' + t.machine));
     else block.appendChild(el('div', 'meta', [
       where, lead ? 'lead' : '', PROVIDER_LABEL[t.provider] || t.cli, lead && lead.model, t.machine, lead && 'tmux ' + lead.name,
     ].filter(Boolean).join(' \u00b7 ')));
+    if (isMulti(t)) {
+      const chips = el('ul', 'mr-chips');
+      chips.setAttribute('aria-label', 'Repositories');
+      for (const repo of t.multi_repo.repos) {
+        const primary = repo.alias === t.multi_repo.primary;
+        const chip = el('li', 'badge' + (primary ? ' good' : ''), primary ? repo.alias + ' \u00b7 primary' : repo.alias);
+        chip.title = repo.path;
+        chips.appendChild(chip);
+      }
+      block.appendChild(chips);
+    }
     headEl.appendChild(block);
 
     const line = el('div', 'head-actions' + (archiveAsk ? ' asking' : ''));
     if (t.stub && !t.sessions.length) line.appendChild(el('span', 'badge', 'stub'));
     if (t.archived) line.appendChild(el('span', 'badge', t.archived_by === 'assistant' ? 'Archived by your assistant' : 'archived'));
-    if (t.pr_url && !special(t)) { const pr = prLink(t.pr_url, 'btn small'); pr.prepend(icon(ICON.pr, 13)); line.appendChild(pr); }
+    // A multi-repo thread has several pull requests: its done card lists them.
+    if (t.pr_url && !special(t) && !isMulti(t)) { const pr = prLink(t.pr_url, 'btn small'); pr.prepend(icon(ICON.pr, 13)); line.appendChild(pr); }
     if (lead && !t.archived && !special(t)) {
       const term = el('a', 'btn small', 'Open in terminal');
       term.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(lead.name);
@@ -337,8 +356,9 @@
       if (exportAsk) {
         wrap.append(el('span', 'dim', 'Export and hand off? This thread stops taking work here.'), button('Confirm', 'primary small', async () => { try { await download(T + '/export', 'POST'); exportAsk = false; await poll(); } catch (e) { exportAsk = false; renderHead(); showError(e.message); } }), button('Cancel', 'small', () => { exportAsk = false; renderHead(); }));
       } else {
-        const exportButton = button('Export', 'small', () => { exportAsk = true; renderHead(); }, !(t.export && t.export.ok) || t.archived || frozen());
-        if (exportButton.disabled && t.export && t.export.reason) exportButton.title = t.export.reason;
+        const exportButton = button('Export', 'small', () => { exportAsk = true; renderHead(); }, isMulti(t) || !(t.export && t.export.ok) || t.archived || frozen());
+        if (isMulti(t)) exportButton.title = EXPORT_MULTI;
+        else if (exportButton.disabled && t.export && t.export.reason) exportButton.title = t.export.reason;
         wrap.appendChild(exportButton);
       }
       line.appendChild(wrap);
@@ -360,8 +380,8 @@
     }
     headEl.appendChild(line);
     const reason = $('export-reason');
-    reason.textContent = t.export && t.export.reason || '';
-    reason.hidden = !!(special(t) || t.archived || frozen() || !t.export || t.export.ok || !t.export.reason);
+    reason.textContent = isMulti(t) ? EXPORT_MULTI : t.export && t.export.reason || '';
+    reason.hidden = !!(special(t) || t.archived || frozen() || (!isMulti(t) && (!t.export || t.export.ok || !t.export.reason)));
   }
 
   async function download(url, method) {
@@ -461,6 +481,8 @@
   }
   function copyShown() {
     const S = copy.status; const t = thread();
+    // Shown disabled with its reason; on a phone only where the Files panel already is.
+    if (isMulti(t)) return !t.archived && (wideScreen.matches || filesCount() > 0);
     if (!S) return !!copy.error;
     // After a switch from this page, keep showing what happened until the page is reloaded.
     if (copy.touched || copy.sending || copy.waiting || copy.ask || copy.error) return true;
@@ -487,6 +509,19 @@
     const t = thread(); const S = copy.status;
     copyEl.textContent = '';
     if (special(t)) { copyEl.hidden = true; return; }
+    if (isMulti(t)) {
+      copyEl.hidden = false;
+      const title = el('div', 'copy-head');
+      title.appendChild(el('h3', '', 'Your copy'));
+      copyEl.appendChild(title);
+      copyEl.appendChild(el('p', 'dim copy-where', projectName(t) + ' · ' + t.machine));
+      const actions = el('div', 'actions');
+      const tryButton = button('Try it in my copy', 'small', () => {}, true);
+      tryButton.title = TRY_MULTI;
+      actions.appendChild(tryButton);
+      copyEl.append(actions, el('p', 'dim copy-reason', TRY_MULTI));
+      return;
+    }
     const head = el('div', 'copy-head');
     head.appendChild(el('h3', '', 'Your copy'));
     head.appendChild(button('Refresh', 'small', () => copyLoad(), copy.loading || copy.sending));
@@ -561,7 +596,7 @@
     finally { if (seq === copy.seq) copy.loading = false; renderCopy(); }
     copySchedule();
   }
-  function copyFresh() { if (copy.started && !copy.loading && !copy.sending && !copy.timer) copyLoad(true); }
+  function copyFresh() { if (data && isMulti(thread())) return; if (copy.started && !copy.loading && !copy.sending && !copy.timer) copyLoad(true); }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data) copyFresh(); });
   // Re-read every 3 seconds while a switch runs, then show `last`.
   function copySchedule() {
@@ -777,7 +812,7 @@
   function cardSig(card, pinned) {
     const t = thread();
     const latestDone = card.kind === 'check' ? [...data.cards].reverse().find((c) => c.kind === 'done' && !c.retracted_at) : null;
-    return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), t.worktree, t.branch, t.kept_files, t.imported && t.imported.at,
+    return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [[...mergedRepos(card)], t.pr_states], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.imported && t.imported.at,
       cardErrors[card.id], declining[card.id], mergedArchiveAsk[card.id], pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
       card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null]);
   }
@@ -1144,6 +1179,62 @@
   }
   function seal() { const s = el('span', 'seal'); s.appendChild(icon(ICON.check, 14)); return s; }
 
+  // ---- multi-repo pull requests ----
+  const prNumber = (url) => (String(url).match(/\/pull\/(\d+)/) || [])[1] || '';
+  const prLabel = (pr) => pr.repo + ' #' + prNumber(pr.pr_url);
+  // The repos of a done card known to be merged: by a merged notice, auto-merge's record, or the
+  // state the hub last read for the pull request (thread.pr_states, set while only some are merged).
+  function mergedRepos(card) {
+    const noticed = new Set(data.cards.filter((c) => c.kind === 'merged').flatMap((c) => (c.prs || []).map((p) => p.pr_url)));
+    const attempt = (thread().auto_merge_attempts || {})[card.head];
+    const recorded = new Set((attempt && attempt.merged) || []);
+    const states = thread().pr_states || {};
+    return new Set((card.prs || []).filter((p) => noticed.has(p.pr_url) || recorded.has(p.repo) || states[p.pr_url] === 'MERGED').map((p) => p.repo));
+  }
+  // One row per pull request, in the order they are to be merged.
+  function prRows(card) {
+    const merged = mergedRepos(card);
+    const next = card.prs.findIndex((p) => !merged.has(p.repo));
+    const list = el('ol', 'mr-prs');
+    card.prs.forEach((pr, i) => {
+      const done = merged.has(pr.repo);
+      const closed = !done && String((thread().pr_states || {})[pr.pr_url]).toUpperCase() === 'CLOSED';
+      const row = el('li', 'mr-pr');
+      const top = el('div', 'mr-pr-top');
+      const link = el('a');
+      link.append(el('span', 'mr-pr-repo', pr.repo), document.createTextNode(' #' + prNumber(pr.pr_url) + ' \u2197'));
+      link.href = safeUrl(pr.pr_url); link.target = '_blank'; link.rel = 'noopener';
+      const status = done ? 'Merged' : closed ? 'Closed' : i === next ? 'Ready' : 'Waiting';
+      const badge = el('span', 'badge ' + (closed ? 'bad' : status === 'Waiting' ? 'warn' : 'good'), (i + 1) + ' \u00b7 ' + status);
+      if (closed) Object.assign(badge.style, { color: 'var(--bad-text)', borderColor: 'var(--bad)', background: 'var(--bad-bg)' });
+      top.append(link, badge);
+      // Every pull request passed the hub's readiness check before the card was accepted.
+      const order = i === 0 ? 'Merge first' : 'After ' + card.prs[i - 1].repo;
+      const detail = done ? 'Merged' : closed ? 'Closed on GitHub' : order + ' \u00b7 checks passed';
+      row.append(top, el('div', 'mr-pr-detail', detail));
+      list.appendChild(row);
+    });
+    return list;
+  }
+  // A stored project key's name: a folder's last part, or a multi-repo project's name.
+  let groupNames = null; // key -> name, read once the first time a multi-repo key is shown
+  let groupNamesRead = false; // part of the lesson and reach cards' signatures: they redraw once
+  function keyName(project) {
+    const key = String(project);
+    if (!key.startsWith('multi:')) return key.split('/').filter(Boolean).pop() || key;
+    const t = thread();
+    if (t.project === key && isMulti(t)) return t.multi_repo.name;
+    if (!groupNames) {
+      groupNames = {};
+      fetch('/wheelchair/api/multi-repo-projects').then((r) => r.json()).then((body) => {
+        for (const g of body.multi_repo_projects || []) groupNames['multi:' + g.id] = g.name;
+        groupNamesRead = true;
+        render();
+      }).catch(() => { groupNames = null; });
+    }
+    return (groupNames && groupNames[key]) || 'a multi-repo project';
+  }
+
   // A kept card's node outlives the card object it was drawn from, so a press reads the current one.
   const live = (c) => data.cards.find((x) => x.id === c.id) || c;
   function renderCard(card) {
@@ -1234,7 +1325,7 @@
       case 'reach': {
         head(box, 'Talk to another thread', card.answered ? '' : 'warn');
         const h = el('h3', '');
-        const seg = String(card.target_project || '').split('/').filter(Boolean).pop() || '';
+        const seg = card.target_project ? keyName(card.target_project) : '';
         h.append(document.createTextNode("Let this thread's lead talk to the lead of "),
           el('strong', '', card.target_title || ''), document.createTextNode(' (' + seg + ')?'));
         box.appendChild(h);
@@ -1382,10 +1473,13 @@
       case 'merged': {
         head(box, '', '', card.title);
         const actions = el('div', 'actions');
-        const link = el('a', 'btn go', 'Review pull request');
-        link.prepend(icon(ICON.pr, 15));
-        link.href = safeUrl(card.pr_url); link.target = '_blank'; link.rel = 'noopener';
-        actions.appendChild(link);
+        // A multi-repo thread merged one pull request per changed repo.
+        for (const pr of card.prs && card.prs.length ? card.prs : [{ pr_url: card.pr_url }]) {
+          const link = el('a', 'btn go', pr.repo ? prLabel(pr) : 'Review pull request');
+          link.prepend(icon(ICON.pr, 15));
+          link.href = safeUrl(pr.pr_url); link.target = '_blank'; link.rel = 'noopener';
+          actions.appendChild(link);
+        }
         if (!off) {
           if (mergedArchiveAsk[card.id]) {
             actions.appendChild(el('span', 'dim confirm-note', 'Stops its sessions and removes the worktree.'));
@@ -1404,10 +1498,16 @@
         break;
       }
       case 'done': {
-        const top = el('div', 'approval-head');
-        top.appendChild(seal());
-        top.appendChild(el('h3', '', card.title));
-        box.appendChild(top);
+        const multi = !!(card.prs && card.prs.length);
+        if (multi) {
+          box.classList.add('mr-done');
+          box.append(el('div', 'eyebrow', '\u2713 Done'), el('h3', '', card.title));
+        } else {
+          const top = el('div', 'approval-head');
+          top.appendChild(seal());
+          top.appendChild(el('h3', '', card.title));
+          box.appendChild(top);
+        }
         const inset = el('div', 'done-body');
         if (card.note) inset.appendChild(prose('dim', card.note));
         // From the card alone: changing the thread's level never relabels an earlier done card.
@@ -1418,23 +1518,26 @@
           status.append(el('strong', '', checked[0]), el('span', '', checked[1]));
           inset.appendChild(status);
         }
+        if (multi) inset.appendChild(prRows(card));
         inset.appendChild(el('div', 'eyebrow', 'What you can do now'));
         for (const c of card.can_do || []) {
           inset.appendChild(threadLinkRow(card, c));
         }
         if ((card.left_as_is || []).length) {
           const left = el('div', 'left-as-is');
-          left.appendChild(el('div', 'eyebrow', 'Left as is · ' + card.left_as_is.length + (card.left_as_is.length === 1 ? ' thing' : ' things')));
+          left.appendChild(el('div', 'eyebrow', multi ? 'Left as is' : 'Left as is · ' + card.left_as_is.length + (card.left_as_is.length === 1 ? ' thing' : ' things')));
           for (const l of card.left_as_is) {
             left.appendChild(threadLinkRow(card, l));
           }
           inset.appendChild(left);
         }
-        const a = el('div', 'actions');
-        const link = el('a', 'btn go', 'Review pull request');
-        link.prepend(icon(ICON.pr, 15));
-        link.href = safeUrl(card.pr_url); link.target = '_blank'; link.rel = 'noopener';
-        a.appendChild(link); inset.appendChild(a);
+        if (!multi) {
+          const a = el('div', 'actions');
+          const link = el('a', 'btn go', 'Review pull request');
+          link.prepend(icon(ICON.pr, 15));
+          link.href = safeUrl(card.pr_url); link.target = '_blank'; link.rel = 'noopener';
+          a.appendChild(link); inset.appendChild(a);
+        }
         box.appendChild(inset);
         break;
       }
@@ -1490,7 +1593,7 @@
         box.appendChild(bar);
         // An archived thread's worktree is gone: the graph page draws the committed JSON the hub reads from the branch, read-only.
         if (thread().archived) box.appendChild(el('p', 'dim diagram-note', 'Artifact kept on branch ' + (thread().branch || '')));
-        window.WCDiagram.draw(card, box, { id: id, archived: thread().archived, worktree: thread().worktree }, formCache);
+        window.WCDiagram.draw(card, box, { id: id, archived: thread().archived, worktree: planRoot(thread()) }, formCache);
         if (card.format === 'mockup') {
           const m = box.querySelector('.mockup-box');
           if (m) bar.appendChild(spotButton(m, card, card.plan, card, card.width, card.height, card.title));
@@ -1513,7 +1616,7 @@
         const mock = el('div', 'image-half'); mock.appendChild(el('div', 'image-label', 'Mockup'));
         if (!thread().slug) mock.appendChild(el('p', 'dim', 'Mockup not found'));
         else {
-          window.WCDiagram.mockup({ plan: thread().slug, artifact: card.mockup.artifact, graph: card.mockup.graph, width: card.mockup.width, height: card.mockup.height, title: 'Mockup: ' + card.title }, mock, { id: id, archived: thread().archived, worktree: thread().worktree });
+          window.WCDiagram.mockup({ plan: thread().slug, artifact: card.mockup.artifact, graph: card.mockup.graph, width: card.mockup.width, height: card.mockup.height, title: 'Mockup: ' + card.title }, mock, { id: id, archived: thread().archived, worktree: planRoot(thread()) });
           const l = el('a', 'btn small', 'Open full size'); l.href = pictureHref(card);
           const m = mock.querySelector('.mockup-box');
           if (m) { const row = el('div', 'mockup-links'); row.append(l, spotButton(m, card, thread().slug, card.mockup, card.mockup.width, card.mockup.height, card.title)); mock.appendChild(row); }
@@ -1598,7 +1701,7 @@
         const verb = card.action === 'remove' ? 'Removed a lesson for ' : card.action === 'replace' ? 'Updated a lesson for ' : 'Saved a lesson for ';
         const marks = [];
         if (snap.provider) marks.push('only on ' + (PROVIDER_LABEL[snap.provider] || snap.provider));
-        if (snap.project) marks.push('only in ' + (String(snap.project).split('/').filter(Boolean).pop() || snap.project));
+        if (snap.project) marks.push('only in ' + keyName(snap.project));
         const line = el('p', 'lesson-line');
         line.appendChild(el('span', 'lesson-text', verb + plural + ': ' + (snap.text || '')));
         if (card.why) line.appendChild(el('span', 'lesson-why', card.why));
@@ -1749,13 +1852,14 @@
     // Re-read on load, on each new card (the thread may have gained commits) and when the page comes back into view.
     const lastCard = data.cards.length ? data.cards[data.cards.length - 1].id : null;
     if (special(t)) { /* a conversation thread has no copy panel */ }
+    else if (isMulti(t)) { /* Try is off: nothing to read */ }
     else if (!copy.started) { copy.started = true; copy.lastCard = lastCard; copyLoad(); }
     else if (lastCard !== copy.lastCard) { copy.lastCard = lastCard; copyFresh(); }
-    sync('copy', [t.archived, t.project, t.machine], renderCopy);
+    sync('copy', [t.archived, t.project, t.machine, isMulti(t) && [t.multi_repo.name, filesCount()]], renderCopy);
     document.body.classList.toggle('assistant-thread', special(t));
     document.title = titleOf(t) + ' - thread';
-    sync('head', [t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError], renderHead);
-    sync('files', [t.worktree, slug(), t.archived, data.cards.filter(isArtifact), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
+    sync('head', [t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)]], renderHead);
+    sync('files', [planRoot(t), slug(), t.archived, data.cards.filter(isArtifact), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
     sync('stub', [t.stub, t.sessions.length, t.depends_on_parent, t.ready, t.context, t.parent_pr_url], renderStub);
     sync('wait', [waitingLine(), accountNames], renderWait);
     sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, t.imported, startError], renderDead);
@@ -1765,7 +1869,7 @@
     const leadNow = leadSession();
     // Text selected in the chat (for an aside) would vanish with a redraw, so the redraw waits
     // until the selection is gone; the selectionchange listener above calls render() then.
-    const chatSig = JSON.stringify([data.items, pending, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, cardErrors, declining]);
+    const chatSig = JSON.stringify([data.items, pending, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, cardErrors, declining, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
     // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
     // what came before the import has to leave the chat at once.
     const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);

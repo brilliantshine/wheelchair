@@ -569,6 +569,8 @@ choice, say so in the done card’s `note`.
 
 ### 9. After done
 
+For multi-repo, inspect every PR state first. If all are `MERGED`, post a dependent `stub`. If any is `CLOSED`, do not edit in place or replace `done`; report the closed PRs and, if follow-up is requested, post an independent `stub`. With at least one `OPEN` and none `CLOSED`, a fix touching a `MERGED` repo becomes a dependent `stub`; a fix touching only `OPEN` or untouched repos may be fixed in place, pushed and verified, then a new `done` retains all already-merged entries in `done.prs`.
+
 See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
 
 The thread stays open, with you, for questions about this work and reports that something
@@ -612,6 +614,8 @@ branch and opens its own pull request.
 
 ### 10. Check it yourself
 
+For multi-repo, first ensure each `done.prs` repo HEAD equals its entry head (fast-forward if HEAD is an ancestor) and every omitted member has zero commits ahead of its default branch. Start the steps-only verifier on `thread.branch`; require its `COMMITS:` to match every entry head and each omitted repo’s clean tip. Post `check` with the composite head from the `done` receipt.
+
 See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
 
 On the normal path, skip this step whenever the work cycle ran as `quick` or `skip`, even if `done.verification` was omitted after a failed Quick push-as-is or fast-forward. On `[wc:context restart]`, decide solely from the latest current `done` card: skip this step if its `verification` is `quick` or `skip`; if absent, run it as usual.
@@ -641,7 +645,7 @@ marked as such. When the done card is for an already merged pull request, `updat
 out the merge. Otherwise phrase it so it holds either way ("Once the pull request is
 merged, …"), never "merge the pull request". Never write steps into the Spec (verifiers grade every Spec item).
 
-**Trying.** Right after the `done` card is accepted, make the local branch tip the done
+**Trying.** For single-repo, right after the `done` card is accepted, make the local branch tip the done
 head. `HEAD` equal: nothing to do. `HEAD` an ancestor (the merged-PR path, which fetched the
 newer PR head): run `wc.js git merge --ff-only <done head>`, then confirm `git rev-parse
 HEAD` equals the done head. `HEAD` not an ancestor, the merge fails, or `HEAD` still
@@ -651,8 +655,7 @@ exact version", with no verifier. Otherwise start one fresh **steps-only** verif
 provider flag), briefed with the numbered steps, a **path map** from the installed paths the
 machine commands use to the worktree (for example `/home/you/projects/personal/wheelchair`
 → the worktree), the plan slug or the user's request (so it can judge intent), the done head,
-and the words "steps only". It posts no progress line. If its `COMMIT:` line is not the done
-head, start one more; if that one also differs, the steps that verifier was trying (all, or
+and the words "steps only". For multi-repo, use `thread.branch` and the per-repo heads and clean omitted tips described above instead of the composite head as a Git revision. It posts no progress line. If its single-repo `COMMIT:` line is not `done.head`, or its multi-repo `COMMITS:` lines do not match every `done.prs` entry head and every clean omitted repo tip, start one more; if that one also differs, the steps that verifier was trying (all, or
 the reworded subset) are posted `agent: not-tried`, `note` "an agent could not try them on
 this exact version"; results already obtained on the done head are kept.
 
@@ -707,7 +710,7 @@ because the pull request was merged), or the local branch has commits past that 
 (a fix is in progress: carry on from them as step 9). The context carries no lead replies, so
 judge only by these. If the latest done card in the context without `retracted_at` has a
 `head`, no `check` card has that `head`, and
-local `HEAD` equals it or is an ancestor of it (fast-forward as above), write, try and post
+for single-repo, check out `done.head` after confirming local `HEAD` equals it or is an ancestor of it (fast-forward as above); for multi-repo, check out `thread.branch` instead of the composite `done.head` and confirm every `done.prs` entry head and clean omitted repo tip as above. Then write, try and post
 the steps as above; a duplicate refusal means the original arrived, and any other head
 refusal means that done card is not current (for example before an import cutoff): stop
 there in both cases. Otherwise post none for that done card. A stub that missed the merge
@@ -729,6 +732,16 @@ the card. On a restart in that thread, an existing "Check it yourself" `needs` c
 body names the current done head counts as its check card: post no other.
 
 ## Making the pull request mergeable
+
+For multi-repo, the following rules replace the single-PR cases below. In small fix step 1 and planned build step 8.1, push and open a PR in every member with commits ahead of its `default_branch`, never an untouched repo. Use the ordered PR set throughout.
+
+A multi-repo `verified: true` on `full`, or `verification: "quick"` on `quick`, requires every `done.prs` entry to match its verified commit in the verifier’s `COMMITS:` or the sub-lead build `result.commits` (only a `docs/plans/` diff in primary is allowed), every omitted member to have zero commits ahead of its default branch, and no surviving gap pushed as-is.
+
+In steps 0–8, run `python3 <root>/viewer/app/pr-wait.py <window-start-unix-seconds> <pr-url-1>@<pushed-commit-1> <pr-url-2>@<pushed-commit-2> ...` in the foreground. It polls the set on one 30-minute window, at most ten minutes per invocation; reset the window whenever a push in any repo adds commits. Ready means all are ready or merged at their pushed commits: post `done` with ordered `prs`. Any `CLOSED` PR ends the wait without `done`; say which closed. Repair conflicts, behind or failed checks in the affected alias, re-verify and run that repo’s full run if required, then push and resume.
+
+When a PR merged at another commit, fetch its `origin pull/<n>/head` and test whether the pushed commit is an ancestor of the merged head. On exit 0, adopt the merged head for that alias, fast-forward its workspace checkout with `wc.js git merge --repo <alias> --ff-only <merged>`, and continue waiting. On exit 1, post an independent `stub` with the missed `<alias>:<sha>` commits; if siblings remain `OPEN`, also post a `needs` card listing them, and end the wait. A fetch failure or other exit takes the existing lookup-failure path.
+
+For PR readiness restart recovery, first check `git -C <alias> status --untracked-files=no` across every member, abort unfinished merges, and stop and ask the user if any tracked edits remain. Fetch every member. If accepted `done` exists, every `done.prs` local HEAD is an ancestor of its entry head, and omitted repos have zero commits ahead, nothing remains. Otherwise reconstruct the complete set with `gh pr list --head wc/<thread-id> --state all` in each member. If a changed member lacks a PR, stop and ask. If every changed or PR-bearing repo’s PR is `CLOSED`, nothing remains; if some are `CLOSED` and others `OPEN` or `MERGED`, stop and ask. With no `CLOSED`, if every changed or PR-bearing repo has an `OPEN` or `MERGED` PR matching its local tip, resume waiting or post `done`; otherwise ask the user.
 
 See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
 

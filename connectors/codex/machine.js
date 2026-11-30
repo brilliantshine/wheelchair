@@ -49,7 +49,7 @@ function codexEntryReason(name, entry) {
   return null;
 }
 // The -c overrides for every server Codex can take, measured against the budget as a whole.
-function codexOverrides(mcp, { wsl = false, mount = '/mnt', replaceEntries = {} } = {}) {
+function codexOverrides(mcp, { wsl = false, mount = '/mnt', replaceEntries = {}, primaryWorktree = null } = {}) {
   const args = [], warnings = [], included = [];
   for (const name of Object.keys(mcp?.servers || {})) {
     const original = mcp.servers[name];
@@ -86,7 +86,8 @@ function codexOverrides(mcp, { wsl = false, mount = '/mnt', replaceEntries = {} 
           if (!passthrough.includes(quoted)) passthrough.push(quoted);
         }
       }
-      add('command', tomlString(entry.command));
+      add('command', tomlString(primaryWorktree && entry.command.includes('/') && !path.isAbsolute(entry.command) ? path.resolve(primaryWorktree, entry.command) : entry.command));
+      if (primaryWorktree) add('cwd', tomlString(primaryWorktree));
       add('args', `[${(entry.args || []).map(tomlString).join(',')}]`);
       add('env', `{${literal.join(',')}}`);
       add('env_vars', `[${passthrough.join(',')}]`);
@@ -163,7 +164,7 @@ module.exports = {
     const argv = ['codex', ...access, '-c', notify, '-c', trust, '-c', 'check_for_update_on_startup=false', ...(input.model ? ['-m', input.model] : []), ...(session.effort ? ['-c', `model_reasoning_effort=${session.effort}`] : [])];
     if (Number.isInteger(session.compaction_limit)) argv.push('-c', `model_auto_compact_token_limit=${session.compaction_limit}`);
     const projectStart = argv.length;
-    const { args, warnings, tooLarge } = codexOverrides(context?.tools ? context.mcp : null, context);
+    const { args, warnings, tooLarge } = codexOverrides(context?.tools ? context.mcp : null, { ...context, primaryWorktree: session.primary_worktree });
     const extras = context?.tools ? context.extraServers || [] : [];
     const folderNames = [];
     {

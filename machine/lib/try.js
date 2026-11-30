@@ -159,6 +159,7 @@ class TryService {
   async handle(input) {
     const invalid = message => { throw Object.assign(new Error(message), { status: 422 }); };
     if (!input || typeof input !== 'object' || Array.isArray(input)) invalid('Invalid request.');
+    if (input.multi_repo || (typeof input.project === 'string' && input.project.startsWith('multi:'))) invalid('Try is not supported for multi-repo threads yet');
     if (!['status', 'try', 'back', 'dismiss', 'forget'].includes(input.action)) invalid('Invalid action.');
     if (typeof input.thread_id !== 'string' || !/^[0-9a-f]{12}$/.test(input.thread_id)) invalid('Invalid thread ID.');
     if (typeof input.project !== 'string' || !path.isAbsolute(input.project)) invalid('Invalid project.');

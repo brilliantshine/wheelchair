@@ -1,4 +1,5 @@
 'use strict';
+const { primaryRepo } = require('./multi-repo.js');
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -11,9 +12,9 @@ const cache = new Map();
 const validSlug = (slug) => typeof slug === 'string' && /^[a-z0-9][a-z0-9._-]{0,79}$/.test(slug) && slug !== '.' && slug !== '..';
 
 async function eligible(thread, file) {
-  if (!validSlug(thread.slug) || !thread.worktree || !FILES.includes(file)) return null;
+  if (!validSlug(thread.slug) || !primaryRepo(thread).worktree || !FILES.includes(file)) return null;
   try {
-    const dir = path.join(thread.worktree, 'docs', 'plans', thread.slug);
+    const dir = path.join(primaryRepo(thread).worktree, 'docs', 'plans', thread.slug);
     const candidate = path.join(dir, file);
     const stat = await fs.lstat(candidate);
     if (!stat.isFile() || stat.size > 2 * 1024 * 1024) return null;
@@ -39,12 +40,12 @@ async function list(thread, hub) {
     return FILES.filter((_, i) => results[i]);
   }
   if (!thread.branch || !thread.project) return [];
-  const tip = await git('git', ['-C', thread.project, 'rev-parse', thread.branch]).then((r) => r.stdout.trim()).catch(() => null);
+  const tip = await git('git', ['-C', primaryRepo(thread).path, 'rev-parse', thread.branch]).then((r) => r.stdout.trim()).catch(() => null);
   if (!tip) return [];
   const key = JSON.stringify([thread.id, thread.branch, thread.slug, tip]);
   if (!cache.has(key)) {
     cache.set(key, Promise.all(FILES.map(async (file) => {
-      try { const result = await git('git', ['-C', thread.project, 'cat-file', '-s', `${tip}:docs/plans/${thread.slug}/${file}`]); return Number(result.stdout.trim()) <= 2 * 1024 * 1024 ? file : null; } catch { return null; }
+      try { const result = await git('git', ['-C', primaryRepo(thread).path, 'cat-file', '-s', `${tip}:docs/plans/${thread.slug}/${file}`]); return Number(result.stdout.trim()) <= 2 * 1024 * 1024 ? file : null; } catch { return null; }
     })).then((files) => files.filter(Boolean)));
   }
   return cache.get(key);

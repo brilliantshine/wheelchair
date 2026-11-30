@@ -32,5 +32,6 @@ module.exports = [
   'app-mockups.spec.js', // Mockup geometry and scroll.
   'app-new-thread.spec.js', // Phone layout and horizontal scroll containment.
   'project-setup.spec.js', // Horizontal scroll containment on desktop and phone.
+  'app-multi-repo.spec.js', // Horizontal scroll containment on phone.
   'app-updates.spec.js', // Horizontal scroll containment at phone width.
 ];

@@ -13,6 +13,7 @@ const { special } = require('./assistant.js');
 const { outOfDate } = require('./ready.js');
 const settingsStore = require('./settings.js');
 const projectLead = require('./project-lead.js');
+const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const usage = require('./usage.js');
 const { choose, chooseSwitch, slotFor, reviewFamilies } = require('./balancer.js');
 const { PROVIDERS, cliOf, providerOf } = require('./providers.js');
@@ -267,6 +268,25 @@ async function startOnMachine(hub, machine, body) {
 // sent, so a retry of the same attempt asks again under the same name and token (the machine
 // answers with that session if it came up), and answer 503 so the caller's retry happens.
 const UNANSWERED = 'the machine did not answer the start; run the same command again';
+function adoptLeadReceipt(thread, role, started) {
+  if (thread.project_lead === true) return;
+  if (!isMultiRepoThread(thread)) {
+    if (!thread.worktree && started.worktree) { thread.worktree = started.worktree; if (!special(thread)) thread.branch = `wc/${thread.id}`; }
+    if (started.default_branch) thread.default_branch = started.default_branch;
+    return;
+  }
+  if (role !== 'lead' || thread.worktree || !started.worktree) return;
+  thread.worktree = started.worktree;
+  if (!special(thread)) thread.branch = `wc/${thread.id}`;
+  if (isMultiRepoThread(thread)) {
+    thread.primary_worktree = started.primary_worktree;
+    for (const repo of thread.multi_repo.repos) {
+      const received = Array.isArray(started.repos) ? started.repos.find(r => r.alias === repo.alias) : started.repos?.[repo.alias];
+      if (received) for (const key of ['worktree', 'default_branch', 'origin_slug']) repo[key] = received[key] || null;
+    }
+    thread.default_branch = primaryRepo(thread).default_branch;
+  } else if (started.default_branch) thread.default_branch = started.default_branch;
+}
 async function resumeUnanswered(hub, thread, session) {
   const pending = session.unanswered_start;
   let started;
@@ -290,18 +310,25 @@ async function resumeUnanswered(hub, thread, session) {
   delete session.project_tools;
   if (session.first_message) { session.turn_started_at = new Date().toISOString(); beginTurn(session, session.turn_started_at); }
   delete session.ended_at;
+  adoptLeadReceipt(thread, session.role, started);
   applyProjectTools(thread, started);
   refreshProjectTools(thread);
   if (quiet.watched(session) && session.first_message) session.owes_reply = true;
   markIdleIfFresh(session);
   await hub.save(thread);
+  if (session.role === 'lead' && thread.slug && primaryRepo(thread).worktree && hub.registerPlan) {
+    try { await hub.registerPlan(path.join(primaryRepo(thread).worktree, 'docs', 'plans', thread.slug)); }
+    catch (error) { console.error('Could not register plan:', error); }
+  }
   return session;
 }
 
 function sessionProject(thread) {
   if (thread.assistant) return { assistant: true };
+  const primary = primaryRepo(thread);
   return {
-    project: path.basename(thread.project), project_dir: thread.project,
+    project: path.basename(primary.path), project_dir: primary.path,
+    ...(isMultiRepoThread(thread) ? { multi_repo: { id: thread.multi_repo.id, primary: thread.multi_repo.primary, repos: thread.multi_repo.repos.map(({ alias, path }) => ({ alias, path })) } } : {}),
     ...(thread.project_lead ? { project_lead: true } : {}),
   };
 }
@@ -377,6 +404,12 @@ async function startSession(hub, thread, input) {
   // A service that can't be reached falls through to the start, which records the failure.
   const current = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
   if (current && await outOfDate(hub, current)) throw appError(409, 'machine service out of date');
+  if (role === 'lead' && isMultiRepoThread(thread) && !thread.worktree && thread.sessions.some(s => s !== input._waiting && s.role === 'lead')) {
+    const running = await hub.client.handoff(thread.machine, { action: 'running', thread_id: thread.id });
+    const prefix = `wc-${thread.id}-lead`;
+    const names = (running.names || []).filter(name => name === prefix || (name.startsWith(prefix) && /^-\d+$/.test(name.slice(prefix.length))));
+    if (names.length) { const killed = await hub.client.handoff(thread.machine, { action: 'kill', thread_id: thread.id, names }); if ((killed.names || []).some(name => names.includes(name))) throw appError(409, 'The previous agent is still stopping; try again in a minute'); }
+  }
   const token = input._waiting?.token || crypto.randomBytes(32).toString('hex');
   const session = input._waiting || {
     name: input.name || newSessionName(thread, role),
@@ -433,7 +466,7 @@ async function startSession(hub, thread, input) {
       role_layers: layers.text,
       verify_ref: input.verify_ref,
       base: input.base,
-      default_branch: thread.default_branch,
+      ...(thread.project_lead === true ? {} : { default_branch: thread.default_branch }),
   };
   try {
     started = await startOnMachine(hub, thread.machine, startBody);
@@ -469,14 +502,10 @@ async function startSession(hub, thread, input) {
   delete session.ended_at;
   if (quiet.watched(session) && session.first_message) session.owes_reply = true;
   markIdleIfFresh(session);
-  if (!thread.worktree && started.worktree) {
-    thread.worktree = started.worktree;
-    if (!special(thread)) thread.branch = `wc/${thread.id}`;
-  }
-  if (started.default_branch) thread.default_branch = started.default_branch;
+  adoptLeadReceipt(thread, role, started);
   await hub.save(thread);
   if (role === 'lead' && thread.slug && thread.worktree && hub.registerPlan) {
-    try { await hub.registerPlan(require('node:path').join(thread.worktree, 'docs', 'plans', thread.slug)); }
+    try { await hub.registerPlan(require('node:path').join(primaryRepo(thread).worktree, 'docs', 'plans', thread.slug)); }
     catch (error) { console.error('Could not register plan:', error); }
   }
   return session;

@@ -1,7 +1,8 @@
 (function () {
   'use strict';
   // How an `artifact` (or legacy `diagram`) card's picture is found and drawn, shared by the thread page (inline in the
-  // card) and the picture page (full size). ctx is {id, archived, worktree}.
+  // card) and the picture page (full size). ctx is {id, archived, worktree, primary_worktree?}; a multi-repo
+  // thread's plan files are in its primary repo's checkout.
   const API = '/wheelchair/api';
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -14,19 +15,20 @@
   function artifactName(card) { return card.artifact || card.graph; }
   function artifactDir(card) { return card.artifact || card.kind === 'artifact' ? 'artifacts' : 'graphs'; }
   function source(card, ctx) {
+    const root = ctx.primary_worktree || ctx.worktree;
     const name = artifactName(card); const dir = artifactDir(card);
     const T = API + '/threads/' + encodeURIComponent(ctx.id);
     if (card.format === 'form' || card.format === 'html' || card.format === 'mockup') {
       const html = card.format !== 'form';
       const file = name + (html ? '.html' : '.json');
       if (ctx.archived) return T + (html ? '/artifact-html?file=' : '/artifact?file=') + encodeURIComponent(file) + '&dir=' + encodeURIComponent(dir);
-      const path = ctx.worktree + '/docs/plans/' + card.plan + '/' + dir + '/' + file;
+      const path = root + '/docs/plans/' + card.plan + '/' + dir + '/' + file;
       return '/wheelchair/artifact-' + (html ? 'html' : 'form') + '?path=' + encodeURIComponent(path);
     }
     if (ctx.archived) {
       return '/wheelchair/?archive=' + encodeURIComponent(ctx.id) + '&file=' + encodeURIComponent(name + '.json') + '&dir=' + encodeURIComponent(dir);
     }
-    return '/wheelchair/?path=' + encodeURIComponent(ctx.worktree + '/docs/plans/' + card.plan + '/' + dir + '/' + name + '.json');
+    return '/wheelchair/?path=' + encodeURIComponent(root + '/docs/plans/' + card.plan + '/' + dir + '/' + name + '.json');
   }
   // The file a card draws, the key pictures are deduplicated by.
   function fileKey(card) { return card.plan + '/' + artifactDir(card) + '/' + artifactName(card) + (card.format === 'html' || card.format === 'mockup' ? '.html' : '.json'); }

@@ -183,6 +183,7 @@ class WinBridge {
   }
 
   async beforeLaunch(session, options = {}) {
+    if (session.repos) return;
     let timer;
     let token;
     if (this.detected.wsl && TOOL_ROLES.has(session.role) && options.wrappedTools) {
@@ -199,6 +200,7 @@ class WinBridge {
   }
 
   afterLaunch(session) {
+    if (session.repos) return;
     if (!this.detected.wsl || !session.worktree) return;
     const key = worktreeKey(session.worktree);
     this.markKey(key);
@@ -283,6 +285,7 @@ class WinBridge {
 
   // T4 calls this once per stop, possibly after setting session.status to stopped.
   onStop(session) {
+    if (session.repos) return;
     if (this.detected.wsl) this.removeReady(session.name).catch(err => this.service.log(err));
     if (!this.detected.wsl || this.stopped.has(session.name)) return;
     this.stopped.add(session.name);
@@ -299,6 +302,7 @@ class WinBridge {
   }
 
   async onWorktreeRemoved(session, { kind }) {
+    if (session.repos) return;
     if (!this.detected.wsl) return;
     const stopping = this.stopTasks.get(session.name);
     if (stopping) await stopping.task;
@@ -424,6 +428,7 @@ class WinBridge {
   }
 
   async sessionEnv(session, baseEnv = {}) {
+    if (session.repos) return {};
     if (!this.detected.wsl || !TOOL_ROLES.has(session.role)) return {};
     try {
       const ctx = await this.context(session);

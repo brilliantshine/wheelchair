@@ -20,13 +20,23 @@ const PR_URL = /^https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/\d+$/;
 const repoOf = (url) => { const m = PR_URL.exec(String(url || '')); return m ? `${m[1]}/${m[2]}`.toLowerCase() : null; };
 
 // Checks 7 and 8, synchronous so the press can run them and assign in one step.
-function permitConflict(thread, others, url, headRefName) {
+function permitConflict(thread, others, url, headRefName, multiMachines = new Set()) {
   const mine = repoOf(url);
   const other = others.find((item) => item.id !== thread.id && !item.archived && (
     (item.project === thread.project && item.branch === headRefName)
+    || (item.multi_repo?.repos?.some(r => ((multiMachines.has(item.id) && r.path === thread.project) || (mine && r.origin_slug?.toLowerCase() === mine)) && item.branch === headRefName))
     || (item.target_pr && mine && repoOf(item.target_pr.url) === mine && item.target_pr.head_branch === headRefName)));
   if (other) return `that branch belongs to the thread "${other.title}" on this hub`;
   return thread.target_pr ? `this thread already has an OK for ${thread.target_pr.url}` : null;
+}
+
+async function permitContext(hub, thread) {
+  const registry = await hub.machines();
+  const names = new Set([...Object.keys(registry), 'hub', thread.machine]);
+  const resolved = new Map(await Promise.all([...names].map(async name => [name, await hub.state.resolveMachine(registry, name)])));
+  const others = await hub.allThreads(), mine = resolved.get(thread.machine);
+  const multiMachines = new Set(others.filter(item => item.multi_repo && mine && resolved.get(item.machine) === mine).map(item => item.id));
+  return { others, multiMachines };
 }
 
 async function checkPermit(hub, thread, card) {
@@ -47,7 +57,8 @@ async function checkPermit(hub, thread, card) {
   if (view.isDraft) refuse('that pull request is a draft; ask the author to mark it ready first');
   if (thread.default_branch && view.baseRefName !== thread.default_branch) refuse(`that pull request targets ${view.baseRefName}, not ${thread.default_branch}`);
   if (view.headRefName === thread.branch) refuse("that is this thread's own branch");
-  const conflict = permitConflict(thread, await hub.allThreads(), card.pr_url, view.headRefName);
+  const { others, multiMachines } = await permitContext(hub, thread);
+  const conflict = permitConflict(thread, others, card.pr_url, view.headRefName, multiMachines);
   if (conflict) refuse(conflict);
   if (thread.cards.some((item) => item.kind === 'permit' && !item.answered && !item.retracted_at)) refuse('a permit request is already open');
   return { pr_number: view.number, pr_title: view.title, pr_author: view.author?.login ?? '', head_branch: view.headRefName };
@@ -105,7 +116,7 @@ async function artifactFallback(plan, name, ext) {
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }
 }
 
-async function acceptCard(hub, payload) {
+async function acceptCard(hub, payload, doneHead, doneDeadline) {
   const result = await hub.updateThread(payload.thread_id, async (thread) => {
     const session = hub.session(thread, payload.session);
     if (special(thread)) {
@@ -124,6 +135,11 @@ async function acceptCard(hub, payload) {
     }
     const checked = validate(payload.kind, input, session.role, { machine: true });
     if (!checked.ok) throw appError(payload.kind === 'lesson' ? 400 : 422, checked.reason);
+    if (checked.card.kind === 'done') {
+      const multi = require('./multi-repo.js').isMultiRepoThread(thread);
+      if (multi !== Boolean(checked.card.prs)) throw appError(422, multi ? 'prs required for multi-repo threads' : 'prs is only supported on multi-repo threads');
+      if (multi) checked.card.head = doneHead;
+    }
 
     if (checked.card.kind === 'lesson') {
       const lesson = await require('./settings.js').applyLesson(hub, checked.card, session.role, thread.project, thread.id);
@@ -139,7 +155,7 @@ async function acceptCard(hub, payload) {
     // Register the plan before a card can expose its iframe.
     if (['artifact', 'diagram'].includes(checked.card.kind)) {
       const card = checked.card;
-      const plan = path.join(thread.worktree || thread.project, 'docs', 'plans', card.plan);
+      const plan = path.join(require('./multi-repo.js').primaryRepo(thread).worktree || require('./multi-repo.js').primaryRepo(thread).path, 'docs', 'plans', card.plan);
       if (hub.registerPlan) await hub.registerPlan(plan);
       if (card.kind === 'diagram') {
         const ext = ['html', 'mockup'].includes(card.format) ? '.html' : '.json';
@@ -155,7 +171,7 @@ async function acceptCard(hub, payload) {
     if (checked.card.kind === 'image' && checked.card.mockup) {
       thread.slug ||= await require('./views.js').discoverSlug(thread, hub);
       if (!thread.slug) throw appError(422, 'this thread has no plan for a mockup');
-      const plan = path.join(thread.worktree || thread.project, 'docs', 'plans', thread.slug);
+      const plan = path.join(require('./multi-repo.js').primaryRepo(thread).worktree || require('./multi-repo.js').primaryRepo(thread).path, 'docs', 'plans', thread.slug);
       if (hub.registerPlan) await hub.registerPlan(plan);
       let mockup = checked.card.mockup;
       if (mockup.graph && await artifactFallback(plan, mockup.graph, '.html')) {
@@ -239,6 +255,7 @@ async function acceptCard(hub, payload) {
       Object.assign(checked.card, { target_title: targetName, target_project: target.project, title: `Let this lead talk to ${targetName}?` });
     }
 
+    if (checked.card.kind === 'permit' && require('./multi-repo.js').isMultiRepoThread(thread)) throw appError(422, 'permit is only supported on single-repo threads');
     if (checked.card.kind === 'permit') Object.assign(checked.card, await checkPermit(hub, thread, checked.card));
 
     let crossThread = null;
@@ -284,6 +301,13 @@ async function acceptCard(hub, payload) {
       });
     }
 
+    if (checked.card.kind === 'done' && doneDeadline) {
+      if (Date.now() >= doneDeadline) throw appError(422, 'timed out checking pull requests on GitHub; try again');
+      const latest = currentDone(thread);
+      const fields = ['title', 'can_do', 'left_as_is', 'prs', 'note', 'verified', 'verification'];
+      const normalized = value => JSON.stringify(fields.map(key => key === 'prs' && Array.isArray(value.prs) ? value.prs.map(({ repo, pr_url, head }) => [repo, pr_url, head]) : value[key] ?? null));
+      if (latest && normalized(latest) === normalized(checked.card)) return { replay: { id: latest.id, kind: 'done', head: latest.head } };
+    }
     const stored = ['image', 'file'].includes(checked.card.kind) ? { ...checked.card, file: path.basename(checked.card.path) } : checked.card;
     const card = addCard(thread, checked.card.kind === 'sudo' ? { ...stored, state: 'waiting' } : stored, { session: session.name, deliveryId: payload.delivery_id });
     if (crossThread) require('./peer-log.js').append(thread, { at: card.at, thread: crossThread, title: checked.peerTitle, session: card.to, direction: 'sent', text: card.text, ...(card.asks === true ? { question: card.id } : {}) });
@@ -311,7 +335,7 @@ async function acceptCard(hub, payload) {
       if (session.started_by) {
         const target = hub.session(thread, session.started_by);
         target.queue ||= [];
-        target.queue.push({ text: `[wc:from ${session.name}] result${card.commit ? ` (commit ${card.commit})` : ''}: ${card.summary}`, source: 'result', at: new Date().toISOString() });
+        target.queue.push({ text: `[wc:from ${session.name}] result${card.commit ? ` (commit ${card.commit})` : ''}${card.commits ? ` (commits: ${Object.entries(card.commits).map(([alias, sha]) => `${alias}=${sha}`).join(', ')})` : ''}: ${card.summary}`, source: 'result', at: new Date().toISOString() });
         thread.queues[target.name] = target.queue;
       }
     }
@@ -402,4 +426,4 @@ async function sudoOutcome(hub, body) {
   });
 }
 
-module.exports = { permitConflict, REPLAY, currentDone, SINGLETONS, addCard, acceptCard, applySudoState, resolveCard, retractCard, sudoOutcome, validSudoStatus };
+module.exports = { permitConflict, permitContext, REPLAY, currentDone, SINGLETONS, addCard, acceptCard, applySudoState, resolveCard, retractCard, sudoOutcome, validSudoStatus };

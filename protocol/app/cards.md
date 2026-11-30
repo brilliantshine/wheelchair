@@ -194,6 +194,7 @@ ending never does.
 | `summary` | string | yes | Two or three sentences |
 | `report` | string | no | Path of the report file in the repository, when you wrote one |
 | `commit` | string | no | The commit the result is about, when there is one |
+| `commits` | object | no | Multi-repo result: `{ [alias]: sha }` for the commits the result is about |
 
 Reviewers and verifiers never run `card.js`. Their report is the last assistant message of
 their turn; the app reads it from the transcript when the turn ends and delivers it to the
@@ -252,6 +253,9 @@ node <root>/viewer/app/wc.js git <fetch|commit|merge|cherry-pick|revert|push|pr>
 node <root>/viewer/app/wc.js session <start|stop|list> ...
 node <root>/viewer/app/wc.js session leads [--all-projects]
 ```
+
+For multi-repo sessions, `wc.js git` operations on a member take `--repo <alias>`.
+`wc.js git worktree-remove <worker-session>` removes the whole worker workspace and takes no `--repo`.
 
 A session's own `wc.js` and `card.js` calls go to its own machine service (default port
 7374), are always allowed, and no brief can forbid them.

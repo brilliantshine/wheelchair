@@ -3,6 +3,7 @@
 
 // Spec "Machine service on the hub": agent git, session, and screen requests via the local service.
 const fs = require('node:fs');
+const path = require('node:path');
 const http = require('node:http');
 const https = require('node:https');
 const { execFileSync } = require('node:child_process');
@@ -46,9 +47,26 @@ function flags(args) {
   return output;
 }
 
+function takeRepo(args, missingError) {
+  const rest = []; let repo;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '-m' || arg === '--message') { rest.push(arg, args[++i]); }
+    else if (arg === '--repo' || arg.startsWith('--repo=')) {
+      if (repo !== undefined) throw new Error('invalid --repo');
+      repo = arg === '--repo' ? args[++i] : arg.slice(7);
+      if (!repo) throw new Error(missingError);
+    } else rest.push(arg);
+  }
+  return { repo, rest };
+}
+
 function gitRequest(operation, tail) {
   const operations = ['fetch', 'commit', 'merge', 'cherry-pick', 'revert', 'push', 'pr', 'worktree-remove'];
   if (!operations.includes(operation)) throw new Error('unsupported git operation');
+  const selection = takeRepo(tail, 'invalid --repo');
+  const repo = selection.repo; tail = selection.rest;
+  if (repo !== undefined && operation === 'worktree-remove') throw new Error('invalid --repo');
   const parsed = flags(tail);
   const paths = parsed.paths ? String(parsed.paths).split(',').filter(Boolean) : [];
   if (operation === 'commit' && !paths.length) throw new Error('commit requires --paths');
@@ -64,7 +82,7 @@ function gitRequest(operation, tail) {
   return {
     path: '/git',
     // Git and gh own their flags.  Only commit's local --paths/-m controls are consumed here.
-    body: { operation, args: operation === 'commit' ? commitArgs : tail, paths, message: parsed.message },
+    body: { operation, ...(repo === undefined ? {} : { repo }), args: operation === 'commit' ? commitArgs : tail, paths, message: parsed.message },
   };
 }
 
@@ -143,33 +161,42 @@ function compact(session) {
 }
 
 function diffSize(operation, args) {
-  if (operation !== 'size' || args.length < 2 || args.length > 3 || args[0].startsWith('-') || args[1].startsWith('-') || (args.length === 3 && args[2] !== '--tricky')) throw new Error('usage: wc.js diff size <feature-branch> <worker-branch> [--tricky]');
+  const { repo: selected, rest: input } = takeRepo(args, '--repo requires an alias');
+  const tricky = input.includes('--tricky');
+  if (tricky) input.splice(input.indexOf('--tricky'), 1);
+  if (operation !== 'size' || input.length !== 2 || input.some(x => x.startsWith('-'))) throw new Error('usage: wc.js diff size <feature-branch> <worker-branch> [--tricky] [--repo <alias>]');
   const git = (...argv) => execFileSync('git', argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
-  let top, numstat, names;
-  const range = `${args[0]}...${args[1]}`;
+  const primaryEnv = process.env.WHEELCHAIR_PRIMARY_WORKTREE;
+  let top, inRepo = false;
+  try { top = primaryEnv || git('rev-parse', '--show-toplevel').trimEnd(); inRepo = !primaryEnv; } catch { top = process.cwd(); }
+  const root = primaryEnv ? path.dirname(primaryEnv) : inRepo ? path.dirname(top) : process.cwd();
+  let members = [];
+  try { members = fs.readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory() && fs.existsSync(path.join(root, e.name, '.git'))).map(e => ({ alias: e.name, dir: path.resolve(root, e.name) })); } catch {}
+  if (process.env.WHEELCHAIR_REPOS !== undefined) { const aliases = process.env.WHEELCHAIR_REPOS.split(','); members = members.filter(m => aliases.includes(m.alias)); }
+  const multi = Boolean(primaryEnv || (members.length >= 2 && (!inRepo || path.basename(path.dirname(root)) === 'workspaces')));
+  if (!multi) members = [{ alias: null, dir: top }];
+  if (multi && primaryEnv && process.env.WHEELCHAIR_REPOS === undefined && !members.some(m => m.dir === path.resolve(primaryEnv))) members.push({ alias: path.basename(primaryEnv), dir: path.resolve(primaryEnv) });
+  if (selected) { members = members.filter(m => m.alias === selected); if (!members.length) throw new Error('unknown repo alias'); }
+  if (multi && process.env.WHEELCHAIR_REPOS === undefined) members = members.filter(m => { try { for (const rev of input) git('-C', m.dir, 'rev-parse', '--verify', `${rev}^{commit}`); return true; } catch { return false; } });
+  const primary = primaryEnv ? path.resolve(primaryEnv) : multi && !members.some(m => m.dir === path.resolve(top)) ? members[0]?.dir || top : path.resolve(top);
+  const range = `${input[0]}...${input[1]}`; let lines = 0; const excluded_paths = [];
   try {
-    top = git('rev-parse', '--show-toplevel').trimEnd();
-    numstat = git('-C', top, 'diff', '--numstat', range, '--', '.', ':(exclude)docs/plans');
-    names = git('-C', top, '-c', 'diff.renames=false', 'diff', '--name-status', '-z', '--find-renames', range);
+    for (const member of members) {
+      const exclude = !multi || path.resolve(member.dir) === primary;
+      const numstat = git('-C', member.dir, 'diff', '--numstat', range, '--', '.', ...(exclude ? [':(exclude)docs/plans'] : []));
+      lines += numstat.split('\n').reduce((sum, line) => { const [a, b] = line.split('\t'); return sum + (Number(a) || 0) + (Number(b) || 0); }, 0);
+      if (!exclude) continue;
+      const tokens = git('-C', member.dir, '-c', 'diff.renames=false', 'diff', '--name-status', '-z', '--find-renames', range).split('\0');
+      const excluded = p => p === 'docs/plans' || p.startsWith('docs/plans/');
+      for (let i = 0; i < tokens.length - 1;) { const status = tokens[i++], first = tokens[i++], renamed = /^[RC]/.test(status), old = renamed ? first : null, next = renamed ? tokens[i++] : first; if (excluded(next) || (old !== null && excluded(old))) { const qualify = p => p && multi ? `${member.alias}/${p}` : p; excluded_paths.push({ status, old: qualify(old), new: qualify(next) }); } }
+    }
   } catch (error) { throw new Error(`git failed: ${String(error.stderr || error.message).trim()}`); }
-  const lines = numstat.split('\n').reduce((sum, line) => {
-    const [added, removed] = line.split('\t');
-    return sum + (Number(added) || 0) + (Number(removed) || 0);
-  }, 0);
-  const tokens = names.split('\0');
-  const excluded_paths = [];
-  const excluded = path => path === 'docs/plans' || path.startsWith('docs/plans/');
-  for (let i = 0; i < tokens.length - 1;) {
-    const status = tokens[i++];
-    const first = tokens[i++];
-    const renamed = /^[RC]/.test(status);
-    const old = renamed ? first : null;
-    const next = renamed ? tokens[i++] : first;
-    if (excluded(next) || (old !== null && excluded(old))) excluded_paths.push({ status, old, new: next });
-  }
-  const quote = value => `'${value.replace(/'/g, "'\\''")}'`;
-  const branch = value => /^[A-Za-z0-9._/@-]+$/.test(value) ? value : quote(value);
-  return { lines, band: args[2] === '--tricky' || lines > 800 ? 'self' : lines < 200 ? 'scout' : 'bigger-scout', excluded_paths, scout_diff: `git -C ${quote(top)} diff ${branch(args[0])}...${branch(args[1])} -- . ':(exclude)docs/plans'` };
+  const quote = v => `'${v.replace(/'/g, "'\\''")}'`;
+  const branch = v => /^[A-Za-z0-9._/@-]+$/.test(v) ? v : quote(v);
+  const diff = `diff ${branch(input[0])}...${branch(input[1])}`;
+  const commands = members.map(m => `git -C ${quote(m.dir)} ${diff} -- .${!multi || path.resolve(m.dir) === primary ? " ':(exclude)docs/plans'" : ''}`);
+  const scout_diff = multi && !selected ? `for d in ${members.map(m => quote(m.dir)).join(' ')}; do if [ "$d" = ${quote(primary)} ]; then git -C "$d" ${diff} -- . ':(exclude)docs/plans'; else git -C "$d" ${diff} -- .; fi; done` : commands[0];
+  return { lines, band: tricky || lines > 800 ? 'self' : lines < 200 ? 'scout' : 'bigger-scout', excluded_paths, scout_diff };
 }
 
 function wait(milliseconds) {

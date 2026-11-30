@@ -253,7 +253,7 @@
       case 'thread-view': return [d.tool_steps, d.auto_merge, d.auto_merge_delete_branch, d.default_project_folder];
       case 'permission': return [d.permission_mode, d.codex_mode, d.aside_access];
       case 'lead-names': return [d.lead_name_list, d.lead_names];
-      case 'templates': return [(d.templates || []).map(stripVolatileTemplate), d.lessons, d.lesson_history, d.lesson_waiting];
+      case 'templates': return [d.projects, d.multi_repo_projects, (d.templates || []).map(stripVolatileTemplate), d.lessons, d.lesson_history, d.lesson_waiting];
       case 'shared-tools': return [d.shared_tools_repo, d.saved_dirs];
       case 'updates': return d.auto_update;
       default: return d;
@@ -1413,9 +1413,21 @@
 
   // ---------------------------------------------------------------- Behavior templates
 
+  // A multi-repo project's key is "multi:<id>"; it is only ever shown by its name.
+  function keyName(path) {
+    if (!path.startsWith('multi:')) return path.split('/').filter(Boolean).pop() || path;
+    const group = (data?.multi_repo_projects || []).find((g) => 'multi:' + g.id === path);
+    return group ? group.name : 'a deleted multi-repo project';
+  }
+
   function projectLabel(path) {
-    const base = path.split('/').filter(Boolean).pop() || path;
-    const clash = data.projects.filter((p) => (p.split('/').filter(Boolean).pop() || p) === base).length > 1;
+    const base = keyName(path);
+    if (path.startsWith('multi:')) {
+      const twins = (data.multi_repo_projects || []).filter((g) => g.name === base);
+      const mine = twins.find((g) => 'multi:' + g.id === path);
+      return base + (twins.length > 1 && mine ? ` \u00b7 ${mine.machine}` : '') + ' only';
+    }
+    const clash = data.projects.filter((p) => !p.startsWith('multi:') && keyName(p) === base).length > 1;
     return (clash ? path : base) + ' only';
   }
 
@@ -1569,9 +1581,9 @@
       paint('templates');
     });
     const scopeOptions = [h('option', { value: 'all', text: 'All projects' }),
-      data.projects.map((p) => h('option', { value: p, text: projectLabel(p), title: p }))];
+      data.projects.map((p) => h('option', { value: p, text: projectLabel(p), title: p.startsWith('multi:') ? keyName(p) : p }))];
     const missing = draft.scope !== 'all' && !data.projects.includes(draft.scope);
-    if (missing) scopeOptions.push(h('option', { value: draft.scope, text: `${draft.scope} (project no longer listed)` }));
+    if (missing) scopeOptions.push(h('option', { value: draft.scope, text: `${draft.scope.startsWith('multi:') ? 'A deleted multi-repo project' : draft.scope} (project no longer listed)` }));
     const scope = h('select', { id: 'tscope' }, scopeOptions);
     scope.value = draft.scope;
     scope.addEventListener('change', () => { draft.scope = scope.value; fullPrompt = null; });
@@ -1676,7 +1688,7 @@
   async function loadLessonThreads() {
     try {
       const res = await api('/threads?view=list');
-      lessonThreads = Object.fromEntries((res.threads || []).map((t) => [t.id, t.title || t.slug || String(t.project || '').split('/').filter(Boolean).pop() || t.id]));
+      lessonThreads = Object.fromEntries((res.threads || []).map((t) => [t.id, t.title || t.slug || t.multi_repo?.name || String(t.project || '').split('/').filter(Boolean).pop() || t.id]));
       if (lessonEdit) repaint('templates');
     } catch { lessonThreads = lessonThreads || {}; }
   }
@@ -1684,7 +1696,7 @@
   function lessonMarkers(item) {
     const marks = [];
     if (item.provider) marks.push('only on ' + ((PROVIDERS.find((p) => p[0] === item.provider) || [])[1] || item.provider));
-    if (item.project) marks.push('only in ' + (item.project.split('/').filter(Boolean).pop() || item.project));
+    if (item.project) marks.push('only in ' + keyName(item.project));
     if (item.saved_by === 'user') marks.push('edited by the user');
     return marks;
   }

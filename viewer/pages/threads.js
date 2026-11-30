@@ -24,6 +24,7 @@
   let waiting = {};  // thread id -> number of open cards that need you
   let onboarding = null; // GET /onboarding when show is true, else null
   let leadsOn = false;   // GET /project-lead says project leads are on
+  let multiProjects = []; // GET /multi-repo-projects: the saved multi-repo groups
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -43,7 +44,14 @@
   }
   // Your last message in the thread; agent activity does not move it. Older threads fall back to creation.
   function stamp(t) { return Date.parse(t.user_at || t.created_at) || 0; }
-  function nameOf(t) { return t.title || t.slug || base(t.project); }
+  const isMulti = (t) => typeof t.project === 'string' && t.project.startsWith('multi:');
+  const savedGroup = (t) => multiProjects.find((g) => 'multi:' + g.id === t.project) || null;
+  // A folder's name, or a multi-repo project's: its saved name, else the thread's own copy.
+  function projectName(t) {
+    if (!isMulti(t)) return base(t.project);
+    return savedGroup(t)?.name || t.multi_repo?.name || 'Multi-repo project';
+  }
+  function nameOf(t) { return t.title || t.slug || projectName(t); }
   // A project is one machine (resolved by the hub) plus one normalized folder path.
   const normPath = (p) => (typeof p === 'string' && p.length > 1 ? p.replace(/\/+$/, '') || '/' : p);
   const projectKey = (t) => JSON.stringify([t.machine_key || t.machine, normPath(t.project)]);
@@ -174,7 +182,7 @@
     // Two shown groups with one folder name are told apart by path, and by machine when those differ.
     const sameName = new Map();
     for (const [first] of groups.values()) {
-      const name = base(first.project);
+      const name = projectName(first);
       if (!sameName.has(name)) sameName.set(name, []);
       sameName.get(name).push(first);
     }
@@ -186,16 +194,18 @@
     }
     for (const [key, members] of groups) {
       const first = members[0];
-      const twins = sameName.get(base(first.project));
+      const twins = sameName.get(projectName(first));
       const shared = twins.length > 1;
-      const where = shared ? shortHome(first.project) : base(first.project);
+      // A group has no path to be told apart by.
+      const where = shared && !isMulti(first) ? shortHome(first.project) : projectName(first);
       const machines = new Set(twins.map((t) => t.machine_key || t.machine));
       const suffix = shared && machines.size > 1 ? ' \u00b7 ' + (first.machine_key || first.machine) : '';
       // A path keeps its own case: the uppercase heading style would hide the difference.
-      listEl.appendChild(el('li', 'group-label' + (shared ? ' path' : ''), where + suffix));
+      listEl.appendChild(el('li', 'group-label' + (shared && !isMulti(first) ? ' path' : ''), where + suffix));
       // The hub resolves no machine for a project on a removed one, and then it has no lead.
-      if (leadsOn && !showArchived && first.machine_key) {
-        const record = leads.get(key);
+      const record = leads.get(key);
+      // A deleted group can start no lead, so it only keeps one it already has.
+      if (leadsOn && !showArchived && first.machine_key && (!isMulti(first) || record || savedGroup(first))) {
         const li = conversationRow(record, 'lead-row', where + ' lead' + suffix, 'Ask about this project');
         if (!record) li.querySelector('a').addEventListener('click', (ev) => { ev.preventDefault(); openProjectLead(first.machine, first.project); });
         listEl.appendChild(li);
@@ -218,7 +228,7 @@
   }
   try {
     const cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
-    if (cached && Array.isArray(cached.threads)) { leadsOn = !!cached.leadsOn; apply(cached.threads, cached.features || {}); }
+    if (cached && Array.isArray(cached.threads)) { leadsOn = !!cached.leadsOn; multiProjects = cached.multiProjects || []; apply(cached.threads, cached.features || {}); }
   } catch (e) { /* draw on the first fetch instead */ }
 
   async function pollOnboarding() {
@@ -272,19 +282,21 @@
   async function poll() {
     pollOnboarding();
     try {
-      const [res, features, projectLeads] = await Promise.all([
+      const [res, features, projectLeads, multi] = await Promise.all([
         fetch(API + '/threads?view=list'),
         fetch(API + '/features').then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
         fetch(API + '/project-lead').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(API + '/multi-repo-projects').then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
       if (!res.ok) throw new Error('http ' + res.status);
       const payload = await res.json();
       const list = payload.threads || []; notices = payload.revoke_notices || [];
       errorEl.hidden = true;
       if (projectLeads) leadsOn = projectLeads.on === true;
+      if (multi) multiProjects = multi.multi_repo_projects || [];
       apply(list, features);
       for (const t of list) if (t.assistant || (leadsOn && t.project_lead)) loadPreview(t.id);
-      try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ threads: list, features, leadsOn })); } catch (e) { /* no cache */ }
+      try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ threads: list, features, leadsOn, multiProjects })); } catch (e) { /* no cache */ }
     } catch (e) {
       errorEl.hidden = false;
       errorEl.textContent = 'Could not refresh threads.';

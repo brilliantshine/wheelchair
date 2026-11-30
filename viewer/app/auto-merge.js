@@ -10,6 +10,7 @@ const { special } = require('./assistant.js');
 const timing = { retryMs: 20000, waitMs: 120000, mergeTimeoutMs: 60000 };
 const runsByHub = new WeakMap();
 const allRuns = new Set();
+const multiQueues = new WeakMap();
 const unavailable = "couldn't reach GitHub to check the pull request; try again in a minute";
 
 function notice(thread, head, reason, outcome) {
@@ -39,16 +40,17 @@ async function attempt(hub, threadId, checkCardId) {
     thread.auto_merge_attempts ||= {};
     const at = new Date().toISOString();
     if (reason) {
-      const record = thread.auto_merge_attempts[head] = { at, outcome: 'held', reason };
+      const record = thread.auto_merge_attempts[head] = { at, outcome: 'held', reason, ...(done.prs ? { merged: [], prs: done.prs } : {}) };
       if (!thread.cards.some(c => c.kind === 'merged' && c.pr_url === done.pr_url)) record.card = notice(thread, head, reason, 'held').id;
     } else {
-      thread.auto_merge_attempts[head] = { at, outcome: 'started' };
+      thread.auto_merge_attempts[head] = { at, outcome: 'started', ...(done.prs ? { merged: [], prs: done.prs } : {}) };
       context = { thread, done, head, url: done.pr_url };
     }
     await hub.save(thread);
   });
   if (!context) return;
   const { thread, done, head, url } = context;
+  if (done.prs) return queueMulti(hub, threadId, () => attemptMulti(hub, threadId, context));
   let outcome, reason, branch, branchDeleted;
   const match = /^https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)$/.exec(url);
   if (!match) { outcome = 'not-ready'; reason = 'the pull request link is not a GitHub pull request'; }
@@ -108,6 +110,83 @@ async function attempt(hub, threadId, checkCardId) {
   });
 }
 
+function queueMulti(hub, id, work) {
+  let queues = multiQueues.get(hub); if (!queues) multiQueues.set(hub, queues = new Map());
+  const prior = queues.get(id) || Promise.resolve();
+  const next = prior.catch(() => {}).then(work);
+  const retained = next.catch(() => {}).finally(() => { if (queues.get(id) === retained) queues.delete(id); });
+  queues.set(id, retained); return next;
+}
+const multiFields = 'state,mergeStateStatus,headRefName,baseRefName,headRefOid,statusCheckRollup,isCrossRepository,headRepository,headRepositoryOwner';
+async function viewMulti(entry) {
+  const result = await run('gh', ['pr', 'view', entry.pr_url, '--json', multiFields], { timeout: 15000 });
+  return JSON.parse(result.stdout);
+}
+function multiNotice(thread, head, text) {
+  return addCard(thread, { kind: 'needs', title: 'Not merged automatically', body: text, auto_merge: true, auto_merge_head: head }, { system: true });
+}
+async function recordMulti(hub, id, head, changes, noticeText) {
+  await hub.withThread(id, async () => {
+    const thread = await hub.thread(id);
+    const record = thread.auto_merge_attempts[head];
+    Object.assign(record, changes, { at: new Date().toISOString() });
+    if (noticeText) record.card = multiNotice(thread, head, noticeText).id;
+    await hub.save(thread);
+  });
+}
+const mergedText = merged => merged.length ? `Confirmed merged: ${merged.join(', ')}. ` : '';
+async function attemptMulti(hub, id, { thread, done, head }) {
+  const merged = [], pending = [], blocked = [];
+  const views = await Promise.all(done.prs.map(entry => viewMulti(entry).catch(() => null)));
+  for (let i = 0; i < done.prs.length; i++) {
+    const entry = done.prs[i], view = views[i];
+    const member = thread.multi_repo.repos.find(r => r.alias === entry.repo);
+    if (!view) { blocked.push(`${entry.repo}: ${unavailable}`); continue; }
+    if (view.state === 'MERGED') { if (view.headRefOid === entry.head) merged.push(entry.repo); else blocked.push(`${entry.repo}: merged at a different head`); continue; }
+    const judged = judgePr(view, { ...thread, default_branch: member.default_branch }, entry);
+    if (!judged.ok || !['CLEAN', 'HAS_HOOKS'].includes(view.mergeStateStatus)) { blocked.push(`${entry.repo}: ${judged.ok ? 'review or other GitHub requirement' : judged.reason}`); continue; }
+    pending.push({ entry, view });
+  }
+  if (blocked.length) return recordMulti(hub, id, head, { outcome: 'not-ready', merged, reason: blocked.join('; ') }, `${mergedText(merged)}Blocked: ${blocked.join('; ')}.`);
+  if (!pending.length) return recordMulti(hub, id, head, { outcome: 'merged', merged });
+  await recordMulti(hub, id, head, { merged: [...merged] });
+  for (let i = 0; i < pending.length; i++) {
+    const { entry, view } = pending[i];
+    const fresh = await hub.thread(id);
+    if ((await settings.load(hub)).auto_merge !== 'on' || currentDone(fresh)?.head !== head) {
+      return recordMulti(hub, id, head, { outcome: 'held', merged, reason: 'auto-merge switched off or done changed' }, merged.length ? `${mergedText(merged)}Remaining: ${pending.slice(i).map(x => x.entry.repo).join(', ')}.` : null);
+    }
+    const match = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)$/.exec(entry.pr_url);
+    let response, error, stderr = '';
+    try { const result = await run('gh', ['api', '-X', 'PUT', `repos/${match[1]}/${match[2]}/pulls/${match[3]}/merge`, '-f', `sha=${entry.head}`, '-f', 'merge_method=merge'], { timeout: timing.mergeTimeoutMs }); response = JSON.parse(result.stdout); }
+    catch (e) { error = e; stderr = String(e.stderr || ''); try { response = JSON.parse(e.stdout); } catch {} }
+    if (!error && response?.merged === true) {
+      merged.push(entry.repo); await recordMulti(hub, id, head, { merged: [...merged] });
+      if ((await settings.load(hub)).auto_merge_delete_branch === 'on') {
+        const owner = view.isCrossRepository === true ? view.headRepositoryOwner?.login : view.isCrossRepository === false ? match[1] : null;
+        const repo = view.isCrossRepository === true ? view.headRepository?.name : view.isCrossRepository === false ? match[2] : null;
+        if (owner && repo && view.headRefName) try { const refPath = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/${view.headRefName.split('/').map(encodeURIComponent).join('/')}`; const ref = JSON.parse((await run('gh', ['api', refPath], { timeout: 15000 })).stdout); if (ref.object?.sha === entry.head) await run('gh', ['api', '-X', 'DELETE', refPath.replace('/git/ref/', '/git/refs/')], { timeout: 15000 }); } catch {}
+      }
+      continue;
+    }
+    const unknown = error instanceof SyntaxError || error?.killed || /timed out|timeout|connection|network|econn|socket|hang up|broken pipe/i.test(`${error?.message || ''} ${stderr}`);
+    if (unknown) { try { const again = await viewMulti(entry); if (again.state === 'MERGED' && again.headRefOid === entry.head) merged.push(entry.repo); } catch {} }
+    const reason = unknown ? `unclear whether ${entry.repo} merged` : `${entry.repo}: ${response?.message || stderr.split(/\r?\n/).find(Boolean) || 'GitHub refused the merge'}`;
+    return recordMulti(hub, id, head, { outcome: unknown ? 'unknown' : 'failed', merged, reason }, `${mergedText(merged)}${reason}. Remaining: ${pending.slice(i + 1).map(x => x.entry.repo).join(', ') || 'none'}.`);
+  }
+  await recordMulti(hub, id, head, { outcome: 'merged', merged });
+}
+async function reconcile(hub) {
+  for (const thread of await hub.allThreads()) for (const [head, attempt] of Object.entries(thread.auto_merge_attempts || {})) {
+    if (attempt.outcome !== 'started' || !Array.isArray(attempt.prs)) continue;
+    const views = await Promise.all(attempt.prs.map(entry => viewMulti(entry).catch(() => null)));
+    const merged = attempt.prs.filter((entry, i) => views[i]?.state === 'MERGED' && views[i].headRefOid === entry.head).map(entry => entry.repo);
+    const remaining = attempt.prs.filter(entry => !merged.includes(entry.repo)).map(entry => entry.repo);
+    if (!remaining.length) await recordMulti(hub, thread.id, head, { outcome: 'merged', merged });
+    else await recordMulti(hub, thread.id, head, { outcome: 'failed', merged, reason: 'hub restarted during multi-PR merge' }, `${mergedText(merged)}Hub restarted during multi-PR merge. Remaining: ${remaining.join(', ')}.`);
+  }
+}
+
 function afterCheck(hub, threadId, checkCardId) {
   if (!runsByHub.has(hub)) runsByHub.set(hub, new Set());
   const runs = runsByHub.get(hub);
@@ -115,4 +194,4 @@ function afterCheck(hub, threadId, checkCardId) {
   runs.add(promise); allRuns.add(promise);
 }
 async function settled(hub) { const runs = hub ? (runsByHub.get(hub) || new Set()) : allRuns; while (runs.size) await Promise.all([...runs]); }
-module.exports = { afterCheck, settled, timing };
+module.exports = { afterCheck, settled, timing, reconcile };

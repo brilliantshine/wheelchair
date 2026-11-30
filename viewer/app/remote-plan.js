@@ -1,4 +1,5 @@
 'use strict';
+const { primaryRepo } = require('./multi-repo.js');
 const { appError } = require('./state.js');
 const documents = require('./documents.js');
 const caches = new WeakMap();
@@ -12,7 +13,7 @@ async function isRemote(hub, thread) {
 }
 function cached(hub, thread) { return state(hub).files.get(thread.id) || []; }
 async function call(hub, thread, action, extra = {}) {
-  const input = { thread_id: thread.id, project: thread.project, default_branch: thread.default_branch || 'main', action, ...extra };
+  const input = { thread_id: thread.id, project: primaryRepo(thread).path, default_branch: primaryRepo(thread).default_branch || 'main', action, ...extra };
   let timer;
   try { return await Promise.race([hub.client.call(thread.machine, '/v1/plan-files', 'POST', input, 10000), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('machine timeout')), 10000); })]); }
   finally { clearTimeout(timer); }

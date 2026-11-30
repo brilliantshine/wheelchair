@@ -6,6 +6,7 @@ const { promisify } = require('node:util');
 const crypto = require('node:crypto');
 const { appError, normalizeProjectPath } = require('./state.js');
 const { special } = require('./assistant.js');
+const multi = require('./multi-repo.js');
 const { truncateTitle } = require('./card.js');
 const { publicSession, startSession, newSessionName, deliver } = require('./sessions.js');
 const { check: readyCheck, same: sameReady } = require('./ready.js');
@@ -71,9 +72,20 @@ async function createThread(hub, input) {
   if (isStub && (!Number.isInteger(files) || files < 0)) throw appError(400, 'invalid files');
   if (isStub && !message && files < 1) throw appError(400, 'a stub needs a message');
   const machine = input.machine || 'hub';
-  const checked = await checkProject(hub, machine, input.project);
-  if (!checked.ok) throw appError(400, `${checked.path || input.project} ${checked.reason || 'is not usable'} on ${machine}`);
-  const thread = emptyThread({ ...input, project: normalizeProjectPath(checked.path) });
+  let snapshot, project = input.project;
+  if (multi.isMultiRepoKey(project)) {
+    const group = await require('./settings.js').getMultiRepoProject(hub, multi.multiRepoId(project));
+    if (!group) throw appError(404, 'project not found');
+    if (!await require('./peers.js').sameMachine(hub, await hub.machines(), machine, group.machine)) throw appError(400, 'project belongs to another machine');
+    const checked = await hub.call(machine, '/v1/projects/validate-multi', 'POST', { repos: group.repos }, 15000);
+    snapshot = { id: group.id, name: group.name, primary: group.primary, repos: checked.repos.map(r => ({ alias: r.alias, path: r.path, default_branch: null, worktree: null, origin_slug: r.origin_slug || null })) };
+  } else {
+    const checked = await checkProject(hub, machine, project);
+    if (!checked.ok) throw appError(400, `${checked.path || project} ${checked.reason || 'is not usable'} on ${machine}`);
+    project = normalizeProjectPath(checked.path);
+  }
+  const thread = emptyThread({ ...input, project });
+  if (snapshot) thread.multi_repo = snapshot;
   thread.verification = input.verification || null;
   // `title` names a thread whose first message comes later (the New thread screen sends it
   // after uploading attachments, which need the thread's id first).
@@ -119,6 +131,12 @@ async function createStub(hub, parent, card) {
     depends_on_parent: card.depends_on_parent,
     commits: card.commits || [],
   };
+  if (multi.isMultiRepoThread(parent)) {
+    const group = !card.depends_on_parent && !(card.commits || []).length && await require('./settings.js').getMultiRepoProject(hub, parent.multi_repo.id);
+    child.multi_repo = structuredClone(group ? { id: group.id, name: group.name, primary: group.primary, repos: group.repos.map(r => ({ alias: r.alias, path: r.path, default_branch: null, worktree: null, origin_slug: r.origin_slug || null })) } : parent.multi_repo);
+    for (const repo of child.multi_repo.repos) repo.worktree = null;
+    for (const commit of child.commits) { const parsed = multi.parseQualifiedCommit(commit); if (!parsed || !child.multi_repo.repos.some(r => r.alias === parsed.repo)) throw appError(422, 'invalid multi-repo commit'); }
+  }
   await require('./settings.js').withProject(hub, child.machine, child.project, async () => {
     await require('./settings.js').projectAdmission(hub, child.machine, child.project);
     card.thread_id = child.id;
@@ -129,6 +147,14 @@ async function createStub(hub, parent, card) {
 
 function isUnopenedStub(hub, thread) {
   return thread.stub === true && !thread.sessions.length && !thread.archived && !require('./handoff.js').frozen(hub, thread);
+}
+
+function stubCommits(thread) {
+  if (!thread.commits?.length) return '';
+  if (!multi.isMultiRepoThread(thread)) return `\ncommits to cherry-pick: ${thread.commits.join(', ')}`;
+  const groups = new Map();
+  for (const value of thread.commits) { const commit = multi.parseQualifiedCommit(value); if (!groups.has(commit.repo)) groups.set(commit.repo, []); groups.get(commit.repo).push(commit.commit); }
+  return '\ncommits to cherry-pick:\n' + [...groups].map(([alias, commits]) => `${alias}:\n${commits.map(sha => `wc.js git cherry-pick --repo ${alias} ${sha}`).join('\n')}`).join('\n');
 }
 
 async function openStub(hub, id, input = {}) {
@@ -142,7 +168,7 @@ async function openStub(hub, id, input = {}) {
   }
   delete thread.saving_files;
   const lead = await startSession(hub, thread, { role: 'lead', cli: thread.cli, brief: '', tier: 'top' });
-  const commits = thread.commits?.length ? `\ncommits to cherry-pick: ${thread.commits.join(', ')}` : '';
+  const commits = stubCommits(thread);
   const context = `[wc:context stub] ${thread.parent ? '' : SAVED_IDEA + '\n'}${thread.context}${commits}`;
   await hub.enqueue(thread, lead.name, context, 'context', true);
   return thread;
@@ -294,11 +320,18 @@ async function archive(hub, id, by) {
   return result;
 }
 
+async function archivedMulti(hub, thread, file, error) {
+  const primary = multi.primaryRepo(thread);
+  try { const result = await hub.call(thread.machine, '/v1/plan-files', 'POST', { thread_id: thread.id, project: primary.path, default_branch: primary.default_branch || 'main', slug: thread.slug, action: 'read', file }); return result.content; }
+  catch { throw appError(404, error); }
+}
+
 async function archivedDocument(hub, id, file) {
   const thread = await hub.thread(id);
   if (!thread.archived || !thread.branch || !require('./documents.js').validSlug(thread.slug) || !ARCHIVED_DOCUMENTS.has(file)) {
     throw appError(404, 'archived document not found');
   }
+  if (multi.isMultiRepoThread(thread)) return archivedMulti(hub, thread, file, 'archived document not found');
   const object = `${thread.branch}:docs/plans/${thread.slug}/${file}`;
   try {
     return (await execFileAsync(
@@ -319,6 +352,7 @@ async function archivedGraph(hub, id, file, dir = 'graphs') {
     || String(file).includes('..')) {
     throw appError(404, 'archived graph not found');
   }
+  if (multi.isMultiRepoThread(thread)) { try { return JSON.parse(await archivedMulti(hub, thread, `${dir}/${file}`, 'archived graph not found')); } catch { throw appError(404, 'archived graph not found'); } }
   const object = `${thread.branch}:docs/plans/${thread.slug}/${dir}/${file}`;
   try {
     const out = await execFileAsync('git', ['-C', thread.project, 'show', object], { maxBuffer: 2 * 1024 * 1024 });
@@ -340,6 +374,7 @@ async function archivedGraph(hub, id, file, dir = 'graphs') {
 async function archivedHtml(hub, id, file, dir = 'graphs') {
   const thread = await hub.thread(id);
   if (!['artifacts', 'graphs'].includes(dir) || !thread.archived || !thread.branch || !thread.slug || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.html$/.test(String(file)) || String(file).includes('..')) throw appError(404, 'archived diagram not found');
+  if (multi.isMultiRepoThread(thread)) return archivedMulti(hub, thread, `${dir}/${file}`, 'archived diagram not found');
   try {
     return (await execFileAsync('git', ['-C', thread.project, 'show', `${thread.branch}:docs/plans/${thread.slug}/${dir}/${file}`], { maxBuffer: 2 * 1024 * 1024 })).stdout;
   } catch { throw appError(404, 'archived diagram not found'); }
@@ -409,9 +444,9 @@ async function press(hub, id, cardId, input, by) {
     if (!lead) throw appError(409, 'no live lead');
     let text = `picked: ${input.value}`;
     if (input.value === 'allow') {
-      const others = await hub.allThreads();
+      const { others, multiMachines } = await require('./cards.js').permitContext(hub, thread);
       // No await from here to the assignment: the checks and the claim are one step.
-      const reason = require('./cards.js').permitConflict(thread, others, card.pr_url, card.head_branch);
+      const reason = require('./cards.js').permitConflict(thread, others, card.pr_url, card.head_branch, multiMachines);
       if (reason) { card.allow_failed = reason; text = `allow failed: ${reason}`; }
       else thread.target_pr = { url: card.pr_url, number: card.pr_number, head_branch: card.head_branch, title: card.pr_title, author: card.pr_author, card: card.id, allowed_at: new Date().toISOString() };
     }
@@ -553,15 +588,25 @@ async function pollMerged(hub) {
     while (next < eligible.length) {
       const { thread, url } = eligible[next++];
       try {
-        const result = await execFileAsync('gh', ['pr', 'view', url, '--json', 'state'], { timeout: 15000 });
-        if (JSON.parse(result.stdout).state !== 'MERGED') continue;
+        const done = require('./cards.js').currentDone(thread);
+        const urls = multi.isMultiRepoThread(thread) ? require('./handoff.js').donePrs(thread) : [url];
+        if (!urls.length) continue;
+        const states = await Promise.all(urls.map(u => execFileAsync('gh', ['pr', 'view', u, '--json', 'state'], { timeout: 15000 }).then(r => JSON.parse(r.stdout).state)));
+        const allMerged = states.every(state => state === 'MERGED');
+        if (!allMerged && !multi.isMultiRepoThread(thread)) continue;
         await hub.withThread(thread.id, async () => {
           const current = await hub.thread(thread.id);
-          if (special(current) || current.archived || mergedPr(current) !== url || current.merge_noticed_url === url) return;
+          const latest = require('./cards.js').currentDone(current);
+          if (special(current) || current.archived || mergedPr(current) !== url || current.merge_noticed_url === url || (multi.isMultiRepoThread(current) && latest?.head !== done?.head)) return;
+          if (multi.isMultiRepoThread(current)) {
+            current.pr_states = Object.fromEntries(urls.map((u, i) => [u, states[i]]));
+            current.pr_states_head = done.head;
+            if (!allMerged) { await hub.save(current); return; }
+          }
           current.merge_noticed_url = url;
           current.merge_noticed_at = new Date().toISOString();
           for (const card of current.cards) if (card.kind === 'needs' && card.auto_merge === true && !card.answered) require('./cards.js').resolveCard(card, 'app', 'Merged');
-          require('./cards.js').addCard(current, { kind: 'merged', title: 'Pull request merged', pr_url: url }, { system: true });
+          require('./cards.js').addCard(current, { kind: 'merged', title: 'Pull request merged', pr_url: url, ...(multi.isMultiRepoThread(current) ? { prs: latest.prs } : {}) }, { system: true });
           await hub.save(current);
         });
       } catch {
@@ -582,6 +627,13 @@ async function pollWaiting(hub) {
     const parent = await hub.thread(thread.parent).catch(() => null);
     if (!parent?.branch) return;
     try {
+      if (multi.isMultiRepoThread(parent)) {
+        const urls = require('./handoff.js').donePrs(parent);
+        if (!urls.length) return;
+        const states = await Promise.all(urls.map(url => execFileAsync('gh', ['pr', 'view', url, '--json', 'state'], { timeout: 15000 }).then(r => JSON.parse(r.stdout).state)));
+        if (states.every(state => state === 'MERGED')) { thread.waiting_on_parent = false; thread.ready = true; await hub.save(thread); }
+        return;
+      }
       const result = await execFileAsync('gh', [
         'pr', 'list', '--head', parent.branch, '--state', 'merged', '--json', 'number',
       ], { cwd: thread.project }); // gh has no -C: it runs in the project's clone
@@ -606,6 +658,7 @@ module.exports = {
   archivedHtml,
   checkProject,
   createStub,
+  stubCommits,
   createThread,
   dismiss,
   openStub,
