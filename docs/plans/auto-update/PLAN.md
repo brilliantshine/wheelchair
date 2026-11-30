@@ -481,3 +481,5 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
 - 2026-11-30 — R1-3 accepted (band: scout): merged `wc-e2552a8c5239-w6` (`viewer/test/firefox-specs.js`; 24/24 Chromium+Firefox).
 - 2026-11-30 — Choice: R1-1, viewer/test/app-updates.spec.js: also asserted target is absent from failed-update subtitle when `update_available: false`.
 - 2026-11-30 — R1-1 accepted (band: scout): posted R1-1 screenshot image cards; merged `wc-e2552a8c5239-w4` (`viewer/pages/settings.js`, `viewer/test/app-updates.spec.js`).
+- 2026-11-30 — Choice: R2-1, viewer/test/background-settings-surfaces.spec.js: added wait for `.status-sub` under `[data-block="updates"]` so surface checks run after async status load.
+- 2026-11-30 — R2-1 accepted (band: scout): merged `wc-e2552a8c5239-w7` (`viewer/test/background-settings-surfaces.spec.js`; 8/8 Chromium+Firefox).
