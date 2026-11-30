@@ -8,6 +8,7 @@ module.exports = {
   "typesRoleMessage": false,
   "singleAccount": false,
   "capabilities": {
+    "runtimeCompact": false,
     "usageProbe": true,
     "usageEvents": true,
     "preflight": false,
@@ -33,6 +34,7 @@ module.exports = {
     "sensitivity": true
   },
   "settings": {
+    "compaction": {"mode": "launch", "defaultLimit": null, "min": 100000, "max": 1000000, "placeholder": "Tool default", "note": "Sets Claude's auto-compact window size (--autocompact); Claude compacts slightly before this number. Applies to new sessions."},
     "roleInstructionsName": "Claude",
     "modelOptions": {"fixed": [["haiku", "Latest Haiku"], ["sonnet", "Latest Sonnet"], ["opus", "Latest Opus"], ["fable", "Latest Fable"], ["claude-haiku-5-5", "claude-haiku-5-5"], ["claude-sonnet-5-5", "claude-sonnet-5-5"], ["claude-opus-5-5", "claude-opus-5-5"], ["claude-fable-5-2", "claude-fable-5-2"]]},
     "scoutHelper": "Claude Code: the Agent tool",

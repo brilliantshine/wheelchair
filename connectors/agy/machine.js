@@ -59,6 +59,22 @@ function parseAgyJson(out) {
   }
   return null;
 }
+function compactRows(session, baseline) {
+  let fd;
+  try {
+    if (!session.source_transcript || !Number.isInteger(baseline.transcriptSize) || baseline.transcriptSize < 0) return { readable: false, rows: [] };
+    const size = fs.statSync(session.source_transcript).size;
+    if (size < baseline.transcriptSize) return { readable: false, truncated: true, rows: [] };
+    fd = fs.openSync(session.source_transcript, 'r');
+    const buffer = Buffer.alloc(size - baseline.transcriptSize);
+    let read = 0;
+    while (read < buffer.length) { const n = fs.readSync(fd, buffer, read, buffer.length - read, baseline.transcriptSize + read); if (!n) throw new Error('short transcript read'); read += n; }
+    const lines = buffer.toString('utf8').split('\n'); lines.pop();
+    const rows = [];
+    for (const line of lines) { try { rows.push(JSON.parse(line)); } catch {} }
+    return { readable: true, rows };
+  } catch { return { readable: false, rows: [] }; } finally { if (fd !== undefined) fs.closeSync(fd); }
+}
 module.exports = {
   recognizePane: text => text.includes('Antigravity CLI'),
 
@@ -200,6 +216,53 @@ module.exports = {
     if (isIdleFooter(pane, extracted) && isEmptyOrPlaceholder(extracted.box) && (!baseline.bound || transcriptReadable)) return 'dropped';
     return 'inconclusive';
   },
+  contextTokens(session) {
+    if (!session.source_transcript) return null;
+    let fd, total = null;
+    try {
+      const size = fs.statSync(session.source_transcript).size;
+      fd = fs.openSync(session.source_transcript, 'r');
+      const buffer = Buffer.alloc(64 * 1024), decoder = new StringDecoder('utf8');
+      let offset = 0, leftover = '';
+      while (offset < size) {
+        const n = fs.readSync(fd, buffer, 0, Math.min(buffer.length, size - offset), offset);
+        if (!n) throw new Error('short transcript read');
+        offset += n;
+        const lines = (leftover + decoder.write(buffer.subarray(0, n))).split('\n'); leftover = lines.pop();
+        for (const line of lines) {
+          try {
+            const row = JSON.parse(line);
+            if (row?.type === 'CHECKPOINT') total = null;
+            else if (row?.type === 'PLANNER_RESPONSE') total = (Number(row.input_tokens) || 0) + (Number(row.cache_read_tokens) || 0);
+          } catch {}
+        }
+      }
+      return Number.isInteger(total) && total > 0 ? total : null;
+    } catch { return null; } finally { if (fd !== undefined) fs.closeSync(fd); }
+  },
+  compactCommand() { return '/compact'; },
+  compactReady(session, pane) {
+    const extracted = extractInputBox(pane);
+    return Boolean(session.source_transcript) && statSize(session.source_transcript) !== null && extracted !== null && isIdleFooter(pane, extracted) && !isWorkingPane(pane, extracted) && isEmptyOrPlaceholder(extracted.box);
+  },
+  compactAccepted(session, pane, baseline) {
+    const appended = compactRows(session, baseline);
+    if (appended.rows.some(row => row?.type === 'USER_INPUT' || row?.type === 'CHECKPOINT')) return 'accepted';
+    const extracted = extractInputBox(pane);
+    if (isWorkingPane(pane, extracted)) return 'accepted';
+    if (extracted === null) return 'inconclusive';
+    if (!isEmptyOrPlaceholder(extracted.box)) return 'pending-enter';
+    if (isIdleFooter(pane, extracted) && appended.readable) return 'dropped';
+    return 'inconclusive';
+  },
+  compactState(session, pane, baseline) {
+    if (onboarding.some(s => pane.includes(s)) || module.exports.promptText(pane)) return 'failed';
+    const appended = compactRows(session, baseline);
+    if (appended.truncated) return 'failed';
+    if (!appended.readable) return 'running';
+    const extracted = extractInputBox(pane);
+    return appended.rows.some(row => row?.type === 'CHECKPOINT' && row.status === 'DONE') && extracted !== null && isIdleFooter(pane, extracted) && !isWorkingPane(pane, extracted) && isEmptyOrPlaceholder(extracted.box) ? 'done' : 'running';
+  },
   idleTurnState(session, pane) {
     if (!session.agy_conversation_id || !session.source_transcript) return { state: 'unknown' };
     const extracted = extractInputBox(pane);
@@ -235,7 +298,8 @@ module.exports = {
       syntheticEndedSize.delete(session.name);
       if (session.turn_active === false && expected != null && current === expected) return { ignored: true };
     }
-    return {};
+    const context_tokens = module.exports.contextTokens(session);
+    return { ...(context_tokens != null ? { context_tokens } : {}) };
   },
   loginCommand() { return ['agy']; },
   loginCwd(stateDir) { const dir = path.join(stateDir, 'agy-login'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); return dir; },

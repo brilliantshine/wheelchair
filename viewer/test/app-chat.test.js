@@ -527,3 +527,14 @@ test('stub markers distinguish a parent from a saved idea', () => {
   assert.equal(transcriptItems('claude', raw, { parent: 'p' })[0].text, 'Started from parent thread');
   assert.equal(transcriptItems('claude', raw, {})[0].text, 'Started from a saved idea');
 });
+
+test('omits silent Antigravity compaction turns', () => {
+  const raw = [
+    { type: 'USER_INPUT', content: '<USER_REQUEST>hello</USER_REQUEST>' },
+    { type: 'PLANNER_RESPONSE', content: 'hello back' },
+    { type: 'USER_INPUT', content: '<USER_REQUEST>  /compact  </USER_REQUEST>' },
+    { type: 'USER_INPUT', content: '<USER_REQUEST>/compact</USER_REQUEST>' },
+    { type: 'PLANNER_RESPONSE', content: 'compacted' },
+  ].map(row => JSON.stringify(row)).join('\n');
+  assert.deepEqual(transcriptItems('agy', raw, {}).map(item => item.text), ['hello', 'hello back', '/compact', 'compacted']);
+});

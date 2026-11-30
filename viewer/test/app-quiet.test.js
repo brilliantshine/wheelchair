@@ -161,3 +161,15 @@ test('dismissed quiet episode rearms the ladder after starter message or child s
     await ladder(f, f.sub, f.lead, dismissed);
   });
 });
+
+test('compaction suppresses quiet nudges and escalation', async () => {
+  const quiet = require('../app/quiet.js');
+  const worker = { name: 'worker', role: 'worker', started_by: 'starter', live: true, ready: true, turn_ended: true, owes_reply: true, compacting: true, compacting_since: new Date().toISOString(), quiet_check_at: new Date(0).toISOString(), queue: [] };
+  const thread = { id: 'quiet', sessions: [worker, { name: 'starter', live: false, queue: [] }], cards: [], queues: {} };
+  const hub = { allThreads: async () => [thread], withThread: async (_, fn) => fn(), thread: async () => thread, save: async () => {}, quietEscalateMs: 1 };
+  await quiet.checkQuiet(hub);
+  assert.equal(worker.quiet_stage, undefined); assert.deepEqual(worker.queue, []); assert.deepEqual(thread.cards, []);
+  worker.quiet_stage = 2; worker.quiet_starter_at = new Date(0).toISOString();
+  await quiet.checkQuiet(hub);
+  assert.equal(worker.quiet_stage, 2); assert.deepEqual(thread.cards, []);
+});

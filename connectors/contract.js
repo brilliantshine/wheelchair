@@ -15,7 +15,7 @@
 // recoverFallback and usage.showWarning, usage.probeWhileLive and usage.tryEveryMachine and usage.defaultProblem carry the remaining dispatch data. Nullable values mean
 // the option does not apply; omitted fields are optional.
 const REQUIRED = { machine: ['command', 'firstMessage', 'readyText', 'answerPrompts', 'findTranscript', 'loginEnv', 'seed', 'loginCommand', 'parseLogin', 'loginStatus'], hub: ['parseChat', 'readReport'] };
-const members = { usageProbe: ['usageProbe'], usageEvents: ['usageFrom'], preflight: ['preflightCommand'], sandbox: ['sandboxed', 'sandboxWrap'], restartLoss: ['restartLossReason'], projectTools: ['projectToolReason', 'projectToolFileWarning'], recover: ['recognizePane'], spend: ['spend'], liveSwitch: ['usual'], aside: ['asideArgv', 'asideResult', 'asideModel'], versionCheck: ['checkVersion', 'versionStatus'], steps: ['readSteps', 'stepsReady'] };
+const members = { usageProbe: ['usageProbe'], usageEvents: ['usageFrom'], preflight: ['preflightCommand'], sandbox: ['sandboxed', 'sandboxWrap'], restartLoss: ['restartLossReason'], projectTools: ['projectToolReason', 'projectToolFileWarning'], recover: ['recognizePane'], spend: ['spend'], liveSwitch: ['usual'], aside: ['asideArgv', 'asideResult', 'asideModel'], versionCheck: ['checkVersion', 'versionStatus'], steps: ['readSteps', 'stepsReady'], runtimeCompact: ['contextTokens', 'compactCommand', 'compactReady', 'compactAccepted', 'compactState'] };
 const CAPABILITIES = Object.fromEntries(Object.entries(members).map(([name, machine]) => [name, { machine, hub: [] }]));
 // Keep aligned with codex/model.sh's PIN_MODEL, which reads and writes the shared pin file.
 const PIN_MODEL = /^[a-z0-9][a-z0-9._/:-]*$/;
@@ -25,6 +25,7 @@ const OPTIONAL = { machine: ['submitBaseline', 'submitCheck', 'idleTurnState', '
 function validate(manifest, half, mod) {
   const fail = member => { throw new Error(`${manifest.cli}: ${member}`); };
   if (half === 'machine' && ('submitBaseline' in mod || 'submitCheck' in mod) && (typeof mod.submitBaseline !== 'function' || typeof mod.submitCheck !== 'function')) fail('submitBaseline/submitCheck');
+  if (half === 'machine' && manifest.capabilities.runtimeCompact && typeof mod.submitBaseline !== 'function') fail('submitBaseline');
   if (half === 'machine' && 'idleTurnState' in mod && typeof mod.idleTurnState !== 'function') fail('idleTurnState');
   if (half === 'machine' && 'provider' in mod) fail('provider');
   if (half === 'machine' && (manifest.stylePreview ? typeof mod.stylePreviewArgv !== 'function' : 'stylePreviewArgv' in mod)) fail('stylePreviewArgv');
@@ -45,6 +46,7 @@ function validateManifest(m) {
   for (const f of ['typesRoleMessage','singleAccount']) check(f,bool);
   for (const f of ['capabilities','install','settings','models','models.pins','placement','settings.weights']) check(f,obj);
   for (const cap of Object.keys(CAPABILITIES)) check(`capabilities.${cap}`,bool);
+  check('settings.compaction', v => obj(v) && ['runtime', 'launch'].includes(v.mode) && (v.mode === 'runtime') === m.capabilities.runtimeCompact && Number.isInteger(v.min) && v.min > 0 && Number.isInteger(v.max) && v.max >= v.min && (v.defaultLimit === null || (Number.isInteger(v.defaultLimit) && v.defaultLimit >= v.min && v.defaultLimit <= v.max)) && str(v.placeholder) && v.placeholder.trim().length > 0 && str(v.note) && v.note.trim().length > 0, m.capabilities.runtimeCompact);
   check('settings.weights.unknown', v => typeof v === 'number' && Number.isFinite(v));
   check('settings.plans', v => arr(v) && v.every(pair => arr(pair) && pair.length === 2 && pair.every(s => str(s) && s.length > 0)) && v.some(([key]) => key === 'unknown') && v.every(([key]) => Object.hasOwn(m.settings.weights, key)));
   check('models.efforts',v=>arr(v)&&v.every((word, i) => str(word) && EFFORTS.indexOf(word) >= 0 && (i === 0 || EFFORTS.indexOf(word) > EFFORTS.indexOf(v[i - 1])))); check('placement.workerRank',v=>v===null||typeof v==='number');
