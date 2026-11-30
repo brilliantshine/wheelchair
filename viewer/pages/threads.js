@@ -296,6 +296,102 @@
     try { sessionStorage.setItem(ARCHIVED_KEY, showArchived ? '1' : '0'); } catch (e) { /* this page only */ }
     render();
   });
+
+  // Desktop mouse drag-to-resize for the threads sidebar, bounded so it stays comfortable.
+  const shellEl = document.querySelector('.shell');
+  const colListEl = shellEl && shellEl.querySelector('.col-list');
+  if (shellEl && colListEl) {
+    const WIDTH_KEY = 'wheelchair.listWidth';
+    const MIN_W = 240;
+    const MAX_W = 400;
+    const MID_MAX_W = 320;
+    const maxForViewport = () => (
+      window.innerWidth < 1100 && !shellEl.classList.contains('no-side') && !document.body.classList.contains('assistant-thread')
+        ? MID_MAX_W
+        : MAX_W
+    );
+    const clampW = (w) => Math.min(maxForViewport(), Math.max(MIN_W, Math.round(w)));
+    const handle = el('div', 'col-list-resize');
+    handle.setAttribute('role', 'separator');
+    handle.setAttribute('aria-orientation', 'vertical');
+    handle.setAttribute('aria-label', 'Resize thread list');
+    handle.setAttribute('aria-valuemin', String(MIN_W));
+    handle.setAttribute('aria-valuemax', String(MAX_W));
+    handle.tabIndex = 0;
+    handle.title = 'Drag to resize thread list (double-click to reset)';
+    colListEl.appendChild(handle);
+
+    const syncAria = (w) => {
+      handle.setAttribute('aria-valuemax', String(maxForViewport()));
+      handle.setAttribute('aria-valuenow', String(Math.round(w || colListEl.getBoundingClientRect().width)));
+    };
+    const applyWidth = (w, persist) => {
+      const clamped = clampW(w);
+      shellEl.style.setProperty('--list-w', clamped + 'px');
+      syncAria(clamped);
+      if (persist) {
+        try { localStorage.setItem(WIDTH_KEY, String(clamped)); } catch (e) { /* this page only */ }
+      }
+      return clamped;
+    };
+    const resetWidth = () => {
+      shellEl.style.removeProperty('--list-w');
+      try { localStorage.removeItem(WIDTH_KEY); } catch (e) { /* this page only */ }
+      syncAria();
+    };
+
+    try {
+      const saved = Number(localStorage.getItem(WIDTH_KEY));
+      if (Number.isFinite(saved) && saved >= MIN_W && saved <= MAX_W) {
+        shellEl.style.setProperty('--list-w', Math.round(saved) + 'px');
+      }
+    } catch (e) { /* default width */ }
+    syncAria();
+
+    let drag = null;
+    const endDrag = (e) => {
+      if (!drag) return;
+      const finalW = drag.last;
+      const pid = drag.pointerId;
+      drag = null;
+      handle.classList.remove('dragging');
+      document.body.classList.remove('col-resizing');
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', endDrag);
+      window.removeEventListener('pointercancel', endDrag);
+      try { if (handle.hasPointerCapture(pid)) handle.releasePointerCapture(pid); } catch (err) { /* ignore */ }
+      if (finalW !== null) {
+        try { localStorage.setItem(WIDTH_KEY, String(finalW)); } catch (err) { /* this page only */ }
+      }
+    };
+    const onMove = (e) => {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      drag.last = applyWidth(drag.startW + (e.clientX - drag.startX), false);
+    };
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || (e.pointerType && e.pointerType !== 'mouse')) return;
+      e.preventDefault();
+      drag = { pointerId: e.pointerId, startX: e.clientX, startW: colListEl.getBoundingClientRect().width, last: null };
+      handle.classList.add('dragging');
+      document.body.classList.add('col-resizing');
+      try { handle.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', endDrag);
+      window.addEventListener('pointercancel', endDrag);
+    });
+    handle.addEventListener('dblclick', resetWidth);
+    handle.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        const cur = colListEl.getBoundingClientRect().width;
+        applyWidth(cur + (e.key === 'ArrowRight' ? 16 : -16), true);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        resetWidth();
+      }
+    });
+  }
+
   if (new URLSearchParams(location.search).get('new')) location.replace('/wheelchair/app/new');
 
   poll();

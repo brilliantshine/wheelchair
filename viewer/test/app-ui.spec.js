@@ -94,6 +94,59 @@ test.describe('thread page layout', () => {
     await noSideScroll(page);
   });
 
+  test('desktop: threads bar starts slightly wider and resizes within bounds with the mouse', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const made = await ctx.make({ cli: 'claude' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const list = page.locator('.col-list');
+    const handle = page.locator('.col-list-resize');
+    await expect(list).toBeVisible();
+    await expect(handle).toBeVisible();
+    const initial = await list.boundingBox();
+    expect(Math.round(initial.width)).toBe(310);
+
+    // Drag wider past the max clamp (400px).
+    const box = await handle.boundingBox();
+    const cy = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width / 2, cy);
+    await page.mouse.down();
+    await page.mouse.move(650, cy, { steps: 6 });
+    await page.mouse.up();
+    expect(Math.round((await list.boundingBox()).width)).toBe(400);
+
+    // Width persists across reload.
+    await page.reload();
+    await expect(list).toBeVisible();
+    expect(Math.round((await list.boundingBox()).width)).toBe(400);
+
+    // Drag narrower past the min clamp (240px).
+    const box2 = await handle.boundingBox();
+    await page.mouse.move(box2.x + box2.width / 2, box2.y + box2.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(100, box2.y + box2.height / 2, { steps: 6 });
+    await page.mouse.up();
+    expect(Math.round((await list.boundingBox()).width)).toBe(240);
+
+    // Collapse hides the handle; expanding restores the saved width.
+    await list.locator('#list-collapse').click();
+    await expect(handle).toBeHidden();
+    await list.locator('#list-collapse').click();
+    await expect(handle).toBeVisible();
+    expect(Math.round((await list.boundingBox()).width)).toBe(240);
+
+    // Double-click resets to the default width.
+    await handle.dblclick();
+    expect(Math.round((await list.boundingBox()).width)).toBe(310);
+    await noSideScroll(page);
+
+    // Phone viewport hides the resize handle (no mobile changes).
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${ctx.server.url}/app/threads`);
+    await expect(page.locator('.col-list')).toBeVisible();
+    await expect(page.locator('.col-list-resize')).toBeHidden();
+    await noSideScroll(page);
+  });
+
   test('the thread header stays put with Archive in reach after a long chat', async ({ page }) => {
     for (const [width, height] of [[1280, 800], [390, 844]]) {
       await page.setViewportSize({ width, height });
