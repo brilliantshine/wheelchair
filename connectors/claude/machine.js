@@ -75,9 +75,12 @@ module.exports = {
     const loadedNames = context.tools && context.mcp ? Object.keys(context.mcp.servers).filter(name => !Object.hasOwn(replacements, name) || replacements[name] !== null) : [];
     const replacedNames = loadedNames.filter(name => Object.hasOwn(replacements, name) && replacements[name] != null);
     const extras = context.tools ? context.extraServers || [] : [];
-    const configEntries = [...replacedNames.map(name => [name, replacements[name]]), ...extras.map(({ name, entry }) => [name, entry])];
+    const configEntries = session.primary_worktree
+      ? [...loadedNames.map(name => [name, Object.hasOwn(replacements, name) ? replacements[name] : context.mcp.servers[name]]), ...extras.map(({ name, entry }) => [name, entry])].map(([name, entry]) => [name, entry.command ? { ...entry, command: 'sh', args: ['-c', 'cd "$1" && shift && exec "$@"', 'wheelchair-mcp', session.primary_worktree, entry.command.includes('/') && !path.isAbsolute(entry.command) ? path.resolve(session.primary_worktree, entry.command) : entry.command, ...(entry.args || [])] } : entry])
+      : [...replacedNames.map(name => [name, replacements[name]]), ...extras.map(({ name, entry }) => [name, entry])];
     const mcpPath = path.join(context.stateDir, 'settings', `${session.name}.mcp.json`);
-    if (context.mcp?.names.length) {
+    if (session.primary_worktree && context.mcp?.names.length) settings.disabledMcpjsonServers = context.mcp.names;
+    else if (context.mcp?.names.length) {
       const rejected = context.tools ? context.mcp.names.filter(name => !Object.hasOwn(context.mcp.servers, name)) : context.mcp.names;
       for (const name of context.mcp.names) if (context.tools && Object.hasOwn(context.mcp.servers, name) && Object.hasOwn(replacements, name)) rejected.push(name);
       if (rejected.length) settings.disabledMcpjsonServers = rejected;

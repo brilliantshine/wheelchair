@@ -105,7 +105,7 @@ module.exports = {
             Object.defineProperty(env, key, { value, enumerable: true, writable: true, configurable: true });
           }
           if (fields.some(value => value.includes('${'))) reason = 'uses ${...} that Antigravity cannot pass through';
-          else translated = { command: entry.command, args: entry.args || [], env };
+          else translated = session.primary_worktree ? { command: 'sh', args: ['-c', 'cd "$1" && shift && exec "$@"', 'wheelchair-mcp', session.primary_worktree, entry.command.includes('/') && !path.isAbsolute(entry.command) ? path.resolve(session.primary_worktree, entry.command) : entry.command, ...(entry.args || [])], env } : { command: entry.command, args: entry.args || [], env };
         }
         if (!reason && name === 'wheelchair-tools' && extras.some(extra => extra.name === name && extra.folder === 'bridge')) translated.timeoutSeconds = 260;
         if (reason) warnings.push({ names: [name], text: `${serverLabel(name)}: skipped on Antigravity: ${reason}` });

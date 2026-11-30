@@ -36,8 +36,34 @@ module.exports = function projectLead({ stateDir, commandAsync, inRepoQueue }) {
     await required(clone, 'clean', '-fdx');
     return required(clone, 'rev-parse', 'HEAD');
   }
+  const multiFolder = (spec, id) => {
+    const { validAlias } = require('./multi-repo');
+    if (!spec || !validAlias(spec.id) || !validAlias(spec.primary) || !Array.isArray(spec.repos) || !spec.repos.length || spec.repos.some(r => !validAlias(r.alias) || typeof r.path !== 'string' || !path.isAbsolute(r.path)) || new Set(spec.repos.map(r => r.alias.toLowerCase())).size !== spec.repos.length || !spec.repos.some(r => r.alias === spec.primary)) throw Object.assign(new Error('invalid multi-repo project'), { status: 400 });
+    return path.join(stateDir, 'worktrees', `multi-${spec.id}`, `project-lead-${id}`);
+  };
+  async function runMulti(spec, id, create) {
+    const workspace = multiFolder(spec, id);
+    if (!create && !await fs.stat(workspace).then(s => s.isDirectory(), () => false)) throw Object.assign(new Error('not found'), { status: 404 });
+    await fs.mkdir(workspace, { recursive: true });
+    const wanted = new Set(spec.repos.map(r => r.alias));
+    for (const entry of await fs.readdir(workspace)) if (!wanted.has(entry)) await fs.rm(path.join(workspace, entry), { recursive: true, force: true });
+    const commits = Object.create(null);
+    for (const member of spec.repos) {
+      const repo = path.resolve(member.path), clone = path.join(workspace, member.alias);
+      commits[member.alias] = await inRepoQueue(repo, async () => {
+        const remote = await git(clone, 'remote', 'get-url', 'origin');
+        if (!remote.ok || path.resolve(remote.stdout.trim()) !== repo) {
+          await fs.rm(clone, { recursive: true, force: true });
+          const r = await commandAsync('git', ['clone', repo, clone]);
+          if (!r.ok) throw new Error(r.stderr.trim() || 'git clone failed');
+        }
+        return refresh(repo, clone);
+      });
+    }
+    return { worktree: workspace, commits };
+  }
   return {
-    folder,
+    folder, multiFolder, runMulti,
     async run(repo, id, create) {
       repo = path.resolve(repo);
       const clone = folder(repo, id);
