@@ -6,43 +6,43 @@ Settings controls how wheelchair chooses agents and how the app looks and commun
 
 Yes. On the **Projects** page, open your project's Settings and choose **Verification default**: Full, Quick or Skip. Full is the default, and a thread can override it. See [review and verification](review-and-verification.md).
 
-Source: `viewer/pages/projects.html:80`, `viewer/pages/projects.js:497`, `viewer/app/settings.js:62`
+Source: `viewer/pages/projects.html:87`, `viewer/pages/projects.html:88`, `viewer/pages/projects.html:89`, `viewer/pages/projects.js:497`, `viewer/app/settings.js:63`
 
 ### Can I choose who reviews and checks work?
 
-Yes. Under **Models**, **Reviewers and checkers** lets you choose **Mix families** or an available provider, a company supplying an AI service. If a selected family is unavailable, the app can fall back and report that.
+Yes. Under **Models**, **Reviewers and checkers** lets you choose **Mix families**, which uses different AI providers for plan reviewers and the checker where available, or an available provider, a company supplying an AI service. If a selected family is unavailable, the app can fall back and report that.
 
-Source: `viewer/pages/settings.js:1242`, `viewer/app/balancer.js:132`
+Source: `viewer/pages/settings.js:1242`, `viewer/pages/settings.js:1243`, `viewer/app/balancer.js:132`
 
 ### Can I set model tiers and escalation?
 
 Yes. A tier is a model level: **Light**, **Standard**, **Heavy** or **Critical**. Set models and role tiers under **Models**; **Escalation** offers **What steps up first**, **Highest effort**, **Highest tier** and **Ask me before**. Escalation changes apply to builds started afterwards.
 
-Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:1330`, `viewer/pages/settings.js:1345`, `viewer/pages/settings.js:1346`, `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`, `viewer/pages/settings.js:1349`
+Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1330`, `viewer/pages/settings.js:1345`, `viewer/pages/settings.js:1346`, `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`, `viewer/pages/settings.js:1349`
 
 ### Can I save capacity for leads?
 
-Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the reserved provider, and checkboxes select which roles are held back when capacity falls below it. The separate preference to try other providers first does not itself hold anyone back; selected work can wait if no account, a provider login, has room.
+Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the provider whose capacity is reserved for leads, and checkboxes select workers, reviewers, verifiers, mappers and designers to hold back when capacity falls below it. The separate preference to try other providers first does not itself hold anyone back; selected work can wait if no account, a provider login, has room.
 
-Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2714`, `viewer/pages/settings.js:2716`, `viewer/app/balancer.js:53`, `viewer/app/balancer.js:149`
+Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2606`, `viewer/pages/settings.js:2609`, `viewer/pages/settings.js:2714`, `viewer/pages/settings.js:2716`, `viewer/pages/settings.js:2718`, `viewer/app/balancer.js:53`, `viewer/app/balancer.js:149`
 
 ### How often will agents draw diagrams?
 
 Under **You → Diagrams**, choose **Ask**, **Default** or **High**. Ask avoids unprompted diagrams except a thread lead's proposed flow; Default draws when the arrangement itself is the answer; High draws whenever an answer has a shape. An answer without a shape does not get a picture at any level.
 
-Source: `viewer/pages/settings.js:478`, `protocol/sensitivity.md:28`, `protocol/sensitivity.md:32`
+Source: `viewer/pages/settings.js:478`, `protocol/sensitivity.md:28`, `protocol/sensitivity.md:32`, `protocol/sensitivity.md:34`, `protocol/sensitivity.md:36`
 
 ### Can I change lessons and behavior templates?
 
 Yes. Under **Agent behavior**, templates set role behavior and can be scoped to **All projects** or a project. **Lessons learned** are guidance saved by agents for future agents, with possible AI and project limits.
 
-Source: `viewer/pages/settings.js:17`, `viewer/pages/settings.js:1583`, `viewer/pages/settings.js:1624`, `viewer/pages/settings.js:1968`
+Source: `viewer/pages/settings.js:17`, `viewer/pages/settings.js:1583`, `viewer/pages/settings.js:1624`, `viewer/pages/settings.js:1969`
 
 ### Can I change the writing style and appearance?
 
 Yes. Under **You**, **Writing style** controls length, lists and headings, technical terms, phrases to avoid and your own instructions; only leads follow it. Theme modes are system, light and dark, with presets and custom colors. **Background Customization** lets you set a background across devices.
 
-Source: `viewer/pages/settings.js:2113`, `viewer/pages/settings.js:2120`, `viewer/pages/settings.js:2124`, `viewer/pages/settings.js:2128`, `viewer/app/theme.js:4`, `viewer/pages/settings.js:2942`
+Source: `viewer/pages/settings.js:2114`, `viewer/pages/settings.js:2120`, `viewer/pages/settings.js:2044`, `viewer/pages/settings.js:2121`, `viewer/pages/settings.js:2122`, `viewer/pages/settings.js:2128`, `viewer/app/theme.js:4`, `viewer/app/theme.js:5`, `viewer/app/theme.js:7`, `viewer/pages/settings.js:2942`
 
 ### Can I turn the assistant and project leads on or off?
 

@@ -6,11 +6,11 @@ A multi-repo project brings repositories together for work that crosses them.
 
 It is a project with at least two distinct Git repositories, folders with version history, each with a distinct GitHub origin, the remote address of its source. Each has an alias, a short name, and one is the primary repository.
 
-Source: `viewer/app/multi-repo.js:21`, `viewer/app/multi-repo.js:28`, `viewer/app/multi-repo.js:31`, `machine/lib/multi-repo.js:32`, `machine/lib/multi-repo.js:34`
+Source: `viewer/app/multi-repo.js:21`, `viewer/app/multi-repo.js:28`, `viewer/app/multi-repo.js:31`, `machine/lib/multi-repo.js:36`, `machine/lib/multi-repo.js:37`
 
 ### How do I start work across repositories?
 
-Create or choose a multi-repo project on the New thread screen, then start a thread in it. The thread works in a workspace with a checkout, or working copy, of each repository; plan files live in the primary repository.
+Start a thread in a multi-repo project to work across its repositories. Create or choose one on the New thread screen, then start a thread in it. The thread works in a workspace with a checkout, or working copy, of each repository; plan files live in the primary repository.
 
 Source: `viewer/pages/new.html:57`, `viewer/pages/new.js:59`, `viewer/pages/new.js:322`, `protocol/app/repo-law.md:3`
 
