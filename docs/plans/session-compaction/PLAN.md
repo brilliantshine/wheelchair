@@ -431,3 +431,5 @@ flowchart TD
 - 2026-11-30 — T2 accepted (band: bigger-scout): Settings model, preferences API, and Settings UI compaction controls merged (plus `viewer/app/API.md` updated for `compaction_limits`).
 - 2026-11-30 — Choice: T4, viewer/app/sessions.js: when starting compaction, defer any other queued delivery targets to the existing retry mechanism so the Stop hook returns immediately.
 - 2026-11-30 — T4 accepted (band: self): hub-side launch payload, runtime compaction orchestration, quiet guard, and terminal paste-burst abort merged. Moving to `status: verifying`.
+- 2026-11-30 — Choice: R1-1, machine/service.js: guard all spool drain requests during initialization (`this.startingUp`) so compaction recovery cannot drain before the HTTP listener starts.
+- 2026-11-30 — R1-1 accepted (band: scout): startup defers event spool delivery until HTTP server is listening; regression test added.
