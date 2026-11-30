@@ -45,6 +45,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 18 | A coordinator cannot be archived while its package has unfinished parts. | Review round 1: archiving it early strands members waiting to open. | review-round-1 |
 | 19 | Supersedes Decision 3: a thread can become a package at step 1 or any time before Start building is accepted. Split-off stubs and members still never become packages. | Collin picked "Yes, until building starts": size often shows only after mapping. | user |
 | 20 | After four review rounds, keep all three recurring areas (member opening, mid-planning conversion, archive/finish rules) as specified; no cut. | Collin picked "Keep going as is". | user |
+| 21 | Supersedes Decision 18: a coordinator can be archived once no member is still running (each archived or merged), even with unopened items (abandoning); if the package is finished, only after its current `package_done`. | Review rounds 4–6: a direct way to abandon a package. | review-round-6 |
 
 ## Spec
 
@@ -124,9 +125,11 @@ archiving and other leads, and replaces its steps 1–10 with:
    roadmap?", options with ids `confirm` and `change`. Decision 5.
    Only the button confirms: if Collin types an answer (in the card's box or in chat),
    this overrides lead.md's typed-answer rule. Act on what he wrote (a change means a new
-   save); if he meant yes, post a fresh confirmation card for the same `rev` and say the
+   save); if he meant yes, resolve the old card if still open, then post a fresh confirmation card for the same `rev` and say the
    button starts the package.
-3. When Collin picks `confirm` on that card, the hub records the confirmation (S4). Then
+3. When Collin picks `confirm` on that card, the hub records the confirmation (S4).
+   If an `open` reports that the member's lead did not start, tell Collin the reason in a
+   visible reply and run `open` for that item again when he asks or at the next notice. Then
    open every item whose `needs` are all merged (`wc.js package open <item id>`). From
    then on, on each app notice (S5) open newly unblocked items. Decision 13. When a
    member is archived without being merged and other items `need` it, post a roadmap
@@ -144,10 +147,14 @@ archiving and other leads, and replaces its steps 1–10 with:
    member's card on its own initiative. Use `wc.js package` actions (S4); say in a visible
    reply what was done.
 6a. Scope cut to one feature: if Collin cuts the package down to one feature, save a
-   roadmap with that single item (after his confirmation it opens as an ordinary member).
+   roadmap that drops every unopened item except that one (started items stay listed;
+   archive them only at his request), with the kept item's `needs` trimmed to items that
+   are merged or still running. After his confirmation it opens as an ordinary
+   member.
    A thread never stops being a package.
-6b. Abandoning: if Collin wants to drop the package, archive its running members at his
-   request; he can then archive the coordinator.
+6b. Abandoning: if Collin wants to drop the package, first run `wc.js package stop`
+   (no more members open), then archive its running members at his request. If that leaves the package finished (S5), post `package_done` saying it was
+   abandoned and what, if anything, shipped; then he can archive the coordinator.
 6c. On becoming a coordinator, list any stubs this thread posted earlier with
    `depends_on_parent: true` (they would wait forever for a merge that never comes) and
    tell Collin; he can open them early, or the roadmap can include their work.
@@ -216,7 +223,10 @@ package's coordinator may do that").
   which merged members it builds on, and, when the coordinator has a
   `docs/plans/<slug>/` directory, where to read it (`git show wc/<coordinator id>:<path>`;
   that branch never merges). Returns the member thread id.
-- `status`: the roadmap (`rev`, `confirmed_rev`, `finished_at`, every item with its state
+- `stop`: sets `package.stopped_at`; every later `open` is refused ("this package was
+  stopped"). Not reversible.
+- `status`: also lists stubs whose `parent` is the coordinator and `depends_on_parent` is
+  true (id, title, opened or not), for S3.6c; and `stopped_at`. The roadmap (`rev`, `confirmed_rev`, `finished_at`, every item with its state
   and member thread id, stage, lead, session count and archived flag).
 - Package members are never candidate stubs for additions: `session leads` does not list
   them as `takes_additions`, and a `stub` card with `adds_to` naming one is refused
@@ -337,10 +347,10 @@ New tests, each run on its own:
   confirmation and before prerequisites merge, archived-but-merged prerequisite accepted,
   `status` shape, action target limits; S5 notices once each, `finished_at` set,
   cleared by an added item, and set when the last unopened item is dropped; S7
-  `package_done` refused before finished and coordinator archive refused while unfinished;
+  `package_done` refused before finished and coordinator archive refused while a member runs;
   S10 `package_items` shape; Start building refused after conversion and conversion
   refused after Start building; confirmation by button label only; open route refused for
-  members; zero-session retry refused for an archived member; package members excluded
+  members; `stop` then `open` refused; zero-session retry refused for an archived member; package members excluded
   from stub additions; failed member start recovered by restart with its summary; conversion
   withdraws question, approval and deferred cards; `open` restarts a zero-session member
   without a new record; coordinator archive refused while a member runs or before `package_done`, allowed
@@ -504,6 +514,26 @@ New tests, each run on its own:
 - S3.2: only the confirmation button confirms; typed answers override lead.md's rule. S3.6a–c: scope cut to one item, abandoning, earlier dependent stubs. S3.8: retries zero-session members.
 - S4: zero-session retry checks archive under the member lock; `status` session count; package members excluded from stub additions.
 - S7: coordinator archive allowed once no member runs (abandon), refused before the current `package_done`.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| mechanics | major | Abandoned package can still open members | upheld | S4 `stop`; S3.6b |
+| mechanics | major | First launch failing with a live coordinator stalls | upheld | S3.3: report and retry |
+| mechanics | minor | Scope cut can keep an unsatisfiable `needs` | upheld | S3.6a trims needs |
+| mechanics | minor | Two confirmation cards after a chat "yes" | upheld | S3.2 resolve old card first |
+| mechanics | minor | No lookup for earlier dependent stubs | upheld | S4 `status` lists them |
+| intent | minor | Scope-cut save would be refused once items started | upheld | S3.6a keeps started items |
+| intent | minor | Decision 18 and validation contradict abandon | upheld | Decision 21; validation reworded |
+| intent | minor | Abandon of a fully opened package hits the `package_done` guard | upheld | S3.6b posts an abandoned `package_done` |
+
+### Round 7 — 2026-11-30
+
+**Lanes:** intent: claude; mechanics: gpt; cross-family: yes.
+
+**Changed since Round 6:**
+- S3.2: resolve the old card before re-posting confirmation. S3.3: report and retry a failed first launch. S3.6a: scope cut keeps started items and trims needs. S3.6b: `package stop` before abandoning; abandoned `package_done`.
+- S4: `stop` action; `status` lists earlier dependent stubs and `stopped_at`.
+- Decision 21 supersedes 18; validation wording.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
