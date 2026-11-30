@@ -119,7 +119,36 @@
       needsN.textContent = String(n);
       needs.setAttribute('aria-label', 'Needs you: ' + n);
       needs.className = 'needs-count' + (n ? '' : ' none');
+      showTabNeeds(n);
     } catch (e) { /* keep the last count */ }
+  }
+
+  // The browser tab shows the Needs you count: "(2) " before the page's own title and a dot on
+  // the icon; with nothing waiting, the plain title and the normal icon. Pages set their own
+  // title (thread name, document name), so the prefix is re-applied whenever the title changes.
+  let tabNeeds = 0;
+  const TAB_PREFIX = /^\(\d+\) /;
+  const iconLink = document.querySelector('link[rel="icon"]');
+  const plainIcon = iconLink ? iconLink.getAttribute('href') : null;
+  const dotIcon = plainIcon && plainIcon.includes('</svg>')
+    ? plainIcon.replace('</svg>', "<circle cx='51' cy='13' r='12' fill='%23e5484d' stroke='%2314161a' stroke-width='3'/></svg>")
+    : null;
+  function applyTabTitle() {
+    const base = document.title.replace(TAB_PREFIX, '');
+    const want = (tabNeeds ? '(' + tabNeeds + ') ' : '') + base;
+    if (document.title !== want) document.title = want;
+  }
+  function showTabNeeds(n) {
+    tabNeeds = n;
+    applyTabTitle();
+    if (iconLink && dotIcon) {
+      const want = n ? dotIcon : plainIcon;
+      if (iconLink.getAttribute('href') !== want) iconLink.setAttribute('href', want);
+    }
+  }
+  const titleEl = document.querySelector('title');
+  if (titleEl && window.MutationObserver) {
+    new MutationObserver(applyTabTitle).observe(titleEl, { childList: true, characterData: true, subtree: true });
   }
 
   async function refreshSessions() {
@@ -168,7 +197,14 @@
   refreshSessions();
   refreshAlert();
   setInterval(refreshAlert, 300000);
-  window.wcPoller(refreshNeeds, 10000);
+  // Not wcPoller: the count must keep updating while the tab is in the background, since that is
+  // when the tab title and icon are the only signal. Every 10 s visible, every 30 s hidden.
+  let needsTicks = 0;
+  setInterval(() => {
+    needsTicks += 1;
+    if (document.visibilityState === 'visible' || needsTicks % 3 === 0) refreshNeeds();
+  }, 10000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshNeeds(); });
   window.wcPoller(refreshSessions, 10000);
 
   // The conversation pop-up (assistant-popup.*): the assistant when it is on, and on a project
