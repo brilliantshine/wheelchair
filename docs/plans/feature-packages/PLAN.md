@@ -574,7 +574,7 @@ New tests, each run on its own:
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky: hub side of S1, S2, S4, S5, S7 (package data, conversion, `wc.js package`, notices, `package_done`, coordinator archive); exports `itemStates` | `viewer/app/{packages,threads,state,cards,card,project-lead-actions,assistant-actions,wc,sessions,peers,hub}.js`, `viewer/app/routes.js` (not summaries), `viewer/AGENTS.md`, `viewer/test/app-packages.test.js`, `test-support/test-map.json` | standard / gpt-6.1-terra | wc-258115ee727e-worker-2 | `node --test viewer/test/app-packages.test.js`; existing project-lead, agents, thread-list, new-stub tests; protocol-rules | running |
-| T2 | Protocol rules: `coordinator.md`, lead.md package offer and "In a package", cards-lead.md/cards.md fields and `package_done` | `protocol/app/{coordinator,lead,cards-lead,cards,AGENTS}.md`, `viewer/test/protocol-rules.test.js` | standard / gpt-6.1-terra | wc-258115ee727e-worker | `node --test viewer/test/protocol-rules.test.js` | running |
+| T2 | Protocol rules: `coordinator.md`, lead.md package offer and "In a package", cards-lead.md/cards.md fields and `package_done` | `protocol/app/{coordinator,lead,cards-lead,cards,AGENTS}.md`, `viewer/test/protocol-rules.test.js` | standard / gpt-6.1-terra | wc-258115ee727e-worker | `node --test viewer/test/protocol-rules.test.js` | done |
 | T3 | Machine: `/v1/agent/package` relay, `package_coordinator` start field adds coordinator.md after lead.md | `machine/service.js`, `machine/test/package.test.js`, `machine/AGENTS.md` | light / (after T2) | | `node --test machine/test/package.test.js`; `bash machine/test/run.sh` | waits on T2 |
 | T4 | Pages and data for S8–S10: thread-list summaries, `/agents` `package_items`, sidebar group, coordinator roadmap block, member chip, Agents package tree, browser spec | `viewer/app/{views,agents}.js`, `viewer/app/routes.js` (summaries only), `viewer/pages/{threads,thread,agents}.js` and their CSS/HTML, `viewer/test/app-packages.spec.js`, S10 test in `viewer/test/app-packages.test.js` | standard, claude / (after T1) | | `npm --prefix viewer run test:browser -- app-packages.spec.js app-threads.spec.js app-project-lead.spec.js` | waits on T1 |
 
@@ -582,3 +582,7 @@ New tests, each run on its own:
 
 Ready check 2026-11-30: hub and machine service answer `session list`; claude, codex and gh installed, gh logged in; `codex/preflight.sh` passed.
 Build accepted: approval 3bc889fd-9315-4f2b-a0a5-ebe583d94a5b
+- 2026-11-30 — Choice: T2, cards-lead.md stub `adds_to`: package members are refused even with no session (follows S4 "never candidate stubs").
+- 2026-11-30 — Choice: T2, cards-lead.md `question.roadmap_rev`: a `confirm` press confirms only if the revision is current (S4).
+- 2026-11-30 — T2 report said no choices; the scout listed 2 (above).
+- 2026-11-30 — T2 accepted (band: scout): coordinator.md carries S3 rules 1–9; lead.md offer rule and "In a package"; cards-lead.md `offer.package`, `roadmap_rev`, `package_done`; protocol-rules 52/52.
