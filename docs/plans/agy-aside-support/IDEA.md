@@ -19,7 +19,7 @@ Today, opening a side conversation on an Antigravity thread is refused because A
 
 - Starting a side conversation from a message in an Antigravity thread works instead of returning an unsupported error.
 - The side conversation has the context of the main thread and supports multi-turn follow-ups in the aside panel.
-- Read-only and full-access modes, thinking harder, retrying, summarizing, and sending an answer back to the main thread all work as expected.
+- Full-access mode, thinking harder, retrying, summarizing, and sending an answer back to the main thread all work as expected; when Settings is on read-only aside access, Antigravity asides refuse cleanly with a message directing Collin to switch aside access to Full in Settings.
 - Errors, quota limits, and restarts during an Antigravity side-conversation turn are reported and recovered cleanly.
 
 ## Not doing
