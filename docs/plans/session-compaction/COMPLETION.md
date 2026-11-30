@@ -1,8 +1,14 @@
 ---
 slug: session-compaction
 date: 2026-11-30
-implemented-by: standard (gpt / gpt-6.1-terra: T1, T3, T4; claude / claude-sonnet-5-5: T2)
-verified-by: []
+implemented-by: standard (gpt / gpt-6.1-terra: T1, T3, T4, R1-1, R1-2; claude / claude-sonnet-5-5: T2)
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5)
+  - round: 1
+    lane: gpt / gpt-6.2-sol
+    checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5)
 ---
 
 # Completion Report — Session compaction settings
@@ -64,4 +70,8 @@ All task-level targeted validations from Spec §7 were re-run by the sub-lead on
 
 ## Remediation rounds
 
-*(None yet.)*
+### Remediation 1 (after Attempt 1 on `07c13599`)
+
+- **R1-1 (GAP 1 — startup spool drain order):** Removed premature `await this.drainSpool('events')` from `init()` in `machine/service.js` and guarded `drainSpool()` with `this.startingUp` until after `this.server.listen(...)` completes, while preserving `prepareOfflineHooks()` before `recoverCompactions()`. Added startup transcript-callback regression test in `machine/test/session-compaction.test.js`.
+- **R1-2 (GAP 2 — terminal Enter during idle gate vs cancellation):** `machine/service.js` `raw()` and `POST /v1/sessions/:name/keys` now return `{ ok: true, compacting: Boolean(session.compacting) }`, and `viewer/app/routes.js:1070` skips setting `target.turn_ended = false` only when `sent?.compacting` is true (preserving anti-wedge during cancellation while marking real turns started during the idle gate). Added cancellation and idle-gate regression tests in `viewer/test/app-compaction.test.js`.
+- **Validation:** `node --test viewer/test/app-compaction.test.js machine/test/session-compaction.test.js machine/test/name-guard.test.js` -> 20 passed, 0 failed.
