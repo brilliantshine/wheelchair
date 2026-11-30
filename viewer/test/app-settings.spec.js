@@ -379,6 +379,9 @@ test.describe('phone', () => {
           expect(b.left, b.cls).toBeGreaterThanOrEqual(0);
           expect(b.right, b.cls).toBeLessThanOrEqual(width);
         }
+        const brand = boxes.find((b) => b.cls.split(' ').includes('brand'));
+        const seg = boxes.find((b) => b.cls.split(' ').includes('seg'));
+        expect(seg.left - brand.right).toBeGreaterThanOrEqual(10);
         if (route === '/app/threads') {
           const add = await page.locator('#new-toggle').boundingBox();
           expect(add.x).toBeGreaterThanOrEqual(0);
