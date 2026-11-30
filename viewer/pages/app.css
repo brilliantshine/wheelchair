@@ -271,7 +271,6 @@ dialog.mr-sheet::backdrop { background: #0009; }
 .mr-repo label.mr-primary { display: flex; align-items: center; gap: 4px; margin: 0; white-space: nowrap; color: var(--dim); font-size: 12px; cursor: pointer; }
 .mr-repo label.mr-primary:has(input:checked) { color: var(--accent-text); }
 .mr-repo label.mr-primary input { width: 13px; height: 13px; min-height: 0; margin: 0; accent-color: var(--accent); }
-.mr-sheet button.mr-remove { flex: none; border: 0; min-height: 20px; padding: 0 3px; font-size: 18px; line-height: 1; color: var(--dim); }
 .mr-error { flex: none; margin: 10px 0 0; font-size: 13px; color: var(--bad-text); overflow-wrap: anywhere; }
 .mr-foot { display: flex; flex: none; gap: 8px; margin-top: 14px; }
 .mr-foot button { flex: 1; min-height: 42px; font-size: 14px; }
