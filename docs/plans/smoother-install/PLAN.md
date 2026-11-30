@@ -38,6 +38,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 11 | Install Node 22 LTS (`setup_22.x`) on Debian/Ubuntu when Node is missing or < 20, while keeping the `>= 20` floor. | Node 20 reached EOL on 2026-04-30; Node 22 LTS is the active supported LTS matching macOS Homebrew. | review-round-1 |
 | 12 | Refuse running `install/bootstrap.sh` as `root` (UID 0), refuse install paths containing whitespace (systemd `ExecStart` in `install.sh:455,468` is unquoted), and download remote scripts to a temp file before running with `sudo` instead of piping into `sudo`. | Prevents root-owned `/root` installs, broken systemd units, and `/dev/tty` redirection clobbering piped script stdin. | review-round-1 |
 | 13 | Keep all post-install HTTP readiness checks, upfront path/directory checks, and the macOS CLI-only Tailscale manual fallback in this thorough plan rather than simplifying or deferring them. | User chose to keep all checks and continue review. | user |
+| 14 | Split off post-install HTTP endpoint readiness polling and pre-serve stale `machine.json`/`machines.json` tailnet IP validation into a dependent follow-up thread (superseding the HTTP readiness portion of Decision 13). Keep `.serving` (`serve: true` + non-empty `origin`) and `systemctl --user is-active` / `launchctl print` service checks in this plan. | User accepted the split offer so the settled one-command installer can ship cleanly without blocking on HTTP/stale-IP edge cases. | user |
 
 ## Spec
 
@@ -68,7 +69,6 @@ Create an executable Bash script `install/bootstrap.sh` (`#!/usr/bin/env bash`, 
     - `WHEELCHAIR_EUID`: overrides `id -u` for root-refusal and macOS `launchctl print gui/<uid>` testing.
     - `WHEELCHAIR_NODESOURCE_URL` / `WHEELCHAIR_TAILSCALE_INSTALL_URL` / `WHEELCHAIR_HOMEBREW_INSTALL_URL`: optional URL overrides for fixture testing (defaulting to the official URLs below).
     - `WHEELCHAIR_BREW_FALLBACK_PATHS`: colon-separated list of fallback `brew` paths checked when `brew` is not on `PATH` (default `/opt/homebrew/bin/brew:/usr/local/bin/brew`; set empty in fixtures so macOS CI's host `brew` is not picked up).
-    - `WHEELCHAIR_READY_TIMEOUT`: optional timeout in seconds for the Step 5 HTTP readiness probe (default `60`, matching `test-support/macos/check.sh:39`).
 
 #### Interactive input handling (pipe-safe)
 - Helper `has_tty`: returns 0 if `WHEELCHAIR_BOOTSTRAP_TTY=1`; returns 1 if `WHEELCHAIR_BOOTSTRAP_TTY=0`; otherwise returns 0 iff `[ -t 0 ] || (exec 3</dev/tty) 2>/dev/null`.
@@ -156,7 +156,6 @@ Required tools:
      - Re-check `tailscale_ready`. If still not ready (or `! has_tty`), print platform-appropriate Tailscale sign-in instructions and `"Then re-run this installer."` to stderr and exit 1.
 
 #### Step 5: Run `./install.sh --serve` and verify serving & service readiness
-- **Pre-serve stale-IP check:** if `"$HOME/.local/state/wheelchair/machine.json"` already exists, validate its `host` is either loopback (`127.0.0.1` / `::1`) or one of this node's current `TailscaleIPs` from `"$ts" status --json` **before** running `./install.sh --serve` (so a stale tailnet IP cannot cause `machine.service` to fail binding or cause the restarted viewer to send the machine secret to an old IP). If it does not match, print a clear error telling the user to update `host` in `~/.local/state/wheelchair/machine.json` and this machine's matching entry in `machines.json` (preserving any other registered machines) to their current Tailscale IP, then re-run, and exit 1.
 - Change directory to `$target_dir` and run `run_interactive ./install.sh --serve`.
 - Propagate `./install.sh --serve`'s exit code if non-zero.
 - After `./install.sh --serve` exits 0, verify serving actually succeeded:
@@ -164,11 +163,7 @@ Required tools:
   2. Verify both user services are active/loaded:
      - On `Linux`: `systemctl --user is-active --quiet wheelchair-viewer.service` AND `systemctl --user is-active --quiet wheelchair-machine.service`.
      - On `Darwin`: `launchctl print "gui/${WHEELCHAIR_EUID:-$(id -u)}/com.wheelchair.viewer" >/dev/null 2>&1` AND `launchctl print "gui/${WHEELCHAIR_EUID:-$(id -u)}/com.wheelchair.machine" >/dev/null 2>&1`.
-  3. Verify both services answer HTTP using an inline `python3` `http.client.HTTPConnection` probe (no proxies, no redirects, and the machine secret is read in-process from `secret_file` so it never appears in process arguments or `/proc/<pid>/cmdline`):
-     - Read `hub_url`, `host`, `port`, and `secret_file` from `"$HOME/.local/state/wheelchair/machine.json"`, and collect this node's current `TailscaleIPs` from `"$ts" status --json` (also accepting `127.0.0.1` and `::1`).
-     - Validate `hub_url` is `http://` on a loopback host (`127.0.0.1` or `localhost`), and validate `host` is either loopback (`127.0.0.1` / `::1`) or one of this node's current `TailscaleIPs` (`install.sh:199-222`; if not, print the same update-`host`-in-place guidance above and exit 1).
-     - Poll `GET /wheelchair/whoami` on `<hub_url host:port>` (note: `/wheelchair` returns `308` in `viewer/server.js:2203-2212`, while `/wheelchair/whoami` returns `200`) and `GET /v1/status` on `<host>:<port>` (with header `x-wheelchair-machine-secret: <secret>`) every 1s (2s per-request timeout) up to `${WHEELCHAIR_READY_TIMEOUT:-60}` seconds (matching `test-support/macos/check.sh:37-44`), requiring HTTP 2xx from both.
-  4. If any check fails, print a clear error naming what did not start and exit 1.
+  3. If either check fails, print a clear error naming what did not start and exit 1.
 - Print a short closing note reminding the user that if they skipped a `tailscale serve` prompt, they should run the printed `tailscale serve` commands so other devices can reach the app.
 - Never install or touch `sudo-helper`.
 
@@ -212,7 +207,7 @@ Required tools:
       - Runs `gh auth login --hostname ...` when `gh auth status --hostname ...` fails and continues once it succeeds.
       - Handles Tailscale `status --json` exiting non-zero (starts `tailscaled` + runs `sudo tailscale up`) AND handles `BackendState: "Stopped"` with a stale `Self.DNSName` (does not treat as ready; runs `sudo tailscale up`).
       - Fails non-zero before `./install.sh --serve` when `WHEELCHAIR_BOOTSTRAP_TTY=0` or when there is no controlling terminal and sign-in is needed.
-      - Fails non-zero if `./install.sh --serve` exits 0 with stale `{"serve": false}` in `.serving`, when viewer/machine service active/loaded check fails, or when HTTP readiness polling (`WHEELCHAIR_READY_TIMEOUT=1`) fails; also verifies the viewer stub returns `308` on `/wheelchair` and `200` on `/wheelchair/whoami` (proving the probe hits `/wheelchair/whoami`), verifies `machine.json`'s `host` is rejected if not loopback or in this node's current `TailscaleIPs`, and verifies a non-loopback `TailscaleIPs` `host` in `machine.json` is targeted instead of `127.0.0.1:7374`.
+      - Fails non-zero if `./install.sh --serve` exits 0 with stale `{"serve": false}` in `.serving` or when viewer/machine service active/loaded check fails.
   12. **CLI flag handling:** `--dir <path>` overrides clone target; `--help` exits 0; unknown flag or missing `--dir` value exits 2.
 
 ### 4. Non-goals (from `IDEA.md`)
@@ -412,10 +407,20 @@ Required tools:
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| intent | minor | Test 11 does not seed a stale `machine.json` before invoking bootstrap and assert `./install.sh --serve` was never called. | upheld | Pending user decision on splitting off Step 5's HTTP readiness & stale-IP verification. |
-| mechanics | blocking | Viewer routes the machine secret using `address`/`host` in `machines.json`, so checking only `machine.json` before restart can still leave the local `machines.json` entry pointing at an old IP. | upheld | Pending user decision on splitting off Step 5's HTTP readiness & stale-IP verification. |
-| mechanics | major | Step 5 derives the local viewer probe from `machine.json`'s `hub_url` (which is the machine callback URL and may point to a remote hub on workers) instead of the local viewer endpoint (`127.0.0.1:7373`). | upheld | Pending user decision on splitting off Step 5's HTTP readiness & stale-IP verification. |
-| mechanics | minor | Test 11 should seed stale `machine.json` before invoking bootstrap and assert `./install.sh --serve` was never called. | upheld | Pending user decision on splitting off Step 5's HTTP readiness & stale-IP verification. |
+| intent | minor | Test 11 does not seed a stale `machine.json` before invoking bootstrap and assert `./install.sh --serve` was never called. | upheld | Split off to follow-up thread (Decision 14). |
+| mechanics | blocking | Viewer routes the machine secret using `address`/`host` in `machines.json`, so checking only `machine.json` before restart can still leave the local `machines.json` entry pointing at an old IP. | upheld | Split off to follow-up thread (Decision 14). |
+| mechanics | major | Step 5 derives the local viewer probe from `machine.json`'s `hub_url` (which is the machine callback URL and may point to a remote hub on workers) instead of the local viewer endpoint (`127.0.0.1:7373`). | upheld | Split off to follow-up thread (Decision 14). |
+| mechanics | minor | Test 11 should seed stale `machine.json` before invoking bootstrap and assert `./install.sh --serve` was never called. | upheld | Split off to follow-up thread (Decision 14). |
+
+### Round 10 — 2026-11-30
+
+**Lanes:** pending
+
+**Changed since Round 9:**
+- Decision 14 (user-approved split): removed Step 5's post-install HTTP readiness polling and pre-serve stale `machine.json`/`machines.json` tailnet IP validation (along with `WHEELCHAIR_READY_TIMEOUT` and the corresponding Test 11 assertions), moving them to a dependent follow-up stub thread. Step 5 retains `.serving` (`serve: true` + non-empty `origin`) and `systemctl --user is-active` / `launchctl print` service-readiness checks.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
@@ -444,3 +449,4 @@ Required tools:
 - 2026-11-30: Round 7 triaged (4 findings, all upheld) and fixed in Spec; starting Round 8.
 - 2026-11-30: Round 8 triaged (4 findings: 3 upheld, 1 downgraded to minor) and fixed in Spec; starting Round 9.
 - 2026-11-30: Round 9 triaged (4 findings, all upheld, all in Step 5's HTTP readiness & stale-IP verification — 3rd consecutive round for that part with rest of Spec settled). Offering split per `lead.md`.
+- 2026-11-30: User chose "Split it off" (Decision 14). Removed HTTP readiness polling and stale-IP verification from Spec, posting dependent stub card, and starting Round 10.
