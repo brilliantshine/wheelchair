@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: Which platforms should the one-command installer support?
-- **Context:** Wheelchair runs on Linux (systemd), macOS (launchd), and WSL2 (Linux with systemd). Installing missing dependencies (`node` 20+, `npm`, `tmux`, `git`, `gh`, `python3`, `curl`, `tailscale`) requires knowing which package managers to drive.
-- **Options:**
-  1. Debian/Ubuntu (including WSL2) + macOS (Homebrew) — clear manual fallback message on other distros.
-  2. Linux (`apt`, `dnf`, `pacman`) + macOS (Homebrew).
-  3. Debian/Ubuntu (including WSL2) only; macOS stays manual via README.
-- **Recommendation:** Option 1 (Debian/Ubuntu + WSL2 + macOS) — covers the main platforms wheelchair documents and tests (including macOS CI) without maintaining untested Fedora/Arch package recipes.
-
 ### Q2: How should the installer handle GitHub (`gh`) and Tailscale sign-ins?
 - **Context:** `install.sh --serve` needs a signed-in Tailscale tailnet (DNS name) to set up services and mappings, and wheelchair threads need `gh` signed in to open PRs. Today `install.sh` neither checks `gh` auth nor fails when Tailscale isn't signed in.
 - **Options:**
@@ -40,14 +32,8 @@ Log and is deleted from here.
 
 ## Watch List
 
-Things noticed that need looking into — not yet decisions for the user. Written down the
-moment they're spotted so they can't be forgotten, surfaced to the user one line at a
-time as they appear, and emptied before Stage 1 exits.
-
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| 1 | 2026-11-30 | Check `install/test/run.sh` to see whether existing tests rely on `install.sh --serve` exiting 0 when Tailscale is missing/unauthenticated, before deciding whether `install.sh` or only the bootstrap script should fail on missing Tailscale. | no | open |
-| 2 | 2026-11-30 | Check exact GitHub repo remote URL (`git remote get-url origin`) so the README one-liner and bootstrap clone URL match the canonical repository. | no | open |
 
 ## Decision Log
 
@@ -59,10 +45,24 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 2 | Place the bootstrap script at `install/bootstrap.sh` and expose it as a one-line `curl` command at the top of `README.md`, keeping manual instructions below. | Fits the existing `install/` directory layout (`AGENTS.md`) without cluttering the repo root, and keeps existing manual docs intact. | defaulted |
 | 3 | Make re-running the bootstrap script idempotent: skip already-installed tools (with Node >= 20), reuse an existing wheelchair clone, and skip already-authenticated `gh`/Tailscale. | Matches IDEA.md's "What good looks like" so stopping halfway and re-running always recovers cleanly. | defaulted |
 | 4 | Run `./install.sh --serve` from the bootstrap script so the app and machine services are started automatically. | New users running the one-command installer want the app up and reachable from their browser/phone. | defaulted |
+| 5 | Support Debian/Ubuntu (including WSL2) via `apt` and macOS via Homebrew (`brew`); on other Linux distributions, print clear manual install instructions for any missing dependencies and exit non-zero without breaking anything. | Covers the platforms wheelchair documents and tests (including macOS CI) without maintaining untested Fedora/Arch package recipes. | user |
+| 6 | Keep `install.sh --serve` exit behavior unchanged when Tailscale is missing/unauthenticated (existing fixtures `tailscale_missing` and `tailscale_empty_name` in `install/test/run.sh:577-594` rely on it), and verify Tailscale readiness in `install/bootstrap.sh` instead. | Preserves existing `install.sh` contracts while ensuring the one-command bootstrapper never silently finishes without serving. | defaulted |
+| 7 | Use `https://github.com/brilliantshine/wheelchair.git` as the default clone URL and `https://raw.githubusercontent.com/brilliantshine/wheelchair/main/install/bootstrap.sh` in the README one-liner (overridable via `WHEELCHAIR_REPO_URL` for testing/forks). | Matches `git remote get-url origin`. | defaulted |
 
 ## Spec
 
-To be filled as Open Questions are settled.
+*(In progress — growing as Open Questions land.)*
+
+### 1. Entry point & README
+- New bootstrap script at `install/bootstrap.sh` (Bash 3.2+ compatible so it runs on macOS's default `/bin/bash` as well as Linux).
+- `README.md` leads "Using the app → First time" with the one-command install (e.g. `bash <(curl -fsSL https://raw.githubusercontent.com/brilliantshine/wheelchair/main/install/bootstrap.sh)`), while keeping the existing manual instructions below it.
+
+### 2. Supported platforms & dependency installation
+- **Debian / Ubuntu (including WSL2):** detects `apt-get`, checks for `git`, `curl`, `tmux`, `python3`, `gh`, `node` (>= 20) + `npm`, and `tailscale`. Installs only what is missing (using official NodeSource 20+ repo if `node` is missing or < 20, official GitHub CLI apt repo if `gh` is missing, and Tailscale's official install script if `tailscale` is missing). On WSL2 without systemd enabled, detects it and prints the exact `/etc/wsl.conf` + `wsl --shutdown` steps and exits non-zero.
+- **macOS (Darwin):** checks for Xcode Command Line Tools (`xcode-select -p`) and Homebrew (`brew`), installing or guiding clearly if missing; installs missing `node`, `tmux`, `git`, `gh`, `python3`, `curl` via `brew install` (or upgrades `node` if < 20), and checks for Tailscale CLI or `/Applications/Tailscale.app` (installing Tailscale via Homebrew cask or guiding to the Mac app if missing).
+- **Other Linux distros:** if any required tool is missing, prints the exact missing tools and exits non-zero with a pointer to the manual README steps; if all tools are already installed, proceeds normally.
+
+*(Sign-ins and clone location to be added once Q2 and Q3 are settled.)*
 
 ## Accepted Risks
 
@@ -89,3 +89,4 @@ To be filled as Open Questions are settled.
 ## Log
 
 - 2026-11-30: IDEA.md confirmed; PLAN.md created in `planning` status. Checked `session leads`: no overlapping active threads.
+- 2026-11-30: Q1 answered (Debian/Ubuntu + WSL2 + macOS). Resolved Watch List #1 (`install/test/run.sh:577-594`) and #2 (`origin` URL).
