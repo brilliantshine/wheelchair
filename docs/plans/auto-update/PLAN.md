@@ -15,11 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Overlap with d1205f545b2a (Antigravity Gemini usage burn): both threads add independent settings, routes, and machine endpoints in `viewer/app/settings.js`, `viewer/app/routes.js`, `viewer/pages/settings.js`, and `machine/service.js`
-- **Context:** The "Antigravity Gemini usage burn" thread is adding session compaction settings in the same Settings and machine service files. Neither thread changes shared Settings infrastructure; both add separate fields/sections.
-- **Options:** Keep the plan as it is, or leave the Settings UI/machine changes out of this plan.
-- **Recommendation:** Keep the plan as it is (separate features, no conflicting behavior).
-
 ### Q5: Agree the mockups
 - **Context:** Designer is refreshing `docs/plans/auto-update/artifacts/mockup-updates-mobile.html` (390×844) and `docs/plans/auto-update/artifacts/mockup-updates-desktop.html` (1280×800) to remove multi-machine rows for the hub-only design.
 - **Options:** Agree or give feedback once the refreshed mockups arrive.
@@ -42,6 +37,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 4 | Hub machine only: updates target only the hub machine (web clients/phones reload the updated app after the hub restarts); no multi-machine rollout. | Collin has no plans to run extra worker machines soon; keeping updates hub-only avoids unnecessary multi-machine complexity. | user |
 | 5 | No automatic downgrade when switching from `main` to `release`: if the current commit is ahead of (or not an ancestor of) the latest release, stay on the current commit and wait until a newer release is published. | Avoids unexpected downgrades that could drop features or hit incompatible saved state. | user |
 | 6 | Clean-tree and unpushed-commit safety guard before checkout: refuse updates if the canonical clone has tracked uncommitted changes, an in-progress merge/rebase, or unpushed local commits that would be orphaned; check out `main` cleanly for the `main` channel and detached release tag for the `release` channel. | Settles Watch List #2 and protects local work in the canonical clone. | defaulted |
+| 7 | Overlap with d1205f545b2a: Keep the auto-update Settings and machine service changes in this plan; d1205f545b2a is adding separate session compaction settings in the same files and is not doing auto-update work (overlap card bb173906-46ad-4ae3-97a6-345e8d4cae1b) | Both threads add independent settings and endpoints rather than changing shared Settings infrastructure. | user |
 
 ## Spec
 
