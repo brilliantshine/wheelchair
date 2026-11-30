@@ -9,21 +9,27 @@ created: 2026-11-29
 
 ## What we're building
 
-Native support in wheelchair for projects that span multiple git repositories, so planning, agent work, and pull requests work smoothly across them instead of treating every repo as an isolated project.
+Native support in wheelchair for projects that span multiple git repositories on the same machine. A project can group several repos together, and a single thread in that project can plan, edit, and verify changes across those repos together, then open one pull request for each repo that changed.
 
 ## Why — the problem
 
-Today wheelchair assumes every project is a single git repository folder, and every thread gets one worktree, one branch, and one pull request. When a product or feature spans multiple repos, the user has to juggle separate projects, approve cross-project `reach` links by hand, split planning across threads, and cannot easily keep context or tests aligned across repos.
+Today wheelchair treats every git repo as its own isolated project: one folder, one project lead, one branch, and one pull request per thread. When a real product or feature spans multiple repos (such as a backend, frontend, and shared library), you have to juggle separate projects, manually approve cross-project links between leads, split planning across threads, and you cannot test changes across repos together before opening pull requests.
 
 ## What good looks like
 
-(To be refined once the user picks the core multi-repo model.)
+- On the **Projects** page (and **New thread**), you can create and manage a multi-repo project made up of several git repos on the same machine, alongside ordinary single-repo projects.
+- Starting a thread in a multi-repo project gives you one thread, one plan, one review, and one build that can read, edit, and verify across the project's repos together.
+- Each changed repo gets its own branch and pull request, and the thread's **Done** card shows all of them clearly, with readiness checks and optional auto-merge working cleanly across them.
+- Archiving, restarting, and checking threads in a multi-repo project work as reliably as single-repo threads.
+- Existing single-repo projects and threads behave identically to today with no migration needed.
 
 ## Not doing
 
-(To be refined once the user picks the core multi-repo model.)
+- Combining repos into a monorepo or changing how your git repositories are structured on disk.
+- Spanning one thread across multiple machines (every repo in a multi-repo project lives on one machine).
+- Multi-PR support for fixing someone else's pull request (`permit` stays single-PR).
 
 ## Constraints
 
-- Existing single-repo projects, threads, worktrees, and pull requests must keep working without migration pain.
-- Must follow `CONTRIBUTING.md` rules for `viewer/`, `machine/`, and `protocol/`.
+- Existing single-repo projects, threads, worktrees, pull requests, and handoffs must keep working without breaking changes.
+- All changes must follow `CONTRIBUTING.md` rules across `viewer/`, `machine/`, and `protocol/`.
