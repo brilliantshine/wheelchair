@@ -366,6 +366,18 @@ Required tools:
 | mechanics | blocking | `cd "$ancestor" && pwd -P` resolves `..` after a symlink logically instead of physically (`cd -P "$ancestor" && pwd -P`). | upheld | Changed Step 1 ancestor resolution to `cd -P "$ancestor" && pwd -P`. |
 | mechanics | major | After switching tailnets, `install.sh:219` keeps the old `machine.json` IP and Step 5 gives no recovery guidance. | downgraded | Downgraded to `minor` (error-message recovery guidance for an existing `install.sh` tailnet-switch edge case). Added explicit instructions in Step 5 to update/remove `machine.json` and `machines.json` when `host` does not match loopback or current `TailscaleIPs`. |
 
+### Round 7 — 2026-11-30
+
+**Lanes:** pending
+
+**Changed since Round 6:**
+- Spec §1 Step 1: changed physical ancestor resolution to `cd -P "$ancestor" && pwd -P` so `..` after a symlink resolves physically.
+- Spec §1 Step 4 & Test 8: restored bundle-presence check (`Tailscale.app` absent) so the standalone Mac app's `/usr/local/bin/tailscale` launcher is accepted; clarified that the one-command installer stops on CLI-only macOS until the Mac app is installed, and added a Homebrew-shadowing hint if `tailscale_ready` fails after Mac app sign-in.
+- Spec §1 Step 5: added explicit recovery guidance (update or remove `machine.json` and `machines.json`) when `machine.json`'s `host` does not match loopback or this node's current `TailscaleIPs`.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
@@ -389,3 +401,4 @@ Required tools:
 - 2026-11-30: Round 4 triaged (5 findings, all upheld) and fixed in Spec; starting Round 5.
 - 2026-11-30: Round 5 triaged (3 findings, all upheld) and fixed in Spec; starting Round 6.
 - 2026-11-30: Round 6 triaged (4 findings: 3 upheld, 1 downgraded to minor) and fixed in Spec. Review budget reached (3 triaged rounds since last user decision without a clean one); posting `needs` card.
+- 2026-11-30: User chose "Run another check pass" (budget reset); starting Round 7.
