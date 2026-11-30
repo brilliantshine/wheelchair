@@ -2,7 +2,13 @@
 slug: auto-update
 date: 2026-11-30
 implemented-by: standard (gpt / gpt-6.1-terra for T1, T2; claude / claude-sonnet-5-5 for T3)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5)
+  - round: 1
+    lane: gpt / gpt-6.2-sol
+    checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5)
 ---
 
 # Completion Report — Auto-update setting
@@ -110,4 +116,15 @@ Running 232 tests using 2 workers
 
 ## Remediation rounds
 
-(none yet)
+### Remediation 1 (after Verification Attempt 1 at `ada1daaa`)
+
+- **Attempt 1 verdict:** Claude (`claude-opus-5-5`) PASS; GPT (`gpt-6.2-sol`) FAIL (4 GAPs).
+- **R1-1 (`viewer/pages/settings.js`, `viewer/test/app-updates.spec.js`, Claude standard):**
+  - Removed the `action === 'run' && result.machine_unreachable` override in `updateAction()` so clicking **Update now** while the hub machine is unreachable immediately shows the error alert and keeps buttons enabled instead of entering `"Restarting wheelchair…"` for 90s.
+  - Appended ` · Update available: <target>` to `updateSubtitle()` when `state === 'error' && update_available && target` so a failed update keeps the available target version visible. (The inline mid-turn `.alert` warning banner with **Update anyway** and **Cancel** is intentionally retained because Spec §4 `PLAN.md:283` explicitly specifies it over the static desktop mockup.)
+  - Added Playwright coverage for both fixes (`13` tests per browser).
+- **R1-2 (`viewer/pages/settings.css`, Claude light):**
+  - Changed `[data-block="updates"] .seg-radio button` from `flex: 1 1 auto` to `flex: 1 1 0` (50/50 split matching `mockup-updates-mobile.html`) and added `.panel [data-block="updates"] .status button.primary { min-height: 34px; padding: 6px 14px; }`.
+- **R1-3 (`viewer/test/firefox-specs.js`, Claude light):**
+  - Added `'app-updates.spec.js'` to `viewer/test/firefox-specs.js` per `CONTRIBUTING.md:95`.
+- **Post-remediation validation:** `npm --prefix viewer run test:browser -- app-updates.spec.js` (`26 passed` across Chromium and Firefox, `exit 0`); `node --test machine/test/name-guard.test.js` (`2 passed`, `exit 0`).
