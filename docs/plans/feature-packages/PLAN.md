@@ -381,6 +381,19 @@ New tests, each run on its own:
 | intent | minor | Members can't see the coordinator's earlier plan notes | upheld | S4 summary names the notes path |
 | intent | minor | Small fixes pass the "building started" check | upheld | S2: also refused with a `done` card; small fix converts only before edits |
 
+### Round 3 — 2026-11-30
+
+**Lanes:** intent: claude; mechanics: gpt; cross-family: yes.
+
+**Changed since Round 2:**
+- S2: conversion check rerun at press and keyed to Start building acceptance; Start building refused after conversion; hub unpins idea/deferred/progress; lead retracts only question and approval cards; small fixes only before edits.
+- S3.3: archived-unmerged prerequisite triggers a roadmap-change card. S3.8: restart handles rev 0 and a missing closing card.
+- S4: confirmation matches the pressed label to the stored option; empty roadmap refused; no-reuse id rule removed; archived-prerequisite gh check replaced by `pollMerged` watching archived members; ordinary open route refuses members; stub summary names the coordinator's notes path.
+- S10: double-click delegated on the tree container; package item selection updates in place.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
