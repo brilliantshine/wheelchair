@@ -36,6 +36,7 @@ get buried as this file grows.
 | 11 | Thread handoff (export/import) stays single-repo for now; exporting a multi-repo thread is refused with a plain message | User chose "Keep handoff single-repo for now" to keep scope focused and reliable | user |
 | 12 | Agreed to all three UI mockups: `mockup-projects-multi-repo.html`, `mockup-create-multi-repo-modal.html`, and `mockup-done-card-multi-pr.html` | User pressed "Agree to all three mockups" | user |
 | 13 | Supersedes #10: Try stays single-repo for now; calling Try on a multi-repo thread is refused with a clear 422 message | `IDEA.md` does not ask for multi-repo Try, and refusing it cleanly avoids complex multi-repo detached-tip and rollback state | review-round-1 |
+| 14 | Windows bridge (`wc.js win` and `Runs on Windows` tools) is scoped out for multi-repo threads (refused/skipped cleanly) | Windows bridge assumes a single Git worktree and single Windows copy; not requested in `IDEA.md` | review-round-2 |
 
 ## Spec
 
@@ -67,34 +68,37 @@ get buried as this file grows.
 - **Validation rules (hub + machine):**
   - `machine` must be a registered machine.
   - `name` is trimmed, 1–80 chars, unique per machine (case-insensitive) among `multi_repo_projects`.
-  - `repos` must have at least 2 entries. Each `path` is normalized (`normalizeProjectPath`) and verified by the target machine (`POST /v1/projects/validate-multi`) to exist, contain `.git` (`hasGit` in `machine/lib/projects.js`), have a unique `git rev-parse --git-common-dir` realpath (rejecting two worktrees/checkouts of the same local repo), and have a unique normalized GitHub `remote.origin.url` slug (`owner/repo`, case-insensitive, whenever an `origin` remote is configured, rejecting two clones of the same GitHub repo).
+  - `repos` must have at least 2 entries. Each `path` is normalized (`normalizeProjectPath`) and verified by the target machine (`POST /v1/projects/validate-multi`) to:
+    1. exist and contain `.git` (`hasGit` in `machine/lib/projects.js`);
+    2. have a unique `git rev-parse --git-common-dir` realpath (rejecting two worktrees/checkouts of the same local repo);
+    3. have a configured GitHub `remote.origin.url` with an extractable `owner/repo` slug (required so workspace fetch and GitHub PRs work for every member repo), and have a unique normalized `owner/repo` slug (case-insensitive) across all members.
   - Each `alias` must match `/^[a-zA-Z0-9._-]+$/`, length 1–64, not `.` or `..`, and be unique within the project (case-insensitive). When omitted on input, default to `path.basename(path)` sanitized to allowed chars, appending `-2`, `-3`, ... on collision.
   - `primary` must match one entry's `alias` (defaults to `repos[0].alias` on create). Removing the current primary repo is refused (`400`) unless the update simultaneously sets `primary` to a remaining repo's alias.
 - **Hub routes (`viewer/app/routes.js`):**
   - `GET /wheelchair/api/multi-repo-projects` (and included in `GET /wheelchair/api/projects` / `GET /wheelchair/api/settings` snapshots): returns `multi_repo_projects` alongside single-repo projects.
   - `POST /wheelchair/api/multi-repo-projects`: validates inputs + calls machine to validate member repos, generates `id`, persists in `settings.json`, returns `201 { project }`.
   - `PUT /wheelchair/api/multi-repo-projects/:id`: updates `name`, `repos`, and/or `primary` (machine is immutable); validates all rules above; persists and returns `200 { project }`.
-  - `DELETE /wheelchair/api/multi-repo-projects/:id`: removes the group from `settings.multi_repo_projects` and stops its project lead session if live; never deletes git repos on disk or existing threads. Existing threads keep their `thread.multi_repo` snapshot.
+  - `DELETE /wheelchair/api/multi-repo-projects/:id`: removes the group from `settings.multi_repo_projects` and stops its project lead session if live (recording `stop_pending` if the machine is offline); never deletes git repos on disk or existing threads. Existing threads keep their `thread.multi_repo` snapshot.
   - `POST /wheelchair/api/multi-repo-projects/scan`: takes `{ machine, folder }`, forwards to a machine route (`POST /v1/projects/scan-folder`) that runs `scanProjects` in `machine/lib/projects.js` under `folder`, and returns `{ repos: [{ alias, path }] }`.
 - **Thread creation (`viewer/app/threads.js`):**
   - When `POST /wheelchair/api/threads` receives `project: "multi:<id>"`, the hub looks up `id` in `settings.multi_repo_projects` (refusing `404` if missing or `400` if `machine` does not match), skips the single-repo `.git` check on `"multi:<id>"` (instead validating member repos on the machine), and snapshots `thread.multi_repo = { id, name, primary, repos: repos.map(r => ({ alias: r.alias, path: r.path, default_branch: null, worktree: null, origin_slug: null })) }` onto the thread record.
   - Existing threads are insulated from later edits/deletions of the multi-repo project definition because they use their `thread.multi_repo` snapshot.
 
-### 2. Machine workspace, worktrees, restarts, git boundary, and archive (`machine/service.js`, `viewer/app/sessions.js`, `viewer/app/wc.js`)
+### 2. Machine workspace, worktrees, restarts, git boundary, and archive (`machine/service.js`, `viewer/app/sessions.js`, `viewer/app/wc.js`, `viewer/app/hub.js`)
 
-- **Workspace layout & creation rollback:**
+- **Workspace layout & startup rollback:**
   - Single-repo threads keep `<stateDir>/worktrees/<project>/<branch>` unchanged.
   - Multi-repo threads send `multi_repo: { id, primary, repos: [{ alias, path }] }` on session start (`viewer/app/sessions.js`).
   - Workspace roots:
     - Shared thread workspace (lead, mapper, designer, reviewer, sub-lead): `<stateDir>/workspaces/<thread-id>/`
     - Worker workspace: `<stateDir>/workspaces/<thread-id>-w<n>/` (each repo on branch `wc-<thread-id>-w<n>` cut from `wc/<thread-id>`)
     - Verifier workspace: `<stateDir>/workspaces/<thread-id>-<sessionName>/` (each repo detached at `wc/<thread-id>` / `verify_ref`)
-  - Inside `<workspace>/`, for each `{ alias, path }` in `multi_repo.repos`, machine runs worktree creation under `inRepoQueue(path)` placing the worktree at `<workspace>/<alias>/` (linking `node_modules` and writing git excludes as single-repo worktrees do), recording `origin_slug` (normalized `owner/repo` from `remote.origin.url`, or `null` if absent).
-  - **Rollback & retry safety:** Track every worktree directory and every branch ref newly created during a workspace setup attempt. If any repo fails mid-setup, remove every worktree created so far in that attempt, delete only the branch refs newly created by that attempt (`git branch -D`), remove the empty workspace directory, and return an error naming the failing repo alias. On retry, if a target branch already exists with no attached worktree, attach it (`git worktree add <dir> <branch>`) instead of failing `-b`.
+  - Inside `<workspace>/`, for each `{ alias, path }` in `multi_repo.repos`, machine runs worktree creation under `inRepoQueue(path)` placing the worktree at `<workspace>/<alias>/` (linking `node_modules` and writing git excludes as single-repo worktrees do), recording `origin_slug` (normalized `owner/repo` from `remote.origin.url`).
+  - **Full startup rollback & retry safety:** Track every worktree directory and every branch ref newly created during a session start attempt, wrapping the **entire** startup sequence (worktree creation, tool preparation, tmux launch, and cancellation before session registration). If any step fails before the session is registered, remove every worktree created in that attempt, delete only the branch refs newly created by that attempt (`git branch -D`), remove the empty workspace directory, and return the error. On retry, if a target branch already exists with no attached worktree, attach it (`git worktree add <dir> <branch>`) instead of failing `-b`.
 - **Workspace reuse, restarts, replacements, and snapshot updates:**
   - **First lead start (`!thread.worktree`):** Creates the shared thread workspace, records `session.worktree = workspace` and `session.repos = { [alias]: { path, worktree, branch, default_branch, origin_slug } }`, and returns `{ worktree: workspace, repos: session.repos, primary_worktree }`. Hub persists `thread.worktree = workspace`, updates each member's `worktree`, `default_branch`, and `origin_slug` on `thread.multi_repo.repos`, and sets `thread.default_branch = session.repos[primary].default_branch`.
   - **Restarted lead, mapper, designer, reviewer, or sub-lead (`input.worktree` present for shared workspace):** Machine verifies `<input.worktree>/<alias>/` exists for every member in `input.multi_repo.repos` (creating any missing worktree if needed), rebuilds `session.repos` from those member checkouts, and returns it. Hub does **not** overwrite `thread.worktree` or `thread.multi_repo` from non-lead starts.
-  - **Replacement worker (`--replaces <deadWorker>`):** Machine reuses the dead worker's `<workspace>` directory and existing per-repo worktrees/branches (`wc-<thread-id>-w<n>`), rebuilding `session.repos` from them (creating any missing member worktree if needed).
+  - **Replacement worker (`--replaces <deadWorker>`):** Machine reuses the dead worker's `<workspace>` directory and existing per-repo worktrees/branches (`wc-<thread-id>-w<n>`), sets `created_worktree: true` on the replacement session so it owns cleanup, and rebuilds `session.repos` from them (creating any missing member worktree if needed).
   - **Worker and verifier starts:** Receipts NEVER overwrite `thread.worktree`, `thread.default_branch`, or `thread.multi_repo.repos`.
   - Agent sessions launch with `cwd = workspace` so sibling repos sit at `./<alias>/`.
 - **Git write boundary (`viewer/app/wc.js`, `machine/service.js`):**
@@ -102,12 +106,14 @@ get buried as this file grows.
   - Single-repo session: `repo` must be omitted (passing `repo` returns `400`: `"--repo is only used in multi-repo threads"`), using `session.worktree` as today.
   - Multi-repo session: `repo` is required (omitting it returns `400`: `"multi-repo thread requires --repo <alias>"`). Machine resolves `session.repos[repo]` strictly from the authenticated session's recorded map (never accepting raw paths), refuses unknown aliases (`400`), runs git/gh with `cwd = session.repos[repo].worktree`, and validates `--paths` stay inside that repo's worktree.
 - **Worker worktree removal (`worktree-remove`, `machine/service.js:1815`):**
-  - For a multi-repo worker session, `worktree-remove` iterates every member in `session.repos`: checks that the worker branch is merged into `thread.branch` (refusing if any member has unmerged commits unless forced), removes each merged worktree and its worker branch, removes any cleaned member from `session.repos`, removes the parent workspace directory once empty, and marks the worker session removed **only** after every member repo is cleaned up. If cleanup stops partway (e.g., one repo fails or is unmerged), remaining entries stay in `session.repos` so retrying `worktree-remove` completes cleanly.
-- **Plan discovery, document reads, and archived reads (`viewer/app/views.js`, `viewer/app/documents.js`, `viewer/app/remote-plan.js`, `viewer/app/cards.js`, `viewer/app/threads.js`, `viewer/app/sessions.js`):**
+  - For a multi-repo worker session (including replacement workers via inherited `created_worktree: true`), `worktree-remove` iterates every member in `session.repos` tracking `worktree_removed` and `branch_deleted` independently per member: checks merge status of `wc-<thread-id>-w<n>` into `thread.branch` (refusing if unmerged unless forced), removes the worktree if not yet removed, deletes the worker branch if not yet deleted, removes the parent workspace directory once empty, and marks the worker session removed **only** after every member has both `worktree_removed` and `branch_deleted` complete. Partial cleanup stays retryable.
+- **Verifier cleanup (`machine/service.js:1207-1209,1478-1480`):**
+  - On both normal stop and fatal stop of a multi-repo verifier, iterate `session.repos` and run `git -C <member.path> worktree remove --force <member.worktree>` per member, then remove the empty parent workspace directory.
+- **Plan discovery, document reads, startup registration, and archived reads (`viewer/app/views.js`, `viewer/app/documents.js`, `viewer/app/remote-plan.js`, `viewer/app/cards.js`, `viewer/app/threads.js`, `viewer/app/sessions.js`, `viewer/app/hub.js`):**
   - Shared helper `primaryRepo(thread)` returns `{ path, worktree, default_branch }` (single-repo: `thread.project`, `thread.worktree`, `thread.default_branch`; multi-repo: the `thread.multi_repo.repos` entry matching `thread.multi_repo.primary`).
-  - Live plan discovery (`views.js`), lead-start plan registration (`sessions.js:476`), `MAP.md`/`IDEA.md`/`PLAN.md` reads (`documents.js`, `remote-plan.js`), `artifact`/`diagram`/`image.mockup` path resolution (`cards.js`), and **archived** document/diagram/mockup reads (`threads.js:297,316,331`) all route through `primaryRepo(thread)` (reading from `primaryRepo(thread).path` on `thread.machine` on `thread.branch` / `origin/<thread.branch>` after archive, never passing `"multi:<id>"` to local Git).
+  - Live plan discovery (`views.js`), lead-start plan registration (`sessions.js:476`), **hub-startup plan registration (`hub.js:91-94`)**, `MAP.md`/`IDEA.md`/`PLAN.md` reads (`documents.js`, `remote-plan.js`), `artifact`/`diagram`/`image.mockup` path resolution (`cards.js`), and **archived** document/diagram/mockup reads (`threads.js:297,316,331`) all route through `primaryRepo(thread)` (reading from `primaryRepo(thread).path` on `thread.machine` on `thread.branch` / `origin/<thread.branch>` after archive, never passing `"multi:<id>"` to local Git).
 - **Archive (`machine/service.js:1538-1575`):**
-  - Archiving a multi-repo thread sweeps every member worktree in every session's `session.repos`: commits dirty tracked/untracked work as `WIP: archived` per repo where possible, removes clean worktrees (keeping any mid-rebase or failed-WIP worktree), and removes empty parent workspace directories.
+  - Archiving a multi-repo thread sweeps every member worktree in every session's `session.repos` (including any leftover verifier workspace): commits dirty tracked/untracked work as `WIP: archived` per repo where possible (skipping WIP commit for detached verifier worktrees), removes clean worktrees (keeping any mid-rebase or failed-WIP worktree), and removes empty parent workspace directories.
   - Session ownership retention checks whether **any** member worktree path in `session.repos` was kept on disk; if so, keeps the session record with the remaining member entries so a later archive retries them.
 
 ### 3. Multi-PR `done` card, PR gate, ordered auto-merge, `check` card, `merged` card, and stubs (`viewer/app/card.js`, `viewer/app/cards.js`, `viewer/app/pr-gate.js`, `viewer/app/auto-merge.js`, `viewer/app/threads.js`)
@@ -121,52 +127,57 @@ get buried as this file grows.
   - **Order- and URL-bound composite `done` head:** Hub computes `head = sha256(prs.map(p => `${p.repo}\t${p.pr_url}\t${p.head}`).join('\n')).slice(0, 40)` (preserving declared merge order and PR URLs so reposting in a new order or with a replacement PR produces a new `head`), stores it as `card.head`, and returns `{"id":"<id>","kind":"done","head":"<40-hex>"}` from `card.js` for the lead to pass to the `check` card.
 - **PR readiness gate (`viewer/app/pr-gate.js`, `viewer/app/cards.js`):**
   - For every entry in `done.prs`:
-    1. Verify `<owner>/<repo>` extracted from `entry.pr_url` matches `member.origin_slug` (case-insensitive; refused `422` if mismatched or `origin_slug` is absent).
-    2. Run `checkPr` against `entry.pr_url`, verifying `headRefName === thread.branch`, `baseRefName === member.default_branch`, `headRefOid === entry.head` (or merged), and state is merged or ready.
-  - When `thread.machine` is reachable, query changed member repos (repos with commits on `thread.branch` ahead of `member.default_branch`) via a machine helper route (`POST /v1/threads/changed-repos`) and refuse `done` (`422`) if any changed member repo is omitted from `done.prs`.
-- **Ordered auto-merge & restart recovery (`viewer/app/auto-merge.js`, `viewer/app/hub.js`):**
+    1. Verify `<owner>/<repo>` extracted from `entry.pr_url` matches `member.origin_slug` (case-insensitive; refused `422` if mismatched).
+    2. Run `checkPr` against `entry.pr_url`, verifying `headRefName === thread.branch`, `baseRefName === member.default_branch`, `headRefOid === entry.head` (always required, for both open and merged PRs, matching `pr-gate.js:10-15`), and state is merged or ready.
+  - Query changed member repos (repos with commits on `thread.branch` ahead of `member.default_branch`) from `thread.machine` via `POST /v1/threads/changed-repos`. Refuse `done` (`503` — try again, matching `done` never being queued) if `thread.machine` is unreachable, and refuse `422` if any changed member repo is omitted from `done.prs`.
+- **Ordered auto-merge & restart/timeout handling (`viewer/app/auto-merge.js`, `viewer/app/hub.js`):**
+  - Reuse the existing attempt record schema (`outcome`: `'started' | 'held' | 'merged' | 'failed' | 'not-ready' | 'unknown'`, `reason`, `card`) extended with `merged: [alias...]` and `prs: done.prs` for multi-PR attempts.
   - Existing gates apply unchanged (auto-merge enabled, every `done` card verified on `full` verification, `check` card accepted).
   - For a multi-PR `done` card:
-    1. Re-check GitHub readiness for **all** unmerged entries in `done.prs` at their exact `head` SHAs before merging any. If any entry is not ready or moved, merge nothing, persist `status: 'failed'`, and post the "Not merged automatically" `needs` card naming the blocking repo(s) and reason.
-    2. Persist the attempt record with `status: 'running'`, `merged: []`, `prs: done.prs`, then merge unmerged entries sequentially in `done.prs` order using exact-head `sha` merge, persisting `merged` after **each** individual PR merge.
-    3. If merging entry `k` fails, stop immediately without merging `k+1..n`, persist `status: 'failed'` with `merged` and `failed: { repo, reason }`, and post a "Not merged automatically" `needs` card listing already-merged PRs and the failing repo/reason.
-    4. When `auto_merge_delete_branch` is on, delete each merged PR's remote branch (`wc/<thread-id>`).
-    5. **Hub restart recovery (`hub.js` startup):** Scan for any multi-PR auto-merge attempt left in `status: 'running'`. Re-query GitHub for each PR in `attempt.prs`, update `attempt.merged` for any already merged, and either resume sequential exact-head merging for remaining PRs (if all remaining are ready at exact `head`) or mark `failed` and post the "Not merged automatically" `needs` card naming merged vs remaining/failed PRs.
+    1. Re-check GitHub readiness for **all** unmerged entries in `done.prs` at their exact `head` SHAs before merging any. If any entry is not ready or moved, merge nothing, persist `outcome: 'not-ready'`, and post the "Not merged automatically" `needs` card naming the blocking repo(s) and reason.
+    2. Persist `outcome: 'started'`, `merged: []`, `prs: done.prs`, then merge unmerged entries sequentially in `done.prs` order using exact-head `sha` merge. Before **each** PR merge, re-check that `auto_merge === 'on'` and the `done` card is still the latest current `done` card (if not, halt, persist `outcome: 'held'`, and post a "Not merged automatically" card if earlier PRs already merged). Persist `merged` after **each** individual PR merge.
+    3. If merging entry `k` returns a definite error, stop immediately without merging `k+1..n`, persist `outcome: 'failed'` with `merged` and `reason`, and post a "Not merged automatically" `needs` card listing already-merged PRs and the failing repo/reason.
+    4. If merging entry `k` times out or loses its network response (`unknown`), immediately stop without merging `k+1..n`, re-query entry `k`'s PR state on GitHub once (adding it to `merged` if confirmed merged), persist `outcome: 'unknown'`, and post a "Not merged automatically" `needs` card naming confirmed-merged PRs, the unclear PR, and remaining PRs.
+    5. When `auto_merge_delete_branch` is on, delete each merged PR's remote branch (`wc/<thread-id>`).
+    6. **Hub restart handling (`hub.js` startup):** Never auto-resume an interrupted multi-PR merge after a restart. For any multi-PR attempt still in `outcome: 'started'`, query GitHub for each PR in `attempt.prs` to update `attempt.merged`, mark `outcome: 'failed'` (`reason: "hub restarted during multi-PR merge"`), and post a "Not merged automatically" `needs` card naming which PRs merged and which remain so the user can merge the rest safely.
 - **`merged` card & waiting stubs (`viewer/app/threads.js`):**
   - A multi-repo thread's `merged` card posts once **every** PR in the latest `done.prs` is merged. Its `pr_url` is the primary repo's PR URL if present in `done.prs`, otherwise `done.prs[0].pr_url`, and it also stores the full `prs` array.
   - `createStub` on a multi-repo thread inherits `project: parent.project` and `machine: parent.machine`:
     - If `depends_on_parent: true`, inherits `parent.multi_repo` (preserving every repo/alias the parent touched even if the group was later edited or deleted).
     - If `depends_on_parent: false`, snapshots the current `settings.multi_repo_projects` definition if it still exists (falling back to `parent.multi_repo`).
-  - Multi-repo stub `commits` entries are repo-qualified as `<alias>:<40-hex>` (validated against the stub's `multi_repo.repos`; single-repo stubs keep bare `<40-hex>`).
-  - `pollWaiting` for a `depends_on_parent: true` stub whose parent is multi-repo polls each exact `pr_url` in the parent's latest `done.prs` via `gh pr view <pr_url> --json state` (requiring no local repo `cwd` on the hub and never matching stale historical merged PRs on the branch), unblocking only when every PR has `state === "MERGED"`.
+  - Multi-repo stub `commits` entries are repo-qualified as `<alias>:<40-hex>` (validated against the stub's `multi_repo.repos`; single-repo stubs keep bare `<40-hex>`). When opening a stub with repo-qualified `commits`, `threads.js` renders them grouped/labeled by repo alias so the stub's lead cherry-picks each via `wc.js git cherry-pick --repo <alias> <sha>`.
+  - `pollWaiting` for a `depends_on_parent: true` stub whose parent is multi-repo polls each exact `pr_url` in the parent's latest `done.prs` via `gh pr view <pr_url> --json state` (requiring no local repo `cwd` on the hub and never matching stale historical merged PRs on the branch), unblocking only when every PR has `state === "MERGED"` (once all PRs are merged, step 9 forbids further in-place `done` cards on that parent).
 - **Non-goal enforcement (`permit`):**
   - Posting a `permit` card on a multi-repo thread is refused (`422`: `"permit is only supported on single-repo threads"`).
 
-### 4. Project lead, Project tools/keys, Try, Handoff, Assistant, and Peers
+### 4. Project lead, Project tools/keys, Try, Handoff, Windows bridge, Assistant, and Peers
 
 - **Project lead (`viewer/app/project-lead.js`, `viewer/app/project-lead-actions.js`, `machine/lib/project-lead.js`):**
   - Keyed by `(machine, "multi:" + id)`.
-  - Admission guard: `viewer/app/project-lead.js` refuses opening, creating, or refreshing a project lead for `"multi:<id>"` when `id` is not in `settings.multi_repo_projects` (preventing deleted groups from being reopened via surviving threads).
+  - Admission & deletion durability: `viewer/app/project-lead.js` refuses opening, creating, or refreshing a project lead for `"multi:<id>"` when `id` is not in `settings.multi_repo_projects`; includes deleted multi-repo groups in `stop_pending` reconnect retry so an offline machine stops the lead as soon as it reconnects; and `viewer/app/project-lead-actions.js` refuses every action (`422`: `"this multi-repo project was deleted"`) when the group no longer exists.
   - Machine creates a read-only workspace `<stateDir>/worktrees/multi-<id>/project-lead-<threadId>/` containing a sparse clone (excluding harness config paths) for each member repo at `<workspace>/<alias>/`.
   - `refresh` reconciles the workspace against the current `multi_repo_projects` member list: verifies each `<alias>` clone's `origin` URL matches the current member `path` (removing and re-cloning if it points to a different repo), adds clones for new aliases, removes folders for removed aliases, refreshes all clones, and returns `{ ok: true, commits: { [alias]: sha } }`.
   - `project-lead-actions.js` matches threads with `(machine, "multi:" + id)` and `start` creates a new multi-repo thread in that group.
-- **Project tools & keys (`viewer/app/routes.js`, `machine/lib/project-tools.js`, `machine/service.js`, `viewer/pages/project-tools.js`):**
+- **Project tools & keys (`viewer/app/routes.js`, `machine/lib/project-tools.js`, `machine/service.js`, `viewer/app/wc.js`, `viewer/pages/project-tools.js`):**
   - Tools and keys remain stored per git repo (`.mcp.json`, `.wheelchair/tools/`, git-common-dir key store).
   - On a multi-repo project's Settings tab, a member-repo selector picks which repo's tools/keys are displayed and edited via existing per-repo routes with that repo's `path`.
-  - When launching a tool-bearing session in a multi-repo thread, machine loads tools/keys per member repo in `multi_repo.repos` order, keeping **each** loaded tool bound to its own source repo's `worktree` (for `cwd`) and its own source repo's git-common-dir (for key lookup), so two distinct servers in different repos can use the same key/env name without cross-repo credential leaks. If two repos declare the same MCP server name, the first wins and the duplicate is skipped and recorded in `project_tools.problems` (naming both repo aliases and the colliding server name).
-- **Try (`machine/lib/try.js`, `viewer/app/routes.js`, `viewer/pages/thread.js`):**
-  - Single-repo Try is unchanged. On a multi-repo thread, Try routes return `422` (`"Try is not supported for multi-repo threads yet"`), and the Thread page hides/disables Try with that reason.
-- **Handoff (`viewer/app/handoff.js`, `viewer/app/routes.js`, `viewer/pages/thread.js`):**
-  - Single-repo handoff is unchanged. Exporting a multi-repo thread returns `422` (`"Handoff is not supported for multi-repo threads yet"`), and the Thread page hides/disables Export with that reason.
+  - When launching a tool-bearing session in a multi-repo thread, machine loads tools/keys per member repo in `multi_repo.repos` order:
+    - Each loaded MCP server is bound to its own source repo's `worktree` (`cwd`) and its own per-server env/key map resolved from its source repo's git-common-dir (passing per-server env into each server launch / relay rather than merging all repos' keys into one flat session-wide env, so two repos can safely use different values for the same env var name).
+    - If two repos declare the same MCP server name, the first wins and the duplicate is skipped and recorded in `project_tools.problems` (naming both repo aliases and the colliding server name).
+    - `wc.js tool` accepts `--repo <alias>` on multi-repo sessions (defaulting to the primary repo when omitted for `list`, and resolving `.wheelchair/tools/` and keys against `session.repos[alias]`).
+- **Try, Handoff, and Windows bridge (single-repo only):**
+  - **Try (`machine/lib/try.js`, `viewer/app/routes.js`, `viewer/pages/thread.js`):** Single-repo Try unchanged. On a multi-repo thread, Try routes return `422` (`"Try is not supported for multi-repo threads yet"`), and the Thread page hides/disables Try with that reason.
+  - **Handoff (`viewer/app/handoff.js`, `viewer/app/routes.js`, `viewer/pages/thread.js`):** Single-repo handoff unchanged. Exporting a multi-repo thread returns `422` (`"Handoff is not supported for multi-repo threads yet"`), and the Thread page hides/disables Export with that reason.
+  - **Windows bridge (`machine/lib/win.js`, `machine/service.js`):** `wc.js win` on a multi-repo thread returns `422` (`"Windows bridge is not supported on multi-repo threads yet"`), and any `Runs on Windows` tool in a member repo is skipped on multi-repo sessions with an explanatory entry in `project_tools.problems`.
 - **Personal assistant & peers (`viewer/app/assistant-actions.js`, `viewer/app/peers.js`):**
   - `assistant projects` returns multi-repo projects alongside single-repo projects (`{ id, name, project: "multi:<id>", multi_repo: true, primary, repos }`), and `assistant start --project multi:<id> --machine <name>` creates a multi-repo thread.
   - `peers.js` matches `sameProject` by equal `(machine, project)` (including `"multi:<id>"`).
 
-### 5. UI (`viewer/pages/projects.html`, `projects.js`, `threads.html`, `threads.js`, `thread.html`, `thread.js`, `project-tools.js`)
+### 5. UI (`viewer/pages/projects.html`, `projects.js`, `threads.html`, `threads.js`, `new.js`, `thread.html`, `thread.js`, `project-tools.js`)
 
 - Implement the visual layouts and states shown in the three agreed mockups (`mockup-projects-multi-repo.html`, `mockup-create-multi-repo-modal.html`, `mockup-done-card-multi-pr.html`):
   - **Projects page:** Lists multi-repo projects alongside single-repo projects with a repo-count pill; selecting one shows its member repos (with Primary badge), Work tab threads, and Edit/Manage repos/Delete group controls; includes "New multi-repo project" button opening the creation sheet (name, machine, manual repo picker, "Scan folder" shortcut, primary selector).
-  - **New thread modal:** Offers multi-repo projects alongside single-repo projects (with repo-count badge).
+  - **New thread modal (`new.js`):** Offers multi-repo projects alongside single-repo projects (with repo-count badge) and includes a "New multi-repo project" action that opens the same creation sheet.
   - **Threads list:** Groups multi-repo threads under the project's name and pins its Project Lead row.
   - **Thread page:** Shows the multi-repo project name and member repo chips in the header; renders multi-PR `done` cards with ordered PR rows (repo label, PR link, order/status badge), "What you can do now", and "Left as is".
 
@@ -174,10 +185,11 @@ get buried as this file grows.
 
 - Update `protocol/app/lead.md`, `sub-lead.md`, `worker.md`, `verifier.md`, `mapper.md`, `project-lead.md`, `cards.md`, `cards-lead.md`, and `repo-law.md` to document:
   - Multi-repo workspace layout (`<workspace>/<alias>/`), primary repo for `docs/plans/` and `docs/maps/`, and per-repo `CONTRIBUTING.md` law.
-  - `wc.js git --repo <alias>` requirement on multi-repo threads (including mapper fetching every member repo and committing maps in the primary repo).
-  - Multi-repo worker `result` card `commits: { [alias]: sha }` field and sub-lead merging every ahead repo branch (`wc.js git merge --repo <alias> <worker-branch>`) before `worktree-remove`.
-  - Multi-repo verification: verifier reports `COMMITS: <alias>=<sha>, ...` for all member repos; each changed repo uses its own comparison/picker base and (on `full` verification, if its own `AGENTS.md` has `Test picker and full run`) its own pre-push full run `<log-dir>/<alias>/summary.txt`; `verified: true` (on `full`) or `verification: 'quick'` (on `quick`) holds only when every entry in `done.prs` matches its verified commit (allowing only `docs/plans/` diff in the primary repo), every omitted member repo has zero commits ahead of its default branch, and no surviving gap was pushed as-is.
+  - `wc.js git --repo <alias>` requirement on multi-repo threads (including mapper fetching every member repo and committing maps in the primary repo, and stub cherry-picking via `wc.js git cherry-pick --repo <alias> <sha>`).
+  - Multi-repo `result` card `commits: { [alias]: sha }` field on both **worker** results and **sub-lead** `task: "build"` results; sub-lead merges every ahead worker branch (`wc.js git merge --repo <alias> <worker-branch>`) before `worktree-remove`, and passes the verified per-repo commit map in its build `result` to the lead.
+  - Multi-repo verification: verifier checks out all member repos at `thread.branch` and ends its report with `COMMITS: <alias>=<sha>, ...` covering all member repos; each changed repo uses its own comparison/picker base and (on `full` verification, if its own `AGENTS.md` has `Test picker and full run`) its own pre-push full run `<log-dir>/<alias>/summary.txt`; `verified: true` (on `full`) or `verification: 'quick'` (on `quick`) holds only when every entry in `done.prs` matches its verified commit from the verifier `COMMITS:` or sub-lead build `result.commits` (allowing only `docs/plans/` diff in the primary repo), every omitted member repo has zero commits ahead of its default branch, and no surviving gap was pushed as-is.
   - Pushing and opening PRs only for changed repos, posting `done` with `prs: [{ repo, pr_url, head }]` in desired merge order, and passing the `head` returned in `card.js`'s `done` receipt to the `check` card.
+  - Multi-repo "Check it yourself" (step 10): before starting the steps-only verifier, ensure each `<workspace>/<alias>` `HEAD` matches its `entry.head` in `done.prs` (fast-forwarding if ancestor; on restart, apply the same per-repo check across `done.prs`), start the steps-only verifier on `thread.branch`, verify every `entry.head` in `done.prs` matches the verifier's `COMMITS:` line, and post the `check` card with the `done` card's composite `head`.
   - Multi-repo `project-lead` workspace and `refresh`.
 - Update `viewer/AGENTS.md` and `machine/AGENTS.md` for any new helper files or changed ownership per `CONTRIBUTING.md`.
 
@@ -186,12 +198,13 @@ get buried as this file grows.
 - Combining repositories into a monorepo or altering on-disk repository structure.
 - Spanning a single thread across multiple machines.
 - Multi-repo `permit` (fixing someone else's pull request).
-- Multi-repo Try and multi-repo thread handoff (export/import).
+- Multi-repo Try, multi-repo thread handoff (export/import), and multi-repo Windows bridge.
 
 ### 8. Targeted validation commands
 
 - `node --test viewer/test/multi-repo-projects.test.js`
-- `node --test machine/test/multi-repo-workspace.test.js`
+- `bash machine/test/run.sh machine/test/multi-repo-workspace.test.js`
+- `bash machine/test/run.sh machine/test/name-guard.test.js`
 - `node --test viewer/test/protocol-rules.test.js`
 - `npm --prefix viewer run test:browser -- app-multi-repo.spec.js`
 - Manual protocol review per `CONTRIBUTING.md` ensuring each updated role document still produces the exact inputs the next role expects.
@@ -200,6 +213,7 @@ get buried as this file grows.
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Hub crash in the millisecond window between saving an accepted `check` card and persisting `outcome: 'started'` in `afterCheck` | Rare path (`realism.md`): requires a crash inside a sub-second window; matches existing single-repo `auto-merge.js` behavior and the user can still merge on GitHub | review-round-2 |
 
 ## Check Once Built
 
@@ -243,15 +257,48 @@ get buried as this file grows.
 
 ### Round 2 — 2026-11-29
 
-**Lanes:** pending launch.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 1:**
-- Spec §1: added git-common-dir and GitHub `origin` slug uniqueness validation across member repos.
-- Spec §2: added workspace branch rollback/retry safety; explicit restart/replacement/worker/verifier workspace reuse & snapshot rules; multi-repo `worktree-remove`; archive per-member retention; archived doc/artifact and lead-start plan routing through `primaryRepo(thread)`.
-- Spec §3: bound composite `done` head to ordered `(repo, pr_url, head)`; bound `pr-gate.js` to `origin_slug` + changed-repo coverage check; added per-PR persisted auto-merge progress + hub startup recovery; `merged` card `pr_url` fallback; waiting-stub polling by exact `done.prs` URLs; `depends_on_parent` snapshot inheritance + `<alias>:<sha>` stub commits.
-- Spec §4 & §7 (Decision #13): cut multi-repo Try (refused with 422 like Handoff); added project-lead clone origin/alias reconciliation and deleted-group guard; bound each merged project tool to its source repo `cwd` and key store.
-- Spec §6: added `protocol/app/mapper.md`, multi-repo worker `result.commits` + sub-lead acceptance rule, and full per-repo verifier `COMMITS:` / picker / full-run / `verified` / `quick` rules.
-- Spec §8: fixed Playwright command to `npm --prefix viewer run test:browser -- app-multi-repo.spec.js` and added protocol role-to-role review check.
+- Spec §1–§8 updated with all 24 Round 1 fixes (see Round 1 table).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Hub-restart recovery auto-resuming merges is more complex than halting and alerting | upheld | Cut auto-resume on hub restart; halt, reconcile already-merged PRs, mark `failed`, and post "Not merged automatically" in Spec §3 |
+| intent | minor | Auto-merge attempt record should extend existing `outcome` schema instead of parallel `status` | upheld | Extended existing `outcome` record with `merged` and `prs` in Spec §3 |
+| intent | minor | Clarify creating a multi-repo project from New thread modal (`IDEA.md`, `new.js:242`) | upheld | Added "New multi-repo project" button in New thread modal opening the same creation sheet in Spec §5 |
+| intent | minor | Repo law: use `bash machine/test/run.sh machine/test/multi-repo-workspace.test.js` wrapper | upheld | Updated Spec §8 to use `bash machine/test/run.sh ...` |
+| intent | minor | Refuse multi-repo `done` when machine is unreachable instead of skipping changed-repo check | upheld | Required machine changed-repo check (503 try-again when unreachable) in Spec §3 |
+| mechanics | blocking | Multi-repo "Check it yourself" (step 10) cannot check out composite `done` head | upheld | Specified per-repo `done.prs` head check, steps-only verifier `COMMITS:` comparison, and composite `head` on `check` card in Spec §6 |
+| mechanics | blocking | Admission allows member repos without a GitHub `origin`, failing fetch/PR later | upheld | Required GitHub `remote.origin.url` (`owner/repo` slug) for every member repo at admission in Spec §1 |
+| mechanics | blocking | Ambiguous "or merged" phrase in exact-head PR gate check (`pr-gate.js:10-15`) | upheld | Removed "or merged"; always require `headRefOid === entry.head` in Spec §3 |
+| mechanics | blocking | Sub-lead build `result` needs `commits` map so lead can check every PR head | upheld | Added `result.commits` map to sub-lead `task: "build"` result in Spec §6 |
+| mechanics | major | Auto-merge recovery/loop must honor `auto_merge` switch and current `done` | upheld | Cut hub-restart auto-resume and added per-PR `auto_merge` + current-`done` re-check in live loop in Spec §3 |
+| mechanics | major | Hub crash in millisecond window between saving `check` card and persisting `outcome: 'started'` | accepted-risk | Rare path (`realism.md`): recorded in Accepted Risks (`review-round-2`) |
+| mechanics | major | Network drop / timeout during GitHub merge (`outcome: 'unknown'`) leaves remaining PRs unclear | upheld | Re-query PR state once on timeout/network drop, halt without merging rest, persist `outcome: 'unknown'`, and alert user in Spec §3 |
+| mechanics | major | Extend startup rollback through tool prep, tmux launch, and cancellation (`machine/service.js:862-909`) | upheld | Wrapped entire multi-repo startup through tmux launch in rollback handler in Spec §2 |
+| mechanics | major | Replacement worker needs `created_worktree: true` ownership and independent `worktree_removed`/`branch_deleted` tracking | upheld | Inherited `created_worktree: true` on replacement workers and tracked `worktree_removed`/`branch_deleted` independently in Spec §2 |
+| mechanics | major | Verifier stop (normal & fatal) and archive sweep need per-member worktree cleanup | upheld | Added per-member `git -C <member.path> worktree remove --force` on verifier stop and archive in Spec §2 |
+| mechanics | major | Dependent stub repo-qualified `commits` formatting for lead cherry-picking | upheld | Rendered `<alias>:<sha>` grouped by repo in stub context for `wc.js git cherry-pick --repo <alias>` in Spec §3 & §6 |
+| mechanics | major | Per-repo tool dispatch for `wc.js tool` and per-server MCP env/key isolation | upheld | Added `wc.js tool --repo <alias>` and per-server env/key binding (no flat session-wide merge) in Spec §4 |
+| mechanics | major | Windows bridge (`wc.js win`, `Runs on Windows`) on multi-repo threads | upheld | Scoped out Windows bridge on multi-repo threads (Decision #14; 422 / `project_tools.problems`) in Spec §4 & §7 |
+| mechanics | major | Project-lead deletion durability across offline machine (`stop_pending` retry + action refusal) | upheld | Added deleted multi-repo group to `stop_pending` retry and refused actions in `project-lead-actions.js` in Spec §4 |
+| mechanics | major | Hub startup plan registration (`hub.js:91-94`) must use `primaryRepo(thread)` | upheld | Added `hub.js:91-94` to `primaryRepo(thread)` routing in Spec §2 |
+| mechanics | minor | Add `machine/test/name-guard.test.js` to Spec §8 targeted validation (`test-map.json:134-153`) | upheld | Added `bash machine/test/run.sh machine/test/name-guard.test.js` to Spec §8 |
+
+### Round 3 — 2026-11-29
+
+**Lanes:** pending launch.
+
+**Changed since Round 2:**
+- Spec §1: required GitHub `remote.origin.url` (`owner/repo` slug) on every member repo at admission.
+- Spec §2: extended startup rollback through tool prep, tmux launch, and cancellation; inherited `created_worktree: true` on replacement workers + independent `worktree_removed`/`branch_deleted` tracking; per-member verifier cleanup on normal/fatal stop and archive; added `hub.js:91-94` to `primaryRepo(thread)` routing.
+- Spec §3: removed ambiguous "or merged" head exception (`headRefOid === entry.head` always required); required machine changed-repo check (503 when unreachable); unified auto-merge attempt record under `outcome`, cut hub-restart auto-resume (halt + reconcile + alert), added per-PR `auto_merge`/current-`done` check and `unknown` timeout handling; rendered `<alias>:<sha>` stub commits for cherry-pick.
+- Spec §4 & §7 (Decision #14): added durable deleted-group `stop_pending` retry and action refusal for project leads; added `wc.js tool --repo <alias>` and per-server MCP env/key isolation; explicitly scoped out Windows bridge for multi-repo threads.
+- Spec §5: added "New multi-repo project" button in New thread modal.
+- Spec §6: added sub-lead build `result.commits` map and multi-repo "Check it yourself" (step 10) per-repo head/verifier rules.
+- Spec §8: switched machine test commands to `bash machine/test/run.sh ...` and added `machine/test/name-guard.test.js`.
+- Accepted Risks: recorded millisecond crash window between saving `check` and persisting `outcome: 'started'`.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -271,3 +318,4 @@ get buried as this file grows.
 - 2026-11-29: `IDEA.md` confirmed; `PLAN.md` created; overlap check via `wc.js session leads` found no overlapping threads (`494e1f67881f` is Antigravity aside support).
 - 2026-11-29: All open questions and mockups settled; second overlap check via `wc.js session leads` found no overlapping threads (`aac67062aeef` graph layout, `494e1f67881f` Antigravity asides). Set `status: ready-for-review` and launched Round 1 review.
 - 2026-11-29: Triaged Round 1 (24 findings, all upheld; cut multi-repo Try via Decision #13), updated Spec, and launched Round 2 review.
+- 2026-11-29: Triaged Round 2 (20 upheld, 1 rare-path accepted-risk; cut hub-restart auto-resume and scoped out Windows bridge via Decision #14), updated Spec, and launched Round 3 review.
