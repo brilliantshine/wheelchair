@@ -19,6 +19,7 @@ const { PROVIDERS, DISPLAY_NAMES, cliOf } = require('./providers.js');
 const threadsModule = require('./threads.js');
 const { guard, special, visible } = require('./assistant.js');
 const projectLead = require('./project-lead.js');
+const multiRepo = require('./multi-repo.js');
 const UPLOAD_LIMIT = 25 * 1024 * 1024;
 const HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox";
 const HTML_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-security-policy': HTML_CSP };
@@ -115,6 +116,39 @@ async function handle(hub, request, response, url, machineAuthenticated) {
       return send(response, 504, { error: error.message === 'machine timeout' ? 'machine timeout' : error.message === 'machine returned invalid JSON' ? error.message : 'machine unavailable' });
     }
   }
+  if (bits[0] === 'multi-repo-projects') {
+    if (bits.length === 1 && request.method === 'GET') return send(response, 200, { multi_repo_projects: await settings.listMultiRepoProjects(hub) });
+    if (bits[1] === 'scan' && bits.length === 2 && request.method === 'POST') {
+      const machine = await pickerMachineName(hub, body.machine);
+      const result = await hub.call(machine, '/v1/projects/scan-folder', 'POST', { folder: body.folder }, 15000);
+      return send(response, 200, { repos: result.repos });
+    }
+    if (bits.length === 1 && request.method === 'POST') {
+      const machine = await pickerMachineName(hub, body.machine);
+      const input = multiRepo.normalizeMultiRepoInput(body);
+      const checked = await hub.call(machine, '/v1/projects/validate-multi', 'POST', { repos: input.repos }, 15000);
+      const project = { id: crypto.randomBytes(6).toString('hex'), machine, ...input, repos: checked.repos.map(({ alias, path }) => ({ alias, path })) };
+      await settings.createMultiRepoProject(hub, project);
+      return send(response, 201, { project });
+    }
+    if (bits.length === 2 && ['PUT', 'DELETE'].includes(request.method)) {
+      const existing = await settings.getMultiRepoProject(hub, bits[1]);
+      if (!existing) throw appError(404, 'project not found');
+      if (request.method === 'DELETE') {
+        await settings.deleteMultiRepoProject(hub, existing.id);
+        for (const lead of (await hub.allThreads()).filter(t => t.project_lead && t.project === multiRepo.multiRepoKey(existing.id) && t.machine === existing.machine)) await hub.withThread(lead.id, async () => { const current = await hub.thread(lead.id); if (current.sessions.some(s => s.live)) await projectLead.stop(hub, current); });
+        return send(response, 200, { ok: true });
+      }
+      if (body.machine !== undefined && body.machine !== existing.machine) throw appError(400, 'machine is immutable');
+      const input = multiRepo.normalizeMultiRepoInput(body, existing);
+      if (body.repos !== undefined && body.primary === undefined) { const primary = existing.repos.find(r => r.alias === existing.primary); if (!input.repos.some(r => r.alias === primary.alias && normalizeProjectPath(r.path) === normalizeProjectPath(primary.path))) throw appError(400, 'set a new primary when removing the current primary repo'); }
+      const checked = await hub.call(existing.machine, '/v1/projects/validate-multi', 'POST', { repos: input.repos }, 15000);
+      const project = { ...existing, ...input, repos: checked.repos.map(({ alias, path }) => ({ alias, path })) };
+      await settings.updateMultiRepoProject(hub, existing.id, project);
+      return send(response, 200, { project });
+    }
+    throw appError(404, 'route not found');
+  }
   if (bits[0] === 'machine') {
     return handleMachine(hub, request, response, bits, body, machineAuthenticated);
   }
@@ -157,7 +191,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
     } finally { hub.projectSetupInFlight.delete(machine); }
   }
   if (bits[0] === 'projects' && request.method === 'GET') {
-    return send(response, 200, { projects: await hub.projects() });
+    return send(response, 200, { projects: await hub.projects(), multi_repo_projects: await settings.listMultiRepoProjects(hub) });
   }
   if (bits[0] === 'new-thread' && bits.length === 1 && request.method === 'GET') {
     return send(response, 200, await newThread(hub, url.searchParams.get('machine') || 'hub'));
@@ -286,7 +320,7 @@ async function disconnectedProjectPaths(hub, machine) {
 async function knownProjectPaths(hub, machine) {
   const machines = await hub.state.machines(), known = await hub.state.resolveMachine(machines, machine);
   const paths = await savedProjectPaths(hub, machine);
-  for (const thread of await hub.allThreads()) if (!special(thread) && thread.project && await hub.state.resolveMachine(machines, thread.machine) === known) paths.push(normalizeProjectPath(thread.project));
+  for (const thread of await hub.allThreads()) if (!special(thread) && thread.project && !multiRepo.isMultiRepoKey(thread.project) && await hub.state.resolveMachine(machines, thread.machine) === known) paths.push(normalizeProjectPath(thread.project));
   const hidden = new Set(await disconnectedProjectPaths(hub, machine));
   return [...new Set(paths)].filter(path => !hidden.has(path));
 }
@@ -339,7 +373,7 @@ async function newThread(hub, machine) {
     if (!special(thread) && entry === known) matching.push(thread);
   }
   matching.sort((left, right) => String(right.created_at).localeCompare(String(left.created_at)));
-  result.previous = [...new Set(matching.map((thread) => thread.project))];
+  result.previous = [...new Set(matching.map((thread) => thread.project).filter(project => !multiRepo.isMultiRepoKey(project)))];
   const canonical = await settings.canonicalMachine(hub, machine, machines);
   const hidden = new Set(value.disconnected_projects.filter((entry) => entry.machine === canonical).map((entry) => entry.path));
   result.found = result.found.filter((item) => !hidden.has(normalizeProjectPath(item.path)));
@@ -829,6 +863,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (bits[2] === 'try' && bits.length === 3 && ['GET', 'POST'].includes(request.method)) {
     const thread = await hub.thread(id);
+    if (multiRepo.isMultiRepoThread(thread)) throw appError(422, 'Try is not supported for multi-repo threads yet');
     const machines = await hub.state.machines();
     const local = await hub.state.resolveMachine(machines, 'hub');
     const target = await hub.state.resolveMachine(machines, thread.machine);
@@ -876,6 +911,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return response.end(file.bytes);
   }
   if (request.method === 'POST' && bits[2] === 'export' && bits.length === 3) {
+    if (multiRepo.isMultiRepoThread(await hub.thread(id))) throw appError(422, 'Handoff is not supported for multi-repo threads yet');
     const file = await hub.exportThread(id);
     response.writeHead(200, { 'content-type': 'application/json', 'content-disposition': `attachment; filename="${file.filename}"` });
     return response.end(file.bytes);
