@@ -150,7 +150,6 @@
           check.setAttribute('aria-label', 'Include ' + repo.alias);
           alias.setAttribute('aria-label', 'Alias for ' + repo.path);
           radio.setAttribute('aria-label', 'Make ' + repo.alias + ' primary');
-          remove.setAttribute('aria-label', 'Remove ' + repo.alias);
         };
         const words = el('div', 'mr-repo-name');
         words.append(alias, el('span', 'mr-path', shortHome(repo.path)));
@@ -158,14 +157,13 @@
         const radio = el('input');
         radio.type = 'radio'; radio.name = 'mr-primary'; radio.checked = state.primary === repo.alias;
         primary.append(radio, el('span', '', 'Primary'));
-        const drop = () => {
+        // Unticking a repo takes it out of the list.
+        check.addEventListener('change', () => {
           state.repos.splice(index, 1);
           if (state.primary === repo.alias) state.primary = state.repos[0]?.alias || '';
           renderList();
           path.focus();
-        };
-        const remove = button('×', 'mr-remove', drop);
-        check.addEventListener('change', drop);
+        });
         radio.addEventListener('change', () => { state.primary = repo.alias; });
         alias.addEventListener('input', () => {
           if (state.primary === repo.alias) state.primary = alias.value;
@@ -173,7 +171,7 @@
           label();
         });
         label();
-        row.append(check, words, primary, remove);
+        row.append(check, words, primary);
         return row;
       }));
     }
