@@ -1,6 +1,6 @@
 ---
 slug: smoother-install
-status: draft
+status: confirmed
 mode: thorough
 created: 2026-11-30
 ---
