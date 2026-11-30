@@ -268,6 +268,8 @@ flowchart LR
 | Remote-machine live artifact read route (`viewer/pages/diagram.js:20-25`) | Pre-existing single-repo behavior explicitly declined in Review Round 5 as out of scope for multi-repo | verification-1 |
 | Projects Work board first column label `"Idea"` vs mockup `"Mapping"` | Preserves existing single-repo Projects board stage names and existing tests (Decision #3) | verification-1 |
 | 390×844 phone viewport scroll on Done card below existing thread header and composer | Existing app thread header controls and member chips sit above the scrollable chat container; the Done card scrolls cleanly without clipping | verification-1 |
+| Projects Work board card layout (`planning`/`implementing` above slug) | Existing single-repo Projects Work board card markup shared across all projects (Decision #3) | verification-2 |
+| Create multi-repo sheet manual "Pick a repo or enter its full path / Add repo" row below member list | Explicitly required by Spec §5 (manual repo picker alongside "Scan folder") | verification-2 |
 
 ## Check Once Built
 
