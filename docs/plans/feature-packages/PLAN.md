@@ -44,6 +44,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 17 | The roadmap Collin confirms is bound to a revision; nothing opens until the current revision is confirmed. | Review round 1: a restart could otherwise open an unconfirmed roadmap. | review-round-1 |
 | 18 | A coordinator cannot be archived while its package has unfinished parts. | Review round 1: archiving it early strands members waiting to open. | review-round-1 |
 | 19 | Supersedes Decision 3: a thread can become a package at step 1 or any time before Start building is accepted. Split-off stubs and members still never become packages. | Collin picked "Yes, until building starts": size often shows only after mapping. | user |
+| 20 | After four review rounds, keep all three recurring areas (member opening, mid-planning conversion, archive/finish rules) as specified; no cut. | Collin picked "Keep going as is". | user |
 
 ## Spec
 
@@ -451,6 +452,20 @@ New tests, each run on its own:
 | intent | minor | Restart can't tell failed start from idle lead | upheld | S3.8: "no live lead and not done" |
 | intent | minor | Stopping the mapper at conversion wastes it | upheld | S2: mapper keeps running |
 | intent | minor | "No confirmed roadmap" ambiguous for archive | upheld | S7: `confirmed_rev` is null |
+
+### Round 5 — 2026-11-30
+
+**Lanes:** intent: claude; mechanics: gpt; cross-family: yes.
+
+**Changed since Round 4:**
+- S2: hub withdraws `question`, `approval` and `deferred` at conversion and stops no sessions; S3.1/S3.8: the coordinator stops leftover designer/reviewer (and on restart the mapper).
+- S3.8: "no live lead and not done" wording.
+- S4: `open` restarts a member that exists with zero sessions, without a new record.
+- S7: coordinator archive needs `package_done` posted (or `confirmed_rev` null); `question.roadmap_rev` documented in cards-lead.md.
+- Accepted Risks: crash between member write and roadmap link.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Implementation Tasks
 
