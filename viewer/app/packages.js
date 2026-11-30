@@ -63,7 +63,16 @@ async function dispatch(hub, input) {
   }
   if (input.action === 'status') {
     const map = new Map(threads.map(t => [t.id, t]));
-    return { ...source.package, items: itemStates(source, map).map(i => { const t = map.get(i.thread_id); return { ...i, stage: t?.last_status || null, lead: t?.sessions.filter(s => s.role === 'lead').at(-1)?.name || null, sessions: t?.sessions.length || 0, archived: Boolean(t?.archived) }; }), stubs: threads.filter(t => t.parent === source.id && t.depends_on_parent).map(t => ({ id: t.id, title: t.title, opened: Boolean(t.sessions.length) })) };
+    const items = await Promise.all(itemStates(source, map).map(async i => {
+      const t = map.get(i.thread_id), progress = t?.pinned?.progress;
+      let stage = null;
+      if (t?.slug) stage = await require('./views.js').currentStatus(hub, t);
+      else if (t?.cards.some(c => c.kind === 'done' && !c.replaced)) stage = 'done';
+      else if (progress && (progress.stage || 'build') === 'build') stage = 'building';
+      else if (progress?.stage === 'verify') stage = progress.phase === 'clean' ? 'verified' : 'verifying';
+      return { ...i, stage: stage || null, lead: t?.sessions.filter(s => s.role === 'lead').at(-1)?.name || null, sessions: t?.sessions.length || 0, archived: Boolean(t?.archived) };
+    }));
+    return { ...source.package, items, stubs: threads.filter(t => t.parent === source.id && t.depends_on_parent).map(t => ({ id: t.id, title: t.title, opened: Boolean(t.sessions.length) })) };
   }
   if (!['roadmap', 'open', 'stop'].includes(input.action)) throw appError(400, 'unsupported package action');
   return hub.withThread(source.id, async () => {
@@ -95,7 +104,7 @@ async function dispatch(hub, input) {
     if (item.thread) member = await hub.thread(item.thread);
     else {
       const states = itemStates(coordinator, map);
-      const summary = `Package: ${coordinator.title || coordinator.id}\nPart: ${item.title}\n${item.scope}\nCoordinator: ${input.calling_session}\nRoadmap:\n${states.map((i, n) => `${n + 1}. ${i.title}: ${i.scope} (${i.state})`).join('\n')}\nBuilds on: ${item.needs.join(', ') || 'none'}${coordinator.slug ? `\nNotes: git show wc/${coordinator.id}:docs/plans/${coordinator.slug}/` : ''}`;
+      const summary = `Package: ${coordinator.title || coordinator.id}\nPart: ${item.title}\n${item.scope}\nCoordinator: ${input.calling_session}\nRoadmap:\n${states.map((i, n) => `${n + 1}. ${i.title}: ${i.scope} (${i.state})`).join('\n')}\nBuilds on: ${item.needs.map(id => { const need = pkg.items.find(i => i.id === id); return `${need.title} (${need.thread})`; }).join(', ') || 'none'}${coordinator.slug ? `\nNotes: git show wc/${coordinator.id}:docs/plans/${coordinator.slug}/` : ''}`;
       const card = { title: item.title, summary, depends_on_parent: false, package_of: coordinator.id, package_item: item.id };
       member = await require('./threads.js').createStub(hub, coordinator, card);
       item.thread = member.id; await hub.save(coordinator);

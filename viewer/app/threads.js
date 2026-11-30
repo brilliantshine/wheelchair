@@ -263,14 +263,14 @@ async function restartLead(hub, id, by) {
 
 async function archive(hub, id, by) {
   const thread = await hub.thread(id);
+  if (special(thread)) throw appError(409, thread.project_lead ? "a project lead can't be archived" : "the assistant can't be archived");
+  if (require('./handoff.js').unfinished(hub, thread)) throw appError(409, 'Retry the unfinished import first');
   if (thread.package) {
     const members = (await hub.allThreads()).filter(t => t.package_of === thread.id);
     if (members.some(t => !t.archived && !t.merge_noticed_url)) throw appError(409, 'parts are still running: archive or merge them first');
     if (thread.package.finished_at && !require('./packages.js').hasClosing(thread)) throw appError(409, "the coordinator hasn't posted its closing summary yet");
     if (!thread.package.finished_at) thread.package.stopped_at ||= new Date().toISOString();
   }
-  if (special(thread)) throw appError(409, thread.project_lead ? "a project lead can't be archived" : "the assistant can't be archived");
-  if (require('./handoff.js').unfinished(hub, thread)) throw appError(409, 'Retry the unfinished import first');
   for (const aside of thread.asides || []) {
     if (aside.status === 'open') require('./asides.js').close(aside);
     if (aside.turn) {
