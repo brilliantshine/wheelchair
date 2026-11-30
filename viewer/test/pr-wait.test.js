@@ -75,3 +75,10 @@ test('multi-PR respects the shared window even before polling', async () => {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim(), 'STOP: time limit');
 });
+
+test('a stalled first lookup does not starve a closed second PR', async () => {
+  const dir = await makeTemp('pr-wait-timeout-'), gh = path.join(dir, 'gh');
+  await fs.writeFile(gh, `#!/bin/sh\ncase "$3" in */1) exec sleep 2;; *) printf '%s' '${JSON.stringify(base({ state: 'CLOSED' }))}';; esac\n`, { mode: 0o755 });
+  const result = spawnSync('python3', [script, String(Math.floor(Date.now() / 1000)), `${url}@${sha}`, `${url2}@${sha}`], { encoding: 'utf8', timeout: 4000, env: { ...process.env, WC_GH: gh, WC_PR_WAIT_CALL_TIMEOUT: '0.1' } });
+  assert.equal(result.status, 0, result.stderr); assert.match(result.stdout, new RegExp(`STOP: ${url2}: closed`));
+});

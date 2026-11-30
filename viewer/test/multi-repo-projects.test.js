@@ -75,7 +75,7 @@ test('dependent stubs retain the parent snapshot and wait for all parent PRs', a
   const f = await fixture('case "$3" in */1) printf \'{"state":"MERGED"}\';; *) printf \'{"state":"OPEN"}\';; esac'); try {
     const t = record(); t.cards.push({ kind: 'done', prs, head: multi.compositeDoneHead(prs) }); await f.hub.save(t);
     const stub = await threads.createStub(f.hub, t, { title: 'Follow up', summary: 'Fix it', depends_on_parent: true, commits: [`one:${sha}`] });
-    assert.deepEqual(stub.multi_repo, t.multi_repo); await f.hub.pollWaiting(); assert.notEqual((await f.hub.thread(stub.id)).ready, true);
+    assert.deepEqual(stub.multi_repo, { ...t.multi_repo, repos: t.multi_repo.repos.map(r => ({ ...r, worktree: null })) }); assert.equal(multi.primaryRepo(stub).worktree, null); assert.equal(await require('../app/views').discoverSlug(stub, f.hub), null); await f.hub.pollWaiting(); assert.notEqual((await f.hub.thread(stub.id)).ready, true);
     await fs.writeFile(path.join(f.dir, 'bin', 'gh'), '#!/bin/sh\nprintf \'{"state":"MERGED"}\'\n', { mode: 0o755 });
     await f.hub.pollWaiting(); assert.equal((await f.hub.thread(stub.id)).ready, true);
     await assert.rejects(threads.createStub(f.hub, t, { title: 'Bad', summary: 'Bad', commits: [`missing:${sha}`] }), e => e.status === 422);
@@ -104,6 +104,7 @@ if [ "$1" = pr ]; then
   printf '{"state":"%s","headRefName":"wc/test","baseRefName":"main","headRefOid":"%s","mergeStateStatus":"%s","statusCheckRollup":[],"isCrossRepository":false}' "$state" "$head" "$status"
   exit 0
 fi
+case "$*" in *'/git/ref/heads/'*) case "$*" in *'/one/'*) h=${sha};; *) h=${sha2};; esac; [ '${mode}' = advanced ] && h=${'c'.repeat(40)}; printf '{"object":{"sha":"%s"}}' "$h"; exit 0;; esac
 case "$*" in *'/pulls/2/merge'*) [ '${mode}' = fail ] && { echo refused >&2; exit 1; };; esac
 printf '{"merged":true}'
 `;
@@ -273,8 +274,8 @@ test('an independent stub snapshots the current definition and falls back after 
   const f = await fixture(); try {
     const t = record(); const settings = require('../app/settings'); const group = { id: 'g', name: 'New name', machine: 'hub', primary: 'one', repos }; await settings.createMultiRepoProject(f.hub, group);
     const independent = await threads.createStub(f.hub, t, { title: 'New', summary: 'New', depends_on_parent: false }); assert.equal(independent.multi_repo.name, 'New name'); assert.equal(independent.multi_repo.primary, 'one');
-    const bearing = await threads.createStub(f.hub, t, { title: 'Pick', summary: 'Pick', commits: [`two:${sha}`] }); assert.deepEqual(bearing.multi_repo, t.multi_repo);
-    await settings.deleteMultiRepoProject(f.hub, 'g'); const fallback = await threads.createStub(f.hub, t, { title: 'Old', summary: 'Old' }); assert.deepEqual(fallback.multi_repo, t.multi_repo);
+    const bearing = await threads.createStub(f.hub, t, { title: 'Pick', summary: 'Pick', commits: [`two:${sha}`] }); assert.ok(bearing.multi_repo.repos.every(r => r.worktree === null));
+    await settings.deleteMultiRepoProject(f.hub, 'g'); const fallback = await threads.createStub(f.hub, t, { title: 'Old', summary: 'Old' }); assert.ok(fallback.multi_repo.repos.every(r => r.worktree === null));
   } finally { f.restore(); }
 });
 test('merged poll discards results when the done head changes under the lock', async () => {
@@ -362,4 +363,15 @@ test('done replay compares the latest card after the state write queue', async (
     await ready; await new Promise(resolve => setTimeout(resolve, 30)); release(); await hold; const accepted = await posting;
     assert.notEqual(accepted.id, 'old'); assert.notEqual(accepted.id, 'newer'); assert.equal((await f.hub.thread(t.id)).cards.length, 3);
   } finally { if (release) release(); f.restore(); }
+});
+
+test('advanced remote branches are not deleted', async () => {
+  const f = await mergeFixture('advanced'); try { await runMerge(f); const calls = await fs.readFile(f.log, 'utf8'); assert.match(calls, /git\/ref\/heads/); assert.doesNotMatch(calls, /DELETE/); } finally { f.restore(); }
+});
+test('partial manual merges persist states without posting merged', async () => {
+  const f = await fixture(`case "$3" in */1) printf '{"state":"MERGED"}';; *) printf '{"state":"OPEN"}';; esac`); try {
+    const t = record(); t.cards.push({ kind: 'done', prs, head: multi.compositeDoneHead(prs) }); await f.hub.save(t); await f.hub.pollMerged();
+    let fresh = await f.hub.thread(t.id); assert.deepEqual(fresh.pr_states, { [prs[0].pr_url]: 'MERGED', [prs[1].pr_url]: 'OPEN' }); assert.equal(fresh.pr_states_head, t.cards[0].head); assert.equal(fresh.cards.some(c => c.kind === 'merged'), false);
+    await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\nprintf '{"state":"MERGED"}'\n`, { mode: 0o755 }); await f.hub.pollMerged(); fresh = await f.hub.thread(t.id); assert.ok(fresh.cards.some(c => c.kind === 'merged'));
+  } finally { f.restore(); }
 });
