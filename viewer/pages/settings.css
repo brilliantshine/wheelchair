@@ -647,7 +647,7 @@ button.danger { color: var(--bad-text); }
 [data-block="updates"] .row-line .what strong { font-weight: 600; }
 [data-block="updates"] .row-line .ctl { flex: 0 0 280px; }
 [data-block="updates"] .seg-radio { flex-wrap: nowrap; }
-[data-block="updates"] .seg-radio button { flex: 1 1 auto; padding: 4px 5px; white-space: nowrap; }
+[data-block="updates"] .seg-radio button { flex: 1 1 0; padding: 4px 5px; white-space: nowrap; }
 .panel [data-block="updates"] button.up-switch { position: relative; display: inline-block; vertical-align: middle; width: 38px; min-height: 22px; height: 22px; padding: 0; border: 0; border-radius: 20px; background: var(--line-2); }
 .panel [data-block="updates"] button.up-switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink-2); }
 .panel [data-block="updates"] button.up-switch[aria-checked="true"] { background: var(--accent); }
@@ -661,6 +661,7 @@ button.danger { color: var(--bad-text); }
 [data-block="updates"] .status-sub { margin-top: 3px; font-size: 12px; color: var(--dim); }
 [data-block="updates"] .actions { margin-top: 12px; gap: 10px; }
 .panel [data-block="updates"] .status button.link { min-height: 34px; padding: 6px 14px 6px 4px; }
+.panel [data-block="updates"] .status button.primary { min-height: 34px; padding: 6px 14px; }
 [data-block="updates"] .up-dot { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--dim); }
 [data-block="updates"] .up-dot.good { background: var(--good); }
 [data-block="updates"] .up-dot.warn { background: var(--warn); }
