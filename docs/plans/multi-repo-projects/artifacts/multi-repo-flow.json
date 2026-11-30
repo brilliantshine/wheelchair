@@ -7,58 +7,26 @@
   "groups": [],
   "nodes": [
     {
-      "id": "group",
-      "label": "Group 2+ repos into one project and mark a primary repo",
-      "kind": "step",
-      "exclusive": false,
-      "ref": "viewer/app/settings.js",
-      "note": "Stored in hub settings; repos can be picked individually or via folder scan.",
-      "graph": null
-    },
-    {
-      "id": "workspace",
-      "label": "Create one workspace with a branch worktree per repo",
-      "kind": "step",
-      "exclusive": false,
-      "ref": "machine/service.js",
-      "note": "Each repo sits at <workspace>/<alias>/ on wc/<thread-id>.",
-      "graph": null
-    },
-    {
-      "id": "plan",
-      "label": "Map, plan, and review in the primary repo",
-      "kind": "step",
-      "exclusive": false,
-      "ref": "viewer/app/documents.js",
-      "note": "IDEA.md, PLAN.md, MAP.md, and artifacts live in the primary repo's docs/plans/.",
-      "graph": null
-    },
-    {
       "id": "build",
       "label": "Build and verify across all repos together",
       "kind": "step",
       "exclusive": false,
       "ref": "viewer/app/wc.js",
       "note": "Git writes target a specific repo with --repo <alias>.",
-      "graph": null
+      "graph": null,
+      "x": 200,
+      "y": 540
     },
     {
-      "id": "prs",
-      "label": "Push changed repos and open one pull request each",
+      "id": "group",
+      "label": "Group 2+ repos into one project and mark a primary repo",
       "kind": "step",
       "exclusive": false,
-      "ref": "viewer/app/pr-gate.js",
-      "note": "Untouched repos are not pushed; Done card lists PRs in merge order.",
-      "graph": null
-    },
-    {
-      "id": "ready",
-      "label": "Do all pull requests pass checks?",
-      "kind": "decision",
-      "exclusive": true,
-      "ref": "viewer/app/auto-merge.js",
-      "note": "Every unmerged PR must be ready at its exact head before any merge starts.",
-      "graph": null
+      "ref": "viewer/app/settings.js",
+      "note": "Stored in hub settings; repos can be picked individually or via folder scan.",
+      "graph": null,
+      "x": 200,
+      "y": 0
     },
     {
       "id": "merge",
@@ -67,7 +35,42 @@
       "exclusive": false,
       "ref": "viewer/app/auto-merge.js",
       "note": "Halts and posts a needs card if any merge fails.",
-      "graph": null
+      "graph": null,
+      "x": 0,
+      "y": 1120
+    },
+    {
+      "id": "plan",
+      "label": "Map, plan, and review in the primary repo",
+      "kind": "step",
+      "exclusive": false,
+      "ref": "viewer/app/documents.js",
+      "note": "IDEA.md, PLAN.md, MAP.md, and artifacts live in the primary repo's docs/plans/.",
+      "graph": null,
+      "x": 200,
+      "y": 360
+    },
+    {
+      "id": "prs",
+      "label": "Push changed repos and open one pull request each",
+      "kind": "step",
+      "exclusive": false,
+      "ref": "viewer/app/pr-gate.js",
+      "note": "Untouched repos are not pushed; Done card lists PRs in merge order.",
+      "graph": null,
+      "x": 200,
+      "y": 720
+    },
+    {
+      "id": "ready",
+      "label": "Do all pull requests pass checks?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": "viewer/app/auto-merge.js",
+      "note": "Every unmerged PR must be ready at its exact head before any merge starts.",
+      "graph": null,
+      "x": 200,
+      "y": 900
     },
     {
       "id": "wait",
@@ -76,10 +79,33 @@
       "exclusive": false,
       "ref": null,
       "note": null,
-      "graph": null
+      "graph": null,
+      "x": 400,
+      "y": 1120
+    },
+    {
+      "id": "workspace",
+      "label": "Create one workspace with a branch worktree per repo",
+      "kind": "step",
+      "exclusive": false,
+      "ref": "machine/service.js",
+      "note": "Each repo sits at <workspace>/<alias>/ on wc/<thread-id>.",
+      "graph": null,
+      "x": 200,
+      "y": 180
     }
   ],
   "edges": [
+    {
+      "id": "build->prs",
+      "from": "build",
+      "to": "prs",
+      "label": "verified",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
     {
       "id": "group->workspace",
       "from": "group",
@@ -91,30 +117,10 @@
       "note": null
     },
     {
-      "id": "workspace->plan",
-      "from": "workspace",
-      "to": "plan",
-      "label": "primary repo",
-      "kind": "data",
-      "value": "plan files in primary repo",
-      "inferred": false,
-      "note": null
-    },
-    {
       "id": "plan->build",
       "from": "plan",
       "to": "build",
       "label": "approved",
-      "kind": "sequence",
-      "value": null,
-      "inferred": false,
-      "note": null
-    },
-    {
-      "id": "build->prs",
-      "from": "build",
-      "to": "prs",
-      "label": "verified",
       "kind": "sequence",
       "value": null,
       "inferred": false,
@@ -147,6 +153,16 @@
       "label": "any blocked",
       "kind": "sequence",
       "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "workspace->plan",
+      "from": "workspace",
+      "to": "plan",
+      "label": "primary repo",
+      "kind": "data",
+      "value": "plan files in primary repo",
       "inferred": false,
       "note": null
     }
