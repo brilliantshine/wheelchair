@@ -24,7 +24,7 @@ function permitConflict(thread, others, url, headRefName, multiMachines = new Se
   const mine = repoOf(url);
   const other = others.find((item) => item.id !== thread.id && !item.archived && (
     (item.project === thread.project && item.branch === headRefName)
-    || (multiMachines.has(item.id) && item.multi_repo?.repos?.some(r => (r.path === thread.project || (mine && r.origin_slug?.toLowerCase() === mine)) && item.branch === headRefName))
+    || (item.multi_repo?.repos?.some(r => ((multiMachines.has(item.id) && r.path === thread.project) || (mine && r.origin_slug?.toLowerCase() === mine)) && item.branch === headRefName))
     || (item.target_pr && mine && repoOf(item.target_pr.url) === mine && item.target_pr.head_branch === headRefName)));
   if (other) return `that branch belongs to the thread "${other.title}" on this hub`;
   return thread.target_pr ? `this thread already has an OK for ${thread.target_pr.url}` : null;

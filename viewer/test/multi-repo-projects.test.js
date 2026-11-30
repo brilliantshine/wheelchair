@@ -218,13 +218,42 @@ test('deleted groups refuse project-lead actions and retain pending offline stop
   } finally { f.restore(); }
 });
 
-test('permit conflict includes a multi-repo branch only on the same canonical machine', async () => {
+test('multi-repo project lead starts and restarts without adopting or sending default branches', async (t) => {
+  const helpers = require('./helpers/app'); const c = await helpers.setup(); t.after(() => helpers.close(c));
+  const hub = new Hub({ stateDir: await makeTemp('multi-lead-start-') }); await hub.state.init();
+  await fs.copyFile(path.join(c.state, 'machines.json'), path.join(hub.stateDir, 'machines.json'));
+  const settings = require('../app/settings'); await settings.update(hub, value => { value.project_leads = 'on'; });
+  const group = { id: 'g', name: 'Group', machine: 'hub', primary: 'two', repos: repos.map(({ alias, path }) => ({ alias, path })) };
+  await settings.createMultiRepoProject(hub, group);
+  const lead = { ...threads.emptyThread({ project: 'multi:g', machine: 'hub' }), project_lead: true, multi_repo: group };
+  await hub.save(lead);
+  const { MachineService } = require('../../machine/service'); const calls = [];
+  const machine = { projectLead: () => ({ multiFolder: () => '/workspace' }), sessions: {}, startingNames: new Map(), cancelledStarts: new Set(), sweepAgyTools() {}, async startNamed(input, name) { return { name, worktree: '/workspace', primary_worktree: '/workspace/two', repos }; } };
+  const originalCall = hub.call.bind(hub); hub.call = async (machineName, route, method, body, ...rest) => {
+    if (route !== '/v1/sessions' || method !== 'POST') return originalCall(machineName, route, method, body, ...rest);
+    calls.push(structuredClone(body)); return MachineService.prototype.start.call(machine, structuredClone(body));
+  };
+  hub.client.handoff = async () => ({ names: [] });
+  for (let i = 0; i < 2; i++) {
+    const current = await hub.thread(lead.id);
+    await require('../app/sessions').startSession(hub, current, { role: 'lead', brief: '', tier: 'top' });
+    const saved = await hub.thread(lead.id);
+    for (const key of ['default_branch', 'worktree', 'primary_worktree']) assert.ok(!saved[key], key);
+    assert.ok(saved.multi_repo.repos.every(repo => !repo.worktree && !repo.default_branch));
+  }
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(body => !Object.hasOwn(body, 'default_branch')));
+});
+
+test('permit conflict matches remote origins and scopes local paths to the canonical machine', async () => {
   const f = await fixture(); try {
     await fs.writeFile(path.join(f.hub.stateDir, 'machines.json'), JSON.stringify({ local: { name: 'local', address: '127.0.0.1', port: 7374 }, remote: { name: 'remote', address: '192.0.2.1' } }));
     await fs.writeFile(path.join(f.hub.stateDir, 'machine.json'), JSON.stringify({ host: '127.0.0.1', port: 7374 }));
     const cards = require('../app/cards'); const single = { ...record('single'), project: '/other', multi_repo: undefined, machine: 'hub' }; const owner = { ...record('owner'), branch: 'feature', machine: 'local' };
     await f.hub.save(owner); const first = await cards.permitContext(f.hub, single); assert.match(cards.permitConflict(single, first.others, prs[1].pr_url, 'feature', first.multiMachines), /belongs/);
-    owner.machine = 'remote'; await f.hub.save(owner); const second = await cards.permitContext(f.hub, single); assert.equal(cards.permitConflict(single, second.others, prs[1].pr_url, 'feature', second.multiMachines), null);
+    owner.machine = 'remote'; await f.hub.save(owner); const second = await cards.permitContext(f.hub, single); assert.match(cards.permitConflict(single, second.others, prs[1].pr_url, 'feature', second.multiMachines), /belongs/);
+    single.project = '/two'; owner.multi_repo.repos[1].origin_slug = 'different/repo'; await f.hub.save(owner);
+    const third = await cards.permitContext(f.hub, single); assert.equal(cards.permitConflict(single, third.others, prs[1].pr_url, 'feature', third.multiMachines), null);
   } finally { f.restore(); }
 });
 test('peers include primary PR and prs for the same multi-repo project', async () => {

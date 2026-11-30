@@ -801,6 +801,10 @@ test('multi-repo helpers validate inputs and agent command payloads', () => {
   assert.equal(multi.primaryRepo(thread).path, '/a/service');
   const git = require('../app/wc.js').gitRequest('commit', ['--repo', 'service', '--paths', 'file', '--message', 'change']);
   assert.equal(git.body.repo, 'service');
+  for (const flag of ['-m', '--message']) {
+    const literal = require('../app/wc.js').gitRequest('commit', ['--paths', 'a', flag, '--repo']);
+    assert.equal(literal.body.message, '--repo'); assert.equal(Object.hasOwn(literal.body, 'repo'), false);
+  }
   assert.deepEqual(git.body.args, []);
   assert.throws(() => require('../app/wc.js').gitRequest('worktree-remove', ['--repo', 'service']));
   const card = require('../app/card.js');

@@ -51,7 +51,8 @@ function takeRepo(args, missingError) {
   const rest = []; let repo;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
-    if (arg === '--repo' || arg.startsWith('--repo=')) {
+    if (arg === '-m' || arg === '--message') { rest.push(arg, args[++i]); }
+    else if (arg === '--repo' || arg.startsWith('--repo=')) {
       if (repo !== undefined) throw new Error('invalid --repo');
       repo = arg === '--repo' ? args[++i] : arg.slice(7);
       if (!repo) throw new Error(missingError);

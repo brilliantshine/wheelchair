@@ -268,6 +268,7 @@ async function startOnMachine(hub, machine, body) {
 // answers with that session if it came up), and answer 503 so the caller's retry happens.
 const UNANSWERED = 'the machine did not answer the start; run the same command again';
 function adoptLeadReceipt(thread, role, started) {
+  if (thread.project_lead === true) return;
   if (!isMultiRepoThread(thread)) {
     if (!thread.worktree && started.worktree) { thread.worktree = started.worktree; if (!special(thread)) thread.branch = `wc/${thread.id}`; }
     if (started.default_branch) thread.default_branch = started.default_branch;
@@ -463,7 +464,7 @@ async function startSession(hub, thread, input) {
       role_layers: layers.text,
       verify_ref: input.verify_ref,
       base: input.base,
-      default_branch: thread.default_branch,
+      ...(thread.project_lead === true ? {} : { default_branch: thread.default_branch }),
   };
   try {
     started = await startOnMachine(hub, thread.machine, startBody);
