@@ -8,7 +8,7 @@
 
 wheelchair runs coding agents on your machine and lets you steer them from a browser or phone.
 
-Each piece of work is a thread with a lead agent, and ends in one pull request:
+Each piece of work is a thread with a lead agent and ends in one pull request per changed repository:
 
 - **Small fixes**: the lead makes the change, has another agent check it, and opens the
   pull request.
@@ -18,6 +18,8 @@ Each piece of work is a thread with a lead agent, and ends in one pull request:
 
 The plan lives in `docs/plans/<slug>/` in the repo, not in an agent's memory, so you can stop
 and pick it up later. The lead's full rules are in `protocol/app/lead.md`.
+
+See [the guide](docs/guide/README.md) for what wheelchair can do and how to approach things.
 
 ## Using the app
 
@@ -100,7 +102,7 @@ Windows-side project tools use full `/mnt/c/...` paths to an `.exe`; wrap `.cmd`
    remote the machine can fetch; threads branch from its default branch). Save ones you
    use often under "Saved directories"). Type what you want and press **Start**.
 2. The lead answers in the thread. Each thread gets its own git worktree and branch, and
-   ends in one pull request.
+   ends in one pull request per changed repository.
    - **A small fix** (a couple of files): the lead makes it, has it checked, and opens the
      pull request.
    - **Anything bigger**: it offers "Take it into planning?". Press it, or **Keep talking
@@ -119,86 +121,31 @@ Windows-side project tools use full `/mnt/c/...` paths to an `.exe`; wrap `.cmd`
 6. **Building.** A sub-lead runs workers in parallel and a verifier checks the result.
    The progress line shows tasks done.
 7. **Done.** The done card says what you can do now, what was left out (each with
-   **Start a thread about it**), and links the pull request. You merge it; the lead never
-   does. Report a problem in the same thread while the pull request is open and the lead
+   **Start a thread about it**), and links the pull request. The lead never merges it; whether
+   the app merges it for you depends on the auto-merge setting and the thread’s checks. See
+   [the pull requests page](docs/guide/pull-requests.md) for details. Report a problem in the
+   same thread while the pull request is open and the lead
    fixes it there.
 
 ### Handing off a thread
 
-At a quiet stopping point, export a thread after the idea is confirmed and mapping is
-finished, after the plan is approved, or when the work is done. Export pushes the branch
-to GitHub and downloads a file with the stage and a readable history. The file does not
-contain code, live cards or sessions; committed code and plan documents travel on the
-GitHub branch.
-
-On the new-thread screen, choose **Import a handoff**, a machine and project, and the
-file. Import never creates a duplicate: an existing thread is opened if it is as new or
-newer, advanced if the file is newer, and left unchanged if the two have diverged. The
-original is marked handed off and frozen; you can download the file again, or undo the
-handoff if nobody has picked it up.
-
-Import and Undo push an empty claim commit to the branch to show who holds the work. If
-you take the branch by hand without wheelchair, please push an empty commit named
-`handoff: picked up <time>` too.
+See [handing off a thread](docs/guide/handoffs.md) for how to move work to another machine.
 
 ### Finding your way
 
-- **Needs you** (top bar): open questions, approvals and other cards waiting on you,
-  across threads. The "Take it into planning?" offer and root (`sudo`) requests show only in
-  their thread. Cards are what the lead waits on; plain replies are updates.
-- **Asides**: select text in a lead's message and pick **Ask about this**, **Say it
-  simpler** or **Draw it**, or press **Ask about this message**. It opens a side
-  conversation. **This changes my answer** drafts what you settled; edit it and press
-  **Send** to pass it to the lead. **Done, back to …** closes the aside with nothing sent.
-- **Pictures**: the thread's right column lists every picture; **Open full size** shows
-  one on its own page.
-- **Projects**: each project has a **Work** tab with its features by stage and a **Settings** tab for its verification default and Project tools; the page also lists machines.
-- **Agents**: every running session; each opens in a browser terminal.
-- **Restart lead** appears if a thread's lead dies; the new one picks up from the plan
-  files. **Archive** stops a thread's sessions and hides it.
+See [finding your way](docs/guide/threads.md) for the app’s navigation.
 
 ### What a feature leaves behind
 
-Each feature lives in `docs/plans/<slug>/` in the project:
-
-| File | What it is |
-|---|---|
-| `MAP.md` | How the code works today, every claim with `file:line`, plus what wasn't checked |
-| `IDEA.md` | The plain-language goal and non-goals, confirmed before any design question |
-| `PLAN.md` | Question queue, decision log, spec, review rounds, implementation tasks |
-| `artifacts/` | Pictures drawn while planning |
-| `COMPLETION.md`, `REMEDIATION-N.md` | What got built, with evidence, and each verification loop |
-
-`status:` in `PLAN.md` is the state machine: `planning → ready-for-review → approved →
-implementing → verifying → done`.
+See [what a feature leaves behind](docs/guide/threads.md) for its files and state.
 
 ### Project MCP tools
 
-Folder tools live under `.wheelchair/tools/` and connect automatically without editing `.mcp.json`. See [the tool guide](protocol/tools.md) to make and test one.
-
-Put project tools in `.mcp.json` at the repository root in Claude Code's format, committed on the branch threads start from. Leads, sub-leads, workers and verifiers get them; reviewers and the mapper do not. Codex sees each server as `project_<name>`, so project instructions naming a tool should give both names.
-
-On Codex, project tools are pre-approved, so agents can call them without an approval prompt.
-
-**Codex headers.** A header `Authorization: Bearer ${NAME}` takes its token from the variable `NAME`. A header whose whole value is `${NAME}` takes it from that variable. A literal header is passed as written. Codex skips a server that is sse, that has the same header twice, that uses any other `${...}` form, or whose name uses anything but letters, digits, `_` and `-`. An `env` value exactly equal to `${KEY}` for that key passes through.
-
-**Antigravity.** It now gets project tools through a private file made for each agent and deleted when the agent ends. Its `${...}` limit: only a stdio `env` entry `KEY: ${KEY}` passes through. Any other server with `${...}` in it is skipped. Antigravity also skips sse servers, names that use anything but letters, digits, `_` and `-`, and a header given twice.
-
-**Missing programs.** A stdio server whose program cannot be found is reported.
-
-**Where you see problems.** A "Project tools problem" card appears in the thread and lists each tool that was skipped or is broken. It closes itself after a start with no problems. `wc.js session list` shows `project_tools.problems` on the lead's entry.
-
-Whether a tool actually connects is not tested yet; that is a follow-up.
+See [project MCP tools](docs/guide/projects-and-tools.md) for how to connect tools.
 
 ## Pictures
 
-![The viewer: an explanation panel above a flow](docs/viewer.png)
-
-Once a thread is planning a feature, the lead draws each flow it proposes and shows it in
-the thread. Other answers get a picture as readily as the Diagrams setting says (ask, default
-or high). "Open full size" opens the picture on its own page, with a link back to the thread. The
-panel above the picture says what it shows and what it leaves out. You can drag boxes to
-rearrange the flow.
+See [pictures](docs/guide/asides-diagrams-mockups.md) for how pictures work.
 
 ## Install
 

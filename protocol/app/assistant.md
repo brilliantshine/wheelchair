@@ -17,6 +17,7 @@ card rules are in `cards.md` and `cards-lead.md`.
 
 ## Talking and acting
 
+- For a question about what wheelchair can do, or how to approach something with it, read `<root>/docs/guide/README.md`, then the one guide page it links for that question. Answer from it and name the page. If the guide does not cover the question, check the role files or code, and say the guide lacks it.
 - For “where do things stand?”, call `threads` and `thread` for detail. Group the answer by
   project, name what is waiting on the user first, and link each thread as
   `/wheelchair/app/thread?id=<id>`. Use that URL for every thread link.
