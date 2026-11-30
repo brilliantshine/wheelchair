@@ -67,8 +67,7 @@ record has `merge_noticed_url` set (the existing merge poll, `viewer/app/threads
   `Item = { id, title, scope, needs: [item id], thread: null|thread id }`. `id` is a short
   string the coordinator chooses (`p1`, `p2`), unique in the package.
   `thread` is written only by the hub's `open` (S4).
-- Member record gains `package_of: <coordinator thread id>`, `package_item: <item id>` and
-  `context_delivered_at` (set when its starting context is queued, S4).
+- Member record gains `package_of: <coordinator thread id>` and `package_item: <item id>`.
   Members are always in the coordinator's project and machine. A member is never itself a
   coordinator; a coordinator is never a member (no nesting).
 - Fields survive load (`normalizeThread` keeps unknown fields today; add a test that
@@ -87,17 +86,21 @@ record has `merge_noticed_url` set (the existing merge poll, `viewer/app/threads
   `done` card (building has started). The same check runs again when the package offer is
   pressed; the press is refused with that reason if it fails. Once `package` is set, the
   hub refuses a Start building press. lead.md adds that a small fix converts only before
-  its lead makes any edit.
+  its lead makes any edit; after that it finishes the fix as usual and tells Collin the
+  rest needs a new thread, which he starts and which can become a package.
 - On that press the hub sets `thread.package = { created_at, rev: 0, confirmed_rev: null,
   items: [], finished_at: null }` in the same save that records the press, and unpins the
-  thread's `idea`, `deferred` and `progress` cards (left in the conversation). A second
+  thread's `deferred` and `progress` cards (the `idea` card stays pinned as the
+  package's purpose; unpinned cards stay in the conversation). In the same step the hub withdraws the
+  thread's open `question` and `approval` cards (note "Became a package") and stops its
+  live mapper, designer and reviewer sessions, so a lead that dies right after the press
+  leaves nothing to clean up. A second
   such press is refused like any answered card.
 - `protocol/app/lead.md` gains: an ask too big for one planned feature (it needs several
   pull requests that each stand on their own, not one feature plus hardening) gets an
   offer with `package: true`, either at step 1 or at any point before Start building is
   accepted, when mapping or planning shows it. Splitting a part off stays a stub, never a
-  package (Decisions 4, 19). On the press the lead stops its mapper, designer and
-  reviewers, retracts its open question and approval cards, leaves any
+  package (Decision 19). On the press the lead leaves any
   `docs/plans/<slug>/` files as notes for the roadmap, then reads
   `<root>/protocol/app/coordinator.md` and follows it from then on.
 - A coordinator thread shows as a package everywhere (S8–S10) whatever its PLAN.md
@@ -138,8 +141,10 @@ archiving and other leads, and replaces its steps 1–10 with:
    `confirmed_rev`, `finished_at`, each item's state and member thread. If `rev` is 0, go to
    rule 2. If `confirmed_rev` differs from `rev`, re-post the confirmation card (unless one
    for that rev is still open). Otherwise run `open` for each unblocked item that has no
-   thread or whose member has no `context_delivered_at`. If `finished_at` is set and no
-   `package_done` card was posted after it, post one.
+   thread, and tell Collin about any unarchived member whose lead failed to start
+   (offering to restart it). If `finished_at` is set, post `package_done`; the hub refuses
+   a duplicate, which means it was already posted. Follow these rules, not lead.md's
+   restart rules: no approval card, planning agent or review round is restarted.
 9. The coordinator never commits code; it may commit only `docs/plans/<slug>/` notes.
 
 The machine adds `coordinator.md` after `lead.md` in the starting instructions of any lead
@@ -170,16 +175,17 @@ package's coordinator may do that").
   item's member is merged. The refusal names the blocking items. `pollMerged` keeps
   checking archived threads that have `package_of` (same all-pull-requests rule as for
   any thread), so a member archived just before its merge was noticed still becomes
-  merged. Otherwise,
-  under the coordinator's thread lock:
-  - no `thread` yet: create the member record like `createStub` does (same project,
-    machine, `parent` = coordinator, `parent_title`, `depends_on_parent: false`, plus
-    `package_of`, `package_item`), and set the item's `thread`, in one locked step;
-  - then, if the member has no lead session, start one (`startSession`, role lead, top);
-  - then, if `context_delivered_at` is unset, queue its `[wc:context stub]` message and set
-    `context_delivered_at`.
-  A failed start leaves the item linked and is retried by the next `open` of the same item;
-  an item whose member has a lead and `context_delivered_at` is refused "already open".
+  merged. An item that already has a thread is refused "already open". Otherwise, under
+  the coordinator's thread lock, the hub creates the member record like `createStub` does
+  (same project, machine, `parent` = coordinator, `parent_title`, `depends_on_parent:
+  false`, `package_of`, `package_item`, `context` = the generated summary below), sets the
+  item's `thread` in the same locked step, then starts its lead and queues the
+  `[wc:context stub]` message exactly as `openStub` does.
+  If the lead fails to start, the member is an ordinary thread with a failed lead: it is
+  recovered with the ordinary restart (Collin's Restart lead button, or the coordinator's
+  `package restart`), whose `[wc:context restart]` already carries the summary as
+  `stub_summary` (`viewer/app/threads.js` restart context). No package check is needed
+  there: the item was opened under a confirmed revision and can no longer change.
   The existing open route (`POST /threads/:id/open`) refuses a thread with `package_of`
   (409 "the coordinator opens this part"); the member's thread page shows "Opened by the
   coordinator" instead of the Open button.
@@ -193,7 +199,7 @@ package's coordinator may do that").
 - `thread <id>`, `press`, `restart`, `archive`: the project lead's actions
   (`viewer/app/project-lead-actions.js`), with the same refusals (sudo, reach and permit
   presses need Collin), but the target must be a member of the caller's package (403
-  otherwise). Factor the shared policy so both callers use one code path; the project-lead
+  otherwise; `restart` of an archived member is refused 409 "this thread is archived"). Factor the shared policy so both callers use one code path; the project-lead
   behaviour does not change. Messages to members use the ordinary lead `message` card.
   Decision 10.
 
@@ -220,7 +226,9 @@ package; its stubs stay ordinary stubs (not package members). Collin talks to it
 
 - `package_done`: lead-only, shown, not pinned. Fields: `title` (required), `shipped`
   (array of strings, one per member, required), `note` (optional). Refused unless
-  `package.finished_at` is set. Shown as "Package finished" with the list.
+  `package.finished_at` is set, and refused ("already posted") when a `package_done` card
+  was already posted after the current `finished_at`. Shown as "Package finished" with
+  the list.
 - Archiving a coordinator is refused (409 "this package still has unfinished parts:
   archive or merge them, or ask the coordinator to drop them") unless the package is
   finished or has no confirmed roadmap. It never archives members. Member archiving is
@@ -291,18 +299,19 @@ package (see Deferred).
 
 New tests, each run on its own:
 
-- `node --test viewer/test/app-packages.test.js` (new): S1 round-trip; S2 offer validation (incl. refused after a sub-lead started,
+- `node --test viewer/test/app-packages.test.js` (new): S1 round-trip; S2 offer validation (incl. refused after Start building or a `done` card,
   separate package-offer count)
   and press sets `package`; S4 machine relay and caller check, roadmap refusals and link
   preservation, confirmation only for the current `rev`, `open` refused before
   confirmation and before prerequisites merge, archived-but-merged prerequisite accepted,
-  `open` retry after a failed lead start and after undelivered context (no duplicate
-  member), `status` shape, action target limits; S5 notices once each, `finished_at` set,
+  `status` shape, action target limits; S5 notices once each, `finished_at` set,
   cleared by an added item, and set when the last unopened item is dropped; S7
   `package_done` refused before finished and coordinator archive refused while unfinished;
   S10 `package_items` shape; Start building refused after conversion and conversion
   refused after Start building; confirmation by button label only; open route refused for
-  members; empty roadmap refused; archived member's merge noticed.
+  members; failed member start recovered by restart with its summary; conversion
+  withdraws questions and approval and stops planning sessions; duplicate `package_done`
+  refused; empty roadmap refused; archived member's merge noticed.
 - `node --test viewer/test/project-lead.test.js viewer/test/app-agents.test.js viewer/test/app-thread-list.test.js viewer/test/app-new-stub.test.js` (existing, unchanged behaviour).
 - `npm --prefix viewer run test:browser -- app-packages.spec.js` (new): sidebar package
   group incl. archived member and not-started item, coordinator roadmap block, member
@@ -324,6 +333,7 @@ New tests, each run on its own:
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| A member archived after its pull request merged but before its `done` card was accepted is never seen as merged, so items needing it stay waiting | Rare path; the coordinator's roadmap-change card lets Collin drop the need | review-round-3 |
 
 ## Review Rounds
 
@@ -390,6 +400,31 @@ New tests, each run on its own:
 - S3.3: archived-unmerged prerequisite triggers a roadmap-change card. S3.8: restart handles rev 0 and a missing closing card.
 - S4: confirmation matches the pressed label to the stored option; empty roadmap refused; no-reuse id rule removed; archived-prerequisite gh check replaced by `pollMerged` watching archived members; ordinary open route refuses members; stub summary names the coordinator's notes path.
 - S10: double-click delegated on the tree container; package item selection updates in place.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| mechanics | blocking | Failed launch leaves a dead lead record; open never recovers | upheld | Cut `context_delivered_at` and the custom retry: `open` uses `openStub`'s sequence; recovery is ordinary restart, whose context carries the summary |
+| mechanics | blocking | Restart route skips package checks | upheld | Not needed after the cut: the item was opened under a confirmed revision (S4) |
+| mechanics | major | Member archived after merge but before `done` isn't noticed | accepted-risk | Rare path: Collin archiving a member in the minutes between its merge and its lead's `done`; the coordinator's roadmap-change card (S3.3) still lets him drop the need |
+| mechanics | major | Restart could relaunch an archived member | upheld | Gone with the cut: `open` refuses any linked item; restart refuses archived threads |
+| mechanics | major | Lead dying mid-conversion leaves planning cards and agents | upheld | S2: hub does the cleanup in the press save; S3.8 overrides lead.md restart rules |
+| mechanics | minor | `status` lacks delivered-context signal | upheld | Gone with the cut |
+| mechanics | minor | `package_done` can be posted twice | upheld | S7 hub refuses a duplicate per `finished_at` |
+| intent | minor | Unpinning `idea` hides the package's purpose | upheld | S2 keeps `idea` pinned |
+| intent | minor | Validation still names the sub-lead rule | upheld | Validation reworded |
+| intent | minor | Small fix past its edits has no path | upheld | S2: finish, tell Collin to start a new thread |
+| intent | minor | Wrong decision cited | upheld | S2 cites Decision 19 |
+
+### Round 4 — 2026-11-30
+
+**Lanes:** intent: claude; mechanics: gpt; cross-family: yes.
+
+**Changed since Round 3:**
+- S1/S4: `context_delivered_at` and the custom open retry removed; `open` creates the member and starts it like `openStub`; a failed start is recovered by ordinary restart (its context carries the summary); package `restart` refuses archived members.
+- S2: the hub withdraws open question/approval cards and stops planning sessions at conversion; the `idea` card stays pinned; small fix past its edits finishes and points Collin to a new thread.
+- S3.8: restart rules replace lead.md's restart rules; failed member leads are reported; `package_done` recovery relies on the hub's duplicate refusal.
+- S7: duplicate `package_done` refused per `finished_at`.
+- Accepted Risks: one row (member archived between merge and `done`).
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
