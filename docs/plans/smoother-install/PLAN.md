@@ -81,7 +81,7 @@ Create an executable Bash script `install/bootstrap.sh` (`#!/usr/bin/env bash`, 
    - Read platform via `${WHEELCHAIR_PLATFORM:-$(uname -s)}`. If neither `Linux` nor `Darwin`, print a plain error naming the unsupported OS and pointing to `README.md`, and exit 1.
    - On `Darwin`, require `command -v launchctl >/dev/null 2>&1` (matching `install.sh`'s `platform_supports_serving`), exiting 1 with a clear message if absent.
 3. **Target path resolution and validation:**
-   - Resolve the physical path of `$target_dir` before any path check, clone, or reuse by walking up to its nearest existing ancestor directory, resolving that ancestor with `cd "$ancestor" && pwd -P`, and re-appending the remaining path suffix.
+   - Resolve the physical path of `$target_dir` before any path check, clone, or reuse by walking up to its nearest existing ancestor directory, resolving that ancestor with `cd -P "$ancestor" && pwd -P` (using `-P` so `..` after a symlink is resolved physically, not logically), and re-appending the remaining path suffix.
    - **Whitespace check (on the resolved physical path):** reject any resolved physical `$target_dir` containing whitespace (`[[:space:]]`) with a clear error explaining that spaces in the install path are not supported by systemd service units, and exit 1. (Catches both literal spaces and relative paths or symlinks into directories with spaces.)
    - **Protected worktree path check (matching `install/guard.sh:15-31`):** unless `WHEELCHAIR_ALLOW_WORKTREE=1`, resolve `$HOME/.local/state/wheelchair/worktrees` (if it exists) with `pwd -P` and refuse if the resolved physical `$target_dir` equals or is inside that directory, exiting 1 with a clear message.
    - **WSL2 checks (when `Linux` and WSL2 detected):**
@@ -142,7 +142,7 @@ Required tools:
      - If `has_tty`, print a short plain message ("Sign in to GitHub CLI so wheelchair can open pull requests:") and run `run_interactive gh auth login --hostname "$gh_host"`.
      - Re-check `gh_authed`. If still non-zero (or `! has_tty`), print `"GitHub CLI is not signed in to $gh_host. Run 'gh auth login --hostname $gh_host', then re-run this installer."` to stderr and exit 1.
 2. **Tailscale:**
-   - On `Darwin`, before checking sign-in state: if `command -v tailscale >/dev/null 2>&1` finds a CLI whose resolved physical path is **not** inside a `.app/` bundle (for example, the Homebrew `tailscale` formula shadowing `PATH`, whether or not `Tailscale.app` is also installed, since `install.sh:51-55` prefers `command -v tailscale` over `Tailscale.app`), print clear instructions telling the user that wheelchair's macOS setup uses the Tailscale Mac app (`brew uninstall tailscale && brew install --cask tailscale` to remove the shadowing CLI) — or, if intentionally using the Homebrew `tailscale` formula, to start `tailscaled`, run `sudo tailscale up --operator="$USER"`, and run `./install.sh --serve` inside `$target_dir` — then exit 1.
+   - On `Darwin`, before checking sign-in state: if `[ ! -d "${WHEELCHAIR_TAILSCALE_APP_BUNDLE:-/Applications/Tailscale.app}" ]` and `$ts` is not inside a `.app/` path (CLI-only Tailscale without the Mac app installed, whether signed in or signed out), print clear instructions telling the user that the one-command installer requires the Tailscale Mac app (`brew uninstall tailscale && brew install --cask tailscale`, and future runs of this script will keep stopping here until the Mac app is installed) — or, if intentionally using the Homebrew `tailscale` formula, to start `tailscaled`, run `sudo tailscale up --operator="$USER"`, and run `./install.sh --serve` directly inside `$target_dir` — then exit 1. (When `Tailscale.app` IS installed, do not reject `/usr/local/bin/tailscale`, since the standalone Mac app installs its own launcher there.)
    - Helper `tailscale_ready`: runs `status_json=$("$ts" status --json 2>/dev/null || true)` (never aborting under `set -euo pipefail`) and parses it with `python3` to succeed **only** when `BackendState == "Running"` AND `Self.DNSName` (stripped of trailing `.`) is non-empty.
    - If `! tailscale_ready`:
      - On `Linux`:
@@ -151,7 +151,7 @@ Required tools:
        - If `has_tty`, print `"Sign in to Tailscale so your phone and browser can reach wheelchair:"` and run `run_sudo "$ts" up`.
      - On `Darwin` (Tailscale.app):
        - When `has_tty`, run `open -a "${WHEELCHAIR_TAILSCALE_APP_BUNDLE:-Tailscale}" >/dev/null 2>&1 || true`, print `"Sign in to the Tailscale menu bar app, then press Enter to continue:"`, and read a line interactively.
-     - Re-check `tailscale_ready`. If still not ready (or `! has_tty`), print platform-appropriate Tailscale sign-in instructions and `"Then re-run this installer."` to stderr and exit 1.
+     - Re-check `tailscale_ready`. If still not ready (or `! has_tty`), print platform-appropriate Tailscale sign-in instructions (on `Darwin`, also noting that a Homebrew `tailscale` formula on `PATH` can shadow the Mac app and can be removed with `brew uninstall tailscale`) and `"Then re-run this installer."` to stderr and exit 1.
 
 #### Step 5: Run `./install.sh --serve` and verify serving & service readiness
 - Change directory to `$target_dir` and run `run_interactive ./install.sh --serve`.
@@ -163,7 +163,7 @@ Required tools:
      - On `Darwin`: `launchctl print "gui/${WHEELCHAIR_EUID:-$(id -u)}/com.wheelchair.viewer" >/dev/null 2>&1` AND `launchctl print "gui/${WHEELCHAIR_EUID:-$(id -u)}/com.wheelchair.machine" >/dev/null 2>&1`.
   3. Verify both services answer HTTP using an inline `python3` `http.client.HTTPConnection` probe (no proxies, no redirects, and the machine secret is read in-process from `secret_file` so it never appears in process arguments or `/proc/<pid>/cmdline`):
      - Read `hub_url`, `host`, `port`, and `secret_file` from `"$HOME/.local/state/wheelchair/machine.json"`, and collect this node's current `TailscaleIPs` from `"$ts" status --json` (also accepting `127.0.0.1` and `::1`).
-     - Validate `hub_url` is `http://` on a loopback host (`127.0.0.1` or `localhost`), and validate `host` is either loopback (`127.0.0.1` / `::1`) or one of this node's current `TailscaleIPs`, so a stale `machine.json` IP can never send the secret off-host (`install.sh:199-222`).
+     - Validate `hub_url` is `http://` on a loopback host (`127.0.0.1` or `localhost`), and validate `host` is either loopback (`127.0.0.1` / `::1`) or one of this node's current `TailscaleIPs`, so a stale `machine.json` IP can never send the secret off-host (`install.sh:199-222`). If `host` does not match, tell the user that `~/.local/state/wheelchair/machine.json` still points to an old IP (for example after switching tailnets) and to remove or update `machine.json` and `machines.json` before re-running, then exit 1.
      - Poll `GET /wheelchair/whoami` on `<hub_url host:port>` (note: `/wheelchair` returns `308` in `viewer/server.js:2203-2212`, while `/wheelchair/whoami` returns `200`) and `GET /v1/status` on `<host>:<port>` (with header `x-wheelchair-machine-secret: <secret>`) every 1s (2s per-request timeout) up to `${WHEELCHAIR_READY_TIMEOUT:-60}` seconds (matching `test-support/macos/check.sh:37-44`), requiring HTTP 2xx from both.
   4. If any check fails, print a clear error naming what did not start and exit 1.
 - Print a short closing note reminding the user that if they skipped a `tailscale serve` prompt, they should run the printed `tailscale serve` commands so other devices can reach the app.
@@ -201,7 +201,7 @@ Required tools:
      - Stub `/usr/bin/git` launcher with `xcode-select -p` failing: detects missing Xcode tools and exits 1 with Xcode message before running `brew` or `git clone`.
      - Intel Mac (`WHEELCHAIR_ARCH=x86_64`) without `brew` (`WHEELCHAIR_BREW_FALLBACK_PATHS=""` so macOS CI's host `brew` is not picked up): exits 1 with direct-install / manual Homebrew guidance instead of running Homebrew's installer.
      - Missing formulas, Node < 20 or missing `npm`, and missing Tailscale: installs via `brew` and continues to clone + `./install.sh --serve`.
-     - CLI-only / shadowing Tailscale CLI on macOS (non-`.app` `tailscale` on `PATH`, whether or not `Tailscale.app` is also present, both signed-out and already signed-in): exits 1 with instructions to remove the shadowing formula (`brew uninstall tailscale && brew install --cask tailscale`) or run `sudo tailscale up --operator="$USER"` + `./install.sh --serve`.
+     - CLI-only Tailscale on macOS (no `Tailscale.app` bundle, both signed-out and already signed-in): exits 1 with instructions to install the Tailscale Mac app (`brew uninstall tailscale && brew install --cask tailscale`) or run `sudo tailscale up --operator="$USER"` + `./install.sh --serve`; when `Tailscale.app` IS present with a launcher on `PATH`, it is accepted and proceeds normally.
      - Stale Node still ahead on `PATH` after install: prints active Node path/version guidance and exits 1.
   9. **Unsupported Linux (no `apt-get`, missing deps) & missing systemd:** prints missing tools and exits non-zero; refuses Linux without systemd dir or `systemctl`.
   10. **WSL2 guards (portable via `WHEELCHAIR_WSL_MOUNT_ROOT`):** rejects literal `$mount_root/c/wheelchair`, relative path from a `$mount_root/c` working directory, and a symlink pointing into `$mount_root/c`; rejects missing systemd dir and prints `/etc/wsl.conf` instructions; prints Windows Tailscale warning on WSL2 sign-in.
@@ -353,7 +353,7 @@ Required tools:
 
 ### Round 6 — 2026-11-30
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 5:**
 - Spec §1 Step 4 & Test 8: detect any non-`.app` `tailscale` CLI shadowing `PATH` on Darwin (even when `Tailscale.app` is present) and instruct `brew uninstall tailscale && brew install --cask tailscale` (or `--operator="$USER"` + `./install.sh --serve`).
@@ -361,6 +361,10 @@ Required tools:
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | macOS Homebrew `tailscale` formula users will keep hitting Step 4's stop on re-runs; message should be explicit that the one-command installer stops there until the Mac app is used. | upheld | Clarified Step 4 message to state that the one-command installer requires the Tailscale Mac app and will keep stopping there until the Mac app is installed (or run `./install.sh --serve` directly). |
+| mechanics | blocking | Rejecting any `tailscale` CLI outside `.app/` falsely rejects the standalone Mac app's own `/usr/local/bin/tailscale` launcher. | upheld | Restored bundle-presence check (`Tailscale.app` absent) so `/usr/local/bin/tailscale` works when `Tailscale.app` is installed, and added Homebrew-shadowing hint if `tailscale_ready` fails after Mac app sign-in (Spec §1 Step 4, Test 8). |
+| mechanics | blocking | `cd "$ancestor" && pwd -P` resolves `..` after a symlink logically instead of physically (`cd -P "$ancestor" && pwd -P`). | upheld | Changed Step 1 ancestor resolution to `cd -P "$ancestor" && pwd -P`. |
+| mechanics | major | After switching tailnets, `install.sh:219` keeps the old `machine.json` IP and Step 5 gives no recovery guidance. | downgraded | Downgraded to `minor` (error-message recovery guidance for an existing `install.sh` tailnet-switch edge case). Added explicit instructions in Step 5 to update/remove `machine.json` and `machines.json` when `host` does not match loopback or current `TailscaleIPs`. |
 
 ## Prior Work
 
@@ -384,3 +388,4 @@ Required tools:
 - 2026-11-30: User chose "Keep all checks and continue" (budget reset); starting Round 4.
 - 2026-11-30: Round 4 triaged (5 findings, all upheld) and fixed in Spec; starting Round 5.
 - 2026-11-30: Round 5 triaged (3 findings, all upheld) and fixed in Spec; starting Round 6.
+- 2026-11-30: Round 6 triaged (4 findings: 3 upheld, 1 downgraded to minor) and fixed in Spec. Review budget reached (3 triaged rounds since last user decision without a clean one); posting `needs` card.
