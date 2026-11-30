@@ -270,6 +270,9 @@ flowchart LR
 | 390×844 phone viewport scroll on Done card below existing thread header and composer | Existing app thread header controls and member chips sit above the scrollable chat container; the Done card scrolls cleanly without clipping | verification-1 |
 | Projects Work board card layout (`planning`/`implementing` above slug) | Existing single-repo Projects Work board card markup shared across all projects (Decision #3) | verification-2 |
 | Create multi-repo sheet manual "Pick a repo or enter its full path / Add repo" row below member list | Explicitly required by Spec §5 (manual repo picker alongside "Scan folder") | verification-2 |
+| Single-repo `wc.js git pr --repo` returns 400 | Spec §2 explicitly reserves `--repo` on `wc.js git` as the multi-repo alias selector and requires 400 on single-repo threads | verification-3 |
+| Projects `+ Multi-repo project` button height (`30px`) vs mockup (`38px`) | Matches adjacent `New project / Clone` button height in the existing Projects header bar | verification-3 |
+| Pre-existing Firefox flake in `app-settings.spec.js:2060-2064` (`a late model re-read never undoes a newer save`) | Reproduced on comparison commit `6350ecf1` and passed in `verifier-5` (`364/364`); model save/re-read untouched by this change | verification-3 |
 
 ## Check Once Built
 
