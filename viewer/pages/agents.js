@@ -49,6 +49,7 @@
   });
   document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (pop) { pop = null; redrawPop?.(); } if (infoOpen) { infoOpen = false; const box = document.querySelector('.agents-info'); if (box) box.hidden = true; document.querySelector('.agents-info-btn')?.setAttribute('aria-expanded', 'false'); } });
   function nodes(node) { return node ? [node, ...(node.children || []).flatMap(nodes)] : []; }
+  function itemLabel(item) { return item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : ({not_started:'Not started', stopped:'Stopped', merged:'Merged', archived:'Archived', open: ({idea:'Idea', planning:'Planning', review:'Review', building:'Building', verifying:'Verifying', done:'Done'})[item.stage] || item.stage})[item.state] || item.state; }
   function status(node) { return ({ working: 'Working', waiting: node.waiting_on?.label || 'Waiting', 'not-started': 'Not started', finished: 'Finished', idle: 'Idle', 'needs-you': 'Needs you' })[node.state] || 'Idle'; }
   function duration(node) { let start, end = Date.now(), word; if (node.state === 'finished') { start = node.created_at; end = Date.parse(node.ended_at); word = 'Ran'; } else if (node.state === 'working') { start = node.turn_started_at || node.created_at; word = 'Working for'; } else { start = node.turn_ended_at; word = 'Idle for'; } const t = Date.parse(start); if (!Number.isFinite(t) || !Number.isFinite(end)) return ''; const mins = Math.max(0, Math.floor((end - t) / 60000)); return `${word} ${mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`}`; }
   function agentCount(n) { return `${n} ${n === 1 ? 'agent' : 'agents'}`; }
@@ -148,7 +149,7 @@
     const finished = leads.filter(l => l.finished && Date.parse(l.finished_at) >= midnight.getTime());
     let u = new URL(location.href), requested = u.searchParams.get('lead');
     if (u.hash.startsWith('#lead-')) { try { requested = decodeURIComponent(u.hash.slice(6)); } catch (_) {} u.hash = ''; if (requested) u.searchParams.set('lead', requested); history.replaceState(null, '', u); }
-    let lead = [...live, ...finished].find(l => l.thread_id === requested);
+    let lead = leads.find(l => l.thread_id === requested);
     if (requested && !lead) { lead = live[0]; u.searchParams.delete('agent'); if (lead) u.searchParams.set('lead', lead.thread_id); else u.searchParams.delete('lead'); history.replaceState(null, '', u); requested = lead?.thread_id; }
     if (!lead && !requested) lead = live[0];
     const selected = lead && nodes(lead.session).find(n => n.name === u.searchParams.get('agent'));
@@ -161,7 +162,7 @@
     $('empty').hidden = live.length + finished.length > 0;
     if (!lead) return;
     const main = el('section','agents-main'); main.append(button('‹ Leads', () => go(null), 'agents-back'));
-    const heading = el('div','agents-heading'); heading.append(el('h2','',lead.lead_name || 'Lead'),el('span','agents-tag',lead.project || '')); const top = el('div','agents-top'), header = el('div','agents-header'); header.append(heading,el('div','agents-thread',lead.thread_title || ''),el('p','agents-count',counts(lead))); top.append(header); main.append(top);
+    const heading = el('div','agents-heading'); heading.append(el('h2','',lead.package_items ? 'Coordinator' : lead.lead_name || 'Lead'),el('span','agents-tag',lead.package_items ? 'Package' : lead.project || '')); const top = el('div','agents-top'), header = el('div','agents-header'); header.append(heading,el('div','agents-thread',lead.thread_title || ''),el('p','agents-count',lead.package_items ? "Double-click a lead to open that lead’s page. Select a node for details." : counts(lead))); top.append(header); main.append(top);
     let toggle = null;
     // Finished agents are folded out of the tree unless asked for; one that still has a running agent under it, or is the selected one, stays.
     const kidsOf = node => [...(node.children || []), ...(node === lead.session ? (lead.asides || []) : [])];
@@ -172,7 +173,7 @@
     bar.append(infoButton(), infoPopout());
     // A kept agent's ancestors are kept too, so a path whose asker shows is drawn whole.
     const shown = new Set(nodes(lead.session).filter(n => n === lead.session || showFinished || keeps(n)).map(n => n.name));
-    const tree = el('div','agents-tree');
+    const tree = el('div','agents-tree' + (lead.package_items ? ' agents-package-tree' : ''));
     const parents = new Map(); for (const n of nodes(lead.session)) for (const c of n.children || []) parents.set(c.name, n.name); const paths = []; for (const path of lead.question_paths || []) if (Array.isArray(path)) for (let i = 0; i < path.length - 1; i++) { let ancestor = parents.get(path[i]); while (ancestor && ancestor !== path[i+1]) ancestor = parents.get(ancestor); if (ancestor && shown.has(path[0])) paths.push([path[i], path[i+1]]); } const pathNames = new Set(paths.flat()); const pathChildren = new Set(); for (const [start, end] of paths) for (let child = start; child && child !== end; child = parents.get(child)) pathChildren.add(child);
     const kidsShown = node => kidsOf(node).filter(c => showFinished || keeps(c));
     const byCreated = (a, b) => (Date.parse(a.created_at) || 0) - (Date.parse(b.created_at) || 0);
@@ -198,9 +199,26 @@
     function branch(item) {
       const aside = !item.deck && item.node.kind === 'aside', node = item.node; const wrap = el('div', item.deck ? 'agents-branch agents-deck-branch' : 'agents-branch'); let card;
       if (item.deck) card = deckCard(item);
-      else { card = aside ? el('div','agents-box') : button('', () => go(lead.thread_id,node.name), `agents-box${selected?.name === node.name ? ' selected' : ''}`); card.classList.add(`state-${node.state || 'idle'}`); if (!aside && pathNames.has(node.name)) card.classList.add('question-path'); if (!aside) card.dataset.session = node.name; card.append(el('div','agents-role',aside ? 'Side conversation' : node.role || 'agent'),el('strong','agents-box-title',node.display_title || node.role || 'Agent')); const st = el('div','agents-status'); st.append(el('span','agents-dot'),document.createTextNode(status(node))); card.append(st); }
+      else { card = aside ? el('div','agents-box') : button('', () => go(lead.thread_id,node.name), `agents-box${selected?.name === node.name ? ' selected' : ''}`); card.classList.add(`state-${node.state || 'idle'}`); if (!aside && pathNames.has(node.name)) card.classList.add('question-path'); if (!aside) card.dataset.session = node.name; card.append(el('div','agents-role',aside ? 'Side conversation' : (node === lead.session && lead.package_items ? 'Coordinator' : node.role || 'agent')),el('strong','agents-box-title',node.display_title || node.role || 'Agent')); const st = el('div','agents-status'); st.append(el('span','agents-dot'),document.createTextNode(status(node))); card.append(st); }
       wrap.append(card); const children = arrange(item.deck ? item.kids : kidsShown(node)); if (children.length) { const list = el('div','agents-children'); if (children.some(c => itemNames(c).some(n => pathChildren.has(n)))) list.classList.add('question-path-line'); children.forEach(c => list.append(branch(c))); wrap.append(list); } return wrap; }
     deckNow = []; const content = branch({ node: lead.session });
+    if (lead.package_items?.length) {
+      let children = content.querySelector(':scope > .agents-children');
+      if (!children) { children = el('div', 'agents-children'); content.append(children); }
+      for (const item of lead.package_items) {
+        const wrap = el('div', 'agents-branch');
+        const card = button('', () => {
+          tree.querySelectorAll('.agents-box.selected').forEach(n => n.classList.remove('selected'));
+          card.classList.add('selected'); root.classList.add('package-item-selected');
+          const side = root.querySelector('.agents-side'); if (side) { side.replaceChildren(el('div', 'agents-role', 'Package item'), el('h2', '', item.title), el('p', 'agents-side-status', itemLabel(item))); }
+        }, 'agents-box package-item');
+        card.dataset.thread = item.thread_id || ''; card.dataset.archived = String(item.archived); card.dataset.lead = item.lead_name || '';
+        const statusLine = el('div', 'agents-status'); statusLine.append(el('span', 'agents-dot'), document.createTextNode(itemLabel(item))); card.classList.add('package-state-' + item.state);
+        card.append(el('div', 'agents-role', item.thread_id ? 'Lead' : 'Lead · Not started'), el('strong', 'agents-box-title', item.title), statusLine);
+        wrap.append(card); children.append(wrap);
+      }
+      tree.addEventListener('dblclick', e => { const node = e.target.closest('[data-thread]'); if (!node || !tree.contains(node) || !node.dataset.thread) return; if (node.dataset.archived === 'true') location.href = '/wheelchair/app/thread?id=' + encodeURIComponent(node.dataset.thread); else if (node.dataset.lead) go(node.dataset.thread); });
+    }
     const toolbar = el('div', 'agents-toolbar'), label = el('span', 'agents-zoom');
     let controls;
     for (const [text, name, action] of [['−','Zoom out',() => controls.step(1/1.25)], ['+','Zoom in',() => controls.step(1.25)], ['Fit','Fit',() => controls.fit()], ['100%','Full size',() => controls.full()]]) { const b = button(text, action); b.setAttribute('aria-label',name); toolbar.append(b); if (name === 'Zoom out') toolbar.append(label); }
