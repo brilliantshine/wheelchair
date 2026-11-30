@@ -23,6 +23,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/sessions.js`, `wc.js` | Session policy, queues, lifecycle events, and the agent-side CLI (including `wc.js git`, the git writes, and `wc.js screen`, the invisible-screen commands). |
 | `app/quiet.js` | The quiet-turn detector: who owes a report, the reminders to an agent and its starter, and the system `needs` card, run on the queue retry timer. |
 | `app/auto-merge.js` | The opt-in auto-merge run after a `check` card is accepted: gates, GitHub readiness re-check, the exact-head REST merge, the attempt record per head and the "Not merged automatically" `needs` card. |
+| `app/auto-update.js` | Hub-side auto-update controller: active-turn detection, machine-service delegation, boot-commit restart verification, periodic scheduler, and idle follow-through. |
 | `app/background.js` | Shared appearance metadata, bounded authenticated image requests, immutable image storage, revision checks and cleanup, both through the settings file queue; one hub writer per state directory. |
 | `app/theme.js` | Shared theme settings (`mode`, `preset`, `accent`, `custom` themes, `revision`), strict validation, revision-checked updates and `GET`/`PUT /settings/theme` routes through the settings file queue. |
 | `pages/background-format.js` | Pure bounded image-container validation and GIF loop normalization shared by hub and local previews. |
@@ -107,5 +108,3 @@ Every spec runs in Chromium; the specs in `viewer/test/firefox-specs.js` also ru
 Test temp folders come from `test-support/run-dir.js` (`makeTemp`/`makeTempSync`), which removes them when the test process ends; never allocate from `os.tmpdir()` directly in a test.
 
 Each isolated test server receives its own `--state-dir`. Reusing an explicit state directory is supported only for sequential restart tests after stopping its previous server; concurrent hub writers sharing state are unsupported.
-
-The hub update controller lives in `app/auto-update.js`; it delegates checks and installs to the hub machine and waits for active turns before automatic updates.
