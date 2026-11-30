@@ -34,6 +34,8 @@ None.
 | 9 | The guide is kept current by updating it in the same pull request as any change that alters what a user can do, or how they would approach something, in wheelchair | Collin's pick: never lags, checked by the same verifier | user |
 | 10 | That upkeep rule lives in wheelchair's `CONTRIBUTING.md` (the repo law), not in `protocol/app/lead.md` | `lead.md` serves every project; the law applies only to wheelchair, and leads, reviewers and verifiers already plan and check against it (`protocol/app/repo-law.md`) | defaulted |
 | 11 | No automatic staleness check is built or deferred | Collin chose upkeep-with-each-change over the option that added one | user |
+| 12 | README's how-to sections (handoffs, finding your way, what a feature leaves behind, project MCP tools, pictures) move into the guide; README keeps setup and onboarding | One home per answer; README copies already drifted | review-round-1 |
+| 13 | Agents answer from the guide naming the page, without a link | Repo paths do not open from chat (`viewer/pages/md.js:18`) | review-round-1 |
 
 ## Spec
 
@@ -47,27 +49,43 @@ None.
   decisions; agents, providers, accounts and models; projects, tools and keys; multi-repo
   projects; stubs and follow-ups; pull requests, checks and auto-merge; handoffs
   (export/import); the personal assistant and project lead; asides, diagrams and mockups;
-  running root commands (sudo); machines and Windows; settings and appearance; plus
-  "How do I approach…" recipes for common goals.
-- Each answer: the question as a heading, a plain-language answer (yes / no / partly, then
+  running root commands (sudo); machines and Windows; settings and appearance.
+- A `recipes.md` page, "How do I approach…", with at least these goals, each pointing at
+  the feature or workflow to use: fixing something small; turning a big idea into a
+  feature; working on two things at once in the same project; changing several
+  repositories together; picking up a thread on another machine or account; seeing where
+  things stand across projects; giving agents a tool or an API key; using a different AI
+  for some of the work; letting an agent run a command that needs root.
+- Links are inline only, `[text](target)` or `[text](target#anchor)`, with no titles and no
+  reference-style links, so the link check sees every one.
+- Each answer: the question as a `###` heading, a plain-language answer (yes / no / partly, then
   how, then limits), and a final line starting `Source:` with `file:line` references
-  written relative to the repo root. A "No" answer
-  says the closest thing wheelchair does instead.
+  written relative to the repo root, at least one per answer. A "No" answer says the
+  closest thing wheelchair does instead.
 - Plain words per the writing style; no codenames; terms grounded before use.
 
 ### S2. Pointers in role files
 - `protocol/app/lead.md`, `protocol/app/project-lead.md`, `protocol/app/assistant.md`
   each gain one short rule: for questions about what wheelchair can do or how to approach
   something with it, read `<root>/docs/guide/README.md`, then the one linked page; answer
-  from it with a link; if it does not cover the question, check role files or code and say
-  the guide lacks it.
+  from it, naming the guide page it came from; if it does not cover the question, check
+  role files or code and say the guide lacks it. No link is required (repo paths do not
+  open from chat).
 
 ### S3. README and routers
 - `README.md` links to `docs/guide/README.md` near its top, as the place to find what
   wheelchair can do and how to approach things.
+- README keeps setup and onboarding: "Using the app" through "Doing a piece of work"
+  (`README.md:22-125`), "Install", "The viewer", "Layout" and "Dependencies". The how-to
+  sections "Handing off a thread" (`README.md:126`), "Finding your way" (`:144`), "What a
+  feature leaves behind" (`:160`), "Project MCP tools" (`:175`) and "Pictures" (`:193`)
+  move into the guide: each README section is replaced by one sentence and a link to the
+  guide page that now holds it, so each answer has one home.
 - `README.md:121` ("You merge it; the lead never does") is corrected: the lead never
-  merges; the app merges a finished pull request itself when the auto-merge setting is on
-  (`protocol/app/lead.md:552`), otherwise the user merges it.
+  merges. Whether the app merges it automatically depends on the auto-merge setting and on
+  the thread's checks (`protocol/app/lead.md:552`, `viewer/app/auto-merge.js:22`); the
+  sentence points to the guide's pull request page for the details, which that page states
+  in full (including that quick and skip threads are left for the user).
 - Root `AGENTS.md`'s `docs/` row mentions the guide (`docs/guide/`: user guide, what
   wheelchair can do and how to approach things).
 
@@ -108,18 +126,22 @@ Protocol and docs have no test suite (`CONTRIBUTING.md` Validation). Verifiers r
    sys.exit(bad)
    PY
    ```
-2. Every `path:line` on a "Source:" line names an existing file with at least that many
-   lines:
+2. Every answer (`###` section of a topic page) has a `Source:` line with at least one
+   `path:line`, and each names an existing file with at least that many lines (line >= 1):
    ```bash
    python3 - <<'PY'
    import re,pathlib,sys
    bad=0
    for f in pathlib.Path('docs/guide').glob('*.md'):
-       for line in f.read_text().splitlines():
-           if not line.startswith('Source:'): continue
-           for p,n in re.findall(r'`?([\w./-]+\.\w+):(\d+)', line):
+       if f.name=='README.md': continue
+       for sec in re.split(r'^### ', f.read_text(), flags=re.M)[1:]:
+           head=sec.splitlines()[0]
+           src=[l for l in sec.splitlines() if l.startswith('Source:')]
+           refs=[r for l in src for r in re.findall(r'`?([\w./-]+\.\w+):(\d+)', l)]
+           if not refs: print('no source',f,head); bad=1
+           for p,n in refs:
                q=pathlib.Path(p)
-               if not q.exists() or len(q.read_text().splitlines())<int(n): print(f,p,n); bad=1
+               if int(n)<1 or not q.exists() or len(q.read_text().splitlines())<int(n): print(f,head,p,n); bad=1
    sys.exit(bad)
    PY
    ```
@@ -128,8 +150,14 @@ Protocol and docs have no test suite (`CONTRIBUTING.md` Validation). Verifiers r
 4. By reading: a sample of at least ten answers across topics is correct against its
    Source lines; every topic in S1 has a page; answers use plain words; S2's three
    pointers, S3's README and router edits and S4's law edits are present.
-5. `node test-support/pick-tests.js --base <comparison commit>` prints the commands
-   covering the change; run any it prints.
+5. Rendered output (`CONTRIBUTING.md` Validation, "review their rendered output"): the
+   S2 pointer sits in the three role files the machine copies into the lead, project lead
+   and assistant starting instructions (`machine/service.js:217-227`), and reads correctly
+   in place there.
+6. README's moved sections each now hold only a sentence and a working guide link, and
+   their content is present in the guide.
+
+No other commands: this change has no code, and whole suites belong to the full run.
 
 ## Deferred
 
@@ -140,6 +168,7 @@ Protocol and docs have no test suite (`CONTRIBUTING.md` Validation). Verifiers r
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| `Source:` line numbers drift as cited files change; the check only proves the line exists | Repo law requires `file:line` (`CONTRIBUTING.md:53`); S4 makes authors update them; an agent finding a drifted line re-locates it by searching the file. Changing the law is not worth it | review-round-1 |
 
 ## Check Once Built
 
@@ -150,12 +179,21 @@ Protocol and docs have no test suite (`CONTRIBUTING.md` Validation). Verifiers r
 
 ### Round 1 — 2026-11-30
 
-**Lanes:** intent lens; mechanics lens; cross-family: yes (filled from start output).
+**Lanes:** intent — claude / claude-opus-5-5; mechanics — gpt / gpt-6.2-sol; cross-family: yes.
 
 **Changed since Round 0:** n/a (first round — whole Spec in scope)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | README keeps how-to sections the guide repeats; copies drift | upheld | S3 moves them into the guide; Decision 12 |
+| intent | minor | `Source:` line numbers drift; check misses it | accepted-risk | Accepted Risks |
+| intent | minor | Recipes page unspecified and unchecked | upheld | S1 names `recipes.md` and its goals |
+| mechanics | minor | Auto-merge correction overstates it | upheld | S3 wording; guide page states the gates |
+| mechanics | minor | "Answer with a link" has no openable link | upheld | S2 drops the link; Decision 13 |
+| mechanics | minor | Picker step would run whole suites | upheld | Validation 5 replaced; no other commands |
+| mechanics | minor | No rendered-output check for the pointer | upheld | Validation 5 |
+| mechanics | minor | Link check misses other link forms | upheld | S1 limits guide to inline links |
+| mechanics | minor | Source check passes answers with no or bad sources | upheld | Validation 2 tightened |
 
 ## Implementation Tasks
 
