@@ -452,7 +452,7 @@ Required tools:
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky — `install/bootstrap.sh` (Spec §1) and fixtures `install/test/bootstrap-test.sh` + invocation from `install/test/run.sh` (Spec §3) | `install/bootstrap.sh`, `install/test/bootstrap-test.sh`, `install/test/run.sh` (invocation only) | standard / gpt-6.1-terra; attempt 2: standard / gpt-6.1-terra, effort xhigh (rung 1: rewritten brief + effort step after attempt 1 hit the fails-twice guardrail with tests 7 failing and many §3 sub-cases missing) | wc-7d75f32df197-worker (attempt 1, blocked); wc-7d75f32df197-worker-3 (attempt 2) | Spec §5 commands | in progress |
+| T1 | tricky — `install/bootstrap.sh` (Spec §1) and fixtures `install/test/bootstrap-test.sh` + invocation from `install/test/run.sh` (Spec §3) | `install/bootstrap.sh`, `install/test/bootstrap-test.sh`, `install/test/run.sh` (invocation only) | standard / gpt-6.1-terra; attempt 2: standard / gpt-6.1-terra, effort xhigh (rung 1: rewritten brief + effort step after attempt 1 hit the fails-twice guardrail with tests 7 failing and many §3 sub-cases missing) | wc-7d75f32df197-worker (attempt 1, blocked); wc-7d75f32df197-worker-3 (attempt 2) | Spec §5 commands | done |
 | T2 | README Quick install / Manual setup / After install split and pointers; `AGENTS.md` `install/` router row (Spec §2) | `README.md`, `AGENTS.md` | standard / gpt-6.1-terra (asked for claude; hub fell back to gpt) | wc-7d75f32df197-worker-2 | grep checks + `pick-tests.js` commands | done |
 
 ## Log
@@ -481,3 +481,10 @@ Required tools:
 - 2026-11-30 — Choice: T2, AGENTS.md `install/` row: `bootstrap.sh` listed first, `test/bootstrap-test.sh` after `test/run.sh`.
 - 2026-11-30 — T2 accepted (band: scout): Spec §2 items present, cross-references fixed, only `README.md` and `AGENTS.md` changed; worker reported 1 of the 4 choices, scout listed the rest.
 - 2026-11-30: T1 attempt 1 came back blocked (fails-twice guardrail; Test 7 apt failing, several §3 sub-cases missing, `run.sh` not run). Not merged. Rewrote brief (lists defects and missing sub-cases, clarifies the stop rule applies only after the work is believed complete) and started attempt 2 at standard with effort xhigh.
+- 2026-11-30 — Choice: T1, `install/test/bootstrap-test.sh` no-controlling-terminal case: uses `setsid` when present, prints a `SKIP` line otherwise.
+- 2026-11-30 — Choice: T1, `install/bootstrap.sh` argument parsing: a `--dir` value starting with `-` is treated as missing (exit 2).
+- 2026-11-30 — Choice: T1, `install/bootstrap.sh` Homebrew install: after running Homebrew's installer, `shellenv` is taken from `/opt/homebrew/bin/brew` (Apple Silicon only reaches this branch).
+- 2026-11-30 — Choice: T1, `install/bootstrap.sh` gh apt source: the `github-cli.list` line is written to the shared temp file and placed with `sudo install -D -m 644`, arch from `dpkg --print-architecture`.
+- 2026-11-30 — Choice: T1, `install/bootstrap.sh` Linux Tailscale: `tailscaled` is enabled via sudo even when no terminal is available, before the sign-in check fails.
+- 2026-11-30 — Choice: T1, `install/test/run.sh`: bootstrap suite runs after run.sh's own `RESULT` line, so a run.sh failure stops before it (set -e) and a bootstrap failure fails run.sh.
+- 2026-11-30 — T1 accepted (band: self, tricky): read the whole of `install/bootstrap.sh` against Spec §1 and the fixture harness; re-ran `bash -n` for both files and `bash install/test/run.sh` (217 passed + 49 passed, exit 0). Worker reported 1 choice; I listed 5 more from the diff. Attempt-1 branch `wc-7d75f32df197-w1` was superseded, not merged.
