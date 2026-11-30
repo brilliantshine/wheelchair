@@ -1,0 +1,51 @@
+# Settings and appearance
+
+Settings controls how wheelchair chooses agents and how the app looks and communicates. An agent is an AI session; the lead is the agent that talks with you and guides a thread, the conversation for one request.
+
+### Can I choose the default verification level?
+
+Yes. On the **Projects** page, open your project's Settings and choose **Verification default**: Full, Quick or Skip. Full is the default, and a thread can override it. See [review and verification](review-and-verification.md).
+
+Source: `viewer/pages/projects.html:80`, `viewer/pages/projects.js:497`, `viewer/app/settings.js:62`
+
+### Can I choose who reviews and checks work?
+
+Yes. Under **Models**, **Reviewers and checkers** lets you choose **Mix families** or an available provider, a company supplying an AI service. If a selected family is unavailable, the app can fall back and report that.
+
+Source: `viewer/pages/settings.js:1242`, `viewer/app/balancer.js:132`
+
+### Can I set model tiers and escalation?
+
+Yes. A tier is a model level: **Light**, **Standard**, **Heavy** or **Critical**. Set models and role tiers under **Models**; **Escalation** offers **What steps up first**, **Highest effort**, **Highest tier** and **Ask me before**. Escalation changes apply to builds started afterwards.
+
+Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:1330`, `viewer/pages/settings.js:1345`, `viewer/pages/settings.js:1346`, `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`, `viewer/pages/settings.js:1349`
+
+### Can I save capacity for leads?
+
+Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the reserved provider, and checkboxes select which roles are held back when capacity falls below it. The separate preference to try other providers first does not itself hold anyone back; selected work can wait if no account, a provider login, has room.
+
+Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2714`, `viewer/pages/settings.js:2716`, `viewer/app/balancer.js:53`, `viewer/app/balancer.js:149`
+
+### How often will agents draw diagrams?
+
+Under **You → Diagrams**, choose **Ask**, **Default** or **High**. Ask avoids unprompted diagrams except a thread lead's proposed flow; Default draws when the arrangement itself is the answer; High draws whenever an answer has a shape. An answer without a shape does not get a picture at any level.
+
+Source: `viewer/pages/settings.js:478`, `protocol/sensitivity.md:28`, `protocol/sensitivity.md:32`
+
+### Can I change lessons and behavior templates?
+
+Yes. Under **Agent behavior**, templates set role behavior and can be scoped to **All projects** or a project. **Lessons learned** are guidance saved by agents for future agents, with possible AI and project limits.
+
+Source: `viewer/pages/settings.js:17`, `viewer/pages/settings.js:1583`, `viewer/pages/settings.js:1624`, `viewer/pages/settings.js:1968`
+
+### Can I change the writing style and appearance?
+
+Yes. Under **You**, **Writing style** controls length, lists and headings, technical terms, phrases to avoid and your own instructions; only leads follow it. Theme modes are system, light and dark, with presets and custom colors. **Background Customization** lets you set a background across devices.
+
+Source: `viewer/pages/settings.js:2113`, `viewer/pages/settings.js:2120`, `viewer/pages/settings.js:2124`, `viewer/pages/settings.js:2128`, `viewer/app/theme.js:4`, `viewer/pages/settings.js:2942`
+
+### Can I turn the assistant and project leads on or off?
+
+Yes. Use the separate **Personal assistant** and **Project leads** switches under **Assistant and project leads**. See [personal assistant and project lead](assistant-and-project-lead.md) for their scope.
+
+Source: `viewer/pages/settings.js:1357`, `viewer/pages/settings.js:1360`
