@@ -1,6 +1,6 @@
 ---
 slug: fix-settings-browser-flakes
-status: verifying
+status: done
 created: 2026-11-29
 ---
 
