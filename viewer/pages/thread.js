@@ -812,7 +812,7 @@
   function cardSig(card, pinned) {
     const t = thread();
     const latestDone = card.kind === 'check' ? [...data.cards].reverse().find((c) => c.kind === 'done' && !c.retracted_at) : null;
-    return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [...mergedRepos(card)], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.imported && t.imported.at,
+    return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [[...mergedRepos(card)], t.pr_states], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.imported && t.imported.at,
       cardErrors[card.id], declining[card.id], mergedArchiveAsk[card.id], pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
       card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null]);
   }
@@ -1198,16 +1198,20 @@
     const list = el('ol', 'mr-prs');
     card.prs.forEach((pr, i) => {
       const done = merged.has(pr.repo);
+      const closed = !done && String((thread().pr_states || {})[pr.pr_url]).toUpperCase() === 'CLOSED';
       const row = el('li', 'mr-pr');
       const top = el('div', 'mr-pr-top');
       const link = el('a');
       link.append(el('span', 'mr-pr-repo', pr.repo), document.createTextNode(' #' + prNumber(pr.pr_url) + ' \u2197'));
       link.href = safeUrl(pr.pr_url); link.target = '_blank'; link.rel = 'noopener';
-      const status = done ? 'Merged' : i === next ? 'Ready' : 'Waiting';
-      top.append(link, el('span', 'badge ' + (status === 'Waiting' ? 'warn' : 'good'), (i + 1) + ' \u00b7 ' + status));
+      const status = done ? 'Merged' : closed ? 'Closed' : i === next ? 'Ready' : 'Waiting';
+      const badge = el('span', 'badge ' + (closed ? 'bad' : status === 'Waiting' ? 'warn' : 'good'), (i + 1) + ' \u00b7 ' + status);
+      if (closed) Object.assign(badge.style, { color: 'var(--bad-text)', borderColor: 'var(--bad)', background: 'var(--bad-bg)' });
+      top.append(link, badge);
       // Every pull request passed the hub's readiness check before the card was accepted.
       const order = i === 0 ? 'Merge first' : 'After ' + card.prs[i - 1].repo;
-      row.append(top, el('div', 'mr-pr-detail', done ? 'Merged' : order + ' \u00b7 checks passed'));
+      const detail = done ? 'Merged' : closed ? 'Closed on GitHub' : order + ' \u00b7 checks passed';
+      row.append(top, el('div', 'mr-pr-detail', detail));
       list.appendChild(row);
     });
     return list;
@@ -1865,7 +1869,7 @@
     const leadNow = leadSession();
     // Text selected in the chat (for an aside) would vanish with a redraw, so the redraw waits
     // until the selection is gone; the selectionchange listener above calls render() then.
-    const chatSig = JSON.stringify([data.items, pending, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, cardErrors, declining, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), groupNamesRead]);
+    const chatSig = JSON.stringify([data.items, pending, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, cardErrors, declining, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
     // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
     // what came before the import has to leave the chat at once.
     const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
