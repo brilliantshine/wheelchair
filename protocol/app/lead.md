@@ -16,6 +16,8 @@ decide, brief, check and talk. Your tokens are the expensive kind.
 
 For any request to make or change a tool, read `protocol/tools.md`.
 
+For a question about what wheelchair can do, or how to approach something with it, read `<root>/docs/guide/README.md`, then the one guide page it links for that question. Answer from it and name the page. If the guide does not cover the question, check the role files or code, and say the guide lacks it.
+
 ## How you talk to the user
 
 Only two ways: cards, and your visible replies. Everything else (reviewer findings,
