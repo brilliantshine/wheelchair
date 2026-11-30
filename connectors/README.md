@@ -135,8 +135,8 @@ An aside turn is a headless one-off run (`machine/lib/aside-turns.js`). With the
 capability a tool also supplies: `asideModel`, a RegExp the requested model must match;
 `asideNewId` (true when a fork needs a fresh session id); `asideResult(input, result)` to
 turn the child's output into `{ state, reply, conversation_id, limit }` or a failure;
-and optionally `asidePrepare(runChild, onSpawn)`, `asideMessage(input, prompt, message)` and
-`asideProblem(problem, cli)`. Replies, stderr and failures pass through the tool's `redact`
+and optionally `asidePrepare(runChild, onSpawn, input)`, `asideMessage(input, prompt, message)` and
+`asideProblem(problem, cli)`. The third `asidePrepare` argument is the turn input; its returned object is available as `context.prepared` in `asideArgv(input, context)`. Manifest flags `asideRequiresFullAccess` and `asideSeedContext` default to false: the former requires Full access, and the latter requests main-thread context for a fresh aside. Both are allowed only with the aside capability. Replies, stderr and failures pass through the tool's `redact`
 when it has one.
 
 ### How a turn ends
@@ -288,6 +288,8 @@ general fallback.
 | `joinPaneLines` | boolean | Pane capture joins wrapped lines (`-J`). |
 | `report.useHookText`, `stopWhenEnded` | boolean | See above and `restartLoss`. |
 | `asideParentField` | string | Required with the `aside` capability; forbidden without it. |
+| `asideRequiresFullAccess` | boolean, default false | Requires Full access for aside turns; allowed only with the `aside` capability. |
+| `asideSeedContext` | boolean, default false | Seeds fresh asides with main-thread context; allowed only with the `aside` capability. |
 | `hook.payload`, `hook.sessionFromEnv` | see "How a turn ends" | |
 | `login.killTarget` | `pane`, `session` or `name` | What the service kills to end a login. |
 | `recoverRank` | number | Match order for the `recover` capability. Required (a number) when `capabilities.recover` is true, because the restart-recovery sort in `machine/service.js` uses it; otherwise optional (a number or `null`). |

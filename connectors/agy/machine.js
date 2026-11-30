@@ -41,6 +41,24 @@ function parseUsage(raw) {
   if (!five_hour && !week) throw new Error('no usage windows');
   return { five_hour, week, ...([five_hour, week].some(w => w && w.used >= 100) ? { reached: true } : {}) };
 }
+function resolveAgyLaunch(model, effort) {
+  const fallback = { agyLaunchModel: model, agyLaunchEffort: effort };
+  const script = process.env.WHEELCHAIR_AGY_MODEL_SCRIPT || path.join(c.root, 'codex', 'model.sh');
+  const timeout = Number(process.env.WHEELCHAIR_AGY_LAUNCH_TIMEOUT_MS) || 15000;
+  return new Promise(resolve => {
+    execFile(script, ['agy-launch', model, ...(effort ? [effort] : [])], { timeout }, (error, stdout) => {
+      const match = !error && /^([^\t\r\n]+)\t([^\t\r\n]*)\n$/.exec(stdout);
+      resolve(match ? { agyLaunchModel: match[1], agyLaunchEffort: match[2] } : fallback);
+    });
+  });
+}
+function parseAgyJson(out) {
+  try { return JSON.parse(out.trim()); } catch {}
+  for (const line of out.split('\n').reverse()) {
+    try { const value = JSON.parse(line); if (value && typeof value === 'object' && !Array.isArray(value)) return value; } catch {}
+  }
+  return null;
+}
 module.exports = {
   recognizePane: text => text.includes('Antigravity CLI'),
 
@@ -69,15 +87,25 @@ module.exports = {
   },
   async launchContext(service, input, session) {
     if (!input.model) return {};
-    const fallback = { agyLaunchModel: input.model, agyLaunchEffort: session.effort };
-    const script = process.env.WHEELCHAIR_AGY_MODEL_SCRIPT || path.join(c.root, 'codex', 'model.sh');
-    const timeout = Number(process.env.WHEELCHAIR_AGY_LAUNCH_TIMEOUT_MS) || 15000;
-    return new Promise(resolve => {
-      execFile(script, ['agy-launch', input.model, ...(session.effort ? [session.effort] : [])], { timeout }, (error, stdout) => {
-        const match = !error && /^([^\t\r\n]+)\t([^\t\r\n]*)\n$/.exec(stdout);
-        resolve(match ? { agyLaunchModel: match[1], agyLaunchEffort: match[2] } : fallback);
-      });
-    });
+    return resolveAgyLaunch(input.model, session.effort);
+  },
+  asideModel: /^[a-z0-9][a-z0-9._-]{0,63}$/,
+  async asidePrepare(runChild, onSpawn, input) { return { servers: [], ...await resolveAgyLaunch(input.model, input.effort) }; },
+  asideArgv(input, context) {
+    const model = context.prepared?.agyLaunchModel ?? input.model;
+    const effort = context.prepared?.agyLaunchEffort ?? input.effort;
+    return ['agy', '-p', '--output-format', 'json', '--disable-slash-commands', '--settings', JSON.stringify({ trustedWorkspaces: [input.cwd] }), '--dangerously-skip-permissions', ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []), ...(input.mode === 'resume' ? ['--conversation', input.from] : [])];
+  },
+  asideMessage(input, prompt, message) { return input.mode === 'fork' ? `${prompt}\n\n${message}` : message; },
+  asideResult(input, result) {
+    const parsed = parseAgyJson(result.out);
+    const limit = /quota|rate.?limit|resource.?exhausted|429/i.test([parsed?.error, result.err, result.out].filter(Boolean).join('\n'));
+    const convId = typeof parsed?.conversation_id === 'string' && parsed.conversation_id.trim() ? parsed.conversation_id.trim() : null;
+    const reply = typeof parsed?.response === 'string' ? parsed.response.trim() : '';
+    if (result.code === 0 && parsed?.status === 'SUCCESS' && reply && (input.mode === 'resume' || convId)) return { state: 'ok', reply, conversation_id: convId || input.from, limit: false };
+    if (parsed?.status === 'SUCCESS' && !reply && Array.isArray(parsed.denied_actions) && parsed.denied_actions.length) return { state: 'failed', error: 'Antigravity blocked a tool action in headless mode', limit: false };
+    const error = (typeof parsed?.error === 'string' && parsed.error.trim()) || result.err.split('\n').map(line => line.trim()).filter(Boolean).pop() || (result.code !== 0 ? 'Antigravity failed' : 'Antigravity ended without a reply');
+    return { state: 'failed', error, limit };
   },
   command(input, session, worktree, context) {
     const model = context.agyLaunchModel ?? input.model;

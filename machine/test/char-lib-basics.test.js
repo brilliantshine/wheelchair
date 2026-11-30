@@ -18,7 +18,11 @@ test('aside provider eligibility and model validation', () => {
     if (provider !== 'openrouter') assert.throws(() => store.validate({ ...base, provider, model: 'vendor/model' }), { status: 400, message: 'model is required' });
     else assert.throws(() => store.validate({ ...base, provider, model: 'model' }), { status: 400, message: 'model is required' });
   }
-  for (const provider of ['gemini', 'kimi']) assert.throws(() => store.validate({ ...base, provider, model: 'model' }), { status: 400, message: 'invalid provider' });
+  assert.throws(() => store.validate({ ...base, provider: 'kimi', model: 'model' }), { status: 400, message: 'invalid provider' });
+  const agy = { ...base, provider: 'gemini', model: 'gemini-3.8-flash' };
+  for (const access of [undefined, 'read-only']) assert.throws(() => store.validate({ ...agy, access }), { status: 400, message: 'full access is required for this provider' });
+  assert.equal(store.validate({ ...agy, access: 'full' }), null);
+  for (const model of ['', 'space model', 'UPPER/model', 'vendor/model']) assert.throws(() => store.validate({ ...agy, access: 'full', model }), { status: 400, message: 'model is required' });
 });
 
 test('recipes and Node requirements for all providers', () => {

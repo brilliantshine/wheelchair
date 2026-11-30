@@ -11,7 +11,7 @@
 // pins (slot -> { model, effort? }), format, efforts, hubPattern, and optional slotAliases,
 // effortError, familyCommand and bareTierSet. placement has workerRank, leadDefault, seenByDefault,
 // addOnMigration and appendWhenRequested. report.useHookText, stopWhenEnded,
-// optional asideParentField, hook.payload and hook.sessionFromEnv, recoverRank
+// optional asideParentField, asideRequiresFullAccess, asideSeedContext, hook.payload and hook.sessionFromEnv, recoverRank
 // recoverFallback and usage.showWarning, usage.probeWhileLive and usage.tryEveryMachine and usage.defaultProblem carry the remaining dispatch data. Nullable values mean
 // the option does not apply; omitted fields are optional.
 const REQUIRED = { machine: ['command', 'firstMessage', 'readyText', 'answerPrompts', 'findTranscript', 'loginEnv', 'seed', 'loginCommand', 'parseLogin', 'loginStatus'], hub: ['parseChat', 'readReport'] };
@@ -51,6 +51,7 @@ function validateManifest(m) {
   for (const f of ['stylePreview','wrapProjectTools','injectProjectKeys','joinPaneLines','hook.sessionFromEnv','report.useHookText','stopWhenEnded','install.sensitivity','placement.leadDefault','placement.seenByDefault','placement.addOnMigration','placement.appendWhenRequested','models.familyCommand','models.bareTierSet','usage.showWarning','usage.probeWhileLive','usage.tryEveryMachine','settings.monoModelNames','usage.defaultProblem']) check(f,bool,false);
   check('shortName',str,false);
   if (m.capabilities.aside) check('asideParentField',str); else if ('asideParentField' in m) throw new Error(`${m.cli}: asideParentField`);
+  for (const field of ['asideRequiresFullAccess', 'asideSeedContext']) { if (field in m && (!m.capabilities.aside || !bool(m[field]))) throw new Error(`${m.cli}: ${field}`); }
   check('login.killTarget',v=>['pane','session','name'].includes(v),false);
   check('install.lookup',v=>['path','absolute','fallback'].includes(v));
   if (m.install.lookup === 'fallback') check('install.fallbackPath', v => str(v) && v.length > 0);

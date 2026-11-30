@@ -17,7 +17,7 @@ module.exports = {
     "recover": true,
     "spend": false,
     "liveSwitch": false,
-    "aside": false,
+    "aside": true,
     "versionCheck": false,
     "steps": false
   },
@@ -116,6 +116,9 @@ module.exports = {
   "report": {
     "useHookText": true
   },
+  "asideParentField": "agy_conversation_id",
+  "asideRequiresFullAccess": true,
+  "asideSeedContext": true,
   "wrapProjectTools": true,
   "injectProjectKeys": false,
   "joinPaneLines": false,
