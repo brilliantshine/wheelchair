@@ -848,3 +848,5 @@ fi
 
 printf 'RESULT %d passed, %d failed\n' "$passes" "$failures"
 (( failures == 0 ))
+
+bash "$repo/install/test/bootstrap-test.sh"
