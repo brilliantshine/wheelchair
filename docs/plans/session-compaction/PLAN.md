@@ -1,6 +1,6 @@
 ---
 slug: session-compaction
-status: approved
+status: implementing
 created: 2026-11-30
 ---
 
