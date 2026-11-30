@@ -33,6 +33,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 6 | Require Full access in Settings for Antigravity asides; refuse read-only Antigravity asides cleanly on both the hub and machine service. Updated `IDEA.md` "What good looks like" to match. | `agy` lacks a read-only filesystem sandbox or tool-restriction flag, so requiring Full access avoids a false promise of read-only enforcement. | idea-change |
 | 7 | Clarify that omitting `--add-dir` skips Wheelchair's generated plugin while global/workspace Antigravity MCP servers remain reachable in full-access asides (Accepted Risk); keep already-accepted turns polling by `turn_id` even if Settings switches back to Read only, blocking only new turns and unaccepted `404` dispatches. | `agy` has no CLI flag to suppress global/workspace MCP discovery, and polling accepted turns prevents lost replies or duplicate runs when a POST response is dropped. | review-round-1 |
 | 8 | Add a provider-neutral note to `protocol/app/aside.md` (and clarify the seed-block header) stating that when an aside's first message includes a `[Main thread context ...]` excerpt block, it only holds a partial text excerpt without tool output or files the lead read, so it should read files in the workspace to fill gaps instead of guessing. | Satisfies `CONTRIBUTING.md:17` and prevents seeded asides from assuming they hold a full copy of the lead's tool history. | review-round-2 |
+| 9 | Pass the Antigravity aside prompt as `-p=<text>` in `asideArgv` (with `context.message` passed from `machine/lib/aside-turns.js` and empty stdin from `asideMessage`). | Verification attempt 1 confirmed installed `agy` 1.5.20 requires `-p`'s value on the flag itself and ignores stdin; `-p=<text>` safely handles leading dashes and newlines while staying well under Linux's 128 KiB per-arg limit. | remediation-1 |
 
 ## Spec
 
@@ -156,10 +157,10 @@ flowchart TD
 1. **Access enforcement in `validate(i)`**:
    - After resolving `adapter = forProvider(i.provider)`, check `const manifest = connectors.byProvider(i.provider);`.
    - If `manifest?.asideRequiresFullAccess && i.access !== 'full'`, throw a 400 error: `bad('full access is required for this provider')`.
-2. **Pass `input` to `asidePrepare` and `prepared` to `asideArgv`**:
+2. **Pass `input` to `asidePrepare` and `message` / `prepared` to `asideArgv`**:
    - Call `const prepared = adapter.asidePrepare ? await adapter.asidePrepare(runChild, onSpawn, i) : { servers: [] };`.
-   - Pass `{ prompt, servers: prepared.servers || [], prepared }` to `adapter.asideArgv(i, { prompt, servers: prepared.servers || [], prepared })`.
-   - Existing connectors (`claude`, `codex`, `pi`) remain fully compatible because they ignore the extra parameter/property.
+   - Pass `{ prompt, message, servers: prepared.servers || [], prepared }` to `adapter.asideArgv(i, { prompt, message, servers: prepared.servers || [], prepared })`.
+   - Existing connectors (`claude`, `codex`, `pi`) remain fully compatible because they ignore the extra parameter/properties.
 
 ### 4. Antigravity Connector Aside Implementation
 
@@ -175,11 +176,12 @@ flowchart TD
    - Calls `resolveAgyLaunch(input.model, input.effort)` and returns `{ servers: [], agyLaunchModel, agyLaunchEffort }`.
 4. **`asideArgv(input, context)`**:
    - Reads `model = context.prepared?.agyLaunchModel ?? input.model` and `effort = context.prepared?.agyLaunchEffort ?? input.effort` (ignoring empty-string effort).
+   - Builds `text = input.mode === 'fork' ? `${context.prompt}\n\n${context.message}` : context.message`.
    - Returns:
      ```js
      [
        'agy',
-       '-p',
+       `-p=${text}`,
        '--output-format', 'json',
        '--disable-slash-commands',
        '--settings', JSON.stringify({ trustedWorkspaces: [input.cwd] }),
@@ -192,9 +194,9 @@ flowchart TD
    - Never passes `--conversation` when `input.mode === 'fork'`, so `agy` always creates a fresh, isolated conversation.
    - Never passes `--add-dir` for Wheelchair's generated project-tools MCP plugin. (Global `~/.gemini/config/mcp_config.json` and workspace-discovered plugins remain reachable because `agy` has no flag to disable them; see Accepted Risks.)
 5. **`asideMessage(input, prompt, message)`**:
-   - Returns `input.mode === 'fork' ? \`${prompt}\n\n${message}\` : message`.
-   - On `fork`, this delivers the `protocol/app/aside.md` role pointer + user writing style (`prompt`), followed by the seeded main-thread context + `[wc:aside ...]` + `Your access is full.` (`message`) over stdin.
-   - On `resume`, this delivers just `message` over stdin.
+   - Returns `''` (empty stdin), since `agy` 1.5.20 takes the prompt via `-p=<text>` and ignores stdin.
+   - On `fork`, `-p=<text>` delivers the `protocol/app/aside.md` role pointer + user writing style (`context.prompt`), followed by the seeded main-thread context + `[wc:aside ...]` + `Your access is full.` (`context.message`).
+   - On `resume`, `-p=<text>` delivers just `context.message`.
 6. **`asideResult(input, result)`**:
    - Helper `parseAgyJson(out)`: tries `JSON.parse(out.trim())`; if that fails, scans lines of `out` from the end for the last line that parses as a non-null plain JSON object.
    - Rate-limit regex: `const LIMIT_RE = /quota|rate.?limit|resource.?exhausted|429/i;` (matching `hookEvent` in `connectors/agy/machine.js:134`).
