@@ -34,15 +34,16 @@ get buried as this file grows.
 
 ## Spec
 
-### 1. Connector metadata and contract
+### 1. Connector metadata, registry, and contract
 
-**Files:** `connectors/contract.js`, `connectors/README.md`, `connectors/agy/manifest.js`, `connectors/claude/manifest.js`, `connectors/codex/manifest.js`, `connectors/kimi/manifest.js`, `connectors/pi/manifest.js`
+**Files:** `connectors/contract.js`, `connectors/README.md`, `connectors/agy/manifest.js`, `connectors/claude/manifest.js`, `connectors/codex/manifest.js`, `connectors/kimi/manifest.js`, `connectors/pi/manifest.js`, `connectors/registry.json`
 
 - **Manifest capability (`capabilities.runtimeCompact`):**
   - Add boolean `runtimeCompact` to `CAPABILITIES` in `connectors/contract.js`:
     ```js
-    runtimeCompact: ['contextTokens', 'compactCommand', 'compactReady', 'compactState']
+    runtimeCompact: ['contextTokens', 'compactCommand', 'compactReady', 'compactAccepted', 'compactState']
     ```
+  - In `connectors/contract.js` `validate()`, also require `typeof mod.submitBaseline === 'function'` whenever `manifest.capabilities.runtimeCompact` is true.
   - Set `capabilities.runtimeCompact: true` in `connectors/agy/manifest.js` and `false` in `claude`, `codex`, `kimi`, and `pi` manifests.
 - **Manifest settings metadata (`settings.compaction`, optional):**
   - Validate in `connectors/contract.js` when present: an object `{ mode, defaultLimit, min, max, placeholder, note }` where:
@@ -54,10 +55,12 @@ get buried as this file grows.
     - `connectors/agy/manifest.js`: `{ mode: 'runtime', defaultLimit: 160000, min: 100000, max: 1000000, placeholder: 'Tool default (~510k)', note: 'Compacts between idle turns to stay below the 200k long-context zone. Changes apply at the next idle turn.' }`
     - `connectors/claude/manifest.js`: `{ mode: 'launch', defaultLimit: null, min: 100000, max: 1000000, placeholder: 'Tool default', note: 'Sets Claude\'s auto-compact window size (--autocompact); Claude compacts slightly before this number. Applies to new sessions.' }`
     - `connectors/codex/manifest.js`: `{ mode: 'launch', defaultLimit: null, min: 100000, max: 1000000, placeholder: 'Tool default (~245k)', note: 'Sets Codex\'s model_auto_compact_token_limit. Applies to new sessions.' }`
+  - Regenerate `connectors/registry.json` by running `node connectors/export.js` after editing manifests.
   - Document `capabilities.runtimeCompact` and `settings.compaction` in `connectors/README.md`.
 - **Zero hardcoded tool names outside `connectors/`:**
-  - All code in `viewer/app/`, `viewer/pages/`, and `machine/` discovers compaction-capable providers, their defaults, bounds, modes, and UI text solely from `connectors.list()` / `connectors.byProvider(provider)` (and the `tools` / `compaction_limits` metadata returned by `settings.describe()`).
+  - All code in `viewer/app/`, `viewer/pages/`, and `machine/` discovers compaction-capable providers, their defaults, bounds, modes, and UI text solely from `connectors.list()` / `connectors.byProvider(provider)` on the server and `window.WHEELCHAIR_TOOLS` (served by `/wheelchair/assets/tools.js`, which exposes manifests with `install` removed) in the browser.
 - **Targeted validation:**
+  - `node connectors/export.js --check`
   - `node --test machine/test/connectors-contract.test.js machine/test/name-guard.test.js`
 
 ### 2. Settings model, API, and UI
@@ -68,7 +71,7 @@ get buried as this file grows.
   - Derive the supported compaction providers dynamically from `connectors.list().filter(m => m.settings?.compaction)`.
   - Add `compaction_limits` to `defaults()` with `{ [m.provider]: m.settings.compaction.defaultLimit }` for each compaction-capable connector (producing `{ gemini: 160000, claude: null, codex: null }`).
   - `normalize(saved)` builds `compaction_limits` for every compaction-capable connector: preserves `null` or an integer within `[min, max]`, and falls back missing or invalid persisted values to `defaultLimit`.
-  - `describe(hub)` includes `compaction_limits` (and exposes `m.settings.compaction` on each tool's entry in `describe()`'s `tools` metadata so `viewer/pages/settings.js` renders rows dynamically without hardcoding provider names).
+  - `describe(hub)` includes `compaction_limits: settings.compaction_limits` in the returned settings snapshot.
 - **Preferences route (`viewer/app/routes.js`):**
   - In `PUT /settings/preferences`, accept optional `body.compaction_limits`:
     - Must be a plain object whose keys are a subset of compaction-capable providers (reject non-object or unknown provider keys with HTTP 400).
@@ -76,10 +79,10 @@ get buried as this file grows.
     - Merge only the provided keys into `value.compaction_limits` (preserving untouched providers) and return `compaction_limits: value.compaction_limits` in the 200 response.
 - **Settings UI (`viewer/pages/settings.js`):**
   - Add `'compaction'` to the `'usage'` category (`"Usage and balancing": ['usage', 'balancing', 'compaction']`) and include `compaction_limits` in `blockSlice('compaction', d)`.
-  - Track `compactionDraft` and `compactionBaseline` (modeled on `balDraft` / `balBaseline`) and wire `'compaction'` into `blockDirty`, `resetCleanDraft`, and `loadLatest` so unsaved drafts are protected from live-refresh overwrites and show the `Updated elsewhere.` banner when stale.
-  - Render a **Session compaction** block iterating over tools from `data.tools` that have `compaction` metadata:
+  - Track `compactionDraft` and `compactionBaseline` (modeled on `balDraft` / `balBaseline`) and wire `'compaction'` into `blockDirty`, `resetCleanDraft`, `enterBlocks`, and `loadLatest` so unsaved drafts are protected from live-refresh overwrites both while the category is open and when reopening it after an external change (showing `Updated elsewhere.` if dirty, or refreshing cleanly if clean).
+  - Render a **Session compaction** block iterating over `(window.WHEELCHAIR_TOOLS || []).filter(t => t.settings?.compaction)`:
     - Brief section note contrasting live vs launch behavior: runtime compaction changes take effect at the next idle turn, while launch-time limits apply to newly started sessions (and persist across account switches).
-    - One input row per tool showing its label, placeholder, helper note, and formatted value (display `160k` when an exact multiple of 1,000, `1m` for `1000000`, else the integer; empty string for `null`).
+    - One input row per tool showing `t.label`, `t.settings.compaction.placeholder`, `t.settings.compaction.note`, and formatted value (display `160k` when an exact multiple of 1,000, `1m` for `1000000`, else the integer; empty string for `null`).
     - Input parsing on Save: blank/whitespace -> `null`; plain integer or `k`/`K`/`m`/`M` shorthand (e.g. `160k` -> `160000`, `1m` -> `1000000`); inline validation error if unparseable or outside `[min, max]`.
     - On Save, compute only the provider keys whose parsed value differs from `compactionBaseline` and send `{ compaction_limits: changedKeys }` via `PUT /settings/preferences` inside `withLocalWrite` / `withMutationRequest` (so saving one tool's limit never overwrites another tab's edit to a different tool).
   - **Targeted validation:**
@@ -113,14 +116,20 @@ get buried as this file grows.
     - Tracks the latest `PLANNER_RESPONSE` token total `(Number(row.input_tokens) || 0) + (Number(row.cache_read_tokens) || 0)` **after the latest `CHECKPOINT` row**. Whenever a `CHECKPOINT` row is seen, reset the tracked total to `null`. Return the final positive integer or `null`.
   - In `onTurnEnded(session, event)`, when the turn is accepted (not `{ ignored: true }`), compute `context_tokens = module.exports.contextTokens(session)` and return `{ ...(context_tokens != null ? { context_tokens } : {}) }`.
   - In `machine/service.js` (`hook()`), when `adapter.onTurnEnded` returns a positive integer `result.context_tokens`, attach `context_tokens` to the forwarded `turn-ended` event and store `current.context_tokens`.
-- **Idle readiness, command, and completion check (`connectors/agy/machine.js`):**
+- **Idle readiness, command, acceptance, and completion check (`connectors/agy/machine.js`):**
   - `compactCommand()` returns `'/compact'` (bare `/compact`, per D8).
   - `compactReady(session, pane)`: returns `true` iff `Boolean(session.source_transcript)` and `statSize(session.source_transcript) !== null` and `extracted = extractInputBox(pane)` is non-null and `isIdleFooter(pane, extracted)` and `!isWorkingPane(pane, extracted)` and `isEmptyOrPlaceholder(extracted.box)`.
+  - `compactAccepted(session, pane, baseline)`:
+    - Reads complete lines appended to `session.source_transcript` past `baseline.transcriptSize`; if any parsed row has `type === 'USER_INPUT'` or `type === 'CHECKPOINT'`, returns `'accepted'`.
+    - Else inspects `pane` (`extracted = extractInputBox(pane)`): if `isWorkingPane(pane, extracted)` (safe because `compactReady` guaranteed `baseline.wasIdle === true`), returns `'accepted'`.
+    - Else if `extracted === null`, returns `'inconclusive'`.
+    - Else if `!isEmptyOrPlaceholder(extracted.box)`, returns `'pending-enter'`.
+    - Else if `isIdleFooter(pane, extracted)` and transcript was readable, returns `'dropped'`.
+    - Else returns `'inconclusive'`. (Never accepts on `baseline.wasBusy`.)
   - `compactState(session, pane, baseline)`:
-    - Reads bytes appended to `session.source_transcript` after `baseline.transcriptSize` (complete lines only).
-    - If `size < baseline.transcriptSize` or transcript unreadable, returns `'failed'`.
+    - Checks `pane` first: if `onboarding.some(s => pane.includes(s))` or `module.exports.promptText(pane)`, returns `'failed'`.
+    - Reads bytes appended to `session.source_transcript` after `baseline.transcriptSize` (complete lines only). If the transcript is transiently unreadable (`ENOENT`/I/O error), returns `'running'` (never releases early while the CLI may still be compacting). If `size < baseline.transcriptSize`, returns `'failed'`.
     - Checks whether a row with `row.type === 'CHECKPOINT' && row.status === 'DONE'` appeared after `baseline.transcriptSize`.
-    - Checks `pane` (`extracted = extractInputBox(pane)`): if `onboarding.some(s => pane.includes(s))` or `module.exports.promptText(pane)`, returns `'failed'`.
     - Returns `'done'` when `CHECKPOINT` (`status: 'DONE'`) appeared after `baseline.transcriptSize` **and** `isIdleFooter(pane, extracted) && !isWorkingPane(pane, extracted) && isEmptyOrPlaceholder(extracted.box)`.
     - Returns `'running'` otherwise.
 - **Machine compaction endpoint & lifecycle (`machine/service.js`, `machine/API.md`):**
@@ -130,23 +139,27 @@ get buried as this file grows.
   - Inside the serialized step:
     - Re-checks `ready && !end_reason && !turn_active && !compacting`.
     - **Idle gate before paste:** polls `adapter.compactReady(session, this.pane(name))` up to `this.compactIdleWaitMs ?? 5000` ms (every 100ms) so `/compact` is never pasted while the prior Stop hook is still settling or the composer has text. If still not ready, returns HTTP 409 `'session is not idle'`.
-    - Captures `baseline = adapter.submitBaseline(session, this.pane(name))` (with `baseline.wasBusy === false`, `baseline.wasIdle === true`, `baseline.bound === true`, `baseline.transcriptSize !== null`).
-    - Pastes `adapter.compactCommand()` (`'/compact'`) and sends Enter, verifying acceptance with up to `submitMaxRetries` retries. Acceptance for compaction requires either new `USER_INPUT` / `CHECKPOINT` in `source_transcript` after `baseline.transcriptSize`, or `isWorkingPane(pane)` after `baseline.wasIdle === true` (never accepts on `baseline.wasBusy`).
-    - **Failed-paste cleanup:** if submission fails after retries (e.g. `pending-enter` left `/compact` in the composer), send `Escape` then `C-u` to clear the composer (never store `/compact` in `pendingPastes`) and return HTTP 503 `'session did not accept compaction command'`.
-    - On acceptance: sets `session.compacting = { started_at: Date.now(), baseline_size: baseline.transcriptSize }`, persists sessions (does **not** set `session.turn_active = true` and does **not** advance `turnEndSeq`), starts `this.watchCompaction(name)`, and returns HTTP 200 `{ ok: true }`.
+    - Captures `baseline = adapter.submitBaseline(session, this.pane(name))`.
+    - **Record `session.compacting` before pasting:** sets `session.compacting = { started_at: Date.now(), baseline_size: baseline.transcriptSize }` and persists sessions **before** pasting `/compact` and sending Enter, so any Stop error, permission prompt, or machine restart immediately after Enter is already guarded.
+    - Pastes `adapter.compactCommand()` (`'/compact'`) and sends Enter, verifying acceptance via `adapter.compactAccepted(session, this.pane(name), baseline)` with up to `submitMaxRetries` retries.
+    - **Failed-paste cleanup:** if submission fails after retries (or throws), clears `session.compacting = null`, persists sessions, sends `Escape` then `C-u` to clear any leftover `/compact` in the composer (never storing `/compact` in `pendingPastes`), and returns HTTP 503 `'session did not accept compaction command'`.
+    - On acceptance (and if `session.compacting` was not already closed by an immediate hook error): starts `this.watchCompaction(name)` (without setting `session.turn_active = true` or advancing `turnEndSeq`) and returns HTTP 200 `{ ok: true }`.
   - **Compaction watcher (`watchCompaction(name)`):**
     - Polls `adapter.compactState(session, this.pane(name), { transcriptSize: session.compacting.baseline_size })` every `this.compactPollMs ?? 500` ms until `compactTimeoutMs ?? 90_000` ms.
-    - On `'done'`, `'failed'`, or session stopped/dead: finishes compaction (clears `session.compacting = null`, refreshes `session.context_tokens = adapter.contextTokens(session)`, persists sessions, emits spooled `compact-ended` event).
-    - **Timeout safe handoff:** if `Date.now() - session.compacting.started_at >= compactTimeoutMs` and pane is still working, sends `Escape` once (`esc to cancel`) and polls `adapter.compactReady(session, this.pane(name))` for up to `this.compactCancelWaitMs ?? 5000` ms before clearing `session.compacting` and emitting `compact-ended` (`ok: false, error: 'compaction timed out'`).
+    - On `'done'` or session stopped/dead: clears `session.compacting = null`, refreshes `session.context_tokens = adapter.contextTokens(session)`, persists sessions, and emits spooled `compact-ended` event (`ok: state === 'done'`).
+    - **Safe handoff on timeout or `'failed'`:** if `Date.now() - session.compacting.started_at >= compactTimeoutMs` or `state === 'failed'`:
+      - If the pane is still working (`!adapter.compactReady(session, pane)`), sends `Escape` once (`esc to cancel`) and polls `adapter.compactReady(session, this.pane(name))` for up to `this.compactCancelWaitMs ?? 5000` ms.
+      - Checks final idle readiness: `stillBusy = !adapter.compactReady(session, this.pane(name))`.
+      - Clears `session.compacting = null`, refreshes `session.context_tokens = adapter.contextTokens(session)`; if `stillBusy`, sets `session.turn_active = true` (so normal idle/turn-ended detection tracks when the CLI actually settles rather than submitting into a busy pane). Persists sessions and emits spooled `compact-ended` (`ok: false, ...(stillBusy ? { still_busy: true } : {}), error: ...`).
   - **Restart recovery (`reconcile()` / startup in `machine/service.js`):**
-    - When the machine service starts and finds a surviving ready session with persisted `session.compacting`, immediately resume `this.watchCompaction(name)` (if the tmux pane is alive; otherwise clear `session.compacting` and emit `compact-ended` with `ok: false, error: 'session ended during compaction'`).
+    - When the machine service starts and finds a surviving ready session with persisted `session.compacting`, immediately resume `this.watchCompaction(name)` if the tmux pane is alive; otherwise clear `session.compacting = null`, persist sessions, and emit `compact-ended` (`ok: false, error: 'session ended during compaction'`).
   - **Isolation guards during `session.compacting` (`machine/service.js`):**
     - `runSubmit()`: refuse normal submits with HTTP 409 `'session is compacting'`.
     - `raw(name, keys)` (`/keys` terminal typing): refuse with HTTP 409 `'session is compacting'`.
     - `idleTurnState` poller: skip polling while `session.compacting` is set.
-    - `hook()`: while `current.compacting` is set:
-      - Ignore any unexpected `turn-ended` hook (let `watchCompaction` determine completion).
-      - On `turn-failed`, `limit-hit`, or `prompt`: stop the watcher, send `Escape` if the pane is still working, clear `current.compacting = null`, persist sessions, and emit `compact-ended` (`ok: false, error: event.error || 'compaction failed'`) **instead of** forwarding a spurious `turn-failed`, `limit-hit`, or `prompt` event to the hub.
+    - `hook(session, event, { spooled })`: while `current.compacting` is set:
+      - Ignore any unexpected `turn-ended` hook (`return { ignored: true }`; let `watchCompaction` determine completion).
+      - On `turn-failed`, `limit-hit`, or `prompt`: stop the watcher, clear `current.compacting = null`, refresh `current.context_tokens = adapter.contextTokens(current)`, persist sessions, build `forwarded = { type: 'compact-ended', session, thread_id: current.thread_id, ok: false, error: event.error || 'compaction failed', context_tokens: current.context_tokens, prepared: true }`, and follow the existing replay-safe return at `machine/service.js:1810` (`if (spooled) return { ok: true, event: forwarded }; await this.emitEvent(forwarded); return { ok: true };`) — never calling `emitEvent()` inside `spooled: true` replay, and never forwarding a spurious `turn-failed`, `limit-hit`, or `prompt` event to the hub.
 - **Hide bare `/compact` from thread chat (`connectors/agy/hub.js`):**
   - In `parseAgy`, omit any turn whose trimmed `<USER_REQUEST>` text is exactly `'/compact'` and whose `replies` array is empty, so silent compaction never renders as a user bubble in thread chat.
 - **Targeted validation:**
@@ -155,14 +168,15 @@ get buried as this file grows.
 
 ### 5. Hub-side runtime compaction orchestration and safety guards
 
-**Files:** `viewer/app/sessions.js`, `viewer/app/routes.js`, `viewer/app/quiet.js`
+**Files:** `viewer/app/sessions.js`, `viewer/app/routes.js`, `viewer/app/quiet.js`, `viewer/pages/term-view.js`
 
-- **Why hub-orchestrated on `turn-ended`:** Keeps runtime compaction tied to live hub Settings (changes apply immediately on the next idle turn without restarting running sessions) and lets finished reviewer/verifier/mapper reports deliver immediately via `deliverReport()` before deciding whether a continuing session needs compaction.
+- **Why hub-orchestrated on `turn-ended`:** Keeps runtime compaction tied to live hub Settings (changes apply immediately on the next idle turn without restarting running sessions) and lets finished reviewer/verifier reports deliver immediately via `deliverReport()` before deciding whether a continuing session needs compaction.
 - **Hold and expiry (`viewer/app/sessions.js`):**
   - Add `isCompacting(target)`: returns `true` while `target.compacting` is set and `(Date.now() - Date.parse(target.compacting_since || 0)) < COMPACT_HOLD_TIMEOUT_MS` (default `120_000` ms, configurable for tests). If expired, clear `target.compacting = false` and `delete target.compacting_since` so a lost machine event can never wedge a session permanently.
   - Include `isCompacting(target)` in `held(target)` (`viewer/app/sessions.js:559`).
   - `sendNow` (`viewer/app/sessions.js:613-626`) preserves its existing HTTP 409 refusal while `held(target)` (including `isCompacting(target)`) is true; messages stay queued in order and deliver as soon as `compact-ended` arrives.
   - In `viewer/app/routes.js` (`/keys` route), if `isCompacting(target)` is true, return HTTP 409 `'session is compacting'`.
+  - In `viewer/pages/term-view.js`, when `sendKey()` receives a non-ok response (such as HTTP 409 `'session is compacting'`), increment `generation` so any remaining characters queued from the same paste/burst are aborted cleanly instead of letting a trailing suffix and Enter submit after compaction finishes.
 - **Triggering compaction on `turn-ended` (`viewer/app/sessions.js`):**
   - Store `target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null`.
   - After normal `turn-ended` handling (`deliverReport`, `quiet.arm`, `delivered_ids`, `hub.save`), before calling `deliver()` on `target`:
@@ -179,8 +193,9 @@ get buried as this file grows.
       - If the call succeeds, skip `deliver()` for `target` until `compact-ended` arrives.
 - **Handling `compact-ended` (`viewer/app/sessions.js`):**
   - Clear `target.compacting = false`, `delete target.compacting_since`, update `target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null`.
+  - If `payload.still_busy` is true, set `target.turn_ended = false` (so queued messages wait for the session's real `turn-ended` / idle signal instead of submitting into a busy pane).
   - Do **not** call `quiet.arm()`, `deliverReport()`, or modify `owes_reply`, and do **not** re-trigger compaction.
-  - Save `delivered_ids` + thread, then call `deliver(hub, thread, target)` so queued messages deliver immediately.
+  - Save `delivered_ids` + thread, then call `deliver(hub, thread, target)` (which delivers queued messages immediately when `!payload.still_busy`).
 - **Quiet-turn guard (`viewer/app/quiet.js`):**
   - While `isCompacting(target)` is true, skip firing quiet-turn nudges for `target` (quiet checks resume cleanly once `compact-ended` clears `compacting`).
 - **Targeted validation:**
@@ -196,6 +211,7 @@ get buried as this file grows.
 
 ### 7. Targeted validation summary
 
+- `node connectors/export.js --check`
 - `node --test machine/test/connectors-contract.test.js machine/test/name-guard.test.js machine/test/char-lib-argv.test.js machine/test/char-redaction.test.js machine/test/agy-submit-recovery.test.js machine/test/session-compaction.test.js`
 - `node --test viewer/test/app-settings.test.js viewer/test/app-chat.test.js viewer/test/app-quiet.test.js viewer/test/app-compaction.test.js`
 - `npm --prefix viewer run test:browser -- app-settings.spec.js`
@@ -239,16 +255,39 @@ get buried as this file grows.
 
 ### Round 2 — 2026-11-30
 
-**Lanes:** *(pending)*
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 1:**
-- Added `capabilities.runtimeCompact` and `settings.compaction` metadata on connector manifests (`connectors/contract.js`, `connectors/README.md`, `connectors/*/manifest.js`); removed all hardcoded provider checks outside `connectors/` and added `machine/test/name-guard.test.js` to validation (Spec §1, D9).
+- Added `capabilities.runtimeCompact` and `settings.compaction` metadata on connector manifests (`connectors/contract.js`, `connectors/README.md`, `connectors/*/manifest.js`); removed hardcoded provider checks outside `connectors/` and added `machine/test/name-guard.test.js` to validation (Spec §1, D9).
 - Updated Settings UI spec for `compactionDraft`/`compactionBaseline`, `blockDirty`/`resetCleanDraft`/`loadLatest`, diff-only `PUT /settings/preferences` saves, Claude window-size wording, and live-vs-launch contrast note (Spec §2).
 - Scoped `startBody.compaction_limit` strictly to `mode === 'launch'` connectors (Spec §3).
 - Added `compactReady` idle gate before paste, failed-paste composer cleanup (`Escape` + `C-u`), timeout cancel-and-wait (`Escape`), machine-restart `watchCompaction` recovery, `/keys` (`raw()`) 409 guard, and `hook()` isolation for `turn-failed`/`limit-hit`/`prompt`/`turn-ended` during compaction (Spec §4).
 - Clarified `sendNow` 409 preservation during compaction and hub-orchestration rationale (Spec §5).
 - Updated targeted Playwright validation command to `npm --prefix viewer run test:browser -- app-settings.spec.js` (Spec §2, §7).
 - Recorded Accepted Risk (manual bare `/compact` hidden in chat) and Check Once Built #1.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent (claude) | minor | `describe()` has no `tools` key and Settings UI has no `data.tools` | upheld | Spec §1–§2 read connector compaction metadata from `window.WHEELCHAIR_TOOLS` (`/wheelchair/assets/tools.js`); `describe()` adds only `compaction_limits` |
+| mechanics (gpt) | blocking | Manifest changes leave `connectors/registry.json` stale and break contract test | upheld | Spec §1 and §7 include regenerating `connectors/registry.json` with `node connectors/export.js` and validating `node connectors/export.js --check` |
+| mechanics (gpt) | blocking | Timeout releases queued messages even if pane stays busy after Escape; unreadable transcript releases early | upheld | Spec §4 treats unreadable transcript as `'running'`, and on timeout/`'failed'` if still busy after `Escape` + wait, sets `session.turn_active = true` and emits `compact-ended` with `still_busy: true` (Spec §5 sets `target.turn_ended = false` so queued messages wait for real idle) |
+| mechanics (gpt) | major | Recording `session.compacting` only after acceptance leaves a post-Enter window for hooks/restarts | upheld | Spec §4 records and persists `session.compacting` before pasting `/compact`, clearing it if submission fails |
+| mechanics (gpt) | major | Calling `await emitEvent()` inside `hook()` when `spooled: true` deadlocks replay drain | upheld | Spec §4 uses `machine/service.js:1810` pattern (`if (spooled) return { ok: true, event: forwarded }`) |
+| mechanics (gpt) | major | `term-view.js` sends paste char-by-char, so 409 drops only the prefix and can submit the suffix + Enter when compaction ends | upheld | Spec §5 increments `generation` in `term-view.js` `sendKey()` on non-ok response to abort the rest of the queued burst |
+| mechanics (gpt) | minor | Settings draft wiring misses `enterBlocks()` | upheld | Spec §2 wires `'compaction'` into `enterBlocks()` alongside `blockDirty`, `resetCleanDraft`, and `loadLatest` |
+| mechanics (gpt) | minor | `runtimeCompact` contract omits `submitBaseline` and an adapter acceptance check | upheld | Spec §1 and §4 add `compactAccepted` to `CAPABILITIES.runtimeCompact` and require `submitBaseline` in `validate()` |
+| mechanics (gpt) | minor | `deliverReport()` handles reviewers and verifiers, not mappers | upheld | Fixed wording in Spec §5 |
+
+### Round 3 — 2026-11-30
+
+**Lanes:** *(pending)*
+
+**Changed since Round 2:**
+- Added `connectors/registry.json` regeneration (`node connectors/export.js` and `--check`), added `compactAccepted` to `CAPABILITIES.runtimeCompact`, and required `submitBaseline` in `connectors/contract.js` `validate()` (Spec §1, §4, §7).
+- Switched Settings UI tool metadata source from nonexistent `data.tools` to `window.WHEELCHAIR_TOOLS` (`/wheelchair/assets/tools.js`) and added `'compaction'` to `enterBlocks()` (Spec §1, §2).
+- Persisted `session.compacting` before pasting `/compact` (clearing on submit failure), treated transient unreadable transcript as `'running'`, added `still_busy: true` handoff (`session.turn_active = true` / `target.turn_ended = false`) when the pane stays busy after timeout/`'failed'` `Escape`, and used the replay-safe `if (spooled) return { ok: true, event: forwarded }` path in `hook()` (Spec §4, §5).
+- Updated `viewer/pages/term-view.js` `sendKey()` to bump `generation` on non-ok responses so a paste burst aborts cleanly on 409 (Spec §5).
+- Corrected `deliverReport()` wording in Spec §5 to name reviewers and verifiers only.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -268,4 +307,5 @@ get buried as this file grows.
 - 2026-11-30: Created `PLAN.md` after `IDEA.md` confirmed (`4ed16e2a`). Messaged `wc-e2552a8c5239-lead` (`Auto-update setting`) to check Settings overlap.
 - 2026-11-30: Settled W1 via isolated live `agy` probes: bare `/compact` writes `USER_INPUT` + `CHECKPOINT` (`status: "DONE"`), does not fire `Stop`, and returns to `? for shortcuts` with no extra reply turn; `/compact <text>` triggers an unwanted reply turn. Settled W2 via `claude --help` (`--autocompact <auto|tokens>`, min 100k) and `codex --help` (`-c model_auto_compact_token_limit=<tokens>`).
 - 2026-11-30: Pre-review overlap check (`wc.js session leads`) confirmed no new overlapping threads beyond `e2552a8c5239` (settled in D5). Set `status: ready-for-review` and started Round 1 review.
-- 2026-11-30: Triaged Round 1 (13 counted findings: 2 blocking, 5 major, 5 minor upheld + 1 minor accepted-risk; plus 1 check-once-built). Updated Spec and starting Round 2 review.
+- 2026-11-30: Triaged Round 1 (13 counted findings: 2 blocking, 5 major, 5 minor upheld + 1 minor accepted-risk; plus 1 check-once-built). Updated Spec and started Round 2 review.
+- 2026-11-30: Triaged Round 2 (9 counted findings: 2 blocking, 3 major, 4 minor upheld). Updated Spec and starting Round 3 review.
