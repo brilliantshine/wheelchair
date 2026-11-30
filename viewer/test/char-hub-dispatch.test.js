@@ -121,17 +121,23 @@ test('model routes validate each provider, aliases, efforts and review choices',
 });
 
 test('aside fork chooses each supported parent and rejects unsupported providers', async () => {
-  const originalChat = chat.chat, originalModel = settings.modelCommand;
+  const originalChat = chat.chat, originalModel = settings.modelCommand, originalLoad = settings.load;
   chat.chat = async () => ({ items: [{ type: 'assistant', id: 'lead#0' }] }); settings.modelCommand = async () => ({ stdout: 'model' });
+  settings.load = async () => ({ aside_access: 'read-only' });
   try {
     for (const [provider,cli] of tools) {
       const thread = { sessions: [{ role: 'lead', live: true, provider, cli, cli_session_id: 'cli-parent', codex_thread_id: 'codex-parent', agy_conversation_id: 'agy-parent' }], asides: [] };
       const hub = { save: async () => {} };
       const input = { message_id: 'lead#0', start: 0, end: 1, quote: 'x', action: 'ask' };
-      if (provider === 'gemini' || provider === 'kimi') await assert.rejects(asides.create(hub, thread, input), { status: 400, message: `Side conversations aren't available on ${provider === 'kimi' ? 'Kimi Code' : 'Antigravity'} sessions yet` });
+      if (provider === 'kimi') await assert.rejects(asides.create(hub, thread, input), { status: 400, message: "Side conversations aren't available on Kimi Code sessions yet" });
+      else if (provider === 'gemini') {
+        await assert.rejects(asides.create(hub, thread, input), { status: 400, message: 'Side conversations on Antigravity require Full access in Settings' });
+        settings.load = async () => ({ aside_access: 'full' });
+        assert.equal((await asides.create(hub, thread, input)).fork_parent, 'agy-parent');
+      }
       else assert.equal((await asides.create(hub, thread, input)).fork_parent, provider === 'gpt' ? 'codex-parent' : 'cli-parent', provider);
     }
-  } finally { chat.chat = originalChat; settings.modelCommand = originalModel; }
+  } finally { chat.chat = originalChat; settings.modelCommand = originalModel; settings.load = originalLoad; }
 });
 
 test('chat selects distinct report and transcript formats for every CLI', () => {
