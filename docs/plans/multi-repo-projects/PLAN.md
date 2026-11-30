@@ -273,6 +273,10 @@ flowchart LR
 | Single-repo `wc.js git pr --repo` returns 400 | Spec §2 explicitly reserves `--repo` on `wc.js git` as the multi-repo alias selector and requires 400 on single-repo threads | verification-3 |
 | Projects `+ Multi-repo project` button height (`30px`) vs mockup (`38px`) | Matches adjacent `New project / Clone` button height in the existing Projects header bar | verification-3 |
 | Pre-existing Firefox flake in `app-settings.spec.js:2060-2064` (`a late model re-read never undoes a newer save`) | Reproduced on comparison commit `6350ecf1` and passed in `verifier-5` (`364/364`); model save/re-read untouched by this change | verification-3 |
+| Literal `--repo=` PR body prefix or file literally named `--repo` passed to `wc.js git` | Rare path (`realism.md`): input that does not occur in ordinary running | verification-4 |
+| Live account switch on a running multi-repo Project Lead immediately after editing the group's primary repo without restarting | Rare path (`realism.md`): requires two unlikely events together (changing a group's primary repo + live usage-limit account switch before restart) | verification-4 |
+| Built "Left as is" panel ~17 px taller than Done-card mockup at 390×844 (`viewer/pages/thread.css:184,194`) | Existing single-repo Done card CSS shared across all threads (Decision #3) | verification-4 |
+| Lead small-fix / after-done-fix wording for two changed repos both opting into `Test picker and full run` (`lead.md:120,143`, `verifier.md:46`) | Rare path / minor wording (`realism.md`): small fix spanning two opted-in repos simultaneously, reconciled by existing multi-repo verification rules | verification-4 |
 
 ## Check Once Built
 
