@@ -76,7 +76,21 @@ Written for a hostile reviewer: every claim checkable, no claim without evidence
 - T1a + T1b (`bash machine/test/run.sh machine/test/multi-repo-workspace.test.js machine/test/name-guard.test.js machine/test/project-mcp-agy.test.js machine/test/project-tools-state.test.js`): **34/34 passed** (exit 0).
 - T2 (`node --test viewer/test/pr-wait.test.js viewer/test/protocol-rules.test.js`): **64/64 passed** (exit 0).
 - T3 + T4 (`node --test viewer/test/multi-repo-projects.test.js viewer/test/app-permit.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-merged.test.js viewer/test/project-lead.test.js viewer/test/app-settings.test.js`): **130/130 passed** (exit 0).
-- T5 (`npm --prefix viewer run test:browser -- app-multi-repo.spec.js browser.spec.js app-settings.spec.js`): 348 passed before `multi-repo-flow.json` fix; after fixing `multi-repo-flow.json`, `browser.spec.js -g "no drawn arrow"` passed **2/2** (Chromium + Firefox, exit 0). Full pre-push suite (`bash test-support/full-run.sh`) will run after verifiers pass.
+- T5 (`npm --prefix viewer run test:browser -- app-multi-repo.spec.js browser.spec.js app-settings.spec.js`): 348 passed before `multi-repo-flow.json` fix; after fixing `multi-repo-flow.json`, `browser.spec.js -g "no drawn arrow"` passed **2/2** (Chromium + Firefox, exit 0).
+
+### Full pre-push run (`bash test-support/full-run.sh /tmp/wc-full-run-8dde1d84ec1a-2`)
+
+```text
+commit b5476755e17ade9516b9fe42c814b2e5e016f875
+suite viewer-browser exit 0 seconds 625
+suite viewer-node exit 0 seconds 151
+suite machine exit 0 seconds 189
+suite test-support exit 0 seconds 41
+suite sensitivity exit 0 seconds 5
+suite codex exit 0 seconds 22
+suite install exit 0 seconds 53
+suite sudo-helper exit 0 seconds 9
+```
 
 ## Known gaps / residual risks
 
