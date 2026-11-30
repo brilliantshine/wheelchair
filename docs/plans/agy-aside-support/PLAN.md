@@ -51,7 +51,7 @@ flowchart TD
   B -- no --> C[Refuse with message to enable Full access]
   B -- yes --> D[Snapshot bounded main-thread excerpt up to selected message]
   D --> E[Queue first turn and check Full access before dispatch]
-  E --> F[Run fresh headless Antigravity turn with role rules and excerpt on stdin]
+  E --> F[Run fresh headless Antigravity turn with role rules and excerpt via -p=<text>]
   F --> G[Save returned conversation ID and reply]
   G --> H[Follow-up turn]
   H --> I{Settings still Full access?}
@@ -231,8 +231,8 @@ flowchart TD
    - Update `aside provider eligibility and model validation` (line 21): only `kimi` throws `invalid provider`; `gemini` rejects `access: 'read-only'` / omitted `access` with `full access is required for this provider`, accepts `access: 'full'` with a valid Antigravity model (e.g. `gemini-3.8-flash`), and rejects invalid model strings (`''`, `'space model'`, `'UPPER/model'`, `'vendor/model'`).
 3. `machine/test/aside-turns.test.js`:
    - Add tests for `provider: 'gemini'` covering:
-     - `fork` mode: spawns `agy -p --output-format json --disable-slash-commands --settings ... --dangerously-skip-permissions --model ... --effort ...` without `--conversation`, prepends role pointer on stdin, parses `conversation_id` and `response` (including a fixture-style stdout with a warning line before JSON).
-     - `resume` mode: passes `--conversation <from>`, sends only `message` on stdin without re-prepending role pointer.
+     - `fork` mode: spawns `agy -p=<text> --output-format json --disable-slash-commands --settings ... --dangerously-skip-permissions --model ... --effort ...` without `--conversation`, prepends role pointer in `-p=<text>` with empty stdin, parses `conversation_id` and `response` (including a fixture-style stdout with a warning line before JSON).
+     - `resume` mode: passes `--conversation <from>`, sends only `message` in `-p=<text>` (including a prompt starting with `-`) with empty stdin and without re-prepending role pointer.
      - `access: 'read-only'` or omitted `access` rejected with 400 `'full access is required for this provider'`.
      - Rate-limit error returns `{ state: 'failed', limit: true }`.
      - `status: 'SUCCESS'` with empty `response` and `denied_actions` returns `{ state: 'failed', limit: false }` (not `ok`).
@@ -270,7 +270,7 @@ npm --prefix viewer run test:browser -- test/app-asides.spec.js
 
 | # | What to check | Round |
 |---|---------------|-------|
-| 1 | Run a real headless `agy -p --output-format json --disable-slash-commands --settings '{"trustedWorkspaces":["<cwd>"]}' --dangerously-skip-permissions` turn via stdin and a follow-up `--conversation <id>` turn via stdin against the installed `agy` CLI to confirm a fresh conversation ID is created and resumed with context intact. | review-round-1 |
+| 1 | Run a real headless `agy -p=<text> --output-format json --disable-slash-commands --settings '{"trustedWorkspaces":["<cwd>"]}' --dangerously-skip-permissions` turn and a follow-up `--conversation <id>` turn against the installed `agy` CLI to confirm a fresh conversation ID is created and resumed with context intact. | review-round-1 |
 
 ## Review Rounds
 
