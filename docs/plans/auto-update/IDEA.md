@@ -1,6 +1,6 @@
 ---
 slug: auto-update
-status: draft
+status: confirmed
 mode: thorough
 created: 2026-11-30
 ---
