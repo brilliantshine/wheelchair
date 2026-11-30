@@ -378,3 +378,12 @@ html[data-theme-mode="light"] .activity-trail { stroke-opacity: .75; }
   .agents-package-tree .agents-children > .agents-branch { margin: 0; }
   .agents-package-tree .agents-children > .agents-branch > .agents-box { width: 100%; min-height: 100px !important; }
 }
+
+.agents-package-tree .package-state-archived { opacity: .55; }
+.agents-package-tree .package-state-waiting .agents-dot { background: var(--warn); }
+.agents-package-tree .package-state-open .agents-dot { background: var(--accent-vis); }
+.agents-package-tree .package-state-merged .agents-dot { background: var(--good); }
+@media (min-width: 900px) {
+ .agents-package-tree .agents-sizer > .agents-branch > .agents-children { display: grid; grid-template-columns: repeat(3, 190px); gap: 12px; }
+ .agents-package-tree .agents-sizer > .agents-branch > .agents-children > .agents-branch:before, .agents-package-tree .agents-sizer > .agents-branch > .agents-children > .agents-branch:after { display: none; }
+}
