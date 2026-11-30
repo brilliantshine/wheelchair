@@ -85,7 +85,7 @@ printf 'preserve\n' > "$HOME/clone/local-marker"
 : > "$HOME/commands"
 run_bootstrap WHEELCHAIR_DIR="$HOME/clone"
 assert '2: local state preserved without clone or pull' bash -c 'test -f "$1/clone/local-marker" && ! grep -Eq "git (clone|pull)" "$1/commands"' _ "$HOME"
-assert '2: rerun succeeds and runs installer again' bash -c 'test "$1" = 0 && test "$(wc -l < "$2")" = 2' _ "$status" "$HOME/installer-args"
+assert '2: rerun succeeds and runs installer again' bash -c 'test "$1" = 0 && test "$(wc -l < "$2")" -eq 2' _ "$status" "$HOME/installer-args"
 "$real_git" -C "$HOME/clone" remote set-url origin https://example.test/fork.git
 (cd "$HOME/clone" && run_bootstrap)
 assert '2: fork checkout reused from CWD' contains "$HOME/output" 'Reusing checkout'
