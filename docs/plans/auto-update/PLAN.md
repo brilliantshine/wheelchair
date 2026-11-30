@@ -473,3 +473,5 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
 - 2026-11-30 — Choice: T3, viewer/pages/settings.js: 90s timeout headline reads "Wheelchair has not come back" and stops status reads until action or category reopen; `machine_unreachable` on run starts 90s reconnect immediately; Update now stays enabled when up to date; preference saves show "Saved" in page note.
 - 2026-11-30 — Choice: T3, viewer/pages/settings.css & viewer/test/app-updates.spec.js: pill switch matches mockup with `--line-2` off state; screenshots write to `WC_SHOTS_DIR` when set.
 - 2026-11-30 — T3 accepted (band: bigger-scout): posted mobile & desktop screenshot image cards; merged `wc-e2552a8c5239-w3` (`viewer/pages/settings.js`, `viewer/pages/settings.css`, `viewer/test/app-updates.spec.js`); updated `viewer/test/app-settings.spec.js` for 9th category (`updates`).
+- 2026-11-30 — Choice: R1-2, viewer/pages/settings.css: placed `.status button.primary` directly below `.status button.link` and retained existing `padding`/`white-space` on `.seg-radio button`.
+- 2026-11-30 — R1-2 accepted (band: scout): merged `wc-e2552a8c5239-w5` (`viewer/pages/settings.css`).
