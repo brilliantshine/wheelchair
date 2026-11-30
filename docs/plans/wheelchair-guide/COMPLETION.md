@@ -2,7 +2,10 @@
 slug: wheelchair-guide
 date: 2026-11-30
 implemented-by: "standard (gpt-6.1-terra; T1 attempt 3 and T6 at effort xhigh), light (gpt-6-luna) for T7; sub-lead claude-opus-5-5"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: verifier gemini-4-neon (Antigravity)
+    checks: standard gpt-6.1-terra / light gpt-6-luna
 ---
 
 # Completion Report — A quick-answer guide to wheelchair
@@ -101,6 +104,12 @@ Validation 4–6 are reading checks for the verifier. Every task was read agains
 | T6 citation pass over all topic pages | Standard gpt-6.1-terra, effort xhigh | 1 |
 | T7 recipes openings and citations | Light gpt-6-luna | 1 |
 
+## Verification
+
+Attempt 1 on `e29e89f1`: PASS. One verifier, on Antigravity (gemini-4-neon), was chosen because every builder ran on GPT. Validation 1 and 2 exit 0. Index: 90 links match 90 answer headings. 16 answers sampled across all 16 answer pages, with every Source line opened; all matched. Validation 5 and 6 confirmed. No gaps, so no rare paths accepted.
+
+Full run: not run by the sub-lead. The lead's starting note assigns the pre-push full run to the lead. The picker (`node test-support/pick-tests.js --base 6388cdf1e9bcff6ff04d22aa256328ea439405a7`) selects the whole suites for this change.
+
 ## Remediation rounds
 
-None yet.
+None.
