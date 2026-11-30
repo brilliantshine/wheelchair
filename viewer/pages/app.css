@@ -299,7 +299,6 @@ dialog.mr-sheet::backdrop { background: #0009; }
 /* New thread: the picked group under the Project field. */
 .mr-picked { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); }
 .mr-members { min-width: 0; overflow-wrap: anywhere; }
-#new-form button.mr-new { align-self: flex-start; }
 
 /* Projects: a group's repos and its controls. */
 .home-main > .proj-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; margin-bottom: -16px; }

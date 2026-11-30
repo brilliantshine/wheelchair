@@ -110,6 +110,8 @@ test.describe('Projects page', () => {
   test('creates a group by scanning a folder, then edits and deletes it', async ({ page }) => {
     await clearGroups();
     await open(page, '/app/projects');
+    await expect(page.locator('#new-project-link')).toHaveClass(/\bprimary\b/);
+    await expect(page.locator('#new-multi')).not.toHaveClass(/\bprimary\b/);
     await page.getByRole('button', { name: 'New multi-repo project' }).click();
     const dialog = sheet(page);
     await expect(dialog.getByRole('heading', { name: 'Create multi-repo project' })).toBeVisible();
@@ -370,7 +372,10 @@ test.describe('desktop thread, list and New thread', () => {
   test('New thread creates a group and selects it', async ({ page }) => {
     await clearGroups();
     await open(page, '/app/new');
-    await page.getByRole('button', { name: 'New multi-repo project' }).click();
+    await expect(page.locator('#new-form #nt-new-multi')).toHaveCount(0);
+    if (await page.locator('#setup-body').isHidden()) await page.locator('#setup-toggle').click();
+    await page.getByRole('tab', { name: 'Multi-repo' }).click();
+    await page.locator('#panel-multi').getByRole('button', { name: 'New multi-repo project' }).click();
     const dialog = sheet(page);
     await dialog.getByLabel('Project name').fill('Made here');
     for (const name of ['web', 'shared']) {
