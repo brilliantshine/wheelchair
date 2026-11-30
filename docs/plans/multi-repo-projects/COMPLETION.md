@@ -21,6 +21,12 @@ verified-by:
   - round: 3
     lane: top (gpt / gpt-6.2-sol)
     checks: standard (gpt-6.1-terra, claude-sonnet-5-5)
+  - round: 4
+    lane: top (claude / claude-opus-5-5)
+    checks: standard (gpt-6.1-terra, claude-sonnet-5-5)
+  - round: 4
+    lane: top (gpt / gpt-6.2-sol)
+    checks: standard (gpt-6.1-terra, claude-sonnet-5-5)
 ---
 
 # Completion Report — Native multi-repo projects
