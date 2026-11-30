@@ -11,7 +11,7 @@ function parseAgy(raw, thread, sessionName) {
     if (row.type === 'USER_INPUT') {
       const content = typeof row.content === 'string' ? row.content : '';
       const request = content.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/);
-      turns.push({ human: unwrap((request ? request[1] : content).trim()), replies: [], at: itemAt(row) });
+      turns.push({ human: unwrap((request ? request[1] : content).trim()), silentCompact: !!request && request[1].trim() === '/compact', replies: [], at: itemAt(row) });
     } else if (turns.length && row.type === 'PLANNER_RESPONSE') {
       const text = typeof row.content === 'string' ? unwrap(row.content) : '';
       if (text) turns.at(-1).replies.push({ type: 'assistant', text, at: itemAt(row) });
@@ -27,7 +27,7 @@ function parseAgy(raw, thread, sessionName) {
   }
   if (!recognised && raw.trim()) return [{ type: 'notice', text: "Couldn't read this Antigravity transcript", at: new Date(0).toISOString() }];
   if (sessionName) { let n = 0; for (const turn of turns) for (const reply of turn.replies) if (reply.type === 'assistant') reply.id = `${sessionName}#${n++}`; }
-  return turns.flatMap((turn) => renderTurn(turn, thread));
+  return turns.filter(turn => !(turn.silentCompact && turn.replies.length === 0)).flatMap((turn) => renderTurn(turn, thread));
 }
 
 function readReport(raw, payload = {}) { let last = ''; for (const row of transcriptRows(raw)) { const text = unwrap(textOf(row.type === 'PLANNER_RESPONSE' && typeof row.content === 'string' ? row.content : null)); if (text) last = text; } return { text: last, settled: true }; }
