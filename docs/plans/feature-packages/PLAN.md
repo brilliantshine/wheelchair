@@ -577,3 +577,4 @@ New tests, each run on its own:
 ## Log
 
 Ready check 2026-11-30: hub and machine service answer `session list`; claude, codex and gh installed, gh logged in; `codex/preflight.sh` passed.
+Build accepted: approval 3bc889fd-9315-4f2b-a0a5-ebe583d94a5b
