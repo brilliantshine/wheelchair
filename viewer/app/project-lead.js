@@ -18,12 +18,15 @@ async function identity(hub, registry, machine, projectPath) {
   return key ? JSON.stringify([key, normalizeProjectPath(projectPath)]) : null;
 }
 
+async function deleted(hub, project) { const multi = require('./multi-repo.js'); return multi.isMultiRepoKey(project) && !await settings.getMultiRepoProject(hub, multi.multiRepoId(project)); }
+
 async function projects(hub, registry, threads) {
   const groups = new Map();
   for (const thread of threads) {
-    if (thread.archived || special(thread)) continue;
+    if (thread.archived || special(thread) || await deleted(hub, thread.project)) continue;
     const key = await identity(hub, registry, thread.machine, thread.project);
-    if (key && !groups.has(key)) groups.set(key, { machine: thread.machine, path: thread.project, name: path.basename(thread.project) });
+    const group = require('./multi-repo.js').isMultiRepoKey(thread.project) ? await settings.getMultiRepoProject(hub, require('./multi-repo.js').multiRepoId(thread.project)) : null;
+    if (key && !groups.has(key)) groups.set(key, { machine: thread.machine, path: thread.project, name: group?.name || path.basename(thread.project) });
   }
   return groups;
 }
@@ -45,6 +48,7 @@ function serialize(hub, action) {
 function ensure(hub, { machine, path }) {
   return serialize(hub, async () => {
     const canonical = await settings.canonicalMachine(hub, machine);
+    if (await deleted(hub, path)) throw appError(404, 'no such project');
     if (hub.removingProjects?.has(settings.projectKey(canonical, path))) throw appError(409, 'This project is being removed');
     if (settings.isDisconnected(await settings.load(hub), canonical, path)) throw appError(404, 'no such project');
     if (!await isOn(hub)) throw appError(404, 'project leads are off');
@@ -58,6 +62,7 @@ function ensure(hub, { machine, path }) {
       ...require('./threads.js').emptyThread({ project: project.path, machine: project.machine }),
       project_lead: true,
       title: `${project.name} lead`,
+      ...(require('./multi-repo.js').isMultiRepoKey(project.path) ? { multi_repo: structuredClone(await settings.getMultiRepoProject(hub, require('./multi-repo.js').multiRepoId(project.path))) } : {}),
     };
     await hub.save(thread);
     return thread;
@@ -132,7 +137,7 @@ function change(hub, on) {
     const threads = (await hub.allThreads()).filter((thread) => thread.project_lead);
     await Promise.all(threads.map((thread) => hub.withThread(thread.id, async () => {
       const current = await hub.thread(thread.id);
-      if (on) { const machine = await settings.canonicalMachine(hub, current.machine); if (!settings.isDisconnected(await settings.load(hub), machine, current.project)) { delete current.stop_pending; await hub.save(current); } }
+      if (on) { const machine = await settings.canonicalMachine(hub, current.machine); if (!await deleted(hub, current.project) && !settings.isDisconnected(await settings.load(hub), machine, current.project)) { delete current.stop_pending; await hub.save(current); } }
       else if (!await isOn(hub)) await stop(hub, current);
     })));
   });
@@ -153,7 +158,7 @@ function machineSeen(hub, machine) {
         await hub.withThread(thread.id, async () => {
           const current = await hub.thread(thread.id);
           const canonical = await settings.canonicalMachine(hub, current.machine, registry);
-          if (current.stop_pending && (!await isOn(hub) || settings.isDisconnected(await settings.load(hub), canonical, current.project))) await stop(hub, current);
+          if (current.stop_pending && (!await isOn(hub) || await deleted(hub, current.project) || settings.isDisconnected(await settings.load(hub), canonical, current.project))) await stop(hub, current);
         });
       }
     } catch {} finally { hub.projectLeadRetries.delete(machine); }
@@ -162,6 +167,12 @@ function machineSeen(hub, machine) {
 
 async function guard(hub, thread) {
   if (!thread.project_lead) return;
+  const multi = require('./multi-repo.js');
+  if (multi.isMultiRepoKey(thread.project)) {
+    const group = await settings.getMultiRepoProject(hub, multi.multiRepoId(thread.project));
+    if (!group) throw appError(422, 'this multi-repo project was deleted');
+    if (JSON.stringify(thread.multi_repo) !== JSON.stringify(group)) { thread.multi_repo = structuredClone(group); await hub.save(thread); }
+  }
   const canonical = await settings.canonicalMachine(hub, thread.machine);
   if (hub.removingProjects?.has(settings.projectKey(canonical, thread.project))) throw appError(409, 'This project is being removed');
   if (settings.isDisconnected(await settings.load(hub), canonical, thread.project)) throw appError(409, 'this project is disconnected');
@@ -172,4 +183,4 @@ async function inboundRefusal(hub) {
   return `a project lead takes messages only from ${(await settings.load(hub)).user_name || 'the user'}`;
 }
 
-module.exports = { stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, inboundRefusal };
+module.exports = { deleted, stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, inboundRefusal };

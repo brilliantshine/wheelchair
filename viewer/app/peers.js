@@ -59,7 +59,8 @@ async function listLeads(hub, callerThread, { allProjects = false } = {}) {
         idea: (idea?.bullets || []).slice(0, 6).map(bullet => bullet.text),
         progress: progress ? progressLabel(progress) : null,
         branch: thread.branch || null,
-        pr_url: currentDone(thread)?.pr_url || null,
+        pr_url: require('./multi-repo.js').isMultiRepoThread(thread) ? require('./handoff.js').donePr(thread) : currentDone(thread)?.pr_url || null,
+        ...(require('./multi-repo.js').isMultiRepoThread(thread) ? { prs: currentDone(thread)?.prs } : {}),
       });
     }
     if (sameProject && candidateStub(hub, thread)) Object.assign(entry, { stub: true, summary: thread.context, takes_additions: !(thread.sessions || []).length, waits_on_parent: Boolean(thread.depends_on_parent && !thread.ready) });

@@ -136,7 +136,12 @@ async function handle(hub, request, response, url, machineAuthenticated) {
       if (!existing) throw appError(404, 'project not found');
       if (request.method === 'DELETE') {
         await settings.deleteMultiRepoProject(hub, existing.id);
-        for (const lead of (await hub.allThreads()).filter(t => t.project_lead && t.project === multiRepo.multiRepoKey(existing.id) && t.machine === existing.machine)) await hub.withThread(lead.id, async () => { const current = await hub.thread(lead.id); if (current.sessions.some(s => s.live)) await projectLead.stop(hub, current); });
+        const registry = await hub.machines();
+        const machine = await projectLead.machineKey(hub, registry, existing.machine);
+        for (const lead of (await hub.allThreads()).filter(t => t.project_lead && t.project === multiRepo.multiRepoKey(existing.id))) {
+          if (await projectLead.machineKey(hub, registry, lead.machine) !== machine) continue;
+          await hub.withThread(lead.id, async () => { const current = await hub.thread(lead.id); if (current.sessions.some(s => s.live)) await projectLead.stop(hub, current); });
+        }
         return send(response, 200, { ok: true });
       }
       if (body.machine !== undefined && body.machine !== existing.machine) throw appError(400, 'machine is immutable');

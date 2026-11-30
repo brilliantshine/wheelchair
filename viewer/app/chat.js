@@ -156,7 +156,9 @@ async function chat(hub, id) {
     sessions: thread.sessions.map(publicSession),
     cards,
     pr_url: prOf(thread),
+    ...(require('./multi-repo.js').isMultiRepoThread(thread) ? { prs: require('./cards.js').currentDone(thread)?.prs } : {}),
     parent_pr_url: prOf(parent),
+    ...(require('./multi-repo.js').isMultiRepoThread(parent) ? { parent_prs: require('./cards.js').currentDone(parent)?.prs } : {}),
   };
   return {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },
