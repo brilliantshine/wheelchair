@@ -6,9 +6,14 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 let activeLog = null;
 const scrub = s => String(s || '').replace(/[?&]token=[^\s&'"]+/gi, '?token=[redacted]');
+function appendLog(log, text) {
+  if (!log || !text) return;
+  fs.mkdirSync(path.dirname(log), { recursive: true, mode: 0o700 });
+  fs.appendFileSync(log, scrub(text));
+}
 function run(root, args, log = activeLog) {
-  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', stdin: 'ignore' });
-  if (log) fs.appendFileSync(log, scrub((r.stdout || '') + (r.stderr || '')));
+  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  appendLog(log, (r.stdout || '') + (r.stderr || ''));
   return r;
 }
 function git(root, ...args) {
@@ -65,7 +70,7 @@ function main() {
     }
     const install = process.env.WHEELCHAIR_UPDATE_INSTALL_CMD;
     const r = spawnSync('bash', install ? ['-c', install] : [path.join(root, 'install.sh')], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    fs.appendFileSync(log, scrub((r.stdout || '') + (r.stderr || '')));
+    appendLog(log, (r.stdout || '') + (r.stderr || ''));
     if (r.status !== 0 || r.error) throw new Error(r.stderr || r.error?.message || `Installer exited ${r.status}`);
     const now = new Date().toISOString();
     writeState(file, { state: 'succeeded', updated_at: now, last_checked_at: now, channel, from_sha: from, to_sha: target, target_label: label, current_sha: target, current_label: label, update_available: false, ahead_of_release: false, last_attempted_sha: target, last_failed_sha: null, last_failed_error: null, error: null, error_phase: null });
