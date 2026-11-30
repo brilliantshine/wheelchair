@@ -117,7 +117,7 @@ test('package relay overwrites calling_session, passes status, and refuses unkno
     assert.equal(relay.status, 409);
     const call = hub.calls.find(c => c.path === '/api/machine/package'); assert.ok(call);
     assert.equal(JSON.parse(call.body).calling_session, result.name);
-    assert.equal((await api(env, 'POST', '/v1/agent/package', {}, { 'x-wheelchair-session-token': 'unknown' })).status, 403);
+    assert.equal((await api(env, 'POST', '/v1/agent/package', {}, { 'x-wheelchair-session-token': 'unknown' })).status, 401);
   } finally { await env.close(); await hub.close(); }
 });
 
