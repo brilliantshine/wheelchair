@@ -14,15 +14,7 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q1: Who opens a member thread when its turn comes?
-- **Context:** Today a stub waits in the sidebar until Collin opens it. A package may have
-  5–10 member threads, some waiting on earlier ones to merge.
-- **Options:** (a) the coordinator opens each member itself once what it needs is merged;
-  (b) members wait for Collin to open them, as stubs do today, and the coordinator only
-  tells him which are ready.
-- **Recommendation:** (a): the point of a coordinator is keeping the package moving.
-
-### Q2: Agree the mockups
+### Q1: Agree the mockups
 - **Context:** Sidebar package group, the package's own thread page, the Agents tab
   package tree. Designer started alongside the questions.
 
@@ -49,6 +41,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 10 | The coordinator may act for Collin in member threads with the project lead's existing action set (read, message, press a card, restart, archive), limited to its own members, and never sudo, reach or permit presses. It tells Collin in its thread what it did. | Reuses a proven action policy; Collin: it "can also act on behalf of the user if necessary". | defaulted |
 | 11 | When Collin asks the coordinator about one member's details, it answers briefly if it knows and points him to that member thread; it does not relay a member's design questions through itself. | Collin: going through the coordinator for everything clutters things. | defaulted |
 | 12 | A package is finished when every member is done and merged, or archived. The coordinator then posts a closing card summarising what shipped; the package thread can then be archived like any thread. | Package has no pull request of its own (Decision 2). | defaulted |
+| 13 | The coordinator opens each member thread itself as soon as every member it needs is merged (members with no prerequisites open right after Collin confirms the roadmap); its lead starts planning and Collin talks to it there. | Collin picked it: keeps the package moving without him. | user |
 
 ## Spec
 
