@@ -32,6 +32,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 5 | Start a fresh Antigravity conversation per aside seeded with a bounded excerpt of the main thread's conversation up to the selected message, then resume that new aside conversation ID on follow-ups. | Keeps the live lead's conversation completely isolated since `agy` has no native fork flag. | user |
 | 6 | Require Full access in Settings for Antigravity asides; refuse read-only Antigravity asides cleanly on both the hub and machine service. Updated `IDEA.md` "What good looks like" to match. | `agy` lacks a read-only filesystem sandbox or tool-restriction flag, so requiring Full access avoids a false promise of read-only enforcement. | idea-change |
 | 7 | Clarify that omitting `--add-dir` skips Wheelchair's generated plugin while global/workspace Antigravity MCP servers remain reachable in full-access asides (Accepted Risk); keep already-accepted turns polling by `turn_id` even if Settings switches back to Read only, blocking only new turns and unaccepted `404` dispatches. | `agy` has no CLI flag to suppress global/workspace MCP discovery, and polling accepted turns prevents lost replies or duplicate runs when a POST response is dropped. | review-round-1 |
+| 8 | Add a provider-neutral note to `protocol/app/aside.md` (and clarify the seed-block header) stating that when an aside starts with a `[Main thread context ...]` excerpt block, it only holds a partial text excerpt without tool output or files the lead read, so it should read files in the workspace to fill gaps instead of guessing. | Satisfies `CONTRIBUTING.md:17` and prevents seeded asides from assuming they hold a full copy of the lead's tool history. | review-round-2 |
 
 ## Spec
 
@@ -43,13 +44,16 @@ Because `agy` has no native conversation fork flag and no read-only tool-restric
 1. Antigravity asides **require `aside_access === 'full'` in Settings**, enforced on both the hub (`viewer/app/asides.js`) and the machine service (`machine/lib/aside-turns.js`).
 2. Each Antigravity aside starts a **fresh headless `agy -p` conversation** seeded with a bounded excerpt of the main thread's chat history up to the anchored message, then resumes that new aside conversation ID on follow-up turns.
 
-### 1. Connector Contract, Manifest, Registry, and Documentation
+### 1. Connector Contract, Manifest, Registry, Protocol, and API Docs
 
 **Files:**
 - `connectors/contract.js`
 - `connectors/README.md`
 - `connectors/agy/manifest.js`
 - `connectors/registry.json` (regenerated via `node connectors/export.js`)
+- `protocol/app/aside.md`
+- `viewer/app/API.md`
+- `machine/API.md`
 
 **Requirements:**
 1. Add two optional boolean manifest fields to `connectors/contract.js` (`validateManifest` and header comment) and document them in `connectors/README.md` ("Behaviour flags and the rest" and "Aside members"):
@@ -62,6 +66,11 @@ Because `agy` has no native conversation fork flag and no read-only tool-restric
    - Add `asideSeedContext: true`.
 3. Regenerate `connectors/registry.json` with `node connectors/export.js` so `node connectors/export.js --check` exits 0.
 4. Keep `viewer/app/providers.js` shape unchanged (`PROVIDERS.gemini.asideFork` automatically becomes `true` from `m.capabilities.aside`).
+5. Update `protocol/app/aside.md`:
+   - In the opening paragraph (around lines 4–6) and "Each message" (around line 22), add a provider-neutral rule: when the first message starts with a `[Main thread context ...]` excerpt block instead of a native forked history, you only have that text excerpt (without tool output, briefs, or files the lead read); do not guess missing details—read files in the workspace to fill gaps (and still never ask the user to re-explain what is already in the excerpt).
+6. Update HTTP contract docs:
+   - `viewer/app/API.md:14` (`POST /threads/:id/asides`): state that Kimi Code sessions return `400`, and providers that require full access (Antigravity) return `400` unless Settings has `aside_access: "full"` (also removing the stale mention of OpenRouter returning `400`).
+   - `machine/API.md:24` (`POST /v1/aside-turns`): note that `access: "full"` also runs Antigravity with `--dangerously-skip-permissions`, and providers declaring `asideRequiresFullAccess` (Antigravity) reject requests without `access: "full"` with `400`.
 
 ### 2. Hub-Side Access Gating, Context Seeding, and Response Sanitization
 
@@ -81,21 +90,29 @@ Because `agy` has no native conversation fork flag and no read-only tool-restric
      - When `!aside.turn && aside.status === 'open' && aside.pending.length && !aside.failed`: if `connectors.byProvider(aside.provider)?.asideRequiresFullAccess` is true, load `saved = await settings.load(hub)` and if `saved.aside_access !== 'full'`, do **not** pop `aside.pending` or create `aside.turn`; set `aside.failed = \`Side conversations on ${PROVIDERS[aside.provider].label} require Full access in Settings\``, save the thread, and `continue`.
      - When `aside.turn` already exists (`dispatching` or `running`), keep including it in `items` so `call()` polls `GET /v1/aside-turns/:turnId` first.
    - In `call(hub, id, item)`:
-     - Only on the `404` branch when `item.state === 'dispatching'` (meaning the machine confirmed it has no record of `item.turnId` and we are about to send a brand-new `POST /v1/aside-turns`): after confirming `held`, if `connectors.byProvider(item.body.provider)?.asideRequiresFullAccess` is true, re-check `const saved = await settings.load(hub)`. If `saved.aside_access !== 'full'`, do **not** POST; return `{ state: 'failed', error: \`Side conversations on ${PROVIDERS[item.body.provider].label} require Full access in Settings\`, limit: false }` so `pass()` runs `applyResult` (restoring `turn.message` to `aside.pending`, setting `aside.failed`, and clearing `aside.turn`).
+     - Only on the `404` branch when `item.state === 'dispatching'` (meaning the machine confirmed it has no record of `item.turnId` and we are about to send a brand-new `POST /v1/aside-turns`): after confirming `held`, if `connectors.byProvider(item.body.provider)?.asideRequiresFullAccess` is true, re-read `const saved = await settings.load(hub)`.
+       - If `saved.aside_access !== 'full'`, do **not** POST; return `{ state: 'failed', error: \`Side conversations on ${PROVIDERS[item.body.provider].label} require Full access in Settings\`, limit: false }` so `pass()` runs `applyResult` (restoring `turn.message` to `aside.pending`, setting `aside.failed`, and clearing `aside.turn`).
+       - If `saved.aside_access === 'full'`, set `item.body.access = 'full'` from the fresh Settings read before sending `POST /v1/aside-turns` (so a stale `'read-only'` captured earlier in `claim()` cannot trigger a spurious machine 400).
 3. **Seeded main-thread context (`asideSeedContext` in `viewer/app/asides.js`)**:
    - Add a pure helper `buildSeedContext(items, messageId, maxChars = 16000)` in `viewer/app/asides.js`:
+     - Constant `const OMISSION = '[...earlier conversation omitted...]\n\n';`.
      - Find the index `anchorIdx` in `items` where `item.type === 'assistant' && item.id === messageId`.
      - Take `items.slice(0, anchorIdx + 1)` and keep only entries where `(item.type === 'human' || item.type === 'assistant')` and `typeof item.text === 'string' && item.text.trim().length > 0` (matching `connectors/hub-common.js:122-125` where user messages have `type: 'human'`).
      - Format each kept entry as `${item.type === 'human' ? 'User' : 'Assistant'}:\n${item.text.trim()}`.
-     - Join entries from newest to oldest (walking backward from the anchored message) until adding the next earlier entry would exceed `maxChars` (accounting for the `\n\n` separator and the truncation prefix `[...earlier conversation omitted...]\n\n` if any earlier entry is omitted).
-     - If even the single anchored message entry alone exceeds `maxChars`, take `'[...earlier conversation omitted...]\n\n'` plus the tail of that entry so the total length is at most `maxChars`.
-     - Return the resulting string (or `''` if no text entries exist).
+     - If no formatted entries exist, return `''`.
+     - Walk **backward** from the last entry (the anchored message) to index `0` selecting which entries fit:
+       - If all entries joined with `'\n\n'` fit within `maxChars`, return `entries.join('\n\n')` in chronological order (no omission prefix).
+       - Otherwise, an omission prefix will be prepended, so budget `const budget = Math.max(0, maxChars - OMISSION.length)`.
+       - Collect entries walking backward from the last entry into `selected` as long as joining them with `'\n\n'` stays `<= budget`.
+       - Reverse `selected` back into **chronological order** (oldest retained message first, anchored message last).
+       - If `selected` is empty (meaning the anchored message alone exceeds `budget`), set the body to `entries[entries.length - 1].slice(-budget)`.
+       - Return `OMISSION + body` (guaranteed length `<= maxChars` when `maxChars >= OMISSION.length`).
    - In `create(hub, thread, input)`:
      - When `manifest?.asideSeedContext` is true, compute `seed_context = buildSeedContext(chat.items, input.message_id)` and store `seed_context` on the new aside record (omit for providers without `asideSeedContext`).
    - In `prompt(aside, message)`:
      - When `!aside.cli_id && aside.seed_context`, prepend the delimited context block before the normal `[wc:aside ...]` prompt:
        ```text
-       [Main thread context — this is a separate side conversation; you are not replying in the main thread]
+       [Main thread context — partial text excerpt of the main thread (no tool output or files the lead read); this is a separate side conversation, not a reply in the main thread. Read files in the workspace if you need details not shown below.]
 
        <aside.seed_context>
 
@@ -106,8 +123,10 @@ Because `agy` has no native conversation fork flag and no read-only tool-restric
      - When `aside.cli_id` is already set (`mode: 'resume'`), do **not** prepend `seed_context`.
 4. **Exclude `seed_context` from all HTTP responses (`viewer/app/asides.js`, `viewer/app/routes.js`)**:
    - In `asides.brief(aside)`: strip `seed_context` alongside `history`.
-   - In `viewer/app/routes.js` `GET /threads/:id/asides/:asideId` (around line 896): destructure `{ seed_context, ...publicAside } = aside` before returning `{ ...publicAside, heavy_usable: ... }`.
-   - In `viewer/app/routes.js` `listThreads` (around lines 778-791): strip `seed_context` from every entry in `thread.asides` (e.g. `asides: thread.asides.map(({ seed_context, ...rest }) => rest)` when `Array.isArray(thread.asides)`) in both full and lean responses.
+   - Export a small helper (or use a local helper in `viewer/app/routes.js`) to strip `seed_context` from an aside or an array of asides, and apply it in:
+     - `GET /threads/:id/asides/:asideId` (`viewer/app/routes.js:896`)
+     - `listThreads` (`viewer/app/routes.js:778-791`), both full and `?view=list`
+     - `POST /threads/:id/open` (`viewer/app/routes.js:1001-1005`), in `clean(thread)`
 
 ### 3. Machine-Side Turn Runner Extensions
 
@@ -204,10 +223,10 @@ Because `agy` has no native conversation fork flag and no read-only tool-restric
 5. `viewer/test/app-asides.test.js`:
    - Update the existing `gemini` assertion at line 152 (which previously expected `"Side conversations aren't available on Antigravity sessions yet"`): verify it returns 400 `"Side conversations on Antigravity require Full access in Settings"` under default read-only settings and succeeds (201, `fork_parent: 'agy-parent'`) once `aside_access` is set to `'full'` (keeping `kimi` as the unsupported-provider assertion).
    - Add unit tests for Antigravity (`provider: 'gemini'`) covering:
-     - `buildSeedContext` / `create` using real parsed Antigravity transcript items (`connectors.hub('agy').parseChat` / `chat.transcriptItems('agy', ...)`, producing `type: 'human'` and `type: 'assistant'` items): confirms both Collin's messages and the lead's replies up to the anchored message are included, messages after the anchor are omitted, and history exceeding 16,000 chars is trimmed from the front with `[...earlier conversation omitted...]`.
-     - `seed_context` is absent from `POST /asides`, `GET /asides/:id`, and `GET /threads` (both full and `?view=list`).
+     - `buildSeedContext` / `create` using real parsed Antigravity transcript items (`connectors.hub('agy').parseChat` / `chat.transcriptItems('agy', ...)`, producing `type: 'human'` and `type: 'assistant'` items): confirms both Collin's messages and the lead's replies up to the anchored message are included in **chronological order**, messages after the anchor are omitted, history exceeding 16,000 chars trims older messages from the front with `[...earlier conversation omitted...]\n\n` while keeping total length `<= 16000` (including when the anchor fits alone but exceeds the cap once the omission prefix is added).
+     - `seed_context` is absent from `POST /asides`, `GET /asides/:id`, `GET /threads` (both full and `?view=list`), and `POST /threads/:id/open`.
      - First turn (`mode: 'fork'`) prepends the main-thread context block; second turn (`mode: 'resume'` after `cli_id` is saved) does not prepend it.
-     - Switching `aside_access` back to `'read-only'` before a new turn fails the aside cleanly without dispatching and keeps `pending` intact, while an already-accepted `dispatching` turn (simulated by a lost POST where `GET /v1/aside-turns/:id` returns `running` or `ok`) still finishes and records its reply without discarding or duplicating it.
+     - Switching `aside_access` back to `'read-only'` before a new turn fails the aside cleanly without dispatching and keeps `pending` intact; on the `404` branch of a `dispatching` turn, verify zero `POST /v1/aside-turns` calls and an intact `pending` message when Settings is still Read-only, verify `access: 'full'` is refreshed on `POST` when Settings flips from Read-only to Full in flight, and verify an already-accepted `dispatching` turn (where `GET /v1/aside-turns/:id` returns `running` or `ok`) still finishes and records its reply without discarding or duplicating it.
 
 ### 7. Targeted Validation Commands
 
@@ -251,6 +270,8 @@ npm --prefix viewer run test:browser -- test/app-asides.spec.js
 
 ### Round 2 — 2026-11-29
 
+**Lanes:** claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes.
+
 **Changed since Round 1:**
 - Spec §2.3 & §6.5: changed `buildSeedContext` filter from `'user'` to `'human'` (matching `connectors/hub-common.js:122-125`) and required tests to use real parsed Antigravity transcript items.
 - Spec §2.2 & §6.5: preserved polling of existing `aside.turn` entries by `turn_id` across Settings access-mode changes; gate Full access only before creating a new turn in `claim()` and on `404` before sending a new `POST` in `call()`.
@@ -258,6 +279,23 @@ npm --prefix viewer run test:browser -- test/app-asides.spec.js
 - Decision 2, Decision 7, Spec §4.4 & Accepted Risks: clarified that omitting `--add-dir` skips Wheelchair's generated plugin while global/workspace Antigravity MCP servers remain reachable (Accepted Risk).
 - Spec §6.2, §6.5 & §7: added updates for `machine/test/char-lib-basics.test.js:21` and `viewer/test/app-asides.test.js:152`, added `char-lib-basics.test.js` to targeted validation, and switched Playwright command to `npm --prefix viewer run test:browser -- test/app-asides.spec.js`.
 - Check Once Built #1: added live `agy -p` stdin fork + `--conversation` resume verification.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | `protocol/app/aside.md` tells asides they hold a full copy of the lead's conversation and never to re-check missing context, contradicting the 16k text-only seed excerpt (`CONTRIBUTING.md:17`). | upheld | Added Spec §1.5 updating `protocol/app/aside.md` with a provider-neutral partial-excerpt rule and updated the §2.3 seed-block header (Decision 8). |
+| mechanics | minor | `POST /threads/:id/open` (`viewer/app/routes.js:1001`) returns `thread` without stripping `seed_context` from `thread.asides`. | upheld | Added `POST /threads/:id/open` to Spec §2.4 sanitization and §6.5 route assertions. |
+| mechanics | minor | On the `404` branch in `call()`, refresh `item.body.access = 'full'` from the fresh Settings read before POSTing, and test the `404` branch (0 POSTs + intact pending when Read-only). | upheld | Updated Spec §2.2 and §6.5 to refresh `item.body.access` and cover both `404` branch cases. |
+| mechanics | minor | `buildSeedContext` must reverse selected entries back into chronological order before joining and reserve space for the omission prefix whenever earlier messages are omitted (including when anchor fits alone but exceeds cap with prefix). | upheld | Rewrote Spec §2.3 algorithm to select backward, reverse into chronological order, and budget `maxChars - OMISSION.length`, plus §6.5 assertion. |
+| mechanics | minor | Update `viewer/app/API.md:14` and `machine/API.md:24` to document Antigravity aside support and its Full-access requirement. | upheld | Added Spec §1.6 covering both API docs. |
+
+### Round 3 — 2026-11-29
+
+**Changed since Round 2:**
+- Decision 8, Spec §1.5 & §2.3: added provider-neutral partial-excerpt guidance in `protocol/app/aside.md` and clarified the `[Main thread context ...]` header.
+- Spec §1.6: added updates to `viewer/app/API.md:14` and `machine/API.md:24` documenting Antigravity aside support and its Full-access requirement.
+- Spec §2.2 & §6.5: refreshed `item.body.access = 'full'` from the fresh Settings read on the `404` branch in `call()` before POSTing, and added `404`-branch unit test assertions.
+- Spec §2.3 & §6.5: clarified `buildSeedContext` to select backward, reverse into chronological order before joining, and budget `maxChars - OMISSION.length` whenever any earlier entry is omitted.
+- Spec §2.4 & §6.5: added `POST /threads/:id/open` (`viewer/app/routes.js:1001-1005`) to `seed_context` sanitization and route assertions.
 
 ## Prior Work
 
@@ -274,3 +312,4 @@ npm --prefix viewer run test:browser -- test/app-asides.spec.js
 - 2026-11-29: IDEA.md confirmed in `thorough` mode. Checked `session leads` — only one other active thread (`8dde1d84ec1a`, Multi-repo projects), no overlap.
 - 2026-11-29: Q1 settled (fresh seeded conversation) and Q2 settled (require Full access in Settings; IDEA.md updated to match). Plan ready for review.
 - 2026-11-29: Triaged Round 1 (7 upheld findings fixed, 1 check-once-built recorded). Launching Round 2.
+- 2026-11-29: Triaged Round 2 (1 major + 4 minor upheld findings fixed). Launching Round 3.
