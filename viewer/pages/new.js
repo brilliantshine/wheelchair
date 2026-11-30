@@ -327,7 +327,7 @@
   let browseSeq = 0;      // the same for folder browser answers
   let setupBusy = false;  // a setup, clone or save is in flight
   const params = new URLSearchParams(location.search);
-  const wantedTab = ['new', 'clone', 'saved'].includes(params.get('setup')) ? params.get('setup') : '';
+  const wantedTab = ['new', 'clone', 'saved', 'multi'].includes(params.get('setup')) ? params.get('setup') : '';
   let setupOpen = null;   // null: open when the URL asks or the machine has no project
 
   function el(tag, cls, text) {
@@ -423,13 +423,10 @@
     syncCloneHint();
   }
 
-  // Under the picker: the picked group's repo count and members, and the way to make another.
+  // Under the picker: the picked group's repo count and members.
   const groupInfo = el('div', 'mr-picked');
   groupInfo.id = 'nt-group';
-  const newGroup = el('button', 'small mr-new', 'New multi-repo project');
-  newGroup.type = 'button';
-  newGroup.id = 'nt-new-multi';
-  projectEl.closest('.field').append(groupInfo, newGroup);
+  projectEl.closest('.field').append(groupInfo);
   function syncGroup(picked) {
     groupInfo.hidden = !picked;
     groupInfo.textContent = '';
@@ -437,7 +434,7 @@
     groupInfo.append(el('span', 'badge', MR.count(picked)),
       el('span', 'mr-members', picked.repos.map((r) => r.alias + (r.alias === picked.primary ? ' (primary)' : '')).join(', ')));
   }
-  newGroup.addEventListener('click', () => window.MultiRepoSheet.open({
+  $('nt-new-multi').addEventListener('click', () => window.MultiRepoSheet.open({
     machine: machineEl.value || 'hub',
     onSaved: async (project) => {
       setupSeq++;

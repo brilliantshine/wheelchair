@@ -55,7 +55,7 @@
       <h2 id="setup-h" class="setup-title">
         <button type="button" id="setup-toggle" aria-expanded="false" aria-controls="setup-body">
           <span class="setup-words"><span class="setup-name">Add or set up a project</span>
-            <span class="hint">Create, clone, or save a folder on this machine.</span></span>
+            <span class="hint">Create, clone, save a folder, or group repos on this machine.</span></span>
           <span class="chevron" aria-hidden="true">⌄</span>
         </button>
       </h2>
@@ -64,6 +64,7 @@
           <button type="button" role="tab" id="tab-new" data-tab="new" aria-controls="panel-new" aria-selected="true">New project</button>
           <button type="button" role="tab" id="tab-clone" data-tab="clone" aria-controls="panel-clone" aria-selected="false">Clone from GitHub</button>
           <button type="button" role="tab" id="tab-saved" data-tab="saved" aria-controls="panel-saved" aria-selected="false">Save existing folder</button>
+          <button type="button" role="tab" id="tab-multi" data-tab="multi" aria-controls="panel-multi" aria-selected="false">Multi-repo</button>
         </div>
 
         <div id="panel-new" role="tabpanel" aria-labelledby="tab-new">
@@ -105,6 +106,11 @@
             <button type="submit" id="add-go">Save</button>
           </form>
           <div id="add-error" class="error-banner" role="alert" hidden></div>
+        </div>
+
+        <div id="panel-multi" role="tabpanel" aria-labelledby="tab-multi" hidden>
+          <p class="hint intro">Group two or more repositories on this machine into one project.</p>
+          <button type="button" id="nt-new-multi" class="primary setup-action">New multi-repo project</button>
         </div>
       </div>
     </section>
