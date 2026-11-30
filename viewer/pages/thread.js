@@ -1182,13 +1182,14 @@
   // ---- multi-repo pull requests ----
   const prNumber = (url) => (String(url).match(/\/pull\/(\d+)/) || [])[1] || '';
   const prLabel = (pr) => pr.repo + ' #' + prNumber(pr.pr_url);
-  // The repos of a done card known to be merged: the thread's merged notice, or auto-merge's record.
+  // The repos of a done card known to be merged: by a merged notice, auto-merge's record, or the
+  // state the hub last read for the pull request (thread.pr_states, set while only some are merged).
   function mergedRepos(card) {
-    const all = card.prs || [];
-    const notice = data.cards.some((c) => c.kind === 'merged' && c.prs && all.every((p) => c.prs.some((q) => q.pr_url === p.pr_url)));
-    if (notice) return new Set(all.map((p) => p.repo));
+    const noticed = new Set(data.cards.filter((c) => c.kind === 'merged').flatMap((c) => (c.prs || []).map((p) => p.pr_url)));
     const attempt = (thread().auto_merge_attempts || {})[card.head];
-    return new Set((attempt && attempt.merged) || []);
+    const recorded = new Set((attempt && attempt.merged) || []);
+    const states = thread().pr_states || {};
+    return new Set((card.prs || []).filter((p) => noticed.has(p.pr_url) || recorded.has(p.repo) || states[p.pr_url] === 'MERGED').map((p) => p.repo));
   }
   // One row per pull request, in the order they are to be merged.
   function prRows(card) {

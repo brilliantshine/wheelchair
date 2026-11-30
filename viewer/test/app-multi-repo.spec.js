@@ -148,7 +148,10 @@ test.describe('Projects page', () => {
     await expect(dialog.getByLabel('Project name')).toHaveValue('Acme Platform');
     await expect(dialog.getByLabel('Machine')).toBeDisabled();
     await dialog.getByLabel('Project name').fill('Acme Suite');
-    await dialog.getByRole('button', { name: 'Remove shared' }).click();
+    // The checkbox alone takes a repo out; the row goes with it, so click rather than uncheck.
+    await expect(dialog.locator('.mr-repo button')).toHaveCount(0);
+    await dialog.getByRole('checkbox', { name: 'Include shared' }).click();
+    await expect(dialog.locator('.mr-repo')).toHaveCount(2);
     await dialog.getByLabel(`Alias for ${repo('web')}`).fill('frontend');
     await dialog.getByRole('button', { name: 'Save changes' }).click();
     await expect(dialog).toHaveCount(0);
@@ -284,6 +287,19 @@ test.describe('phone', () => {
     await expect(merged.locator('a.btn')).toHaveText(['shared #41', 'api #108', 'web #204'], { timeout: 15000 });
     await expect(card.locator('.mr-pr .badge')).toHaveText(['1 · Merged', '2 · Merged', '3 · Merged']);
     expect(tries).toEqual([]);
+  });
+
+  test('with auto-merge off, a pull request merged by hand shows Merged and the next one Ready', async ({ page }) => {
+    const group = await makeGroup('Acme Platform', 'api');
+    const id = await makeThread(group, { slug: 'notification-preferences' });
+    await ctx.patch(id, (t) => { t.cards.push(doneCard()); });
+    await open(page, `/app/thread?id=${id}`);
+    const badges = page.locator('#chat .card-done .mr-pr .badge');
+    await expect(badges).toHaveText(['1 · Ready', '2 · Waiting', '3 · Waiting']);
+
+    await ctx.patch(id, (t) => { t.pr_states = { [PRS[0].pr_url]: 'MERGED', [PRS[1].pr_url]: 'OPEN' }; });
+    await expect(badges).toHaveText(['1 · Merged', '2 · Ready', '3 · Waiting'], { timeout: 15000 });
+    await expect(page.locator('#chat .card-merged')).toHaveCount(0);
   });
 });
 
