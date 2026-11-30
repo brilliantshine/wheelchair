@@ -319,6 +319,9 @@ test.describe('Projects and Agents at desktop width', () => {
     // The browser tab carries the same count and a dot on the icon.
     await expect(page).toHaveTitle('(2) Projects');
     expect(await page.locator('link[rel="icon"]').getAttribute('href')).toContain('e5484d');
+    // A page title that itself starts with a number in brackets is kept whole.
+    await page.evaluate(() => { document.title = '(7) Release notes'; });
+    await expect(page).toHaveTitle('(2) (7) Release notes');
     await noSideScroll(page);
   });
 

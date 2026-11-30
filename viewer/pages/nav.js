@@ -127,15 +127,20 @@
   // the icon; with nothing waiting, the plain title and the normal icon. Pages set their own
   // title (thread name, document name), so the prefix is re-applied whenever the title changes.
   let tabNeeds = 0;
-  const TAB_PREFIX = /^\(\d+\) /;
+  // The page's own title, and the last title this code wrote: any other title is the page's,
+  // kept as it is (a thread may itself be named "(7) Release notes").
+  let baseTitle = document.title;
+  let lastWritten = null;
   const iconLink = document.querySelector('link[rel="icon"]');
   const plainIcon = iconLink ? iconLink.getAttribute('href') : null;
   const dotIcon = plainIcon && plainIcon.includes('</svg>')
     ? plainIcon.replace('</svg>', "<circle cx='51' cy='13' r='12' fill='%23e5484d' stroke='%2314161a' stroke-width='3'/></svg>")
     : null;
   function applyTabTitle() {
-    const base = document.title.replace(TAB_PREFIX, '');
-    const want = (tabNeeds ? '(' + tabNeeds + ') ' : '') + base;
+    if (document.title !== lastWritten) baseTitle = document.title;
+    const want = (tabNeeds ? '(' + tabNeeds + ') ' : '') + baseTitle;
+    // document.title reads back with spaces collapsed and trimmed; compare against that form.
+    lastWritten = want.replace(/\s+/g, ' ').trim();
     if (document.title !== want) document.title = want;
   }
   function showTabNeeds(n) {
