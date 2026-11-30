@@ -313,6 +313,8 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
 |---|---|---|
 | A user starting a new agent turn during the brief `install.sh` execution window (after idle check + runner spawn, before `install.sh` restarts services) may experience a service restart mid-turn. | Splitting check and apply eliminates the 45s fetch window; `install.sh` is a standalone shell script that should not be coupled to hub HTTP callbacks, and tmux agent processes survive `KillMode=process` / `AbandonProcessGroup=true`. | review-round-1 |
 | Rare path: a detached `update-runner.js` exiting before `machine/service.js` finishes writing its `updating` state file could have its terminal status overwritten by the parent's `updating` write, causing stale-lock recovery to report an unexpected stop. | Requires the entire git checkout + `install.sh` run (seconds) to finish before a single atomic write in the parent (milliseconds); recoverable by pressing Update now again. | review-round-3 |
+| Rare path: a stale local branch in the canonical clone whose exact name collides with a published GitHub release tag (`v*`) could be checked out by `git checkout --detach <tag>` instead of `refs/tags/<tag>`. | Wheelchair and normal use never create local branches named identically to release tags in the canonical clone. | verification-2 |
+| Rare path: if `wheelchair-machine` stops in the millisecond window between returning `202` on `POST /v1/update/apply` and the hub's immediate follow-up `GET /v1/update/status`, the UI shows "Update status unavailable" instead of entering the restart watch. | Sub-second race (`realism.md`); `install.sh` runs for seconds before restarting services, and pressing Check now recovers. | verification-2 |
 
 ## Check Once Built
 
