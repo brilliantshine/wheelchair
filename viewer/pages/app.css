@@ -172,7 +172,7 @@ ul#list li.row.current .title { font-weight: 600; }
   .col-side { padding: 0 16px 16px; background: transparent; }
   .shell.on-thread .col-list, .shell.on-thread .col-side { display: none; }
   .shell.on-index .col-main { display: none; }
-  #app-nav { padding: 8px 12px; gap: 8px; }
+  #app-nav { padding: 8px 12px; gap: 8px 12px; }
   #app-nav .hubline, #app-nav .brand-name { display: none; }
   #app-nav .seg a { padding: 6px 10px; }
 }
@@ -182,6 +182,7 @@ ul#list li.row.current .title { font-weight: 600; }
   #app-nav .needs-count .lbl { display: none; }
   #app-nav .needs-count { margin-left: auto; }
   #app-nav { gap: 4px; }
+  #app-nav .brand { margin-right: 8px; }
   #app-nav .seg a { padding: 6px 6px; }
   #app-nav .seg .lbl { display: none; }
   #app-nav .seg .gear { display: inline-flex; vertical-align: middle; }
