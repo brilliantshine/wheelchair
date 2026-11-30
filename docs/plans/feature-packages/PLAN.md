@@ -129,7 +129,9 @@ archiving and other leads, and replaces its steps 1–10 with:
    button starts the package.
 3. When Collin picks `confirm` on that card, the hub records the confirmation (S4).
    If an `open` reports that the member's lead did not start, tell Collin the reason in a
-   visible reply and run `open` for that item again when he asks or at the next notice. Then
+   visible reply and run `open` for that item again when he asks or at the next notice;
+   if `open` says "already open" (a lead session exists but died), tell Collin and offer
+   `package restart`; restart it only when he says so (rule 6). Then
    open every item whose `needs` are all merged (`wc.js package open <item id>`). From
    then on, on each app notice (S5) open newly unblocked items. Decision 13. When a
    member is archived without being merged and other items `need` it, post a roadmap
@@ -153,8 +155,7 @@ archiving and other leads, and replaces its steps 1–10 with:
    member.
    A thread never stops being a package.
 6b. Abandoning: if Collin wants to drop the package, first run `wc.js package stop`
-   (no more members open), then archive its running members at his request. If that leaves the package finished (S5), post `package_done` saying it was
-   abandoned and what, if anything, shipped; then he can archive the coordinator.
+   (no more members open), then archive its running members at his request. If that leaves the package finished (S5), post `package_done` with `abandoned: true` saying what, if anything, shipped; then he can archive the coordinator.
 6c. On becoming a coordinator, list any stubs this thread posted earlier with
    `depends_on_parent: true` (they would wait forever for a merge that never comes) and
    tell Collin; he can open them early, or the roadmap can include their work.
@@ -163,11 +164,12 @@ archiving and other leads, and replaces its steps 1–10 with:
    result would go to the dead lead; start a fresh one if the roadmap still needs it).
    Run `wc.js package status`, which returns the roadmap with `rev`,
    `confirmed_rev`, `finished_at`, each item's state and member thread. If `rev` is 0, go to
-   rule 2. If `confirmed_rev` differs from `rev`, re-post the confirmation card (unless one
+   rule 2. If `stopped_at` is set, open nothing. If `confirmed_rev` differs from `rev`, re-post the confirmation card (unless one
    for that rev is still open). Otherwise run `open` for each unblocked item that has no
    thread or whose member is unarchived with no sessions (`status` reports each member's
    session count), and tell Collin about any other unarchived, not-done member with no live lead
-   (offering to restart it). If `finished_at` is set, post `package_done`; the hub refuses
+   (offering to restart it). If `finished_at` is set, post `package_done` (with `abandoned: true` when
+   `stopped_at` is set); the hub refuses
    a duplicate, which means it was already posted. Follow these rules, not lead.md's
    restart rules: no approval card, planning agent or review round is restarted.
 9. The coordinator never commits code; it may commit only `docs/plans/<slug>/` notes.
@@ -264,7 +266,8 @@ package; its stubs stay ordinary stubs (not package members). Collin talks to it
   typed answer never does.
 - `package_done`: lead-only, shown, not pinned. Fields: `title` (required), `shipped`
   (array of strings, one per member, required), `note` (optional). Refused unless
-  `package.finished_at` is set, and refused ("already posted") when a `package_done` card
+  `package.finished_at` is set; optional boolean `abandoned` changes the heading to
+  "Package stopped". Refused ("already posted") when a `package_done` card
   was already posted after the current `finished_at`. Shown as "Package finished" with
   the list.
 - Archiving a coordinator is refused (409, naming the reason) while any member is neither
@@ -272,7 +275,8 @@ package; its stubs stay ordinary stubs (not package members). Collin talks to it
   `finished_at` is set and no `package_done` card was posted after the current
   `finished_at` (the same test as the duplicate refusal) ("the coordinator
   hasn't posted its closing summary yet"). Otherwise it is allowed, including to abandon a
-  package halfway: items never opened simply never open. It never archives members.
+  package halfway: items never opened simply never open. Archiving an unfinished
+  coordinator also sets `stopped_at`, so its unopened items show "Stopped". It never archives members.
   Member archiving is unchanged.
 
 ### S8. Threads sidebar (`viewer/pages/threads.js`, thread summaries in `viewer/app/views.js`/`routes.js`)
@@ -285,7 +289,8 @@ package; its stubs stay ordinary stubs (not package members). Collin talks to it
   a thread show "Not started" or "Waiting on #<n>" (n = the blocking item's position).
   Members never also appear as top-level rows. An archived coordinator moves its whole
   group to the Archived view.
-- Item states: Not started, Waiting on #<n>, then the member's existing stage (planning,
+- Item states: Not started, Waiting on #<n>, Stopped (an unopened item once the package
+  has `stopped_at`; the summary carries `stopped_at`), then the member's existing stage (planning,
   building, verifying, done), Merged, Archived.
 - Look and layout follow `mockup-sidebar-phone.html` and `mockup-sidebar-desktop.html`.
 
@@ -347,7 +352,7 @@ New tests, each run on its own:
   confirmation and before prerequisites merge, archived-but-merged prerequisite accepted,
   `status` shape, action target limits; S5 notices once each, `finished_at` set,
   cleared by an added item, and set when the last unopened item is dropped; S7
-  `package_done` refused before finished and coordinator archive refused while a member runs;
+  `package_done` refused before finished;
   S10 `package_items` shape; Start building refused after conversion and conversion
   refused after Start building; confirmation by button label only; open route refused for
   members; `stop` then `open` refused; zero-session retry refused for an archived member; package members excluded
@@ -537,6 +542,14 @@ New tests, each run on its own:
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| mechanics | major | Notice-driven restart conflicts with "only when asked" | downgraded (minor) | Worst outcome is restarting a member lead that had died, which loses nothing of Collin's; reworded S3.3 so restart waits for him |
+| mechanics | minor | Restart posts plain `package_done` for an abandoned package | upheld | S3.8 uses `abandoned` when `stopped_at` set |
+| mechanics | minor | Archiving the coordinator directly leaves items "Waiting" | upheld | S7 archive sets `stopped_at` |
+| intent | minor | Stopped package looks under way | upheld | S8 "Stopped" state (S9/S10 reuse states) |
+| intent | minor | Abandoned card titled "Package finished" | upheld | S7 `abandoned` flag |
+| intent | minor | Restart ignores `stopped_at` | upheld | S3.8 |
+| intent | minor | Retry advice wrong for a lead that died | upheld | S3.3 uses `package restart` |
+| intent | minor | Duplicate validation phrase | upheld | Merged |
 
 ## Implementation Tasks
 
