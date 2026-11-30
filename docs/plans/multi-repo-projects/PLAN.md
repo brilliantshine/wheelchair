@@ -522,7 +522,9 @@ get buried as this file grows.
 | mechanics | major | Remove unspecified "unless forced" exception from `worktree-remove` (`machine/service.js:1823`, `sub-lead.md:200`) | upheld | Removed "unless forced"; always refuse unmerged worker branches in Spec §2 |
 | mechanics | minor | Add `project-mcp-agy.test.js` and `app-permit.test.js` to Spec §8 targeted validation | upheld | Added both commands to Spec §8 |
 
-### Round 13 — pending user budget decision
+### Round 13 — 2026-11-30
+
+**Lanes:** pending launch.
 
 **Changed since Round 12:**
 - Spec §2: removed "unless forced" from `worktree-remove` (always refuses unmerged worker branches).
@@ -554,3 +556,4 @@ get buried as this file grows.
 - 2026-11-30: Triaged Round 4 (11 findings, all upheld), updated Spec, and launched Round 5 review.
 - 2026-11-30: Triaged Round 5 (15 upheld, 1 declined) and Round 6 (6 upheld, 2 declined); user chose "Run one more review pass" (review budget reset) and launched Round 7 review.
 - 2026-11-30: Triaged Round 7 (9 upheld), Round 8 (10 upheld), and Round 9 (5 upheld, 3 rare-path accepted risks); user chose "Run one more review pass" (review budget reset) and launched Round 10 review.
+- 2026-11-30: Triaged Round 10 (6 upheld, 1 rare-path), Round 11 (4 upheld, 2 rare-paths), and Round 12 (6 upheld, 0 blocking); user chose "Run one more review pass" (review budget reset) and launched Round 13 review.
