@@ -4,10 +4,12 @@ Owned by [the repo root](../AGENTS.md). Started by an agent turn, never read as 
 The graph format and the drawing rules live in `protocol/artifacts.md`; nothing here carries
 its own copy of them except the few constants named below.
 
-The organizing idea: **the server is the one place a graph is validated, laid out and
-written, and an agent's write is held to a stricter contract than a person's.** Pages only
-render and send edits; a rule that decides whether a graph is accepted belongs in
-`server.js`, never in a page.
+The organizing idea: **the server is the one place graph validation and layout live, and
+an agent's write is held to a stricter contract than a person's.** Pages only render and
+send edits; a rule that decides whether a graph is accepted belongs in `server.js`, never
+in a page. When a lead posts a graph card, `app/card.js` reuses `server.js`'s validator and
+layout pass to write canonical positions in place for unpositioned or stacked graph files
+inside `docs/plans/<plan>/(artifacts|graphs)`.
 
 | File | Role |
 |---|---|

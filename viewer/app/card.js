@@ -319,9 +319,11 @@ function post(urlText, token, body) {
   });
 }
 
-function cardFile(card, ext) {
-  let top;
-  try { top = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { top = process.cwd(); }
+function repoTop() {
+  try { return execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return process.cwd(); }
+}
+
+function cardFile(card, ext, top = repoTop()) {
   const base = path.join(top, 'docs', 'plans', card.plan);
   if (card.kind === 'artifact') return path.join(base, 'artifacts', `${card.artifact}${ext}`);
   const legacy = path.join(base, 'graphs', `${card.graph}${ext}`);
@@ -329,17 +331,48 @@ function cardFile(card, ext) {
   return legacy;
 }
 
-function checkGraphFile(card) {
-  const filePath = cardFile(card, '.json');
-  let bytes;
-  try { bytes = fs.readFileSync(filePath); } catch { throw new Error(`graph file could not be read: ${filePath}`); }
-  const { ClientError, parseJson, validateGraph } = require('../server.js');
+function containedGraphPath(top, filePath) {
+  let realPlans;
+  let realFile;
   try {
-    validateGraph(parseJson(bytes));
+    realPlans = fs.realpathSync(path.join(top, 'docs', 'plans'));
+    realFile = fs.realpathSync(filePath);
+  } catch {
+    throw new Error(`graph file could not be read: ${filePath}`);
+  }
+  const rel = path.relative(realPlans, realFile);
+  const parts = rel.split(path.sep);
+  if (parts.length !== 3 || !parts[0] || parts[0] === '..' || !['artifacts', 'graphs'].includes(parts[1]) || !parts[2] || parts[2] === '..') {
+    throw new Error(`graph file is outside docs/plans/<plan>/artifacts or graphs: ${filePath}`);
+  }
+  if (!fs.lstatSync(filePath).isFile()) {
+    throw new Error(`graph file must be a regular file inside docs/plans/<plan>/artifacts or graphs: ${filePath}`);
+  }
+  return realFile;
+}
+
+function checkGraphFile(card) {
+  const top = repoTop();
+  const filePath = cardFile(card, '.json', top);
+  const realFile = containedGraphPath(top, filePath);
+  let bytes;
+  try { bytes = fs.readFileSync(realFile); } catch { throw new Error(`graph file could not be read: ${filePath}`); }
+  const { ClientError, parseJson, validateGraph, needsLayout, positionGraph, canonicalBytes } = require('../server.js');
+  let parsed;
+  let graph;
+  try {
+    parsed = parseJson(bytes);
+    graph = validateGraph(parsed);
   } catch (error) {
     if (!(error instanceof ClientError)) throw error;
     const ids = Array.isArray(error.extra && error.extra.ids) && error.extra.ids.length ? ` (${error.extra.ids.join(', ')})` : '';
     throw new Error(`graph file would not draw: ${error.code}${ids}: ${error.detail} See protocol/${card.kind === 'artifact' ? 'artifacts' : 'graphs'}.md; fix ${filePath} and post again`);
+  }
+  if (needsLayout(parsed)) {
+    positionGraph(graph);
+    const tmp = `${realFile}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, canonicalBytes(graph));
+    fs.renameSync(tmp, realFile);
   }
 }
 
