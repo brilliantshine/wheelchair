@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: How should the installer handle GitHub (`gh`) and Tailscale sign-ins?
-- **Context:** `install.sh --serve` needs a signed-in Tailscale tailnet (DNS name) to set up services and mappings, and wheelchair threads need `gh` signed in to open PRs. Today `install.sh` neither checks `gh` auth nor fails when Tailscale isn't signed in.
-- **Options:**
-  1. Run sign-in inline (`gh auth login`, `sudo tailscale up` on Linux / launch Tailscale app on macOS) when not yet signed in, then continue straight into `./install.sh --serve`.
-  2. Install dependencies and clone the repo, then stop with exact sign-in commands and tell the user to re-run the same one-command installer once signed in.
-- **Recommendation:** Option 1 (inline sign-in) — keeps it a single uninterrupted run for first-time users while still working cleanly if they Ctrl-C and re-run later.
-
 ### Q3: Where should the installer clone wheelchair by default?
 - **Context:** Systemd and launchd services point directly at the canonical clone path, so the one-command installer needs a predictable default folder.
 - **Options:**
@@ -48,6 +41,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 5 | Support Debian/Ubuntu (including WSL2) via `apt` and macOS via Homebrew (`brew`); on other Linux distributions, print clear manual install instructions for any missing dependencies and exit non-zero without breaking anything. | Covers the platforms wheelchair documents and tests (including macOS CI) without maintaining untested Fedora/Arch package recipes. | user |
 | 6 | Keep `install.sh --serve` exit behavior unchanged when Tailscale is missing/unauthenticated (existing fixtures `tailscale_missing` and `tailscale_empty_name` in `install/test/run.sh:577-594` rely on it), and verify Tailscale readiness in `install/bootstrap.sh` instead. | Preserves existing `install.sh` contracts while ensuring the one-command bootstrapper never silently finishes without serving. | defaulted |
 | 7 | Use `https://github.com/brilliantshine/wheelchair.git` as the default clone URL and `https://raw.githubusercontent.com/brilliantshine/wheelchair/main/install/bootstrap.sh` in the README one-liner (overridable via `WHEELCHAIR_REPO_URL` for testing/forks). | Matches `git remote get-url origin`. | defaulted |
+| 8 | Run `gh` and Tailscale sign-ins inline during the bootstrap script when not already authenticated, then continue straight into `./install.sh --serve`. | Keeps first-time setup to one uninterrupted run while still recovering cleanly if stopped and re-run. | user |
 
 ## Spec
 
@@ -62,7 +56,14 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - **macOS (Darwin):** checks for Xcode Command Line Tools (`xcode-select -p`) and Homebrew (`brew`), installing or guiding clearly if missing; installs missing `node`, `tmux`, `git`, `gh`, `python3`, `curl` via `brew install` (or upgrades `node` if < 20), and checks for Tailscale CLI or `/Applications/Tailscale.app` (installing Tailscale via Homebrew cask or guiding to the Mac app if missing).
 - **Other Linux distros:** if any required tool is missing, prints the exact missing tools and exits non-zero with a pointer to the manual README steps; if all tools are already installed, proceeds normally.
 
-*(Sign-ins and clone location to be added once Q2 and Q3 are settled.)*
+### 3. Inline sign-ins (`gh` and Tailscale)
+- **GitHub CLI (`gh`):** check `gh auth status`. If not signed in, run `gh auth login` inline (connecting stdin to `/dev/tty` when available; if non-interactive, exit non-zero telling the user to run `gh auth login` and re-run the installer).
+- **Tailscale:** check for a Tailscale DNS name (using the same `tailscale status --json` check `install.sh` uses). If not signed in / no DNS name:
+  - On Linux (including WSL2): ensure `tailscaled` is running (via `sudo systemctl enable --now tailscaled` when systemd is active), then run `sudo tailscale up` inline.
+  - On macOS: open `/Applications/Tailscale.app` if not running and prompt the user to sign in and press Enter (re-checking DNS name afterwards).
+  - Verify a Tailscale DNS name is present before running `./install.sh --serve`; if still absent, exit non-zero with clear instructions to finish Tailscale sign-in and re-run the same command.
+
+*(Clone location to be added once Q3 is settled.)*
 
 ## Accepted Risks
 
