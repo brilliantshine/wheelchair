@@ -443,6 +443,9 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|---|
+| T1 | Machine service `/v1/update/*` endpoints, detached runner `machine/update-runner.js`, docs & tests | `machine/service.js`, `machine/update-runner.js`, `machine/API.md`, `machine/AGENTS.md`, `machine/test/update.test.js` | standard (gpt / gpt-6.1-terra) | `wc-e2552a8c5239-worker` | `node --test machine/test/update.test.js`; `node --test machine/test/name-guard.test.js` | in-progress |
+| T2 | Hub `auto_update` settings, update controller, routes, scheduler, eager `--service` init, docs & tests | `viewer/app/settings.js`, `viewer/app/auto-update.js`, `viewer/app/hub.js`, `viewer/app/routes.js`, `viewer/server.js`, `viewer/AGENTS.md`, `viewer/app/API.md`, `viewer/test/app-settings.test.js`, `viewer/test/app-auto-update.test.js` | standard (gpt / gpt-6.1-terra) | `wc-e2552a8c5239-worker-2` | `node --test viewer/test/app-settings.test.js`; `node --test viewer/test/app-auto-update.test.js`; `node --test machine/test/name-guard.test.js` | in-progress |
+| T3 | Settings page Updates category UI matching mobile & desktop mockups + Playwright spec & screenshots | `viewer/pages/settings.js`, `viewer/pages/settings.css`, `viewer/test/app-updates.spec.js` | standard (claude) | — | `npm --prefix viewer run test:browser -- app-updates.spec.js`; `node --test machine/test/name-guard.test.js` | pending |
 
 ## Log
 
