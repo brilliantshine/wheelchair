@@ -21,6 +21,12 @@ verified-by:
   - round: 3
     lane: gpt / gpt-6.2-sol
     checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5)
+  - round: 4
+    lane: claude / claude-opus-5-5
+    checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5) + light (gpt / gpt-6-luna)
+  - round: 4
+    lane: gpt / gpt-6.2-sol
+    checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5) + light (gpt / gpt-6-luna)
 ---
 
 # Completion Report — Session compaction settings
@@ -98,3 +104,19 @@ All task-level targeted validations from Spec §7 were re-run by the sub-lead on
 - **Check Once Built #1:** Verified live during Attempt 3 by `wc-d1205f545b2a-verifier-6` (GPT): in an isolated live Antigravity session with a test role instruction, the hub triggered compaction at 170,465 tokens using the 160k default, and the first real turn after compaction used 12,550 tokens and followed the role instruction.
 - **R3-1 (Full-run failure in `machine/test/accounts.test.js:123`):** Updated `stop-role.json` `onTurnEnded` expectation from `{}` to `{ context_tokens: 9430 }` to match Spec §4.
 - **Validation:** `node --test machine/test/accounts.test.js machine/test/session-compaction.test.js` -> 25 passed, 0 failed.
+
+### Full run (on verified commit `61b37fbf9dd1235faaf5634130f43927e1aa948e`)
+
+`bash test-support/full-run.sh /tmp/wc-d1205f545b2a-full-run-2` (`summary.txt`):
+
+```text
+commit 61b37fbf9dd1235faaf5634130f43927e1aa948e
+suite viewer-browser exit 0 seconds 701
+suite viewer-node exit 0 seconds 183
+suite machine exit 0 seconds 197
+suite test-support exit 0 seconds 40
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 28
+suite install exit 0 seconds 64
+suite sudo-helper exit 0 seconds 10
+```
