@@ -31,6 +31,7 @@ get buried as this file grows.
 | D7 | Keep compaction silent in the background (Settings controls only; no manual Compact button on Agents and no thread chat cards). | Solves the quota burn automatically without adding manual chores or thread clutter. | user |
 | D8 | Supersedes D3: send bare `/compact` (no trailing text) to Antigravity Gemini. | Live probe against `agy` confirmed bare `/compact` writes `USER_INPUT` + `CHECKPOINT` (`status: "DONE"`) and returns cleanly to `? for shortcuts` without generating an extra reply turn, whereas `/compact <text>` triggers an unwanted `PLANNER_RESPONSE` turn immediately afterward. | defaulted |
 | D9 | Declare compaction metadata and `capabilities.runtimeCompact` on connector manifests so hub, machine, and Settings dispatch dynamically with zero hardcoded tool names outside `connectors/`. | Satisfies `connectors/README.md` dispatch rules and `machine/test/name-guard.test.js`. | review-round-1 |
+| D10 | Keep the simplified hold-until-idle compaction design (hold `session.compacting` until `compactReady` is true, cancelling with `Escape` on timeout/error) and continue plan review. | Confirmed by user after 3-round review check-in; resets review budget. | user |
 
 ## Spec
 
