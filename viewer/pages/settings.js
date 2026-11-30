@@ -1,6 +1,6 @@
 'use strict';
 
-// The Settings page: eight categories (CATEGORIES), each a column of blocks that repaint on
+// The Settings page: nine categories (CATEGORIES), each a column of blocks that repaint on
 // their own, so one block's save or timer never drops what is typed in another. Everything
 // reads from and writes to the hub's /settings routes (viewer/app/API.md); the page keeps no
 // copy of its own beyond the unsaved editor drafts.
@@ -16,6 +16,7 @@
     { key: 'threads', title: 'Threads', line: 'Display, merging, folders and permissions', lede: 'Display, merging, folders and permissions for your threads.', note: true, blocks: ['thread-view', 'permission', 'lead-names'] },
     { key: 'behavior', title: 'Agent behavior', line: 'Behavior templates and lessons learned', lede: 'How agents work, and what they have learned.', blocks: ['templates'] },
     { key: 'shared-tools', title: 'Shared tools', line: 'The project that holds tools for all your projects', lede: 'Choose the project that holds tools shared across your projects.', blocks: ['shared-tools'] },
+    { key: 'updates', title: 'Updates', line: 'Auto-update, release channel and manual updates', lede: 'Keep wheelchair up to date on the hub machine.', note: true, blocks: ['updates'] },
   ];
   // Old addresses open the category that now holds what they named.
   const ALIASES = { harnesses: 'providers', accounts: 'providers', writing: 'you', background: 'you', templates: 'behavior' };
@@ -137,10 +138,10 @@
     });
   }
 
-  const lastRev = { settings: null, diagram: null, shared_keys: null };
+  const lastRev = { settings: null, diagram: null, shared_keys: null, updates: null };
   let startupRev = null; // the revisions read as the page opened
   let revRunning = false;
-  const domainRunning = { settings: false, diagram: false, shared_keys: false };
+  const domainRunning = { settings: false, diagram: false, shared_keys: false, updates: false };
   const acknowledgeStart = (domain) => { if (lastRev[domain] === null && startupRev) lastRev[domain] = startupRev[domain]; };
 
   const renderedSlice = new Map(); // block -> what of `data` it was last painted from
@@ -195,6 +196,8 @@
   }
 
   async function pollSettings() {
+    // A detached update runner writes its result without a request, so the open tab asks on every tick.
+    if (data && section === 'updates' && !document.hidden) loadUpdates();
     if (!data || revRunning || inFlightWrites > 0) return;
     revRunning = true;
     const tickGen = localWriteGen;
@@ -220,6 +223,9 @@
     run('shared_keys', async () => {
       if (section !== 'shared-tools') { lastRev.shared_keys = rev.shared_keys; return; }
       await refreshSharedKeys(rev.shared_keys);
+    });
+    run('updates', async () => {
+      if (section !== 'updates' || await loadUpdates()) lastRev.updates = rev.updates;
     });
   }
 
@@ -249,6 +255,7 @@
       case 'lead-names': return [d.lead_name_list, d.lead_names];
       case 'templates': return [d.projects, d.multi_repo_projects, (d.templates || []).map(stripVolatileTemplate), d.lessons, d.lesson_history, d.lesson_waiting];
       case 'shared-tools': return [d.shared_tools_repo, d.saved_dirs];
+      case 'updates': return d.auto_update;
       default: return d;
     }
   }
@@ -2228,6 +2235,7 @@
   // readings in AI providers, the readings in Usage and balancing.
   function syncSection() {
     if (section === 'providers') enterHarnesses(); else stopHarnesses();
+    if (section === 'updates') enterUpdates();
     const live = section === 'providers' || section === 'usage';
     if (live && !usageTimer) usageTimer = window.wcPoller(refreshUsage, 30000);
     if (!live && usageTimer) { usageTimer.stop(); usageTimer = null; }
@@ -3450,6 +3458,292 @@
       h('div', { class: 'pt-picker' }, h('label', {}, h('span', { text: 'Machine' }), machine)), keyHost);
   }
 
+  // ---------------------------------------------------------------- Updates
+  // The status is not part of `data`: it comes from /settings/updates, read when the category
+  // opens, on every poll tick while it is open, and every few seconds while an update runs.
+
+  const UPDATES_ROUTE = '/settings/updates';
+  const UPDATE_POLL_MS = 3000;
+  const UPDATE_REQUEST_MS = 10000;
+  const UPDATE_RECONNECT_MS = 90000;
+  const NOT_SERVING = 'Auto-update requires wheelchair to run as a background service. Run ./install.sh --serve on the hub machine to enable it.';
+  const NO_RETRY = "Auto-update won't retry this version automatically — press Update now to retry.";
+  const NOT_BACK = 'Wheelchair did not come back within 90 seconds. Reload the page or check the hub machine.';
+  const up = {
+    status: null, loadError: '', actionError: '', confirm: null,
+    action: null, // 'check' or 'run' while that request is out
+    timedOut: false,
+    issued: 0, applied: 0, // an answer older than the one shown is dropped
+    loading: null, painted: '',
+  };
+  let updateWatch = null; // the restart watch, only while an update runs and the category is open
+
+  const bootOf = (status) => String(status?.updates_revision || '').split(':')[0];
+  const reconnecting = () => Boolean(updateWatch?.deadline);
+
+  async function readUpdates(signal) {
+    const res = await fetch(API + UPDATES_ROUTE, { signal });
+    if (!res.ok) throw new Error('http ' + res.status);
+    return res.json();
+  }
+
+  function applyUpdates(status, ticket) {
+    if (ticket < up.applied) return;
+    up.applied = ticket;
+    up.status = status;
+    up.loadError = '';
+    if (status.state === 'updating') {
+      up.confirm = null;
+      if (section === 'updates') startUpdateWatch();
+    }
+  }
+
+  // One read at a time unless `fresh`. Resolves false when it failed.
+  function loadUpdates({ fresh = false } = {}) {
+    if (updateWatch || up.timedOut) return Promise.resolve(true);
+    if (up.loading && !fresh) return up.loading;
+    const ticket = ++up.issued;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UPDATE_REQUEST_MS);
+    const read = (async () => {
+      try {
+        const status = await readUpdates(controller.signal);
+        if (!updateWatch) applyUpdates(status, ticket);
+        return true;
+      } catch {
+        if (!up.status) up.loadError = 'Could not reach the hub.';
+        return false;
+      } finally {
+        clearTimeout(timer);
+        if (up.loading === read) up.loading = null;
+        paintUpdates();
+      }
+    })();
+    up.loading = read;
+    return read;
+  }
+
+  function startUpdateWatch() {
+    if (updateWatch) return;
+    updateWatch = { boot: bootOf(up.status), timer: null, deadline: null, request: null };
+    updateWatch.timer = setTimeout(stepUpdateWatch, UPDATE_POLL_MS);
+  }
+
+  function stopUpdateWatch() {
+    if (!updateWatch) return;
+    clearTimeout(updateWatch.timer);
+    clearTimeout(updateWatch.deadline);
+    updateWatch.request?.abort();
+    updateWatch = null;
+  }
+
+  // The 90 seconds run only while the hub or its machine is away.
+  function armReconnect() {
+    const watch = updateWatch;
+    if (watch.deadline) return;
+    watch.deadline = setTimeout(() => {
+      if (updateWatch !== watch) return;
+      stopUpdateWatch();
+      up.timedOut = true;
+      paintUpdates();
+    }, UPDATE_RECONNECT_MS);
+  }
+
+  async function stepUpdateWatch() {
+    const watch = updateWatch;
+    const controller = new AbortController();
+    watch.request = controller;
+    const timer = setTimeout(() => controller.abort(), UPDATE_REQUEST_MS);
+    let status = null;
+    try { status = await readUpdates(controller.signal); } catch { /* restarting */ } finally { clearTimeout(timer); }
+    if (updateWatch !== watch) return;
+    if (!status || status.machine_unreachable) armReconnect();
+    else if (status.state === 'updating') {
+      clearTimeout(watch.deadline);
+      watch.deadline = null;
+      applyUpdates(status, ++up.issued);
+    } else {
+      stopUpdateWatch();
+      // A restarted viewer may serve a newer page than this one.
+      if (watch.boot && bootOf(status) !== watch.boot) { window.location.reload(); return; }
+      applyUpdates(status, ++up.issued);
+      paintUpdates();
+      return;
+    }
+    watch.timer = setTimeout(stepUpdateWatch, UPDATE_POLL_MS);
+    paintUpdates();
+  }
+
+  function enterUpdates() {
+    up.actionError = '';
+    up.confirm = null;
+    up.timedOut = false;
+    up.painted = '';
+    // Left mid-update: watch again even if the hub is away right now.
+    if (up.status?.state === 'updating') startUpdateWatch();
+    paintUpdates();
+    loadUpdates({ fresh: true });
+  }
+
+  function leaveUpdates() {
+    stopUpdateWatch();
+    up.confirm = null;
+    up.timedOut = false;
+  }
+
+  async function updateAction(action, body = {}) {
+    if (up.action) return;
+    up.action = action;
+    up.actionError = '';
+    up.confirm = null;
+    up.timedOut = false;
+    paintUpdates();
+    try {
+      const result = await request(`${UPDATES_ROUTE}/${action}`, { method: 'POST', body });
+      applyUpdates(result, ++up.issued);
+    } catch (e) {
+      if (e.status === 409 && e.body?.error === 'active_turns') up.confirm = e.body;
+      else {
+        up.actionError = e.body?.message || e.message;
+        // Still mid-update as far as we know: go back to watching for the restart.
+        if (up.status?.state === 'updating' && section === 'updates') startUpdateWatch();
+        else loadUpdates({ fresh: true });
+      }
+    } finally {
+      up.action = null;
+      paintUpdates();
+    }
+  }
+
+  async function saveUpdatePreference(patch, host) {
+    try {
+      const res = await api('/settings/preferences', { method: 'PUT', body: { auto_update: patch } });
+      data.auto_update = res.auto_update;
+      up.confirm = null;
+      up.actionError = '';
+      inlineErr(host, '');
+      repaint('updates');
+      setNote('Saved', false);
+      loadUpdates({ fresh: true });
+    } catch (e) { inlineErr(host, e.message); setNote('', false); }
+  }
+
+  function ago(iso) {
+    const then = Date.parse(iso || '');
+    if (!then) return 'never';
+    const minutes = Math.floor((Date.now() - then) / 60000);
+    if (minutes < 1) return 'just now';
+    const [count, unit] = minutes < 60 ? [minutes, 'minute'] : minutes < 1440 ? [Math.floor(minutes / 60), 'hour'] : [Math.floor(minutes / 1440), 'day'];
+    return `${count} ${unit}${count === 1 ? '' : 's'} ago`;
+  }
+
+  // The headline and the colour of its dot.
+  function updateHeadline() {
+    const s = up.status;
+    if (up.timedOut) return ['Wheelchair has not come back', 'bad'];
+    if (reconnecting()) return ['Restarting wheelchair…', 'busy'];
+    if (up.action === 'check') return ['Checking for updates…', 'busy'];
+    if (!s) return [up.loadError ? 'Update status unavailable' : 'Loading update status…', ''];
+    const target = s.target_label || s.target_sha?.slice(0, 7) || '';
+    switch (s.state) {
+      case 'up_to_date': return [s.current_label ? `Up to date · ${s.current_label}` : 'Up to date', 'good'];
+      case 'update_available': return [`Update available: ${target}`, 'warn'];
+      case 'ahead_of_release': return [`Ahead of latest release (${target})`, 'good'];
+      case 'updating': return [`Updating to ${target || 'the new version'}…`, 'busy'];
+      case 'checking': return ['Checking for updates…', 'busy'];
+      case 'error': return ['Update failed', 'bad'];
+      default: return ['Not checked yet', ''];
+    }
+  }
+
+  const updateSubtitle = () => {
+    const s = up.status;
+    if (!s) return '';
+    // A failed update's headline no longer names the target, so keep it here.
+    const target = s.state === 'error' && s.update_available && (s.target_label || s.target_sha?.slice(0, 7));
+    return `Current version: ${s.current_label || s.current_sha?.slice(0, 7) || 'unknown'} · Last checked ${ago(s.last_checked_at)}${target ? ` · Update available: ${target}` : ''}`;
+  };
+
+  const upAlert = (title, ...lines) => h('div', { class: 'alert', role: 'alert' },
+    title && h('strong', { text: title }),
+    lines.filter(Boolean).map((text) => h('p', { text })));
+
+  function updateAlerts() {
+    const s = up.status;
+    if (up.timedOut) return [upAlert('', NOT_BACK)];
+    if (reconnecting()) return [];
+    const alerts = [];
+    if (s?.serving === false) alerts.push(upAlert('', NOT_SERVING));
+    if (s?.error) {
+      const title = s.error_phase === 'check' ? 'Update check failed' : s.error_phase === 'status' ? 'Update status unavailable' : 'Update stopped';
+      const noRetry = s.enabled === true && Boolean(s.target_sha) && s.last_attempted_sha === s.target_sha;
+      alerts.push(upAlert(title, s.error, noRetry && NO_RETRY));
+    }
+    const failed = up.actionError || (!s && up.loadError);
+    if (failed && failed !== s?.error) alerts.push(upAlert('Update stopped', failed));
+    return alerts;
+  }
+
+  function updateConfirm() {
+    const count = up.confirm.count;
+    const titles = (up.confirm.threads || []).map((t) => t.title).filter(Boolean);
+    return h('div', { class: 'alert up-confirm', role: 'alert' },
+      h('strong', { text: count === 1 ? '1 agent is currently mid-turn' : `${count} agents are currently mid-turn` }),
+      titles.length > 0 && h('p', { text: `Working in: ${titles.join(', ')}` }),
+      h('p', { text: 'Updating restarts wheelchair and may interrupt that work. Wait for the turn to finish, or update now.' }),
+      h('div', { class: 'actions' },
+        h('button', { type: 'button', text: 'Cancel', 'data-focus': 'updates:cancel', onclick: () => { up.confirm = null; paintUpdates(); } }),
+        h('button', { type: 'button', class: 'primary', text: 'Update anyway', 'data-focus': 'updates:force', onclick: () => updateAction('run', { force: true }) })));
+  }
+
+  function renderUpdates() {
+    const pref = data.auto_update || { enabled: false, channel: 'release' };
+    const s = up.status;
+    const toggle = h('button', {
+      type: 'button', role: 'switch', class: 'up-switch', 'aria-checked': String(pref.enabled), 'aria-label': 'Auto-update', 'data-focus': 'updates:enabled',
+      onclick: () => saveUpdatePreference({ enabled: !data.auto_update?.enabled }, toggle.closest('.row-line')),
+    });
+    const channel = h('div', { class: 'seg-radio', role: 'radiogroup', 'aria-label': 'Update channel' },
+      [['main', 'Main (latest changes)'], ['release', 'Releases only']].map(([value, text]) => h('button', {
+        type: 'button', role: 'radio', 'aria-checked': String(pref.channel === value), text, 'data-focus': `updates:channel:${value}`,
+        onclick: () => { if (data.auto_update?.channel !== value) saveUpdatePreference({ channel: value }, channel.closest('.row-line')); },
+      })));
+    const setting = (cls, title, hint, control) => h('div', { class: 'row-line' + cls },
+      h('div', { class: 'what' }, h('strong', { text: title }), h('span', { class: 'hint', text: hint })),
+      h('div', { class: 'ctl' }, control));
+
+    const [headline, tone] = updateHeadline();
+    // After the 90 seconds both buttons come back, whatever the last answer said.
+    const busy = !up.timedOut && (Boolean(up.action) || reconnecting() || s?.state === 'checking' || s?.state === 'updating');
+    const noTarget = !up.timedOut && Boolean(s?.ahead_of_release) && !s.update_available;
+    const status = h('div', { class: 'box' }, h('div', { class: 'status' },
+      h('div', { class: 'status-title', role: 'status' }, h('span', { class: 'up-dot ' + tone, 'aria-hidden': 'true' }), headline),
+      s && h('div', { class: 'status-sub', text: updateSubtitle() }),
+      s?.note && h('div', { class: 'status-sub up-note', text: s.note }),
+      s?.pending_auto_update && h('div', { class: 'status-sub', text: 'Waiting for active turns to finish' }),
+      h('div', { class: 'actions' },
+        h('button', { type: 'button', class: 'primary', text: 'Update now', 'data-focus': 'updates:run', disabled: busy || noTarget || (!up.timedOut && s?.serving === false), onclick: () => updateAction('run') }),
+        h('button', { type: 'button', class: 'link', text: 'Check now', 'data-focus': 'updates:check', disabled: busy, onclick: () => updateAction('check') }),
+        up.timedOut && h('button', { type: 'button', text: 'Reload page', 'data-focus': 'updates:reload', onclick: () => window.location.reload() }))));
+
+    up.painted = updatesKey();
+    return h('div', { class: 'models' },
+      h('section', { 'aria-labelledby': 'update-settings-heading' }, h('h2', { id: 'update-settings-heading', text: 'Update settings' }), rows(
+        setting(' up-switch-row', 'Auto-update', 'Checks hourly and installs when no agent is mid-turn. When off, use Update now.', toggle),
+        setting('', 'Update channel', 'If you switch to Releases while ahead of the latest release, wheelchair waits for the next newer release.', channel))),
+      h('section', { 'aria-labelledby': 'update-status-heading' }, h('h2', { id: 'update-status-heading', text: 'Update status' }),
+        updateAlerts(), status, up.confirm && updateConfirm()));
+  }
+
+  // Everything the block shows, so a poll that changed nothing leaves its buttons alone.
+  function updatesKey() {
+    const { busy, updates_revision: revision, updated_at: updated, last_checked_at: checked, ...shown } = up.status || {};
+    return stable([data.auto_update, shown, updateSubtitle(), updateHeadline(), reconnecting(), up.timedOut, up.action, up.actionError, up.loadError, up.confirm]);
+  }
+  function paintUpdates() {
+    if (section === 'updates' && data && updatesKey() !== up.painted) repaint('updates');
+  }
+
   const BLOCKS = {
     name: renderName, writing: renderWriting, diagrams: renderDiagrams, enter: renderEnter,
     theme: () => window.wcThemeEditor.render(),
@@ -3459,7 +3753,7 @@
     agents: renderAgents, ladders: renderLadders, tiers: renderTiers, escalation: renderEscalation, assistants: renderAssistants,
     conversations: renderConversations,
     'thread-view': renderThreadView, permission: renderPermission, 'lead-names': renderLeadNames,
-    templates: renderTemplates, 'shared-tools': renderSharedTools,
+    templates: renderTemplates, 'shared-tools': renderSharedTools, updates: renderUpdates,
   };
   const blockHost = (name) => panel.querySelector(`.block[data-block="${name}"]`);
 
@@ -3598,6 +3892,7 @@
     document.querySelector('.settings').classList.toggle('at-root', root);
     if (leaving) {
       if (section === 'you') { discardBackground(); window.wcThemeEditor.discard(); }
+      if (section === 'updates') leaveUpdates();
       deferredBlocks.clear();
       quietDeferred.clear();
       for (const name of [...staleBlocks]) if (!blockDirty(name)) staleBlocks.delete(name);

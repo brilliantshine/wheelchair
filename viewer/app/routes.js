@@ -588,9 +588,24 @@ async function handleSettings(hub, request, response, url, bits, body) {
     }
     return send(response, 200, { models: await settings.models(hub), heads_up: await settings.headsUp(hub) });
   }
+  if (bits[1] === 'updates') {
+    const updates = require('./auto-update.js');
+    if (bits.length === 2 && request.method === 'GET') return send(response, 200, await updates.status(hub));
+    if (bits.length === 3 && request.method === 'POST' && bits[2] === 'check') { const result = await updates.check(hub); return send(response, result.status, result.body); }
+    if (bits.length === 3 && request.method === 'POST' && bits[2] === 'run') {
+      if (body.force !== undefined && typeof body.force !== 'boolean') throw appError(400, 'force must be a boolean');
+      const result = await updates.run(hub, body.force === true); return send(response, result.status, result.body);
+    }
+  }
   if (bits[1] === 'preferences' && request.method === 'PUT') {
-    let beforeAssistant, beforeProjectLeads;
+    let beforeAssistant, beforeProjectLeads, beforeAutoUpdate;
     const value = await settings.update(hub, async (value) => {
+      beforeAutoUpdate = { ...value.auto_update };
+      if (body.auto_update !== undefined) {
+        const update = body.auto_update;
+        if (!update || typeof update !== 'object' || Object.getPrototypeOf(update) !== Object.prototype || Object.keys(update).some(key => !['enabled', 'channel'].includes(key)) || (Object.hasOwn(update, 'enabled') && typeof update.enabled !== 'boolean') || (Object.hasOwn(update, 'channel') && !['main', 'release'].includes(update.channel))) throw appError(400, 'invalid auto_update');
+        Object.assign(value.auto_update, update);
+      }
       beforeAssistant = value.assistant;
       beforeProjectLeads = value.project_leads;
       if (body.lead_names !== undefined) {
@@ -688,13 +703,15 @@ async function handleSettings(hub, request, response, url, bits, body) {
       if (body.lead_tier_notice_dismissed !== undefined) { if (typeof body.lead_tier_notice_dismissed !== 'boolean') throw appError(400, 'lead_tier_notice_dismissed must be a boolean'); value.lead_tier_notice_dismissed = body.lead_tier_notice_dismissed; }
       guardLeadLadder(value);
     });
+    if (value.auto_update.enabled !== beforeAutoUpdate.enabled || value.auto_update.channel !== beforeAutoUpdate.channel) hub.bumpSettingsRevision('updates');
+    if (body.auto_update?.enabled === false) require('./auto-update.js').pending(hub, false);
     let assistantError;
     if (value.project_leads !== beforeProjectLeads) await projectLead.change(hub, value.project_leads === 'on');
     if (value.assistant !== beforeAssistant) {
       try { await require('./assistant.js').change(hub, value.assistant === 'on'); }
       catch (error) { if (!error.assistantStart) throw error; assistantError = error.message; }
     }
-    return send(response, 200, { ...(assistantError ? { assistant_error: assistantError } : {}), assistant: value.assistant, project_leads: value.project_leads, lead_name_list: value.lead_name_list, lead_names: value.lead_names, permission_mode: value.permission_mode, codex_mode: value.codex_mode, shared_tools_repo: value.shared_tools_repo, aside_access: value.aside_access, auto_merge: value.auto_merge, auto_merge_delete_branch: value.auto_merge_delete_branch, tool_steps: value.tool_steps, compaction_limits: value.compaction_limits, review_families: value.review_families, other_agents: value.other_agents, provider_orders: value.provider_orders, lead_tier_notice_dismissed: value.lead_tier_notice_dismissed, default_project_folder: value.default_project_folder, user_name: value.user_name, escalation: value.escalation, escalation_text: settings.escalationSentences(value.escalation).join('\n') });
+    return send(response, 200, { ...(assistantError ? { assistant_error: assistantError } : {}), auto_update: value.auto_update, assistant: value.assistant, project_leads: value.project_leads, lead_name_list: value.lead_name_list, lead_names: value.lead_names, permission_mode: value.permission_mode, codex_mode: value.codex_mode, shared_tools_repo: value.shared_tools_repo, aside_access: value.aside_access, auto_merge: value.auto_merge, auto_merge_delete_branch: value.auto_merge_delete_branch, tool_steps: value.tool_steps, compaction_limits: value.compaction_limits, review_families: value.review_families, other_agents: value.other_agents, provider_orders: value.provider_orders, lead_tier_notice_dismissed: value.lead_tier_notice_dismissed, default_project_folder: value.default_project_folder, user_name: value.user_name, escalation: value.escalation, escalation_text: settings.escalationSentences(value.escalation).join('\n') });
   }
   if (bits[1] === 'saved-dirs' && bits.length === 2 && request.method === 'POST') {
     const result = await addSavedDir(hub, body);
