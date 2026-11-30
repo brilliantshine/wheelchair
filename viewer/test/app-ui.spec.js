@@ -322,6 +322,13 @@ test.describe('Projects and Agents at desktop width', () => {
     // A page title that itself starts with a number in brackets is kept whole.
     await page.evaluate(() => { document.title = '(7) Release notes'; });
     await expect(page).toHaveTitle('(2) (7) Release notes');
+    // A page that renames itself to exactly the counted form keeps that name, and an unusual
+    // space in a title does not make the prefix repeat.
+    await page.evaluate(() => { document.title = '(2) Release notes'; });
+    await expect(page).toHaveTitle('(2) (2) Release notes');
+    await page.evaluate(() => { document.title = 'Release\u00a0notes'; });
+    await page.waitForTimeout(200);
+    expect(await page.title()).toBe('(2) Release\u00a0notes');
     await noSideScroll(page);
   });
 

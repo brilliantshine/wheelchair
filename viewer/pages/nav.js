@@ -127,21 +127,22 @@
   // the icon; with nothing waiting, the plain title and the normal icon. Pages set their own
   // title (thread name, document name), so the prefix is re-applied whenever the title changes.
   let tabNeeds = 0;
-  // The page's own title, and the last title this code wrote: any other title is the page's,
-  // kept as it is (a thread may itself be named "(7) Release notes").
+  // The page's own title. Only the page changes it: this code's own writes are dropped from the
+  // observer's queue right after they are made, so nothing compares title text.
   let baseTitle = document.title;
-  let lastWritten = null;
+  const titleEl = document.querySelector('title');
+  const titleObserver = titleEl && window.MutationObserver
+    ? new MutationObserver(() => { baseTitle = document.title; applyTabTitle(); })
+    : null;
+  if (titleObserver) titleObserver.observe(titleEl, { childList: true, characterData: true, subtree: true });
   const iconLink = document.querySelector('link[rel="icon"]');
   const plainIcon = iconLink ? iconLink.getAttribute('href') : null;
   const dotIcon = plainIcon && plainIcon.includes('</svg>')
     ? plainIcon.replace('</svg>', "<circle cx='51' cy='13' r='12' fill='%23e5484d' stroke='%2314161a' stroke-width='3'/></svg>")
     : null;
   function applyTabTitle() {
-    if (document.title !== lastWritten) baseTitle = document.title;
-    const want = (tabNeeds ? '(' + tabNeeds + ') ' : '') + baseTitle;
-    // document.title reads back with spaces collapsed and trimmed; compare against that form.
-    lastWritten = want.replace(/\s+/g, ' ').trim();
-    if (document.title !== want) document.title = want;
+    document.title = (tabNeeds ? '(' + tabNeeds + ') ' : '') + baseTitle;
+    if (titleObserver) titleObserver.takeRecords();
   }
   function showTabNeeds(n) {
     tabNeeds = n;
@@ -150,10 +151,6 @@
       const want = n ? dotIcon : plainIcon;
       if (iconLink.getAttribute('href') !== want) iconLink.setAttribute('href', want);
     }
-  }
-  const titleEl = document.querySelector('title');
-  if (titleEl && window.MutationObserver) {
-    new MutationObserver(applyTabTitle).observe(titleEl, { childList: true, characterData: true, subtree: true });
   }
 
   async function refreshSessions() {
