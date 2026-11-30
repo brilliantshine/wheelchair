@@ -297,9 +297,34 @@ test.describe('phone', () => {
     const badges = page.locator('#chat .card-done .mr-pr .badge');
     await expect(badges).toHaveText(['1 · Ready', '2 · Waiting', '3 · Waiting']);
 
-    await ctx.patch(id, (t) => { t.pr_states = { [PRS[0].pr_url]: 'MERGED', [PRS[1].pr_url]: 'OPEN' }; });
+    // The hub exposes pr_states only when they were read for the current done card's head.
+    await ctx.patch(id, (t) => {
+      t.pr_states = { [PRS[0].pr_url]: 'MERGED', [PRS[1].pr_url]: 'OPEN' };
+      t.pr_states_head = doneCard().head;
+    });
     await expect(badges).toHaveText(['1 · Merged', '2 · Ready', '3 · Waiting'], { timeout: 15000 });
     await expect(page.locator('#chat .card-merged')).toHaveCount(0);
+  });
+
+  test('a pull request closed without merging shows Closed, never Ready or checks passed', async ({ page }) => {
+    const group = await makeGroup('Acme Platform', 'api');
+    const id = await makeThread(group, { slug: 'notification-preferences' });
+    await ctx.patch(id, (t) => { t.cards.push(doneCard()); });
+    await open(page, `/app/thread?id=${id}`);
+    const rows = page.locator('#chat .card-done .mr-pr');
+    await expect(rows.locator('.badge')).toHaveText(['1 · Ready', '2 · Waiting', '3 · Waiting']);
+
+    await ctx.patch(id, (t) => {
+      t.pr_states = { [PRS[0].pr_url]: 'MERGED', [PRS[1].pr_url]: 'OPEN', [PRS[2].pr_url]: 'OPEN' };
+      t.pr_states_head = doneCard().head;
+    });
+    await expect(rows.locator('.badge')).toHaveText(['1 · Merged', '2 · Ready', '3 · Waiting'], { timeout: 15000 });
+    // Closing it changes no merged repo, and the open page must still redraw.
+    await ctx.patch(id, (t) => { t.pr_states[PRS[1].pr_url] = 'CLOSED'; });
+    await expect(rows.locator('.badge')).toHaveText(['1 · Merged', '2 · Closed', '3 · Waiting'], { timeout: 15000 });
+    await expect(rows.nth(1).locator('.badge')).toHaveClass('badge bad');
+    await expect(rows.nth(1).locator('.mr-pr-detail')).toHaveText('Closed on GitHub');
+    await expect(rows.nth(1)).not.toContainText(/Ready|checks passed/);
   });
 });
 
