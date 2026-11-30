@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: "claude / claude-opus-5-5"
     checks: "gpt / gpt-6.1-terra, gpt-6-luna"
+  - round: 2
+    lane: "claude / claude-opus-5-5"
+    checks: "gpt / gpt-6.1-terra, gpt-6-luna"
 ---
 
 # Completion Report — Antigravity aside support
@@ -82,3 +85,13 @@ All targeted validation commands passed:
   - Updated `PLAN.md` Decision 9 and Spec §§3.2, 4.4–4.5 to pass `context.message` to `asideArgv`, pass `-p=<text>` in `connectors/agy/machine.js`, and close stdin empty from `asideMessage`.
   - Updated `machine/lib/aside-turns.js:124`, `connectors/agy/machine.js:94-100`, `connectors/README.md:134-141`, and `machine/test/aside-turns.test.js` (stub now enforces real `-p=<text>` rule, rejects bare `-p` followed by another flag, asserts empty stdin, and tests leading-hyphen prompts).
 - **Validation**: `node --test machine/test/connectors-contract.test.js machine/test/char-lib-basics.test.js machine/test/name-guard.test.js machine/test/aside-turns.test.js machine/test/adapters-loaded.test.js` — 22/22 passed.
+
+### Remediation 2
+
+- **Gap from full run on commit `25cc69da` (after verification attempt 2 passed)**: `viewer/test/app-snapshot.test.js:76:1` (`list matches the captured response without rereading unchanged files`) failed because `viewer/app/routes.js:779` unconditionally added `asides: []` to threads whose stored record had no `asides` property (`viewer/app/routes.js:1003` had the same pattern).
+- **Fix (R2, `standard / gpt-6.1-terra`, commit `6853de8a`)**:
+  - Updated `viewer/app/routes.js:779` and `viewer/app/routes.js:1003` to only map `asides` through `publicAside` when `record.asides` / `thread.asides` is present, preserving absent `asides`.
+  - Also aligned the three remaining stale "stdin" wording references in `PLAN.md` (Overview diagram, §6.3, Check Once Built #1) with Decision 9 (`-p=<text>`).
+- **Validation**:
+  - `node --test viewer/test/app-snapshot.test.js viewer/test/app-asides.test.js viewer/test/char-hub-dispatch.test.js viewer/test/minimal-manifest.test.js` — 44/44 passed.
+  - `node --test machine/test/name-guard.test.js` — 2/2 passed.
