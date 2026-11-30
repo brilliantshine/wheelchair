@@ -12,11 +12,6 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Overlap with e2552a8c5239 (Auto-update setting): both threads touch Settings and machine/service.js
-- **Context:** `Auto-update setting` (`e2552a8c5239`, currently planning) is adding its own `auto_update` preference fields, update routes, an Updates section in Settings, and `machine/service.js` hooks. It is not refactoring shared Settings infrastructure or touching `connectors/`. Both threads edit `viewer/app/settings.js`, `viewer/app/routes.js`, `viewer/pages/settings.js`, and `machine/service.js` for independent features.
-- **Options:** Keep the plan as it is (separate fields/sections; normal merge), or change this plan (e.g., leave Settings UI out of this plan for a follow-up).
-- **Recommendation:** Keep the plan as it is — the two features touch separate fields and sections.
-
 ### Q2: Which agent roles should use the compaction limit?
 - **Context:** Long-lived sessions (`lead`, `sub-lead`, `project-lead`, `assistant`) stay alive for hours and cross 200k routinely. Short-lived sessions (`worker`, `reviewer`, `verifier`, `mapper`, `designer`) finish a single task and exit, though heavy ones can occasionally grow large too.
 - **Options:**
@@ -47,6 +42,7 @@ get buried as this file grows.
 | D2 | Trigger Antigravity Gemini compaction only between turns when the session is idle and unheld, before delivering the next queued message, with a per-session cooldown/loop guard if context does not shrink below the threshold. | Avoids interrupting active tool loops, racing with incoming messages, or infinite compact loops. | defaulted |
 | D3 | Pass a short preservation hint to Antigravity `/compact` (keep open card IDs, plan status, active branch/task state, and role prompt path) so compacted sessions keep thread state and re-read their role prompt if needed. | Preserves wheelchair coordination state across compaction without modifying role prompt files. | defaulted |
 | D4 | Use per-tool compaction token limits in Settings: Antigravity Gemini defaults to `160000` (160k); Claude and Codex default to `null` (tool default) until configured. Each tool can be cleared/set to tool default or given an explicit token limit. | Gemini is the only tool crossing a 200k pricing cliff today; per-tool limits let Claude and Codex stay on defaults or use their own caps without being forced to 160k. | user |
+| D5 | Overlap with e2552a8c5239: keep this plan as it is; shared work is editing Settings (`viewer/app/settings.js`, `viewer/app/routes.js`, `viewer/pages/settings.js`) and `machine/service.js`, which e2552a8c5239 is doing only for its own `auto_update` fields and Updates section (not compaction or shared Settings refactoring) (overlap card 35b2085b-d57f-44b6-9968-35c87638bf10). | Both features add independent fields and sections with no behavioral overlap. | user |
 
 ## Spec
 
