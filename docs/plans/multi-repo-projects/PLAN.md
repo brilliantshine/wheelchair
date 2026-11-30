@@ -462,7 +462,9 @@ get buried as this file grows.
 | mechanics | major | `merged` card poller deduplicating by `merge_noticed_url` misses an after-done fix adding a PR in a secondary repo | upheld | Deduplicated multi-repo merge notices by `done.head` (full `done.prs` composite head) in Spec §3 |
 | mechanics | minor | `views.js:43-48,119-136` `readStatus` lookup omitted from `primaryRepo(thread)` routing list | upheld | Added `views.js:43-48,119-136` (`readStatus`) to `primaryRepo(thread)` routing in Spec §2 |
 
-### Round 10 — pending user budget decision
+### Round 10 — 2026-11-30
+
+**Lanes:** pending launch.
 
 **Changed since Round 9:**
 - Spec §2: added `views.js:43-48,119-136` (`readStatus`) to `primaryRepo(thread)` routing.
@@ -493,3 +495,4 @@ get buried as this file grows.
 - 2026-11-29: User chose "Run another review pass" (review budget reset); launched Round 4 review.
 - 2026-11-30: Triaged Round 4 (11 findings, all upheld), updated Spec, and launched Round 5 review.
 - 2026-11-30: Triaged Round 5 (15 upheld, 1 declined) and Round 6 (6 upheld, 2 declined); user chose "Run one more review pass" (review budget reset) and launched Round 7 review.
+- 2026-11-30: Triaged Round 7 (9 upheld), Round 8 (10 upheld), and Round 9 (5 upheld, 3 rare-path accepted risks); user chose "Run one more review pass" (review budget reset) and launched Round 10 review.
