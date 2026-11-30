@@ -1775,20 +1775,21 @@
       .filter((c) => c.kind in order && sinceImport(c.created_at || c.at)).sort((a, b) => order[a.kind] - order[b.kind]);
     pinnedEl.classList.toggle('folded', pinsFolded);
     const summary = packageSummaries.find(x => x.id === id);
+    let roadmap = null;
     if (summary?.package) {
-      const roadmap = el('div', 'card package-roadmap'); const heading = el('div', 'package-roadmap-heading'); heading.append(el('h3', '', 'Roadmap'), el('span', 'dim', summary.package.items.filter(i => ['merged', 'archived'].includes(i.state)).length + ' of ' + summary.package.items.length + ' done')); roadmap.append(heading, el('div', 'dim', 'Members in roadmap order'));
+      roadmap = el('div', 'card package-roadmap'); const heading = el('div', 'package-roadmap-heading'); heading.append(el('h3', '', 'Roadmap'), el('span', 'dim', summary.package.items.filter(i => ['merged', 'archived'].includes(i.state)).length + ' of ' + summary.package.items.length + ' done')); roadmap.append(heading, el('div', 'dim', 'Members in roadmap order'));
       for (const [index, item] of summary.package.items.entries()) {
         const member = packageSummaries.find(x => x.id === item.thread_id);
         const state = item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : ({not_started:'Not started', stopped:'Stopped', merged:'Merged', archived:'Archived'})[item.state] || (member?.done_card ? 'Done' : packageStages[item.thread_id] || ({building:'Building', verifying:'Verifying', verified:'Verified'})[member?.progress_stage] || 'Idea');
         const row = el('div', 'package-roadmap-row'); row.append(el('span', 'package-roadmap-number', String(index + 1).padStart(2, '0')), el('span', 'package-roadmap-title', item.title), el('span', 'dim', state));
         if (item.thread_id) { const link = el('a', '', 'Open'); link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.thread_id); row.appendChild(link); } roadmap.appendChild(row);
-      } pinnedEl.appendChild(roadmap);
+      }
     }
-    if (!pins.length) return;
+    if (!pins.length && !roadmap) return;
     const bar = el('div', 'pin-bar');
     const label = el('span', 'pin-bar-label');
     label.appendChild(icon(ICON.pin, 12));
-    label.appendChild(document.createTextNode(pinsFolded ? ' ' + pins.map(pinLabel).join(' · ') : ' Pinned'));
+    label.appendChild(document.createTextNode(pinsFolded ? ' ' + [...(roadmap ? ['Roadmap'] : []), ...pins.map(pinLabel)].join(' · ') : ' Pinned'));
     const toggle = button(pinsFolded ? 'Show' : 'Hide', 'link pin-toggle', () => {
       pinsFolded = !pinsFolded;
       try { localStorage.setItem(PINS_KEY, pinsFolded ? '1' : '0'); } catch (e) { /* this page only */ }
@@ -1798,6 +1799,7 @@
     bar.append(label, toggle);
     pinnedEl.appendChild(bar);
     if (pinsFolded) return;
+    if (roadmap) pinnedEl.appendChild(roadmap);
     const list = el('div', 'pin-list');
     for (const live of pins) { const n = renderCard(live); if (n) list.appendChild(n); }
     pinnedEl.appendChild(list);

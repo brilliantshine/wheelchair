@@ -387,3 +387,5 @@ html[data-theme-mode="light"] .activity-trail { stroke-opacity: .75; }
  .agents-package-tree .agents-sizer > .agents-branch > .agents-children { display: grid; grid-template-columns: repeat(3, 190px); gap: 12px; }
  .agents-package-tree .agents-sizer > .agents-branch > .agents-children > .agents-branch:before, .agents-package-tree .agents-sizer > .agents-branch > .agents-children > .agents-branch:after { display: none; }
 }
+
+@media (max-width: 899px) { .agents-layout.package-item-selected .agents-side { display: block; } }

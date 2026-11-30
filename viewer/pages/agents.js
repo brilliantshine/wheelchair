@@ -209,7 +209,7 @@
         const wrap = el('div', 'agents-branch');
         const card = button('', () => {
           tree.querySelectorAll('.agents-box.selected').forEach(n => n.classList.remove('selected'));
-          card.classList.add('selected');
+          card.classList.add('selected'); root.classList.add('package-item-selected');
           const side = root.querySelector('.agents-side'); if (side) { side.replaceChildren(el('div', 'agents-role', 'Package item'), el('h2', '', item.title), el('p', 'agents-side-status', itemLabel(item))); }
         }, 'agents-box package-item');
         card.dataset.thread = item.thread_id || ''; card.dataset.archived = String(item.archived); card.dataset.lead = item.lead_name || '';
