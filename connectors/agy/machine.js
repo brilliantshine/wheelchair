@@ -94,9 +94,10 @@ module.exports = {
   asideArgv(input, context) {
     const model = context.prepared?.agyLaunchModel ?? input.model;
     const effort = context.prepared?.agyLaunchEffort ?? input.effort;
-    return ['agy', '-p', '--output-format', 'json', '--disable-slash-commands', '--settings', JSON.stringify({ trustedWorkspaces: [input.cwd] }), '--dangerously-skip-permissions', ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []), ...(input.mode === 'resume' ? ['--conversation', input.from] : [])];
+    const text = input.mode === 'fork' ? `${context.prompt}\n\n${context.message}` : context.message;
+    return ['agy', `-p=${text}`, '--output-format', 'json', '--disable-slash-commands', '--settings', JSON.stringify({ trustedWorkspaces: [input.cwd] }), '--dangerously-skip-permissions', ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []), ...(input.mode === 'resume' ? ['--conversation', input.from] : [])];
   },
-  asideMessage(input, prompt, message) { return input.mode === 'fork' ? `${prompt}\n\n${message}` : message; },
+  asideMessage() { return ''; },
   asideResult(input, result) {
     const parsed = parseAgyJson(result.out);
     const limit = /quota|rate.?limit|resource.?exhausted|429/i.test([parsed?.error, result.err, result.out].filter(Boolean).join('\n'));

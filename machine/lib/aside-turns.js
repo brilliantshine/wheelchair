@@ -121,7 +121,7 @@ class AsideTurns {
       const servers = prepared.servers || [];
       if (t.state !== 'running') return;
       const message = i.access ? `${i.prompt}\n\nYour access is ${i.access}.` : i.prompt;
-      const r = await runChild(adapter.asideArgv(i, { prompt, servers, prepared }), adapter.asideMessage ? adapter.asideMessage(i, prompt, message) : message, onSpawn);
+      const r = await runChild(adapter.asideArgv(i, { prompt, message, servers, prepared }), adapter.asideMessage ? adapter.asideMessage(i, prompt, message) : message, onSpawn);
       if (t.state !== 'running') return;
       const result = adapter.asideResult(i, { ...r, out: redact(adapter, r.out), err: redact(adapter, r.err) });
       if (result.reply !== undefined) result.reply = redact(adapter, result.reply);

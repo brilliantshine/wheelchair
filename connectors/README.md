@@ -136,7 +136,7 @@ capability a tool also supplies: `asideModel`, a RegExp the requested model must
 `asideNewId` (true when a fork needs a fresh session id); `asideResult(input, result)` to
 turn the child's output into `{ state, reply, conversation_id, limit }` or a failure;
 and optionally `asidePrepare(runChild, onSpawn, input)`, `asideMessage(input, prompt, message)` and
-`asideProblem(problem, cli)`. The third `asidePrepare` argument is the turn input; its returned object is available as `context.prepared` in `asideArgv(input, context)`. Manifest flags `asideRequiresFullAccess` and `asideSeedContext` default to false: the former requires Full access, and the latter requests main-thread context for a fresh aside. Both are allowed only with the aside capability. Replies, stderr and failures pass through the tool's `redact`
+`asideProblem(problem, cli)`. `asideArgv(input, context)` receives `context.prompt`, `context.message`, `context.servers` and `context.prepared`. The third `asidePrepare` argument is the turn input; its returned object is available as `context.prepared` in `asideArgv(input, context)`. Manifest flags `asideRequiresFullAccess` and `asideSeedContext` default to false: the former requires Full access, and the latter requests main-thread context for a fresh aside. Both are allowed only with the aside capability. Replies, stderr and failures pass through the tool's `redact`
 when it has one.
 
 ### How a turn ends
