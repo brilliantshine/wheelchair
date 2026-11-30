@@ -331,6 +331,23 @@ New tests, each run on its own:
 | mechanics | blocking | Agents payload cannot render not-started/waiting nodes | upheld | S10 |
 | mechanics | major | `?lead=` ignores leads ended before today | upheld | S10 resolution rule |
 
+### Round 2 — 2026-11-30
+
+**Lanes:** intent: pending; mechanics: pending; cross-family: pending.
+
+**Changed since Round 1:**
+- S1/S3/S4: roadmap revisions (`rev`, `confirmed_rev`), confirmation via a `question` card with `roadmap_rev`, `status` action, restart rule.
+- S4: machine relay `/v1/agent/package`; `open` is retryable (`context_delivered_at`), checks archived prerequisites with gh; roadmap file cannot set `thread`; package `message` action dropped.
+- S3.6: coordinator acts only on Collin's explicit request.
+- S5: finish predicate recomputed on every change; reopens when items are added.
+- S7: coordinator archive refused while unfinished.
+- S8/S9: "Waiting on #n", no links on not-started rows, Files panel note.
+- S10: `package_items` for every item; double-click rules; `?lead=` resolves against all returned leads.
+- S2: a package can start any time before building (Decision 19), separate package-offer count, refused after a sub-lead started.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
