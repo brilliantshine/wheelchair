@@ -316,6 +316,19 @@ test.describe('Projects and Agents at desktop width', () => {
     await expect(page.locator('#app-nav .hubline')).toContainText('hub');
     await expect(page.locator('#app-nav .seg a', { hasText: 'Agents' }).locator('.count')).toHaveText(/\d+/);
     await expect(page.locator('#app-nav .needs-count')).toContainText('2');
+    // The browser tab carries the same count and a dot on the icon.
+    await expect(page).toHaveTitle('(2) Projects');
+    expect(await page.locator('link[rel="icon"]').getAttribute('href')).toContain('e5484d');
+    // A page title that itself starts with a number in brackets is kept whole.
+    await page.evaluate(() => { document.title = '(7) Release notes'; });
+    await expect(page).toHaveTitle('(2) (7) Release notes');
+    // A page that renames itself to exactly the counted form keeps that name, and an unusual
+    // space in a title does not make the prefix repeat.
+    await page.evaluate(() => { document.title = '(2) Release notes'; });
+    await expect(page).toHaveTitle('(2) (2) Release notes');
+    await page.evaluate(() => { document.title = 'Release\u00a0notes'; });
+    await page.waitForTimeout(200);
+    expect(await page.title()).toBe('(2) Release\u00a0notes');
     await noSideScroll(page);
   });
 

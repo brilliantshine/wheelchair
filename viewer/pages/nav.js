@@ -119,7 +119,38 @@
       needsN.textContent = String(n);
       needs.setAttribute('aria-label', 'Needs you: ' + n);
       needs.className = 'needs-count' + (n ? '' : ' none');
+      showTabNeeds(n);
     } catch (e) { /* keep the last count */ }
+  }
+
+  // The browser tab shows the Needs you count: "(2) " before the page's own title and a dot on
+  // the icon; with nothing waiting, the plain title and the normal icon. Pages set their own
+  // title (thread name, document name), so the prefix is re-applied whenever the title changes.
+  let tabNeeds = 0;
+  // The page's own title. Only the page changes it: this code's own writes are dropped from the
+  // observer's queue right after they are made, so nothing compares title text.
+  let baseTitle = document.title;
+  const titleEl = document.querySelector('title');
+  const titleObserver = titleEl && window.MutationObserver
+    ? new MutationObserver(() => { baseTitle = document.title; applyTabTitle(); })
+    : null;
+  if (titleObserver) titleObserver.observe(titleEl, { childList: true, characterData: true, subtree: true });
+  const iconLink = document.querySelector('link[rel="icon"]');
+  const plainIcon = iconLink ? iconLink.getAttribute('href') : null;
+  const dotIcon = plainIcon && plainIcon.includes('</svg>')
+    ? plainIcon.replace('</svg>', "<circle cx='51' cy='13' r='12' fill='%23e5484d' stroke='%2314161a' stroke-width='3'/></svg>")
+    : null;
+  function applyTabTitle() {
+    document.title = (tabNeeds ? '(' + tabNeeds + ') ' : '') + baseTitle;
+    if (titleObserver) titleObserver.takeRecords();
+  }
+  function showTabNeeds(n) {
+    tabNeeds = n;
+    applyTabTitle();
+    if (iconLink && dotIcon) {
+      const want = n ? dotIcon : plainIcon;
+      if (iconLink.getAttribute('href') !== want) iconLink.setAttribute('href', want);
+    }
   }
 
   async function refreshSessions() {
@@ -168,7 +199,14 @@
   refreshSessions();
   refreshAlert();
   setInterval(refreshAlert, 300000);
-  window.wcPoller(refreshNeeds, 10000);
+  // Not wcPoller: the count must keep updating while the tab is in the background, since that is
+  // when the tab title and icon are the only signal. Every 10 s visible, every 30 s hidden.
+  let needsTicks = 0;
+  setInterval(() => {
+    needsTicks += 1;
+    if (document.visibilityState === 'visible' || needsTicks % 3 === 0) refreshNeeds();
+  }, 10000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshNeeds(); });
   window.wcPoller(refreshSessions, 10000);
 
   // The conversation pop-up (assistant-popup.*): the assistant when it is on, and on a project
