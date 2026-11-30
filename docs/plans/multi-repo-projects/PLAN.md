@@ -401,7 +401,9 @@ get buried as this file grows.
 | mechanics | major | `done` gate does not compare PR head against unpushed local worktree commits (`pr-gate.js:8-15`) | declined | Pre-existing single-repo behavior: `viewer/app/pr-gate.js:8-30` validates GitHub PR readiness at `done.head` without comparing against unpushed local commits; `changed-repos` already ensures every changed repo is listed |
 | mechanics | major | Retaining member worktrees after failed WIP commit doesn't add UI Archive retry (`threads.js:267-294`) | declined | Pre-existing single-repo behavior: `viewer/app/threads.js:267-284` blocks UI archiving only for `rebase in progress` or `uploads_removed === false`; multi-repo matches single-repo retention |
 
-### Round 7 — pending user budget decision
+### Round 7 — 2026-11-30
+
+**Lanes:** pending launch.
 
 **Changed since Round 6:**
 - Spec §2: deterministic `<stateDir>/workspaces/<thread-id>/` adoption on Restart lead when `thread.worktree` is null after a lost first-start reply.
@@ -431,3 +433,4 @@ get buried as this file grows.
 - 2026-11-29: Triaged Round 3 (13 upheld, 1 rare-path accepted-risk; cut cross-repo tool merging via Decision #15), updated Spec, and paused at the 3-round review budget to ask the user whether to run another review pass or talk through the remaining areas.
 - 2026-11-29: User chose "Run another review pass" (review budget reset); launched Round 4 review.
 - 2026-11-30: Triaged Round 4 (11 findings, all upheld), updated Spec, and launched Round 5 review.
+- 2026-11-30: Triaged Round 5 (15 upheld, 1 declined) and Round 6 (6 upheld, 2 declined); user chose "Run one more review pass" (review budget reset) and launched Round 7 review.
