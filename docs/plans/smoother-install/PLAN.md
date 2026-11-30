@@ -67,7 +67,8 @@ Create an executable Bash script `install/bootstrap.sh` (`#!/usr/bin/env bash`, 
     - `WHEELCHAIR_BOOTSTRAP_TTY`: `1` treats the session as interactive (without opening `/dev/tty`), `0` treats it as non-interactive; when unset, interactive means `[ -t 0 ] || (exec 3</dev/tty) 2>/dev/null` (actually testing that `/dev/tty` can be opened, not just `[ -r /dev/tty ]`).
     - `WHEELCHAIR_EUID`: overrides `id -u` for root-refusal and macOS `launchctl print gui/<uid>` testing.
     - `WHEELCHAIR_NODESOURCE_URL` / `WHEELCHAIR_TAILSCALE_INSTALL_URL` / `WHEELCHAIR_HOMEBREW_INSTALL_URL`: optional URL overrides for fixture testing (defaulting to the official URLs below).
-    - `WHEELCHAIR_VIEWER_URL` / `WHEELCHAIR_MACHINE_URL` / `WHEELCHAIR_READY_TIMEOUT`: optional overrides for the Step 5 HTTP readiness endpoints (defaults `http://127.0.0.1:7373/wheelchair`, `http://127.0.0.1:7374/v1/status`, and `15` seconds).
+    - `WHEELCHAIR_BREW_FALLBACK_PATHS`: colon-separated list of fallback `brew` paths checked when `brew` is not on `PATH` (default `/opt/homebrew/bin/brew:/usr/local/bin/brew`; set empty in fixtures so macOS CI's host `brew` is not picked up).
+    - `WHEELCHAIR_READY_TIMEOUT`: optional timeout in seconds for the Step 5 HTTP readiness probe (default `60`, matching `test-support/macos/check.sh:39`).
 
 #### Interactive input handling (pipe-safe)
 - Helper `has_tty`: returns 0 if `WHEELCHAIR_BOOTSTRAP_TTY=1`; returns 1 if `WHEELCHAIR_BOOTSTRAP_TTY=0`; otherwise returns 0 iff `[ -t 0 ] || (exec 3</dev/tty) 2>/dev/null`.
@@ -111,7 +112,7 @@ Required tools:
   - Print the exact list of missing tools (naming `node (20+)` and/or `npm` as appropriate), point to `README.md`, and exit 1.
 - **macOS (`Darwin`):**
   - Check `xcode-select -p >/dev/null 2>&1` first. If missing: print that Xcode Command Line Tools are required, run `xcode-select --install` if `has_tty`, and exit 1 telling the user to re-run once Xcode Command Line Tools finish installing.
-  - If `! command -v brew`: check `/opt/homebrew/bin/brew` and `/usr/local/bin/brew` and `eval "$(<brew> shellenv)"` if found. If still missing:
+  - If `! command -v brew`: check each path in `${WHEELCHAIR_BREW_FALLBACK_PATHS-/opt/homebrew/bin/brew:/usr/local/bin/brew}` (note `${var-default}` so an explicit empty string disables fallback) and `eval "$(<brew> shellenv)"` if found. If still missing:
     - Read arch via `${WHEELCHAIR_ARCH:-$(uname -m)}`. If `x86_64` (Intel Mac), print that Homebrew's automated installer requires Apple Silicon and instruct the user to install the required tools directly (Xcode Command Line Tools, Node 20+ from `https://nodejs.org`, Tailscale from `https://tailscale.com/download/mac`, `tmux`, and `gh`) or install Homebrew manually before re-running, then exit 1.
     - Otherwise (Apple Silicon): when `has_tty`, download `${WHEELCHAIR_HOMEBREW_INSTALL_URL:-https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh}` to a temp file and run `run_interactive bash "$tmp"`, then `eval` its `shellenv`; when non-interactive, print instructions to install Homebrew from `https://brew.sh` and exit 1.
   - Install only the missing formulas among `git`, `curl`, `tmux`, `python3`, `gh` via `brew install ...`.
@@ -141,15 +142,15 @@ Required tools:
      - If `has_tty`, print a short plain message ("Sign in to GitHub CLI so wheelchair can open pull requests:") and run `run_interactive gh auth login --hostname "$gh_host"`.
      - Re-check `gh_authed`. If still non-zero (or `! has_tty`), print `"GitHub CLI is not signed in to $gh_host. Run 'gh auth login --hostname $gh_host', then re-run this installer."` to stderr and exit 1.
 2. **Tailscale:**
+   - On `Darwin`, before checking sign-in state: if `[ ! -d "${WHEELCHAIR_TAILSCALE_APP_BUNDLE:-/Applications/Tailscale.app}" ]` and `$ts` is not inside a `.app/` path (CLI-only Tailscale without `Tailscale.app`, whether signed in or signed out), print clear instructions telling the user that wheelchair's macOS setup uses the Tailscale Mac app (`brew install --cask tailscale`) — or, if intentionally using the Homebrew `tailscale` formula, to start `tailscaled`, run `sudo tailscale up --operator="$USER"`, and run `./install.sh --serve` inside `$target_dir` — then exit 1.
    - Helper `tailscale_ready`: runs `status_json=$("$ts" status --json 2>/dev/null || true)` (never aborting under `set -euo pipefail`) and parses it with `python3` to succeed **only** when `BackendState == "Running"` AND `Self.DNSName` (stripped of trailing `.`) is non-empty.
    - If `! tailscale_ready`:
      - On `Linux`:
        - If WSL2 is detected, print a reminder: `"Note (WSL2): make sure Tailscale on Windows is quit before signing in inside WSL2, or tailnet traffic will break."`
        - Ensure `tailscaled` is active (`systemctl is-active --quiet tailscaled || run_sudo systemctl enable --now tailscaled`).
        - If `has_tty`, print `"Sign in to Tailscale so your phone and browser can reach wheelchair:"` and run `run_sudo "$ts" up`.
-     - On `Darwin`:
-       - If `[ -d "${WHEELCHAIR_TAILSCALE_APP_BUNDLE:-/Applications/Tailscale.app}" ]` or `$ts` is inside a `.app/` path: when `has_tty`, run `open -a "${WHEELCHAIR_TAILSCALE_APP_BUNDLE:-Tailscale}" >/dev/null 2>&1 || true`, print `"Sign in to the Tailscale menu bar app, then press Enter to continue:"`, and read a line interactively.
-       - Otherwise (CLI-only Tailscale without `Tailscale.app`): do not try to manage a Homebrew `tailscaled` daemon or unprivileged Serve operator setup automatically; print clear instructions telling the user to either install the Tailscale Mac app (`brew install --cask tailscale`) or start `tailscaled` and run `sudo tailscale up --operator="$USER"`, then re-run this installer, and exit 1.
+     - On `Darwin` (Tailscale.app):
+       - When `has_tty`, run `open -a "${WHEELCHAIR_TAILSCALE_APP_BUNDLE:-Tailscale}" >/dev/null 2>&1 || true`, print `"Sign in to the Tailscale menu bar app, then press Enter to continue:"`, and read a line interactively.
      - Re-check `tailscale_ready`. If still not ready (or `! has_tty`), print platform-appropriate Tailscale sign-in instructions and `"Then re-run this installer."` to stderr and exit 1.
 
 #### Step 5: Run `./install.sh --serve` and verify serving & service readiness
@@ -160,7 +161,10 @@ Required tools:
   2. Verify both user services are active/loaded:
      - On `Linux`: `systemctl --user is-active --quiet wheelchair-viewer.service` AND `systemctl --user is-active --quiet wheelchair-machine.service`.
      - On `Darwin`: `launchctl print "gui/${WHEELCHAIR_EUID:-$(id -u)}/com.wheelchair.viewer" >/dev/null 2>&1` AND `launchctl print "gui/${WHEELCHAIR_EUID:-$(id -u)}/com.wheelchair.machine" >/dev/null 2>&1`.
-  3. Verify both services answer HTTP (matching `test-support/macos/check.sh:37-44`): read `secret_file` from `"$HOME/.local/state/wheelchair/machine.json"` and poll `${WHEELCHAIR_VIEWER_URL:-http://127.0.0.1:7373/wheelchair}` and `${WHEELCHAIR_MACHINE_URL:-http://127.0.0.1:7374/v1/status}` (passing `x-wheelchair-machine-secret: <secret>`) via `curl -fsS --max-time 2` every 1s up to `${WHEELCHAIR_READY_TIMEOUT:-15}` seconds.
+  3. Verify both services answer HTTP using an inline `python3` `http.client.HTTPConnection` probe (no proxies, no redirects, and the machine secret is read in-process from `secret_file` so it never appears in process arguments or `/proc/<pid>/cmdline`):
+     - Read `hub_url`, `host`, `port`, and `secret_file` from `"$HOME/.local/state/wheelchair/machine.json"`.
+     - Validate `hub_url` is `http://` on a loopback host (`127.0.0.1` or `localhost`) and `host` is a literal IP address (`ipaddress.ip_address(host)`), so the secret is only ever sent to the configured local/Tailscale machine service (`install.sh:199-222`).
+     - Poll `GET <hub_url path>` on `<hub_url host:port>` and `GET /v1/status` on `<host>:<port>` (with header `x-wheelchair-machine-secret: <secret>`) every 1s (2s per-request timeout) up to `${WHEELCHAIR_READY_TIMEOUT:-60}` seconds (matching `test-support/macos/check.sh:37-44`), requiring HTTP 2xx from both.
   4. If any check fails, print a clear error naming what did not start and exit 1.
 - Print a short closing note reminding the user that if they skipped a `tailscale serve` prompt, they should run the printed `tailscale serve` commands so other devices can reach the app.
 - Never install or touch `sudo-helper`.
@@ -195,9 +199,9 @@ Required tools:
   7. **Debian/Ubuntu missing deps (`apt-get` shim):** installs only missing tools, downloads NodeSource (`setup_22.x`) and Tailscale scripts to temp files and verifies the downloaded payload actually reaches the interpreter via `sudo` (not clobbered by `/dev/tty`), upgrades Node when < 20, skips already-present tools, and continues to clone + `./install.sh --serve`.
   8. **macOS missing deps (`WHEELCHAIR_PLATFORM=Darwin`, `brew` shim):**
      - Stub `/usr/bin/git` launcher with `xcode-select -p` failing: detects missing Xcode tools and exits 1 with Xcode message before running `brew` or `git clone`.
-     - Intel Mac (`WHEELCHAIR_ARCH=x86_64`) without `brew`: exits 1 with direct-install / manual Homebrew guidance instead of running Homebrew's installer.
+     - Intel Mac (`WHEELCHAIR_ARCH=x86_64`) without `brew` (`WHEELCHAIR_BREW_FALLBACK_PATHS=""` so macOS CI's host `brew` is not picked up): exits 1 with direct-install / manual Homebrew guidance instead of running Homebrew's installer.
      - Missing formulas, Node < 20 or missing `npm`, and missing Tailscale: installs via `brew` and continues to clone + `./install.sh --serve`.
-     - CLI-only Tailscale on macOS (no `Tailscale.app` bundle, not ready): exits 1 with instructions to install the Tailscale Mac app or run `sudo tailscale up --operator="$USER"` instead of calling `open -a Tailscale` or `sudo tailscale up`.
+     - CLI-only Tailscale on macOS (no `Tailscale.app` bundle, both signed-out and already signed-in): exits 1 with instructions to install the Tailscale Mac app or run `sudo tailscale up --operator="$USER"` + `./install.sh --serve`.
      - Stale Node still ahead on `PATH` after install: prints active Node path/version guidance and exits 1.
   9. **Unsupported Linux (no `apt-get`, missing deps) & missing systemd:** prints missing tools and exits non-zero; refuses Linux without systemd dir or `systemctl`.
   10. **WSL2 guards (portable via `WHEELCHAIR_WSL_MOUNT_ROOT`):** rejects literal `$mount_root/c/wheelchair`, relative path from a `$mount_root/c` working directory, and a symlink pointing into `$mount_root/c`; rejects missing systemd dir and prints `/etc/wsl.conf` instructions; prints Windows Tailscale warning on WSL2 sign-in.
@@ -205,7 +209,7 @@ Required tools:
       - Runs `gh auth login --hostname ...` when `gh auth status --hostname ...` fails and continues once it succeeds.
       - Handles Tailscale `status --json` exiting non-zero (starts `tailscaled` + runs `sudo tailscale up`) AND handles `BackendState: "Stopped"` with a stale `Self.DNSName` (does not treat as ready; runs `sudo tailscale up`).
       - Fails non-zero before `./install.sh --serve` when `WHEELCHAIR_BOOTSTRAP_TTY=0` or when there is no controlling terminal and sign-in is needed.
-      - Fails non-zero if `./install.sh --serve` exits 0 with stale `{"serve": false}` in `.serving`, when viewer/machine service active/loaded check fails, or when HTTP readiness polling (`WHEELCHAIR_READY_TIMEOUT=1`) fails.
+      - Fails non-zero if `./install.sh --serve` exits 0 with stale `{"serve": false}` in `.serving`, when viewer/machine service active/loaded check fails, or when HTTP readiness polling (`WHEELCHAIR_READY_TIMEOUT=1`) fails; also verifies the default HTTP probe reads `host` and `port` from `machine.json` (including a non-loopback `host` that does not fall back to `127.0.0.1:7374`) and sends the secret from `secret_file` in-process without proxies.
   12. **CLI flag handling:** `--dir <path>` overrides clone target; `--help` exits 0; unknown flag or missing `--dir` value exits 2.
 
 ### 4. Non-goals (from `IDEA.md`)
@@ -312,7 +316,7 @@ Required tools:
 
 ### Round 4 — 2026-11-30
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 3:**
 - Spec §1 Step 1: moved existing-target directory validation (worktree, wheelchair markers, origin match) before Step 2 installs packages; added `WHEELCHAIR_VIEWER_URL`, `WHEELCHAIR_MACHINE_URL`, `WHEELCHAIR_READY_TIMEOUT` seams and noted SSH `WHEELCHAIR_REPO_URL` auth prerequisite.
@@ -322,6 +326,24 @@ Required tools:
 - Spec §2 (`README.md`): added "(untested; ...)" wording for WSL2 in Quick install note and updated Intel Mac note.
 - Spec §3 (Tests): updated Tests 6, 8, and 11 for fast-path Node whitespace check, CLI-only macOS Tailscale exit-with-guidance, and HTTP readiness polling.
 - Accepted Risks: recorded two rare paths from Round 3 (mid-run Tailscale disconnect with pre-existing running services; concurrent `mv` race to the same absent target dir).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Step 5 lowered HTTP readiness timeout to 15s while claiming to match `test-support/macos/check.sh:39` (60s). | upheld | Changed `WHEELCHAIR_READY_TIMEOUT` default to `60` seconds in Spec §1 Arguments & Step 5. |
+| mechanics | blocking | Default machine readiness probe targeted `127.0.0.1:7374`, but signed-in installs bind the machine service to its Tailscale IP (`machine.json`'s `host` and `port`). | upheld | Read `hub_url`, `host`, `port`, and `secret_file` from `machine.json` in Step 5 and added non-loopback `host` test coverage in Test 11. |
+| mechanics | blocking | `curl -H` exposes the machine secret in `/proc/<pid>/cmdline`, and arbitrary `WHEELCHAIR_MACHINE_URL` or inherited proxies could leak it. | upheld | Replaced `curl -H` with an inline `python3` `http.client.HTTPConnection` probe (no proxies, no redirects, secret read in-process from `secret_file`, validated IP/loopback targets) and removed `WHEELCHAIR_VIEWER_URL`/`WHEELCHAIR_MACHINE_URL` overrides (Spec §1 Arguments & Step 5). |
+| mechanics | blocking | Already-signed-in CLI-only macOS Tailscale passes `tailscale_ready` without `--operator` and fails on unprivileged `tailscale serve`. | upheld | Moved the Darwin CLI-only Tailscale fallback check before `tailscale_ready` so both signed-in and signed-out CLI-only Macs get clear manual instructions and exit 1 (Spec §1 Step 4, Test 8). |
+| mechanics | blocking | Intel-without-Homebrew fixture checks hardcoded `/opt/homebrew/bin/brew` and `/usr/local/bin/brew`, picking up macOS CI's host `brew`. | upheld | Added `WHEELCHAIR_BREW_FALLBACK_PATHS` seam (default `/opt/homebrew/bin/brew:/usr/local/bin/brew`; empty in fixture) in Spec §1 Arguments, Step 2, and Test 8. |
+
+### Round 5 — 2026-11-30
+
+**Lanes:** pending
+
+**Changed since Round 4:**
+- Spec §1 Arguments & Step 5: replaced `curl -H` readiness probe with an inline `python3` `http.client.HTTPConnection` probe reading `hub_url`, `host`, `port`, and `secret_file` from `machine.json` (no proxies, no redirects, secret kept in-process, default `WHEELCHAIR_READY_TIMEOUT=60`); removed `WHEELCHAIR_VIEWER_URL`/`WHEELCHAIR_MACHINE_URL`.
+- Spec §1 Step 2: added `WHEELCHAIR_BREW_FALLBACK_PATHS` seam (default `/opt/homebrew/bin/brew:/usr/local/bin/brew`, empty string disables fallback) so the Intel-without-Homebrew fixture stays isolated on macOS CI.
+- Spec §1 Step 4: moved the Darwin CLI-only Tailscale check ahead of `tailscale_ready` so both signed-in and signed-out CLI-only Macs get manual fallback instructions and exit 1.
+- Spec §3 (Tests): updated Tests 8 and 11 for `WHEELCHAIR_BREW_FALLBACK_PATHS=""`, signed-in CLI-only macOS Tailscale, and non-loopback `machine.json` `host`/`port` HTTP probe.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -346,3 +368,4 @@ Required tools:
 - 2026-11-30: Round 2 triaged (12 findings: 10 upheld, 2 downgraded and fixed) and fixed in Spec; starting Round 3.
 - 2026-11-30: Round 3 triaged (10 findings: 6 upheld, 2 downgraded, 2 rare-path accepted-risk) and fixed in Spec. Review budget reached (3 triaged rounds without a clean one); posting `needs` card for user decision.
 - 2026-11-30: User chose "Keep all checks and continue" (budget reset); starting Round 4.
+- 2026-11-30: Round 4 triaged (5 findings, all upheld) and fixed in Spec; starting Round 5.
