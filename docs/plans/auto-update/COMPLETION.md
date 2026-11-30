@@ -15,6 +15,12 @@ verified-by:
   - round: 2
     lane: gpt / gpt-6.2-sol
     checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5; claude / claude-haiku-5-5)
+  - round: 3
+    lane: claude / claude-opus-5-5
+    checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5; claude / claude-haiku-5-5)
+  - round: 3
+    lane: gpt / gpt-6.2-sol
+    checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5; claude / claude-haiku-5-5)
 ---
 
 # Completion Report — Auto-update setting
@@ -141,3 +147,20 @@ Running 232 tests using 2 workers
 - **Full-run failure at `cf1156fb`:** 7/8 suites passed (`viewer-node`, `machine`, `test-support`, `sensitivity`, `codex`, `install`, `sudo-helper`); `viewer-browser` passed 2047/2049 tests and failed only `viewer/test/background-settings-surfaces.spec.js` (Chromium + Firefox phone) because `OWNERS` listed 8 categories while `.cat-link` had 9.
 - **R2-1 (`viewer/test/background-settings-surfaces.spec.js`, Claude standard):** Added `updates` to `OWNERS` and `NESTED` with an async wait for `.status-sub`. No CSS changes were needed; `updates` passed all solid-panel, gutter, and sideways-scroll assertions over a custom background image.
 - **Post-remediation validation:** `npm --prefix viewer run test:browser -- background-settings-surfaces.spec.js` (`8 passed`, Chromium + Firefox, `exit 0`); `npm --prefix viewer run test:browser -- app-updates.spec.js` (`26 passed`, `exit 0`); `node --test machine/test/name-guard.test.js` (`2 passed`, `exit 0`).
+
+### Verification Attempt 3 & Full Run (`c3e6de18`)
+
+- **Attempt 3 verdict:** Claude (`claude-opus-5-5`) PASS; GPT (`gpt-6.2-sol`) PASS (0 GAPs).
+- **Full repo test run (`bash test-support/full-run.sh`):**
+
+```text
+commit c3e6de18a3d1527cf1dd4206e230d077b1e0d45e
+suite viewer-browser exit 0 seconds 628
+suite viewer-node exit 0 seconds 144
+suite machine exit 0 seconds 177
+suite test-support exit 0 seconds 41
+suite sensitivity exit 0 seconds 5
+suite codex exit 0 seconds 28
+suite install exit 0 seconds 61
+suite sudo-helper exit 0 seconds 10
+```
