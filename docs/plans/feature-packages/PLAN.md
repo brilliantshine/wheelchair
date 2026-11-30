@@ -65,7 +65,7 @@ record has `merge_noticed_url` set (the existing merge poll, `viewer/app/threads
   `confirmed_rev` is null until Collin confirms a revision (S3, S4). `finished_at` is null
   or an ISO time (S5).
   `Item = { id, title, scope, needs: [item id], thread: null|thread id }`. `id` is a short
-  string the coordinator chooses (`p1`, `p2`), unique in the package, never reused.
+  string the coordinator chooses (`p1`, `p2`), unique in the package.
   `thread` is written only by the hub's `open` (S4).
 - Member record gains `package_of: <coordinator thread id>`, `package_item: <item id>` and
   `context_delivered_at` (set when its starting context is queued, S4).
@@ -83,16 +83,21 @@ record has `merge_noticed_url` set (the existing merge poll, `viewer/app/threads
   talking first" or retracted, never a third. The hub refuses `package: true` (422 "this
   thread cannot become a package") when the thread record has `package_of`, `parent` or
   `package` (members, split-off stubs and existing packages never become packages), or
-  when the thread has ever had a sub-lead session (building has started).
+  when Start building was accepted on any approval card in the thread, or it has a
+  `done` card (building has started). The same check runs again when the package offer is
+  pressed; the press is refused with that reason if it fails. Once `package` is set, the
+  hub refuses a Start building press. lead.md adds that a small fix converts only before
+  its lead makes any edit.
 - On that press the hub sets `thread.package = { created_at, rev: 0, confirmed_rev: null,
-  items: [], finished_at: null }` in the same save that records the press. A second such
-  press is refused like any answered card.
+  items: [], finished_at: null }` in the same save that records the press, and unpins the
+  thread's `idea`, `deferred` and `progress` cards (left in the conversation). A second
+  such press is refused like any answered card.
 - `protocol/app/lead.md` gains: an ask too big for one planned feature (it needs several
   pull requests that each stand on their own, not one feature plus hardening) gets an
   offer with `package: true`, either at step 1 or at any point before Start building is
   accepted, when mapping or planning shows it. Splitting a part off stays a stub, never a
   package (Decisions 4, 19). On the press the lead stops its mapper, designer and
-  reviewers, retracts its open question, approval, idea and deferred cards, leaves any
+  reviewers, retracts its open question and approval cards, leaves any
   `docs/plans/<slug>/` files as notes for the roadmap, then reads
   `<root>/protocol/app/coordinator.md` and follows it from then on.
 - A coordinator thread shows as a package everywhere (S8–S10) whatever its PLAN.md
@@ -113,7 +118,10 @@ archiving and other leads, and replaces its steps 1–10 with:
    roadmap?", options with ids `confirm` and `change`. Decision 5.
 3. When Collin picks `confirm` on that card, the hub records the confirmation (S4). Then
    open every item whose `needs` are all merged (`wc.js package open <item id>`). From
-   then on, on each app notice (S5) open newly unblocked items. Decision 13.
+   then on, on each app notice (S5) open newly unblocked items. Decision 13. When a
+   member is archived without being merged and other items `need` it, post a roadmap
+   change (rule 4) asking Collin how to proceed (drop the need, drop those items, or add
+   a replacement item).
 4. Roadmap changes after confirmation (add, drop, reorder, edit `needs`/scope of an item
    with no thread) are a new roadmap save and a new confirmation card; nothing new opens
    until Collin confirms it. Items with a thread are never removed or edited; dropping a
@@ -127,10 +135,11 @@ archiving and other leads, and replaces its steps 1–10 with:
    reply what was done.
 7. Finishing: when the app says the package is finished, post a `package_done` card (S7).
 8. Restart: run `wc.js package status`, which returns the roadmap with `rev`,
-   `confirmed_rev`, each item's state and member thread. If `confirmed_rev` differs from
-   `rev`, re-post the confirmation card (unless one for that rev is still open). Otherwise
-   run `open` for each unblocked item that has no thread or whose member has no
-   `context_delivered_at`.
+   `confirmed_rev`, `finished_at`, each item's state and member thread. If `rev` is 0, go to
+   rule 2. If `confirmed_rev` differs from `rev`, re-post the confirmation card (unless one
+   for that rev is still open). Otherwise run `open` for each unblocked item that has no
+   thread or whose member has no `context_delivered_at`. If `finished_at` is set and no
+   `package_done` card was posted after it, post one.
 9. The coordinator never commits code; it may commit only `docs/plans/<slug>/` notes.
 
 The machine adds `coordinator.md` after `lead.md` in the starting instructions of any lead
@@ -150,16 +159,18 @@ package's coordinator may do that").
 - `roadmap --file <path>`: the file is `{ items: [{ id, title, scope, needs }] }`; a
   `thread` field is refused. Replaces the items, copying each kept item's `thread` from
   the stored item of the same id; `rev += 1`. Refused (422, with the reason) when ids are
-  not unique, an id is reused after removal, a `needs` names an unknown or later item, or
-  an item that has a thread is missing or changed (title, scope, needs).
+  not unique, the list is empty, a `needs` names an unknown or later item, or an item that
+  has a thread is missing or changed (title, scope, needs).
 - Confirmation: `question` gains optional integer `roadmap_rev` (lead-only use). When
-  Collin picks the option with id `confirm` on a question card with `roadmap_rev` in a
-  coordinator thread, the hub sets `package.confirmed_rev = roadmap_rev` if it equals the
+  Collin presses a button on a question card with `roadmap_rev` in a coordinator thread,
+  the hub looks up the pressed label among that stored card's options; if it is the option
+  with id `confirm` (a typed answer never confirms), the hub sets `package.confirmed_rev = roadmap_rev` if it equals the
   current `rev` (otherwise the press is recorded and nothing else changes).
 - `open <item id>`: refused (422) unless `confirmed_rev === rev`, and unless every `needs`
-  item's member is merged. A prerequisite member that is archived and not merged is checked
-  once with `gh pr view <its done PR> --json state` at open time; `MERGED` counts as merged
-  (and sets its `merge_noticed_url`). The refusal names the blocking items. Otherwise,
+  item's member is merged. The refusal names the blocking items. `pollMerged` keeps
+  checking archived threads that have `package_of` (same all-pull-requests rule as for
+  any thread), so a member archived just before its merge was noticed still becomes
+  merged. Otherwise,
   under the coordinator's thread lock:
   - no `thread` yet: create the member record like `createStub` does (same project,
     machine, `parent` = coordinator, `parent_title`, `depends_on_parent: false`, plus
@@ -169,9 +180,14 @@ package's coordinator may do that").
     `context_delivered_at`.
   A failed start leaves the item linked and is retried by the next `open` of the same item;
   an item whose member has a lead and `context_delivered_at` is refused "already open".
+  The existing open route (`POST /threads/:id/open`) refuses a thread with `package_of`
+  (409 "the coordinator opens this part"); the member's thread page shows "Opened by the
+  coordinator" instead of the Open button.
   The stub summary is generated by the hub: package title, the item's title and scope,
   the full roadmap (titles, scopes, order, state), the coordinator lead's session name,
-  and which merged members it builds on. Returns the member thread id.
+  which merged members it builds on, and, when the coordinator has a
+  `docs/plans/<slug>/` directory, where to read it (`git show wc/<coordinator id>:<path>`;
+  that branch never merges). Returns the member thread id.
 - `status`: the roadmap (`rev`, `confirmed_rev`, `finished_at`, every item with its state
   and member thread id, stage, lead and archived flag).
 - `thread <id>`, `press`, `restart`, `archive`: the project lead's actions
@@ -244,7 +260,10 @@ package; its stubs stay ordinary stubs (not package members). Collin talks to it
   mockups. Double-clicking an item whose member is unarchived and has a lead goes to
   `?lead=<member thread id>` (that lead's own Agents view); an archived member's node
   opens its thread page; a node with no member does nothing on double-click. Single click
-  selects as today.
+  selects as today. So the two clicks of a double-click land on the same node, the
+  double-click handler is delegated on the tree's container and finds the node by a
+  `data-thread` attribute, and a single click on a package item node updates the selection
+  in place rather than rebuilding the tree.
 - An explicit `?lead=<id>` resolves against every lead the API returned (not only live
   ones and ones finished today), so a member whose lead ended days ago opens correctly.
 - Mockups `mockup-agents-*.html`.
@@ -281,7 +300,9 @@ New tests, each run on its own:
   member), `status` shape, action target limits; S5 notices once each, `finished_at` set,
   cleared by an added item, and set when the last unopened item is dropped; S7
   `package_done` refused before finished and coordinator archive refused while unfinished;
-  S10 `package_items` shape.
+  S10 `package_items` shape; Start building refused after conversion and conversion
+  refused after Start building; confirmation by button label only; open route refused for
+  members; empty roadmap refused; archived member's merge noticed.
 - `node --test viewer/test/project-lead.test.js viewer/test/app-agents.test.js viewer/test/app-thread-list.test.js viewer/test/app-new-stub.test.js` (existing, unchanged behaviour).
 - `npm --prefix viewer run test:browser -- app-packages.spec.js` (new): sidebar package
   group incl. archived member and not-started item, coordinator roadmap block, member
@@ -333,7 +354,7 @@ New tests, each run on its own:
 
 ### Round 2 — 2026-11-30
 
-**Lanes:** intent: pending; mechanics: pending; cross-family: pending.
+**Lanes:** intent: claude / claude-opus-5-5; mechanics: gpt / gpt-6.2-sol; cross-family: yes.
 
 **Changed since Round 1:**
 - S1/S3/S4: roadmap revisions (`rev`, `confirmed_rev`), confirmation via a `question` card with `roadmap_rev`, `status` action, restart rule.
@@ -347,6 +368,18 @@ New tests, each run on its own:
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| mechanics | blocking | Start building and package press can both land | upheld | S2: check rerun at press; Start building refused after conversion |
+| mechanics | blocking | Button press sends label, not option id | upheld | S4: hub maps label to stored option |
+| mechanics | blocking | `idea` cards can't be retracted | upheld | S2: hub unpins idea/deferred/progress on conversion |
+| mechanics | blocking | Archived prerequisite check ignores multi-repo | upheld | Cut the gh check; `pollMerged` keeps watching archived members |
+| mechanics | major | Empty roadmap can be confirmed; restart can't tell new from waiting | upheld | S4 empty refused; S3.8 rev 0 goes to rule 2 |
+| mechanics | major | Member can be opened from its thread page, skipping checks | upheld | S4: open route refuses members |
+| mechanics | major | Removed ids not persisted | upheld | Cut the no-reuse rule (removed items never had threads) |
+| mechanics | major | Click rebuilds tree, breaking double-click | upheld | S10 delegated handler, in-place selection |
+| mechanics | minor | Closing card not recovered on restart | upheld | S3.8 |
+| intent | minor | Archived-unmerged prerequisite stalls dependents silently | upheld | S3.3 roadmap-change rule |
+| intent | minor | Members can't see the coordinator's earlier plan notes | upheld | S4 summary names the notes path |
+| intent | minor | Small fixes pass the "building started" check | upheld | S2: also refused with a `done` card; small fix converts only before edits |
 
 ## Implementation Tasks
 
