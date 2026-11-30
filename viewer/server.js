@@ -2177,6 +2177,21 @@ async function startServer(config) {
     state.inFlight.add(handler);
     try { await handler; } finally { state.inFlight.delete(handler); }
   });
+  async function ensureApp() {
+        if (!state.app) { const { Hub } = require('./app/hub.js'); state.app = new Hub({ stateDir: state.activeStateDir || path.join(os.homedir(), '.local', 'state', 'wheelchair'), root: path.resolve(__dirname, '..'), codeVersion: state.codeVersion,
+          registerPlan: (planPath) => withMutex(() => registerPlanPath(config, planPath, null, 'other')),
+          registerGraph: (graphPath) => withMutex(() => registerPath(config, graphPath, false, null, 'other')),
+          graphCacheRoot: config.cacheRoot,
+          saveGraph: (graphPath, graph) => withMutex(async () => {
+            await fsp.mkdir(path.dirname(graphPath), { recursive: true });
+            const valid = await validGraphPath(config, graphPath);
+            await registerPath(config, valid, false, null, 'other');
+            const raw = await readRaw(valid);
+            return writeGraph(valid, { graph, hash: raw.hash }, state);
+          }) }); }
+        if (!state.appInit) state.appInit = state.app.init();
+        return state.appInit;
+  }
   async function routeRequest(request, response) {
     try {
       const url = new URL(request.url, `http://127.0.0.1:${state.port}`);
@@ -2197,19 +2212,7 @@ async function startServer(config) {
         sendJson(response, 200, body); return;
       }
       if (url.pathname.startsWith(`${VIEWER_PREFIX}/api/`)) {
-        if (!state.app) { const { Hub } = require('./app/hub.js'); state.app = new Hub({ stateDir: state.activeStateDir || path.join(os.homedir(), '.local', 'state', 'wheelchair'), root: path.resolve(__dirname, '..'), codeVersion: state.codeVersion,
-          registerPlan: (planPath) => withMutex(() => registerPlanPath(config, planPath, null, 'other')),
-          registerGraph: (graphPath) => withMutex(() => registerPath(config, graphPath, false, null, 'other')),
-          graphCacheRoot: config.cacheRoot,
-          saveGraph: (graphPath, graph) => withMutex(async () => {
-            await fsp.mkdir(path.dirname(graphPath), { recursive: true });
-            const valid = await validGraphPath(config, graphPath);
-            await registerPath(config, valid, false, null, 'other');
-            const raw = await readRaw(valid);
-            return writeGraph(valid, { graph, hash: raw.hash }, state);
-          }) }); }
-        if (!state.appInit) state.appInit = state.app.init();
-        await state.appInit;
+        await ensureApp();
         const machineRoute = url.pathname.startsWith(`${VIEWER_PREFIX}/api/machine/`);
         const machineAuthenticated = machineRoute && await state.app.authenticatesMachine(request);
         if (!machineRoute) {
@@ -2248,6 +2251,7 @@ async function startServer(config) {
   try {
     await withMutex(async () => {
       await listen(server, config.port);
+      if (config.service) ensureApp().catch((error) => console.error('viewer: hub init failed:', error));
       await writeServerRecord(config, lock);
       await afterListenStartup(state);
     });

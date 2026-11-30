@@ -107,3 +107,5 @@ Every spec runs in Chromium; the specs in `viewer/test/firefox-specs.js` also ru
 Test temp folders come from `test-support/run-dir.js` (`makeTemp`/`makeTempSync`), which removes them when the test process ends; never allocate from `os.tmpdir()` directly in a test.
 
 Each isolated test server receives its own `--state-dir`. Reusing an explicit state directory is supported only for sequential restart tests after stopping its previous server; concurrent hub writers sharing state are unsupported.
+
+The hub update controller lives in `app/auto-update.js`; it delegates checks and installs to the hub machine and waits for active turns before automatic updates.
