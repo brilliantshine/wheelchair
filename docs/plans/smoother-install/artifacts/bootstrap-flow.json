@@ -1,0 +1,255 @@
+{
+  "schema": 1,
+  "title": "How the one-command installer sets up wheelchair",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/smoother-install/PLAN.md — proposed one-command install flow",
+  "explanation": "Shows the single-run path from curl to a running wheelchair app, skipping any tool or login already in place. Focuses on [the sign-in checks](#signins) that prevent silent setup failures, and leaves out what install.sh --serve does internally after handoff.",
+  "groups": [
+    {
+      "id": "signins",
+      "label": null,
+      "note": null,
+      "visible": false,
+      "nodes": [
+        "check_gh",
+        "check_ts",
+        "gh_login",
+        "ts_login"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "check_gh",
+      "label": "GitHub CLI signed in?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": "install/bootstrap.sh",
+      "note": "gh auth status",
+      "graph": null,
+      "x": 130,
+      "y": 700
+    },
+    {
+      "id": "check_ts",
+      "label": "Tailscale connected with DNS name?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": "install/bootstrap.sh",
+      "note": "tailscale status --json Self.DNSName",
+      "graph": null,
+      "x": 130,
+      "y": 980
+    },
+    {
+      "id": "clone",
+      "label": "Clone into ~/wheelchair or reuse existing clone",
+      "kind": "step",
+      "exclusive": false,
+      "ref": "install/bootstrap.sh",
+      "note": "Refuses unrelated directories or linked worktrees; pulls ff-only if clean",
+      "graph": null,
+      "x": 130,
+      "y": 560
+    },
+    {
+      "id": "deps",
+      "label": "All required tools and Node 20+ installed?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": "install/bootstrap.sh",
+      "note": "git, curl, tmux, python3, gh, node >= 20, npm, tailscale",
+      "graph": null,
+      "x": 130,
+      "y": 280
+    },
+    {
+      "id": "gh_login",
+      "label": "Run GitHub sign-in inline",
+      "kind": "step",
+      "exclusive": false,
+      "ref": "install/bootstrap.sh",
+      "note": "gh auth login with /dev/tty fallback",
+      "graph": null,
+      "x": 0,
+      "y": 840
+    },
+    {
+      "id": "install_deps",
+      "label": "Install only missing tools (apt or Homebrew)",
+      "kind": "step",
+      "exclusive": false,
+      "ref": "install/bootstrap.sh",
+      "note": "Other Linux distros print missing tools and exit non-zero",
+      "graph": null,
+      "x": 0,
+      "y": 420
+    },
+    {
+      "id": "platform",
+      "label": "Check OS and WSL2 systemd/path guards",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": "install/bootstrap.sh",
+      "note": "Allows Linux and macOS; on WSL2 rejects /mnt/* paths and missing systemd",
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "serve",
+      "label": "Run ./install.sh --serve and print sign-in link",
+      "kind": "step",
+      "exclusive": false,
+      "ref": "install.sh",
+      "note": "Sets up viewer and machine services and Tailscale mappings",
+      "graph": null,
+      "x": 130,
+      "y": 1260
+    },
+    {
+      "id": "start",
+      "label": "Run one-line command from README",
+      "kind": "step",
+      "exclusive": false,
+      "ref": "install/bootstrap.sh",
+      "note": "bash <(curl -fsSL .../install/bootstrap.sh); supports --dir or WHEELCHAIR_DIR",
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "ts_login",
+      "label": "Sign in to Tailscale inline",
+      "kind": "step",
+      "exclusive": false,
+      "ref": "install/bootstrap.sh",
+      "note": "sudo tailscale up on Linux; open Tailscale.app and wait for Enter on macOS",
+      "graph": null,
+      "x": 0,
+      "y": 1120
+    }
+  ],
+  "edges": [
+    {
+      "id": "check_gh->check_ts",
+      "from": "check_gh",
+      "to": "check_ts",
+      "label": "already signed in",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "check_gh->gh_login",
+      "from": "check_gh",
+      "to": "gh_login",
+      "label": "not signed in",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "check_ts->serve",
+      "from": "check_ts",
+      "to": "serve",
+      "label": "ready",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "check_ts->ts_login",
+      "from": "check_ts",
+      "to": "ts_login",
+      "label": "no DNS name",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "clone->check_gh",
+      "from": "clone",
+      "to": "check_gh",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "deps->clone",
+      "from": "deps",
+      "to": "clone",
+      "label": "all present",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "deps->install_deps",
+      "from": "deps",
+      "to": "install_deps",
+      "label": "missing tools",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "gh_login->check_ts",
+      "from": "gh_login",
+      "to": "check_ts",
+      "label": "signed in",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "install_deps->clone",
+      "from": "install_deps",
+      "to": "clone",
+      "label": "ready",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "platform->deps",
+      "from": "platform",
+      "to": "deps",
+      "label": "supported",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "start->platform",
+      "from": "start",
+      "to": "platform",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "ts_login->serve",
+      "from": "ts_login",
+      "to": "serve",
+      "label": "connected",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

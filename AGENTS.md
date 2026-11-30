@@ -24,7 +24,7 @@ The root sudo helper is the other reach outside the clone and the only part that
 |---|---|---|
 | `protocol/` | [AGENTS.md](protocol/AGENTS.md) | stages, writing and diagram rules, templates |
 | `sensitivity/` | [AGENTS.md](sensitivity/AGENTS.md) | dial block writer |
-| `install/` | — | `guard.sh` canonical-clone guard; `unseen.py` old hook removal; `test/run.sh` installer fixtures. Temp homes and command shims only; real harness and machine state stay untouched |
+| `install/` | — | `bootstrap.sh` one-command dependency, clone, sign-in, and install bootstrapper; `guard.sh` canonical-clone guard; `unseen.py` old hook removal; `test/run.sh` installer fixtures; `test/bootstrap-test.sh` bootstrap fixtures. Temp homes and command shims only; real harness and machine state stay untouched |
 | `test-support/` | — | `run-dir.js`: every temp folder a machine or viewer test makes lives in one per-process folder, removed at exit and swept when its owner is gone; `pick-tests.js` with `test-map.json` (test picker), `full-run.sh` (full run), `browser-workers.js` (worker count), `node-concurrency.js` (Node test concurrency); smoke and Mac CI checks |
 | `.github/workflows/macos.yml` | — | Mac CI job |
 | `connectors/` | [README.md](connectors/README.md) | per-tool connectors: manifests, machine and hub halves, registry |
