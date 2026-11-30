@@ -23,21 +23,47 @@ and pick it up later. The lead's full rules are in `protocol/app/lead.md`.
 
 ### First time
 
+#### Quick install
+
+```bash
+(t=$(mktemp); trap 'rm -f "$t"' EXIT; curl -fsSL https://raw.githubusercontent.com/brilliantshine/wheelchair/main/install/bootstrap.sh -o "$t" && bash "$t")
+```
+
+This requires `curl`, already installed on macOS and most Debian/Ubuntu machines. If it
+is missing on Debian/Ubuntu, run `sudo apt install curl` first.
+
+Quick install supports Debian/Ubuntu and macOS. On Apple Silicon it installs Homebrew if
+needed; on Intel Macs, install the tools or Homebrew first. WSL2 is untested: enable
+systemd in `/etc/wsl.conf` and quit Tailscale on Windows first.
+
+It installs missing dependencies, clones wheelchair to `~/wheelchair`, runs GitHub and
+Tailscale sign-ins if needed, and runs `./install.sh --serve`. To choose another folder,
+set `WHEELCHAIR_DIR=<path>` or use `--dir <path>` by replacing the last part of the
+command with `bash "$t" --dir <path>`. It is safe to re-run if you stop partway.
+
+#### Manual setup
+
 1. Install the [basic tools](#dependencies) on the machine that will run the agents
    (Linux with systemd or macOS with launchd; on Windows, see "On Windows"). Sign in to
    GitHub CLI and Tailscale.
 2. Run `./install.sh --serve` (see "Install"). Serving is what starts the app and the
-   service that runs agent sessions. Accept the offered `tailscale serve ...` commands
-   (`sudo tailscale` on Linux) to publish the app on your tailnet, or run the ones it
-   prints later; until they run, other devices can't reach the app.
-3. Open the link printed by the installer on each device (`node viewer/server.js --url`
+   service that runs agent sessions.
+
+#### After install
+
+1. Accept the offered `tailscale serve ...` commands (`sudo tailscale` on Linux) to
+   publish the app on your tailnet, or run the ones it prints later; until they run,
+   other devices can't reach the app.
+2. Open the link printed by the installer on each device (`node viewer/server.js --url`
    prints it again). It carries a token that signs the browser in; after that,
    `https://<machine>.<tailnet>.ts.net/wheelchair/app/` works on its own.
    `node viewer/server.js --rotate-token` signs every device out.
-4. Follow the home page checklist to install and sign in to an agent from Settings.
+3. Follow the home page checklist to install and sign in to an agent from Settings.
    Settings also holds your models, diagram preference, writing style and project folder.
 
 ### On macOS
+
+Try [Quick install](#quick-install) above; the manual steps below are a fallback.
 
 1. Install the Xcode command line tools for git and python3: open Terminal and run
    `xcode-select --install`. Install [Homebrew](https://brew.sh/), then run
@@ -46,7 +72,7 @@ and pick it up later. The lead's full rules are in `protocol/app/lead.md`.
 2. Clone this repository, open its folder in Terminal, and run `./install.sh --serve`.
    A Mac does not serve by default without the flag. The installer finds the Tailscale CLI
    inside `/Applications/Tailscale.app` if it is not on PATH. Accept its offered Tailscale
-   mappings, then follow the remaining "First time" steps above.
+   mappings, then follow [After install](#after-install) above.
 3. The launchd services run only while you are logged in. To bring them back after a
    restart, log in, or turn on automatic login in System Settings → Users & Groups. To
    keep the Mac awake, run `sudo pmset -a sleep 0 disksleep 0`, or use System Settings →
@@ -59,6 +85,8 @@ Sudo cards do not work on a Mac. A second Claude account may share the first acc
 login; check both accounts using the [Mac checklist](docs/plans/macos-support/MAC-CHECKLIST.md).
 
 ### On Windows
+
+Try [Quick install](#quick-install) above; the manual steps below are a fallback.
 
 Run it inside WSL2, which is a real Linux system, so the steps above apply unchanged. This
 route is untested. Docker is a poor fit: the agents need your real repos and sign-ins, and
@@ -75,7 +103,7 @@ the sudo helper is meant to act on your machine, not on a container.
    and quit it on Windows: Tailscale traffic breaks when both run at once.
 4. Clone wheelchair and your projects under the Linux home folder (`~/...`), never under
    `/mnt/c`. Windows drives are slow from WSL, and git and file permissions misbehave there.
-5. Follow "First time" above.
+5. Follow [Manual setup](#manual-setup) and [After install](#after-install) above.
 
 WSL shuts down an idle distribution after 15 seconds, which stops the app and every agent
 session. Turn that off in `%UserProfile%\.wslconfig`, then run `wsl --shutdown`:
