@@ -1,6 +1,6 @@
 ---
 slug: multi-repo-projects
-status: implementing
+status: verifying
 created: 2026-11-29
 ---
 
