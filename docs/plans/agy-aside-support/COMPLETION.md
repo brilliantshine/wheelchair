@@ -2,7 +2,10 @@
 slug: agy-aside-support
 date: 2026-11-29
 implemented-by: "T1: standard / gpt-6.1-terra; T2: light / gpt-6-luna; T3: standard / gpt-6.1-terra"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: "claude / claude-opus-5-5"
+    checks: "gpt / gpt-6.1-terra, gpt-6-luna"
 ---
 
 # Completion Report — Antigravity aside support
@@ -72,4 +75,10 @@ All targeted validation commands passed:
 
 ## Remediation rounds
 
-(None yet.)
+### Remediation 1
+
+- **Gap from verification attempt 1 (`9428cd6f`, `claude / claude-opus-5-5`)**: Installed `agy` 1.5.20 requires the prompt as the value of `-p` (`-p=<text>`) and ignores stdin; sending `['agy', '-p', '--output-format', 'json', ...]` exited 2 (`Error: -p took "--output-format" as its prompt`).
+- **Fix (R1, `standard / gpt-6.1-terra`, commit `a5928345`)**:
+  - Updated `PLAN.md` Decision 9 and Spec §§3.2, 4.4–4.5 to pass `context.message` to `asideArgv`, pass `-p=<text>` in `connectors/agy/machine.js`, and close stdin empty from `asideMessage`.
+  - Updated `machine/lib/aside-turns.js:124`, `connectors/agy/machine.js:94-100`, `connectors/README.md:134-141`, and `machine/test/aside-turns.test.js` (stub now enforces real `-p=<text>` rule, rejects bare `-p` followed by another flag, asserts empty stdin, and tests leading-hyphen prompts).
+- **Validation**: `node --test machine/test/connectors-contract.test.js machine/test/char-lib-basics.test.js machine/test/name-guard.test.js machine/test/aside-turns.test.js machine/test/adapters-loaded.test.js` — 22/22 passed.
