@@ -643,3 +643,5 @@ flowchart LR
 - 2026-11-30 — Choice: R1, `viewer/app/pr-wait.py`: permit fractional `WC_PR_WAIT_CALL_TIMEOUT` values for fast timeout tests, with a 0.01-second minimum.
 - 2026-11-30 — R1 accepted (band: scout): merged `wc-8dde1d84ec1a-w11` (`09648dee`), 134/134 node tests and 18/18 machine tests passed.
 - 2026-11-30 — R3 accepted (band: scout): merged `wc-8dde1d84ec1a-w13` (`1d574ef8`), 33/33 tests passed in `app-settings.test.js`.
+- 2026-11-30 — Choice: R4, `viewer/pages/thread.js`: a PR after a closed PR stays `Waiting` rather than being promoted to `Ready`; inline bad-color styles are applied alongside the `bad` class; `pr_states` is included in card and chat redraw signatures.
+- 2026-11-30 — R4 accepted (band: scout): merged `wc-8dde1d84ec1a-w14` (`66478b66`), 24/24 tests passed in `app-multi-repo.spec.js` across Chromium and Firefox.
