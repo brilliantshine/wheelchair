@@ -1,6 +1,6 @@
 ---
 slug: agy-aside-support
-status: verifying
+status: done
 created: 2026-11-29
 ---
 
