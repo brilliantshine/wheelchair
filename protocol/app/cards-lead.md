@@ -11,12 +11,21 @@ The "Take it into planning?" question.
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `summary` | string | yes | One or two sentences: what you understood they want, in their words |
+| `package` | boolean | no | Offer to take the work on as a package |
 
 Buttons: "Take it into planning" and "Keep talking first". Their presses come back as
 `[card <id>] picked: take it into planning` and `[card <id>] picked: keep talking first`.
 The hub refuses a third offer, and also refuses a second unless the first was answered
 "keep talking first" or was retracted (422, "the offer was already asked"). If they keep talking instead
 of pressing, the app pins the offer and it is a feature as before.
+
+With `package: true`, the buttons are “Take it on as a package” and “Keep talking first”;
+the first press arrives as `[card <id>] picked: take it on as a package`. Package offers
+are counted separately from planning offers: one, a second only after “keep talking first”
+or retraction, never a third. The hub refuses the offer with 422 “this thread cannot become
+a package” for a member, split-off stub or existing package, after Start building was
+accepted on any approval card, or when a `done` card exists. It repeats this check on press.
+Once the thread is a package, the hub refuses Start building.
 
 ### `idea`
 
@@ -56,6 +65,7 @@ One decision for the user. Also used to confirm IDEA.md.
 | `progress` | string | no | For example "decision 4 of roughly 9" |
 | `doc` | string | no | One of `MAP.md`, `IDEA.md` or `PLAN.md` |
 | `passes_on` | string | no | The id of the question message this passes on |
+| `roadmap_rev` | integer | no | Coordinator confirmation: pressing the `confirm` option confirms this revision if current; a typed answer never confirms it |
 | `about_thread` | string | no | For an overlap card: the other thread's id, 12 lowercase hex characters. Stored on the card, never shown |
 
 A press comes back as `[card <id>] picked: <option label>`. Under the options the card has
@@ -120,6 +130,21 @@ the card as answered by the user and reaches you as `[card <id>] keep going` or
 what you are doing next, or, for "talk about it", explain the problem plainly and post a
 `question` card for the decision the user has to make. An older form, `[card <id>] dismissed`, gets
 the same treatment: say what you will do now instead of going quiet.
+
+### `package_done`
+
+A lead posts this closing summary for a finished package. It is shown, not pinned.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `title` | string | yes | One-line title |
+| `shipped` | array of strings | yes | What shipped, one entry per member |
+| `note` | string | no | Anything else Collin needs to know |
+| `abandoned` | boolean | no | When true, the heading is “Package stopped” |
+
+The heading otherwise is “Package finished”, with the list. The hub refuses the card if
+the package is not finished, or with “already posted” if one was posted after the current
+`finished_at`.
 
 ### `done`
 
@@ -253,7 +278,7 @@ New work that belongs in its own thread.
 Without `adds_to`, the app adds a stub thread to the list (same project and machine) and shows the card
 in this thread with a "Go to it" button. No session starts until the user opens it.
 
-With `adds_to`, `depends_on_parent` must be false and `commits` absent. Otherwise `card.js` refuses: `an addition can't depend on this thread's unmerged work; post your own stub`. The hub checks the target in this order and refuses with `no such stub`, `that stub is archived, handed off or finished`, or `that stub has started; post your own stub`.
+With `adds_to`, `depends_on_parent` must be false and `commits` absent. Otherwise `card.js` refuses: `an addition can't depend on this thread's unmerged work; post your own stub`. The hub checks the target in this order and refuses with `no such stub`, `that stub is archived, handed off or finished`, or `that stub has started; post your own stub`. Package members are refused with the last reason, even if they have no session.
 
 On success the target's context gains its own paragraph: `Added from "<parent title>" (<YYYY-MM-DD>): <summary>`, or for a duplicate, `Also came up in "<parent title>" (<YYYY-MM-DD>): <summary>`. The parent card shows "Added to another thread" (or "Already a thread for this" for a duplicate), the target title, the summary and "Go to it".
 
