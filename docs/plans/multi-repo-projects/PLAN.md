@@ -15,19 +15,12 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q4: How should pull requests, readiness, and auto-merge work across multiple repos?
-- **Context:** Today a thread has one `done.pr_url` and `done.head`, one PR gate check, and one auto-merge (`viewer/app/pr-gate.js:10`, `viewer/app/auto-merge.js:46`).
+### Q5: Should thread handoff (export/import) support multi-repo threads in this change?
+- **Context:** Single-repo handoff exports one GitHub repository, branch, head, and stage (`viewer/app/handoff.js:77`, `viewer/app/handoff-import.js:37`). Supporting multi-repo handoff requires a v2 handoff format carrying all changed repos, claim commits across them, and matching every repo on import.
 - **Options:**
-  1. **One PR per changed repo on one Done card, with ordered auto-merge:** `done` lists every PR; readiness waits for all of them; if auto-merge is on, wheelchair merges them in the lead's declared order (stopping if any fails).
-  2. **One PR per changed repo on one Done card, manual merge only:** Readiness waits for all PRs, but auto-merge is skipped for multi-PR threads so the user controls merge order.
-- **Recommendation:** Option 1 — delivers the full end-to-end experience while letting the lead specify merge order (e.g., shared library before consumers).
-
-### Q5: How should Project Lead, Project tools/keys, Try, and Handoff work for multi-repo projects?
-- **Context:** Each of these currently keys on a single repo path or `.git` common dir (`viewer/app/project-lead.js:15`, `machine/lib/project-tools.js:45`, `machine/lib/try.js:32`, `viewer/app/handoff.js:77`).
-- **Options:**
-  1. **Full native support for Project Lead, per-repo tools/keys, and multi-repo Try; single-repo handoff unchanged (multi-repo handoff refused with a clear message or supported too — confirm scope).**
-  2. **Full native support for all four including multi-repo Handoff.**
-- **Recommendation:** Decide once Q1–Q4 are settled so the scope of each subsystem is concrete.
+  1. **Support multi-repo handoff too:** Extend the handoff file format to carry all repos/branches/heads in a multi-repo thread, push/claim them on export, and match all repos on import.
+  2. **Keep handoff single-repo for now:** Refuse export on multi-repo threads with a plain message ("Handoff is only supported for single-repo threads right now") and leave multi-repo handoff for a later thread.
+- **Recommendation:** Option 2 — avoids adding complex multi-repo claim/divergence logic to an already large change, while failing cleanly and predictably.
 
 ### Q6: Agree the mockups
 - **Context:** Multi-repo projects add visible UI on the Projects page (creating/editing a multi-repo project and viewing its repos), New thread modal (picking a multi-repo project), and the Thread Done card (showing multiple PRs).
@@ -49,6 +42,10 @@ Log and is deleted from here.
 | 4 | Multi-repo projects are hub-managed named groups of 2+ git repos on one machine, created by picking repos or scanning a parent folder, and editable later | User chose "Pick repos + folder scan": no forced disk layout while staying one-click for repos sharing a parent folder | user |
 | 5 | Plan files (`docs/plans/<slug>/` and `docs/maps/`) live in each multi-repo project's designated primary repo and travel in that repo's pull request | User chose "In a designated primary repo": keeps plans versioned in git with code and reuses document/map flows | user |
 | 6 | Multi-repo threads use one workspace directory with one git worktree subfolder per repo (`<workspace>/<alias>/`), each on branch `wc/<thread-id>`; `wc.js git --repo <alias>` targets a specific repo; only repos with commits ahead of their default branch are pushed and opened as PRs | Defensible default: immediate side-by-side visibility and cross-repo testing, zero wasted PRs for untouched repos, preserves machine-enforced worktree boundary | defaulted |
+| 7 | Multi-repo threads open one PR per changed repo on one `done` card; readiness waits for all PRs; when auto-merge is on, wheelchair waits until all PRs are ready and merges them in the lead's declared order, halting and alerting the user on any failure | User chose "Wait for all, then merge in order" | user |
+| 8 | Each multi-repo project gets one Project Lead with a read-only workspace containing sparse clones of all member repos (refreshed together) and scoped to that multi-repo project's threads | Natural extension of single-repo Project Lead to a multi-repo project | defaulted |
+| 9 | Project tools and keys remain stored per git repo (`.mcp.json`, `.wheelchair/tools/`, per-repo key store); the multi-repo project's Settings tab lets the user pick a member repo to edit its tools/keys, and a multi-repo thread merges tools from all member repos (namespacing collisions as `<alias>_<tool>` or reporting them in the project-tools card) | Avoids inventing a second non-git tool storage layer while making every member repo's tools available to agents | defaulted |
+| 10 | Try on a multi-repo thread switches every changed repo in the project to its thread branch together (checking cleanliness on all of them first) and restores them together | Keeps Try safe and atomic across repos | defaulted |
 
 ## Spec
 
@@ -66,6 +63,20 @@ Log and is deleted from here.
 - **Git writes (`wc.js git`):** Gains an optional `--repo <alias>` flag. On a single-repo session, omitting `--repo` behaves identically to today (passing `--repo` is refused or must match). On a multi-repo session, `--repo <alias>` is required and the machine service resolves it strictly against the session's recorded `repos` map (`alias -> worktree path`), rejecting unknown aliases and any `--paths` escaping that repo's worktree.
 - **Repo law (`repo-law.md`):** Each repo's own `CONTRIBUTING.md` (if present at `<workspace>/<alias>/CONTRIBUTING.md`) governs changes inside that repo.
 - **Archive:** Archiving a multi-repo thread sweeps every repo worktree in the thread's workspace(s), committing dirty work as `WIP: archived` per repo and removing clean worktrees.
+
+### 3. Pull requests, readiness, and ordered auto-merge
+
+- **Multi-PR `done` card:** On a single-repo thread, `done` keeps its existing `pr_url` and `head` fields unchanged. On a multi-repo thread, `done` accepts `prs: [{ repo, pr_url, head }]` (1+ entries, ordered by desired merge order; `repo` is the member repo's alias; `pr_url` and `head` are each repo's PR URL and 40-hex pushed tip), while `pr_url`/`head` are omitted (or single-PR legacy fields remain single-repo only).
+- **PR readiness gate (`pr-gate.js` / `cards.js`):** For a multi-PR `done` card, the hub validates every entry in `prs` against GitHub (head branch matches `wc/<thread-id>`, base matches that repo's `default_branch`, head OID matches `head`, and PR is merged or ready to merge). If any PR is not ready, `card.js` refuses with the specific repo alias and reason.
+- **Ordered auto-merge (`auto-merge.js`):** When auto-merge is enabled and all gates pass (including `verified: true` on `full` verification), the hub re-checks readiness for **all** unmerged PRs in `done.prs` first. Only if every unmerged PR is ready at its exact `head` does it merge them sequentially in `done.prs` order. If merging PR `k` fails, it stops immediately, records which PRs merged and which failed, and posts a "Not merged automatically" `needs` card naming the merged PRs and the failing PR/reason.
+- **Merged card & stubs (`threads.js`):** A multi-repo thread's `merged` card posts once all PRs in `done.prs` are merged; a `depends_on_parent: true` stub waits until every PR in the parent's `done.prs` has merged.
+- **After-done fixes & Check it yourself:** Step 9 checks `gh pr view` per PR in `done.prs`; fixes can update any open PR(s) and post a new `done` card with the updated `prs` array. Step 10 (`check` card) keys on a composite head digest (or `heads` map / primary+sorted heads) matching the latest `done` card.
+
+### 4. Project lead, project tools/keys, and Try
+
+- **Project lead:** Keyed by the multi-repo project's `id` (with `machine`). Its read-only folder is a workspace containing sparse clones of every member repo; `refresh` updates all of them together. Its `threads`/`thread`/`start` actions operate on all threads belonging to that multi-repo project.
+- **Project tools & keys:** Stored per repo as today. On the multi-repo project's **Settings** tab, a repo selector lets the user view/edit tools and keys for each member repo. At session start, the machine merges tools from all member repos (flagging duplicate server names in the project-tools problem card rather than silently overwriting).
+- **Try:** Switching a multi-repo thread checks all changed member repos for cleanliness first; if any is dirty, refuses without switching any repo. On success, checks out each changed repo's thread branch and records the previous refs per repo so restoring switches all of them back together.
 
 ### Mockups
 
