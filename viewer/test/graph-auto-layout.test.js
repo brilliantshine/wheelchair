@@ -130,6 +130,8 @@ test('archivedGraph lays out unpositioned graphs, preserves positioned ones, and
   await fs.writeFile(path.join(artifacts, 'positioned.json'), JSON.stringify(positioned));
   const form = { form: 'timeline', explanation: 'Steps.', events: [{ when: 'Now', label: 'Start' }] };
   await fs.writeFile(path.join(artifacts, 'timeline.json'), JSON.stringify(form));
+  const formWithExtra = { ...form, schema: 1, nodes: [{ id: 'n1', label: 'x' }] };
+  await fs.writeFile(path.join(artifacts, 'timeline-extra.json'), JSON.stringify(formWithExtra));
   git('add', '.');
   git('commit', '-q', '-m', 'add artifacts');
 
@@ -146,4 +148,40 @@ test('archivedGraph lays out unpositioned graphs, preserves positioned ones, and
 
   const formOut = await archivedGraph(hub, 't1', 'timeline.json', 'artifacts');
   assert.deepEqual(formOut, form);
+
+  const formExtraOut = await archivedGraph(hub, 't1', 'timeline-extra.json', 'artifacts');
+  assert.deepEqual(formExtraOut, formWithExtra);
+});
+
+test('card.js refuses graph paths outside docs/plans/<plan>/(artifacts|graphs) and symlinks without modifying targets', async () => {
+  const dir = await makeTemp('graph-card-boundary-');
+  execFileSync('git', ['init', '-q', dir]);
+  const artifacts = path.join(dir, 'docs/plans/p/artifacts');
+  await fs.mkdir(artifacts, { recursive: true });
+  const outside = path.join(dir, 'outside.json');
+  const rawOutside = JSON.stringify(unpositionedGraph());
+  await fs.writeFile(outside, rawOutside);
+  await fs.symlink(outside, path.join(artifacts, 'linked.json'));
+
+  const cardFile = path.join(dir, 'card.json');
+  const runCard = async (kind, card) => {
+    await fs.writeFile(cardFile, JSON.stringify({ kind, ...card }));
+    return spawnSync(process.execPath, [path.resolve(__dirname, '../app/card.js'), kind, cardFile], {
+      cwd: dir,
+      env: { ...process.env, WHEELCHAIR_SESSION_TOKEN: '' },
+      encoding: 'utf8',
+    });
+  };
+
+  // Symlink escaping docs/plans/<plan>/artifacts is refused without touching target.
+  const symRes = await runCard('artifact', { plan: 'p', artifact: 'linked', title: 'Linked' });
+  assert.notEqual(symRes.status, 0);
+  assert.match(symRes.stderr, /outside docs\/plans/);
+  assert.equal(await fs.readFile(outside, 'utf8'), rawOutside);
+
+  // Path traversal via legacy diagram graph field is refused without touching target.
+  const travRes = await runCard('diagram', { plan: 'p', graph: '../../../../outside', title: 'Traversal' });
+  assert.notEqual(travRes.status, 0);
+  assert.match(travRes.stderr, /outside docs\/plans/);
+  assert.equal(await fs.readFile(outside, 'utf8'), rawOutside);
 });

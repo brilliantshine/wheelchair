@@ -323,7 +323,7 @@ async function archivedGraph(hub, id, file, dir = 'graphs') {
   try {
     const out = await execFileAsync('git', ['-C', thread.project, 'show', object], { maxBuffer: 2 * 1024 * 1024 });
     const parsed = JSON.parse(out.stdout);
-    if (parsed && typeof parsed === 'object' && parsed.schema === 1 && Array.isArray(parsed.nodes)) {
+    if (parsed && typeof parsed === 'object' && typeof parsed.form !== 'string' && parsed.schema === 1 && Array.isArray(parsed.nodes)) {
       const { validateGraph, needsLayout, positionGraph } = require('../server.js');
       if (needsLayout(parsed)) {
         const graph = validateGraph(parsed);
