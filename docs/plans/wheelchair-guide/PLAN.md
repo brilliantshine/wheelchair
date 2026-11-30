@@ -251,7 +251,8 @@ Round clean: no blocking or major finding upheld.
 | T3 | Guide pages: projects and tools (incl. moved "Project MCP tools"), multi-repo, handoffs (moved), sudo, asides/diagrams/mockups (moved "Pictures") | `docs/guide/{projects-and-tools,multi-repo,handoffs,sudo,asides-diagrams-mockups}.md` | Standard / gpt-6.1-terra (asked claude, none free); attempt 2 same rung, brief rewritten (attempt 1: sources not supporting claims, README facts dropped) | wc-555424863806-worker-7 | Validation 1–2 | done |
 | T4 | S2 role pointers, S3 README and AGENTS.md, S4 CONTRIBUTING.md | `protocol/app/{lead,project-lead,assistant}.md`, `README.md`, `AGENTS.md`, `CONTRIBUTING.md` | Standard / gpt-6.1-terra (asked claude, none free) | wc-555424863806-worker-4 | greps; read in place (Validation 5–6) | done |
 | T6 | Citation pass over all fifteen topic pages: every Source line holds its claim, uncited claims sourced or dropped (after T1–T3 merge) | `docs/guide/*.md` except README and recipes | Standard effort xhigh / gpt-6.1-terra (follows three send-backs for the same citation fault) | wc-555424863806-worker-9 | Validation 1–2; no heading changes | in progress |
-| T5 | `recipes.md` and the index `docs/guide/README.md` (after T1–T3 merge) | `docs/guide/{README,recipes}.md` | Standard / gpt-6.1-terra (asked claude, none free) | wc-555424863806-worker-10 | Validation 1–3 | in progress |
+| T7 | `recipes.md`: replace "Yes." openings with direct answers and correct off-by-a-line citations, exact text given | `docs/guide/recipes.md` | Light / gpt | — | Validation 1–3 | not started |
+| T5 | `recipes.md` and the index `docs/guide/README.md` (after T1–T3 merge) | `docs/guide/{README,recipes}.md` | Standard / gpt-6.1-terra (asked claude, none free) | wc-555424863806-worker-10 | Validation 1–3 | done |
 
 ## Log
 
@@ -287,3 +288,6 @@ Build accepted: approval 8a910686-5f10-4dbb-ae45-84e090c3b954
 - 2026-11-30 — Choice: T1, `review-and-verification.md`: Check it yourself in one answer (steps, results, Fix it now).
 - 2026-11-30 — Choice: T1, `pull-requests.md`: auto-merge split into seven answers, including "How do I turn on automatic merging?"; the 60-second merge timeout kept; restart reconciliation under the multi-repo answer.
 - 2026-11-30 — T1 accepted (band: scout), attempt 3 (worker-8, Standard at effort xhigh): earlier fix list largely done; remaining unsupported sentences, plan-mode choice, deferred-card labels and auto-merge details go to T6.
+- 2026-11-30 — Choice: T5, `recipes.md`: nine recipes, one per goal; tools and keys combined in one answer; some answers link two topic answers.
+- 2026-11-30 — Choice: T5, `recipes.md`: the different-AI recipe points at "Reviewers and checkers" / "Mix families" only.
+- 2026-11-30 — T5 accepted (band: scout): index complete and in brief order; recipes accurate with correct labels. Every How answer opens "Yes." and a few citations are off by a line; fixed in T7 (Light, exact text).
