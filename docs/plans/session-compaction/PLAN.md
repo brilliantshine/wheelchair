@@ -12,13 +12,6 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q2: Which agent roles should use the compaction limit?
-- **Context:** Long-lived sessions (`lead`, `sub-lead`, `project-lead`, `assistant`) stay alive for hours and cross 200k routinely. Short-lived sessions (`worker`, `reviewer`, `verifier`, `mapper`, `designer`) finish a single task and exit, though heavy ones can occasionally grow large too.
-- **Options:**
-  1. All sessions on that tool (every role launched with that provider gets the configured limit).
-  2. Long-lived roles only (`lead`, `sub-lead`, `project-lead`, `assistant`); short-lived workers/reviewers/verifiers stay on tool defaults.
-- **Recommendation:** Option 1 (all sessions on that tool) — simpler, predictable, and protects against runaway worker/verifier context too.
-
 ### Q3: Should compaction stay silent in the background, or also have a manual button?
 - **Context:** Auto-compaction runs between turns when a session is idle above the cap. It doesn't need to post chat cards, since thread chat stays focused on user decisions.
 - **Options:**
@@ -31,7 +24,7 @@ get buried as this file grows.
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
 | W1 | 2026-11-30 | Verify live `agy` `/compact` behavior (whether it fires the Stop hook, how `transcript.jsonl` records compaction, and how completion is detected cleanly). | no | open |
-| W2 | 2026-11-30 | Confirm exact launch wiring for Claude (`--autocompact <tokens>`) and Codex (`-c model_auto_compact_token_limit=<tokens>`) in `connectors/{claude,codex}/machine.js`, including minimum token bounds (Claude requires >=100k). | no | open |
+| W2 | 2026-11-30 | Confirm exact launch wiring for Claude (`--autocompact <tokens>`) and Codex (`-c model_auto_compact_token_limit=<tokens>`) in `connectors/{claude,codex}/machine.js`, including minimum token bounds (Claude requires >=100k). | no | settled: `claude --help` confirms `--autocompact <auto\|tokens>` (min 100k); `codex --help` confirms `-c model_auto_compact_token_limit=<tokens>`; both connectors support adding flags in `command()` (`connectors/claude/machine.js:86`, `connectors/codex/machine.js:163`). |
 | W3 | 2026-11-30 | Check `Auto-update setting` (`e2552a8c5239`) lead's reply on whether it touches shared Settings infrastructure. | no | promoted to Open Question (Overlap with e2552a8c5239) |
 
 ## Decision Log
@@ -43,6 +36,7 @@ get buried as this file grows.
 | D3 | Pass a short preservation hint to Antigravity `/compact` (keep open card IDs, plan status, active branch/task state, and role prompt path) so compacted sessions keep thread state and re-read their role prompt if needed. | Preserves wheelchair coordination state across compaction without modifying role prompt files. | defaulted |
 | D4 | Use per-tool compaction token limits in Settings: Antigravity Gemini defaults to `160000` (160k); Claude and Codex default to `null` (tool default) until configured. Each tool can be cleared/set to tool default or given an explicit token limit. | Gemini is the only tool crossing a 200k pricing cliff today; per-tool limits let Claude and Codex stay on defaults or use their own caps without being forced to 160k. | user |
 | D5 | Overlap with e2552a8c5239: keep this plan as it is; shared work is editing Settings (`viewer/app/settings.js`, `viewer/app/routes.js`, `viewer/pages/settings.js`) and `machine/service.js`, which e2552a8c5239 is doing only for its own `auto_update` fields and Updates section (not compaction or shared Settings refactoring) (overlap card 35b2085b-d57f-44b6-9968-35c87638bf10). | Both features add independent fields and sections with no behavioral overlap. | user |
+| D6 | Apply each tool's configured compaction limit to all sessions launched on that tool (every role), not only long-lived roles. | Simpler and more predictable; small one-shot sessions never hit the threshold anyway, and runaway workers/verifiers are protected too. | user |
 
 ## Spec
 
