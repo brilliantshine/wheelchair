@@ -109,14 +109,27 @@ label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 4px; 
 @media (prefers-reduced-motion: reduce) { .dotmark.working { animation: none; } }
 
 /* ---- the Threads shell: thread list | main | side, used by the Threads and thread pages ---- */
-.shell { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr) minmax(250px, 320px);
+.shell { --list-track: clamp(240px, var(--list-w, 310px), 400px);
+  display: grid; grid-template-columns: var(--list-track) minmax(0, 1fr) minmax(250px, 320px);
   min-height: calc(100dvh - var(--nav-h)); align-items: start; }
 .col-list, .col-side { position: sticky; top: var(--nav-h); height: calc(100dvh - var(--nav-h)); overflow: auto; }
 .col-list { border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }
 .col-side { border-left: 1px solid var(--line); padding: 20px; background: var(--panel-3);
   display: flex; flex-direction: column; gap: 22px; }
 .col-main { min-width: 0; display: flex; flex-direction: column; min-height: calc(100dvh - var(--nav-h)); }
-.shell.no-side { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); }
+.shell.no-side { grid-template-columns: var(--list-track) minmax(0, 1fr); }
+.col-list-resize { display: none; }
+@media (min-width: 900px) {
+  .col-list { z-index: 10; }
+  .col-list-resize { display: block; position: fixed; top: var(--nav-h); bottom: 0;
+    left: calc(var(--list-track) - 4px); width: 8px; cursor: col-resize; z-index: 15; }
+  .col-list-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px;
+    background: transparent; transition: background .12s ease; }
+  .col-list-resize:hover::after, .col-list-resize:focus-visible::after, .col-list-resize.dragging::after {
+    background: var(--accent-line); }
+  .col-list-resize:focus-visible { outline: none; }
+  body.col-resizing { cursor: col-resize; user-select: none; }
+}
 
 .col-list .list-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .col-list #new-toggle { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 32px;
@@ -189,8 +202,10 @@ ul#list li.row.current .title { font-weight: 600; }
   #app-nav .needs-count { padding: 5px 9px; font-size: 12px; }
 }
 @media (min-width: 900px) and (max-width: 1099px) {
-  .shell { grid-template-columns: 220px minmax(0, 1fr) 250px; }
-  .shell.no-side { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); }
+  .shell { --list-track: clamp(240px, var(--list-w, 250px), 320px);
+    grid-template-columns: var(--list-track) minmax(0, 1fr) 250px; }
+  .shell.no-side { --list-track: clamp(240px, var(--list-w, 310px), 400px);
+    grid-template-columns: var(--list-track) minmax(0, 1fr); }
 }
 
 /* The Settings dot (usage alert): amber, sits at the corner of the Settings link. */

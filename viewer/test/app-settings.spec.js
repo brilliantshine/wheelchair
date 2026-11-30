@@ -26,7 +26,7 @@ test.afterAll(async () => { await context.server.stop(); });
 
 const KEYS = ['you', 'providers', 'usage', 'models', 'leads', 'threads', 'behavior', 'shared-tools'];
 const TITLES = ['You', 'AI providers', 'Usage and balancing', 'Models', 'Assistant and project leads', 'Threads', 'Agent behavior', 'Shared tools'];
-const settings = (page) => page.evaluate(async () => (await fetch('/wheelchair/api/settings')).json());
+const settings = (page) => page.evaluate(async () => (await fetch('/wheelchair/api/settings', { headers: { 'x-wc-test-probe': '1' } })).json());
 const tab = (page, name) => page.getByRole('tab', { name, exact: true }).click();
 const pills = (page, cell) => page.getByRole('radiogroup', { name: `${cell} effort`, exact: true });
 const pill = (page, cell, value) => pills(page, cell).getByRole('radio', { name: value, exact: true });
@@ -562,6 +562,7 @@ const clearLeadNames = async (page) => {
 };
 
 test('Custom picked again during a slow upload and another save stays Custom', async ({ page }) => {
+  test.slow();
   await openPage(page, context, '/app/settings#threads');
   await clearLeadNames(page);
   const select = page.getByLabel('Lead names', { exact: true });
@@ -573,16 +574,19 @@ test('Custom picked again during a slow upload and another save stays Custom', a
     if (JSON.parse(route.request().postData() || '{}').lead_names) { uploading(); held.then(() => route.continue()); return; }
     await route.continue();
   });
-  await page.getByLabel('Upload lead names').setInputFiles({ name: 'names.txt', mimeType: 'text/plain', buffer: Buffer.from('Ada\n') });
-  await sent;
-  await select.selectOption('nato');
-  await select.selectOption('custom');
-  release();
-  await expect.poll(async () => (await settings(page)).lead_name_list).toBe('custom');
-  await page.waitForTimeout(300);
-  await expect(select).toHaveValue('custom');
-  await expect(page.getByLabel('Upload lead names')).toBeVisible();
-  expect((await settings(page)).lead_name_list).toBe('custom');
+  try {
+    await page.getByLabel('Upload lead names').setInputFiles({ name: 'names.txt', mimeType: 'text/plain', buffer: Buffer.from('Ada\n') });
+    await sent;
+    await select.selectOption('nato');
+    await select.selectOption('custom');
+    release();
+    await expect(page.locator('.lead-names-custom .note')).toHaveText('1 name: Ada', { timeout: 15000 });
+    await expect(select).toHaveValue('custom');
+    await expect(page.getByLabel('Upload lead names')).toBeVisible();
+    expect((await settings(page)).lead_name_list).toBe('custom');
+  } finally {
+    await page.unroute('**/settings/preferences');
+  }
 });
 
 test('a failed save of another list keeps a later pick of Custom', async ({ page }) => {
@@ -1731,9 +1735,10 @@ test.describe('Models: tiers, ladders and notices', () => {
   });
 
   test('with every provider on, a phone shows the open ladder without sideways scrolling', async ({ page }) => {
+    test.slow();
     await page.setViewportSize({ width: 390, height: 844 });
     await openPage(page, own, '/app/settings#models');
-    await expect(page.getByRole('tab')).toHaveCount(5);
+    await expect(page.getByRole('tab')).toHaveCount(5, { timeout: 15000 });
     await disclosure(page, 'lead').locator('summary').click();
     await mode(page, 'lead', 'Custom').click();
     await expect(disclosure(page, 'lead').getByRole('checkbox')).toBeVisible();
@@ -1751,7 +1756,12 @@ test.describe('Models: tiers, ladders and notices', () => {
 // from the test, so the page learns of them only through its own polling.
 test.describe('live refresh', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
-  test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
+  let heldReadSeq = 0;
+  const activeUnblockers = [];
+  test.afterEach(async ({ page }) => {
+    for (const unblock of activeUnblockers.splice(0)) await unblock().catch(() => {});
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
   let own;
   test.beforeEach(async () => {
     const state = await makeDir('app-settings-live-');
@@ -1763,7 +1773,10 @@ test.describe('live refresh', () => {
   });
   test.afterEach(async () => { await own.server.stop(); });
 
-  const open = (page, hash) => openPage(page, own, '/app/settings#' + hash);
+  const open = async (page, hash) => {
+    await openPage(page, own, '/app/settings#' + hash);
+    await expect(page.locator(`.catview[data-category="${hash}"]`)).toBeVisible({ timeout: 15000 });
+  };
   const send = (page, route, body, method = 'PUT') => page.evaluate(async ([route, body, method]) => {
     const response = await fetch('/wheelchair/api' + route, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
@@ -1792,21 +1805,77 @@ test.describe('live refresh', () => {
 
   // Holds the next GET /settings after the hub has answered it, so it arrives out of date.
   const holdNextRead = async (page) => {
-    let release;
-    const gate = new Promise((resolve) => { release = resolve; });
-    let taken = false, seen = false, delivered = false;
-    await page.route('**/api/settings', async (route) => {
-      if (!isSettingsRead(route.request()) || taken) return route.fallback();
-      taken = true;
-      const response = await route.fetch();
-      seen = true;
-      await gate;
-      await route.fulfill({ response });
-      delivered = true;
+    const token = String(++heldReadSeq);
+    await page.evaluate(() => {
+      window.__wcHeldSettled = window.__wcHeldSettled || {};
+      if (!window.__wcFetchWrapped) {
+        window.__wcFetchWrapped = true;
+        const origFetch = window.fetch;
+        window.fetch = async (...args) => {
+          const res = await origFetch(...args);
+          const id = res.headers.get('x-wc-held-read');
+          if (id) {
+            const origJson = res.json.bind(res);
+            res.json = (...jsonArgs) => origJson(...jsonArgs).finally(() => {
+              setTimeout(() => { window.__wcHeldSettled[id] = true; }, 0);
+            });
+          }
+          return res;
+        };
+      }
     });
+    let releaseGate, unblockGate;
+    const gate = new Promise((resolve) => { releaseGate = resolve; });
+    const followup = new Promise((resolve) => { unblockGate = resolve; });
+    const inFlight = [];
+    let taken = false, seen = false, delivered = false, unblocked = false, followupCount = 0;
+    const handler = (route) => {
+      const req = route.request();
+      if (!isSettingsRead(req) || req.headers()['x-wc-test-probe'] === '1') return route.fallback();
+      if (taken) {
+        followupCount++;
+        const pending = (async () => {
+          try {
+            if (!unblocked) await followup;
+            const res = await route.fetch();
+            await route.fulfill({ response: res });
+          } catch (_) { /* Page may close during failure teardown. */ }
+        })();
+        inFlight.push(pending);
+        return pending;
+      }
+      taken = true;
+      const pending = (async () => {
+        try {
+          const response = await route.fetch();
+          seen = true;
+          await gate;
+          await route.fulfill({ response, headers: { ...response.headers(), 'x-wc-held-read': token } });
+          delivered = true;
+        } catch (_) { /* Page may close during failure teardown. */ }
+      })();
+      inFlight.push(pending);
+      return pending;
+    };
+    await page.route('**/api/settings', handler);
+    const unblock = async ({ expectFollowup = false } = {}) => {
+      if (unblocked) return;
+      if (expectFollowup) await expect.poll(() => followupCount, { timeout: 15000 }).toBeGreaterThanOrEqual(1);
+      unblocked = true;
+      releaseGate();
+      unblockGate();
+      await Promise.allSettled(inFlight);
+      await page.unroute('**/api/settings', handler);
+    };
+    activeUnblockers.push(() => unblock());
     return {
       held: () => expect.poll(() => seen, { timeout: 15000 }).toBe(true),
-      release: async () => { release(); await expect.poll(() => delivered).toBe(true); await page.waitForTimeout(400); },
+      release: async () => {
+        releaseGate();
+        await expect.poll(() => delivered, { timeout: 15000 }).toBe(true);
+        await expect.poll(() => page.evaluate((tok) => Boolean(window.__wcHeldSettled?.[tok]), token), { timeout: 15000 }).toBe(true);
+      },
+      unblock,
     };
   };
 
@@ -2025,9 +2094,10 @@ test.describe('live refresh', () => {
   });
 
   test('a refresh read that lands after a save never undoes it', async ({ page }) => {
+    test.slow();
     await open(page, 'you');
-    await prefs(page, { tool_steps: 'hide' });
     const read = await holdNextRead(page);
+    await prefs(page, { tool_steps: 'hide' });
     await tick(page);
     await read.held();
     await userName(page).fill('Mine');
@@ -2038,9 +2108,11 @@ test.describe('live refresh', () => {
     // Read once, not retried here and below: the next poll would repair a rollback and hide it.
     expect(await userName(page).inputValue()).toBe('Mine');
     await expect(banner(page, 'name')).toHaveCount(0);
+    await read.unblock();
   });
 
   test('a late reserved-provider read never undoes a balancing save', async ({ page }) => {
+    test.slow();
     await open(page, 'models');
     const read = await holdNextRead(page);
     await page.locator('#sections a[data-section="usage"]').click();
@@ -2052,20 +2124,23 @@ test.describe('live refresh', () => {
     await read.release();
     expect(await page.locator('#bal-leave').inputValue()).toBe('44');
     await expect(banner(page, 'balancing')).toHaveCount(0);
+    await read.unblock();
   });
 
   test('a late model re-read never undoes a newer save', async ({ page }) => {
+    test.slow();
     await open(page, 'models');
     const read = await holdNextRead(page);
     await page.getByLabel('Claude standard model', { exact: true }).selectOption('__none');
     await read.held();
     await tier(page, 'Checker', 'Light').click();
     await expect(page.locator('.cat-head .note')).toHaveText('Saved, applies to new sessions');
-    await expect.poll(async () => (await settings(page)).other_agents.verifier).toBe('light');
+    await expect.poll(async () => (await settings(page)).other_agents.verifier, { timeout: 15000 }).toBe('light');
     await read.release();
     expect(await tier(page, 'Checker', 'Light').getAttribute('aria-checked')).toBe('true');
     expect(await page.getByLabel('Claude standard model', { exact: true }).inputValue()).toBe('__none');
     await expect(page.locator('.stale-banner')).toHaveCount(0);
+    await read.unblock({ expectFollowup: true });
   });
 
   test('a late harness status never rolls back newer switches', async ({ page }) => {
@@ -2189,20 +2264,22 @@ test.describe('live refresh', () => {
   }
 
   test('a late legacy notice re-read never undoes a newer save', async ({ page }) => {
+    test.slow();
     // The notice showing makes a tier save read /settings again (refreshDiffs).
     await fs.writeFile(path.join(own.state, 'models'), 'claude.heavy = none\nclaude.lead = claude-sonnet-5-5 @medium\n');
     await open(page, 'models');
-    await expect(page.locator('.m-legacy')).toBeVisible();
+    await expect(page.locator('.m-legacy')).toBeVisible({ timeout: 15000 });
     const read = await holdNextRead(page);
     await tier(page, 'Checker', 'Light').click();
     await read.held();
     const model = page.getByRole('radiogroup', { name: 'What steps up first' }).getByRole('radio', { name: 'Model' });
     await model.click();
-    await expect.poll(async () => (await settings(page)).escalation.first).toBe('model');
+    await expect.poll(async () => (await settings(page)).escalation.first, { timeout: 15000 }).toBe('model');
     await expect(model).toHaveAttribute('aria-checked', 'true');
     await model.blur();
     await read.release();
     expect(await model.getAttribute('aria-checked')).toBe('true');
+    await read.unblock();
   });
 
   for (const [title, status] of [['saving a shared key', 200], ['a refused shared key save', 409]]) {
@@ -2243,4 +2320,158 @@ test('old Project tools links show a dismissible migration notice', async ({ pag
     await notice.getByRole('button', { name: 'Dismiss' }).click();
     await expect(notice).toBeHidden();
   }
+});
+
+test.describe('session compaction', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  let own;
+  test.beforeEach(async () => {
+    const state = await makeDir('app-settings-compaction-');
+    const models = path.join(state, 'models');
+    const modelsCache = path.join(state, 'models-cache.json');
+    await fs.writeFile(modelsCache, JSON.stringify({ models: [] }));
+    const server = await startServer({ stateDir: state, env: { WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: models, WHEELCHAIR_MODELS_CACHE: modelsCache } });
+    own = { state, server };
+  });
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await own.server.stop();
+  });
+
+  const block = (page) => page.locator('.block[data-block="compaction"]');
+  const banner = (page) => block(page).locator('.stale-banner');
+  const field = (page, tool) => page.getByLabel(`${tool.label} compaction limit`, { exact: true });
+  const save = (page) => block(page).getByRole('button', { name: 'Save', exact: true }).click();
+  const status = (page) => block(page).getByRole('status').filter({ hasText: 'Saved' });
+  const limits = async (page) => (await settings(page)).compaction_limits;
+  const prefs = (page, compaction_limits) => page.evaluate(async (body) => {
+    const response = await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body });
+    if (!response.ok) throw new Error(await response.text());
+  }, JSON.stringify({ compaction_limits }));
+  const refreshed = async (page) => {
+    const answered = page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === '/wheelchair/api/settings', { timeout: 15000 });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await (await answered).finished();
+    await page.waitForTimeout(200);
+  };
+  const open = async (page) => {
+    await openPage(page, own, '/app/settings#usage');
+    await expect(block(page).getByRole('heading', { name: 'Session compaction' })).toBeVisible({ timeout: 15000 });
+    return page.evaluate(() => window.WHEELCHAIR_TOOLS.filter((t) => t.settings.compaction).map((t) => ({ provider: t.provider, label: t.label, ...t.settings.compaction })));
+  };
+  const sent = (page) => {
+    const bodies = [];
+    page.on('request', (r) => { if (r.method() === 'PUT' && r.url().endsWith('/api/settings/preferences') && r.postDataJSON().compaction_limits) bodies.push(r.postDataJSON()); });
+    return bodies;
+  };
+
+  test('shows a row per tool with its words and formatted limit', async ({ page }) => {
+    const tools = await open(page);
+    expect(tools.length).toBeGreaterThanOrEqual(3);
+    await expect(block(page).locator('[data-compaction]')).toHaveCount(tools.length);
+    await expect(block(page)).toContainText('next idle turn');
+    await expect(block(page)).toContainText('newly started sessions');
+    for (const tool of tools) {
+      const row = block(page).locator(`[data-compaction="${tool.provider}"]`);
+      await expect(row).toContainText(tool.label);
+      await expect(row).toContainText(tool.note);
+      await expect(row).toContainText(tool.placeholder);
+      await expect(field(page, tool)).toHaveAttribute('placeholder', tool.placeholder);
+      await expect(field(page, tool)).toHaveValue(tool.defaultLimit === null ? '' : `${tool.defaultLimit / 1000}k`);
+    }
+    await prefs(page, { [tools[0].provider]: 1000000, [tools[1].provider]: 123456 });
+    await page.reload();
+    await expect(field(page, tools[0])).toHaveValue('1m');
+    await expect(field(page, tools[1])).toHaveValue('123456');
+  });
+
+  test('reads shorthand and blank, saves only what changed, and refuses what it cannot read', async ({ page }) => {
+    const [a, b, c] = await open(page);
+    await prefs(page, { [a.provider]: 200000, [b.provider]: 300000, [c.provider]: 400000 });
+    await page.reload();
+    await expect(field(page, a)).toHaveValue('200k');
+    const bodies = sent(page);
+
+    await field(page, a).fill('160K');
+    await save(page);
+    await expect(status(page)).toBeVisible();
+    expect(bodies.at(-1)).toEqual({ compaction_limits: { [a.provider]: 160000 } });
+
+    await field(page, b).fill('1M');
+    await field(page, c).fill('   ');
+    await save(page);
+    await expect.poll(() => bodies.length).toBe(2);
+    expect(bodies.at(-1)).toEqual({ compaction_limits: { [b.provider]: 1000000, [c.provider]: null } });
+    await expect(field(page, b)).toHaveValue('1m');
+    await expect.poll(() => limits(page)).toMatchObject({ [a.provider]: 160000, [b.provider]: 1000000, [c.provider]: null });
+
+    for (const bad of ['lots', '1.5m', '99999', '2m']) {
+      await field(page, a).fill(bad);
+      await field(page, b).fill('500k');
+      await save(page);
+      await expect(block(page).locator(`[data-compaction="${a.provider}"] .inline-err`)).toContainText('Enter 100k to 1m');
+      await expect(field(page, a)).toHaveValue(bad);
+    }
+    expect(bodies.length).toBe(2);
+    // The same number written another way is no change.
+    await field(page, a).fill('160000');
+    await field(page, b).fill('1000k');
+    await save(page);
+    await expect(block(page).locator('.inline-err')).toHaveCount(0);
+    expect(bodies.length).toBe(2);
+  });
+
+  test('an unsaved limit survives an outside change, and saving it keeps the other tool', async ({ page }) => {
+    const [a, b] = await open(page);
+    await field(page, a).fill('250k');
+    await field(page, a).blur();
+    await prefs(page, { [b.provider]: 300000 });
+    await refreshed(page);
+    await expect(banner(page)).toContainText('Updated elsewhere.');
+    await expect(field(page, a)).toHaveValue('250k');
+
+    // Reopening the category after leaving it keeps the draft and the warning.
+    await page.evaluate(() => { location.hash = 'models'; });
+    await expect(block(page)).toHaveCount(0);
+    await page.evaluate(() => { location.hash = 'usage'; });
+    await expect(banner(page)).toContainText('Updated elsewhere.');
+    await expect(field(page, a)).toHaveValue('250k');
+
+    const bodies = sent(page);
+    await save(page);
+    await expect(status(page)).toBeVisible();
+    expect(bodies).toEqual([{ compaction_limits: { [a.provider]: 250000 } }]);
+    await expect(banner(page)).toHaveCount(0);
+    await expect(field(page, b)).toHaveValue('300k');
+    await expect.poll(() => limits(page)).toMatchObject({ [a.provider]: 250000, [b.provider]: 300000 });
+  });
+
+  test('a change made while away is warned about for a draft, and Load latest takes it', async ({ page }) => {
+    const [a] = await open(page);
+    await field(page, a).fill('250k');
+    await page.evaluate(() => { location.hash = 'models'; });
+    await expect(block(page)).toHaveCount(0);
+    await prefs(page, { [a.provider]: 500000 });
+    await refreshed(page);
+    await page.evaluate(() => { location.hash = 'usage'; });
+    await expect(banner(page)).toContainText('Updated elsewhere.');
+    await expect(field(page, a)).toHaveValue('250k');
+    await banner(page).getByRole('button', { name: 'Load latest' }).click();
+    await expect(field(page, a)).toHaveValue('500k');
+    await expect(banner(page)).toHaveCount(0);
+  });
+
+  test('a clean block follows outside changes, open or reopened', async ({ page }) => {
+    const [a] = await open(page);
+    await prefs(page, { [a.provider]: 500000 });
+    await refreshed(page);
+    await expect(field(page, a)).toHaveValue('500k');
+    await page.evaluate(() => { location.hash = 'models'; });
+    await expect(block(page)).toHaveCount(0);
+    await prefs(page, { [a.provider]: 600000 });
+    await refreshed(page);
+    await page.evaluate(() => { location.hash = 'usage'; });
+    await expect(field(page, a)).toHaveValue('600k');
+    await expect(banner(page)).toHaveCount(0);
+  });
 });

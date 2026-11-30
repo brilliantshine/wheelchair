@@ -129,14 +129,16 @@ have none of them. The registry validation also limits `preflight` to one tool.
 | `versionCheck` | `checkVersion(service, executable)`, `versionStatus(service, login)` | The service checks the installed version at launch and in status, and the hub shows the result. | No version gating. |
 | `steps` | `readSteps(state, lines, ctx)` returns step events; `stepsReady(session)` returns boolean | Both are required. The service calls `stepsReady` before polling and reading steps to check whether tailing may start (Codex needs its thread id). The service tails the tool's transcript for tool-call steps (Codex) and flushes steps and resets step state at every turn end, after any `onTurnEnded` ignored check. Hook-driven step events (Claude) do not need this flag. | The tool shows no steps from tailing. |
 
+| `runtimeCompact` | `contextTokens(session)`, `compactCommand()`, `compactReady(session, pane)`, `compactAccepted(session, pane, baseline)`, `compactState(session, pane, baseline)` | Supports runtime compaction; also requires `submitBaseline`. | Runtime compaction is unavailable. |
+
 #### Aside members
 
 An aside turn is a headless one-off run (`machine/lib/aside-turns.js`). With the `aside`
 capability a tool also supplies: `asideModel`, a RegExp the requested model must match;
 `asideNewId` (true when a fork needs a fresh session id); `asideResult(input, result)` to
 turn the child's output into `{ state, reply, conversation_id, limit }` or a failure;
-and optionally `asidePrepare(runChild, onSpawn)`, `asideMessage(input, prompt, message)` and
-`asideProblem(problem, cli)`. Replies, stderr and failures pass through the tool's `redact`
+and optionally `asidePrepare(runChild, onSpawn, input)`, `asideMessage(input, prompt, message)` and
+`asideProblem(problem, cli)`. `asideArgv(input, context)` receives `context.prompt`, `context.message`, `context.servers` and `context.prepared`. The third `asidePrepare` argument is the turn input; its returned object is available as `context.prepared` in `asideArgv(input, context)`. Manifest flags `asideRequiresFullAccess` and `asideSeedContext` default to false: the former requires Full access, and the latter requests main-thread context for a fresh aside. Both are allowed only with the aside capability. Replies, stderr and failures pass through the tool's `redact`
 when it has one.
 
 ### How a turn ends
@@ -230,6 +232,8 @@ what it does today. `monoModelNames` controls monospace styling for model select
 supplies the API-key sign-in hint, input label and placeholder. `scoutHelper` supplies the
 tool-specific helper name in scout instructions, followed by the selected model.
 
+`settings.compaction`, when present, specifies `{ mode, defaultLimit, min, max, placeholder, note }` for a token limit. `mode` is `runtime` for a connector with the `runtimeCompact` capability, or `launch` for a launch-time setting. Bounds are positive integers, the default is null or within the bounds, and placeholder and note are non-empty strings.
+
 `settings.modelOptions` says which models the Settings page offers in the model selector for
 the tool. It has one of two shapes:
 
@@ -288,6 +292,8 @@ general fallback.
 | `joinPaneLines` | boolean | Pane capture joins wrapped lines (`-J`). |
 | `report.useHookText`, `stopWhenEnded` | boolean | See above and `restartLoss`. |
 | `asideParentField` | string | Required with the `aside` capability; forbidden without it. |
+| `asideRequiresFullAccess` | boolean, default false | Requires Full access for aside turns; allowed only with the `aside` capability. |
+| `asideSeedContext` | boolean, default false | Seeds fresh asides with main-thread context; allowed only with the `aside` capability. |
 | `hook.payload`, `hook.sessionFromEnv` | see "How a turn ends" | |
 | `login.killTarget` | `pane`, `session` or `name` | What the service kills to end a login. |
 | `recoverRank` | number | Match order for the `recover` capability. Required (a number) when `capabilities.recover` is true, because the restart-recovery sort in `machine/service.js` uses it; otherwise optional (a number or `null`). |

@@ -19,6 +19,7 @@ const { choose, chooseSwitch, slotFor, reviewFamilies } = require('./balancer.js
 const { PROVIDERS, cliOf, providerOf } = require('./providers.js');
 
 const execFileAsync = promisify(execFile);
+const COMPACT_HOLD_TIMEOUT_MS = 300_000;
 const KINDS = ['files', 'shell', 'helpers', 'web', 'starter', 'thinking'];
 function counts(s) { s.step_counts ||= {}; for (const k of KINDS) s.step_counts[k] ||= 0; }
 function running(s) { return (s.steps || []).filter(step => !step.ended_at); }
@@ -441,6 +442,7 @@ async function startSession(hub, thread, input) {
   const startBody = {
       role,
       cli,
+      ...(connectors.byProvider(selection.provider)?.settings?.compaction?.mode === 'launch' ? { compaction_limit: settings.compaction_limits?.[selection.provider] ?? null } : {}),
       account: { id: selection.account.id, dir: selection.account.id === `default-${selection.provider}` ? null : `~/.wheelchair/accounts/${selection.account.id}` },
       thread_id: thread.id,
       token,
@@ -585,8 +587,15 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
   return target;
 }
 
+function isCompacting(target) {
+  if (!target.compacting) return false;
+  if (Date.now() - Date.parse(target.compacting_since || 0) < COMPACT_HOLD_TIMEOUT_MS) return true;
+  target.compacting = false;
+  delete target.compacting_since;
+  return false;
+}
 function held(target) {
-  return Boolean(target.switching || target.permission_open || target.needs_open || (target.limited_until && Date.parse(target.limited_until) > Date.now()));
+  return Boolean(isCompacting(target) || target.switching || target.permission_open || target.needs_open || (target.limited_until && Date.parse(target.limited_until) > Date.now()));
 }
 
 // `midTurn` skips only the wait for the turn to end; a held or unready session still waits.
@@ -613,6 +622,13 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   try {
     await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`, 'POST', { text: submitted, submit_id: next.submit_id }, 10_000);
   } catch (error) {
+    if (error.status === 409 && error.message?.includes('session is compacting')) {
+      target.compacting = true;
+      target.compacting_since = new Date().toISOString();
+      delete target.delivery_error;
+      await hub.save(thread);
+      return false;
+    }
     target.delivery_error = { text: error.message || String(error), at: new Date().toISOString() };
     await hub.save(thread);
     return false;
@@ -677,6 +693,27 @@ async function requestSwitch(hub, threadId, name, switchId, from, account, reque
       await usage.recordChosen(hub, target.provider, account.id);
     } else { delete target.switching; await restoreSwitchLimit(hub, target, from); }
     await hub.save(thread);
+  });
+}
+async function requestCompact(hub, threadId, name, turnEndedAt, machine) {
+  let accepted = false;
+  try {
+    await hub.call(machine, `/v1/sessions/${encodeURIComponent(name)}/compact`, 'POST', {}, 15_000);
+    accepted = true;
+  } catch (error) {
+    accepted = error.status === 409 && error.message?.includes('session is compacting');
+  }
+  await hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    const target = thread.sessions.find(s => s.name === name);
+    if (!target) return;
+    if (accepted) target.last_compacted_turn_at = turnEndedAt;
+    else {
+      target.compacting = false;
+      delete target.compacting_since;
+    }
+    await hub.save(thread);
+    if (!accepted) await deliver(hub, thread, target);
   });
 }
 async function event(hub, payload) {
@@ -762,11 +799,17 @@ async function event(hub, payload) {
     endTurn(target, new Date().toISOString());
     target.turn_ended = true;
     target.turn_ended_at = new Date().toISOString();
+    target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null;
     for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (payload[key]) target[key] = payload[key];
     if (target.role === 'lead') for (const card of thread.cards) if (card.kind === 'needs' && card.title === "The lead's turn failed" && !card.answered) card.answered = true;
     const reportTarget = payload.interrupted || limitEnded || Date.parse(target.limited_until) > Date.now() ? null : await deliverReport(hub, thread, target, payload);
     if (reportTarget) deliveryTargets.add(reportTarget.name);
     if (!payload.interrupted) quiet.arm(hub, target);
+  }
+  if (type === 'compact-ended') {
+    target.compacting = false;
+    delete target.compacting_since;
+    target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null;
   }
   const permission = type === 'prompt' && payload.notification_type === 'permission_prompt';
   if (type === 'stuck' || permission) {
@@ -796,7 +839,22 @@ async function event(hub, payload) {
   if (payload.delivery_id) {
     thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
   }
+  let compact = false;
+  if (turnEnded && target.live && target.ready && target.turn_ended && !held(target) && !target.finished && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
+    const settings = await settingsStore.load(hub);
+    const limit = settings.compaction_limits?.[target.provider] ?? null;
+    if (Number.isInteger(limit) && limit > 0 && Number.isInteger(target.context_tokens) && target.context_tokens >= limit && target.last_compacted_turn_at !== target.turn_ended_at) {
+      target.compacting = true;
+      target.compacting_since = new Date().toISOString();
+      compact = true;
+    }
+  }
   await hub.save(thread);
+  if (compact) {
+    const turnEndedAt = target.turn_ended_at;
+    setImmediate(() => requestCompact(hub, thread.id, target.name, turnEndedAt, thread.machine).catch(() => {}));
+    return { ok: true };
+  }
   if (pendingSwitch) setImmediate(() => requestSwitch(hub, thread.id, target.name, pendingSwitch.id, pendingSwitch.from, pendingSwitch.account, pendingSwitch.request).catch(() => {}));
   deliveryTargets.add(target.name);
   for (const name of deliveryTargets) await deliver(hub, thread, session(thread, name));
@@ -914,6 +972,8 @@ async function stopManagedSession(hub, thread, target) {
   endTurn(target, target.ended_at);
   target.live = false;
   target.status = 'stopped';
+  target.compacting = false;
+  delete target.compacting_since;
   refreshProjectTools(thread);
   quiet.reset(thread, target, true);
   if (result?.end_reason && wasLive) await notifyEnded(hub, thread, target);
@@ -1054,6 +1114,8 @@ async function retryQueues(hub) {
 }
 
 module.exports = {
+  COMPACT_HOLD_TIMEOUT_MS,
+  isCompacting,
   ALLOWED_START,
   SESSION_ROLES,
   deliver,

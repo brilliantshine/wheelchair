@@ -369,8 +369,27 @@ async function readRaw(graphPath) {
   }
 }
 
+function hasCoords(node) {
+  return typeof node.x === 'number' && Number.isFinite(node.x) &&
+    typeof node.y === 'number' && Number.isFinite(node.y);
+}
+
+function needsLayout(raw) {
+  if (!raw || !Array.isArray(raw.nodes) || raw.nodes.length === 0) return false;
+  if (!raw.nodes.every(hasCoords)) return true;
+  if (raw.nodes.length >= 2) {
+    const x0 = Math.round(raw.nodes[0].x);
+    const y0 = Math.round(raw.nodes[0].y);
+    if (raw.nodes.every((node) => Math.round(node.x) === x0 && Math.round(node.y) === y0)) return true;
+  }
+  return false;
+}
+
 function parseDisk(raw) {
-  return validateGraph(parseJson(raw.bytes));
+  const parsed = parseJson(raw.bytes);
+  const graph = validateGraph(parsed);
+  if (needsLayout(parsed)) positionGraph(graph);
+  return graph;
 }
 
 function childPath(parentPath, name) {
@@ -2411,4 +2430,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { ClientError, parseJson, validateGraph };
+module.exports = { ClientError, parseJson, validateGraph, needsLayout, positionGraph, canonicalBytes };

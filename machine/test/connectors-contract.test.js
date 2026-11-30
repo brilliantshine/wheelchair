@@ -60,6 +60,11 @@ test('contract rejects missing and inconsistent members and fields', () => {
   noPermissionName.settings.permissionName = ''; assert.throws(() => contract.validateManifest(noPermissionName), /settings.permissionName/);
   noPermissionName.settings.permissionName = 'Tool'; noPermissionName.settings.permissionMode = null; assert.throws(() => contract.validateManifest(noPermissionName), /settings.permissionName/);
   const noAsideField = structuredClone(manifests[0]); delete noAsideField.asideParentField; assert.throws(() => contract.validateManifest(noAsideField), /asideParentField/); noAsideField.asideParentField = 1; assert.throws(() => contract.validateManifest(noAsideField), /asideParentField/); noAsideField.capabilities.aside = false; noAsideField.asideParentField = 'id'; assert.throws(() => contract.validateManifest(noAsideField), /asideParentField/);
+  for (const field of ['asideRequiresFullAccess', 'asideSeedContext']) {
+    for (const value of [true, false]) { const m = structuredClone(manifests[0]); m[field] = value; assert.doesNotThrow(() => contract.validateManifest(m)); }
+    for (const value of ['true', 1, null]) { const m = structuredClone(manifests[0]); m[field] = value; assert.throws(() => contract.validateManifest(m), new RegExp(field)); }
+    const m = structuredClone(manifests[0]); m.capabilities.aside = false; delete m.asideParentField; m[field] = false; assert.throws(() => contract.validateManifest(m), new RegExp(field));
+  }
   const noWeights = structuredClone(manifests[0]); delete noWeights.settings.weights; assert.throws(() => contract.validateManifest(noWeights), /settings.weights/); noWeights.settings.weights = {}; assert.throws(() => contract.validateManifest(noWeights), /settings.weights.unknown/);
   const noPlans = structuredClone(manifests[0]); delete noPlans.settings.plans; assert.throws(() => contract.validateManifest(noPlans), /settings.plans/);
   const noUnknownPlan = structuredClone(manifests[0]); noUnknownPlan.settings.plans = noUnknownPlan.settings.plans.filter(([key]) => key !== 'unknown'); assert.throws(() => contract.validateManifest(noUnknownPlan), /settings.plans/);
@@ -88,9 +93,11 @@ test('contract rejects missing and inconsistent members and fields', () => {
   duplicated[0].capabilities.preflight = false; duplicated[2].install.sensitivity = true; assert.throws(() => contract.validateRegistry(duplicated), /sensitivity/);
 });
 test('submit hooks are paired and idle turn state is a function', () => {
-  const manifest = manifests.find(m => m.cli === 'agy');
+  const manifest = structuredClone(manifests.find(m => m.cli === 'agy'));
+  manifest.capabilities.runtimeCompact = false;
   const base = { ...connectors.machine(manifest.cli) };
   delete base.submitBaseline; delete base.submitCheck; delete base.idleTurnState;
+  for (const member of contract.CAPABILITIES.runtimeCompact.machine) delete base[member];
   for (const member of ['submitBaseline', 'submitCheck']) {
     assert.throws(() => contract.validate(manifest, 'machine', { ...base, [member]: () => {} }), /submitBaseline\/submitCheck/);
     assert.throws(() => contract.validate(manifest, 'machine', { ...base, submitBaseline: () => {}, submitCheck: () => {}, [member]: null }), /submitBaseline\/submitCheck/);
@@ -102,6 +109,23 @@ test('submit hooks are paired and idle turn state is a function', () => {
   assert.ok(contract.OPTIONAL.machine.includes('idleTurnState'));
 });
 test('provider snapshot remains unchanged', () => {
-  const snapshot = Object.freeze({"PROVIDERS":{"claude":{"cli":"claude","label":"Claude","effort":true,"preflight":false,"typesRoleMessage":false,"asideFork":true,"singleAccount":false},"gpt":{"cli":"codex","label":"GPT","effort":true,"preflight":true,"typesRoleMessage":true,"asideFork":true,"singleAccount":false},"gemini":{"cli":"agy","label":"Antigravity","effort":true,"preflight":false,"typesRoleMessage":true,"asideFork":false,"singleAccount":true},"kimi":{"cli":"kimi","label":"Kimi Code","effort":false,"preflight":false,"typesRoleMessage":true,"asideFork":false,"singleAccount":false},"openrouter":{"cli":"pi","label":"OpenRouter","effort":true,"preflight":false,"typesRoleMessage":false,"asideFork":true,"singleAccount":false}},"DISPLAY_NAMES":{"claude":"Claude Code","gpt":"Codex","gemini":"Antigravity","kimi":"Kimi Code","openrouter":"Pi (OpenRouter)"}});
+  const snapshot = Object.freeze({"PROVIDERS":{"claude":{"cli":"claude","label":"Claude","effort":true,"preflight":false,"typesRoleMessage":false,"asideFork":true,"singleAccount":false},"gpt":{"cli":"codex","label":"GPT","effort":true,"preflight":true,"typesRoleMessage":true,"asideFork":true,"singleAccount":false},"gemini":{"cli":"agy","label":"Antigravity","effort":true,"preflight":false,"typesRoleMessage":true,"asideFork":true,"singleAccount":true},"kimi":{"cli":"kimi","label":"Kimi Code","effort":false,"preflight":false,"typesRoleMessage":true,"asideFork":false,"singleAccount":false},"openrouter":{"cli":"pi","label":"OpenRouter","effort":true,"preflight":false,"typesRoleMessage":false,"asideFork":true,"singleAccount":false}},"DISPLAY_NAMES":{"claude":"Claude Code","gpt":"Codex","gemini":"Antigravity","kimi":"Kimi Code","openrouter":"Pi (OpenRouter)"}});
   const actual = require('../../viewer/app/providers'); assert.deepEqual({ PROVIDERS: actual.PROVIDERS, DISPLAY_NAMES: actual.DISPLAY_NAMES }, snapshot);
+});
+
+test('runtime compaction contract and settings are validated', () => {
+  const manifest = structuredClone(manifests.find(m => m.cli === 'agy'));
+  const base = connectors.machine('agy');
+  for (const member of ['submitBaseline', ...contract.CAPABILITIES.runtimeCompact.machine]) {
+    const half = { ...base }; delete half[member];
+    assert.throws(() => contract.validate(manifest, 'machine', half), new RegExp(member));
+  }
+  for (const [key, value] of [['mode', 'bad'], ['min', 0], ['min', 1000001], ['max', 0], ['max', 1.5], ['defaultLimit', 1], ['defaultLimit', 1000001], ['placeholder', ''], ['note', '']]) {
+    const bad = structuredClone(manifest); bad.settings.compaction[key] = value;
+    assert.throws(() => contract.validateManifest(bad), /settings.compaction/);
+  }
+  for (const value of [null, [], 'bad']) { const bad = structuredClone(manifest); bad.settings.compaction = value; assert.throws(() => contract.validateManifest(bad), /settings.compaction/); }
+  const missing = structuredClone(manifest); delete missing.settings.compaction; assert.throws(() => contract.validateManifest(missing), /settings.compaction/);
+  const launch = structuredClone(manifests.find(m => m.cli === 'claude')); launch.settings.compaction.mode = 'runtime'; assert.throws(() => contract.validateManifest(launch), /settings.compaction/);
+  assert.doesNotThrow(() => contract.validateManifest(manifest));
 });

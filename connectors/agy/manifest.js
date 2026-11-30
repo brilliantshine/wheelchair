@@ -8,6 +8,7 @@ module.exports = {
   "typesRoleMessage": true,
   "singleAccount": true,
   "capabilities": {
+    "runtimeCompact": true,
     "usageProbe": true,
     "usageEvents": false,
     "preflight": false,
@@ -17,7 +18,7 @@ module.exports = {
     "recover": true,
     "spend": false,
     "liveSwitch": false,
-    "aside": false,
+    "aside": true,
     "versionCheck": false,
     "steps": false
   },
@@ -33,6 +34,7 @@ module.exports = {
     "sensitivity": false
   },
   "settings": {
+    "compaction": {"mode": "runtime", "defaultLimit": 160000, "min": 100000, "max": 1000000, "placeholder": "Tool default (~510k)", "note": "Compacts between idle turns to stay below the 200k long-context zone. Changes apply at the next idle turn."},
     "monoModelNames": true,
     "modelOptions": {"listedKey": "agy_visible", "listedShape": "objects", "includePins": true},
     "modelPattern": "^[a-z0-9][a-z0-9._-]*$",
@@ -116,6 +118,9 @@ module.exports = {
   "report": {
     "useHookText": true
   },
+  "asideParentField": "agy_conversation_id",
+  "asideRequiresFullAccess": true,
+  "asideSeedContext": true,
   "wrapProjectTools": true,
   "injectProjectKeys": false,
   "joinPaneLines": false,

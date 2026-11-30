@@ -162,6 +162,7 @@ module.exports = {
     const access = input.role === 'reviewer' ? ['-s', 'read-only', '-a', 'never'] : session.codex_mode === 'unrestricted' && !session.project_lead ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', 'workspace-write', '-a', 'never', '-c', 'sandbox_workspace_write.network_access=true'];
     // No startup update menu: it waits for a keypress no one sends (the tmux pane is unattended).
     const argv = ['codex', ...access, '-c', notify, '-c', trust, '-c', 'check_for_update_on_startup=false', ...(input.model ? ['-m', input.model] : []), ...(session.effort ? ['-c', `model_reasoning_effort=${session.effort}`] : [])];
+    if (Number.isInteger(session.compaction_limit)) argv.push('-c', `model_auto_compact_token_limit=${session.compaction_limit}`);
     const projectStart = argv.length;
     const { args, warnings, tooLarge } = codexOverrides(context?.tools ? context.mcp : null, { ...context, primaryWorktree: session.primary_worktree });
     const extras = context?.tools ? context.extraServers || [] : [];

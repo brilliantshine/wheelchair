@@ -195,13 +195,16 @@ A picture shown inside the thread.
 
 `graph` and `form` load `artifacts/<artifact>.json`; `html` and `mockup` load `artifacts/<artifact>.html`. A mockup file is at most 2 MiB;
 `card.js` checks it exists under the named plan and meets that limit before posting.
-For a `graph` artifact, `card.js` reads `artifacts/<artifact>.json` and refuses it when it cannot
+For a `graph` artifact, `card.js` reads `artifacts/<artifact>.json` (refusing paths outside `docs/plans/<plan>/artifacts` or `graphs`, including symlinks) and refuses it when it cannot
 be read, or when the viewer would refuse to draw it (`protocol/artifacts.md`), naming the viewer's
-error code and any ids; fix the file and post again.
+error code and any ids; fix the file and post again. If the graph has missing coordinates or
+multiple nodes stacked on one point, `card.js` runs the viewer's layout pass and writes the
+positioned canonical JSON back to that file before posting.
 A mockup is framed at its device size and scaled down to fit the card, with no inner
 scrolling. Open full size shows it at true size in a scrolling page.
 Legacy `diagram` cards remain accepted.
-Write the file first (see `lead.md`, "Diagrams"); the card only points at it. The card's
+Write the file first (see `lead.md`, "Diagrams"); the card points at it (laying out unpositioned
+graph files in place as above). The card's
 link reads "Open full size", for every format including forms. It opens the app's picture
 page, which has a Back to thread link.
 

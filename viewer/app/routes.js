@@ -648,6 +648,16 @@ async function handleSettings(hub, request, response, url, bits, body) {
         if (!['show', 'hide'].includes(body.tool_steps)) throw appError(400, 'tool_steps must be show or hide');
         value.tool_steps = body.tool_steps;
       }
+      if (body.compaction_limits !== undefined) {
+        if (!body.compaction_limits || typeof body.compaction_limits !== 'object' || Object.getPrototypeOf(body.compaction_limits) !== Object.prototype) throw appError(400, 'compaction_limits must be an object');
+        for (const [provider, limit] of Object.entries(body.compaction_limits)) {
+          const connector = settings.compactionConnectors().find((m) => m.provider === provider);
+          if (!connector) throw appError(400, `compaction_limits.${provider} is not a setting`);
+          const { min, max } = connector.settings.compaction;
+          if (!settings.validCompactionLimit(connector, limit)) throw appError(400, `compaction_limits.${provider} must be null or an integer from ${min} to ${max}`);
+          value.compaction_limits[provider] = limit;
+        }
+      }
       if (body.escalation !== undefined) {
         if (!body.escalation || typeof body.escalation !== 'object' || Array.isArray(body.escalation)) throw appError(400, 'escalation must be an object');
         for (const [key, entry] of Object.entries(body.escalation)) {
@@ -684,7 +694,7 @@ async function handleSettings(hub, request, response, url, bits, body) {
       try { await require('./assistant.js').change(hub, value.assistant === 'on'); }
       catch (error) { if (!error.assistantStart) throw error; assistantError = error.message; }
     }
-    return send(response, 200, { ...(assistantError ? { assistant_error: assistantError } : {}), assistant: value.assistant, project_leads: value.project_leads, lead_name_list: value.lead_name_list, lead_names: value.lead_names, permission_mode: value.permission_mode, codex_mode: value.codex_mode, shared_tools_repo: value.shared_tools_repo, aside_access: value.aside_access, auto_merge: value.auto_merge, auto_merge_delete_branch: value.auto_merge_delete_branch, tool_steps: value.tool_steps, review_families: value.review_families, other_agents: value.other_agents, provider_orders: value.provider_orders, lead_tier_notice_dismissed: value.lead_tier_notice_dismissed, default_project_folder: value.default_project_folder, user_name: value.user_name, escalation: value.escalation, escalation_text: settings.escalationSentences(value.escalation).join('\n') });
+    return send(response, 200, { ...(assistantError ? { assistant_error: assistantError } : {}), assistant: value.assistant, project_leads: value.project_leads, lead_name_list: value.lead_name_list, lead_names: value.lead_names, permission_mode: value.permission_mode, codex_mode: value.codex_mode, shared_tools_repo: value.shared_tools_repo, aside_access: value.aside_access, auto_merge: value.auto_merge, auto_merge_delete_branch: value.auto_merge_delete_branch, tool_steps: value.tool_steps, compaction_limits: value.compaction_limits, review_families: value.review_families, other_agents: value.other_agents, provider_orders: value.provider_orders, lead_tier_notice_dismissed: value.lead_tier_notice_dismissed, default_project_folder: value.default_project_folder, user_name: value.user_name, escalation: value.escalation, escalation_text: settings.escalationSentences(value.escalation).join('\n') });
   }
   if (bits[1] === 'saved-dirs' && bits.length === 2 && request.method === 'POST') {
     const result = await addSavedDir(hub, body);
@@ -815,7 +825,7 @@ async function listThreads(hub, lean = true) {
     // (cards, sent messages, briefs), which is most of the bytes and none of the list.
 
     return all.map((record) => {
-      const thread = { ...record, machine_key: machineKeys.get(record.machine) };
+      const thread = { ...record, ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
       if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, ...summary } = thread;
       // A small fix writes no plan, so it has no stage; its done card is what says it finished.
@@ -934,7 +944,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       const aside = asides.find(thread, bits[3]);
       if (bits.length === 4 && request.method === 'GET') {
         for (const entry of aside.history) if (entry.graph && hub.registerGraph) await hub.registerGraph(entry.graph);
-        return { status: 200, body: { ...aside, heavy_usable: !!(await asides.model(hub, aside.provider, 'heavy')) } };
+        return { status: 200, body: { ...asides.publicAside(aside), heavy_usable: !!(await asides.model(hub, aside.provider, 'heavy')) } };
       }
       if (bits.length !== 5 || request.method !== 'POST') throw appError(404, 'route not found');
       await asides.change(hub, thread, aside, bits[4], body);
@@ -1041,7 +1051,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (request.method === 'POST' && bits[2] === 'open') {
     const result = await hub.openStub(id, body);
-    const clean = (thread) => ({ ...thread, sessions: thread.sessions.map(publicSession) });
+    const clean = (thread) => ({ ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), sessions: thread.sessions.map(publicSession) });
     return send(response, 200, result.waiting ? { ...result, thread: clean(result.thread) } : clean(result));
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'undo-handoff') return send(response, 200, await hub.undoHandoff(id));
@@ -1098,9 +1108,11 @@ async function handleSessions(hub, request, response, bits, body) {
       );
       if (String(body.keys || '') === 'Enter' || String(body.keys || '') === 'C-m') {
         const target = hub.session(current, bits[1]);
-        target.turn_ended = false;
-        target.turn_started_at = new Date().toISOString();
-        await hub.save(current);
+        if (!sent?.compacting) {
+          target.turn_ended = false;
+          target.turn_started_at = new Date().toISOString();
+          await hub.save(current);
+        }
       }
       return sent;
     });
