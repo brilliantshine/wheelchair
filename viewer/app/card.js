@@ -333,13 +333,22 @@ function checkGraphFile(card) {
   const filePath = cardFile(card, '.json');
   let bytes;
   try { bytes = fs.readFileSync(filePath); } catch { throw new Error(`graph file could not be read: ${filePath}`); }
-  const { ClientError, parseJson, validateGraph } = require('../server.js');
+  const { ClientError, parseJson, validateGraph, needsLayout, positionGraph, canonicalBytes } = require('../server.js');
+  let parsed;
+  let graph;
   try {
-    validateGraph(parseJson(bytes));
+    parsed = parseJson(bytes);
+    graph = validateGraph(parsed);
   } catch (error) {
     if (!(error instanceof ClientError)) throw error;
     const ids = Array.isArray(error.extra && error.extra.ids) && error.extra.ids.length ? ` (${error.extra.ids.join(', ')})` : '';
     throw new Error(`graph file would not draw: ${error.code}${ids}: ${error.detail} See protocol/${card.kind === 'artifact' ? 'artifacts' : 'graphs'}.md; fix ${filePath} and post again`);
+  }
+  if (needsLayout(parsed)) {
+    positionGraph(graph);
+    const tmp = `${filePath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, canonicalBytes(graph));
+    fs.renameSync(tmp, filePath);
   }
 }
 

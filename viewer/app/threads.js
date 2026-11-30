@@ -322,7 +322,16 @@ async function archivedGraph(hub, id, file, dir = 'graphs') {
   const object = `${thread.branch}:docs/plans/${thread.slug}/${dir}/${file}`;
   try {
     const out = await execFileAsync('git', ['-C', thread.project, 'show', object], { maxBuffer: 2 * 1024 * 1024 });
-    return JSON.parse(out.stdout);
+    const parsed = JSON.parse(out.stdout);
+    if (parsed && typeof parsed === 'object' && parsed.schema === 1 && Array.isArray(parsed.nodes)) {
+      const { validateGraph, needsLayout, positionGraph } = require('../server.js');
+      if (needsLayout(parsed)) {
+        const graph = validateGraph(parsed);
+        positionGraph(graph);
+        return graph;
+      }
+    }
+    return parsed;
   } catch {
     throw appError(404, 'archived graph not found');
   }
