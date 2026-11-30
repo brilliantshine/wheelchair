@@ -277,6 +277,8 @@ flowchart LR
 | Live account switch on a running multi-repo Project Lead immediately after editing the group's primary repo without restarting | Rare path (`realism.md`): requires two unlikely events together (changing a group's primary repo + live usage-limit account switch before restart) | verification-4 |
 | Built "Left as is" panel ~17 px taller than Done-card mockup at 390×844 (`viewer/pages/thread.css:184,194`) | Existing single-repo Done card CSS shared across all threads (Decision #3) | verification-4 |
 | Lead small-fix / after-done-fix wording for two changed repos both opting into `Test picker and full run` (`lead.md:120,143`, `verifier.md:46`) | Rare path / minor wording (`realism.md`): small fix spanning two opted-in repos simultaneously, reconciled by existing multi-repo verification rules | verification-4 |
+| GitHub merge response failing with bare `EOF` string without timeout/connection/JSON error (`viewer/app/auto-merge.js:161-175`) | Rare path (`realism.md`): requires bare `EOF` transport failure coinciding with an actual server-side merge; user still gets the "Not merged automatically" card | verification-5 |
+| `cards-lead.md:245` general stub wording vs `lead.md:572` closed-PR independent stub rule | Minor wording (`realism.md`): `lead.md:572` explicitly specifies `depends_on_parent: false` when any PR in `done.prs` is closed | verification-5 |
 
 ## Check Once Built
 
