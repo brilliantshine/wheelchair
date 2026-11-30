@@ -134,7 +134,7 @@ get buried as this file grows.
     - Checks `pane` first: if `onboarding.some(s => pane.includes(s))` or `module.exports.promptText(pane)`, returns `'failed'`.
     - Reads bytes appended to `session.source_transcript` after `baseline.transcriptSize` (complete lines only). If the transcript is transiently unreadable (`ENOENT`/I/O error), returns `'running'` (never releases early while the CLI may still be compacting). If `size < baseline.transcriptSize`, returns `'failed'`.
     - Checks whether a row with `row.type === 'CHECKPOINT' && row.status === 'DONE'` appeared after `baseline.transcriptSize`.
-    - Returns `'done'` when `CHECKPOINT` (`status: 'DONE'`) appeared after `baseline.transcriptSize` **and** `isIdleFooter(pane, extracted) && !isWorkingPane(pane, extracted) && isEmptyOrPlaceholder(extracted.box)`.
+    - Returns `'done'` when `CHECKPOINT` (`status: 'DONE'`) appeared after `baseline.transcriptSize` **and** `extracted !== null && isIdleFooter(pane, extracted) && !isWorkingPane(pane, extracted) && isEmptyOrPlaceholder(extracted.box)`.
     - Returns `'running'` otherwise.
 - **Machine compaction endpoint & lifecycle (`machine/service.js`, `machine/API.md`):**
   - Add `POST /v1/sessions/:name/compact` (authenticated like `/v1/sessions/:name/submit`; documented in `machine/API.md`).
@@ -145,7 +145,7 @@ get buried as this file grows.
     - **Idle gate before paste:** polls `adapter.compactReady(session, this.pane(name))` up to `this.compactIdleWaitMs ?? 5000` ms (every 100ms) so `/compact` is never pasted while the prior Stop hook is still settling or the composer has text. If still not ready, returns HTTP 409 `'session is not idle'`.
     - Captures `baseline = adapter.submitBaseline(session, this.pane(name))`.
     - **Record `session.compacting` before pasting:** sets `session.compacting = { started_at: Date.now(), baseline_size: baseline.transcriptSize, cancelling: false, error: null }` and persists sessions **before** pasting `/compact` and sending Enter, so any Stop error, permission prompt, or machine restart immediately after Enter is already guarded.
-    - Pastes `adapter.compactCommand()` (`'/compact'`) and sends Enter, verifying acceptance via `adapter.compactAccepted(session, this.pane(name), baseline)` with up to `submitMaxRetries` retries.
+    - Pastes `adapter.compactCommand()` (`'/compact'`) and sends Enter, verifying acceptance via `adapter.compactAccepted(session, this.pane(name), baseline)` with up to `submitMaxRetries` retries. Before each retry attempt (and before starting `watchCompaction`), check `session.compacting`: if a hook already cleared `session.compacting` or set `session.compacting.cancelling`, stop retrying immediately without pasting `/compact` again (returning HTTP 200 `{ ok: true }` so the already-emitted or pending `compact-ended` event governs release).
     - **Acceptance vs failed-paste cleanup (matching `runSubmit` at `machine/service.js:1435`):**
       - If the verdict is `'accepted'` **or** `'inconclusive'`: treat as accepted, keep `session.compacting` active, start `this.watchCompaction(name)` (without setting `session.turn_active = true` or advancing `turnEndSeq`), and return HTTP 200 `{ ok: true }`. (An inconclusive paste is guarded by `watchCompaction`'s timeout/cancel path rather than releasing the hold while the CLI might be compacting.)
       - Only when retries finish with `'pending-enter'` or `'dropped'` (or paste threw before Enter): clear `session.compacting = null`, persist sessions, send `Escape` then `C-u` to clear any leftover `/compact` in the composer (never storing `/compact` in `pendingPastes`), and return HTTP 503 `'session did not accept compaction command'`.
@@ -157,7 +157,7 @@ get buried as this file grows.
       - If `!session.compacting.cancelling`, marks `session.compacting.cancelling = true`, sets `session.compacting.error ||= (state === 'failed' ? 'compaction failed' : 'compaction timed out')`, persists sessions, and sends `Escape` then `C-u` once if `!adapter.compactReady(session, pane)` (cancelling compaction and clearing any `/compact` text restored into the composer).
       - Keeps polling `adapter.compactReady(session, this.pane(name))` until it returns `true` (or the session stops/dies); once idle (or dead), clears `session.compacting = null`, refreshes `session.context_tokens = adapter.contextTokens(session)`, persists sessions, and emits spooled `compact-ended` (`ok: false, error: ...`).
   - **Restart recovery (`reconcile()` / startup in `machine/service.js`):**
-    - When the machine service starts and finds a surviving ready session with persisted `session.compacting`, immediately resume `this.watchCompaction(name)` if the tmux pane is alive; otherwise clear `session.compacting = null`, persist sessions, and emit `compact-ended` (`ok: false, error: 'session ended during compaction'`).
+    - On machine startup, drain spooled offline hooks **before** resuming `watchCompaction(name)` for surviving ready sessions with persisted `session.compacting`, so any offline compaction failure hook replays against `session.compacting` first. Then, for any surviving ready session that still has `session.compacting`, immediately resume `this.watchCompaction(name)` if the tmux pane is alive; otherwise clear `session.compacting = null`, persist sessions, and emit `compact-ended` (`ok: false, error: 'session ended during compaction'`).
   - **Isolation guards during `session.compacting` (`machine/service.js`):**
     - `runSubmit()`: refuse normal submits with HTTP 409 `'session is compacting'`.
     - `raw(name, keys)` (`/keys` terminal typing): refuse with HTTP 409 `'session is compacting'` while `!session.compacting.cancelling`; once `session.compacting.cancelling` is `true`, allow `raw()` through so the user can manually unstick a pane from the terminal if `Escape` + `C-u` did not clear it.
@@ -184,7 +184,7 @@ get buried as this file grows.
   - Include `isCompacting(target)` in `held(target)` (`viewer/app/sessions.js:559`).
   - **Silent re-arm on 409 `'session is compacting'` in `deliver()` (`viewer/app/sessions.js:584-589`):** if `/submit` fails with a 409 whose message includes `'session is compacting'` (e.g. after hub hold expiry or a dropped `/compact` response), re-arm `target.compacting = true`, `target.compacting_since = new Date().toISOString()`, do **not** set `target.delivery_error`, save thread, and return `false` — keeping `held(target)` active (blocking `sendNow` and `quiet` nudges too) until `compact-ended` arrives.
   - `sendNow` (`viewer/app/sessions.js:613-626`) preserves its existing HTTP 409 refusal while `held(target)` (including `isCompacting(target)`) is true; messages stay queued in order and deliver as soon as `compact-ended` arrives.
-  - In `viewer/app/routes.js` (`/keys` route), if `isCompacting(target)` is true, check with the machine only when not compacting; wait — to support the `cancelling` terminal escape hatch from Spec §4 cleanly, let `/keys` delegate the `'session is compacting'` 409 decision to `machine/service.js:raw()` (which knows `session.compacting.cancelling`) rather than blocking `/keys` blindly on the hub!
+  - In `viewer/app/routes.js` (`/keys` route): add no hub-side compaction block (so the machine's `raw()` 409 passes straight through during active compaction while allowing `cancelling` terminal recovery), and at `viewer/app/routes.js:1058-1062` skip setting `target.turn_ended = false` when `isCompacting(target)` is true (so pressing Enter/C-m to dismiss a screen during cancellation does not wedge delivery after `compact-ended`).
   - In `viewer/pages/term-view.js`, inside `sendKey()`'s `catch (failure)` block (covering **both** non-ok HTTP responses like 409 and rejected `fetch()` network errors), increment `generation` when `queuedGeneration === generation` so any remaining characters queued from the same paste/burst are aborted cleanly instead of letting a trailing suffix and Enter submit after compaction finishes.
 - **Triggering compaction asynchronously after `turn-ended` (`viewer/app/sessions.js`):**
   - Store `target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null`.
@@ -197,7 +197,7 @@ get buried as this file grows.
   - If all hold:
     - Set `target.compacting = true`, `target.compacting_since = new Date().toISOString()`, save `thread` (`await hub.save(thread)`), skip `deliver()` for `target`, and **return `200 { ok: true }` to the Stop hook first** so the CLI's Stop hook exits and returns the pane to idle!
     - Dispatch `setImmediate(() => requestCompact(hub, thread.id, target.name, target.turn_ended_at).catch(() => {}))` (matching `requestSwitch` at `viewer/app/sessions.js:771`).
-    - Inside `requestCompact(hub, threadId, sessionName, turnEndedAt)` (serialized via `hub.queue(threadId)` when updating thread state):
+    - Inside `requestCompact(hub, threadId, sessionName, turnEndedAt)` (serialized via `hub.withThread(threadId, ...)` wrapping both the `hub.call` and thread state update, matching `requestSwitch` at `viewer/app/sessions.js:634-642`):
       - Call `hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(sessionName)}/compact`, 'POST', {}, 15_000)`.
       - On success (or 409 `'session is compacting'`): record `target.last_compacted_turn_at = turnEndedAt` and save thread.
       - On failure (e.g. 409 `'session is not idle'`, 503, network error): clear `target.compacting = false`, `delete target.compacting_since` (without consuming `last_compacted_turn_at`), save thread, and call `deliver(hub, thread, target)` (if the machine actually started compaction before a network drop, `deliver()`'s `/submit` 409 handler re-arms `target.compacting` silently).
@@ -232,6 +232,7 @@ get buried as this file grows.
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | Hiding bare `/compact` turns with empty replies in `parseAgy` also hides a bare `/compact` typed manually in the terminal. | Anyone typing `/compact` directly in the terminal already sees the compaction output in the terminal and does not need a bare `/compact` user bubble in thread chat. | review-round-1 |
+| Rare path: if compaction hangs past the 300s hub hold expiry (or a local `/compact` HTTP response drops on an empty-queue watched session), a quiet-turn nudge could fire before a `/submit` re-arms `isCompacting`. | Requires two unlikely events together (a >300s stuck compaction or dropped local loopback response AND a watched role ending a turn without a card/report on an empty queue), and worst outcome is a harmless quiet reminder (`realism.md`). | review-round-5 |
 
 ## Check Once Built
 
@@ -335,7 +336,7 @@ get buried as this file grows.
 
 ### Round 5 — 2026-11-30
 
-**Lanes:** *(pending)*
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 4:**
 - Dispatched `POST /v1/sessions/:name/compact` asynchronously via `setImmediate` after saving `target.compacting = true` and returning `200 { ok: true }` to the Stop hook, recording `last_compacted_turn_at` only on success / 409-compacting (Spec §5).
@@ -345,6 +346,30 @@ get buried as this file grows.
 - Checked pane liveness / `compactReady` in `hook()` even during `spooled: true` replay before clearing `current.compacting` (Spec §4).
 - Updated Spec §1 `connectors-contract.test.js` fixture instructions to delete all five `runtimeCompact` methods when setting `runtimeCompact: false`.
 - Listed all new and edited test files (`machine/test/session-compaction.test.js`, `viewer/test/app-compaction.test.js`, `viewer/test/app-views.spec.js`, etc.) in Spec §2–§5 Files and added `app-views.spec.js` to targeted browser validation (Spec §5, §7).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent (claude) | minor | `/keys` bullet in Spec §5 had half-finished drafting wording | upheld | Cleaned up Spec §5 `/keys` bullet to state plainly that the hub adds no compaction block and passes `raw()` 409 through |
+| intent (claude) | minor | `requestCompact` named `hub.queue(threadId)` instead of `hub.withThread` | upheld | Fixed Spec §5 to name `hub.withThread(threadId, ...)` wrapping both `hub.call` and state update |
+| intent (claude) | minor | Rare path: quiet-turn guard relies on `isCompacting` (300s expiry) | accepted-risk | Rare path per `realism.md`; recorded in Accepted Risks |
+| mechanics (gpt) | blocking | Failure hook can clear `session.compacting` while `/compact` acceptance loop is still retrying | upheld | Spec §4 checks `session.compacting` (and `!cancelling`) before each retry and before `watchCompaction`, stopping retries immediately if a hook already handled it |
+| mechanics (gpt) | major | Pressing Enter/C-m during cancellation sets `target.turn_ended = false` in `routes.js:1058-1062`, wedging delivery after `compact-ended` | upheld | Spec §5 skips setting `target.turn_ended = false` at `viewer/app/routes.js:1058-1062` while `isCompacting(target)` is true |
+| mechanics (gpt) | major | Lost `/compact` response or >300s expired hub hold can expose empty-queue watched session to quiet escalation | accepted-risk | Rare path per `realism.md` (requires >300s hang or dropped local loopback response AND empty-queue watched role ending without card/report); recorded in Accepted Risks |
+| mechanics (gpt) | major | Restart recovery leaves `watchCompaction` and offline spool replay unordered | upheld | Spec §4 drains spooled offline hooks before resuming `watchCompaction` for surviving compacting sessions on startup |
+| mechanics (gpt) | major | Terminal draft causes idle gate 409, then hub falls back to normal `deliver()` into same composer | declined | Falling back to `deliver()` when `/compact` declines with 409 `'session is not idle'` is identical to existing `turn-ended` → `deliver()` behavior (`viewer/app/sessions.js:773`) when compaction is off; compaction introduces no new hazard |
+| mechanics (gpt) | minor | `compactState()` needs explicit `extracted !== null` check before `extracted.box` | upheld | Added `extracted !== null &&` in Spec §4 `compactState()` |
+| mechanics (gpt) | minor | §5 named `hub.queue(threadId)` instead of `hub.withThread` | upheld | Fixed Spec §5 to name `hub.withThread(threadId, ...)` |
+
+### Round 6 — 2026-11-30
+
+**Lanes:** *(pending)*
+
+**Changed since Round 5:**
+- Added `session.compacting` / `!cancelling` guard before each retry in the `/compact` acceptance loop so a failure hook cannot race a retry paste (Spec §4).
+- Ordered machine startup recovery to drain spooled offline hooks before resuming `watchCompaction` for surviving compacting sessions (Spec §4).
+- Added explicit `extracted !== null &&` check before `extracted.box` in `compactState()` (Spec §4).
+- Skipped setting `target.turn_ended = false` in `viewer/app/routes.js:1058-1062` (`/keys`) while `isCompacting(target)` is true, cleaned up the `/keys` wording, and replaced `hub.queue(threadId)` with `hub.withThread(threadId, ...)` (Spec §5).
+- Recorded rare-path Accepted Risk for >300s / dropped-response quiet escalation on empty-queue watched sessions.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
