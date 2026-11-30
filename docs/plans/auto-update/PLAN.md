@@ -1,6 +1,6 @@
 ---
 slug: auto-update
-status: verifying
+status: done
 created: 2026-11-30
 ---
 
