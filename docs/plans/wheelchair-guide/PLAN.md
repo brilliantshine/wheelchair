@@ -249,9 +249,18 @@ Round clean: no blocking or major finding upheld.
 | T1 | Guide pages: threads (incl. moved "What a feature leaves behind", "Finding your way"), plan modes, review and verification, stubs, pull requests | `docs/guide/{threads,plan-modes,review-and-verification,stubs,pull-requests}.md` | Standard / gpt-6.1-terra (asked claude, none free) | wc-555424863806-worker | link + source checks (Validation 1–2) | in progress |
 | T2 | Guide pages: cards, agents and models, assistant and project lead, machines, settings | `docs/guide/{cards,agents-and-models,assistant-and-project-lead,machines,settings}.md` | Standard / gpt-6.1-terra (asked claude, none free) | wc-555424863806-worker-2 | Validation 1–2 | in progress |
 | T3 | Guide pages: projects and tools (incl. moved "Project MCP tools"), multi-repo, handoffs (moved), sudo, asides/diagrams/mockups (moved "Pictures") | `docs/guide/{projects-and-tools,multi-repo,handoffs,sudo,asides-diagrams-mockups}.md` | Standard / gpt-6.1-terra (asked claude, none free) | wc-555424863806-worker-3 | Validation 1–2 | in progress |
-| T4 | S2 role pointers, S3 README and AGENTS.md, S4 CONTRIBUTING.md | `protocol/app/{lead,project-lead,assistant}.md`, `README.md`, `AGENTS.md`, `CONTRIBUTING.md` | Standard / gpt-6.1-terra (asked claude, none free) | wc-555424863806-worker-4 | greps; read in place (Validation 5–6) | in progress |
+| T4 | S2 role pointers, S3 README and AGENTS.md, S4 CONTRIBUTING.md | `protocol/app/{lead,project-lead,assistant}.md`, `README.md`, `AGENTS.md`, `CONTRIBUTING.md` | Standard / gpt-6.1-terra (asked claude, none free) | wc-555424863806-worker-4 | greps; read in place (Validation 5–6) | done |
 | T5 | `recipes.md` and the index `docs/guide/README.md` (after T1–T3 merge) | `docs/guide/{README,recipes}.md` | Standard | — | Validation 1–3 | not started |
 
 ## Log
 
 Build accepted: approval 8a910686-5f10-4dbb-ae45-84e090c3b954
+
+- 2026-11-30 — Worker report for T4 said "Choices: none", but the diff shows choices the worker didn't report; I listed 6.
+- 2026-11-30 — Choice: T4, `protocol/app/assistant.md`: the guide rule is the first bullet under "Talking and acting".
+- 2026-11-30 — Choice: T4, `CONTRIBUTING.md`: each new bullet is first in "Sources of truth" and in "Editing conventions".
+- 2026-11-30 — Choice: T4, `README.md` intro and steps: "one pull request per changed repository" covers multi-repo without naming it.
+- 2026-11-30 — Choice: T4, `README.md` moved sections: the one-sentence wording of each replacement and its link.
+- 2026-11-30 — Choice: T4, `README.md` step 7: the wording of the auto-merge sentence.
+- 2026-11-30 — Choice: T4, `CONTRIBUTING.md` upkeep bullet: "how to approach something" instead of "how they would go about something".
+- 2026-11-30 — T4 accepted (band: scout): role pointers, README moves and corrections, AGENTS.md row, CONTRIBUTING rules.
