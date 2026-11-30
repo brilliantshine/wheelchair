@@ -453,7 +453,7 @@ Required tools:
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky — `install/bootstrap.sh` (Spec §1) and fixtures `install/test/bootstrap-test.sh` + invocation from `install/test/run.sh` (Spec §3) | `install/bootstrap.sh`, `install/test/bootstrap-test.sh`, `install/test/run.sh` (invocation only) | standard / gpt-6.1-terra | wc-7d75f32df197-worker | Spec §5 commands | in progress |
-| T2 | README Quick install / Manual setup / After install split and pointers; `AGENTS.md` `install/` router row (Spec §2) | `README.md`, `AGENTS.md` | standard / gpt-6.1-terra (asked for claude; hub fell back to gpt) | wc-7d75f32df197-worker-2 | grep checks + `pick-tests.js` commands | in progress |
+| T2 | README Quick install / Manual setup / After install split and pointers; `AGENTS.md` `install/` router row (Spec §2) | `README.md`, `AGENTS.md` | standard / gpt-6.1-terra (asked for claude; hub fell back to gpt) | wc-7d75f32df197-worker-2 | grep checks + `pick-tests.js` commands | done |
 
 ## Log
 
@@ -475,3 +475,8 @@ Required tools:
 - 2026-11-30: User chose "Split it off" (Decision 14). Removed HTTP readiness polling and stale-IP verification from Spec, posting dependent stub card, and starting Round 10.
 - 2026-11-30: Round 10 clean (0 intent, 2 minor mechanics fixed). Added Spec Mermaid diagram, passed Ready check (`session list` ok, `project_tools.problems: []`, Codex preflight fresh 75h), set `status: approved`, and posted `approval` card.
 - 2026-11-30: Build started (status: implementing). Prior Work empty. Dispatched T1 and T2 in parallel (disjoint files).
+- 2026-11-30 — Choice: T2, README.md Windows/macOS fallbacks: Windows step 5 links Manual setup and After install; macOS step 2 links After install.
+- 2026-11-30 — Choice: T2, README.md After install: the `tailscale serve` acceptance sentence moved from old step 2 into After install item 1 (Spec puts mapping acceptance in After install); steps renumbered 1-3.
+- 2026-11-30 — Choice: T2, README.md Quick install: WSL2 named only in the "untested" sentence; Apple Silicon worded "installs Homebrew if needed"; `--dir` shown inline as `bash "$t" --dir <path>`.
+- 2026-11-30 — Choice: T2, AGENTS.md `install/` row: `bootstrap.sh` listed first, `test/bootstrap-test.sh` after `test/run.sh`.
+- 2026-11-30 — T2 accepted (band: scout): Spec §2 items present, cross-references fixed, only `README.md` and `AGENTS.md` changed; worker reported 1 of the 4 choices, scout listed the rest.
