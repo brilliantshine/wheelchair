@@ -1,6 +1,6 @@
 ---
 slug: fix-settings-browser-flakes
-status: implementing
+status: verifying
 created: 2026-11-29
 ---
 
@@ -212,10 +212,11 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Implement Spec §1, §2, §3a–3d to stabilize the six flaky Settings browser tests under parallel load | `viewer/test/app-settings.spec.js` | standard / gpt-6.1-terra | `wc-cfef085b7bc2-worker` | Chromium slow-upload ×5, Firefox phone layout ×5, full `app-settings.spec.js`, 3× concurrent Chromium+Firefox ×5 | in progress |
+| T1 | Implement Spec §1, §2, §3a–3d to stabilize the six flaky Settings browser tests under parallel load | `viewer/test/app-settings.spec.js` | standard / gpt-6.1-terra | `wc-cfef085b7bc2-worker` | Chromium slow-upload ×5, Firefox phone layout ×5, full `app-settings.spec.js`, 3× concurrent Chromium+Firefox ×5 | done |
 
 ## Log
 
 - 2026-11-29: Confirmed `IDEA.md`, created `PLAN.md` from `MAP.md` and `docs/maps/settings-browser-timing.md`, checked `session leads` (no overlapping active threads). All fixes are direct root-cause defaults (D1–D6); Open Questions and Watch List are empty. Set `status: ready-for-review` for Round 1 silent review.
 - 2026-11-29: Triaged Round 1 (7 counted findings: 2 major, 5 minor; 1 minor declined). Updated Spec §1–§3 and Validation, logged D7–D10; starting Round 2.
 - 2026-11-29: Round 2 clean (0 blocking, 0 major; 3 minor mechanics findings upheld and resolved; intent lens clean). Added Spec Mermaid diagram, set `status: approved`, ran Ready check (`wc.js session list` ok, `review_families: both`, `codex/preflight.sh`: token fresh 224h remaining), and posted approval card.
+- 2026-11-30 — T1 accepted (band: scout): stabilized all six Settings browser tests in `viewer/test/app-settings.spec.js`; scout found no deviations or un-dictated choices, and all four Spec validation commands (including 3× concurrent Chromium+Firefox ×5) passed.
