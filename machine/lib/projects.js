@@ -736,6 +736,7 @@ module.exports = {
   runWithDeadline,
   readGitHubOrigin,
   scanProjects,
+  hasGit,
   findCatalogDuplicate,
   browse,
   checkDuplicate,

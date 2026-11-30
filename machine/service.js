@@ -2,6 +2,7 @@
 'use strict';
 const projectLead = require('./lib/project-lead');
 const projectSetup = require('./lib/projects');
+const multiRepo = require('./lib/multi-repo');
 const { wrapEntries, cacheKey } = require('./lib/win-tool-wrap');
 const { TryService } = require('./lib/try');
 const { providers, loadRecipes } = require('./lib/harness-recipes');
@@ -444,7 +445,8 @@ class MachineService {
         throw error;
       });
       const inside = (base, target) => { const relative = path.relative(base, target); return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative)); };
-      if (inside(state, real) && !inside(worktrees, real)) throw Object.assign(new Error('file is inside the wheelchair state folder'), { status: 422 });
+      const memberRoots = await Promise.all(Object.values(agent.repos || {}).map(r => fsp.realpath(r.worktree).catch(() => null)));
+      if (inside(state, real) && !inside(worktrees, real) && !memberRoots.some(root => root && inside(root, real))) throw Object.assign(new Error('file is inside the wheelchair state folder'), { status: 422 });
       const name = uploadName(path.basename(input.path));
       const { target, file } = await this.reserveUpload(agent.thread_id, path.basename(input.path));
       try {
@@ -654,6 +656,7 @@ class MachineService {
   }
   projectLead() { return projectLead({ stateDir: this.stateDir, commandAsync, inRepoQueue: this.inRepoQueue.bind(this) }); }
   async createWorktree(input, sessionName) {
+    if (input.multi_repo && input.project_lead !== true) return this.createMultiWorktree(input, sessionName);
     if (input.project_lead === true) return this.projectLead().run(input.project_dir, threadName(input.thread_id), true);
     if (input.assistant === true) {
       const worktree = path.join(this.stateDir, 'assistant');
@@ -746,6 +749,62 @@ class MachineService {
     });
     // A failed start never reaches startNamed's release, so it lets its branch name go here.
     return queued.catch((error) => { if (input.role === 'worker') this.startingBranches.delete(branch); throw error; });
+  }
+  async createMultiWorktree(input, name) {
+    const spec = input.multi_repo;
+    const validated = await multiRepo.validate(spec, commandAsync);
+    if (!multiRepo.validAlias(spec.primary) || !validated.repos.some(r => r.alias === spec.primary)) die('invalid primary repository');
+    const thread = threadName(input.thread_id);
+    let branch = input.branch || `wc/${thread}`;
+    if (input.role === 'worker' && !input.worktree) {
+      const taken = new Set([...Object.values(this.sessions).filter(s => s.thread_id === thread && s.role === 'worker').map(s => s.branch), ...this.startingBranches]);
+      let n = 1; while (taken.has(`wc-${thread}-w${n}`)) n++;
+      branch = `wc-${thread}-w${n}`;
+      this.startingBranches.add(branch);
+    }
+    safeName(branch, 'branch');
+    const worktree = input.worktree ? path.resolve(input.worktree) : path.join(this.stateDir, 'workspaces', input.role === 'worker' ? `${thread}-${branch.match(/w[0-9]+$/)?.[0]}` : input.role === 'verifier' ? `${thread}-${name}` : thread);
+    const transaction = { worktree, made: [], branches: [], branch, repos: Object.create(null) };
+    // The caller owns rollback even if creation fails partway through.
+    input._multiTransaction = transaction;
+    await fsp.mkdir(worktree, { recursive: true });
+    for (const repo of validated.repos) {
+      const target = path.join(worktree, repo.alias);
+      await this.inRepoQueue(repo.path, async () => {
+        const run = async (...args) => { const r = await commandAsync('git', ['-C', repo.path, ...args]); if (!r.ok) die(r.stderr.trim() || 'git command failed'); return r.stdout.trim(); };
+        const exists = await fsp.stat(target).then(s => s.isDirectory(), error => { if (error.code === 'ENOENT') return false; throw error; });
+        let defaultBranch = await this.defaultBranch(repo.path);
+        if (exists) {
+          const top = await run('-C', target, 'rev-parse', '--show-toplevel');
+          const common = await run('-C', target, 'rev-parse', '--git-common-dir');
+          if (await fsp.realpath(top) !== await fsp.realpath(target) || await fsp.realpath(path.resolve(target, common)) !== repo.common_dir) die('unexpected workspace checkout');
+          if (input.role !== 'verifier' && await run('-C', target, 'branch', '--show-current') !== branch) die('unexpected workspace branch');
+        } else {
+          const fetch = await commandAsync('git', ['-C', repo.path, 'fetch', 'origin']);
+          if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
+          defaultBranch = await this.defaultBranch(repo.path);
+          if (input.role === 'verifier') await run('worktree', 'add', '--detach', target, input.verify_ref || `wc/${thread}`);
+          else {
+            const local = await commandAsync('git', ['-C', repo.path, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
+            if (local.ok) await run('worktree', 'add', target, branch);
+            else {
+              await run('worktree', 'add', '--no-track', '-b', branch, target, input.role === 'worker' ? `wc/${thread}` : (input.base || `origin/${defaultBranch}`));
+              transaction.branches.push({ path: repo.path, branch });
+            }
+          }
+          transaction.made.push({ path: repo.path, worktree: target });
+          await linkInstalledPackages(repo.path, target);
+        }
+        transaction.repos[repo.alias] = { path: repo.path, worktree: target, branch: input.role === 'verifier' ? null : branch, default_branch: defaultBranch, origin_slug: repo.origin_slug };
+      });
+    }
+    return { ...transaction, primary_worktree: transaction.repos[spec.primary].worktree, defaultBranch: transaction.repos[spec.primary].default_branch };
+  }
+  async rollbackMulti(transaction) {
+    if (!transaction) return;
+    for (const member of transaction.made.reverse()) await this.inRepoQueue(member.path, async () => { await commandAsync('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]); });
+    for (const ref of transaction.branches.reverse()) await this.inRepoQueue(ref.path, async () => { await commandAsync('git', ['-C', ref.path, 'branch', '-D', ref.branch]); });
+    await fsp.rmdir(transaction.worktree).catch(() => {});
   }
   async inRepoQueue(repo, work) {
     const previous = this.repoQueues.get(repo) || Promise.resolve();
@@ -866,19 +925,25 @@ class MachineService {
       await atomicWrite(promptPath, rolePrompt);
       created = await this.createWorktree(input, name);
       return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt);
+    } catch (error) {
+      if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
+      throw error;
     } finally {
+      if (input._multiTransaction?.branch && input.role === 'worker') this.startingBranches.delete(input._multiTransaction.branch);
+      delete input._multiTransaction;
       if (reserved) this.startingWorktrees.delete(reserved);
       if (created?.branch && input.role === 'worker') this.startingBranches.delete(created.branch);
     }
   }
   launchEnv(session, adapter, codexHome) {
-    return [['PATH', process.env.PATH || ''], ['WHEELCHAIR_LANE', '1'], ...(adapter.sessionNameEnv ? [['WHEELCHAIR_SESSION_NAME', session.name]] : []), ['WHEELCHAIR_STATE_DIR', this.stateDir], ['WHEELCHAIR_MACHINE_ORIGIN', `http://${this.config.host}:${this.config.port}`], ...Object.entries(codexHome ? { ...adapter.loginEnv(session.account_dir), CODEX_HOME: codexHome } : adapter.loginEnv(session.account_dir))];
+    return [['PATH', process.env.PATH || ''], ['WHEELCHAIR_LANE', '1'], ...(adapter.sessionNameEnv ? [['WHEELCHAIR_SESSION_NAME', session.name]] : []), ...(session.primary_worktree ? [['WHEELCHAIR_PRIMARY_WORKTREE', session.primary_worktree]] : []), ['WHEELCHAIR_STATE_DIR', this.stateDir], ['WHEELCHAIR_MACHINE_ORIGIN', `http://${this.config.host}:${this.config.port}`], ...Object.entries(codexHome ? { ...adapter.loginEnv(session.account_dir), CODEX_HOME: codexHome } : adapter.loginEnv(session.account_dir))];
   }
   async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt) {
     const worktree = created.worktree;
     const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, effort: options.effort, thread_id: input.thread_id, token: input.token,
       worktree, created_worktree: createdWorktree, attempt_id: input.attempt_id || null, started_by: input.started_by || null,
       branch: input.assistant === true || input.project_lead === true ? null : created.branch || input.branch || null, default_branch: input.assistant === true || input.project_lead === true ? null : created.defaultBranch || input.default_branch || input.defaultBranch || null,
+      ...(created.repos ? { repos: created.repos, primary_worktree: created.primary_worktree, multi_repo: input.multi_repo } : {}),
       ...(input.assistant === true ? { assistant: true } : {}),
       ...(input.project_lead === true ? { project_lead: true, project_dir: input.project_dir } : {}),
       cli_session_id: input.cli_session_id || crypto.randomUUID(), status: 'starting', created_at: new Date().toISOString() };
@@ -900,6 +965,10 @@ class MachineService {
     if (this.cancelledStarts.has(name)) { if (result.ok) this.tmux(['kill-session', '-t', `=${name}`]); die('session start was cancelled'); }
     if (!result.ok) die(result.stderr.trim() || 'tmux session failed to start');
     this.sessions[name] = session;
+    if (created.repos && input.role === 'worker' && input.worktree) {
+      const replaced = Object.values(this.sessions).find(s => s !== session && s.role === 'worker' && s.thread_id === session.thread_id && s.created_worktree && s.worktree === session.worktree);
+      if (replaced) { replaced.created_worktree = false; session.created_worktree = true; }
+    }
     } catch (error) {
       try { await this.win?.removeReady(name); } catch (cleanupError) { this.log(cleanupError); }
       await this.removeMcpConfig(name);
@@ -936,6 +1005,7 @@ class MachineService {
   }
   async runSwitch(session, snapshot, input, dir) {
     const adapter = adapters[session.cli], name = session.name, id = input.switch_id;
+    let rebuildInput;
     try {
       if (dir) adapter.seed(dir, input.account.id);
       await adapter.prepare?.(dir);
@@ -957,6 +1027,11 @@ class MachineService {
       await this.persistSessions();
       const promptPath = path.join(this.stateDir, 'prompts', `${name}.md`);
       const rolePrompt = await fsp.readFile(promptPath, 'utf8');
+      if (session.repos) {
+        rebuildInput = { ...session, multi_repo: input.multi_repo || session.multi_repo };
+        const rebuilt = await this.createMultiWorktree(rebuildInput, name);
+        session.repos = rebuilt.repos; session.primary_worktree = rebuilt.primary_worktree;
+      }
       const launchInput = { ...session, model: input.model, project: input.project, project_dir: session.assistant && input.assistant === true ? path.join(this.stateDir, 'assistant') : input.project_dir };
       const prepared = await this.prepareLaunch(launchInput, session, adapter, session.worktree, promptPath, rolePrompt, true);
       const result = await commandAsync('tmux', ['respawn-pane', '-k', '-t', `=${name}:`, prepared.commandText]);
@@ -964,6 +1039,7 @@ class MachineService {
       session.status = 'starting'; session.relaunched_at = new Date().toISOString(); session.active_switch = id;
       await this.persistSessions();
     } catch (error) {
+      if (rebuildInput?._multiTransaction) await this.rollbackMulti(rebuildInput._multiTransaction);
       const switches = session.switches;
       for (const key of Object.keys(session)) delete session[key];
       Object.assign(session, snapshot, { switches });
@@ -1205,8 +1281,13 @@ class MachineService {
     session.status = 'stopped'; session.prompt_open = false; session.stopped_at = new Date().toISOString();
     await this.persistSessions();
     if (session.role === 'verifier' && session.created_worktree) {
-      const removed = command('git', ['-C', session.worktree, 'worktree', 'remove', '--force', session.worktree]);
-      if (removed.ok) this.win.onWorktreeRemoved(session, { kind: 'verifier' }).catch(error => this.log(error));
+      if (session.repos) {
+        for (const member of Object.values(session.repos)) command('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]);
+        await fsp.rmdir(session.worktree).catch(() => {});
+      } else {
+        const removed = command('git', ['-C', session.worktree, 'worktree', 'remove', '--force', session.worktree]);
+        if (removed.ok) this.win.onWorktreeRemoved(session, { kind: 'verifier' }).catch(error => this.log(error));
+      }
     }
     return { ok: true, end_reason: session.end_reason };
   }
@@ -1476,8 +1557,13 @@ class MachineService {
     this.win?.onStop(session);
     await this.persistSessions();
     if (session.role === 'verifier' && session.created_worktree) {
-      const removed = command('git', ['-C', session.worktree, 'worktree', 'remove', '--force', session.worktree]);
-      if (removed.ok) this.win.onWorktreeRemoved(session, { kind: 'verifier' }).catch(error => this.log(error));
+      if (session.repos) {
+        for (const member of Object.values(session.repos)) command('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]);
+        await fsp.rmdir(session.worktree).catch(() => {});
+      } else {
+        const removed = command('git', ['-C', session.worktree, 'worktree', 'remove', '--force', session.worktree]);
+        if (removed.ok) this.win.onWorktreeRemoved(session, { kind: 'verifier' }).catch(error => this.log(error));
+      }
     }
     await fsp.rm(path.join(this.stateDir, 'settings', `${name}.mcp.json`), { force: true });
     this.sweepAgyTools();
@@ -1535,16 +1621,23 @@ class MachineService {
     }
     const bridge = this.win.archiveCheck(threadId);
     if (bridge.pending.length) return { pending: true, pending_sessions: [...new Set(bridge.pending)], stopped, committed: [], removed: [], kept: [] };
-    const worktrees = [...new Map(sessions
-      .filter(session => session.created_worktree && session.role !== 'verifier')
-      .map(session => [path.resolve(session.worktree), session])).values()];
+    const candidates = sessions.flatMap(session => session.repos
+      ? Object.values(session.repos).map(member => ({ session, worktree: member.worktree, detached: session.role === 'verifier' }))
+      : session.created_worktree && session.role !== 'verifier' ? [{ session, worktree: session.worktree, detached: false }] : []);
+    const worktrees = [...new Map(candidates.map(item => [path.resolve(item.worktree), item])).values()];
     const committed = []; const removed = []; const kept = [];
-    for (const session of worktrees) {
-      const worktree = path.resolve(session.worktree);
+    for (const item of worktrees) {
+      const { session, detached } = item;
+      const worktree = path.resolve(item.worktree);
       // A worker checkout the sub-lead already merged and removed has nothing left to keep.
       // Only a confirmed ENOENT counts: an unreadable path (EACCES) may still hold work.
       try { fs.statSync(worktree); } catch (error) { if (error.code === 'ENOENT') continue; }
-      if (this.mergeInProgress(worktree)) {
+      if (detached && this.rebaseInProgress(worktree)) {
+        kept.push({ worktree, reason: 'rebase in progress' }); continue;
+      } else if (detached) {
+        const status = command('git', ['-C', worktree, 'status', '--porcelain']);
+        if (!status.ok || status.stdout.trim()) { kept.push({ worktree, reason: status.stderr.trim() || 'worktree has uncommitted changes' }); continue; }
+      } else if (this.mergeInProgress(worktree)) {
         const result = this.archiveCommit(worktree, 'WIP: archived (mid-merge)');
         if (!result.ok) { kept.push({ worktree, reason: result.reason }); continue; }
         committed.push({ worktree, commit: result.commit });
@@ -1566,6 +1659,7 @@ class MachineService {
       const result = command('git', ['-C', worktree, 'worktree', 'remove', worktree]);
       if (!result.ok) { kept.push({ worktree, reason: result.stderr.trim() || 'git worktree remove failed' }); continue; }
       removed.push(worktree);
+      if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
       await this.win.onWorktreeRemoved(session, { kind: 'other' }).catch(error => this.log(error));
     }
     await this.win.archiveFinish(threadId).catch(error => this.log(error));
@@ -1573,7 +1667,8 @@ class MachineService {
     for (const session of sessions) {
       const worktree = typeof session.worktree === 'string' ? path.resolve(session.worktree) : null;
       this.abortToolRuns(session.name);
-      if (worktree && keptWorktrees.has(worktree)) {
+      if ((worktree && keptWorktrees.has(worktree)) || (session.repos && Object.values(session.repos).some(member => keptWorktrees.has(path.resolve(member.worktree))))) {
+        if (session.repos) session.repos = Object.fromEntries(Object.entries(session.repos).filter(([, member]) => keptWorktrees.has(path.resolve(member.worktree))));
         // A rebase cannot be safely archived. Keep enough ownership information for a later
         // archive after it is resolved, while making clear that this session is no longer live.
         session.archived_pending = true;
@@ -1820,6 +1915,24 @@ class MachineService {
     const live = worker.status === 'stopped' ? new Set() : this.liveTmux();
     if (!live) die('tmux could not be checked; try again');
     if (live.has(worker.name)) die('worker is still running');
+    if (caller.repos || worker.repos) {
+      if (!caller.repos || !worker.repos) die('incompatible worker workspace');
+      for (const [alias, member] of Object.entries(worker.repos)) {
+        if (member.worktree_removed) continue;
+        if (!caller.repos[alias]) die('unknown worker repository');
+        if (!command('git', ['-C', caller.repos[alias].worktree, 'merge-base', '--is-ancestor', member.branch, 'HEAD']).ok) die('worker branch is not fully merged into yours');
+      }
+      for (const member of Object.values(worker.repos)) {
+        if (member.worktree_removed) continue;
+        const result = command('git', ['-C', member.path, 'worktree', 'remove', member.worktree]);
+        if (!result.ok) return { ok: false, status: result.status, stdout: result.stdout, stderr: result.stderr };
+        member.worktree_removed = true;
+        await this.persistSessions();
+      }
+      await fsp.rmdir(worker.worktree).catch(() => {});
+      worker.worktree_removed = true; await this.persistSessions();
+      return { ok: true, status: 0, stdout: '', stderr: '' };
+    }
     const branch = command('git', ['-C', worker.worktree, 'rev-parse', '--abbrev-ref', 'HEAD']);
     if (!branch.ok || !branch.stdout.trim() || branch.stdout.trim() === 'HEAD') die('worker branch cannot be determined');
     if (!command('git', ['merge-base', '--is-ancestor', branch.stdout.trim(), 'HEAD'], { cwd }).ok) die('worker branch is not fully merged into yours');
@@ -1833,7 +1946,11 @@ class MachineService {
     if (!allowed.has(operation)) die('unsupported git operation');
     if (operation === 'commit' && (!Array.isArray(input.paths) || input.paths.length === 0)) throw Object.assign(new Error('commit requires explicit paths'), { status: 400 });
     if (operation === 'commit' && !String(input.message || '').trim()) throw Object.assign(new Error('commit requires a message'), { status: 400 });
-    const cwd = path.resolve(session.worktree);
+    if (!session.repos && input.repo !== undefined) die('--repo is only used in multi-repo threads');
+    if (session.repos && operation !== 'worktree-remove' && !input.repo) die('multi-repo thread requires --repo <alias>');
+    if (session.repos && operation === 'worktree-remove' && input.repo !== undefined) die('worktree-remove takes no --repo');
+    if (session.repos && operation !== 'worktree-remove' && !Object.hasOwn(session.repos, input.repo)) die('unknown repository alias');
+    const cwd = path.resolve(session.repos && operation !== 'worktree-remove' ? session.repos[input.repo].worktree : session.worktree);
     if (operation === 'worktree-remove') return this.removeWorkerWorktree(session, args[0], cwd);
     if (operation === 'commit' && input.paths.some(item => {
       const candidate = path.resolve(cwd, String(item));
@@ -2358,6 +2475,10 @@ class MachineService {
         const result = await this.sharedKeysPage.listing(written, input);
         return send(response, result.status, result.body);
       }
+      if (request.method === 'POST' && ['/v1/projects/validate-multi', '/v1/projects/scan-folder', '/v1/threads/changed-repos'].includes(url.pathname)) {
+        await this.authorize(request, 'hub'); const input = await bodyOf(request);
+        return send(response, 200, url.pathname.endsWith('validate-multi') ? await multiRepo.validate(input, commandAsync) : url.pathname.endsWith('scan-folder') ? await multiRepo.scan(input) : await multiRepo.changed(input, commandAsync));
+      }
       if (request.method === 'GET' && url.pathname === '/v1/projects/browse') { await this.authorize(request, 'hub'); return send(response, 200, await projectSetup.browse(url.searchParams)); }
       if (request.method === 'POST' && ['/v1/projects/check-duplicate', '/v1/projects/clone', '/v1/projects/init'].includes(url.pathname)) {
         await this.authorize(request, 'hub'); const input = await bodyOf(request);
@@ -2454,6 +2575,7 @@ class MachineService {
         await this.authorize(request, 'hub');
         let input;
         try { input = await bodyOf(request); } catch (error) { if (error.status === 400) error.status = 422; throw error; }
+        if (input?.multi_repo || String(input?.project || '').startsWith('multi:') || Object.values(this.sessions).some(s => s.thread_id === input?.thread_id && s.repos)) throw Object.assign(new Error('Try is not supported for multi-repo threads yet'), { status: 422 });
         return send(response, 200, await this.tryService.handle(input));
       }
       if (request.method === 'POST' && url.pathname === '/v1/handoff') {
