@@ -1,6 +1,6 @@
 ---
 slug: session-compaction
-status: ready-for-review
+status: approved
 created: 2026-11-30
 ---
 
@@ -34,6 +34,21 @@ get buried as this file grows.
 | D10 | Keep the simplified hold-until-idle compaction design (hold `session.compacting` until `compactReady` is true, cancelling with `Escape` on timeout/error) and continue plan review. | Confirmed by user after 3-round review check-in; resets review budget. | user |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A[User sets per-tool token limit in Settings] --> B{Tool compaction mode?}
+  B -- launch (Claude, Codex) --> C[Pass native limit flag at session start]
+  B -- runtime (Antigravity) --> D[Session finishes a turn]
+  D --> E{Context tokens at or above limit?}
+  E -- no --> F[Deliver any queued messages]
+  E -- yes --> G[Hold queue and return Stop reply]
+  G --> H[Wait for idle pane and send /compact]
+  H --> I{Checkpoint done and pane idle?}
+  I -- yes --> J[Clear hold and deliver queued messages]
+  I -- timeout or error --> K[Send Escape + Ctrl-U and wait for idle]
+  K --> J
+```
 
 ### 1. Connector metadata, registry, and contract
 
@@ -197,16 +212,17 @@ get buried as this file grows.
   - If all hold:
     - Set `target.compacting = true`, `target.compacting_since = new Date().toISOString()`, save `thread` (`await hub.save(thread)`), skip `deliver()` for `target`, and **return `200 { ok: true }` to the Stop hook first** so the CLI's Stop hook exits and returns the pane to idle!
     - Dispatch `setImmediate(() => requestCompact(hub, thread.id, target.name, target.turn_ended_at).catch(() => {}))` (matching `requestSwitch` at `viewer/app/sessions.js:771`).
-    - Inside `requestCompact(hub, threadId, sessionName, turnEndedAt)` (serialized via `hub.withThread(threadId, ...)` wrapping both the `hub.call` and thread state update, matching `requestSwitch` at `viewer/app/sessions.js:634-642`):
-      - Call `hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(sessionName)}/compact`, 'POST', {}, 15_000)`.
-      - On success (or 409 `'session is compacting'`): record `target.last_compacted_turn_at = turnEndedAt` and save thread.
-      - On failure (e.g. 409 `'session is not idle'`, 503, network error): clear `target.compacting = false`, `delete target.compacting_since` (without consuming `last_compacted_turn_at`), save thread, and call `deliver(hub, thread, target)` (if the machine actually started compaction before a network drop, `deliver()`'s `/submit` 409 handler re-arms `target.compacting` silently).
+    - Inside `requestCompact(hub, threadId, sessionName, turnEndedAt)`:
+      - Run `hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(sessionName)}/compact`, 'POST', {}, 15_000)` **outside** `hub.withThread` (so user messages, card presses, and events queue immediately without stalling on the up-to-15s `/compact` call).
+      - Serialize only the follow-up thread state update via `hub.withThread(threadId, ...)`:
+        - On success (or 409 `'session is compacting'`): record `target.last_compacted_turn_at = turnEndedAt` and save thread.
+        - On failure (e.g. 409 `'session is not idle'`, 503, network error): clear `target.compacting = false`, `delete target.compacting_since` (without consuming `last_compacted_turn_at`), save thread, and call `deliver(hub, thread, target)` (if the machine actually started compaction before a network drop, `deliver()`'s `/submit` 409 handler re-arms `target.compacting` silently).
 - **Handling `compact-ended` (`viewer/app/sessions.js`):**
   - Clear `target.compacting = false`, `delete target.compacting_since`, update `target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null`.
   - Do **not** call `quiet.arm()`, `deliverReport()`, or modify `owes_reply`, and do **not** re-trigger compaction.
   - Save `delivered_ids` + thread, then call `deliver(hub, thread, target)` so queued messages deliver immediately.
 - **Quiet-turn guard (`viewer/app/quiet.js`):**
-  - While `isCompacting(target)` is true, skip firing quiet-turn nudges for `target` (quiet checks resume cleanly once `compact-ended` clears `compacting`).
+  - Return early at the top of `quiet.check()` while `isCompacting(target)` is true, suppressing both quiet-turn nudges and quiet escalation cards until `compact-ended` clears `compacting`.
 - **Tests:** Create `viewer/test/app-compaction.test.js` covering async `setImmediate` trigger, queueing during compaction, `sendNow` 409 while held, 409 `'session is compacting'` silent re-arm in `deliver()`, loop guard, and `compact-ended` delivery; add a quiet-guard test in `viewer/test/app-quiet.test.js`; add a terminal paste-burst abort test (both 409 and rejected `fetch()`) in `viewer/test/app-views.spec.js`.
 - **Targeted validation:**
   - `node --test viewer/test/app-compaction.test.js viewer/test/app-quiet.test.js`
@@ -233,6 +249,9 @@ get buried as this file grows.
 |------|--------------|-------|
 | Hiding bare `/compact` turns with empty replies in `parseAgy` also hides a bare `/compact` typed manually in the terminal. | Anyone typing `/compact` directly in the terminal already sees the compaction output in the terminal and does not need a bare `/compact` user bubble in thread chat. | review-round-1 |
 | Rare path: if compaction hangs past the 300s hub hold expiry (or a local `/compact` HTTP response drops on an empty-queue watched session), a quiet-turn nudge could fire before a `/submit` re-arms `isCompacting`. | Requires two unlikely events together (a >300s stuck compaction or dropped local loopback response AND a watched role ending a turn without a card/report on an empty queue), and worst outcome is a harmless quiet reminder (`realism.md`). | review-round-5 |
+| Rare path: on machine restart while the hub is also unreachable and an older spooled event blocks the spool, a resumed compaction watcher could clear `compacting` before an offline compaction failure replays. | Requires four concurrent rare failures (machine restart mid-compaction + hub unreachable + older blocking spool entry + offline compaction failure hook) (`realism.md`). | review-round-6 |
+| Rare path: a failure hook arriving during the exact final sub-second acceptance poll after Enter could race failed-paste cleanup. | Sub-second race window between two actors (`realism.md`). | review-round-6 |
+| Rare path: typing a brand-new multi-character conversation message and pressing Enter in the raw terminal while compaction is in its >90s `cancelling` recovery state could trigger a turn whose Stop hook is ignored while `compacting` is still set. | Requires compaction to hang >90s, `Escape` + `C-u` to fail to clear it, AND the user to submit a full new prompt via raw terminal instead of dismissing the screen (`realism.md`). | review-round-6 |
 
 ## Check Once Built
 
@@ -362,7 +381,7 @@ get buried as this file grows.
 
 ### Round 6 — 2026-11-30
 
-**Lanes:** *(pending)*
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 5:**
 - Added `session.compacting` / `!cancelling` guard before each retry in the `/compact` acceptance loop so a failure hook cannot race a retry paste (Spec §4).
@@ -373,6 +392,11 @@ get buried as this file grows.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent (claude) | minor | Wrapping the 15s `/compact` `hub.call` inside `hub.withThread` stalls chat sends during compaction | upheld | Spec §5 runs `hub.call` outside `hub.withThread` and uses `hub.withThread` only for the thread state update |
+| mechanics (gpt) | major | Startup spool drain blocked by older event while hub unreachable could let watcher clear `compacting` before offline failure replays | accepted-risk | Rare path per `realism.md` (requires 4 concurrent failures); recorded in Accepted Risks |
+| mechanics (gpt) | blocking | Rare path: failure hook arriving during final sub-second acceptance poll could race failed-paste cleanup | accepted-risk | Rare path per `realism.md` (sub-second race); recorded in Accepted Risks |
+| mechanics (gpt) | major | Typing a real conversation message in raw terminal during >90s `cancelling` state could have its Stop hook swallowed | accepted-risk | Rare path per `realism.md` (requires >90s hang + failed Escape+C-u + full prompt typed in raw terminal); recorded in Accepted Risks |
+| mechanics (gpt) | minor | Quiet guard should return early at top of `quiet.check()` to cover escalation branches too, not just nudges | upheld | Updated Spec §5 to guard at the top of `quiet.check()` |
 
 ## Prior Work
 
@@ -393,3 +417,5 @@ get buried as this file grows.
 - 2026-11-30: Triaged Round 2 (9 counted findings: 2 blocking, 3 major, 4 minor upheld). Updated Spec and started Round 3 review.
 - 2026-11-30: Triaged Round 3 (8 counted findings: 2 blocking, 5 major, 1 minor upheld). Removed `still_busy` handoff, paused at 3-round review budget; Collin confirmed keeping hold-until-idle design (D10), resetting budget.
 - 2026-11-30: Triaged Round 4 (9 counted findings: 4 blocking, 3 major, 2 minor upheld). Switched `/compact` dispatch to `setImmediate` after Stop-hook reply, added `Escape`+`C-u` + `cancelling` `/keys` escape hatch, silent 409 re-arm, inconclusive-as-accepted, spooled-replay pane check, and explicit test file ownership. Starting Round 5 review.
+- 2026-11-30: Triaged Round 5 (6 counted findings upheld, 2 rare-path accepted-risk, 1 declined). Updated Spec and ran Round 6.
+- 2026-11-30: Round 6 clean (0 blocking/major upheld; 2 minor upheld and fixed; 3 rare-path accepted-risk recorded). Added Spec Mermaid diagram, set `status: approved`, verified Ready check (`wc.js session list` OK, `codex/preflight.sh` fresh with 85h remaining), and posted approval card.
