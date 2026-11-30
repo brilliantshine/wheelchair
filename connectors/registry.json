@@ -9,6 +9,7 @@
       "typesRoleMessage": false,
       "singleAccount": false,
       "capabilities": {
+        "runtimeCompact": false,
         "usageProbe": true,
         "usageEvents": true,
         "preflight": false,
@@ -34,6 +35,14 @@
         "sensitivity": true
       },
       "settings": {
+        "compaction": {
+          "mode": "launch",
+          "defaultLimit": null,
+          "min": 100000,
+          "max": 1000000,
+          "placeholder": "Tool default",
+          "note": "Sets Claude's auto-compact window size (--autocompact); Claude compacts slightly before this number. Applies to new sessions."
+        },
         "roleInstructionsName": "Claude",
         "modelOptions": {
           "fixed": [
@@ -187,6 +196,7 @@
       "typesRoleMessage": true,
       "singleAccount": false,
       "capabilities": {
+        "runtimeCompact": false,
         "usageProbe": true,
         "usageEvents": true,
         "preflight": true,
@@ -213,6 +223,14 @@
         "sensitivity": true
       },
       "settings": {
+        "compaction": {
+          "mode": "launch",
+          "defaultLimit": null,
+          "min": 100000,
+          "max": 1000000,
+          "placeholder": "Tool default (~245k)",
+          "note": "Sets Codex's model_auto_compact_token_limit. Applies to new sessions."
+        },
         "modelOptions": {
           "listedKey": "visible",
           "listedShape": "strings",
@@ -346,6 +364,7 @@
       "typesRoleMessage": true,
       "singleAccount": true,
       "capabilities": {
+        "runtimeCompact": true,
         "usageProbe": true,
         "usageEvents": false,
         "preflight": false,
@@ -371,6 +390,14 @@
         "sensitivity": false
       },
       "settings": {
+        "compaction": {
+          "mode": "runtime",
+          "defaultLimit": 160000,
+          "min": 100000,
+          "max": 1000000,
+          "placeholder": "Tool default (~510k)",
+          "note": "Compacts between idle turns to stay below the 200k long-context zone. Changes apply at the next idle turn."
+        },
         "monoModelNames": true,
         "modelOptions": {
           "listedKey": "agy_visible",
@@ -488,6 +515,7 @@
       "typesRoleMessage": true,
       "singleAccount": false,
       "capabilities": {
+        "runtimeCompact": false,
         "usageProbe": true,
         "usageEvents": false,
         "preflight": false,
@@ -612,6 +640,7 @@
       "typesRoleMessage": false,
       "singleAccount": false,
       "capabilities": {
+        "runtimeCompact": false,
         "usageProbe": false,
         "usageEvents": false,
         "preflight": false,

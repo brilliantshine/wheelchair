@@ -120,7 +120,7 @@ test('Antigravity screens, hooks, binding and command', () => {
   assert.equal(a.hookEvent({ ...raw('stop.json'), terminationReason: 'error', error: 'broken' }).type, 'turn-failed');
   assert.equal(a.hookEvent({ hookEventName: 'Other' }), null);
   const session = {}; assert.deepEqual(a.onTurnEnded(session, a.hookEvent(raw('stop-tools.json'))), { ignored: true });
-  assert.deepEqual(a.onTurnEnded(session, a.hookEvent(raw('stop-role.json'))), {});
+  assert.deepEqual(a.onTurnEnded(session, a.hookEvent(raw('stop-role.json'))), { context_tokens: 9430 });
   assert.deepEqual(a.onTurnEnded(session, { conversation_id: 'different' }), { ignored: true });
   const ctx = { stateDir: '/state' }, base = { name: 'wc-test', effort: 'high' };
   // Auto mode's terminal sandbox blocks card.js and wc.js, so Antigravity always runs in bypass.

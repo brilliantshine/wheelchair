@@ -10,6 +10,7 @@ module.exports = {
   "typesRoleMessage": false,
   "singleAccount": false,
   "capabilities": {
+    "runtimeCompact": false,
     "usageProbe": false,
     "usageEvents": false,
     "preflight": false,

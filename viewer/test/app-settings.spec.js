@@ -2321,3 +2321,157 @@ test('old Project tools links show a dismissible migration notice', async ({ pag
     await expect(notice).toBeHidden();
   }
 });
+
+test.describe('session compaction', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  let own;
+  test.beforeEach(async () => {
+    const state = await makeDir('app-settings-compaction-');
+    const models = path.join(state, 'models');
+    const modelsCache = path.join(state, 'models-cache.json');
+    await fs.writeFile(modelsCache, JSON.stringify({ models: [] }));
+    const server = await startServer({ stateDir: state, env: { WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: models, WHEELCHAIR_MODELS_CACHE: modelsCache } });
+    own = { state, server };
+  });
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await own.server.stop();
+  });
+
+  const block = (page) => page.locator('.block[data-block="compaction"]');
+  const banner = (page) => block(page).locator('.stale-banner');
+  const field = (page, tool) => page.getByLabel(`${tool.label} compaction limit`, { exact: true });
+  const save = (page) => block(page).getByRole('button', { name: 'Save', exact: true }).click();
+  const status = (page) => block(page).getByRole('status').filter({ hasText: 'Saved' });
+  const limits = async (page) => (await settings(page)).compaction_limits;
+  const prefs = (page, compaction_limits) => page.evaluate(async (body) => {
+    const response = await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body });
+    if (!response.ok) throw new Error(await response.text());
+  }, JSON.stringify({ compaction_limits }));
+  const refreshed = async (page) => {
+    const answered = page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === '/wheelchair/api/settings', { timeout: 15000 });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await (await answered).finished();
+    await page.waitForTimeout(200);
+  };
+  const open = async (page) => {
+    await openPage(page, own, '/app/settings#usage');
+    await expect(block(page).getByRole('heading', { name: 'Session compaction' })).toBeVisible({ timeout: 15000 });
+    return page.evaluate(() => window.WHEELCHAIR_TOOLS.filter((t) => t.settings.compaction).map((t) => ({ provider: t.provider, label: t.label, ...t.settings.compaction })));
+  };
+  const sent = (page) => {
+    const bodies = [];
+    page.on('request', (r) => { if (r.method() === 'PUT' && r.url().endsWith('/api/settings/preferences') && r.postDataJSON().compaction_limits) bodies.push(r.postDataJSON()); });
+    return bodies;
+  };
+
+  test('shows a row per tool with its words and formatted limit', async ({ page }) => {
+    const tools = await open(page);
+    expect(tools.length).toBeGreaterThanOrEqual(3);
+    await expect(block(page).locator('[data-compaction]')).toHaveCount(tools.length);
+    await expect(block(page)).toContainText('next idle turn');
+    await expect(block(page)).toContainText('newly started sessions');
+    for (const tool of tools) {
+      const row = block(page).locator(`[data-compaction="${tool.provider}"]`);
+      await expect(row).toContainText(tool.label);
+      await expect(row).toContainText(tool.note);
+      await expect(row).toContainText(tool.placeholder);
+      await expect(field(page, tool)).toHaveAttribute('placeholder', tool.placeholder);
+      await expect(field(page, tool)).toHaveValue(tool.defaultLimit === null ? '' : `${tool.defaultLimit / 1000}k`);
+    }
+    await prefs(page, { [tools[0].provider]: 1000000, [tools[1].provider]: 123456 });
+    await page.reload();
+    await expect(field(page, tools[0])).toHaveValue('1m');
+    await expect(field(page, tools[1])).toHaveValue('123456');
+  });
+
+  test('reads shorthand and blank, saves only what changed, and refuses what it cannot read', async ({ page }) => {
+    const [a, b, c] = await open(page);
+    await prefs(page, { [a.provider]: 200000, [b.provider]: 300000, [c.provider]: 400000 });
+    await page.reload();
+    await expect(field(page, a)).toHaveValue('200k');
+    const bodies = sent(page);
+
+    await field(page, a).fill('160K');
+    await save(page);
+    await expect(status(page)).toBeVisible();
+    expect(bodies.at(-1)).toEqual({ compaction_limits: { [a.provider]: 160000 } });
+
+    await field(page, b).fill('1M');
+    await field(page, c).fill('   ');
+    await save(page);
+    await expect.poll(() => bodies.length).toBe(2);
+    expect(bodies.at(-1)).toEqual({ compaction_limits: { [b.provider]: 1000000, [c.provider]: null } });
+    await expect(field(page, b)).toHaveValue('1m');
+    await expect.poll(() => limits(page)).toMatchObject({ [a.provider]: 160000, [b.provider]: 1000000, [c.provider]: null });
+
+    for (const bad of ['lots', '1.5m', '99999', '2m']) {
+      await field(page, a).fill(bad);
+      await field(page, b).fill('500k');
+      await save(page);
+      await expect(block(page).locator(`[data-compaction="${a.provider}"] .inline-err`)).toContainText('Enter 100k to 1m');
+      await expect(field(page, a)).toHaveValue(bad);
+    }
+    expect(bodies.length).toBe(2);
+    // The same number written another way is no change.
+    await field(page, a).fill('160000');
+    await field(page, b).fill('1000k');
+    await save(page);
+    await expect(block(page).locator('.inline-err')).toHaveCount(0);
+    expect(bodies.length).toBe(2);
+  });
+
+  test('an unsaved limit survives an outside change, and saving it keeps the other tool', async ({ page }) => {
+    const [a, b] = await open(page);
+    await field(page, a).fill('250k');
+    await field(page, a).blur();
+    await prefs(page, { [b.provider]: 300000 });
+    await refreshed(page);
+    await expect(banner(page)).toContainText('Updated elsewhere.');
+    await expect(field(page, a)).toHaveValue('250k');
+
+    // Reopening the category after leaving it keeps the draft and the warning.
+    await page.evaluate(() => { location.hash = 'models'; });
+    await expect(block(page)).toHaveCount(0);
+    await page.evaluate(() => { location.hash = 'usage'; });
+    await expect(banner(page)).toContainText('Updated elsewhere.');
+    await expect(field(page, a)).toHaveValue('250k');
+
+    const bodies = sent(page);
+    await save(page);
+    await expect(status(page)).toBeVisible();
+    expect(bodies).toEqual([{ compaction_limits: { [a.provider]: 250000 } }]);
+    await expect(banner(page)).toHaveCount(0);
+    await expect(field(page, b)).toHaveValue('300k');
+    await expect.poll(() => limits(page)).toMatchObject({ [a.provider]: 250000, [b.provider]: 300000 });
+  });
+
+  test('a change made while away is warned about for a draft, and Load latest takes it', async ({ page }) => {
+    const [a] = await open(page);
+    await field(page, a).fill('250k');
+    await page.evaluate(() => { location.hash = 'models'; });
+    await expect(block(page)).toHaveCount(0);
+    await prefs(page, { [a.provider]: 500000 });
+    await refreshed(page);
+    await page.evaluate(() => { location.hash = 'usage'; });
+    await expect(banner(page)).toContainText('Updated elsewhere.');
+    await expect(field(page, a)).toHaveValue('250k');
+    await banner(page).getByRole('button', { name: 'Load latest' }).click();
+    await expect(field(page, a)).toHaveValue('500k');
+    await expect(banner(page)).toHaveCount(0);
+  });
+
+  test('a clean block follows outside changes, open or reopened', async ({ page }) => {
+    const [a] = await open(page);
+    await prefs(page, { [a.provider]: 500000 });
+    await refreshed(page);
+    await expect(field(page, a)).toHaveValue('500k');
+    await page.evaluate(() => { location.hash = 'models'; });
+    await expect(block(page)).toHaveCount(0);
+    await prefs(page, { [a.provider]: 600000 });
+    await refreshed(page);
+    await page.evaluate(() => { location.hash = 'usage'; });
+    await expect(field(page, a)).toHaveValue('600k');
+    await expect(banner(page)).toHaveCount(0);
+  });
+});

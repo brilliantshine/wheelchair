@@ -10,7 +10,7 @@
   const CATEGORIES = [
     { key: 'you', title: 'You', line: 'Your name, writing style, diagrams and background', lede: 'Your name and preferences for how the app looks and communicates.', note: true, blocks: ['name', 'writing', 'diagrams', 'enter', 'theme', 'background'] },
     { key: 'providers', title: 'AI providers', line: 'Harnesses and accounts', lede: 'The agent programs wheelchair runs and the logins they use.', blocks: ['harnesses', 'accounts'] },
-    { key: 'usage', title: 'Usage and balancing', line: 'Usage and reserves', lede: 'What is left this week, and how agents share it.', blocks: ['usage', 'balancing'] },
+    { key: 'usage', title: 'Usage and balancing', line: 'Usage and reserves', lede: 'What is left this week, and how agents share it.', blocks: ['usage', 'balancing', 'compaction'] },
     { key: 'models', title: 'Models', line: 'Agents, provider ladders, tiers and escalation', lede: 'Who runs what.', note: true, blocks: ['agents', 'ladders', 'tiers', 'escalation', 'assistants'] },
     { key: 'leads', title: 'Assistant and project leads', line: 'Personal assistant and project leads', lede: 'Turn on the assistants you can talk to across your work.', note: true, blocks: ['conversations'] },
     { key: 'threads', title: 'Threads', line: 'Display, merging, folders and permissions', lede: 'Display, merging, folders and permissions for your threads.', note: true, blocks: ['thread-view', 'permission', 'lead-names'] },
@@ -31,6 +31,7 @@
   // The tool list comes from the connector manifests (/wheelchair/assets/tools.js).
   const TOOLS = window.WHEELCHAIR_TOOLS || [];
   const toolOf = (provider) => TOOLS.find((t) => t.provider === provider);
+  const COMPACTION_TOOLS = TOOLS.filter((t) => t.settings?.compaction);
   const PROVIDERS = TOOLS.map((t) => [t.provider, t.label, t.settings.cliLabel]);
   const EFFORTS = Object.fromEntries(TOOLS.filter((t) => t.models.efforts.length).map((t) => [t.provider, t.models.efforts]));
   const NONE = '__none';
@@ -73,6 +74,7 @@
   let folderBaseline = '';
   let styleBaseline = null;
   let balBaseline = null;
+  let compactionBaseline = null; // provider -> the saved limit the draft was built from
   let draftBaseline = null;
   let renderedTiers = null; // the models, notices and switches Tier models was drawn from
   let tierTab = null; // the provider tab open in Tier models
@@ -241,6 +243,7 @@
       case 'harnesses': return d.harnesses;
       case 'accounts': case 'usage': return [d.accounts, d.harnesses];
       case 'balancing': return [d.within, d.leave, d.notify_below, d.save_for_leads, d.margin, d.held_back, d.reserved_provider];
+      case 'compaction': return d.compaction_limits;
       case 'agents': return [d.models, d.provider_orders, d.lead_order, d.worker_order, d.other_agents, d.review_families, d.harnesses, d.legacy_lead_diffs, d.lead_tier_notice_dismissed];
       case 'ladders': return [d.lead_order, d.worker_order, d.harnesses];
       case 'tiers': return [d.models, d.model_options, d.heads_up, d.harnesses];
@@ -287,6 +290,7 @@
       case 'thread-view': return folderDraft !== null && folderDraft !== folderBaseline;
       case 'writing': return styleDraft !== null && styleFields(currentStyle()) !== styleFields(styleBaseline);
       case 'balancing': return balDraft !== null && BALANCE_KEYS.some((k) => stable(balDraft[k]) !== stable(balBaseline[k]));
+      case 'compaction': return compactionDraft !== null && COMPACTION_TOOLS.some((t) => parseLimit(compactionDraft[t.provider]) !== compactionBaseline[t.provider]);
       case 'templates': return templatesDirty();
       case 'tiers': return Boolean(blockHost('tiers')?.querySelector('.other input'));
       case 'accounts': return accountsDirty();
@@ -326,6 +330,7 @@
   function resetCleanDraft(name) {
     if (name === 'writing') { styleDraft = null; pending = null; }
     else if (name === 'balancing') balDraft = null;
+    else if (name === 'compaction') compactionDraft = null;
     else if (name === 'name') nameDraft = null;
     else if (name === 'thread-view') folderDraft = null;
     else if (name === 'templates' && selected !== null) {
@@ -390,6 +395,7 @@
     else if (name === 'thread-view') folderDraft = null;
     else if (name === 'writing') { styleDraft = null; pending = null; styleNote = ''; }
     else if (name === 'balancing') { balDraft = null; balNote = ''; }
+    else if (name === 'compaction') { compactionDraft = null; compactionNote = ''; }
     else if (name === 'accounts') {
       if (signCard) {
         clearInterval(signCard.poll); clearTimeout(signCard.close);
@@ -438,6 +444,7 @@
       else if (name === 'thread-view') moved = folderBaseline !== (data.default_project_folder || '');
       else if (name === 'writing') moved = styleFields(styleBaseline) !== styleFields(data.style);
       else if (name === 'balancing') moved = BALANCE_KEYS.some((k) => stable(balBaseline[k]) !== stable(data[k]));
+      else if (name === 'compaction') moved = COMPACTION_TOOLS.some((t) => compactionBaseline[t.provider] !== savedLimit(t.provider));
       else if (name === 'templates' && isLessons(selected)) {
         const texts = (list) => stable(list.map((l) => [l.id, l.text]));
         moved = Boolean(lessonEdit.baseList) && texts(lessonEdit.baseList) !== texts(lessonList(lessonEdit.role));
@@ -2157,6 +2164,8 @@
   let openProvider = null;     // the provider whose account table is open on Usage
   let balDraft = null;         // unsaved balancing edits
   let balNote = '';           // the balancing box's report of its last Save
+  let compactionDraft = null;  // provider -> the text in its limit box
+  let compactionNote = '';     // the compaction box's report of its last Save
   let signCard = null;         // {account, machine, el, timers…} while a sign-in card is open
   let usageAsks = 0;           // only the newest usage request's answer is kept
   let reserveReads = 0;        // a Save outdates a reserved-provider read still on its way
@@ -2698,6 +2707,90 @@
             h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'bal-held-' + role, checked: balDraft.held_back[role], 'aria-label': label, onchange: (ev) => { balDraft.held_back[role] = ev.target.checked; } }), h('span', { text: label })))))),
       h('div', { class: 'actions' }, save), boxNote());
     return h('div', { class: 'models balance' }, settingsBox);
+  }
+
+  // ---- Session compaction
+
+  const savedLimit = (provider) => data.compaction_limits?.[provider] ?? null;
+  function formatLimit(value) {
+    if (value === null) return '';
+    if (value === 1000000) return '1m';
+    return value % 1000 === 0 ? `${value / 1000}k` : String(value);
+  }
+  // Blank is null (the tool's own default); text that is not a number or k/m shorthand is NaN,
+  // which equals nothing, so it always counts as an unsaved edit.
+  function parseLimit(text) {
+    const trimmed = text.trim();
+    if (!trimmed) return null;
+    const found = /^(\d+)([km])?$/i.exec(trimmed);
+    return found ? Number(found[1]) * ({ k: 1000, m: 1000000 }[(found[2] || '').toLowerCase()] || 1) : NaN;
+  }
+  function ensureCompactionDraft() {
+    if (compactionDraft) return;
+    compactionBaseline = Object.fromEntries(COMPACTION_TOOLS.map((t) => [t.provider, savedLimit(t.provider)]));
+    compactionDraft = Object.fromEntries(COMPACTION_TOOLS.map((t) => [t.provider, formatLimit(compactionBaseline[t.provider])]));
+  }
+
+  // Sends only the limits edited here, so a Save never overwrites another tab's edit to a
+  // different tool.
+  async function saveCompaction() {
+    const submitted = { ...compactionDraft };
+    const changed = {};
+    let invalid = false;
+    for (const t of COMPACTION_TOOLS) {
+      const { min, max } = t.settings.compaction;
+      const value = parseLimit(submitted[t.provider]);
+      const bad = value !== null && !(value >= min && value <= max);
+      const row = blockHost('compaction').querySelector(`[data-compaction="${t.provider}"] .ctl`);
+      inlineErr(row, bad ? `Enter ${formatLimit(min)} to ${formatLimit(max)}, or leave blank for the tool default.` : '');
+      if (bad) invalid = true;
+      else if (value !== compactionBaseline[t.provider]) changed[t.provider] = value;
+    }
+    const section = blockHost('compaction').querySelector('.compaction');
+    compactionNote = '';
+    section.querySelector(':scope > .note').textContent = '';
+    inlineErr(section, '');
+    if (invalid || !Object.keys(changed).length) return;
+    try {
+      await withLocalWrite(async () => {
+        const res = await api('/settings/preferences', { method: 'PUT', body: { compaction_limits: changed } });
+        data.compaction_limits = res.compaction_limits;
+        // A box typed in while the save was on its way keeps its text.
+        for (const t of compactionDraft ? COMPACTION_TOOLS : []) {
+          const p = t.provider;
+          const typedSince = compactionDraft[p] !== submitted[p];
+          if (!typedSince || p in changed) compactionBaseline[p] = savedLimit(p);
+          if (!typedSince) compactionDraft[p] = formatLimit(savedLimit(p));
+        }
+        clearStale('compaction');
+        compactionNote = 'Saved';
+        repaint('compaction');
+      });
+    } catch (e) {
+      const now = blockHost('compaction')?.querySelector('.compaction');
+      if (now) inlineErr(now, e.message);
+    }
+  }
+
+  function renderCompaction() {
+    if (!COMPACTION_TOOLS.length) return null;
+    ensureCompactionDraft();
+    const rowFor = (t) => {
+      const { placeholder, note: about } = t.settings.compaction;
+      const input = h('input', { type: 'text', id: 'compaction-' + t.provider, autocomplete: 'off', spellcheck: false, placeholder, value: compactionDraft[t.provider], 'aria-label': `${t.label} compaction limit`,
+        oninput: (ev) => { compactionDraft[t.provider] = ev.target.value; compactionNote = ''; },
+        onkeydown: (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); saveCompaction(); } } });
+      return h('div', { class: 'row-line', 'data-compaction': t.provider },
+        h('div', { class: 'what' }, h('span', { text: t.label }), h('span', { class: 'hint', text: about }), h('span', { class: 'hint', text: `Blank: ${placeholder}` })),
+        h('div', { class: 'ctl' }, input));
+    };
+    return h('div', { class: 'models' },
+      h('section', { class: 'compaction', 'aria-labelledby': 'compaction-heading' },
+        h('h2', { id: 'compaction-heading', text: 'Session compaction' }),
+        h('p', { class: 'lede', text: 'Token limits such as 160k or 1m. A limit that applies while a session runs takes effect at its next idle turn; a limit set at launch applies to newly started sessions and stays with them across account switches.' }),
+        h('div', { class: 'box rows' }, COMPACTION_TOOLS.map(rowFor)),
+        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'primary', id: 'compaction-save', text: 'Save', 'data-focus': 'compaction:save', onclick: saveCompaction })),
+        h('p', { class: 'note', role: 'status', text: compactionNote })));
   }
 
   // Background state belongs to a section visit, not to its replaceable DOM.
@@ -3644,7 +3737,7 @@
     theme: () => window.wcThemeEditor.render(),
     background: () => (bg ? renderBackground() : null),
     harnesses: renderHarnesses, accounts: renderAccounts,
-    usage: renderUsage, balancing: renderBalancing,
+    usage: renderUsage, balancing: renderBalancing, compaction: renderCompaction,
     agents: renderAgents, ladders: renderLadders, tiers: renderTiers, escalation: renderEscalation, assistants: renderAssistants,
     conversations: renderConversations,
     'thread-view': renderThreadView, permission: renderPermission, 'lead-names': renderLeadNames,
@@ -3792,7 +3885,7 @@
       quietDeferred.clear();
       for (const name of [...staleBlocks]) if (!blockDirty(name)) staleBlocks.delete(name);
       section = next;
-      setNote('', false); styleNote = ''; balNote = '';
+      setNote('', false); styleNote = ''; balNote = ''; compactionNote = '';
     }
     const lessons = role && selected !== 'lessons:' + role;
     if (lessons) select('lessons:' + role);

@@ -773,3 +773,58 @@ test('auto-update preferences default, normalize and validate', async () => {
     assert.notEqual((await api(context, '/settings/revision')).body.updates, revision);
   });
 });
+
+// The compaction providers and their bounds come from the connector manifests.
+const compactors = () => settings.compactionConnectors();
+const defaultLimits = () => Object.fromEntries(compactors().map((m) => [m.provider, m.settings.compaction.defaultLimit]));
+
+test('compaction limits default from the manifests and normalize keeps only null or in-range integers', () => {
+  const [first, second, third] = compactors().map((m) => m.provider);
+  const { min, max } = compactors()[0].settings.compaction;
+  assert.deepEqual(settings.defaults().compaction_limits, defaultLimits());
+  assert.ok(compactors().some((m) => m.settings.compaction.defaultLimit !== null));
+  const kept = (limit) => settings.normalize({ compaction_limits: { [first]: limit } }).compaction_limits[first];
+  for (const good of [null, min, min + 1, max]) assert.equal(kept(good), good);
+  for (const bad of [min - 1, max + 1, min + 0.5, String(min), true, NaN, {}, undefined]) assert.equal(kept(bad), compactors()[0].settings.compaction.defaultLimit, String(bad));
+  for (const saved of [{}, { compaction_limits: null }, { compaction_limits: 'x' }, { compaction_limits: [min] }]) assert.deepEqual(settings.normalize(saved).compaction_limits, defaultLimits());
+  const partial = settings.normalize({ compaction_limits: { [second]: min, nobody: min } }).compaction_limits;
+  assert.deepEqual(partial, { ...defaultLimits(), [second]: min });
+  assert.ok(third && Object.hasOwn(partial, third));
+});
+
+test('compaction limits save partially through preferences and refuse bad values', async () => {
+  await withContext(async (context) => {
+    const [first, second] = compactors().map((m) => m.provider);
+    const { min, max } = compactors()[0].settings.compaction;
+    const put = (compaction_limits) => api(context, '/settings/preferences', { method: 'PUT', body: { compaction_limits } });
+    const read = async () => (await api(context, '/settings')).body.compaction_limits;
+    assert.deepEqual(await read(), defaultLimits());
+    const one = await put({ [first]: min });
+    assert.equal(one.status, 200);
+    assert.deepEqual(one.body.compaction_limits, { ...defaultLimits(), [first]: min });
+    const two = await put({ [second]: max });
+    const expected = { ...defaultLimits(), [first]: min, [second]: max };
+    assert.deepEqual(two.body.compaction_limits, expected);
+    assert.deepEqual(await read(), expected);
+    // A save of something else leaves the limits alone.
+    assert.deepEqual((await api(context, '/settings/preferences', { method: 'PUT', body: { tool_steps: 'hide' } })).body.compaction_limits, expected);
+
+    for (const body of [null, [], [min], 'x', 5]) {
+      const refused = await put(body);
+      assert.equal(refused.status, 400, JSON.stringify(body));
+      assert.equal(refused.body.detail, 'compaction_limits must be an object');
+    }
+    const unknown = await put({ nobody: min });
+    assert.equal(unknown.status, 400);
+    assert.equal(unknown.body.detail, 'compaction_limits.nobody is not a setting');
+    for (const bad of [min - 1, max + 1, min + 0.5, String(min), true, 'NaN', {}]) {
+      // The valid first key must not be saved when a later one is refused.
+      const refused = await put({ [first]: max, [second]: bad });
+      assert.equal(refused.status, 400, JSON.stringify(bad));
+      assert.equal(refused.body.detail, `compaction_limits.${second} must be null or an integer from ${compactors()[1].settings.compaction.min} to ${compactors()[1].settings.compaction.max}`);
+    }
+    assert.deepEqual(await read(), expected);
+    assert.equal((await put({ [first]: null })).body.compaction_limits[first], null);
+    assert.deepEqual(await read(), { ...expected, [first]: null });
+  });
+});
