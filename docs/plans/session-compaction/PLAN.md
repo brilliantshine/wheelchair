@@ -1,6 +1,6 @@
 ---
 slug: session-compaction
-status: implementing
+status: verifying
 created: 2026-11-30
 ---
 
@@ -410,7 +410,7 @@ flowchart TD
 | T1 | Connector contract, manifests, registry, and agy/claude/codex adapter compaction support (Spec §1, §3 connectors, §4 connectors) | `connectors/contract.js`, `connectors/README.md`, `connectors/*/manifest.js`, `connectors/registry.json`, `connectors/claude/machine.js`, `connectors/codex/machine.js`, `connectors/agy/machine.js`, `connectors/agy/hub.js`, `machine/test/connectors-contract.test.js`, `viewer/test/app-chat.test.js` | standard (gpt / gpt-6.1-terra) | wc-d1205f545b2a-worker | `node connectors/export.js --check`; `node --test machine/test/connectors-contract.test.js machine/test/name-guard.test.js machine/test/char-lib-argv.test.js machine/test/char-redaction.test.js machine/test/agy-submit-recovery.test.js`; `node --test viewer/test/app-chat.test.js` | done |
 | T2 | Settings model, preferences API, and Settings UI compaction controls (Spec §2) | `viewer/app/settings.js`, `viewer/app/routes.js` (`PUT /settings/preferences`), `viewer/pages/settings.js`, `viewer/test/app-settings.test.js`, `viewer/test/app-settings.spec.js` | standard (claude / claude-sonnet-5-5) | wc-d1205f545b2a-worker-2 | `node --test viewer/test/app-settings.test.js machine/test/name-guard.test.js`; `npm --prefix viewer run test:browser -- app-settings.spec.js` | done |
 | T3 | Machine-side compaction lifecycle, launch limit validation/persistence, isolation guards, and tests (tricky) (Spec §3 machine, §4 machine) | `machine/service.js`, `machine/API.md`, `machine/test/session-compaction.test.js` | standard (gpt / gpt-6.1-terra) | wc-d1205f545b2a-worker-3 | `node --test machine/test/char-lib-argv.test.js machine/test/char-redaction.test.js machine/test/agy-submit-recovery.test.js machine/test/session-compaction.test.js machine/test/name-guard.test.js` | done |
-| T4 | Hub-side launch payload, runtime compaction orchestration, quiet guard, and terminal paste-burst abort (tricky) (Spec §3 hub, §5) | `viewer/app/sessions.js`, `viewer/app/routes.js` (`/keys`), `viewer/app/quiet.js`, `viewer/pages/term-view.js`, `viewer/test/app-compaction.test.js`, `viewer/test/app-quiet.test.js`, `viewer/test/app-views.spec.js` | standard (gpt / gpt-6.1-terra) | wc-d1205f545b2a-worker-4 | `node --test viewer/test/app-compaction.test.js viewer/test/app-quiet.test.js machine/test/name-guard.test.js`; `npm --prefix viewer run test:browser -- app-views.spec.js` | in-progress |
+| T4 | Hub-side launch payload, runtime compaction orchestration, quiet guard, and terminal paste-burst abort (tricky) (Spec §3 hub, §5) | `viewer/app/sessions.js`, `viewer/app/routes.js` (`/keys`), `viewer/app/quiet.js`, `viewer/pages/term-view.js`, `viewer/test/app-compaction.test.js`, `viewer/test/app-quiet.test.js`, `viewer/test/app-views.spec.js` | standard (gpt / gpt-6.1-terra) | wc-d1205f545b2a-worker-4 | `node --test viewer/test/app-compaction.test.js viewer/test/app-quiet.test.js machine/test/name-guard.test.js`; `npm --prefix viewer run test:browser -- app-views.spec.js` | done |
 
 ## Log
 
@@ -429,3 +429,5 @@ flowchart TD
 - 2026-11-30 — T3 accepted (band: self): machine-side launch limit validation/persistence, runtime compaction endpoint/watcher/isolation/recovery, and tests merged (with 409 `'session is compacting'` message alignment in `compact()`).
 - 2026-11-30 — Choice: T2, viewer/pages/settings.js: shorthand takes whole numbers only (`1.5m` refused); one Save button for the block (Enter also saves) and any invalid row blocks the whole save; save note says "Saved"; drafts parsing to the saved baseline send nothing; each row shows a "Blank: …" line; text typed while a save is in flight is kept; section note omits tool names and rows use `t.label`.
 - 2026-11-30 — T2 accepted (band: bigger-scout): Settings model, preferences API, and Settings UI compaction controls merged (plus `viewer/app/API.md` updated for `compaction_limits`).
+- 2026-11-30 — Choice: T4, viewer/app/sessions.js: when starting compaction, defer any other queued delivery targets to the existing retry mechanism so the Stop hook returns immediately.
+- 2026-11-30 — T4 accepted (band: self): hub-side launch payload, runtime compaction orchestration, quiet guard, and terminal paste-burst abort merged. Moving to `status: verifying`.
