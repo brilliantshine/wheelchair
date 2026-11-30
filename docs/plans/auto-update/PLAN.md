@@ -477,3 +477,5 @@ All `/v1/update/*` routes in `machine/service.js` require hub authentication (`a
 - 2026-11-30 — R1-2 accepted (band: scout): merged `wc-e2552a8c5239-w5` (`viewer/pages/settings.css`).
 - 2026-11-30 — Choice: R1-3, viewer/test/firefox-specs.js: placed `'app-updates.spec.js'` at the end of the unsorted list.
 - 2026-11-30 — R1-3 accepted (band: scout): merged `wc-e2552a8c5239-w6` (`viewer/test/firefox-specs.js`; 24/24 Chromium+Firefox).
+- 2026-11-30 — Choice: R1-1, viewer/test/app-updates.spec.js: also asserted target is absent from failed-update subtitle when `update_available: false`.
+- 2026-11-30 — R1-1 accepted (band: scout): posted R1-1 screenshot image cards; merged `wc-e2552a8c5239-w4` (`viewer/pages/settings.js`, `viewer/test/app-updates.spec.js`).
