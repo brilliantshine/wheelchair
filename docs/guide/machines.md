@@ -1,0 +1,33 @@
+# Machines and Windows
+
+A machine is a computer that runs agents, the AI sessions working on your request. You can use multiple machines and choose one for a thread, the conversation and work for a request.
+
+### How do I choose a machine for a thread?
+
+Choose a machine and project on **New thread**. On that screen, choose the machine and a project available on it. The project choices refresh for the selected machine. See [first time setup](../../README.md#first-time) and [installation](../../README.md#install).
+
+Source: `viewer/pages/new.js:511`, `viewer/pages/new.js:518`, `viewer/pages/new.js:573`
+
+### What does the Ready check check?
+
+The Ready check tests whether the thread's provider, the AI service, is left out, the machine service is reachable and current, and the thread's agent program is installed and signed in. The approval card's **Re-check** runs it again; **Start building** also rechecks it.
+
+Source: `viewer/app/ready.js:32`, `viewer/app/ready.js:35`, `viewer/app/ready.js:40`, `viewer/app/ready.js:48`, `viewer/app/ready.js:55`, `viewer/app/ready.js:63`, `protocol/app/cards-lead.md:81`, `protocol/app/cards-lead.md:82`
+
+### Can I use a Mac?
+
+Yes. The installer sets up macOS LaunchAgents for the viewer and machine services. See [macOS setup](../../README.md#on-macos).
+
+Source: `install.sh:41`, `install.sh:375`, `install.sh:409`
+
+### Can I use Windows?
+
+Partly. Wheelchair runs through WSL, a Linux environment on Windows, with Windows interoperation enabled. See [Windows setup](../../README.md#on-windows) for the requirements.
+
+Source: `machine/lib/win-env.js:28`, `machine/lib/win-env.js:91`
+
+### Can agents use Windows apps and project tools?
+
+Partly. The Windows bridge lets an agent run and inspect supported Windows apps and keeps a separate Windows copy of its working project, synchronized with its working copy. Some apps installed through the Microsoft Store hand windows to processes the bridge cannot control. A Windows-side project tool is a tool running on Windows against that copy; it waits for the copy to be ready. See [Windows bridge setup](../../README.md#windows-bridge).
+
+Source: `machine/lib/win-sync.js:84`, `machine/lib/win-apps.js:340`, `protocol/app/worker.md:54`, `protocol/app/worker.md:56`, `machine/lib/win-tool-proxy.js:17`

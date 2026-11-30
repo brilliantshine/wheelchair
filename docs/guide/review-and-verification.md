@@ -1,0 +1,31 @@
+# Review and verification
+
+Plan review examines the design before building. Verification checks the built work against the request and plan.
+
+### How is a plan reviewed?
+
+Fresh reviewers, agents who examine a plan for problems, examine the plan before building for whether it serves the request and whether its design will work. These agents read it without the conversation. Under Settings → **Reviewers and checkers**, **Mix families** uses two reviewers from different AI makers, such as Claude and GPT, when available; if both land on the same maker, each still takes one perspective. A single maker uses one reviewer for both. Later rounds, repeated reviews, examine changes and the whole plan's coherence.
+
+The lead, the agent running the thread and talking to you, assesses findings. A round passes when the lead agrees with no finding serious enough to block the plan or require major changes, and no user decision remains open. After three rounds without a clean result since your last decision, you can continue or discuss the objections. A card is a box in the thread with buttons you press.
+
+Source: `viewer/pages/settings.js:1243`, `protocol/app/lead.md:363`, `protocol/app/lead.md:369`, `protocol/app/lead.md:375`, `protocol/app/lead.md:463`
+
+### What do full quick and skip verification mean?
+
+**Full** checks the work against the plan or request and runs the project’s full test suite where required. A project full run is the project’s prescribed whole-suite test run. **Quick** uses a verifier, an agent that checks the work, for the main behavior and targeted checks, without the full run or exhaustive edge and regression checks. **Skip** starts no verifier or full run; planned-build task checks still happen.
+
+For quick to be recorded as passed, a passing result must name the checked commit, the done version, the commit reported as finished, may differ only in plan documents, and no surviving gap may have been pushed as it is. Otherwise the done card, the box reporting finished work, explains the limitation. Quick and skip normally omit Check it yourself and are left for you to merge.
+
+Source: `protocol/app/lead.md:164`, `protocol/app/lead.md:165`, `protocol/app/lead.md:170`, `protocol/app/lead.md:176`, `protocol/app/lead.md:181`, `protocol/app/lead.md:183`, `protocol/app/lead.md:184`, `protocol/app/lead.md:185`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:90`, `protocol/app/sub-lead.md:248`, `protocol/app/sub-lead.md:254`, `protocol/app/sub-lead.md:313`, `protocol/app/lead.md:623`, `viewer/app/auto-merge.js:30`
+
+### What happens when verification finds a gap?
+
+The build team fixes gaps and checks again, recording repair attempts in the plan. A gap surviving two fix attempts comes to you for a decision. In lighter plan modes suitable hardening can be deferred, but failed required validation and items you pulled back must be fixed; the done card identifies work pushed as it is.
+
+Source: `protocol/app/sub-lead.md:339`, `protocol/app/sub-lead.md:373`, `protocol/app/sub-lead.md:368`, `protocol/app/lead.md:530`, `protocol/app/lead.md:534`, `protocol/app/lead.md:601`
+
+### What is Check it yourself?
+
+Check it yourself is a check card giving you steps to try, expected results and how to pick up the change. After a full-verification done card, an agent normally tries the steps on that exact version first; the card says what matched, was not tried or appeared broken. **Fix it now** asks the lead to address a broken step. The check follows done and is not required to post it; quick and skip normally omit it.
+
+Source: `protocol/app/lead.md:623`, `protocol/app/lead.md:625`, `protocol/app/lead.md:627`, `protocol/app/lead.md:640`, `protocol/app/lead.md:645`, `protocol/app/lead.md:650`, `protocol/app/lead.md:665`, `protocol/app/lead.md:689`, `viewer/pages/thread.js:1582`

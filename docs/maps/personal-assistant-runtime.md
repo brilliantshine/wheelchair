@@ -1,5 +1,8 @@
 # Map: cross-project assistant runtime
 
+> **Stale at `6388cdf1e9bcff6ff04d22aa256328ea439405a7`:** covered files changed since the checked commit below. Current instruction delivery and assistant boundaries were rechecked in [wheelchair-guide MAP](../plans/wheelchair-guide/MAP.md); other claims below are historical and require rechecking before reuse. In particular, project leads and current assistant settings actions postdate or change this account (`viewer/app/sessions.js:453`, `protocol/app/assistant.md:31`, `protocol/app/project-lead.md:1`).
+
+
 Checked against: `25f34a4572c4beb9032f16f818b6502cc59f62bd` (origin/main); the covered paths have no diff from this checkout's HEAD `e44af6f10b03095c91469de095ea568eece1d68e`. Files covered: `viewer/app/threads.js`, `viewer/app/state.js`, `viewer/app/routes.js`, `viewer/app/views.js`, `viewer/app/chat.js`, `viewer/app/sessions.js`, `viewer/app/wc.js`, `viewer/app/peers.js`, `viewer/app/peer-log.js`, `viewer/app/cards.js`, `viewer/app/card.js`, `viewer/app/hub.js`, `viewer/app/settings.js`, `viewer/app/balancer.js`, `viewer/pages/threads.js`, `viewer/pages/thread.js`, `viewer/pages/settings.js`, `machine/service.js`, `connectors/codex/machine.js`, `protocol/app/cards.md`, `protocol/app/lead.md`, `protocol/app/mapper.md`, `codex/model.sh`.
 
 ```text

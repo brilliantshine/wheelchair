@@ -1,5 +1,8 @@
 # Map: assistant and project thread flow
 
+> **Stale at `6388cdf1e9bcff6ff04d22aa256328ea439405a7`:** covered files changed since the checked commit below. Current instruction delivery and assistant boundaries were rechecked in [wheelchair-guide MAP](../plans/wheelchair-guide/MAP.md); other claims below are historical and require rechecking before reuse. In particular, project leads and current assistant settings actions postdate or change this account (`viewer/app/sessions.js:453`, `protocol/app/assistant.md:31`, `protocol/app/project-lead.md:1`).
+
+
 > Project catalog and removal-related paths were rechecked against `d42af89f3efc1b7a064b742f7bf345d05bd90410`; see [project catalog and retained state](project-catalog-removal.md). Other claims below retain their stated checked commits.
 
 Checked against: `779e2560e9803e6a3e5ae7a511ad61b19a73b8b2` (origin/main). Files covered: `viewer/app/assistant.js`, `viewer/app/assistant-actions.js`, `viewer/app/settings.js`, `viewer/app/routes.js`, `viewer/app/state.js`, `viewer/app/threads.js`, `viewer/app/sessions.js`, `viewer/app/peers.js`, `viewer/app/cards.js`, `viewer/app/wc.js`, `viewer/pages/nav.js`, `viewer/pages/assistant-popup.js`, `viewer/pages/threads.js`, `viewer/pages/settings.js`, `viewer/pages/thread.js`, `machine/service.js`, `protocol/app/assistant.md`, `protocol/app/lead.md`, `protocol/app/cards.md`.

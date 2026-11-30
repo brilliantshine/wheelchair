@@ -1,0 +1,39 @@
+# Handoffs
+
+A handoff lets you pick up a thread on another machine or account using a file and its GitHub branch, the line of saved changes for the work.
+
+### When can I export a thread?
+
+You can export when the thread is idle at a stopping point after the idea is confirmed and mapping is finished, after the plan is approved, or when work is done. Changes must be committed, meaning saved in Git, and the repository's origin, its source address, must be on GitHub. Multi-repo threads, archived threads, the assistant and project leads cannot be exported. The lead is the agent guiding the thread; other agents include a sub-lead coordinating the build and a mapper examining the project. An aside is a side conversation. Wait if agents or the lead are busy, an aside is open, a root command or cross-project request is waiting, or a file is uploading. A finished thread's pull request must still be open.
+
+Source: `viewer/app/handoff.js:91`, `viewer/app/handoff.js:100`, `viewer/app/handoff.js:101`, `viewer/app/handoff.js:103`, `viewer/app/handoff.js:104`, `viewer/app/handoff.js:105`, `viewer/app/handoff.js:132`, `viewer/app/handoff.js:139`, `viewer/app/handoff.js:143`, `viewer/app/handoff.js:145`, `viewer/app/handoff.js:148`, `viewer/app/handoff.js:159`
+
+### What travels in a handoff?
+
+The file holds the thread's stage, its point in the workflow, and readable history, along with branch details and lessons saved from the thread. Export pushes the branch to GitHub; committed code and plan documents travel there. The file does not contain code, live cards or sessions.
+
+Source: `viewer/app/handoff.js:64`, `viewer/app/handoff.js:76`, `viewer/app/handoff.js:77`, `viewer/app/handoff.js:178`
+
+### How do I import a handoff?
+
+Import a handoff from the New thread screen. Choose **Import a handoff** there, then choose a machine, project and file. The project's GitHub origin must match the file, and the branch must contain the exported work and agree with the file's stage.
+
+Source: `viewer/pages/new.html:49`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/app/handoff-import.js:43`
+
+### What if I already have the thread?
+
+Import never creates a duplicate: it opens the existing thread if it is as new or newer, advances it if the file is newer, and leaves it unchanged if both have moved on separately. Bring diverged branches together yourself before trying again.
+
+Source: `viewer/app/handoff-import.js:52`, `viewer/app/handoff-import.js:58`, `viewer/app/handoff-import.js:66`
+
+### Can I undo a handoff?
+
+Yes, if nobody has picked it up. The original is marked handed off and frozen, so work cannot continue there; you can download its file again or press **Undo hand-off** to continue.
+
+Source: `viewer/app/handoff.js:93`, `viewer/app/handoff.js:96`, `viewer/app/handoff.js:226`, `viewer/app/handoff-ops.js:67`, `viewer/pages/thread.js:412`
+
+### What is the claim commit?
+
+A claim commit is an empty Git save that Import or Undo pushes to the branch to show who holds the work. If you take the branch by hand without wheelchair, push an empty commit named `handoff: picked up <time>` too.
+
+Source: `viewer/app/handoff-ops.js:56`, `viewer/app/handoff-ops.js:61`, `machine/service.js:2426`

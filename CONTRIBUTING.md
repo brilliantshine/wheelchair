@@ -14,6 +14,7 @@ Navigate in this order:
 
 ## Sources of truth
 
+- `docs/guide/` describes wheelchair’s behaviour for users. It is never a source of rules; rules stay in `protocol/`.
 - `protocol/` holds the workflow's canonical rules. If behavior changes, change it
   there.
 - `docs/plans/<slug>/` holds per-feature state. It is not a source of general rules.
@@ -39,6 +40,7 @@ A thread with verification level `skip` transitions directly from `implementing`
 
 ## Editing conventions
 
+- When a change alters what a user can do in wheelchair or how to approach something, update the matching entries in `docs/guide/` and its index, `docs/guide/README.md`, in the same change. If a change makes an answer’s `Source:` references point at the wrong lines, update those references.
 - Keep rules in one place. Shared card kinds and fields live in `protocol/app/cards.md`; lead-only
   kinds and fields live in `protocol/app/cards-lead.md`. Template changes are contract changes that must agree with the role that consumes the
   template.
