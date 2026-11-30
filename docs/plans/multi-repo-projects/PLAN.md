@@ -111,7 +111,7 @@ get buried as this file grows.
 - **File & image card path boundary (`machine/service.js:431-447,2525-2530`):**
   - Allow `file` and `image` card paths inside any of the authenticated session's recorded member worktrees (`Object.values(session.repos).map(r => r.worktree)`) even though they reside under `<stateDir>/workspaces/`.
 - **Worker worktree removal (`worktree-remove`, `machine/service.js:1815`):**
-  - On a multi-repo thread, `wc.js git worktree-remove <worker-session>` takes **no** `--repo` flag (workspace-wide) and targets the **current owner** (the replacement worker session name when a worker was replaced, not the dead original). It iterates every member in `session.repos` tracking `worktree_removed` and `branch_deleted` independently per member: checks merge status of `wc-<thread-id>-w<n>` into `thread.branch` (refusing if unmerged unless forced), removes the worktree if not yet removed, deletes the worker branch if not yet deleted, removes the parent workspace directory once empty, and marks the worker session removed **only** after every member has both `worktree_removed` and `branch_deleted` complete. Partial cleanup stays retryable.
+  - On a multi-repo thread, `wc.js git worktree-remove <worker-session>` takes **no** `--repo` flag (workspace-wide) and targets the **current owner** (the replacement worker session name when a worker was replaced, not the dead original). It iterates every member in `session.repos` tracking `worktree_removed` and `branch_deleted` independently per member: checks merge status of `wc-<thread-id>-w<n>` into `thread.branch` (refusing if any member has unmerged commits, matching `machine/service.js:1823` and `sub-lead.md:200`—never force-deleting an unmerged branch), removes the worktree if not yet removed, deletes the worker branch if not yet deleted, removes the parent workspace directory once empty, and marks the worker session removed **only** after every member has both `worktree_removed` and `branch_deleted` complete. Partial cleanup stays retryable.
 - **Verifier cleanup (`machine/service.js:1207-1209,1478-1480`):**
   - On both normal stop and fatal stop of a multi-repo verifier, iterate `session.repos` and run `git -C <member.path> worktree remove --force <member.worktree>` per member, then remove the empty parent workspace directory.
 - **Plan discovery, document reads, artifact CLI/browser routing, startup registration, and archived reads (`viewer/app/views.js`, `viewer/app/documents.js`, `viewer/app/remote-plan.js`, `viewer/app/cards.js`, `viewer/app/card.js`, `viewer/app/threads.js`, `viewer/app/sessions.js`, `viewer/app/hub.js`, `viewer/pages/thread.js`, `viewer/pages/diagram.js`, `viewer/pages/picture.js`):**
@@ -153,8 +153,12 @@ get buried as this file grows.
     5. If merging entry `k` times out or loses its network response (`unknown`), immediately stop without merging `k+1..n`, re-query entry `k`'s PR state on GitHub once (adding it to `merged` if confirmed merged), persist `outcome: 'unknown'` with `merged`, and post a "Not merged automatically" `needs` card naming confirmed-merged PRs, the unclear PR, and remaining PRs.
     6. When `auto_merge_delete_branch` is on, delete the remote branch **only** for PRs merged by this auto-merge run (never pre-merged PRs), following `auto-merge.js:67-70,95-99` (delete on the PR's head repository only if the ref still points to the exact merged `head` SHA).
     7. **Hub restart handling (`hub.js` startup):** Never auto-resume an interrupted multi-PR merge after a restart. For any multi-PR attempt still in `outcome: 'started'`, query GitHub for each PR in `attempt.prs` to update `attempt.merged`: if **every** PR is now confirmed `MERGED` at its exact `head`, finalize with `outcome: 'merged'` (and post no failure notice); otherwise mark `outcome: 'failed'` (`reason: "hub restarted during multi-PR merge"`) and post a "Not merged automatically" `needs` card naming all confirmed-merged PRs and which remain so the user can merge the rest safely.
-- **`merged` card & waiting stubs (`viewer/app/threads.js`):**
-  - A multi-repo thread's `merged` card posts once **every** PR in the latest `done.prs` is merged (using the existing `merge_noticed_url` dedupe since Round 10 sends any post-all-merged fix to a stub). Its `pr_url` is the primary repo's PR URL if present in `done.prs`, otherwise `done.prs[0].pr_url`, and it also stores the full `prs` array.
+- **`merged` card, shared `donePrs(thread)` helper, & waiting stubs (`viewer/app/threads.js`, `viewer/app/chat.js`, `viewer/app/project-lead-actions.js`, `viewer/app/peers.js`, `viewer/app/handoff.js`):**
+  - Add a shared helper `donePrs(thread)` returning all PR URLs from the latest `done` card (single-repo: `[card.pr_url]`; multi-repo: `card.prs.map(p => p.pr_url)`) plus a representative URL (`primaryDonePr(thread)`: primary repo's PR URL if present in `done.prs`, else `done.prs[0].pr_url`). Wire every caller through it:
+    - `viewer/app/threads.js:534-552` (`pollMerged`): polls **every** URL in `donePrs(thread)`; before posting `merged` under the thread lock, re-checks that the latest `done` card still has `latest.head === polledHead` (so a replacement `done` adding a new open PR cannot be shadowed by an earlier poll); posts `merged` with `pr_url: primaryDonePr(thread)` and `prs: latest.prs`, deduplicating via `merge_noticed_url`.
+    - `viewer/app/chat.js:146,158-159`: populates `pr_url: primaryDonePr(thread)`, `prs: latest.prs`, and `parent_pr_url: primaryDonePr(parent)`.
+    - `viewer/app/project-lead-actions.js:32-46`: populates `outsideUrls` with **every** URL in `donePrs(thread)` so no secondary PR URL from an outside multi-repo thread can leak to another project's lead.
+    - `viewer/app/peers.js:62` and `viewer/app/handoff.js:113-114`: use `primaryDonePr(thread)` (plus `prs` in `peers.js`).
   - `createStub` on a multi-repo thread inherits `project: parent.project` and `machine: parent.machine`:
     - If `depends_on_parent: true` **or** `commits` is non-empty (such as a missed-merge or closed-PR follow-up stub), inherits `parent.multi_repo` (preserving the exact source repos/aliases the parent touched even if the group was later edited or deleted).
     - Otherwise (`depends_on_parent: false` with no `commits`), snapshots the current `settings.multi_repo_projects` definition if it still exists (falling back to `parent.multi_repo`).
@@ -175,7 +179,7 @@ get buried as this file grows.
 - **Project tools & keys (`viewer/app/routes.js`, `machine/lib/project-tools.js`, `machine/service.js`, `connectors/claude/machine.js`, `viewer/pages/project-tools.js`):**
   - Tools and keys remain stored per git repo (`.mcp.json`, `.wheelchair/tools/`, git-common-dir key store).
   - On a multi-repo project's Settings tab, display and edit the **primary repo's** tools and keys (calling the existing per-repo routes with the primary repo's `path`), with a plain note that secondary repos' tools are not loaded in multi-repo threads.
-  - When launching a tool-bearing session (including live account switches) in a multi-repo thread, machine loads project tools, keys, and `sharedTools.findSharedProject` (`machine/service.js:1003`) from `session.primary_worktree` only; preserves `session.primary_worktree` as `cwd` for ordinary stdio MCP servers (resolving path-containing relative `command`s—those containing `/`, such as `./bin/server`—against `session.primary_worktree` while bare executable names like `node` or `npx` still resolve via `PATH`, setting `cwd: session.primary_worktree` for Codex `connectors/codex/machine.js:77-92`, and wrapping stdio launch cwd in the generated MCP config for both Claude `connectors/claude/machine.js:74-86` and Antigravity `connectors/agy/machine.js:100`); passes **one generated MCP config** (containing the validated, filtered primary-repo servers and folder tools after applying Windows skips and wrappers, never the raw `.mcp.json`) via Claude's `--mcp-config` (`machine/service.js:1064-1099`); routes `wc.js tool` discovery, keyed execution, and key status (`machine/service.js:2576-2615`) against `session.primary_worktree || session.worktree`; and records a notice in `project_tools.problems` naming any secondary member repo that contains `.mcp.json` or `.wheelchair/tools/`.
+  - When launching a tool-bearing session (including live account switches) in a multi-repo thread, machine loads project tools, keys, and `sharedTools.findSharedProject` (`machine/service.js:1003`) from `session.primary_worktree` only; updates `threadWorktree` detection (`machine/service.js:771,800,989`, `viewer/app/sessions.js:175`) to recognize multi-repo workspace roots (`<stateDir>/workspaces/<thread-id>/`) and their `primary_worktree` so `project_tools.problems` (including skipped-secondary notices) always publishes; preserves `session.primary_worktree` as `cwd` for ordinary stdio MCP servers (resolving path-containing relative `command`s—those containing `/`, such as `./bin/server`—against `session.primary_worktree` while bare executable names like `node` or `npx` still resolve via `PATH`, setting `cwd: session.primary_worktree` for Codex `connectors/codex/machine.js:77-92`, and wrapping stdio launch cwd in the generated MCP config for both Claude `connectors/claude/machine.js:74-86` and Antigravity `connectors/agy/machine.js:100`); passes **one generated MCP config** (containing the validated, filtered primary-repo servers and folder tools after applying Windows skips and wrappers, never the raw `.mcp.json`) via Claude's `--mcp-config` (`machine/service.js:1064-1099`); routes `wc.js tool` discovery, keyed execution, and key status (`machine/service.js:2576-2615`) against `session.primary_worktree || session.worktree`; and records a notice in `project_tools.problems` naming any secondary member repo that contains `.mcp.json` or `.wheelchair/tools/`.
 - **Try, Handoff, and Windows bridge (single-repo only):**
   - **Try (`machine/lib/try.js`, `viewer/app/routes.js`, `viewer/pages/thread.js`):** Single-repo Try unchanged. On a multi-repo thread, Try routes return `422` (`"Try is not supported for multi-repo threads yet"`), and the Thread page hides/disables Try with that reason.
   - **Handoff (`viewer/app/handoff.js`, `viewer/app/routes.js`, `viewer/pages/thread.js`):** Single-repo handoff unchanged. Exporting a multi-repo thread returns `422` (`"Handoff is not supported for multi-repo threads yet"`), and the Thread page hides/disables Export with that reason.
@@ -231,8 +235,10 @@ get buried as this file grows.
 
 - `node --test viewer/test/multi-repo-projects.test.js`
 - `node --test viewer/test/pr-wait.test.js`
+- `node --test viewer/test/app-permit.test.js`
 - `bash machine/test/run.sh machine/test/multi-repo-workspace.test.js`
 - `bash machine/test/run.sh machine/test/name-guard.test.js`
+- `bash machine/test/run.sh machine/test/project-mcp-agy.test.js`
 - `node --test viewer/test/protocol-rules.test.js`
 - `npm --prefix viewer run test:browser -- app-multi-repo.spec.js browser.spec.js`
 - Manual protocol review per `CONTRIBUTING.md` ensuring each updated role document still produces the exact inputs the next role expects.
@@ -502,13 +508,27 @@ get buried as this file grows.
 
 ### Round 12 — 2026-11-30
 
-**Lanes:** pending launch.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 11:**
-- Spec §3: reused existing `merge_noticed_url` dedupe on `merged` cards; extended single-repo `permit` branch-ownership check (`cards.js:23,50`, `threads.js:405`) to check active multi-repo threads' member repos.
-- Spec §4: added Antigravity (`connectors/agy/machine.js:100`) to stdio MCP `primary_worktree` `cwd` wrapper.
-- Spec §6: added `merged.prs` and all-PR completion rule to `protocol/app/cards-lead.md` updates.
-- Accepted Risks: recorded 2 rare paths (`review-round-11`).
+- Spec §3, §4, §6, and Accepted Risks updated with Round 11 fixes (see Round 11 table).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | Single `donePr(thread)` callers (`handoff.js:113`, `threads.js:534`, `chat.js:146,158`, `project-lead-actions.js:34-36`, `peers.js:62`) need a shared `donePrs(thread)` / `primaryDonePr(thread)` helper | upheld | Added `donePrs(thread)` + `primaryDonePr(thread)` and listed all five callers in Spec §3 |
+| mechanics | major | `pollMerged` must re-check `latest.head === polledHead` under the thread lock before posting `merged` | upheld | Added `latest.head === polledHead` lock re-check in `pollMerged` in Spec §3 |
+| mechanics | major | Project lead `outsideUrls` (`project-lead-actions.js:32-46`) must include every entry in `done.prs` | upheld | Wired `outsideUrls` through `donePrs(thread)` in Spec §3 |
+| mechanics | major | `threadWorktree` detection (`machine/service.js:771,800,989`, `sessions.js:175`) must recognize multi-repo workspace roots so `project_tools.problems` publishes | upheld | Updated `threadWorktree` detection to recognize `<stateDir>/workspaces/<thread-id>/` and `primary_worktree` in Spec §4 |
+| mechanics | major | Remove unspecified "unless forced" exception from `worktree-remove` (`machine/service.js:1823`, `sub-lead.md:200`) | upheld | Removed "unless forced"; always refuse unmerged worker branches in Spec §2 |
+| mechanics | minor | Add `project-mcp-agy.test.js` and `app-permit.test.js` to Spec §8 targeted validation | upheld | Added both commands to Spec §8 |
+
+### Round 13 — pending user budget decision
+
+**Changed since Round 12:**
+- Spec §2: removed "unless forced" from `worktree-remove` (always refuses unmerged worker branches).
+- Spec §3: added shared `donePrs(thread)` / `primaryDonePr(thread)` helper wired through `pollMerged` (with `latest.head === polledHead` lock re-check), `chat.js`, `project-lead-actions.js` (`outsideUrls`), `peers.js`, and `handoff.js`.
+- Spec §4: updated `threadWorktree` detection (`machine/service.js:771,800,989`, `sessions.js:175`) for multi-repo workspaces so `project_tools.problems` always publishes.
+- Spec §8: added `node --test viewer/test/app-permit.test.js` and `bash machine/test/run.sh machine/test/project-mcp-agy.test.js`.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
