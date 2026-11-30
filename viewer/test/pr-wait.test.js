@@ -39,3 +39,39 @@ for (const [name, pr, expected] of [
     assert.equal(result.stdout.trim().split('\n').at(-1), `STOP: ${expected}`);
   });
 }
+
+const url2 = 'https://github.com/owner/other/pull/2';
+async function pollMany(first, second, age = 0) {
+  const dir = await makeTemp('pr-wait-many-');
+  const gh = path.join(dir, 'gh');
+  await fs.writeFile(gh, `#!/bin/sh\ncase "$3" in\n  '${url}') printf '%s' '${JSON.stringify(first)}' ;;\n  *) printf '%s' '${JSON.stringify(second)}' ;;\nesac\n`, { mode: 0o755 });
+  return spawnSync('python3', [script, String(Math.floor(Date.now() / 1000) - age), `${url}@${sha}`, `${url2}@${sha}`], {
+    encoding: 'utf8', timeout: 4000, env: { ...process.env, WC_GH: gh },
+  });
+}
+
+for (const [name, pr, expected] of [
+  ['dirty', base({ mergeStateStatus: 'DIRTY' }), 'conflicts'],
+  ['behind', base({ mergeStateStatus: 'BEHIND' }), 'behind'],
+  ['failed', base({ statusCheckRollup: [{ __typename: 'StatusContext', state: 'FAILURE' }] }), 'check failed'],
+  ['closed', base({ state: 'CLOSED' }), 'closed'],
+  ['open head changed', base({ headRefOid: 'other' }), 'head changed'],
+  ['merged at another commit', base({ state: 'MERGED', headRefOid: 'other' }), 'merged at another commit'],
+]) {
+  test(`multi-PR stops for ${name} and names the affected URL`, async () => {
+    const result = await pollMany(base(), pr);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim().split('\n').at(-1), `STOP: ${url2}: ${expected}`);
+  });
+}
+test('multi-PR waits for all ready or merged', async () => {
+  const result = await pollMany(base(), base({ state: 'MERGED' }));
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim().split('\n').at(-1), 'STOP: ready or merged');
+  assert.equal(result.stdout.trim().split('\n').length, 3);
+});
+test('multi-PR respects the shared window even before polling', async () => {
+  const result = await pollMany(base(), base(), 1801);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), 'STOP: time limit');
+});

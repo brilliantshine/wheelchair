@@ -1,5 +1,7 @@
 # The project's repo law
 
+Multi-repo sessions run at `<workspace>/`, with member checkouts at `<workspace>/<alias>/`. Edits and review or verification judgments in each member follow that repo’s own law at its merge-base. Plan files in `<workspace>/<primary>/docs/plans/` follow the primary repo’s law.
+
 The law is the first file that exists at the root of your own checkout, in this order:
 `CONTRIBUTING.md`, `.github/CONTRIBUTING.md`, `docs/CONTRIBUTING.md`. If none exists,
 the rest of this file and every role rule referring to it do nothing. Steps-only verifier
