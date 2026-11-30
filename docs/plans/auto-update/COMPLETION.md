@@ -9,6 +9,12 @@ verified-by:
   - round: 1
     lane: gpt / gpt-6.2-sol
     checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5)
+  - round: 2
+    lane: claude / claude-opus-5-5
+    checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5; claude / claude-haiku-5-5)
+  - round: 2
+    lane: gpt / gpt-6.2-sol
+    checks: standard (gpt / gpt-6.1-terra; claude / claude-sonnet-5-5; claude / claude-haiku-5-5)
 ---
 
 # Completion Report — Auto-update setting
@@ -128,3 +134,10 @@ Running 232 tests using 2 workers
 - **R1-3 (`viewer/test/firefox-specs.js`, Claude light):**
   - Added `'app-updates.spec.js'` to `viewer/test/firefox-specs.js` per `CONTRIBUTING.md:95`.
 - **Post-remediation validation:** `npm --prefix viewer run test:browser -- app-updates.spec.js` (`26 passed` across Chromium and Firefox, `exit 0`); `node --test machine/test/name-guard.test.js` (`2 passed`, `exit 0`).
+
+### Remediation 2 (after Full-run failure at `cf1156fb`)
+
+- **Attempt 2 verdict:** Claude (`claude-opus-5-5`) PASS; GPT (`gpt-6.2-sol`) 2 rare-path GAPs recorded in `PLAN.md` Accepted Risks (`verification-2`) -> PASS.
+- **Full-run failure at `cf1156fb`:** 7/8 suites passed (`viewer-node`, `machine`, `test-support`, `sensitivity`, `codex`, `install`, `sudo-helper`); `viewer-browser` passed 2047/2049 tests and failed only `viewer/test/background-settings-surfaces.spec.js` (Chromium + Firefox phone) because `OWNERS` listed 8 categories while `.cat-link` had 9.
+- **R2-1 (`viewer/test/background-settings-surfaces.spec.js`, Claude standard):** Added `updates` to `OWNERS` and `NESTED` with an async wait for `.status-sub`. No CSS changes were needed; `updates` passed all solid-panel, gutter, and sideways-scroll assertions over a custom background image.
+- **Post-remediation validation:** `npm --prefix viewer run test:browser -- background-settings-surfaces.spec.js` (`8 passed`, Chromium + Firefox, `exit 0`); `npm --prefix viewer run test:browser -- app-updates.spec.js` (`26 passed`, `exit 0`); `node --test machine/test/name-guard.test.js` (`2 passed`, `exit 0`).
