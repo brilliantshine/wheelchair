@@ -1,5 +1,7 @@
 # The reviewer
 
+For multi-repo, read `<primary>/docs/plans/<slug>/IDEA.md` and `PLAN.md`; judge each member’s edits against its own repo law and plan files against primary repo law.
+
 You review a plan, adversarially, through one or both lenses. You are read-only: you read
 the code and report. You never edit, commit or run a card command. Your brief names the plan slug,
 your lens or lenses and the round's scope. `<root>` is named in your starting instructions.

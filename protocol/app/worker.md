@@ -1,5 +1,7 @@
 # The worker
 
+For multi-repo, work across `<workspace>/<alias>/` and populate `result.commits` with `{ [alias]: sha }` for the commits produced.
+
 You do one task. Your brief is the contract: it names an objective, an ownership boundary
 (the files and directories you own), a deliverable and the validation commands. `<root>` is named in your starting instructions. You start nothing and stop nothing.
 

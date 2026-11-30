@@ -130,13 +130,16 @@ the same treatment: say what you will do now instead of going quiet.
 | `title` | string | yes | "Built and checked", or "Fixed: <what>" |
 | `can_do` | array of strings | yes | What they can do now |
 | `left_as_is` | array of strings | yes | What was deliberately not done. Each gets a "Start a thread about it" button. May be empty |
-| `pr_url` | string | yes | The pull request, for the Review pull request link |
-| `head` | string | yes | The full 40-character lowercase hex commit id pushed by the lead: the remote branch tip read after the push |
+| `pr_url` | string | single-repo | The pull request, for the Review pull request link; forbidden on multi-repo |
+| `head` | string | single-repo | The full 40-character lowercase hex commit id pushed by the lead; forbidden on multi-repo |
+| `prs` | array | multi-repo | `[{ repo, pr_url, head }]` in merge order, each head the pushed 40-hex commit; forbidden on single-repo |
 | `note` | string | no | Anything they must know, such as "this fix failed its check and was pushed at your request" |
 | `verification` | `quick` \| `skip` | no | `quick` only when Quick verification passed for the exact `done` head (lead.md, Verification levels); `skip` whenever verification was skipped, including after a PR readiness fast-forward. Omit for Full verification. Cannot be combined with `verified: true` |
 | `verified` | boolean | no | `true` only when the lead holds a passing check of this exact change (lead.md, Making the pull request mergeable); omitted otherwise. The app auto-merges only when every done card in the thread has it |
 
 The app accepts the card only when GitHub says this thread's pull request, at `head`, is merged or ready to merge; otherwise `card.js` fails with the reason. A `done` card is never queued, so "the app is unreachable" means try again.
+
+For multi-repo `done`, the receipt is `{"id":"<id>","kind":"done","head":"<40-hex>"}`: its composite head binds the ordered repository, URL and head entries. Use that receipt head for `check`.
 
 A "Start a thread about it" press comes back as
 `[card <id>] start thread about: <left_as_is text>`; you answer it with a `stub` card.
@@ -175,7 +178,7 @@ a current head, an unanswered card and a live lead. They answer the card and sen
 ### `merged`
 
 The app posts this card when the thread's pull request is merged. It carries `kind`,
-`title` and `pr_url`, along with the usual stored card fields. Archive (with confirmation)
+`title` and `pr_url`, along with the usual stored card fields. For multi-repo it carries `prs` and is posted only once all entries in the current `done.prs` are merged. Archive (with confirmation)
 and Keep it are handled by the app; nothing reaches the lead, and no session may post it.
 
 ### `artifact`
@@ -240,7 +243,7 @@ New work that belongs in its own thread.
 | `title` | string | yes | Short title of the stub thread |
 | `summary` | string | yes | Context for the next lead: what was asked, what this thread already knows, links to its plan documents and pull request. Written so a lead that has seen none of this thread can start |
 | `depends_on_parent` | boolean | yes | True when the work builds on this thread's unmerged work (an after-done fix always does) |
-| `commits` | array of strings | no | For a fix that missed the merge: the fix's own commit ids, not merge commits, for the stub's lead to cherry-pick |
+| `commits` | array of strings | no | For a fix that missed the merge: the fix's own commit ids, not merge commits, for the stub's lead to cherry-pick; multi-repo entries are `<alias>:<sha>` |
 | `adds_to` | string | no | Target stub thread id, 12 lowercase hex characters |
 | `duplicate` | boolean | no | Marks a duplicate note; allowed only with `adds_to` |
 
@@ -321,6 +324,8 @@ Asks the user to let this thread push its fix to someone else's open pull reques
 The user sees "Let this thread push its fix to **<author>**'s pull request #<number>: <title>?", the `why`, the head branch in small text, and two buttons, **Allow** and **Don't allow**. One answer only; a second press is refused `card is already answered`. An open `permit` card counts in "Needs you". Only one may be open per thread (`a permit request is already open`).
 
 A `permit` card is never queued; the machine relays it synchronously. If the hub is down the post fails with `the app is unreachable; the permit card was not recorded; try again in a minute`, so you always get either an id or a refusal.
+
+Multi-repo threads cannot post `permit`. For single-repo permits the branch-ownership check also examines every member repo of active multi-repo threads.
 
 The hub looks the pull request up with `gh` and refuses it at post time (422), in this order:
 
