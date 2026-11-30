@@ -154,14 +154,15 @@ get buried as this file grows.
     6. When `auto_merge_delete_branch` is on, delete the remote branch **only** for PRs merged by this auto-merge run (never pre-merged PRs), following `auto-merge.js:67-70,95-99` (delete on the PR's head repository only if the ref still points to the exact merged `head` SHA).
     7. **Hub restart handling (`hub.js` startup):** Never auto-resume an interrupted multi-PR merge after a restart. For any multi-PR attempt still in `outcome: 'started'`, query GitHub for each PR in `attempt.prs` to update `attempt.merged`: if **every** PR is now confirmed `MERGED` at its exact `head`, finalize with `outcome: 'merged'` (and post no failure notice); otherwise mark `outcome: 'failed'` (`reason: "hub restarted during multi-PR merge"`) and post a "Not merged automatically" `needs` card naming all confirmed-merged PRs and which remain so the user can merge the rest safely.
 - **`merged` card & waiting stubs (`viewer/app/threads.js`):**
-  - A multi-repo thread's `merged` card posts once **every** PR in the latest `done.prs` is merged. Deduplicate merge notices on multi-repo threads by `done.head` (the composite head of the full `done.prs` set, rather than `merge_noticed_url` alone) so an after-done fix that adds a new PR in a previously untouched repo still gets its own `merged` card once the full updated set merges. Its `pr_url` is the primary repo's PR URL if present in `done.prs`, otherwise `done.prs[0].pr_url`, and it also stores the full `prs` array.
+  - A multi-repo thread's `merged` card posts once **every** PR in the latest `done.prs` is merged (using the existing `merge_noticed_url` dedupe since Round 10 sends any post-all-merged fix to a stub). Its `pr_url` is the primary repo's PR URL if present in `done.prs`, otherwise `done.prs[0].pr_url`, and it also stores the full `prs` array.
   - `createStub` on a multi-repo thread inherits `project: parent.project` and `machine: parent.machine`:
     - If `depends_on_parent: true` **or** `commits` is non-empty (such as a missed-merge or closed-PR follow-up stub), inherits `parent.multi_repo` (preserving the exact source repos/aliases the parent touched even if the group was later edited or deleted).
     - Otherwise (`depends_on_parent: false` with no `commits`), snapshots the current `settings.multi_repo_projects` definition if it still exists (falling back to `parent.multi_repo`).
   - Multi-repo stub `commits` entries are repo-qualified as `<alias>:<40-hex>` (validated against the stub's `multi_repo.repos`; single-repo stubs keep bare `<40-hex>`). When opening a stub with repo-qualified `commits`, `threads.js` renders them grouped/labeled by repo alias so the stub's lead cherry-picks each via `wc.js git cherry-pick --repo <alias> <sha>`.
   - `pollWaiting` for a `depends_on_parent: true` stub whose parent is multi-repo polls each exact `pr_url` in the parent's latest `done.prs` via `gh pr view <pr_url> --json state` (requiring no local repo `cwd` on the hub and never matching stale historical merged PRs on the branch), unblocking only when every PR has `state === "MERGED"`. While a multi-repo parent has no `done.prs` yet, `pollWaiting` keeps the dependent stub waiting (never unblocking without a complete `done.prs` set); single-repo `pollWaiting` (`threads.js:576-582`) remains unchanged.
-- **Non-goal enforcement (`permit`):**
+- **Non-goal enforcement & branch-ownership check (`permit`, `viewer/app/cards.js:23,50`, `viewer/app/threads.js:405`):**
   - Posting a `permit` card on a multi-repo thread is refused (`422`: `"permit is only supported on single-repo threads"`).
+  - On single-repo threads, `permit` branch-ownership checks (`cards.js:23,50`, `threads.js:405`) also check active multi-repo threads' member repositories (`thread.multi_repo.repos` `path` / `origin_slug` with `thread.branch`), refusing a `permit` whose PR targets a branch owned by an unarchived multi-repo thread.
 
 ### 4. Project lead, Project tools/keys, Try, Handoff, Windows bridge, Assistant, and Peers
 
@@ -174,7 +175,7 @@ get buried as this file grows.
 - **Project tools & keys (`viewer/app/routes.js`, `machine/lib/project-tools.js`, `machine/service.js`, `connectors/claude/machine.js`, `viewer/pages/project-tools.js`):**
   - Tools and keys remain stored per git repo (`.mcp.json`, `.wheelchair/tools/`, git-common-dir key store).
   - On a multi-repo project's Settings tab, display and edit the **primary repo's** tools and keys (calling the existing per-repo routes with the primary repo's `path`), with a plain note that secondary repos' tools are not loaded in multi-repo threads.
-  - When launching a tool-bearing session (including live account switches) in a multi-repo thread, machine loads project tools, keys, and `sharedTools.findSharedProject` (`machine/service.js:1003`) from `session.primary_worktree` only; preserves `session.primary_worktree` as `cwd` for ordinary stdio MCP servers (resolving path-containing relative `command`s—those containing `/`, such as `./bin/server`—against `session.primary_worktree` while bare executable names like `node` or `npx` still resolve via `PATH`, and setting `cwd: session.primary_worktree` for Codex `connectors/codex/machine.js:77-92` or wrapping stdio launch cwd in the generated MCP config for Claude `connectors/claude/machine.js:74-86`); passes **one generated MCP config** (containing the validated, filtered primary-repo servers and folder tools after applying Windows skips and wrappers, never the raw `.mcp.json`) via Claude's `--mcp-config` (`machine/service.js:1064-1099`); routes `wc.js tool` discovery, keyed execution, and key status (`machine/service.js:2576-2615`) against `session.primary_worktree || session.worktree`; and records a notice in `project_tools.problems` naming any secondary member repo that contains `.mcp.json` or `.wheelchair/tools/`.
+  - When launching a tool-bearing session (including live account switches) in a multi-repo thread, machine loads project tools, keys, and `sharedTools.findSharedProject` (`machine/service.js:1003`) from `session.primary_worktree` only; preserves `session.primary_worktree` as `cwd` for ordinary stdio MCP servers (resolving path-containing relative `command`s—those containing `/`, such as `./bin/server`—against `session.primary_worktree` while bare executable names like `node` or `npx` still resolve via `PATH`, setting `cwd: session.primary_worktree` for Codex `connectors/codex/machine.js:77-92`, and wrapping stdio launch cwd in the generated MCP config for both Claude `connectors/claude/machine.js:74-86` and Antigravity `connectors/agy/machine.js:100`); passes **one generated MCP config** (containing the validated, filtered primary-repo servers and folder tools after applying Windows skips and wrappers, never the raw `.mcp.json`) via Claude's `--mcp-config` (`machine/service.js:1064-1099`); routes `wc.js tool` discovery, keyed execution, and key status (`machine/service.js:2576-2615`) against `session.primary_worktree || session.worktree`; and records a notice in `project_tools.problems` naming any secondary member repo that contains `.mcp.json` or `.wheelchair/tools/`.
 - **Try, Handoff, and Windows bridge (single-repo only):**
   - **Try (`machine/lib/try.js`, `viewer/app/routes.js`, `viewer/pages/thread.js`):** Single-repo Try unchanged. On a multi-repo thread, Try routes return `422` (`"Try is not supported for multi-repo threads yet"`), and the Thread page hides/disables Try with that reason.
   - **Handoff (`viewer/app/handoff.js`, `viewer/app/routes.js`, `viewer/pages/thread.js`):** Single-repo handoff unchanged. Exporting a multi-repo thread returns `422` (`"Handoff is not supported for multi-repo threads yet"`), and the Thread page hides/disables Export with that reason.
@@ -195,7 +196,7 @@ get buried as this file grows.
 
 - **Shared rules placement (`CONTRIBUTING.md` single-source rule):**
   - `protocol/app/cards.md`: document `result.commits` (`{ [alias]: sha }`) AND update "The commands, in one place" (`cards.md:247-262`) as the single shared home for multi-repo `wc.js git --repo <alias>` and workspace-wide `wc.js git worktree-remove <worker-session>` (no `--repo`); do not duplicate these command rules across individual role files.
-  - `protocol/app/cards-lead.md`: document `done.prs`, order/URL-bound composite `done` receipt `head`, multi-repo `<alias>:<sha>` `stub.commits`, and `permit` refusal on multi-repo threads (no duplication in `cards.md`).
+  - `protocol/app/cards-lead.md`: document `done.prs`, order/URL-bound composite `done` receipt `head`, `merged.prs` and all-PR completion rule (`cards-lead.md:175`), multi-repo `<alias>:<sha>` `stub.commits`, and `permit` refusal / multi-repo branch-ownership check (no duplication in `cards.md`).
 - **Role files (`lead.md`, `sub-lead.md`, `worker.md`, `reviewer.md`, `verifier.md`, `mapper.md`, `designer.md`, `project-lead.md`, `repo-law.md`):**
   - **Workspace & repo law (`repo-law.md`, `reviewer.md`, `verifier.md`):** Multi-repo sessions run at `<workspace>/` with member checkouts at `<workspace>/<alias>/`. Plan documents live under `<primary>/docs/plans/<slug>/` (reviewers and verifiers read `<primary>/docs/plans/<slug>/IDEA.md` and `PLAN.md`). Edits and review/verification judgements for `<workspace>/<alias>/` follow that repo's own law file (`CONTRIBUTING.md`, etc.) at that repo's merge-base; plan files in `<workspace>/<primary>/docs/plans/` follow the primary repo's law.
   - **Primary-repo artifacts (`mapper.md`, `designer.md`):** Mapper fetches every member repo and commits `docs/maps/` and `docs/plans/<slug>/MAP.md` in `<primary>`; designer writes mockups under `<primary>/docs/plans/<slug>/artifacts/` and commits them in `<primary>`.
@@ -246,6 +247,8 @@ get buried as this file grows.
 | User clicking Restart lead during the few seconds an earlier first-start with a lost HTTP reply is still fetching/preparing tools before tmux launches | Rare path (`realism.md`): requires two unlikely events inside a narrow window (lost HTTP reply + immediate manual Restart before tmux launch completes) | review-round-9 |
 | Parent thread posting a brand-new `done` card during the exact sub-second `gh pr view` call of `pollWaiting` | Rare path (`realism.md`): sub-second race between two actors; matches existing single-repo `pollWaiting` locking | review-round-9 |
 | After-done fix opening a new secondary PR that is merged externally before `done` is posted, coinciding with a lead restart and default-branch fetch | Rare path (`realism.md`): requires three unlikely events together (in-place after-done fix adding a brand-new secondary repo PR + external merge before `done` + lead restart) | review-round-10 |
+| Last old PR in `done.prs` merging externally during an in-progress after-done fix that is opening a new secondary PR before replacement `done` lands | Rare path (`realism.md`): requires an after-done fix adding a brand-new secondary PR simultaneously with external merge of the last old PR; matches single-repo `pollMerged` (`threads.js:538`) | review-round-11 |
+| Machine crash mid-`git worktree add` leaving a half-written member directory without valid `.git` registration or `node_modules` links | Rare path (`realism.md`): crash that leaves partially written/corrupted checkout state on disk | review-round-11 |
 
 ## Check Once Built
 
@@ -483,12 +486,29 @@ get buried as this file grows.
 
 ### Round 11 — 2026-11-30
 
-**Lanes:** pending launch.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 10:**
-- Spec §2: first-start workspace adoption verifies every member in `multi_repo.repos` exists (creating any missing member worktrees).
-- Spec §6: fast-forward `<workspace>/<alias>` to `<merged>` on step 4 exit 0; post `needs` card for still-open sibling PRs on step 4 exit 1; check tracked edits first in restart recovery before accepted-`done` or all-`CLOSED` exits; send any fix to a stub once every `done.prs` entry is `MERGED` (untouched-repo in-place fixes only while >=1 PR is `OPEN`).
-- Accepted Risks: recorded rare path for after-done secondary PR externally merged before `done` + lead restart.
+- Spec §2, §6, and Accepted Risks updated with Round 10 fixes (see Round 10 table).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | `done.head` dedupe on `merged` card no longer needed after Round 10's all-`MERGED` -> stub rule | upheld | Reused existing `merge_noticed_url` dedupe in Spec §3 |
+| mechanics | major | Last old PR merging externally during an in-progress after-done fix opening a new secondary PR | accepted-risk | Rare path (`realism.md`): recorded in Accepted Risks (`review-round-11`) |
+| mechanics | major | Machine crash mid-`git worktree add` leaving half-written member directory | accepted-risk | Rare path (`realism.md`): recorded in Accepted Risks (`review-round-11`) |
+| mechanics | major | Single-repo `permit` branch-ownership check (`cards.js:23,50`, `threads.js:405`) misses branches owned by multi-repo member repos | upheld | Extended single-repo `permit` branch-ownership check to inspect active multi-repo threads' `multi_repo.repos` in Spec §3 |
+| mechanics | major | Antigravity stdio MCP config (`connectors/agy/machine.js:100`) also needs `primary_worktree` `cwd` wrapper | upheld | Added Antigravity (`connectors/agy/machine.js:100`) to stdio `cwd` wrapper rule in Spec §4 |
+| mechanics | minor | `protocol/app/cards-lead.md` update omitted `merged.prs` and all-PR completion rule (`cards-lead.md:175`) | upheld | Added `merged.prs` and all-PR completion rule to `cards-lead.md` list in Spec §6 |
+
+### Round 12 — 2026-11-30
+
+**Lanes:** pending launch.
+
+**Changed since Round 11:**
+- Spec §3: reused existing `merge_noticed_url` dedupe on `merged` cards; extended single-repo `permit` branch-ownership check (`cards.js:23,50`, `threads.js:405`) to check active multi-repo threads' member repos.
+- Spec §4: added Antigravity (`connectors/agy/machine.js:100`) to stdio MCP `primary_worktree` `cwd` wrapper.
+- Spec §6: added `merged.prs` and all-PR completion rule to `protocol/app/cards-lead.md` updates.
+- Accepted Risks: recorded 2 rare paths (`review-round-11`).
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
