@@ -12,6 +12,11 @@ get buried as this file grows.
 
 ## Open Questions
 
+### Overlap with e2552a8c5239 (Auto-update setting): both threads touch Settings and machine/service.js
+- **Context:** `Auto-update setting` (`e2552a8c5239`, currently planning) is adding its own `auto_update` preference fields, update routes, an Updates section in Settings, and `machine/service.js` hooks. It is not refactoring shared Settings infrastructure or touching `connectors/`. Both threads edit `viewer/app/settings.js`, `viewer/app/routes.js`, `viewer/pages/settings.js`, and `machine/service.js` for independent features.
+- **Options:** Keep the plan as it is (separate fields/sections; normal merge), or change this plan (e.g., leave Settings UI out of this plan for a follow-up).
+- **Recommendation:** Keep the plan as it is — the two features touch separate fields and sections.
+
 ### Q1: How should compaction limits be configured in Settings?
 - **Context:** The three tools have very different context cliffs and defaults: Gemini has a 200k long-context cliff (native compaction waits until ~510k), Codex has a 272k cap (native compaction at ~245k), and Claude has flat pricing up to 1M (native compaction at ~967k).
 - **Options:**
@@ -40,7 +45,7 @@ get buried as this file grows.
 |---|---------|-------------------------|-----------------|---------|
 | W1 | 2026-11-30 | Verify live `agy` `/compact` behavior (whether it fires the Stop hook, how `transcript.jsonl` records compaction, and how completion is detected cleanly). | no | open |
 | W2 | 2026-11-30 | Confirm exact launch wiring for Claude (`--autocompact <tokens>`) and Codex (`-c model_auto_compact_token_limit=<tokens>`) in `connectors/{claude,codex}/machine.js`, including minimum token bounds (Claude requires >=100k). | no | open |
-| W3 | 2026-11-30 | Check `Auto-update setting` (`e2552a8c5239`) lead's reply on whether it touches shared Settings infrastructure. | no | open |
+| W3 | 2026-11-30 | Check `Auto-update setting` (`e2552a8c5239`) lead's reply on whether it touches shared Settings infrastructure. | no | promoted to Open Question (Overlap with e2552a8c5239) |
 
 ## Decision Log
 
