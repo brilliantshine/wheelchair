@@ -648,3 +648,4 @@ flowchart LR
 - 2026-11-30 — R3 accepted (band: scout): merged `wc-8dde1d84ec1a-w13` (`1d574ef8`), 33/33 tests passed in `app-settings.test.js`.
 - 2026-11-30 — Choice: R4, `viewer/pages/thread.js`: a PR after a closed PR stays `Waiting` rather than being promoted to `Ready`; inline bad-color styles are applied alongside the `bad` class; `pr_states` is included in card and chat redraw signatures.
 - 2026-11-30 — R4 accepted (band: scout): merged `wc-8dde1d84ec1a-w14` (`66478b66`), 24/24 tests passed in `app-multi-repo.spec.js` across Chromium and Firefox.
+- 2026-11-30 — R5 accepted (band: scout): merged `wc-8dde1d84ec1a-w15` (`e049eff7`), 160/160 tests passed across `multi-repo-projects.test.js`, `app-permit.test.js`, `project-lead.test.js`, `app-settings.test.js`, and `protocol-rules.test.js`.
