@@ -11,6 +11,7 @@ else:
     url, pushed, window_start = sys.argv[1], sys.argv[2], int(sys.argv[3])
 started = time.monotonic()
 stopped = False
+call_timeout = max(0.01, float(os.environ.get("WC_PR_WAIT_CALL_TIMEOUT", "30")))
 while True:
     remaining = 600 - (time.monotonic() - started)
     if remaining <= 0:
@@ -27,7 +28,7 @@ while True:
             try:
                 result = subprocess.run([os.environ.get('WC_GH') or 'gh', 'pr', 'view', url, '--json',
                     'state,mergeStateStatus,headRefOid,statusCheckRollup'],
-                    capture_output=True, text=True, timeout=remaining)
+                    capture_output=True, text=True, timeout=min(call_timeout, remaining))
                 if result.returncode != 0:
                     all_ready = False
                     continue
@@ -70,7 +71,7 @@ while True:
     try:
         result = subprocess.run([os.environ.get('WC_GH') or 'gh', 'pr', 'view', url, '--json',
             'state,mergeStateStatus,headRefOid,statusCheckRollup'],
-            capture_output=True, text=True, timeout=remaining)
+            capture_output=True, text=True, timeout=min(call_timeout, remaining))
     except (OSError, subprocess.TimeoutExpired):
         result = None
     if result and result.returncode == 0:

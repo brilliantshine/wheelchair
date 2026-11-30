@@ -68,6 +68,7 @@ test('workspace starts, rollback, adoption, git boundary, replacement and cleanu
     f.machine.prepareLaunch = original; result = await f.start('lead', 'wc-test-lead'); assert.equal(result.status, 201, JSON.stringify(result.body));
     const lead = result.body; assert.equal(lead.worktree, workspace); assert.equal(lead.primary_worktree, path.join(workspace, 'a'));
     assert.equal(Object.fromEntries(f.machine.launchEnv(lead, { loginEnv: () => ({}) }, null)).WHEELCHAIR_PRIMARY_WORKTREE, lead.primary_worktree);
+    assert.equal(Object.fromEntries(f.machine.launchEnv(lead, { loginEnv: () => ({}) }, null)).WHEELCHAIR_REPOS, Object.keys(lead.repos).join(','));
     result = await f.start('mapper', 'wc-test-mapper', { worktree: workspace, branch: 'wc/123456789abc' }); assert.equal(result.status, 201); assert.equal(result.body.repos.b.worktree, path.join(workspace, 'b'));
     result = await f.start('worker', 'wc-test-worker'); assert.equal(result.status, 201, JSON.stringify(result.body)); const worker = result.body;
     assert.equal(worker.branch, 'wc-123456789abc-w1');

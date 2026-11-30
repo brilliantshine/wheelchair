@@ -134,6 +134,7 @@ async function createStub(hub, parent, card) {
   if (multi.isMultiRepoThread(parent)) {
     const group = !card.depends_on_parent && !(card.commits || []).length && await require('./settings.js').getMultiRepoProject(hub, parent.multi_repo.id);
     child.multi_repo = structuredClone(group ? { id: group.id, name: group.name, primary: group.primary, repos: group.repos.map(r => ({ alias: r.alias, path: r.path, default_branch: null, worktree: null, origin_slug: r.origin_slug || null })) } : parent.multi_repo);
+    for (const repo of child.multi_repo.repos) repo.worktree = null;
     for (const commit of child.commits) { const parsed = multi.parseQualifiedCommit(commit); if (!parsed || !child.multi_repo.repos.some(r => r.alias === parsed.repo)) throw appError(422, 'invalid multi-repo commit'); }
   }
   await require('./settings.js').withProject(hub, child.machine, child.project, async () => {
@@ -582,11 +583,17 @@ async function pollMerged(hub) {
         const urls = multi.isMultiRepoThread(thread) ? require('./handoff.js').donePrs(thread) : [url];
         if (!urls.length) continue;
         const states = await Promise.all(urls.map(u => execFileAsync('gh', ['pr', 'view', u, '--json', 'state'], { timeout: 15000 }).then(r => JSON.parse(r.stdout).state)));
-        if (!states.every(state => state === 'MERGED')) continue;
+        const allMerged = states.every(state => state === 'MERGED');
+        if (!allMerged && !multi.isMultiRepoThread(thread)) continue;
         await hub.withThread(thread.id, async () => {
           const current = await hub.thread(thread.id);
           const latest = require('./cards.js').currentDone(current);
           if (special(current) || current.archived || mergedPr(current) !== url || current.merge_noticed_url === url || (multi.isMultiRepoThread(current) && latest?.head !== done?.head)) return;
+          if (multi.isMultiRepoThread(current)) {
+            current.pr_states = Object.fromEntries(urls.map((u, i) => [u, states[i]]));
+            current.pr_states_head = done.head;
+            if (!allMerged) { await hub.save(current); return; }
+          }
           current.merge_noticed_url = url;
           current.merge_noticed_at = new Date().toISOString();
           for (const card of current.cards) if (card.kind === 'needs' && card.auto_merge === true && !card.answered) require('./cards.js').resolveCard(card, 'app', 'Merged');

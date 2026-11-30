@@ -165,7 +165,7 @@ async function attemptMulti(hub, id, { thread, done, head }) {
       if ((await settings.load(hub)).auto_merge_delete_branch === 'on') {
         const owner = view.isCrossRepository === true ? view.headRepositoryOwner?.login : view.isCrossRepository === false ? match[1] : null;
         const repo = view.isCrossRepository === true ? view.headRepository?.name : view.isCrossRepository === false ? match[2] : null;
-        if (owner && repo && view.headRefName) try { await run('gh', ['api', '-X', 'DELETE', `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/refs/heads/${view.headRefName.split('/').map(encodeURIComponent).join('/')}`], { timeout: 15000 }); } catch {}
+        if (owner && repo && view.headRefName) try { const refPath = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/${view.headRefName.split('/').map(encodeURIComponent).join('/')}`; const ref = JSON.parse((await run('gh', ['api', refPath], { timeout: 15000 })).stdout); if (ref.object?.sha === entry.head) await run('gh', ['api', '-X', 'DELETE', refPath.replace('/git/ref/', '/git/refs/')], { timeout: 15000 }); } catch {}
       }
       continue;
     }

@@ -645,7 +645,7 @@ marked as such. When the done card is for an already merged pull request, `updat
 out the merge. Otherwise phrase it so it holds either way ("Once the pull request is
 merged, …"), never "merge the pull request". Never write steps into the Spec (verifiers grade every Spec item).
 
-**Trying.** Right after the `done` card is accepted, make the local branch tip the done
+**Trying.** For single-repo, right after the `done` card is accepted, make the local branch tip the done
 head. `HEAD` equal: nothing to do. `HEAD` an ancestor (the merged-PR path, which fetched the
 newer PR head): run `wc.js git merge --ff-only <done head>`, then confirm `git rev-parse
 HEAD` equals the done head. `HEAD` not an ancestor, the merge fails, or `HEAD` still
@@ -655,8 +655,7 @@ exact version", with no verifier. Otherwise start one fresh **steps-only** verif
 provider flag), briefed with the numbered steps, a **path map** from the installed paths the
 machine commands use to the worktree (for example `/home/you/projects/personal/wheelchair`
 → the worktree), the plan slug or the user's request (so it can judge intent), the done head,
-and the words "steps only". It posts no progress line. If its `COMMIT:` line is not the done
-head, start one more; if that one also differs, the steps that verifier was trying (all, or
+and the words "steps only". For multi-repo, use `thread.branch` and the per-repo heads and clean omitted tips described above instead of the composite head as a Git revision. It posts no progress line. If its single-repo `COMMIT:` line is not `done.head`, or its multi-repo `COMMITS:` lines do not match every `done.prs` entry head and every clean omitted repo tip, start one more; if that one also differs, the steps that verifier was trying (all, or
 the reworded subset) are posted `agent: not-tried`, `note` "an agent could not try them on
 this exact version"; results already obtained on the done head are kept.
 
@@ -711,7 +710,7 @@ because the pull request was merged), or the local branch has commits past that 
 (a fix is in progress: carry on from them as step 9). The context carries no lead replies, so
 judge only by these. If the latest done card in the context without `retracted_at` has a
 `head`, no `check` card has that `head`, and
-local `HEAD` equals it or is an ancestor of it (fast-forward as above), write, try and post
+for single-repo, check out `done.head` after confirming local `HEAD` equals it or is an ancestor of it (fast-forward as above); for multi-repo, check out `thread.branch` instead of the composite `done.head` and confirm every `done.prs` entry head and clean omitted repo tip as above. Then write, try and post
 the steps as above; a duplicate refusal means the original arrived, and any other head
 refusal means that done card is not current (for example before an import cutoff): stop
 there in both cases. Otherwise post none for that done card. A stub that missed the merge
