@@ -338,6 +338,9 @@ npm --prefix viewer run test:browser -- test/app-asides.spec.js
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Add connector contract flags, Antigravity manifest/machine aside support, machine aside-turns gating & `asidePrepare` args, `registry.json`, `machine/API.md`, and machine tests | `connectors/contract.js`, `connectors/README.md`, `connectors/agy/manifest.js`, `connectors/registry.json`, `connectors/agy/machine.js`, `machine/lib/aside-turns.js`, `machine/API.md`, `machine/test/{connectors-contract,char-lib-basics,aside-turns}.test.js` | standard / gpt-6.1-terra | `wc-494e1f67881f-worker` | `node connectors/export.js --check` and `node --test machine/test/{connectors-contract,char-lib-basics,name-guard,aside-turns,adapters-loaded}.test.js` | in_progress |
+| T2 | Update aside protocol docs for seeded excerpts | `protocol/app/aside.md`, `protocol/app/AGENTS.md` | light / gpt-6-luna | `wc-494e1f67881f-worker-2` | `git diff HEAD~1 -- protocol/app/aside.md protocol/app/AGENTS.md` | in_progress |
+| T3 | Add hub-side Full-access gating, bounded seed context, response sanitization, `viewer/app/API.md`, and viewer tests | `viewer/app/asides.js`, `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/{char-hub-dispatch,app-asides}.test.js` | standard / TBD | — | `node --test viewer/test/{char-hub-dispatch,app-asides,minimal-manifest}.test.js` and `npm --prefix viewer run test:browser -- test/app-asides.spec.js` | pending |
 
 ## Log
 
