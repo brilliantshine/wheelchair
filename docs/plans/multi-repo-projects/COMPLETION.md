@@ -2,7 +2,13 @@
 slug: multi-repo-projects
 date: 2026-11-30
 implemented-by: standard (gpt-6.1-terra: T1a, T1b, T2, T3, T4; claude-sonnet-5-5: T5)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: top (claude / claude-opus-5-5)
+    checks: standard (gpt-6.1-terra, claude-sonnet-5-5)
+  - round: 1
+    lane: top (gpt / gpt-6.2-sol)
+    checks: standard (gpt-6.1-terra, claude-sonnet-5-5)
 ---
 
 # Completion Report — Native multi-repo projects
@@ -55,4 +61,21 @@ Written for a hostile reviewer: every claim checkable, no claim without evidence
 
 ## Remediation rounds
 
-(None yet.)
+### Remediation 1 (after Verification Attempt 1 on `4b4a7fa5`)
+
+Attempt 1 verifiers: `claude / claude-opus-5-5` reported `PASS`; `gpt / gpt-6.2-sol` reported `FAIL` with 12 gaps (3 recorded in `PLAN.md` Accepted Risks under `verification-1`; 9 fixed across R1 and R2).
+
+- **R1 (`gpt / gpt-6.1-terra`, `09648dee`, `band: scout`):**
+  1. `viewer/app/auto-merge.js`: verify remote head branch ref still points to `entry.head` before deleting branch on multi-PR merge.
+  2. `viewer/app/threads.js`: clear `worktree: null` on inherited `multi_repo.repos` entries in `createStub` so unopened stubs do not inherit parent's checkout/plan.
+  3. `machine/service.js` + `viewer/app/wc.js`: pass `WHEELCHAIR_REPOS` in `launchEnv` and scope `wc.js diff size` to member repos (skipping unrelated sibling git repos).
+  4. `viewer/app/wc.js`: accept `--repo <alias>` with leading `-` and `--repo=<alias>` in `gitRequest` and `diffSize`.
+  5. `viewer/app/pr-wait.py`: bound each `gh pr view` lookup with a per-call timeout (`WC_PR_WAIT_CALL_TIMEOUT` overrideable) so a stalled lookup cannot starve later PRs.
+  6. `protocol/app/lead.md`: distinguish single-repo vs multi-repo in Step 10 ("Check it yourself") `COMMITS:` and restart revision instructions.
+  7. `viewer/app/threads.js` + `viewer/app/chat.js`: persist and expose `pr_states` (scoped to `done.head`) on partial manual merges in `pollMerged`.
+  - Validated: `node --test viewer/test/multi-repo-projects.test.js viewer/test/pr-wait.test.js viewer/test/protocol-rules.test.js viewer/test/app-settings.test.js` (134/134 pass), `bash machine/test/run.sh machine/test/multi-repo-workspace.test.js` (18/18 pass).
+- **R2 (`claude / claude-sonnet-5-5`, `927c12b5`, `band: scout`):**
+  7 (UI). `viewer/pages/thread.js`: read `thread.pr_states` alongside `merged` cards and auto-merge records so manually merged PRs show `Merged` and the next shows `Ready`.
+  8. `viewer/pages/new.js` (+ `viewer/pages/app.css` cleanup): removed duplicate `×` removal button from Create/Edit multi-repo sheet rows (matching `mockup-create-multi-repo-modal.html`).
+  9. `viewer/test/firefox-specs.js`: added `'app-multi-repo.spec.js'` per `CONTRIBUTING.md:95`.
+  - Validated: `npm --prefix viewer run test:browser -- app-multi-repo.spec.js` (22/22 pass across Chromium and Firefox).
