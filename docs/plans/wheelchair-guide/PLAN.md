@@ -1,6 +1,6 @@
 ---
 slug: wheelchair-guide
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-11-30
 ---
 
@@ -39,6 +39,21 @@ None.
 
 ## Spec
 
+```mermaid
+flowchart LR
+  Q[User asks a lead, project lead or assistant] --> P[Role file pointer]
+  P --> I[docs/guide/README.md index]
+  I --> T[One topic page]
+  T -->|covered| A[Answer, naming the page]
+  T -->|not covered| C[Check role files or code; say the guide lacks it]
+  W[Change to what wheelchair can do] -->|CONTRIBUTING rule| U[Guide updated in the same pull request]
+  U --> I
+```
+
+A user asks; the role file points the agent at the guide's index, then one topic page; the
+agent answers from it or falls back to code and says so. Any change to wheelchair's
+behaviour updates the guide in the same pull request, under the repo law.
+
 ### S1. The guide
 - New directory `docs/guide/`.
 - `docs/guide/README.md`: a one-paragraph intro, then the index. Topics as headings; under
@@ -62,7 +77,14 @@ None.
   how, then limits), and a final line starting `Source:` with `file:line` references
   written relative to the repo root, at least one per answer. A "No" answer says the
   closest thing wheelchair does instead.
-- Plain words per the writing style; no codenames; terms grounded before use.
+- Plain words per the writing style; no codenames; terms grounded before use. Content
+  moved from README may keep its technical detail (for example project tool header rules)
+  in a paragraph after the plain answer, or link to `protocol/tools.md` for it.
+- README's "What a feature leaves behind" moves to the "threads and small fixes vs planned
+  features" page. README's picture moves with "Pictures" to the "asides, diagrams and
+  mockups" page, its path rewritten to resolve from `docs/guide/` (`../viewer.png`).
+- The handoff answer states that multi-repo threads cannot be exported
+  (`viewer/app/handoff.js:159`).
 
 ### S2. Pointers in role files
 - `protocol/app/lead.md`, `protocol/app/project-lead.md`, `protocol/app/assistant.md`
@@ -70,7 +92,9 @@ None.
   something with it, read `<root>/docs/guide/README.md`, then the one linked page; answer
   from it, naming the guide page it came from; if it does not cover the question, check
   role files or code and say the guide lacks it. No link is required (repo paths do not
-  open from chat).
+  open from chat). In `project-lead.md` the rule adds: explaining what a setting does from
+  the guide is fine; requests to inspect or change live settings still go to the assistant
+  as today (`protocol/app/project-lead.md:35`).
 
 ### S3. README and routers
 - `README.md` links to `docs/guide/README.md` near its top, as the place to find what
@@ -81,6 +105,8 @@ None.
   feature leaves behind" (`:160`), "Project MCP tools" (`:175`) and "Pictures" (`:193`)
   move into the guide: each README section is replaced by one sentence and a link to the
   guide page that now holds it, so each answer has one home.
+- README's claims of one pull request per thread (`README.md:11`, `README.md:102`) say a
+  multi-repo project gets one per changed repository (`protocol/app/lead.md:736`).
 - `README.md:121` ("You merge it; the lead never does") is corrected: the lead never
   merges. Whether the app merges it automatically depends on the auto-merge setting and on
   the thread's checks (`protocol/app/lead.md:552`, `viewer/app/auto-merge.js:22`); the
@@ -197,7 +223,7 @@ No other commands: this change has no code, and whole suites belong to the full 
 
 ### Round 2 — 2026-11-30
 
-**Lanes:** intent — claude; mechanics — other family; cross-family: yes.
+**Lanes:** intent — claude / claude-opus-5-5; mechanics — gpt / gpt-6.2-sol; cross-family: yes.
 
 **Changed since Round 1:**
 - S1: `recipes.md` page with named goals; inline-only links; `###` answer headings; at least one `Source:` ref per answer.
@@ -208,6 +234,13 @@ No other commands: this change has no code, and whole suites belong to the full 
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | No named page for "What a feature leaves behind" | upheld | S1 names the page |
+| intent | minor | Moved technical detail and image vs S1 format | upheld | S1 allows a detail paragraph or link; image path rewritten |
+| mechanics | minor | Handoff answer must say multi-repo cannot export | upheld | S1 |
+| mechanics | minor | Project lead pointer vs Settings redirect | upheld | S2 |
+| mechanics | minor | README promises one PR per thread | upheld | S3 |
+
+Round clean: no blocking or major finding upheld.
 
 ## Implementation Tasks
 
