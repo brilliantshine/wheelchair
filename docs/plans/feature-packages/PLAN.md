@@ -14,10 +14,6 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q1: Agree the mockups
-- **Context:** Sidebar package group, the package's own thread page, the Agents tab
-  package tree. Designer started alongside the questions.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -42,6 +38,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 11 | When Collin asks the coordinator about one member's details, it answers briefly if it knows and points him to that member thread; it does not relay a member's design questions through itself. | Collin: going through the coordinator for everything clutters things. | defaulted |
 | 12 | A package is finished when every member is done and merged, or archived. The coordinator then posts a closing card summarising what shipped; the package thread can then be archived like any thread. | Package has no pull request of its own (Decision 2). | defaulted |
 | 13 | The coordinator opens each member thread itself as soon as every member it needs is merged (members with no prerequisites open right after Collin confirms the roadmap); its lead starts planning and Collin talks to it there. | Collin picked it: keeps the package moving without him. | user |
+| 14 | Mockups agreed: the eight files from the designer's first version (commit e6a3d75f), listed under Spec → Mockups. | Collin picked "Agree them". | user |
 
 ## Spec
 
