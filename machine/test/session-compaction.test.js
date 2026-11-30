@@ -159,3 +159,35 @@ test('account switch passes the original limit to the resumed launch', async t =
   await e.service.runSwitch(s, {...s,status:'ready'}, {switch_id:'a',account:{id:'other'},model:null,project:'p',project_dir:'/tmp'}, to);
   assert.deepEqual(observed,[150000,150000]); assert.equal(s.compaction_limit,150000); assert.equal(s.status,'starting');
 });
+
+test('stopping during compaction releases the hub lock before the callback', async t => {
+  const e = await setup();
+  const sessions = require('../../viewer/app/sessions');
+  const target = { name: 'wc-test', role: 'worker', started_by: 'wc-lead', live: true, ready: true, status: 'ready', compacting: true, compacting_since: new Date().toISOString(), queue: [] };
+  const caller = { name: 'wc-lead', role: 'lead', live: true, queue: [] };
+  const thread = { id: 't', machine: 'machine', sessions: [caller, target], cards: [], queues: {}, sent: [] };
+  let lock = Promise.resolve(), eventDone;
+  const callback = new Promise(resolve => { eventDone = resolve; });
+  const hub = {
+    thread: async () => thread, threadBySession: async () => thread, save: async () => {}, appendSent: async () => {},
+    withThread: (_, fn) => { const next = lock.then(fn); lock = next.catch(() => {}); return next; },
+    call: async (_, route, method) => {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}${route}`, { method, signal: AbortSignal.timeout(2000) });
+      assert.equal(response.status, 200); return response.json();
+    },
+  };
+  e.session.compacting = { started_at: Date.now(), baseline_size: 0, cancelling: false };
+  e.service.authorize = async () => ({});
+  e.service.emitEvent = async event => { await hub.withThread('t', () => sessions.event(hub, event)); eventDone(event); };
+  const server = http.createServer((request, response) => e.service.handle(request, response));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const started = Date.now();
+  const result = await hub.withThread('t', () => sessions.sessionRequest(hub, { calling_session: caller.name, action: 'stop', name: target.name }));
+  assert.deepEqual(result, { ok: true });
+  assert.ok(Date.now() - started < 2000);
+  assert.equal(target.live, false); assert.equal(target.status, 'stopped'); assert.equal(target.compacting, false); assert.equal(target.compacting_since, undefined);
+  const event = await Promise.race([callback, sleep(2000).then(() => { throw new Error('callback deadline reached'); })]);
+  assert.equal(event.type, 'compact-ended'); assert.equal(event.ok, false);
+  assert.equal(target.live, false); assert.equal(target.status, 'stopped'); assert.equal(target.compacting, false);
+});

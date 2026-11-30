@@ -943,6 +943,8 @@ async function stopManagedSession(hub, thread, target) {
   endTurn(target, target.ended_at);
   target.live = false;
   target.status = 'stopped';
+  target.compacting = false;
+  delete target.compacting_since;
   refreshProjectTools(thread);
   quiet.reset(thread, target, true);
   if (result?.end_reason && wasLive) await notifyEnded(hub, thread, target);

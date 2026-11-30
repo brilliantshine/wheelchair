@@ -1211,7 +1211,7 @@ class MachineService {
     const live = this.liveTmux();
     if (!live || live.has(session.name)) return { pending: true, end_reason: session.end_reason };
     session.status = 'stopped'; session.prompt_open = false; session.stopped_at = new Date().toISOString();
-    if (session.compacting) await this.finishCompaction(session, false, 'session ended during compaction');
+    if (session.compacting) await this.finishCompaction(session, false, 'session ended during compaction', { wait: false });
     await this.persistSessions();
     if (session.role === 'verifier' && session.created_worktree) {
       const removed = command('git', ['-C', session.worktree, 'worktree', 'remove', '--force', session.worktree]);
@@ -1380,12 +1380,14 @@ class MachineService {
     const watcher = this.compactionWatchers?.get(name);
     if (watcher) { clearTimeout(watcher.timer); this.compactionWatchers.delete(name); }
   }
-  async finishCompaction(session, ok, error) {
+  async finishCompaction(session, ok, error, { wait = true } = {}) {
     this.stopCompactionWatcher(session.name);
     session.compacting = null;
     session.context_tokens = adapters[session.cli].contextTokens(session);
     await this.persistSessions();
-    await this.emitEvent({ type: 'compact-ended', session: session.name, thread_id: session.thread_id, ok, ...(error ? { error } : {}), context_tokens: session.context_tokens });
+    const event = { type: 'compact-ended', session: session.name, thread_id: session.thread_id, ok, ...(error ? { error } : {}), context_tokens: session.context_tokens };
+    if (wait) await this.emitEvent(event);
+    else setImmediate(() => this.emitEvent(event).catch(err => this.log(err)));
   }
   async prepareOfflineHooks() {
     const dir = path.join(this.stateDir, 'spool', 'events');
@@ -1594,7 +1596,7 @@ class MachineService {
     this.copyHashes?.delete(name);
     session.prompt_open = false;
     session.status = 'stopped'; session.stopped_at = new Date().toISOString();
-    if (session.compacting) await this.finishCompaction(session, false, 'session ended during compaction');
+    if (session.compacting) await this.finishCompaction(session, false, 'session ended during compaction', { wait: false });
     this.screens.killSession(name);
     this.win?.onStop(session);
     await this.persistSessions();
