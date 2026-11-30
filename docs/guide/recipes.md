@@ -1,0 +1,57 @@
+# How do I approach…
+
+These starting points help you choose a workflow for a goal.
+
+### How do I fix something small?
+
+Yes. Start a thread, choose the project and machine, and describe the fix. The lead, the agent guiding the thread, normally makes a small fix without a plan and checks it at the chosen verification level. See [small fixes](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature).
+
+Source: `viewer/pages/new.html:42`, `viewer/pages/new.html:48`, `protocol/app/lead.md:201`
+
+### How do I turn a big idea into a feature?
+
+Yes. Start a thread and describe the idea. Choose **Take it into planning**, confirm the goal and answer design questions; after review, decide when to start building. See [feature planning](threads.md#what-happens-when-a-feature-goes-into-planning).
+
+Source: `protocol/app/lead.md:223`, `protocol/app/lead.md:275`, `protocol/app/lead.md:285`, `protocol/app/lead.md:483`
+
+### How do I work on two things at once in the same project?
+
+Yes. Start a separate thread for each request and choose the same project. Each thread gets its own worktree, a separate working copy, and branch, a separate line of changes. See [threads](threads.md#what-is-a-thread).
+
+Source: `viewer/app/threads.js:64`, `machine/service.js:764`
+
+### How do I change several repositories together?
+
+Yes. Create or choose a multi-repo project on **New thread**, then start a thread in it. Each repository gets a working copy and the plan lives in the primary repository. See [working across repositories](multi-repo.md#how-do-i-start-work-across-repositories).
+
+Source: `viewer/pages/new.html:57`, `viewer/pages/new.js:59`, `protocol/app/repo-law.md:3`
+
+### How do I pick up a thread on another machine or account?
+
+Yes. Export a handoff at a quiet stopping point, then choose **Import a handoff** on the other machine or account and select the machine, project and file. The project must match the GitHub origin and its branch must contain the exported work. Multi-repo threads cannot be exported. See [handoff timing](handoffs.md#when-can-i-export-a-thread) and [importing a handoff](handoffs.md#how-do-i-import-a-handoff).
+
+Source: `viewer/app/handoff.js:91`, `viewer/app/handoff.js:100`, `viewer/app/handoff.js:159`, `viewer/pages/new.html:49`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`
+
+### How do I see where things stand across projects?
+
+Yes. Turn on **Personal assistant** in **Settings → Assistant and project leads**, then ask it where things stand. It can report across your threads and highlight what is waiting for you. See [the personal assistant](assistant-and-project-lead.md#what-can-the-personal-assistant-do).
+
+Source: `viewer/pages/settings.js:1354`, `viewer/pages/settings.js:1357`, `protocol/app/assistant.md:21`
+
+### How do I give agents a tool or an API key?
+
+Yes. Add a folder tool to the project, or manage project tool servers under **Projects → Settings → Project tools**. Put a project tool's key under **Keys on this machine**; each machine keeps its own keys, and a tool missing a required key is not offered. See [giving agents tools](projects-and-tools.md#how-do-i-give-agents-tools) and [API keys](projects-and-tools.md#where-do-i-put-a-tools-api-key).
+
+Source: `protocol/tools.md:3`, `viewer/pages/project-tools.js:151`, `protocol/tools.md:89`, `protocol/tools.md:93`
+
+### How do I use a different AI for some of the work?
+
+Yes. In **Settings → Models → Reviewers and checkers**, choose an available AI provider or **Mix families** to use different AI makers for review and checking when available. See [choosing reviewers and checkers](settings.md#can-i-choose-who-reviews-and-checks-work).
+
+Source: `viewer/pages/settings.js:1242`, `viewer/pages/settings.js:1243`
+
+### How do I let an agent run a command that needs root?
+
+Yes. Tell the lead what needs doing. The lead can present a sudo card with the exact command and why it is needed; read it and choose **Open to run**, **Decline**, or **Talk about it**. The separate root helper must be installed first. See [root command requests](sudo.md#how-does-an-agent-ask-to-run-a-root-command) and [sudo cards](sudo.md#what-can-i-do-with-a-sudo-card).
+
+Source: `protocol/app/lead.md:973`, `protocol/app/cards-lead.md:267`, `protocol/app/cards-lead.md:275`, `protocol/app/cards-lead.md:280`
