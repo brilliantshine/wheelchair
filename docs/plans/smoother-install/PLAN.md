@@ -37,6 +37,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 10 | Reuse an existing wheelchair clone without running `git pull` (superseding any pull behavior in Decision 3); if invoked without `--dir`/`WHEELCHAIR_DIR` from inside an existing canonical wheelchair checkout, reuse that checkout instead of cloning a second copy. | Matches IDEA.md's non-goal ("not changing how existing clones update") and prevents overwriting developer branches or creating duplicate clones. | review-round-1 |
 | 11 | Install Node 22 LTS (`setup_22.x`) on Debian/Ubuntu when Node is missing or < 20, while keeping the `>= 20` floor. | Node 20 reached EOL on 2026-04-30; Node 22 LTS is the active supported LTS matching macOS Homebrew. | review-round-1 |
 | 12 | Refuse running `install/bootstrap.sh` as `root` (UID 0), refuse install paths containing whitespace (systemd `ExecStart` in `install.sh:455,468` is unquoted), and download remote scripts to a temp file before running with `sudo` instead of piping into `sudo`. | Prevents root-owned `/root` installs, broken systemd units, and `/dev/tty` redirection clobbering piped script stdin. | review-round-1 |
+| 13 | Keep all post-install HTTP readiness checks, upfront path/directory checks, and the macOS CLI-only Tailscale manual fallback in this thorough plan rather than simplifying or deferring them. | User chose to keep all checks and continue review. | user |
 
 ## Spec
 
@@ -309,6 +310,22 @@ Required tools:
 | mechanics | major | Intel Mac fallback pointed to `README.md` manual Mac path which also uses Homebrew. | downgraded | Downgraded to `minor` (wording on Intel Mac fallback). Named direct tool installs (Xcode CLT, Node from nodejs.org, Tailscale Mac app, tmux, gh) in Spec §1 Step 2 & §2. |
 | mechanics | minor | Step 3 rejected unrelated `$target_dir` only after Step 2 could already install packages. | upheld | Moved existing-target pre-check to Step 1 before Step 2 installs packages (Spec §1 Step 1 & Step 3). |
 
+### Round 4 — 2026-11-30
+
+**Lanes:** pending
+
+**Changed since Round 3:**
+- Spec §1 Step 1: moved existing-target directory validation (worktree, wheelchair markers, origin match) before Step 2 installs packages; added `WHEELCHAIR_VIEWER_URL`, `WHEELCHAIR_MACHINE_URL`, `WHEELCHAIR_READY_TIMEOUT` seams and noted SSH `WHEELCHAIR_REPO_URL` auth prerequisite.
+- Spec §1 Step 2: run post-install verification (checking both literal `$(command -v node)` and resolved physical path on Linux) on both install and fast paths; named direct tool installs for Intel Mac without Homebrew.
+- Spec §1 Step 4: cut CLI-only macOS Tailscale sign-in automation — when `Tailscale.app` is absent and `! tailscale_ready`, print manual instructions (install Tailscale Mac app or run `sudo tailscale up --operator="$USER"`) and exit 1.
+- Spec §1 Step 5: added HTTP readiness polling of viewer (`:7373/wheelchair`) and machine (`:7374/v1/status` with `machine.json` secret) matching `test-support/macos/check.sh:37-44`.
+- Spec §2 (`README.md`): added "(untested; ...)" wording for WSL2 in Quick install note and updated Intel Mac note.
+- Spec §3 (Tests): updated Tests 6, 8, and 11 for fast-path Node whitespace check, CLI-only macOS Tailscale exit-with-guidance, and HTTP readiness polling.
+- Accepted Risks: recorded two rare paths from Round 3 (mid-run Tailscale disconnect with pre-existing running services; concurrent `mv` race to the same absent target dir).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
@@ -328,3 +345,4 @@ Required tools:
 - 2026-11-30: Round 1 triaged (20 findings, all upheld) and fixed in Spec; starting Round 2.
 - 2026-11-30: Round 2 triaged (12 findings: 10 upheld, 2 downgraded and fixed) and fixed in Spec; starting Round 3.
 - 2026-11-30: Round 3 triaged (10 findings: 6 upheld, 2 downgraded, 2 rare-path accepted-risk) and fixed in Spec. Review budget reached (3 triaged rounds without a clean one); posting `needs` card for user decision.
+- 2026-11-30: User chose "Keep all checks and continue" (budget reset); starting Round 4.
