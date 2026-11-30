@@ -66,29 +66,39 @@ function uploadName(name) {
 const PLAN_FILES = ['MAP.md', 'IDEA.md', 'PLAN.md'];
 const validSlug = (slug) => typeof slug === 'string' && /^[a-z0-9][a-z0-9._-]{0,79}$/.test(slug) && slug !== '.' && slug !== '..';
 const storedName = name => typeof name === 'string' && /^[0-9]+-[A-Za-z0-9._-]+$/.test(name);
+const ARCHIVED_ARTIFACT = /^(artifacts|graphs)\/[A-Za-z0-9][A-Za-z0-9._-]*\.(json|html)$/;
 async function planFiles(input) {
   const { thread_id, project, default_branch, slug, action, file } = input;
-  if (typeof thread_id !== 'string' || !/^[0-9a-f]{12}$/.test(thread_id) || typeof project !== 'string' || !path.isAbsolute(project) || typeof default_branch !== 'string' || !default_branch || default_branch.startsWith('-') || default_branch.includes('\0') || !['discover', 'list', 'read'].includes(action)) die('invalid plan request');
+  const validReadFile = PLAN_FILES.includes(file) || (typeof file === 'string' && ARCHIVED_ARTIFACT.test(file) && !file.includes('..'));
+  if (typeof thread_id !== 'string' || !/^[0-9a-f]{12}$/.test(thread_id) || typeof project !== 'string' || !path.isAbsolute(project) || !['discover', 'list', 'read'].includes(action)) die('invalid plan request');
+  if (action === 'discover' && (typeof default_branch !== 'string' || !default_branch || default_branch.startsWith('-') || default_branch.includes('\0'))) die('invalid plan request');
+  if (default_branch !== undefined && default_branch !== null && (typeof default_branch !== 'string' || !default_branch || default_branch.startsWith('-') || default_branch.includes('\0'))) die('invalid plan request');
   if (action !== 'discover' && !validSlug(slug)) die('invalid slug');
-  if (action === 'read' && !PLAN_FILES.includes(file)) die('invalid file');
+  if (action === 'read' && !validReadFile) die('invalid file');
   try { if (!(await fsp.stat(project)).isDirectory()) die('invalid project'); await fsp.stat(path.join(project, '.git')); } catch (error) { if (error.status) throw error; die('invalid project'); }
   const branch = `wc/${thread_id}`;
   const git = async (...args) => (await gitAsync('git', ['-C', project, ...args], { maxBuffer: 4 * 1024 * 1024 })).stdout;
   const missing = () => Object.assign(new Error('not found'), { status: 404 });
-  try { await git('rev-parse', '--git-dir'); await git('check-ref-format', '--branch', default_branch); } catch { die('invalid project or default branch'); }
+  try { await git('rev-parse', '--git-dir'); if (default_branch) await git('check-ref-format', '--branch', default_branch); } catch { die('invalid project or default branch'); }
   try {
-    await git('rev-parse', '--verify', `${branch}^{commit}`);
+    let ref = branch;
+    try { await git('rev-parse', '--verify', `${ref}^{commit}`); }
+    catch {
+      if (action !== 'read') throw missing();
+      ref = `origin/${branch}`;
+      await git('rev-parse', '--verify', `${ref}^{commit}`);
+    }
     if (action === 'discover') {
       let base;
-      try { base = (await git('merge-base', branch, `origin/${default_branch}`)).trim(); }
-      catch { base = (await git('merge-base', branch, default_branch)).trim(); }
-      const added = await git('diff', '--name-only', '--diff-filter=A', base, branch, '--', 'docs/plans');
+      try { base = (await git('merge-base', ref, `origin/${default_branch}`)).trim(); }
+      catch { base = (await git('merge-base', ref, default_branch)).trim(); }
+      const added = await git('diff', '--name-only', '--diff-filter=A', base, ref, '--', 'docs/plans');
       const existing = new Set((await git('ls-tree', '--name-only', base, 'docs/plans/')).split('\n').map(line => line.trim().split('/').pop()).filter(Boolean));
       const names = new Set();
       for (const line of added.split('\n')) { const match = line.match(/docs\/plans\/([^/]+)\//); if (match && !existing.has(match[1])) names.add(match[1]); }
       return { slug: names.size === 1 ? [...names][0] : null };
     }
-    const object = name => `${branch}:docs/plans/${slug}/${name}`;
+    const object = name => `${ref}:docs/plans/${slug}/${name}`;
     const eligible = async name => { try { return Number((await git('cat-file', '-s', object(name))).trim()) <= 2 * 1024 * 1024; } catch { return false; } };
     if (action === 'read') { if (!await eligible(file)) throw missing(); return { content: await git('show', object(file)) }; }
     const checks = await Promise.all(PLAN_FILES.map(eligible));
