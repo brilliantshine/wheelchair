@@ -712,10 +712,10 @@ test('settings revisions track successful writes by domain and change on hub res
   await withContext(async (context) => {
     const revision = async () => (await api(context, '/settings/revision')).body;
     const initial = await revision();
-    assert.deepEqual(Object.keys(initial).sort(), ['diagram', 'settings', 'shared_keys']);
+    assert.deepEqual(Object.keys(initial).sort(), ['diagram', 'settings', 'shared_keys', 'updates']);
     for (const token of Object.values(initial)) assert.match(token, /^[0-9a-f]{12}:0$/);
     const boot = initial.settings.split(':')[0];
-    assert.deepEqual(initial, { settings: `${boot}:0`, diagram: `${boot}:0`, shared_keys: `${boot}:0` });
+    assert.deepEqual(initial, { settings: `${boot}:0`, diagram: `${boot}:0`, shared_keys: `${boot}:0`, updates: `${boot}:0` });
     let seq = 0;
     for (const [route, method, body] of [
       ['/settings/preferences', 'PUT', { codex_mode: 'unrestricted' }],
@@ -731,7 +731,7 @@ test('settings revisions track successful writes by domain and change on hub res
       assert.equal((await revision()).shared_keys, `${boot}:${action === 'save' ? 0 : 1}`);
       context.machine.sharedKeysReplies[action] = { status: 200, body: {} };
       assert.equal((await api(context, `/shared-keys/${action}`, { method: 'POST', body: {} })).status, 200);
-      assert.deepEqual(await revision(), { settings: `${boot}:${seq}`, diagram: `${boot}:0`, shared_keys: `${boot}:${action === 'save' ? 1 : 2}` });
+      assert.deepEqual(await revision(), { settings: `${boot}:${seq}`, diagram: `${boot}:0`, shared_keys: `${boot}:${action === 'save' ? 1 : 2}`, updates: `${boot}:0` });
     }
     const { Hub } = require('../app/hub.js');
     const restarted = new Hub({ stateDir: context.state, codeVersion: '' });
@@ -761,6 +761,17 @@ test('settings snapshot keeps the revision from before describe starts', async (
     settings.describe = originalDescribe;
     usage.machineAccounts = originalAccounts;
   }
+});
+
+test('auto-update preferences default, normalize and validate', async () => {
+  assert.deepEqual(settings.defaults().auto_update, { enabled: false, channel: 'release' });
+  assert.deepEqual(settings.normalize({ auto_update: { enabled: 'yes', channel: 'bad' } }).auto_update, { enabled: false, channel: 'release' });
+  await withContext(async context => {
+    for (const auto_update of [{ other: true }, { enabled: 'yes' }, { channel: 'bad' }, []]) assert.equal((await api(context, '/settings/preferences', { method: 'PUT', body: { auto_update } })).status, 400);
+    const revision = (await api(context, '/settings/revision')).body.updates;
+    assert.deepEqual((await api(context, '/settings/preferences', { method: 'PUT', body: { auto_update: { enabled: true, channel: 'main' } } })).body.auto_update, { enabled: true, channel: 'main' });
+    assert.notEqual((await api(context, '/settings/revision')).body.updates, revision);
+  });
 });
 
 // The compaction providers and their bounds come from the connector manifests.
