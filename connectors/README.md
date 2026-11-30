@@ -129,6 +129,8 @@ have none of them. The registry validation also limits `preflight` to one tool.
 | `versionCheck` | `checkVersion(service, executable)`, `versionStatus(service, login)` | The service checks the installed version at launch and in status, and the hub shows the result. | No version gating. |
 | `steps` | `readSteps(state, lines, ctx)` returns step events; `stepsReady(session)` returns boolean | Both are required. The service calls `stepsReady` before polling and reading steps to check whether tailing may start (Codex needs its thread id). The service tails the tool's transcript for tool-call steps (Codex) and flushes steps and resets step state at every turn end, after any `onTurnEnded` ignored check. Hook-driven step events (Claude) do not need this flag. | The tool shows no steps from tailing. |
 
+| `runtimeCompact` | `contextTokens(session)`, `compactCommand()`, `compactReady(session, pane)`, `compactAccepted(session, pane, baseline)`, `compactState(session, pane, baseline)` | Supports runtime compaction; also requires `submitBaseline`. | Runtime compaction is unavailable. |
+
 #### Aside members
 
 An aside turn is a headless one-off run (`machine/lib/aside-turns.js`). With the `aside`
@@ -229,6 +231,8 @@ differs from `models.format` and `models.hubPattern` on purpose, so each place k
 what it does today. `monoModelNames` controls monospace styling for model selectors; `keyPrompt`
 supplies the API-key sign-in hint, input label and placeholder. `scoutHelper` supplies the
 tool-specific helper name in scout instructions, followed by the selected model.
+
+`settings.compaction`, when present, specifies `{ mode, defaultLimit, min, max, placeholder, note }` for a token limit. `mode` is `runtime` for a connector with the `runtimeCompact` capability, or `launch` for a launch-time setting. Bounds are positive integers, the default is null or within the bounds, and placeholder and note are non-empty strings.
 
 `settings.modelOptions` says which models the Settings page offers in the model selector for
 the tool. It has one of two shapes:

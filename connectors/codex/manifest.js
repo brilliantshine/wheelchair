@@ -7,6 +7,7 @@ module.exports = {
   "typesRoleMessage": true,
   "singleAccount": false,
   "capabilities": {
+    "runtimeCompact": false,
     "usageProbe": true,
     "usageEvents": true,
     "preflight": true,
@@ -33,6 +34,7 @@ module.exports = {
     "sensitivity": true
   },
   "settings": {
+    "compaction": {"mode": "launch", "defaultLimit": null, "min": 100000, "max": 1000000, "placeholder": "Tool default (~245k)", "note": "Sets Codex's model_auto_compact_token_limit. Applies to new sessions."},
     "modelOptions": {"listedKey": "visible", "listedShape": "strings", "includePins": true},
     "monoModelNames": true,
     "modelPattern": "^[a-z0-9][a-z0-9._-]*$",
