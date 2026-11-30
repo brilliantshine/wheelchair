@@ -1,6 +1,6 @@
 ---
 slug: agy-aside-support
-status: implementing
+status: verifying
 created: 2026-11-29
 ---
 
@@ -340,7 +340,7 @@ npm --prefix viewer run test:browser -- test/app-asides.spec.js
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Add connector contract flags, Antigravity manifest/machine aside support, machine aside-turns gating & `asidePrepare` args, `registry.json`, `machine/API.md`, and machine tests | `connectors/contract.js`, `connectors/README.md`, `connectors/agy/manifest.js`, `connectors/registry.json`, `connectors/agy/machine.js`, `machine/lib/aside-turns.js`, `machine/API.md`, `machine/test/{connectors-contract,char-lib-basics,aside-turns}.test.js` | standard / gpt-6.1-terra | `wc-494e1f67881f-worker` | `node connectors/export.js --check` and `node --test machine/test/{connectors-contract,char-lib-basics,name-guard,aside-turns,adapters-loaded}.test.js` | done |
 | T2 | Update aside protocol docs for seeded excerpts | `protocol/app/aside.md`, `protocol/app/AGENTS.md` | light / gpt-6-luna | `wc-494e1f67881f-worker-2` | `git diff HEAD~1 -- protocol/app/aside.md protocol/app/AGENTS.md` | done |
-| T3 | Add hub-side Full-access gating, bounded seed context, response sanitization, `viewer/app/API.md`, and viewer tests | `viewer/app/asides.js`, `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/{char-hub-dispatch,app-asides}.test.js` | standard / gpt-6.1-terra | `wc-494e1f67881f-worker-3` | `node --test machine/test/name-guard.test.js`, `node --test viewer/test/{char-hub-dispatch,app-asides,minimal-manifest}.test.js`, and `npm --prefix viewer run test:browser -- test/app-asides.spec.js` | in_progress |
+| T3 | Add hub-side Full-access gating, bounded seed context, response sanitization, `viewer/app/API.md`, and viewer tests | `viewer/app/asides.js`, `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/{char-hub-dispatch,app-asides}.test.js` | standard / gpt-6.1-terra | `wc-494e1f67881f-worker-3` | `node --test machine/test/name-guard.test.js`, `node --test viewer/test/{char-hub-dispatch,app-asides,minimal-manifest}.test.js`, and `npm --prefix viewer run test:browser -- test/app-asides.spec.js` | done |
 
 ## Log
 
@@ -351,3 +351,4 @@ npm --prefix viewer run test:browser -- test/app-asides.spec.js
 - 2026-11-29: Round 3 clean (0 blocking, 0 major upheld; 4 minor fixes applied, 2 rare paths recorded in Accepted Risks). Added Spec Mermaid diagram, set `status: approved`, Ready check passed (`wc.js session list` ok, `codex/preflight.sh` fresh with 89h remaining).
 - 2026-11-29 — T1 accepted (band: scout): connector contract flags, Antigravity manifest/machine aside support, machine aside-turns gating & `asidePrepare` args, `registry.json`, `machine/API.md`, and machine tests merged (22/22 tests pass, `export.js --check` exits 0, no unbriefed choices).
 - 2026-11-29 — T2 accepted (band: scout): `protocol/app/aside.md` and `protocol/app/AGENTS.md` updated for seeded excerpts (no unbriefed choices).
+- 2026-11-29 — T3 accepted (band: scout): hub Full-access gating, bounded chronological seed context, response sanitization, `viewer/app/API.md`, and viewer tests merged (2/2 name-guard, 35/35 viewer tests, 4/4 Playwright tests pass, no unbriefed choices). Set `status: verifying` and wrote `COMPLETION.md`.
