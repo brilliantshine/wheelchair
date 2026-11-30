@@ -2,7 +2,10 @@
 slug: smoother-install
 date: 2026-11-30
 implemented-by: "T1: standard / gpt-6.1-terra (attempt 1 blocked; attempt 2 effort xhigh accepted); T2: standard / gpt-6.1-terra (claude requested, hub fell back to gpt); sub-lead: claude-opus-5-5"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gemini / gemini-4-neon (verifier, top tier)
+    checks: gpt / gpt-6.1-terra (T1, T2)
 ---
 
 # Completion Report — One-command installer for wheelchair
@@ -118,6 +121,30 @@ exit 0
 
 The worker's report (`reports/T1.md`) also pastes `shellcheck -s bash` exit 0 and the forbidden-construct grep finding nothing, plus mutation checks for tests 3, 4b, 7 and 11.
 
+## Full run (pre-push, verified commit 6d67bf8a)
+
+Verifier attempt 1 (gemini-4-neon): VERDICT PASS on `6d67bf8a31268a5f1c64f2d84e2585c46567f027`.
+
+`bash test-support/full-run.sh <log-dir>`, second run, `summary.txt`:
+
+```text
+commit 6d67bf8a31268a5f1c64f2d84e2585c46567f027
+suite viewer-browser exit 1 seconds 616
+suite viewer-node exit 0 seconds 142
+suite machine exit 0 seconds 185
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 21
+suite install exit 0 seconds 54
+suite sudo-helper exit 0 seconds 10
+```
+
+`viewer-browser` failures in this run, both confirmed already on main: run alone on an export of comparison commit `6388cdf1`, they fail with the same errors.
+- `[chromium] test/app-asides.spec.js:51` (archiving makes all aside controls read-only…). On `6388cdf1` and here: `Test timeout of 30000ms exceeded` / `page.unrouteAll: Target page, context or browser has been closed`.
+- `[chromium] test/app-hidden-tabs.spec.js:79` (an aside poll pauses while hidden…). On `6388cdf1` and here: `locator.click: Test timeout of 30000ms exceeded`.
+
+The first full run on the same commit also failed `[firefox] test/theme-rendering.spec.js:281` (`toHaveCount` expected 1, received 0). That test passed on `6388cdf1` alone, passed 10 of 10 alone at HEAD (`--repeat-each 5`, both browsers), and passed in the second full run. This change touches no file under `viewer/` or `machine/` (`git diff --stat 6388cdf1 HEAD -- viewer machine` is empty), so it is a flake under load, not a regression.
+
 ## Known gaps / residual risks
 
 - Bash 3.2 was not available here; compatibility rests on the forbidden-construct grep and shellcheck. macOS CI (`.github/workflows/macos.yml`) runs `install/test/run.sh` under `/bin/bash` 3.2 and will exercise it on push. The test file uses `${!#}` and `env -u`, both available in Bash 3.2 and BSD `env`.
@@ -126,3 +153,5 @@ The worker's report (`reports/T1.md`) also pastes `shellcheck -s bash` exit 0 an
 - HTTP readiness and stale-IP checks are out of scope (Decision 14, follow-up thread).
 
 ## Remediation rounds
+
+None: verification attempt 1 passed with no gaps.
