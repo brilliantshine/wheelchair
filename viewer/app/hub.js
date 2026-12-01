@@ -264,12 +264,20 @@ class Hub {
             let results;
             try { results = await Promise.race([checks, new Promise((_, reject) => { timer = setTimeout(() => reject(appError(422, 'timed out checking pull requests on GitHub; try again')), 20000); })]); } finally { clearTimeout(timer); }
             const changed = results.pop();
-            for (const result of results) if (!result.ok) throw appError(422, result.reason);
-            if (changed.changed.some(alias => !checked.card.prs.some(p => p.repo === alias))) throw appError(422, 'a changed repository is missing from prs');
+            const failure = results.find(result => !result.ok);
+            const missing = changed.changed.some(alias => !checked.card.prs.some(p => p.repo === alias));
+            if (failure || missing) {
+              const seenPaths = checked.card.prs.filter((_, i) => results[i].has_checks).map(entry => multi.memberRepo(thread, entry.repo).path);
+              if (seenPaths.length) await require('./settings.js').recordProjectCiSeen(this, seenPaths).catch(() => {});
+              throw appError(422, failure ? failure.reason : 'a changed repository is missing from prs');
+            }
           } else {
             if (checked.card.prs) throw appError(422, 'prs is only supported on multi-repo threads');
             const result = await require('./pr-gate.js').checkPr(thread, checked.card);
-            if (!result.ok) throw appError(422, result.reason);
+            if (!result.ok) {
+              if (result.has_checks) await require('./settings.js').recordProjectCiSeen(this, [thread.project]).catch(() => {});
+              throw appError(422, result.reason);
+            }
           }
         }
       }

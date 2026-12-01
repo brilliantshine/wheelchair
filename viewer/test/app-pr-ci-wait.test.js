@@ -72,3 +72,48 @@ test('7: wc session list includes compact PR wait data', async () => {
     assert.deepEqual(output, { sessions: [], review_families: 'both', verification: 'skip', pr_ci_wait: { mode: 'wait', ci_seen: true } });
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
+
+const { Hub } = require('../app/hub.js');
+const threads = require('../app/threads.js');
+const multi = require('../app/multi-repo.js');
+const ciHead = 'a'.repeat(40);
+const ciCheck = { __typename: 'CheckRun', name: 'build', status: 'IN_PROGRESS' };
+const ciUrl = 'https://github.com/o/one/pull/1';
+const ciView = { state: 'OPEN', mergeStateStatus: 'CLEAN', headRefName: 'wc/test', baseRefName: 'main', headRefOid: ciHead, statusCheckRollup: [ciCheck] };
+const ciRepos = [{ alias: 'one', path: '/one', default_branch: 'main', origin_slug: 'o/one' }, { alias: 'two', path: '/two', default_branch: 'main', origin_slug: 'o/two' }];
+const ciPrs = [{ repo: 'one', pr_url: ciUrl, head: ciHead }, { repo: 'two', pr_url: 'https://github.com/o/two/pull/2', head: ciHead }];
+async function ciFixture(script, isMulti = false) {
+  const dir = await makeTemp('ci-observe-'), bin = path.join(dir, 'bin'); await fs.mkdir(bin);
+  await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  const old = process.env.PATH; process.env.PATH = `${bin}:${old}`;
+  const hub = new Hub({ stateDir: path.join(dir, 'state'), codeVersion: '' }); await hub.state.init();
+  const t = { ...threads.emptyThread({ project: isMulti ? 'multi:g' : '/one', machine: 'hub' }), id: 'test', branch: 'wc/test', default_branch: 'main', worktree: '/w', sessions: [{ name: 'lead', role: 'lead', live: true, queue: [] }] };
+  if (isMulti) t.multi_repo = { id: 'g', primary: 'one', repos: ciRepos };
+  await hub.save(t); hub.call = async () => ({ changed: ['one', 'two'] });
+  return { hub, t, restore: () => { process.env.PATH = old; } };
+}
+const ciPayload = { thread_id: 'test', session: 'lead', kind: 'done', title: 'Done', can_do: ['works'], left_as_is: [], pr_url: ciUrl, head: ciHead };
+const ciSeen = async f => (await settings.load(f.hub)).project_ci_seen;
+
+test('S2 case 4: refused single PR teaches CI', async () => {
+  const f = await ciFixture(`printf '%s' '${JSON.stringify(ciView)}'`);
+  try { await assert.rejects(f.hub.acceptCard(ciPayload), /checks not passed/); assert.deepEqual(await ciSeen(f), { '/one': true }); } finally { f.restore(); }
+});
+test('S2 case 5: identity mismatch does not teach CI', async () => {
+  for (const change of [{ headRefName: 'wrong' }, { baseRefName: 'wrong' }, { headRefOid: 'b'.repeat(40) }]) {
+    const f = await ciFixture(`printf '%s' '${JSON.stringify({ ...ciView, ...change })}'`);
+    try { await assert.rejects(f.hub.acceptCard(ciPayload), { status: 422 }); assert.deepEqual(await ciSeen(f), {}); } finally { f.restore(); }
+  }
+});
+test('S2 case 6: refused multi PR teaches only members with checks', async () => {
+  const f = await ciFixture(`case "$3" in */1) printf '%s' '${JSON.stringify(ciView)}';; *) printf '%s' '${JSON.stringify({ ...ciView, statusCheckRollup: [] })}';; esac`, true);
+  try { const { pr_url, head, ...payload } = ciPayload; await assert.rejects(f.hub.acceptCard({ ...payload, prs: ciPrs }), /checks not passed/); assert.deepEqual(await ciSeen(f), { '/one': true }); } finally { f.restore(); }
+});
+test('S2 case 7: polling open single PR teaches CI with auto merge off', async () => {
+  const f = await ciFixture(`printf '%s' '${JSON.stringify(ciView)}'`);
+  try { f.t.cards.push({ ...ciPayload, kind: 'done' }); await f.hub.save(f.t); await f.hub.pollMerged(); assert.deepEqual(await ciSeen(f), { '/one': true }); assert.equal((await f.hub.thread('test')).merge_noticed_url, undefined); } finally { f.restore(); }
+});
+test('S2 case 8: polling records successful sibling despite lookup failure', async () => {
+  const f = await ciFixture(`case "$3" in */1) printf '%s' '${JSON.stringify(ciView)}';; *) exit 1;; esac`, true);
+  try { f.t.cards.push({ kind: 'done', prs: ciPrs, head: multi.compositeDoneHead(ciPrs) }); await f.hub.save(f.t); await f.hub.pollMerged(); assert.deepEqual(await ciSeen(f), { '/one': true }); const fresh = await f.hub.thread('test'); assert.equal(fresh.merge_noticed_url, undefined); assert.equal(fresh.pr_states, undefined); } finally { f.restore(); }
+});
