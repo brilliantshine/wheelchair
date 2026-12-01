@@ -42,6 +42,18 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
   });
 }
 
+test('320px header fits a live lead and PR link', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const made = await seed({ title: 'A very long thread title that must remain compact alongside the lead and pull request' });
+  await ctx.patch(made.id, t => { t.sessions[0].live = true; });
+  await overrideThread(page, made.id, { pr_url: 'https://github.com/org/repo/pull/42' });
+  await open(page, made.id);
+  await expect(page.locator('#head a.lead-chip')).toBeVisible();
+  await expect(page.locator('#head a[href="https://github.com/org/repo/pull/42"]')).toBeAttached();
+  expect(await page.locator('#head').evaluate(e => e.offsetHeight)).toBeLessThanOrEqual(90);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test('header and pinned offsets stay stable across both overlays', async ({ page }) => {
   const made = await seed(); await open(page, made.id);
   const measure = () => page.evaluate(() => [document.querySelector('#head').offsetHeight, getComputedStyle(document.documentElement).getPropertyValue('--head-h'), getComputedStyle(document.querySelector('#pinned')).top]);
@@ -96,6 +108,33 @@ test('rejected archive closes the phone menu and reveals the error', async ({ pa
   expect(!menuBox || errorBox.x + errorBox.width <= menuBox.x || menuBox.x + menuBox.width <= errorBox.x || errorBox.y + errorBox.height <= menuBox.y || menuBox.y + menuBox.height <= errorBox.y).toBe(true);
 });
 
+test('archive failure scrolls the error below the header', async ({ page }) => {
+  const made = await seed();
+  await ctx.timedTranscript(made.id, Array.from({ length: 80 }, (_, i) => ['human', `Long message ${i}`, new Date(Date.UTC(2030, 0, 1, 0, i)).toISOString()]));
+  await page.route(`**/api/threads/${made.id}/archive`, route => route.request().method() === 'POST' ? route.fulfill({ status: 409, json: { error: 'Rejected' } }) : route.continue());
+  await open(page, made.id);
+  await page.evaluate(() => scrollTo(0, 1000));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  const button = await toggle(page).boundingBox(); await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+  await expect(menu(page)).toBeVisible();
+  await menu(page).getByRole('button', { name: 'Archive', exact: true }).click();
+  await menu(page).getByRole('button', { name: 'Confirm archive' }).click();
+  await expect(menu(page)).toBeHidden();
+  const error = page.locator('#error'); await expect(error).toBeVisible(); await expect(error).toContainText('Archive failed');
+  const bounds = await page.evaluate(() => ({ error: document.querySelector('#error').getBoundingClientRect().toJSON(), head: document.querySelector('#head').getBoundingClientRect().toJSON(), height: innerHeight }));
+  expect(bounds.error.top).toBeGreaterThanOrEqual(bounds.head.bottom); expect(bounds.error.bottom).toBeLessThanOrEqual(bounds.height);
+});
+
+test('landscape verification failure stays visible inside the menu', async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  const made = await seed();
+  await page.route(`**/api/threads/${made.id}/verification`, route => route.request().method() === 'PUT' ? route.fulfill({ status: 422, json: { detail: 'Refused at landscape' } }) : route.continue());
+  await open(page, made.id); await openMenu(page); await page.locator('#verification').selectOption('quick');
+  const error = menu(page).locator('.verify-error[role="alert"]'); await expect(error).toBeVisible();
+  const err = await error.boundingBox(); const box = await menu(page).boundingBox();
+  expect(err.y).toBeGreaterThanOrEqual(box.y); expect(err.y + err.height).toBeLessThanOrEqual(box.y + box.height);
+});
+
 test('landscape menu keeps its scroll and focused confirmation across redraw', async ({ page }) => {
   await page.setViewportSize({ width: 667, height: 375 });
   const made = await seed(); await open(page, made.id); await openMenu(page);
@@ -138,7 +177,18 @@ test('Files sheet traps focus, locks scroll, survives redraw and restores focus 
     await page.keyboard.press('Shift+Tab'); expect(await sheet.locator('.files-sheet-dialog').evaluate(e => e.contains(document.activeElement))).toBe(true);
     await page.keyboard.press('Tab'); expect(await sheet.locator('.files-sheet-dialog').evaluate(e => e.contains(document.activeElement))).toBe(true);
     const link = sheet.locator('a[download="report.pdf"]'); await link.focus();
-    if (close === 'button') { await ctx.patch(made.id, t => { t.cards.push({ id: 'f2', kind: 'file', title: 'New', file: 'new.pdf', name: 'new.pdf', size: 10, at: '2031-01-01T00:00:00Z', created_at: '2031-01-01T00:00:00Z' }); }); await expect(sheet.locator('a[download="new.pdf"]')).toBeVisible({ timeout: 10000 }); await expect(link).toBeFocused(); }
+    if (close === 'button') {
+      const panel = sheet.locator('#files-panel');
+      await link.evaluate(e => { const panel = e.closest('#files-panel'); panel.scrollTop += e.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom + 2; });
+      const initialLink = await link.boundingBox(); const initialPanel = await panel.boundingBox();
+      expect(initialLink.y + initialLink.height).toBeLessThanOrEqual(initialPanel.y + initialPanel.height + 1);
+      expect(initialLink.y + initialLink.height).toBeGreaterThan(initialPanel.y + initialPanel.height - 10);
+      await ctx.patch(made.id, t => { t.cards.push({ id: 'f2', kind: 'file', title: 'New', file: 'new.pdf', name: 'new.pdf', size: 10, at: '2031-01-01T00:00:00Z', created_at: '2031-01-01T00:00:00Z' }); });
+      await expect(sheet.locator('a[download="new.pdf"]')).toBeVisible({ timeout: 10000 }); await expect(link).toBeFocused();
+      const linkBox = await link.boundingBox(); const panelBox = await panel.boundingBox();
+      expect(linkBox.y).toBeGreaterThanOrEqual(panelBox.y - 1); expect(linkBox.y + linkBox.height).toBeLessThanOrEqual(panelBox.y + panelBox.height + 1);
+      expect(await page.evaluate(() => window.scrollY)).toBe(beforeOpenY);
+    }
     const panel = sheet.locator('#files-panel'); expect(await panel.evaluate(e => e.scrollHeight > e.clientHeight)).toBe(true);
     await panel.evaluate(e => { e.scrollTop = 200; }); expect(await panel.evaluate(e => e.scrollTop)).toBeGreaterThan(0); expect(await page.evaluate(() => window.scrollY)).toBe(beforeOpenY);
     if (close === 'button') await page.locator('#files-close').click(); else if (close === 'backdrop') await sheet.locator('.files-sheet-backdrop').click({ position: { x: 2, y: 2 } }); else await page.keyboard.press('Escape');
