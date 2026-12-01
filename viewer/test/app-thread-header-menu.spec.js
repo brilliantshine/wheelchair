@@ -42,17 +42,27 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
   });
 }
 
-test('320px header fits a live lead and PR link', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 568 });
-  const made = await seed({ title: 'A very long thread title that must remain compact alongside the lead and pull request' });
-  await ctx.patch(made.id, t => { t.sessions[0].live = true; });
-  await overrideThread(page, made.id, { pr_url: 'https://github.com/org/repo/pull/42' });
-  await open(page, made.id);
-  await expect(page.locator('#head a.lead-chip')).toBeVisible();
-  await expect(page.locator('#head a[href="https://github.com/org/repo/pull/42"]')).toBeAttached();
-  expect(await page.locator('#head').evaluate(e => e.offsetHeight)).toBeLessThanOrEqual(90);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-});
+for (const { width, height, minTitle } of [{ width: 320, height: 568, minTitle: 100 }, { width: 390, height: 844, minTitle: 150 }]) {
+  test(`${width}px header fits a live lead and PR link`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const made = await seed({ title: 'A very long thread title that must remain compact alongside the lead and pull request' });
+    await ctx.patch(made.id, t => { t.sessions[0].live = true; });
+    await overrideThread(page, made.id, { pr_url: 'https://github.com/org/repo/pull/42' });
+    await open(page, made.id);
+    const lead = page.locator('#head a.lead-chip');
+    const pr = page.locator('#head a[href="https://github.com/org/repo/pull/42"]');
+    const block = page.locator('#head .title-block');
+    await expect(lead).toBeVisible(); await expect(pr).toBeVisible();
+    expect(await lead.evaluate(e => !!e.closest('.title-block'))).toBe(true);
+    const [titleBox, prBox, blockBox] = await Promise.all([page.locator('#head h1').boundingBox(), pr.boundingBox(), block.boundingBox()]);
+    expect(titleBox.width).toBeGreaterThanOrEqual(minTitle);
+    expect(prBox.width).toBeGreaterThanOrEqual(60);
+    expect(prBox.x).toBeGreaterThanOrEqual(blockBox.x - 1); expect(prBox.x + prBox.width).toBeLessThanOrEqual(blockBox.x + blockBox.width + 1);
+    expect(prBox.y).toBeGreaterThanOrEqual(blockBox.y - 1); expect(prBox.y + prBox.height).toBeLessThanOrEqual(blockBox.y + blockBox.height + 1);
+    expect(await page.locator('#head').evaluate(e => e.offsetHeight)).toBeLessThanOrEqual(90);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}
 
 test('header and pinned offsets stay stable across both overlays', async ({ page }) => {
   const made = await seed(); await open(page, made.id);
@@ -121,6 +131,24 @@ test('archive failure scrolls the error below the header', async ({ page }) => {
   await menu(page).getByRole('button', { name: 'Confirm archive' }).click();
   await expect(menu(page)).toBeHidden();
   const error = page.locator('#error'); await expect(error).toBeVisible(); await expect(error).toContainText('Archive failed');
+  const bounds = await page.evaluate(() => ({ error: document.querySelector('#error').getBoundingClientRect().toJSON(), head: document.querySelector('#head').getBoundingClientRect().toJSON(), height: innerHeight }));
+  expect(bounds.error.top).toBeGreaterThanOrEqual(bounds.head.bottom); expect(bounds.error.bottom).toBeLessThanOrEqual(bounds.height);
+});
+
+test('export failure scrolls the error below the header', async ({ page }) => {
+  const made = await seed();
+  await ctx.timedTranscript(made.id, Array.from({ length: 80 }, (_, i) => ['human', `Long message ${i}`, new Date(Date.UTC(2030, 0, 1, 0, i)).toISOString()]));
+  await overrideThread(page, made.id, { export: { ok: true } });
+  await page.route(`**/api/threads/${made.id}/export`, route => route.request().method() === 'POST' ? route.fulfill({ status: 409, json: { error: 'Export refused' } }) : route.continue());
+  await open(page, made.id);
+  await page.evaluate(() => scrollTo(0, 1000));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  const button = await toggle(page).boundingBox(); await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+  await expect(menu(page)).toBeVisible();
+  await menu(page).getByRole('button', { name: 'Export', exact: true }).click();
+  await menu(page).getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(menu(page)).toBeHidden();
+  const error = page.locator('#error'); await expect(error).toBeVisible();
   const bounds = await page.evaluate(() => ({ error: document.querySelector('#error').getBoundingClientRect().toJSON(), head: document.querySelector('#head').getBoundingClientRect().toJSON(), height: innerHeight }));
   expect(bounds.error.top).toBeGreaterThanOrEqual(bounds.head.bottom); expect(bounds.error.bottom).toBeLessThanOrEqual(bounds.height);
 });
