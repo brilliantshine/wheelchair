@@ -628,6 +628,9 @@ test('threshold, release without move, and return to start', async ({ page }) =>
   const r2 = await layer.boundingBox(); const x2 = Math.round(r2.x+r2.width*0.4), y2 = Math.round(r2.y+r2.height*0.4);
   await page.mouse.move(x2,y2); await page.mouse.down(); await page.mouse.move(x2+15,y2+15); await page.mouse.move(x2,y2); await page.mouse.up();
   await expect(page.locator('.spot-pin')).toBeVisible(); await expect(page.locator('.spot-rect')).toBeHidden();
+  await layer.dispatchEvent('pointerdown', { pointerId: 43, pointerType: 'mouse', button: 0, buttons: 1, clientX: x2, clientY: y2 });
+  await layer.dispatchEvent('pointerup', { pointerId: 43, pointerType: 'mouse', button: 0, clientX: x2+10, clientY: y2+10 });
+  await expect(page.locator('.spot-rect')).toBeVisible(); await expect(page.locator('.spot-pin')).toBeHidden();
   await page.locator('.spot-text').fill('Threshold');
   const bodies = []; await page.route('**/messages', async route => { bodies.push(route.request().postDataJSON()); await route.continue(); });
   await page.mouse.move(x2,y2); await page.mouse.down(); await page.mouse.move(x2+3,y2); await page.mouse.up();

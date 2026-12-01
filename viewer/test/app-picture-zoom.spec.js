@@ -723,9 +723,13 @@ test.describe('visual viewport shrink', () => {
 test.describe('spot mode pan escapes', () => {
   test.use({ viewport: DESKTOP });
   test('background, Space with focused Cancel, and middle button pan without marking', async ({ page }) => {
-    await openMockup(page); await startSpot(page);
+    await openMockup(page);
+    let before = await state(page);
+    await page.getByRole('button', { name: 'Zoom in' }).focus(); await page.keyboard.press('Space');
+    expect((await state(page)).k).toBeGreaterThan(before.k);
+    await startSpot(page);
     const v = await viewport(page).boundingBox(); const background = { x: v.x+20, y: v.y+v.height/2 };
-    let before = await state(page); await mouseDrag(page, background, 30, 20); expect((await state(page)).x).not.toBe(before.x);
+    before = await state(page); await mouseDrag(page, background, 30, 20); expect((await state(page)).x).not.toBe(before.x);
     await page.getByRole('button', { name: 'Cancel spot comment' }).focus(); await page.keyboard.down('Space');
     before = await state(page); await mouseDrag(page, await centre(page), 30, 20); expect((await state(page)).x).not.toBe(before.x);
     await page.locator('.spot-text').evaluate(el => { el.disabled = false; el.focus(); }); await page.keyboard.up('Space');
