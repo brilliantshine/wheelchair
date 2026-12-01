@@ -410,7 +410,7 @@ Write these tests and run:
 | T3 | Thread page: card render, Run second tap, states, press bubble (S6, S5 bubble) — after T2 | `viewer/pages/thread.js`, its styles, `viewer/test/app-command-card.spec.js`, `viewer/test/firefox-specs.js` | standard / claude-sonnet-5-5 | wc-5c13a5f8ac5b-worker-6 | `npm --prefix viewer run test:browser -- app-command-card.spec.js` | done |
 | T4 | Role files and user guide (S8) | `protocol/app/{lead,worker,sub-lead,assistant,project-lead}.md`, `docs/guide/` | standard / gpt-6.1-terra (asked claude; hub placed it on gpt) | wc-5c13a5f8ac5b-worker-3 | `node --test viewer/test/protocol-rules.test.js`; rendered read-through | done |
 | T1b | Runner hardening found in T1's read: group signalling never throws (EPERM), bad env numbers fall back, missing start-order and 400 tests | `machine/lib/commands.js`, `machine/test/commands.test.js` | light / gpt-6-luna | wc-5c13a5f8ac5b-worker-5 | `bash machine/test/run.sh machine/test/commands.test.js` | done |
-| T5 | Guide `Source:` references into code and card docs after T1–T4 merge (S8) | `docs/guide/` | light | | `grep -rn 'Source:' docs/guide` checks | not started |
+| T5 | Guide `Source:` references into code and card docs after T1–T4 merge, Needs-you lists, sub-lead `asks: true`, assistant refusal quotes (S8) | `docs/guide/`, one line each in `protocol/app/sub-lead.md` and `protocol/app/assistant.md` | standard / gpt-6.1-terra | wc-5c13a5f8ac5b-worker-7 | `node --test viewer/test/protocol-rules.test.js`; pasted `sed -n` per reference | in progress |
 
 ## Log
 
