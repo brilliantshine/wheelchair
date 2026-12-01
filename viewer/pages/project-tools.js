@@ -406,12 +406,15 @@
     function paintActiveTools() {
       if (destroyed || !els.tools) return;
       const rows = state.read.folder_tools?.rows || [];
-      const cards = rows.map(row => h('div', { class: 'pt-tool' },
-        h('div', { class: 'pt-tool-head' }, h('h3', { text: row.name }), h('span', { class: 'pt-chip source', text: row.source === 'project' ? 'This project' : 'Shared' }), row.kind && h('span', { class: 'pt-chip', text: row.kind })),
-        !row.key_missing && h('p', { class: row.status === 'ok' && row.kind === 'script' ? 'pt-folder-good' : 'pt-warn', text: row.status === 'ok' ? (row.kind === 'server' ? "server tools don't work on Kimi or Pi" : 'Working') : row.reason }),
-        row.note && h('p', { class: 'hint', text: row.note }),
-        (row.key_lines || []).map(line => h('p', { class: row.key_missing ? 'pt-warn' : 'hint', text: line })),
-        h('p', { class: 'hint', text: 'To add or change a folder tool, ask in a thread.' })));
+      const cards = rows.map(row => {
+        const goodScript = !row.key_missing && row.status === 'ok' && row.kind === 'script';
+        return h('div', { class: 'pt-tool' },
+          h('div', { class: 'pt-tool-head' }, h('h3', { text: row.name }), h('span', { class: 'pt-chip source', text: row.source === 'project' ? 'This project' : 'Shared' }), row.kind && h('span', { class: 'pt-chip', text: row.kind }), goodScript && h('span', { class: 'pt-chip pt-folder-good', text: 'Working' })),
+          !row.key_missing && !goodScript && h('p', { class: 'pt-warn', text: row.status === 'ok' ? "server tools don't work on Kimi or Pi" : row.reason }),
+          row.note && h('p', { class: 'hint', text: row.note }),
+          (row.key_lines || []).map(line => h('p', { class: row.key_missing ? 'pt-warn' : 'hint', text: line })),
+          h('p', { class: 'hint', text: 'To add or change a folder tool, ask in a thread.' }));
+      });
       const names = editableTools() ? Object.keys(state.tools) : [];
       const kids = [...(state.read.folder_tools?.notes || []).map(text => h('p', { class: 'hint', text })), ...cards, ...names.map(toolCard)];
       if (!cards.length && !names.length) kids.push(h('p', { class: 'hint', text: editableTools() ? 'No tools yet. Add a custom tool, browse wheelchair tools, or ask in a thread to make a folder tool.' : 'No folder tools yet. Ask in a thread to make one for this project or the shared tools project.' }));
@@ -656,8 +659,22 @@
       else if (raw.type === undefined || raw.type === 'stdio') chip = 'command';
       else chip = asText(raw.type);
       const builtin = findBuiltinForEntry(raw);
-      card.append(h('div', { class: 'pt-tool-head' }, h('h3', { text: builtin ? builtin.name : showText(name) }), builtin && name !== builtin.default_server_name && h('span', { class: 'pt-chip mono', text: name }), h('span', { class: 'pt-chip source', text: builtin ? 'Wheelchair' : 'This project' }), h('span', { class: 'pt-chip', text: chip })));
-      if (builtin && prepStatusById.has(builtin.id)) card.append(h('p', { role: 'status', text: prepStatusById.get(builtin.id) }));
+      const prepStatus = builtin && prepStatusById.has(builtin.id) ? prepStatusById.get(builtin.id) : null;
+      const actions = h('div', { class: 'pt-tool-actions' });
+      if (editable) actions.append(button('Edit', () => openForm(name), { 'aria-label': 'Edit ' + name }));
+      const confirmHost = h('div', { class: 'pt-confirm', hidden: true });
+      const remove = button('Remove', () => {
+        confirmHost.hidden = false;
+        remove.hidden = true;
+        confirmHost.replaceChildren(
+          h('p', { text: 'Remove ' + name + '? It goes away when you Save.' }),
+          h('div', { class: 'actions' },
+            button('Yes, remove ' + name, () => { if (state.loading) return; const oldBuiltin = findBuiltinForEntry(state.tools[name]); delete state.tools[name]; if (oldBuiltin && !hasBuiltin(oldBuiltin)) cancelPrep(oldBuiltin.id); delete state.baseName[name]; state.windows.delete(name); if (formState && formState.origName === name) { formState = null; els.form.replaceChildren(); } paintTools(); paintSave(); }, { class: 'danger' }),
+            button('Cancel', () => { confirmHost.hidden = true; remove.hidden = false; })));
+      }, { 'aria-label': 'Remove ' + name });
+      actions.append(remove);
+      card.append(h('div', { class: 'pt-tool-head' }, h('h3', { text: builtin ? builtin.name : showText(name) }), builtin && name !== builtin.default_server_name && h('span', { class: 'pt-chip mono', text: name }), h('span', { class: 'pt-chip source', text: builtin ? 'Wheelchair' : 'This project' }), h('span', { class: 'pt-chip', text: chip }), prepStatus === 'Ready' && h('span', { class: 'pt-chip pt-folder-good', role: 'status', text: prepStatus }), actions), confirmHost);
+      if (prepStatus && prepStatus !== 'Ready') card.append(h('p', { role: 'status', text: prepStatus }));
       if (builtin?.setup) card.append(setupLine(builtin));
       if (editable) {
         for (const [k, x] of p.extras) card.append(h('p', { class: 'hint' }, h('span', { class: 'mono', text: k + ': ' + JSON.stringify(x) }), ' (edit in the file)'));
@@ -689,20 +706,6 @@
       for (const key of myKeys) {
         if (!state.keys.includes(key)) card.append(h('p', { class: 'pt-warn', text: 'needs ' + key + ', not set on this machine' }));
       }
-      const actions = h('div', { class: 'actions' });
-      if (editable) actions.append(button('Edit', () => openForm(name), { 'aria-label': 'Edit ' + name }));
-      const confirmHost = h('div', { class: 'pt-confirm', hidden: true });
-      const remove = button('Remove', () => {
-        confirmHost.hidden = false;
-        remove.hidden = true;
-        confirmHost.replaceChildren(
-          h('p', { text: 'Remove ' + name + '? It goes away when you Save.' }),
-          h('div', { class: 'actions' },
-            button('Yes, remove ' + name, () => { if (state.loading) return; const oldBuiltin = findBuiltinForEntry(state.tools[name]); delete state.tools[name]; if (oldBuiltin && !hasBuiltin(oldBuiltin)) cancelPrep(oldBuiltin.id); delete state.baseName[name]; state.windows.delete(name); if (formState && formState.origName === name) { formState = null; els.form.replaceChildren(); } paintTools(); paintSave(); }, { class: 'danger' }),
-            button('Cancel', () => { confirmHost.hidden = true; remove.hidden = false; })));
-      }, { 'aria-label': 'Remove ' + name });
-      actions.append(remove);
-      card.append(actions, confirmHost);
       return card;
     }
 

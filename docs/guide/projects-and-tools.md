@@ -6,7 +6,7 @@ Projects give threads a place to work. Tools give agents extra capabilities.
 
 A project is a Git repository, a folder with version history; setting up an existing folder also checks its GitHub origin remote when present. A [multi-repo project](multi-repo.md) brings several repositories together.
 
-Source: `machine/service.js:2346`, `machine/lib/projects.js:414`, `machine/lib/projects.js:528`, `viewer/app/multi-repo.js:21`
+Source: `machine/service.js:2351`, `machine/lib/projects.js:414`, `machine/lib/projects.js:528`, `viewer/app/multi-repo.js:21`
 
 ### What can I see on the Projects page?
 
@@ -26,7 +26,7 @@ Source: `protocol/tools.md:3`, `machine/service.js:1099`, `machine/service.js:11
 
 Under Projects → Settings → Project tools, choose **Browse wheelchair tools** to see built-in tools such as MCP for Unity. Add a tool, then use the Save PR flow to add its entry to the project's `.mcp.json`; new threads get the change after the pull request is merged.
 
-Source: `machine/lib/builtin-tools.js:5`, `machine/lib/builtin-tools.js:24`, `viewer/pages/project-tools.js:423`, `viewer/pages/project-tools.js:456`, `viewer/pages/project-tools.js:1054`, `viewer/pages/project-tools.js:1090`, `machine/lib/project-tools.js:262`
+Source: `machine/lib/builtin-tools.js:5`, `machine/lib/builtin-tools.js:24`, `viewer/pages/project-tools.js:426`, `viewer/pages/project-tools.js:459`, `viewer/pages/project-tools.js:1057`, `viewer/pages/project-tools.js:1093`, `machine/lib/project-tools.js:262`
 
 ### Which agents get project tools?
 
@@ -38,7 +38,7 @@ Source: `machine/lib/project-mcp.js:9`, `protocol/tools.md:127`, `connectors/kim
 
 Put a tool's API key in the key settings for its machine. Set a project tool's secret key under Projects, the project's Settings tab, Project tools, **Keys on this machine**. A shared tool is offered to other projects from a selected shared tools project; set its key under Settings, Shared tools, **Shared keys on this machine**. Each machine has its own keys; a folder tool declares the key names it needs, and a tool missing a key is not offered. Do not put secrets in committed tool files. See the [key details](../../protocol/tools.md#keys).
 
-Source: `viewer/pages/projects.html:36`, `viewer/pages/project-tools.js:1147`, `viewer/pages/settings.js:3432`, `protocol/tools.md:101`, `protocol/tools.md:72`, `protocol/tools.md:89`, `protocol/tools.md:93`, `protocol/tools.md:95`
+Source: `viewer/pages/projects.html:36`, `viewer/pages/project-tools.js:1150`, `viewer/pages/settings.js:3432`, `protocol/tools.md:101`, `protocol/tools.md:72`, `protocol/tools.md:89`, `protocol/tools.md:93`, `protocol/tools.md:95`
 
 ### Can I share tools across projects?
 

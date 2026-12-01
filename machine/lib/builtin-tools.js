@@ -32,7 +32,7 @@ function listBuiltinTools() {
   return BUILTIN_TOOLS.map(({ prepare, ...descriptor }) => structuredClone(descriptor));
 }
 function getBuiltinTool(id) {
-  return listBuiltinTools().find(tool => tool.id === id);
+  return BUILTIN_TOOLS.find(tool => tool.id === id) || null;
 }
 async function prepareTool(tool, ctx, input) {
   if (!tool.prep) return { status: 200, body: { entry: structuredClone(tool.entry) } };

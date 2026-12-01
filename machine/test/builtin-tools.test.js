@@ -9,8 +9,9 @@ test('catalog exposes fresh JSON-safe Unity metadata', () => {
   assert.equal(Object.hasOwn(unity, 'prepare'), false);
   unity.match.args_include.push('changed'); unity.setup.text = 'changed';
   assert.equal(getBuiltinTool('unity').match.args_include.length, 1);
+  assert.equal(typeof getBuiltinTool('unity').prepare, 'function');
   assert.notEqual(listBuiltinTools()[0].setup.text, 'changed');
-  assert.equal(getBuiltinTool('missing'), undefined);
+  assert.equal(getBuiltinTool('missing'), null);
 });
 test('preparation validates id', async () => {
   for (const id of [undefined, null, '', 2, {}]) assert.deepEqual(await prepareBuiltinTool(id), { status: 400, body: { error: 'id is required' } });
