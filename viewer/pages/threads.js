@@ -115,7 +115,7 @@
       for (const item of items) {
         const member = threads.find(x => x.id === item.thread_id);
         if (member) { const child = row(member); child.classList.add('package-member'); if (member.archived) child.classList.add('package-archived'); child.querySelector('.sub').textContent = item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : (stages[member.id] || (member.done_card ? 'Done' : QUICK_STAGE[member.progress_stage]) || 'Idea'); list.append(child); }
-        else { const child = el('li', 'row package-member'); const top = el('div', 'top'); top.append(el('span', 'dotmark package-unopened-dot'), document.createTextNode(item.title)); child.append(top, el('div', 'sub', item.state === 'away' ? 'On another machine' : item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : item.state === 'stopped' ? 'Stopped' : 'Not started')); list.append(child); }
+        else { const child = el('li', 'row package-member'); const top = el('div', 'top'); top.append(el('span', 'dotmark package-unopened-dot'), document.createTextNode(item.title)); child.append(top, el('div', 'sub', item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : item.state === 'stopped' ? 'Stopped' : 'Not started')); list.append(child); }
       }
       li.append(list);
     }
