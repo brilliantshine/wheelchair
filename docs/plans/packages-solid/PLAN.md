@@ -1,6 +1,6 @@
 ---
 slug: packages-solid
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-11-30
 ---
 
@@ -39,6 +39,22 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 12 | Only a member owned by this hub sets an item's outcome; carried outcomes otherwise stay | A handed-off copy archived on the old hub says nothing about the live work elsewhere | review-round-2 |
 
 ## Spec
+
+How a package part's state is worked out once handoff can split a package across hubs
+(S1, S2):
+
+```mermaid
+flowchart TD
+  A[a roadmap item has a part thread] --> B{is that part's record on this hub and not handed off?}
+  B -- yes --> C[use its own record: open, merged or archived]
+  B -- no --> D{does the item carry a merge?}
+  D -- yes --> E[merged]
+  D -- no --> F{does the item carry an archive?}
+  F -- yes --> G[archived]
+  F -- no --> H[On another machine]
+  H --> I[merge poller asks GitHub for a merged pull request on its branch]
+  I -- found --> E
+```
 
 ### S1. Package links travel with a handoff
 
