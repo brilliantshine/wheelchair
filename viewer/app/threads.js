@@ -427,7 +427,7 @@ async function pressCommand(hub, thread, card, input) {
       status = await hub.client.commandStart(thread.machine, { id: card.id, thread_id: thread.id, command: card.command, cwd: thread.worktree });
       if (!require('./cards.js').validCommandStatus(status)) throw new Error('no answer');
     } catch (error) {
-      const detail = error.message === 'machine timeout' ? 'no answer' : (error.message || 'no answer');
+      const detail = error.machineAnswer ? error.message : 'no answer';
       throw appError(502, `Couldn't start it on ${thread.machine}: ${detail}. Try again.`);
     }
   }
@@ -440,8 +440,8 @@ async function press(hub, id, cardId, input, by) {
   require('./handoff.js').refuseFrozen(hub, thread);
   const card = thread.cards.find((item) => item.id === cardId && !item.replaced);
   if (!card) throw appError(404, 'card not found');
-  if (card.retracted_at) throw appError(422, 'this card was withdrawn');
   if (card.kind === 'command' && thread.archived) throw appError(409, 'thread is archived');
+  if (card.retracted_at) throw appError(422, 'this card was withdrawn');
   if (card.kind === 'command' && by === 'assistant') throw appError(403, 'a command to run needs you');
   if (by === 'assistant' && card.kind === 'sudo') throw appError(403, 'a root command needs you');
   const attribute = () => { if (by === 'assistant') card.answered_by = 'assistant'; else delete card.answered_by; };

@@ -131,7 +131,12 @@ class MachineClient {
     try {
       return await Promise.race([
         this.passThrough(machineName, '/v1/commands/start', 'POST', body, limit).then((result) => {
-          if (result.status !== 200) throw new Error(result.body?.error || 'no answer');
+          if (result.status !== 200) {
+            const detail = result.body?.error;
+            const error = new Error(typeof detail === 'string' && detail ? detail : 'no answer');
+            error.machineAnswer = true;
+            throw error;
+          }
           return result.body;
         }),
         new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('machine timeout')), limit); }),
