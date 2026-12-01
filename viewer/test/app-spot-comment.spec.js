@@ -582,13 +582,15 @@ test('inline drag clamps edges and switching selection preserves the draft', asy
   const { made } = await seed(); await open(page, made);
   const bodies = []; await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
   await page.getByRole('button', { name: 'Comment on a spot' }).click();
-  await dragInline(page, [0.5, 0.5], [-0.02, 0.3]);
+  await dragInline(page, [0.5, 0.5], [-0.02, -0.02]);
   await expect(page.locator('.spot-rect')).toBeVisible();
-  expect(await page.locator('.spot-rect').evaluate(n => n.style.left)).toBe('0%'); await page.locator('.spot-text').fill('Draft');
+  expect(await page.locator('.spot-rect').evaluate(n => n.style.left)).toBe('0%');
+  expect(await page.locator('.spot-rect').evaluate(n => n.style.top)).toBe('0%'); await page.locator('.spot-text').fill('Draft');
   await tapAt(page, 0.5, 0.5); await expect(page.locator('.spot-pin')).toBeVisible(); await expect(page.locator('.spot-text')).toHaveValue('Draft');
-  await dragInline(page, [0.2, 0.2], [1.02, 0.8]); await expect(page.locator('.spot-rect')).toBeVisible(); await expect(page.locator('.spot-text')).toHaveValue('Draft');
+  await dragInline(page, [0.2, 0.2], [1.02, 1.02]); await expect(page.locator('.spot-rect')).toBeVisible(); await expect(page.locator('.spot-text')).toHaveValue('Draft');
   await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
-  expect(bodies[0].text).toMatch(/at x=\d+\.\.599, y=\d+\.\.\d+: Draft$/);
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0].text).toMatch(/at x=\d+\.\.599, y=\d+\.\.899: Draft$/);
 });
 
 test('threshold, release without move, and return to start', async ({ page }) => {
