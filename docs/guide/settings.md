@@ -18,7 +18,7 @@ Source: `viewer/pages/settings.js:1243`, `viewer/pages/settings.js:1244`, `viewe
 
 Yes. A tier is a model level: **Light**, **Standard**, **Heavy** or **Critical**. Set models and role tiers under **Models**; **Escalation** offers **What steps up first**, **Highest effort**, **Highest tier** and **Ask me before**. Escalation changes apply to builds started afterwards.
 
-Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1346`, `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`, `viewer/pages/settings.js:1349`, `viewer/pages/settings.js:1350`
+Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1289`, `viewer/pages/settings.js:1314`, `viewer/pages/settings.js:1331`, `viewer/pages/settings.js:1346`, `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`, `viewer/pages/settings.js:1349`, `viewer/pages/settings.js:1350`
 
 ### Can I save capacity for leads?
 
