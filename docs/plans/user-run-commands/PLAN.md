@@ -1,6 +1,6 @@
 ---
 slug: user-run-commands
-status: approved
+status: implementing
 created: 2026-11-30
 ---
 
