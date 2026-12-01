@@ -24,7 +24,7 @@ Source: `viewer/app/balancer.js:109`, `viewer/app/balancer.js:149`, `viewer/app/
 
 The app chooses a model using the job's tier, provider order and available accounts on the thread's machine. A tier is a model level: **Light**, **Standard**, **Heavy** or **Critical**. Settings maps models to tiers and sets role preferences; the thread lead stays with its chosen provider.
 
-Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1289`, `viewer/pages/settings.js:1314`, `viewer/app/balancer.js:93`, `viewer/app/balancer.js:109`
+Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1289`, `viewer/pages/settings.js:1314`, `viewer/app/balancer.js:73`, `viewer/app/balancer.js:93`, `viewer/app/balancer.js:109`
 
 ### Where can I see agents and their terminals?
 
