@@ -94,6 +94,61 @@ test.describe('thread page layout', () => {
     await noSideScroll(page);
   });
 
+  test('phone: composer text box aligns with attach and send buttons and centers its text', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const made = await ctx.make({ cli: 'claude' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const msg = page.locator('#msg');
+    const attach = page.locator('#attach');
+    const send = page.locator('#send');
+    await expect(msg).toBeEnabled();
+
+    const [mb, ab, sb] = await Promise.all([msg.boundingBox(), attach.boundingBox(), send.boundingBox()]);
+    expect(Math.round(mb.height)).toBe(44);
+    expect(Math.round(ab.height)).toBe(44);
+    expect(Math.round(sb.height)).toBe(44);
+    expect(Math.abs(mb.y - ab.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(mb.y - sb.y)).toBeLessThanOrEqual(1);
+
+    const metrics = await msg.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      const pt = parseFloat(cs.paddingTop);
+      const pb = parseFloat(cs.paddingBottom);
+      const bt = parseFloat(cs.borderTopWidth);
+      const bb = parseFloat(cs.borderBottomWidth);
+      const lh = parseFloat(cs.lineHeight);
+      return { pt, pb, bt, bb, lh, h: el.getBoundingClientRect().height, r: cs.borderTopLeftRadius };
+    });
+    expect(metrics.pt).toBe(metrics.pb);
+    expect(Math.round(metrics.h - metrics.bt - metrics.bb - metrics.pt - metrics.pb)).toBe(Math.round(metrics.lh));
+    expect(await attach.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe(metrics.r);
+    expect(await send.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe(metrics.r);
+
+    // Multi-line input grows the box while keeping the buttons aligned to its bottom edge.
+    await msg.fill('line one\nline two\nline three');
+    const [mb2, ab2, sb2] = await Promise.all([msg.boundingBox(), attach.boundingBox(), send.boundingBox()]);
+    expect(mb2.height).toBeGreaterThan(44);
+    expect(Math.abs((mb2.y + mb2.height) - (ab2.y + ab2.height))).toBeLessThanOrEqual(1);
+    expect(Math.abs((mb2.y + mb2.height) - (sb2.y + sb2.height))).toBeLessThanOrEqual(1);
+
+    // Clearing returns the box to 44px aligned with the buttons.
+    await msg.fill('');
+    const mb3 = await msg.boundingBox();
+    expect(Math.round(mb3.height)).toBe(44);
+
+    // Even with no messages, the composer sticks to the bottom of the phone viewport.
+    const comp = await page.locator('#composer').boundingBox();
+    expect(Math.abs((comp.y + comp.height) - 844)).toBeLessThanOrEqual(1);
+    await noSideScroll(page);
+
+    // At desktop width, the regular composer stays at its two-row height without auto-growing.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const d1 = await msg.boundingBox();
+    await msg.fill('line one\nline two\nline three');
+    const d2 = await msg.boundingBox();
+    expect(Math.round(d2.height)).toBe(Math.round(d1.height));
+  });
+
   test('desktop: threads bar starts slightly wider and resizes within bounds with the mouse', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const made = await ctx.make({ cli: 'claude' });
