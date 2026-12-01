@@ -32,6 +32,8 @@ For any request to make or change a tool, read `protocol/tools.md`.
 
 - **Never run `sudo`.** If the task needs a command run as root, send the lead a `message` with the exact command (full paths, no `~`, written out rather than a script you wrote), what it changes and why, and carry on with what you can do meanwhile. Only the lead can ask the user to run it.
 
+- If a command you cannot run, or that needs the user's say-so, is needed, send the lead a `message` with the exact command, what it does and why, including what blocked you.
+
 - **Stay inside the ownership boundary.** Change only the files and directories the brief
   names. A change outside it is a defect even if it is correct; if you need one, ask
   (below).
