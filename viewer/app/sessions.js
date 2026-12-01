@@ -143,11 +143,12 @@ const SESSION_ROLES = new Set([
   'worker',
   'reviewer',
   'verifier',
+  'researcher',
 ]);
 
 const ALLOWED_START = {
-  lead: new Set(['mapper', 'designer', 'reviewer', 'sub-lead', 'verifier']),
-  'sub-lead': new Set(['worker', 'verifier']),
+  lead: new Set(['mapper', 'designer', 'reviewer', 'sub-lead', 'verifier', 'researcher']),
+  'sub-lead': new Set(['worker', 'verifier', 'researcher']),
 };
 
 // Spec §8: the machine's project-tool problems for a thread, shown as one "Project tools problem"
@@ -463,7 +464,7 @@ async function startSession(hub, thread, input) {
       ...(sessionEffort ? { effort: sessionEffort } : {}),
       permission_mode: settings.permission_mode,
       codex_mode: thread.project_lead ? 'sandboxed' : settings.codex_mode,
-      ...(settings.shared_tools_repo && ['lead', 'sub-lead', 'worker', 'verifier'].includes(role) && !thread.assistant && !thread.project_lead ? { shared_tools: { repo: settings.shared_tools_repo, candidates: settings.saved_dirs.filter(entry => entry.machine === thread.machine).map(entry => entry.path) } } : {}),
+      ...(settings.shared_tools_repo && ['lead', 'sub-lead', 'worker', 'verifier', 'researcher'].includes(role) && !thread.assistant && !thread.project_lead ? { shared_tools: { repo: settings.shared_tools_repo, candidates: settings.saved_dirs.filter(entry => entry.machine === thread.machine).map(entry => entry.path) } } : {}),
       role_layers: layers.text,
       verify_ref: input.verify_ref,
       base: input.base,
@@ -515,7 +516,7 @@ async function startSession(hub, thread, input) {
 // Reviewers and verifiers never post cards: the last assistant message of their turn is their
 // report, delivered to the session that started them as their result (Spec "Cards").
 async function deliverReport(hub, thread, target, payload) {
-  if (!['reviewer', 'verifier'].includes(target.role) || !target.started_by || target.finished) return;
+  if (!['reviewer', 'verifier', 'researcher'].includes(target.role) || !target.started_by || target.finished) return;
   const chat = require('./chat.js');
   let text = connectors.manifest(target.cli)?.report?.useHookText !== false ? String(payload['last-assistant-message'] || payload.payload?.last_assistant_message || '').trim() : '';
   if (!text) {
@@ -546,10 +547,17 @@ async function deliverReport(hub, thread, target, payload) {
   );
   target.finished = true;
   target.owes_reply = false; quiet.reset(thread, target);
+  let recipient = target.started_by;
+  if (target.role === 'researcher') {
+    const starter = thread.sessions.find(session => session.name === recipient);
+    if (starter && ['lead', 'sub-lead'].includes(starter.role) && !starter.live) {
+      recipient = [...thread.sessions].reverse().find(session => session.role === starter.role && session.live)?.name || recipient;
+    }
+  }
   return enqueue(
     hub,
     thread,
-    target.started_by,
+    recipient,
     `[wc:from ${target.name}] result: ${text}`,
     'result',
     false,
@@ -913,7 +921,7 @@ async function sessionRequest(hub, payload) {
     // Spec "Branches and checkouts": the mapper, designer, reviewers and the sub-lead run in the thread's
     // own worktree; a worker gets a branch cut from the thread's branch; a verifier checks the
     // thread's branch as it stands, commits not yet pushed included.
-    ...(['mapper', 'designer', 'reviewer', 'sub-lead'].includes(payload.role) ? { worktree: thread.worktree, branch: thread.branch } : {}),
+    ...(['mapper', 'designer', 'reviewer', 'sub-lead', 'researcher'].includes(payload.role) ? { worktree: thread.worktree, branch: thread.branch } : {}),
     base: payload.role === 'worker' ? thread.branch : undefined,
     verify_ref: payload.role === 'verifier' ? thread.branch : undefined,
     ...(payload.role === 'worker' && payload.replaces ? await replacedWorker(hub, thread, payload.replaces) : {}),
