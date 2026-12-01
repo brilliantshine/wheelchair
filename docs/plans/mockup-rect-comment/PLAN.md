@@ -1,6 +1,6 @@
 ---
 slug: mockup-rect-comment
-status: ready-for-review
+status: approved
 created: 2026-12-01
 ---
 
@@ -33,14 +33,35 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 6 | Skip starting a designer for mockups; style the selection rectangle to match the existing red spot-comment pin (`#e5484d` border with contrast outline and light translucent fill). | Only adds a simple selection box on the existing transparent overlay, which is a trivial visual addition. | defaulted |
 | 7 | On the full-size picture page in spot-comment mode, a single-pointer drag starting on the mockup draws a rectangle instead of panning. Pinch/two-finger drag, scroll-wheel zoom, zoom buttons, and dragging outside the mockup frame still move or zoom the view. | Matches the direct click-for-dot / drag-for-rectangle model with no extra toolbar toggle. | user |
 | 8 | Add Space+left-drag and middle-button drag panning on desktop in `picture-viewport.js` while spot mode is active. | Gives zoomed-in desktop users a way to pan when the mockup fills the viewport without cancelling spot mode and losing their draft. | review-round-1 |
-| 9 | Keep inline mockup cards scrollable and pinch-zoomable on phones: touch drag-select is enabled only on the full-size picture page, while desktop mouse/pen drag-select works on both inline cards and the full-size page (inline touch tap still places a dot). | Tall phone mockups in the thread would trap scrolling if inline `.spot-layer` used `touch-action: none`. | user |
+| 9 | Keep inline mockup cards scrollable and pinch-zoomable on phones: touch/pen drag-select is enabled only on the full-size picture page, while mouse drag-select works on both inline cards and the full-size page (inline touch/pen tap still places a dot). | Tall phone mockups in the thread would trap scrolling if inline `.spot-layer` used `touch-action: none`, and `touch-action: manipulation` governs both touch and pen on touch-screen devices. | user |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  Start["Spot-comment mode active"] --> Down["Pointer down on .spot-layer"]
+  Down --> CanStart{"canStart() ok and not pending?"}
+  CanStart -->|No| Ignore["Ignore (viewport pans or pinches)"]
+  CanStart -->|Yes| Allow{"Mouse or full-size page (touchDrag)?"}
+  Allow -->|No - inline touch/pen| InlineMove{"Moved >= 6 px or cancelled?"}
+  InlineMove -->|Yes| Scroll["Native scroll / pinch; keep prior selection"]
+  InlineMove -->|No - tap| Point["Store point (x, y) & show .spot-pin"]
+  Allow -->|Yes| Capture["Capture pointer on .spot-layer"]
+  Capture --> Cancel{"2nd pointer / pinch / redraw / cancel?"}
+  Cancel -->|Yes| Restore["Cancel drag; restore prior selection"]
+  Cancel -->|No| Up{"Release displacement >= 6 px?"}
+  Up -->|No| Point
+  Up -->|Yes| Area{"x1 == x2 and y1 == y2?"}
+  Area -->|Yes| Point
+  Area -->|No| Rect["Store rect (x1..x2, y1..y2) & show .spot-rect"]
+  Point --> Send["Send point comment"]
+  Rect --> SendRect["Send rectangle comment"]
+```
 
 ### 1. Shared spot-comment click-and-drag control (`viewer/pages/diagram.js`)
 
 - **Options:** Extend `WCDiagram.spot(host, after, spec, opts)` with two optional fields:
-  - `touchDrag` (boolean, default `false`): when `true` (used by `picture.js`), touch drags draw a rectangle; when `false` (inline cards in `thread.js`), touch taps (`< 6 px`) place a dot while touch drags leave native scrolling and pinch zoom alone.
+  - `touchDrag` (boolean, default `false`): when `true` (used by `picture.js`), all pointer types (mouse, touch, pen) draw a rectangle; when `false` (inline cards in `thread.js`), only mouse drags draw a rectangle while touch/pen taps (`< 6 px`) place a dot and touch/pen drags leave native scrolling and pinch zoom alone.
   - `canStart()` (function, optional): when present and returning `false`, `layer` ignores `pointerdown` (used by `picture.js` to prevent starting a spot drag during an active viewport pointer, pinch, or Space-pan).
 - **Draft state:** Each draft in `drafts` (keyed by `opts.key`) stores `selection`: `null`, `{ kind: 'point', x, y }`, or `{ kind: 'rect', x1, y1, x2, y2 }`, along with `active`, `text`, `pending`, `error`, `paint`, and `cancelDrag` (a cleanup hook for whichever `.spot-layer` currently holds an in-progress drag).
 - **DOM elements inside `.spot-layer`:** Keep `.spot-pin` for point selections and add `.spot-rect` (`div.spot-rect`, initially `hidden`) for rectangle selections.
@@ -53,9 +74,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
     - If `opts.canStart && !opts.canStart()`, return without starting a drag or capturing the pointer.
     - If `drag` is already active on `layer` from another `pointerId`, cancel `drag` (multi-touch takes over) and return.
     - Compute `(startX, startY)` from `(ev.clientX, ev.clientY)` (if `sx/sy` invalid, return).
-    - Determine `allowDrag = ev.pointerType !== 'touch' || !!opts.touchDrag`.
+    - Determine `allowDrag = ev.pointerType === 'mouse' || !!opts.touchDrag`.
     - Record `drag = { id: ev.pointerId, startClientX: ev.clientX, startClientY: ev.clientY, startX, startY, allowDrag, moved: false, rect: null }` and set `d.cancelDrag = cancelDrag`.
-    - Only when `allowDrag` is true, capture the pointer on `layer` immediately (`try { layer.setPointerCapture(ev.pointerId); } catch {}`). When `allowDrag` is false (touch on inline card), do not capture so browser scrolling and native pinch-zoom work normally.
+    - Only when `allowDrag` is true, capture the pointer on `layer` immediately (`try { layer.setPointerCapture(ev.pointerId); } catch {}`). When `allowDrag` is false (touch/pen on inline card), do not capture so browser scrolling and native pinch-zoom work normally.
   - On `layer` `pointermove`:
     - Ignore if `!drag || ev.pointerId !== drag.id || !layer.isConnected`.
     - If `!drag.allowDrag`: if `Math.hypot(ev.clientX - drag.startClientX, ev.clientY - drag.startClientY) >= 6`, cancel `drag` (user is scrolling, not tapping) and return.
@@ -72,6 +93,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
     - Else: compute clamped `(x, y)` at `(ev.clientX, ev.clientY)` and store `{ kind: 'point', x, y }`.
     - Clear `d.error = ''` and call `d.paint()`.
   - `discard()` calls `cancelDrag()` before deleting the draft and repainting.
+  - `send` click handler calls `if (d && d.cancelDrag) d.cancelDrag()` before checking `d.selection` and submitting, so no outstanding drag preview can race with submission.
 - **Visual rendering in `paint()`:**
   - `placed` is `d.selection !== null`. `onToggle(on, on && placed)` fires on changes to `(on, placed)` just as today.
   - When a live drag preview (`drag && drag.moved && drag.rect`) is active, hide `.spot-pin` and show `.spot-rect` for `drag.rect`.
@@ -88,12 +110,15 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ### 2. Full-size picture viewport cooperation (`viewer/pages/picture-viewport.js`, `viewer/pages/picture.js`)
 
-- Track `spaceHeld` via `window` `keydown`/`keyup` (`ev.code === 'Space'`, ignored while focus is inside `INPUT`/`TEXTAREA`/`SELECT`/`contentEditable`, reset on `window` `blur`) and clean up listeners in `destroy()`.
+- Track `spaceHeld` via `window` `keydown`, `keyup`, and `blur` (cleaned up in `destroy()`):
+  - On `keydown` with `ev.code === 'Space'` (and no meta/ctrl/alt): if focus is NOT inside `INPUT`/`TEXTAREA`/`SELECT`/`contentEditable`, call `ev.preventDefault()` (so a focused button such as "Cancel spot comment" does not activate on Space) and set `spaceHeld = true`.
+  - On `keyup` with `ev.code === 'Space'`: if `spaceHeld`, call `ev.preventDefault()` and set `spaceHeld = false` **regardless of current focus** (so moving focus into the textarea while holding Space never leaves `spaceHeld` stuck).
+  - On `window` `blur`: set `spaceHeld = false`.
 - Expose `canStartSpot()` (returns `pointers.size === 0 && !pinching && !spaceHeld`) on the viewport controller.
 - In `picture.js`, pass `touchDrag: true` and `canStart: () => viewport.canStartSpot()` into `WCDiagram.spot`.
 - In `viewportEl`'s `pointerdown`:
-  - Accept primary mouse button (`ev.button === 0`), middle mouse button (`ev.button === 1`), or touch/pen.
-  - Record `onSpot: Boolean(getSpotActive && getSpotActive() && ev.target && ev.target.closest && ev.target.closest('.spot-layer') && !(ev.pointerType === 'mouse' && (ev.button === 1 || spaceHeld)))` on the pointer entry in `pointers`.
+  - Accept primary mouse button (`ev.button === 0`), middle mouse button (`ev.button === 1`), or touch/pen. For middle mouse button (`ev.pointerType === 'mouse' && ev.button === 1`), call `ev.preventDefault()` (and prevent default on `mousedown` button `1` / `auxclick` button `1` on `viewportEl`) to suppress browser autoscroll/paste.
+  - Record `button: ev.button` and `onSpot: Boolean(getSpotActive && getSpotActive() && ev.target && ev.target.closest && ev.target.closest('.spot-layer') && !(ev.pointerType === 'mouse' && (ev.button === 1 || spaceHeld)))` on the pointer entry in `pointers`.
   - When `pointers.size === 2`, enter `pinching = true`, set `suppressNextClick = true`, `basePinch()`, and capture both `pinchIds` on `viewportEl` (stealing capture from `.spot-layer` and firing `lostpointercapture` to cancel any in-progress rectangle preview in either finger order).
 - In `viewportEl`'s `pointermove`:
   - For mouse pointers, check `(ev.buttons & (p.button === 1 ? 4 : 1)) === 0` before ending.
@@ -115,7 +140,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
     - `background: rgba(229, 72, 77, 0.14);`
     - `box-shadow: 0 0 0 calc(1px * var(--spot-inv-scale, 1)) rgba(255, 255, 255, 0.9);`
 - In `viewer/pages/picture.css`:
-  - Add `.picture-viewport .spot-layer { touch-action: none; }` so touch drag-select works on the full-size picture page (where `.picture-viewport` already owns `touch-action: none` and handles two-finger pinch).
+  - Add `.picture-viewport .spot-layer { touch-action: none; }` so touch/pen drag-select works on the full-size picture page (where `.picture-viewport` already owns `touch-action: none` and handles two-finger pinch).
 
 ### 4. Protocol and user guide updates
 
@@ -136,11 +161,11 @@ Both specs already run in both Chromium and Firefox via `viewer/test/firefox-spe
     - Dragging out and back to the same starting mockup pixel places a dot rather than a zero-area rectangle.
     - Switching between dot and rectangle (click after drag, drag after click) replaces the selection while preserving typed comment text.
     - A card redraw while a pointer drag is in progress cancels the drag cleanly without leaking listeners or losing the previously committed selection and draft text.
-    - On an inline mockup card, a touch tap places a dot while a touch drag (`>= 6 px`) does not draw a rectangle or overwrite an existing selection (and `.spot-layer` keeps `touch-action: manipulation`).
+    - On an inline mockup card on a phone viewport, a touch tap places a dot while a touch drag (`>= 6 px`) starting on the active `.spot-layer` scrolls the thread (`scrollTop` changes) and does not draw a rectangle or overwrite an existing selection (and `.spot-layer` keeps `touch-action: manipulation`).
     - Dragging a rectangle on the full-size picture page sends the expected rectangle comment.
 - In `viewer/test/app-picture-zoom.spec.js`:
   - Update the spot-mode hint assertions to the new hint strings.
-  - Update the spot-mode drag test: dragging on the mockup in spot mode draws a rectangle without panning the viewport (including when zoomed in, on desktop mouse and phone touch using trusted touch gestures where supported); dragging on the viewport background outside the mockup frame, Space+left-drag, or middle-button drag on desktop still pans without placing a dot or rectangle; two-finger pinch in spot mode (starting on the mockup OR starting on the viewport background with the second finger on the mockup) zooms and cancels any drag without placing a mark; Cancel discards the rectangle; double-click still does not zoom.
+  - Update the spot-mode drag test: dragging on the mockup in spot mode draws a rectangle without panning the viewport (including when zoomed in, on desktop mouse and phone touch using trusted touch gestures where supported); dragging on the viewport background outside the mockup frame, Space+left-drag (even while the "Cancel spot comment" button has focus), or middle-button drag on desktop still pans without placing a dot or rectangle or cancelling spot mode; two-finger pinch in spot mode (starting on the mockup OR starting on the viewport background with the second finger on the mockup) zooms and cancels any drag without placing a mark; Cancel discards the rectangle; double-click still does not zoom.
 
 ### 6. Non-goals
 
@@ -155,6 +180,8 @@ npm --prefix viewer run test:browser -- app-spot-comment.spec.js app-picture-zoo
 node --test machine/test/name-guard.test.js
 ```
 
+Protocol review check (`CONTRIBUTING.md:97`): confirm `protocol/app/lead.md` and `protocol/app/designer.md` agree on both `at x=<x>, y=<y>` and `at x=<x1>..<x2>, y=<y1>..<y2>` location lines and pass them verbatim.
+
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
@@ -163,7 +190,8 @@ node --test machine/test/name-guard.test.js
 ## Check Once Built
 
 | # | What to check | Round |
-|---|---------------|-------|
+|---|---|---|
+| 1 | Verify middle-button drag panning in spot mode on the full-size picture page pans cleanly in both Chromium and Firefox without triggering browser autoscroll or paste (`viewer/pages/picture-viewport.js`). | review-round-2 |
 
 ## Review Rounds
 
@@ -175,7 +203,7 @@ node --test machine/test/name-guard.test.js
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
-| intent | major | Inline mockup cards on phones trap scrolling if `.spot-layer` sets `touch-action: none` (`viewer/pages/thread.css:476`, `diagram.js:78-94`). | `user-decision` | Collin picked touch drag on full-size only (Decision 9); inline keeps `touch-action: manipulation` and mouse/pen drag only (Spec §1, §3, §5). |
+| intent | major | Inline mockup cards on phones trap scrolling if `.spot-layer` sets `touch-action: none` (`viewer/pages/thread.css:476`, `diagram.js:78-94`). | `user-decision` | Collin picked touch drag on full-size only (Decision 9); inline keeps `touch-action: manipulation` and mouse drag only (Spec §1, §3, §5). |
 | intent | minor | Desktop loses drag-to-pan in spot mode when zoomed in and mockup fills viewport (`picture-viewport.js:73-78`). | `upheld` | Added Space+left-drag and middle-button drag panning in spot mode (Decision 8, Spec §2). |
 | intent | minor | Temporary `window` listeners + delayed `setPointerCapture` is more complex than capturing on `layer` at `pointerdown`. | `upheld` | Simplified Spec §1 to `layer`-only pointer listeners with `setPointerCapture` on `pointerdown` and `lostpointercapture` cleanup. |
 | intent | minor | Textarea placeholder and aria-label stay point-only (`diagram.js:119`). | `upheld` | Updated Spec §1 to use spot-or-area placeholder and aria-label. |
@@ -192,11 +220,24 @@ node --test machine/test/name-guard.test.js
 
 ### Round 2 — 2026-12-01
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 1:**
-- Inline phone touch behavior (Decision 9, Spec §1, §2, §3, §5): kept `touch-action: manipulation` on inline `.spot-layer` so phones keep scrolling and native pinch-zoom (tap places a dot; mouse/pen drag draws a rectangle), and added `opts.touchDrag: true` + `.picture-viewport .spot-layer { touch-action: none; }` for full-size phone touch drag-select.
+- Inline phone touch behavior (Decision 9, Spec §1, §2, §3, §5): kept `touch-action: manipulation` on inline `.spot-layer` so phones keep scrolling and native pinch-zoom (tap places a dot; mouse drag draws a rectangle), and added `opts.touchDrag: true` + `.picture-viewport .spot-layer { touch-action: none; }` for full-size phone touch drag-select.
 - Simplified `diagram.js` pointer handling (Spec §1): `layer`-only listeners with `setPointerCapture` on `pointerdown`, `lostpointercapture` cleanup, `d.cancelDrag` teardown on card redraw, and release-displacement threshold check in `pointerup`.
 - Desktop pan escape in spot mode (Decision 8, Spec §2): added Space+left-drag and middle-button drag panning and `canStartSpot()` guard against background-started pinches.
 - Updated textarea placeholder/aria-label, inline coarse-pointer hint, `docs/guide/` and `docs/guide/README.md` coverage, `app-spot-comment.spec.js:325` pan setup, trusted touch drag test, and Spec §7 validation commands (`npm --prefix viewer run test:browser -- ...` and `node --test machine/test/name-guard.test.js`).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+| intent | minor | Space+drag did not call `preventDefault()` on Space, so releasing Space while "Cancel spot comment" has focus would exit spot mode (`picture.js:99`, `diagram.js:142-144`). | `upheld` | Updated Spec §2 to call `ev.preventDefault()` on Space `keydown`/`keyup` when not in an editable field, and added test coverage in Spec §5. |
+| intent | minor | `allowDrag = ev.pointerType !== 'touch' \|\| !!opts.touchDrag` allowed pen drag on inline cards despite `touch-action: manipulation` (`thread.css:476`). | `upheld` | Changed Spec §1 to `allowDrag = ev.pointerType === 'mouse' \|\| !!opts.touchDrag` (mouse-only on inline cards; all pointers on full-size). |
+| intent | minor | Check once built: middle-button drag panning should suppress browser autoscroll/paste (`picture-viewport.js:155-156`). | `check-once-built` | Added `preventDefault()` for middle-button `pointerdown`/`mousedown`/`auxclick` in Spec §2 and added Check Once Built #1. |
+| mechanics | major | During a replacement drag, Send remains enabled and could submit previous coordinates (`diagram.js:165`). | `downgraded` | Downgraded to `minor` (`realism.md`): with pointer capture on `.spot-layer`, a single pointer cannot click Send mid-drag; requires simultaneous keyboard or second-finger activation. Still fixed in Spec §1 by calling `d.cancelDrag()` at the start of Send. |
+| mechanics | minor | Space focus guard on `keyup` could leave `spaceHeld` stuck if focus moved into the textarea while Space was held. | `upheld` | Updated Spec §2 to clear `spaceHeld` on Space `keyup` regardless of focus. |
+| mechanics | minor | Middle-drag move handler read `p.button` without `pointerdown` storing `button: ev.button` (`picture-viewport.js:159`). | `upheld` | Updated Spec §2 `pointerdown` to store `button: ev.button` on the pointer entry. |
+| mechanics | minor | Inline phone touch test should observe actual page scroll from a touch drag starting on the active `.spot-layer`. | `upheld` | Updated Spec §5 to require asserting `scrollTop` changes on a touch drag starting on the active inline `.spot-layer`. |
+| mechanics | minor | Spec §7 omitted the required review of rendered protocol text and lead-to-designer handoff (`CONTRIBUTING.md:97`). | `upheld` | Added protocol review check to Spec §7. |
 
 ## Prior Work
 
@@ -214,3 +255,4 @@ node --test machine/test/name-guard.test.js
 - 2026-12-01: Q1 settled by user (drag draws a rectangle in spot mode). Checked `session leads` before setting `ready-for-review`: no overlapping threads.
 - 2026-12-01: Round 1 triaged (14 findings: 13 upheld, 1 user-decision). Applied 12 fixes and posted question card for inline phone touch drag behavior.
 - 2026-12-01: Collin picked "Touch drag on full-size only" (Decision 9). Applied remaining Round 1 fixes and starting Round 2 review.
+- 2026-12-01: Round 2 clean (0 upheld blocking/major; 1 downgraded major -> minor, 6 upheld minor, 1 check-once-built). Added Mermaid diagram, set `status: approved`. Ready check passed (`session list` ok, `project_tools.problems` empty, `codex/preflight.sh` fresh with 52h remaining).
