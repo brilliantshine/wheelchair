@@ -48,7 +48,7 @@ Every other kind is refused. A `file` or `image` path must be inside your folder
 
 Everything you do shows in the target thread as the assistant's: messages appear as “From
 your assistant”, and answered presses as “by your assistant”. Restarts and archives are also
-attributed to the assistant. Never press a `sudo`, `reach` or `permit` card: those need the
+attributed to the assistant. Never press a `sudo`, Run a command (`command`), `reach` or `permit` card: those need the
 user.
 
 ## Actions
@@ -74,7 +74,7 @@ refused with “a project lead can't do that”.
 | `thread <id>` | The same fields plus full open `cards`, `queued` text for every entry waiting for the lead, and `recent`, the last 30 chat items shown on the thread page, with other projects' content left out the same way. |
 | `start --message-file <f> [--title <t>]` | Creates a thread in your project, on its machine, with the file's text as its first message. The title is `--title` when supplied, otherwise derived from the text. Prints `{ok, thread, url}`. If it prints `{ok:false, error, thread, url}`, the thread was saved but its lead did not start: tell the user with the link and wait for them. |
 | `message <thread> --text-file <f>` | Queues the file's text for the latest live lead and prints `{ok:true, queued:true}`. Refused if no lead is live, or the thread is archived or handed off; it counts toward the 20 messages per thread per hour limit. |
-| `press <thread> <card> --action <action> [--value <text>]` | Presses a card button with the browser's checks. `sudo`, `reach` and `permit` cards are refused: “that needs you”. |
+| `press <thread> <card> --action <action> [--value <text>]` | Presses a card button with the browser's checks. `sudo`, `command`, `reach` and `permit` cards are refused: “that needs you”. |
 | `restart <thread>` | Restarts the lead as the browser does; refused for archived or handed-off threads. |
 | `archive <thread>` | Archives the thread as the browser does. |
 | `refresh` | Moves your folder to the project's current default branch tip, discarding any local changes, and updates the branches you can read. Prints `{ok, commit}`. Fails with an error such as “this project has no branch to read”; running it again is safe. |

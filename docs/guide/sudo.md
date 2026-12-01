@@ -1,6 +1,20 @@
-# Root commands
+# Commands you run
 
-Some tasks need a root command, a command with administrator privileges. You decide whether to run each request.
+Some tasks need you to run a command. A root command has administrator privileges; an ordinary command runs as your normal user. You decide whether to run each request.
+
+### How does an agent ask me to run an ordinary command?
+
+The lead can post a Run a command card when an agent cannot run a command itself or needs your say-so. The card shows the command, what it does and why it is needed. Workers and sub-leads ask the lead to bring the request to you.
+
+Source: `protocol/app/lead.md:1001`, `protocol/app/lead.md:1003`, `protocol/app/worker.md:35`, `protocol/app/sub-lead.md:151`
+
+### What can I do with a Run a command card?
+
+A waiting card appears under Needs you. Choose Run to see “Run it now?”, then choose Yes, run it or Cancel. You can also choose Decline or Talk about it. The lead can withdraw a waiting card, and the assistant cannot press it for you.
+
+The command runs on the thread's machine in its checkout as your normal user, not root, with no input and for at most 10 minutes. Anything it leaves running in its own process group is stopped when it ends. The card shows Running, then Ran: exit N with the output, or Failed; long output is marked Output cut. If Run cannot reach the machine, the card says so and stays waiting so you can try again.
+
+Source: `protocol/app/lead.md:1001`, `protocol/app/lead.md:1005`, `protocol/app/assistant.md:72`
 
 ### How does an agent ask to run a root command?
 

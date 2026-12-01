@@ -16,13 +16,13 @@ Source: `viewer/pages/settings.js:1243`, `protocol/app/lead.md:363`, `protocol/a
 
 For quick to be recorded as passed, a passing result must name the checked commit, the done version, the commit reported as finished, may differ only in plan documents, and no surviving gap may have been pushed as it is. Otherwise the done card, the box reporting finished work, explains the limitation. Quick and skip normally omit Check it yourself and are left for you to merge.
 
-Source: `protocol/app/lead.md:164`, `protocol/app/lead.md:165`, `protocol/app/lead.md:170`, `protocol/app/lead.md:176`, `protocol/app/lead.md:181`, `protocol/app/lead.md:183`, `protocol/app/lead.md:184`, `protocol/app/lead.md:185`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:90`, `protocol/app/sub-lead.md:248`, `protocol/app/sub-lead.md:254`, `protocol/app/sub-lead.md:313`, `protocol/app/lead.md:623`, `viewer/app/auto-merge.js:30`
+Source: `protocol/app/lead.md:164`, `protocol/app/lead.md:165`, `protocol/app/lead.md:170`, `protocol/app/lead.md:176`, `protocol/app/lead.md:181`, `protocol/app/lead.md:183`, `protocol/app/lead.md:184`, `protocol/app/lead.md:185`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:90`, `protocol/app/sub-lead.md:250`, `protocol/app/sub-lead.md:256`, `protocol/app/sub-lead.md:315`, `protocol/app/lead.md:623`, `viewer/app/auto-merge.js:30`
 
 ### What happens when verification finds a gap?
 
 The build team fixes gaps and checks again, recording repair attempts in the plan. A gap surviving two fix attempts comes to you for a decision. In lighter plan modes suitable hardening can be deferred, but failed required validation and items you pulled back must be fixed; the done card identifies work pushed as it is.
 
-Source: `protocol/app/sub-lead.md:339`, `protocol/app/sub-lead.md:373`, `protocol/app/sub-lead.md:368`, `protocol/app/lead.md:530`, `protocol/app/lead.md:534`, `protocol/app/lead.md:601`
+Source: `protocol/app/sub-lead.md:341`, `protocol/app/sub-lead.md:375`, `protocol/app/sub-lead.md:370`, `protocol/app/lead.md:530`, `protocol/app/lead.md:534`, `protocol/app/lead.md:601`
 
 ### What is Check it yourself?
 
