@@ -92,3 +92,26 @@ Protocol check: T4 rendered `coordinator.md` and `lead.md` and read that the Imp
 - Accepted Risks in PLAN.md stand.
 
 ## Remediation rounds
+
+### Remediation 1 — 2026-11-30
+
+Verification attempt 1 (gemini-4-neon) on `fb580f6d` found 2 gaps (REMEDIATION-1.md):
+
+| Gap | Fix | Task / lane | Evidence |
+|-----|-----|-------------|----------|
+| Sidebar showed "Not started" for a merged or archived part with no record here | `viewer/pages/threads.js:118` adds Merged/Archived after the away case | R1, light / gpt-6-luna | `app-packages.spec.js` "away packages and collapse survive reload" asserts both labels and "2 of 3 done"; fails on the old line |
+| Guide `Source:` references shifted by this branch's edits | `docs/guide/*.md` Source lines updated; new package answers given file:line refs | R2, standard / gpt-6.1-terra | report `reports/R2.md`; scout mapped all 173 base refs into changed files through the hunk offsets, and none are stale |
+
+Re-run on `4bbf7b88`:
+
+`node --test …` (the seven Spec files), exit 0:
+
+```text
+# tests 209
+# pass 209
+# fail 0
+```
+
+`npm --prefix viewer run test:browser -- app-packages.spec.js app-threads.spec.js app-handoff.spec.js`: first run 201 passed, 1 failed — `app-handoff.spec.js:21` "export reason, confirmation and filename", `desktopLayout.gap` 12.875 > 1 (measured immediately after a viewport resize on an ordinary thread). The same assertion failed transiently in T1's run before any page change (`reports/T1.md:614`). `app-handoff.spec.js` re-run three times alone: 17 passed + 1 failed (same test), 18 passed, 18 passed. Recorded as a layout-timing flake, not touched by this branch's package code; the verifier is asked to check it against the comparison commit.
+
+Pre-existing guide references that already pointed at blank or unrelated lines at the base (e.g. `docs/guide/threads.md:53`, `docs/guide/handoffs.md:45`) were shifted with the code but not rewritten.
