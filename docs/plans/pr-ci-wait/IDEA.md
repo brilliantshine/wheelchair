@@ -1,6 +1,6 @@
 ---
 slug: pr-ci-wait
-status: draft
+status: confirmed   # draft | confirmed
 mode: thorough
 created: 2026-12-01
 ---
