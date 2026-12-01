@@ -696,6 +696,8 @@ button.danger { color: var(--bad-text); }
   .pt-tools-section > .actions button { flex: 1; min-height: 38px; }
   #pt-browse-builtin { flex-direction: column; gap: 2px; }
   .pt-browse-label { white-space: nowrap; }
+  .pt-tool-head { gap: 4px 6px; }
+  .pt-tool-head .pt-chip { padding: 2px 6px; }
   .pt-tool-actions { width: 100%; margin: 4px 0 0; }
   .pt-tool-actions button { min-height: 30px; }
 }
