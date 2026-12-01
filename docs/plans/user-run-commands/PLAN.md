@@ -293,6 +293,7 @@ Write these tests and run:
 | The outcome route does not check that the reporting machine is the one that started the command | Needs one of Collin's own registered machines to forge a callback: tampering, a rare path (`realism.md`) | review-round-1 |
 | Restart cleanup may signal a process-group id reused after a reboot | Needs a reboot while a command runs plus id reuse (rare path, `realism.md`) | review-round-5 |
 | A service crash between spawning the command and saving its process group leaves a command restart cannot stop | A crash inside a sub-second window (rare path, `realism.md`) | review-round-2 |
+| The machine's start endpoint accepts a whitespace-only command | Only the hub calls it, and the hub's card check already refuses a command that is empty after trim: malformed input the source never writes (rare path, `realism.md`) | verification-1 |
 
 ## Review Rounds
 
@@ -453,3 +454,4 @@ Build accepted: approval 0b0440f8-1d78-4e9c-9804-7b96d6dd63ac
 - 2026-12-01 — Choice: T5, docs/guide/sudo.md and docs/guide/threads.md: added Source references beyond the four named (views.js:148 for Needs you, more thread.js / threads.js / cards-lead.md lines).
 - 2026-12-01 — Choice: T5, docs/guide/assistant-and-project-lead.md: added Run a command wording with no new Source line.
 - 2026-12-01 — T5 accepted (band: scout): first pass left several thread.js references unshifted, marked pre-existing although their base lines supported the claim; sent back by message with the list, fixed in 148be9eb. Sub-lead spot-checked 4 moved refs (base text = new text) and re-ran protocol-rules 52/52. Also added the `lib/commands.js` row to machine/AGENTS.md at my request.
+- 2026-12-01 — Verification attempt 1 (claude + gpt verifiers) on 2712bbc7: FAIL. 1 rare path accepted (whitespace-only command at the machine); 7 gaps sent to the lead for per-gap answers.
