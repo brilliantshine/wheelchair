@@ -138,3 +138,11 @@ Captured and inspected all 3 phone states against approved v2 mockups (`mockup-p
   - `node --check viewer/pages/thread.js` → `exit 0`
   - `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-verification-options.spec.js` → `92 passed, 4 skipped` (Chromium + Firefox, after R3-1)
   - `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-thread-header-menu.spec.js` → `56 passed` (Chromium + Firefox, after R3-2)
+
+### Remediation 4 (from pre-push full run 1 on `eeaf708f552a9f7687b2c7f7f9b8891b0d1875cb`)
+
+- **R4-1 (`claude-sonnet-5-5`, merged `2e834036b`):**
+  - **Full-run failure in `viewer/test/app-spot-comment.spec.js:67` (`taps at the far corner are clamped to the mockup edge`):** `document.elementFromPoint` at the far corner hit sticky `.spot-box` (`550.2..724`) instead of `.spot-layer` (`150.8..693.8`). On merge-base `69dc43d49`, `.spot-box` already covered the mockup (`185.5..728.5`), and the test only passed because the far corner (`728.3`) happened to land 4px below `.spot-box`; the shorter phone header shifted the centred mockup up ~35px so the corner landed inside `.spot-box`.
+  - Updated `viewer/test/app-spot-comment.spec.js:73-78` to scroll `.spot-layer`'s bottom edge 8px clear of `.spot-box` and assert `document.elementFromPoint(corner.x, corner.y)` hits `.spot-layer` before clicking, keeping all x/y assertions unchanged. `viewer/pages/thread.css` was left unchanged (no `docs/guide/` line-citation shift).
+- **Remediation 4 validation:**
+  - `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-spot-comment.spec.js viewer/test/app-thread-header-menu.spec.js` → `104 passed (1.0m)` (Chromium + Firefox, after R4-1)
