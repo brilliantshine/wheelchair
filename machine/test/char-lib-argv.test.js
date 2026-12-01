@@ -25,3 +25,11 @@ test('Pi aside launches with complete fork and resume argument lists', async () 
     }
   } finally { if (previous.PI_ARG_LOG === undefined) delete process.env.PI_ARG_LOG; else process.env.PI_ARG_LOG = previous.PI_ARG_LOG; process.env.PATH = previous.PATH; }
 });
+
+test('Codex researcher launches read-only in both modes', () => {
+  const { command } = require('../../connectors/codex/machine');
+  for (const codex_mode of ['sandboxed', 'unrestricted']) {
+    const result = command({ role: 'researcher' }, { name: 'wc-test', codex_mode }, '/work');
+    assert.deepEqual(result.argv.slice(0, 5), ['codex', '-s', 'read-only', '-a', 'never']);
+  }
+});

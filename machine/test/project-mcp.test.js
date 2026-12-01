@@ -22,7 +22,7 @@ test('missing file preserves both adapters and roles', async () => {
   const { mcp, warnings } = await readProjectMcp(await fixture());
   assert.equal(mcp, null); assert.deepEqual(warnings, []);
   for (const adapter of [claude, agy]) assert.deepEqual(command(adapter, mcp, true), adapter.command({}, session, '/work', base));
-  assert.deepEqual([...TOOL_ROLES], ['lead', 'sub-lead', 'worker', 'verifier']);
+  assert.deepEqual([...TOOL_ROLES], ['lead', 'sub-lead', 'worker', 'verifier', 'researcher']);
 });
 test('valid servers enabled for worker and disabled for reviewer', async () => {
   const { mcp, warnings } = await readProjectMcp(await fixture(JSON.stringify({ mcpServers: good })));

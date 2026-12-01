@@ -17,6 +17,7 @@ const lead = (children, rounds = { review: {} }) => ({ thread_id: 'a', thread_ti
 for (const [label, viewport] of Object.entries(VIEWPORTS)) {
   test.describe(label, () => {
     test.use({ viewport });
+    test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
     const serve = async (page, getLead) => { await page.route('**/api/agents', route => route.fulfill({ json: { leads: [getLead()], machines: [] } })); };
     const open = async (page, getLead, tail = '') => { await serve(page, getLead); await openPage(page, context, `/app/agents?lead=a${tail}`); await page.getByRole('button', { name: /Show \d+ finished/ }).click(); };
 
@@ -40,6 +41,13 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await expect(vdeck).toContainText('×2'); await expect(vdeck.locator('.agents-sq')).toHaveCount(0);
       await expect(page.locator('[data-session="w1"]')).not.toHaveClass(/agents-deck/);
       await expect(page.locator('[data-session="live-r"]')).not.toHaveClass(/agents-deck/);
+    });
+
+    test('a researcher is badged RS, not the reviewer R', async ({ page }) => {
+      await serve(page, () => lead([node('res1', 'researcher', 1, { live: true, state: 'working', finished_at: null })]));
+      await openPage(page, context, '/app/agents?lead=a&agent=res1');
+      await expect(page.locator('.agents-side h2')).toHaveText('researcher res1');
+      await expect(page.locator('.activity-center-text')).toHaveText('RS');
     });
 
     test('Hide finished agents on shows no decks', async ({ page }) => {

@@ -44,6 +44,7 @@
     ['verifier', 'Checker', 'Checker', 'checkers', 'checker'],
     ['mapper', 'Mapper', 'Mapper', 'mappers', 'mapper'],
     ['designer', 'Designer', 'Designer', 'designers', 'designer'],
+    ['researcher', 'Researcher', 'Researcher', 'researchers', 'researcher'],
   ];
   const roleInfo = (role) => ROLES.find((r) => r[0] === role) || ROLES[2];
   const SAVED = 'Saved, applies to new sessions';
@@ -1029,7 +1030,7 @@
 
   const AGENT_ROLES = [
     ['lead', 'Leads'], ['sub-lead', 'Sub-leads'], ['reviewer', 'Plan reviewers'], ['verifier', 'Checker'],
-    ['mapper', 'Code mapping'], ['designer', 'Mockups'],
+    ['mapper', 'Code mapping'], ['designer', 'Mockups'], ['researcher', 'Research'],
     ['scout', 'Scout', "Runs on the lead's or sub-lead's provider"],
     ['scout-heavy', 'Scout for bigger changes', "Runs on the sub-lead's provider"],
   ];
@@ -1681,7 +1682,7 @@
 
   // ---------------------------------------------------------------- Lessons learned (written by agents)
 
-  const LESSON_PLURAL = { lead: 'leads', 'sub-lead': 'sub-leads', worker: 'workers', reviewer: 'reviewers', verifier: 'verifiers', mapper: 'mappers', designer: 'designers' };
+  const LESSON_PLURAL = { lead: 'leads', 'sub-lead': 'sub-leads', worker: 'workers', reviewer: 'reviewers', verifier: 'verifiers', mapper: 'mappers', designer: 'designers', researcher: 'researchers' };
   const isLessons = (id) => typeof id === 'string' && id.startsWith('lessons:');
   const lessonList = (role) => (data.lessons && data.lessons[role]) || [];
 
@@ -2715,7 +2716,7 @@
           h('input', { type: 'checkbox', id: 'bal-save-lead', checked: !!balDraft.save_for_leads, 'aria-label': reserveLabel, onchange: (ev) => { balDraft.save_for_leads = ev.target.checked; } })),
         numField('margin', 'Keep for leads (%)', texts.margin, 100),
         h('div', { class: 'row-line' }, h('div', { class: 'what' }, h('span', { text: texts.held })),
-          h('div', { class: 'ctl' }, [['worker', 'Workers'], ['reviewer', 'Reviewers'], ['verifier', 'Verifiers'], ['mapper', 'Mappers'], ['designer', 'Designers']].map(([role, label]) =>
+          h('div', { class: 'ctl' }, [['worker', 'Workers'], ['reviewer', 'Reviewers'], ['verifier', 'Verifiers'], ['mapper', 'Mappers'], ['designer', 'Designers'], ['researcher', 'Researchers']].map(([role, label]) =>
             h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'bal-held-' + role, checked: balDraft.held_back[role], 'aria-label': label, onchange: (ev) => { balDraft.held_back[role] = ev.target.checked; } }), h('span', { text: label })))))),
       h('div', { class: 'actions' }, save), boxNote());
     return h('div', { class: 'models balance' }, settingsBox);

@@ -93,7 +93,8 @@ test('screen lifecycle and isolation', async () => {
 });
 test('route rejects reviewer, invalid size and unavailable tmux', async () => {
   const f = await fixture(); try {
-    f.a.role = 'reviewer'; assert.equal((await f.call('bad', ['bad'])).status, 403); f.a.role = 'worker';
+    f.a.role = 'reviewer'; assert.equal((await f.call('bad', ['bad'])).status, 403);
+    f.a.role = 'researcher'; assert.deepEqual(await f.call('bad', ['bad']), { status: 403, body: { error: 'researchers cannot use screens' } }); f.a.role = 'worker';
     assert.equal((await f.call('start', ['--size', '2561x300'])).status, 400);
     f.service.liveTmux = () => null; assert.equal((await f.call('start')).status, 422);
     f.service.liveTmux = () => new Set(); assert.equal((await f.call('start')).status, 409);

@@ -109,7 +109,7 @@ test('placement ranks accounts and respects provider policy', async (t) => {
       const excluded = await choose(hub, { machine: 'hub' }, role, 'top', { not_provider: 'gpt' });
       assert.equal(excluded.provider, 'gpt'); assert.match(excluded.note, /gpt/);
     }
-    for (const role of ['lead', 'sub-lead', 'mapper', 'designer']) for (const flag of ['provider', 'not_provider']) await assert.rejects(choose(hub, { machine: 'hub' }, role, 'top', { [flag]: 'gpt' }), { status: 400 });
+    for (const role of ['lead', 'sub-lead', 'mapper', 'designer', 'researcher']) for (const flag of ['provider', 'not_provider']) await assert.rejects(choose(hub, { machine: 'hub' }, role, 'top', { [flag]: 'gpt' }), { status: 400 });
     await assert.rejects(choose(hub, { machine: 'hub' }, 'worker', 'top', { provider: 'gpt', not_provider: 'claude' }), { status: 400 });
   });
   await t.test('lead reserve follows signed-in lead order and margin', async () => {
@@ -168,8 +168,9 @@ test('placement ranks accounts and respects provider policy', async (t) => {
   });
   await t.test('margin skips Claude for workers but not leads', async () => {
     const hub = await fixture({ worker_order: ['claude', 'gpt'], margin: 50, save_for_leads: false }, { 'default-claude': { week: { used: 70, resets_at: future(24) } } });
-    for (const role of ['worker', 'reviewer', 'verifier', 'mapper', 'designer']) assert.equal((await choose(hub, { machine: 'hub' }, role)).provider, 'gpt');
-    await settings.update(hub, (s) => { s.held_back.reviewer = false; s.save_for_leads = false; });
+    for (const role of ['worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher']) assert.equal((await choose(hub, { machine: 'hub' }, role)).provider, 'gpt');
+    await settings.update(hub, (s) => { s.held_back.reviewer = false; s.held_back.researcher = false; s.save_for_leads = false; });
+    assert.equal((await choose(hub, { machine: 'hub' }, 'researcher')).provider, 'claude');
     const reviewer = await choose(hub, { machine: 'hub' }, 'reviewer', 'top', { provider: 'claude' });
     assert.equal(reviewer.provider, 'claude'); assert.equal(reviewer.note, undefined);
     const worker = await choose(hub, { machine: 'hub' }, 'worker', 'top', { provider: 'claude' });
@@ -517,7 +518,7 @@ test('standalone ladders, waiting metadata and selected slots', async () => {
   hub.machines = async () => ({ hub: { name: 'hub' } });
   hub.call = async () => ({ claude: { installed: true }, codex: { installed: true }, pi: { installed: true }, accounts: ['claude', 'gpt', 'openrouter'].map((p, i) => ({ id: `default-${p}`, cli: ['claude', 'codex', 'pi'][i], logged_in: true })) });
   hub.allThreads = async () => [];
-  const roles = ['lead', 'sub-lead', 'assistant', 'project-lead', 'reviewer', 'verifier', 'mapper', 'designer'];
+  const roles = ['lead', 'sub-lead', 'assistant', 'project-lead', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'];
   await settings.update(hub, s => { s.save_for_leads = false; for (const role of roles) { s.other_agents[role] = 'light'; s.provider_orders[role] = ['gpt']; } });
   for (const role of roles) {
     const thread = { machine: 'hub', ...(role === 'assistant' ? { assistant: true, provider: 'claude' } : role === 'project-lead' ? { project_lead: true, provider: 'claude' } : role === 'sub-lead' ? { provider: 'claude' } : {}) };

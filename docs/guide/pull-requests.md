@@ -6,13 +6,13 @@ A pull request proposes the thread's changes for merging into the project. The d
 
 A thread normally makes one pull request; in a multi-repository project it makes one per changed repository and none for untouched repositories. The lead, the agent running the thread and talking to you, waits until GitHub reports the pull request ready to merge before posting done. The lead considers a blocked pull request ready if no check has failed or is pending, even if a review is still needed. Its readiness wait has a 30-minute window; the lead never merges the pull request.
 
-Source: `protocol/app/lead.md:568`, `protocol/app/lead.md:570`, `protocol/app/lead.md:752`, `protocol/app/lead.md:756`, `protocol/app/lead.md:764`, `protocol/app/lead.md:781`
+Source: `protocol/app/lead.md:571`, `protocol/app/lead.md:573`, `protocol/app/lead.md:755`, `protocol/app/lead.md:759`, `protocol/app/lead.md:767`, `protocol/app/lead.md:784`
 
 ### How do I turn on automatic merging?
 
 In Settings, turn **Merge pull requests when done** On; it defaults to Off. While it is On, **Delete the branch after merging** appears as a separate choice. It applies to pull requests checked after you turn it on, not earlier checks. A branch is the thread's separate line of changes. If selected, deletion is attempted only after the app merges and only when GitHub identifies the repository holding the branch; the thread keeps its local copy.
 
-Source: `viewer/app/settings.js:355`, `viewer/pages/settings.js:1367`, `viewer/pages/settings.js:1374`, `viewer/pages/settings.js:1375`, `viewer/pages/settings.js:1377`, `viewer/app/auto-merge.js:100`, `viewer/app/auto-merge.js:168`
+Source: `viewer/app/settings.js:357`, `viewer/pages/settings.js:1368`, `viewer/pages/settings.js:1375`, `viewer/pages/settings.js:1376`, `viewer/pages/settings.js:1378`, `viewer/app/auto-merge.js:100`, `viewer/app/auto-merge.js:168`
 
 ### When does the app try to merge?
 
@@ -46,4 +46,4 @@ Source: `viewer/app/auto-merge.js:126`, `viewer/app/auto-merge.js:140`, `viewer/
 
 Tell the lead in the same thread. While the pull request is open, the lead can fix and check the problem on the same branch; if parallel workers, agents implementing tasks, are needed, it offers a follow-up instead. After merge, the fix becomes a stub, a saved starting point for another thread. If the pull request is closed without merging, the lead leaves it unchanged and can create a stub if you ask. With several repositories, the result depends on which affected pull requests are open, merged or closed. See [stubs](stubs.md).
 
-Source: `protocol/app/lead.md:588`, `protocol/app/lead.md:598`, `protocol/app/lead.md:599`, `protocol/app/lead.md:600`, `protocol/app/lead.md:601`
+Source: `protocol/app/lead.md:591`, `protocol/app/lead.md:601`, `protocol/app/lead.md:602`, `protocol/app/lead.md:603`, `protocol/app/lead.md:604`

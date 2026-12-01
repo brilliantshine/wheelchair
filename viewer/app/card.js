@@ -96,7 +96,7 @@ const sudoMachineFields = {
 const fields = {
   lesson: {
     action: (v) => ['add', 'replace', 'remove'].includes(v),
-    for: (v) => ['lead', 'sub-lead', 'worker', 'reviewer', 'verifier', 'mapper', 'designer'].includes(v),
+    for: (v) => ['lead', 'sub-lead', 'worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'].includes(v),
     why: (v) => line(v) && !/[\v\f\u0085\u2028\u2029]/.test(v),
     text: (v) => v === undefined || (line(v) && v.length <= 300 && !/[\v\f\u0085\u2028\u2029]/.test(v)),
     lesson: (v) => v === undefined || (typeof v === 'string' && /^L[0-9a-f]{6}$/.test(v)),
