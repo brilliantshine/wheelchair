@@ -28,4 +28,4 @@ Source: `protocol/app/sub-lead.md:337`, `protocol/app/sub-lead.md:371`, `protoco
 
 Check it yourself is a check card giving you steps to try, expected results and how to pick up the change. After a full-verification done card, an agent normally tries the steps on that exact version first; the card says what matched, was not tried or appeared broken. **Fix it now** asks the lead to address a broken step. The check follows done and is not required to post it; quick and skip normally omit it.
 
-Source: `protocol/app/lead.md:623`, `protocol/app/lead.md:625`, `protocol/app/lead.md:627`, `protocol/app/lead.md:640`, `protocol/app/lead.md:645`, `protocol/app/lead.md:650`, `protocol/app/lead.md:665`, `protocol/app/lead.md:689`, `viewer/pages/thread.js:1584`
+Source: `protocol/app/lead.md:623`, `protocol/app/lead.md:625`, `protocol/app/lead.md:627`, `protocol/app/lead.md:640`, `protocol/app/lead.md:645`, `protocol/app/lead.md:650`, `protocol/app/lead.md:665`, `protocol/app/lead.md:689`, `viewer/pages/thread.js:1760`
