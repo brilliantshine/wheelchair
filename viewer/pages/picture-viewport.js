@@ -223,7 +223,10 @@
       if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
       const t = ev.target;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-      if (ev.code === 'Space') { ev.preventDefault(); spaceHeld = true; return; }
+      if (ev.code === 'Space') {
+        if (getSpotActive && getSpotActive()) { ev.preventDefault(); spaceHeld = true; }
+        return;
+      }
       if (!Object.prototype.hasOwnProperty.call(keys, ev.key)) return;
       ev.preventDefault(); keys[ev.key]();
     };
