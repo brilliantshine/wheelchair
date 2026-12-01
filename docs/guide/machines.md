@@ -31,3 +31,9 @@ Source: `machine/lib/win-env.js:28`, `machine/lib/win-env.js:91`
 Partly. The Windows bridge lets an agent run and inspect supported Windows apps and keeps a separate Windows copy of its working project, synchronized with its working copy. Some apps installed through the Microsoft Store hand windows to processes the bridge cannot control. A Windows-side project tool is a tool running on Windows against that copy; it waits for the copy to be ready. See [Windows bridge setup](../../README.md#windows-bridge).
 
 Source: `machine/lib/win-sync.js:84`, `machine/lib/win-apps.js:340`, `protocol/app/worker.md:56`, `protocol/app/worker.md:58`, `machine/lib/win-tool-proxy.js:17`
+
+### Can agents use Docker Desktop on Windows?
+
+Yes, through WSL2 (untested; macOS Docker Desktop is not covered here). Turn on **Docker Desktop → Settings → Resources → WSL Integration** for your WSL2 distribution so `docker` and `docker compose` work natively inside WSL2, and keep repositories under your Linux home folder (`~/...`). Because each thread gets its own separate working copy (a git worktree), two threads running at once can collide on hardcoded ports or container names unless your Compose setup isolates them. You do not need the Windows bridge just for Docker Desktop. See [Docker Desktop on Windows](../../README.md#docker-desktop-on-windows).
+
+Source: `README.md:117`, `README.md:121`, `README.md:123`, `README.md:125`, `machine/service.js:777`

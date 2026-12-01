@@ -114,6 +114,16 @@ session. Turn that off in `%UserProfile%\.wslconfig`, then run `wsl --shutdown`:
 instanceIdleTimeout=-1
 ```
 
+#### Docker Desktop on Windows
+
+While wheelchair itself runs in WSL2 rather than a container, projects that use Docker Desktop on Windows can run containers from WSL2 (untested; macOS Docker Desktop is not covered here):
+
+1. Open **Docker Desktop → Settings → Resources → WSL Integration** and turn it on for your WSL2 distribution. Once enabled, `docker` and `docker compose` work natively inside WSL2.
+2. Keep your project repos under the Linux home folder (`~/...`), not `/mnt/c`.
+3. Watch for shared ports and container names: each thread gets its own separate working copy (a git worktree), so two threads running at once will collide on hardcoded host ports or container names unless your Compose setup isolates them (for example, per-project names or dynamic ports).
+
+You do not need the Windows bridge just for Docker Desktop; the bridge is only for native Windows desktop apps or `.exe` tools.
+
 #### Windows bridge
 
 Store-packaged apps such as Windows 11's Notepad, Calculator and Paint hand their windows to processes Windows starts outside the bridge, so `windows`, `shot` and `stop` cannot reach them; use classic desktop programs.
