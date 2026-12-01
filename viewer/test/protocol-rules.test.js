@@ -19,19 +19,19 @@ for (const role of ['worker', 'mapper', 'designer', 'sub-lead']) {
     assert.ok(paragraphHas(read(role), 'blocked', 'silently'));
   });
 }
-for (const role of ['reviewer', 'verifier']) {
+for (const role of ['reviewer', 'verifier', 'researcher']) {
   test(`${role} reports obstacles instead of stopping silently`, () => {
     assert.ok(paragraphHas(read(role), 'report', 'silently'));
   });
 }
-for (const role of ['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', 'verifier']) {
+for (const role of ['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', 'verifier', 'researcher']) {
   test(`${role} waits for background work in the foreground`, () => {
     assert.ok(paragraphHas(read(role), 'background', 'foreground'));
   });
 }
 
-const roles = ['lead', 'sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'verifier'];
-const leadKinds = ['offer', 'idea', 'deferred', 'question', 'approval', 'needs', 'resolve', 'done', 'package_done', 'check', 'merged', 'artifact', 'file', 'stub', 'sudo', 'reach', 'permit', 'retract', 'title'];
+const roles = ['lead', 'sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'verifier', 'researcher'];
+const leadKinds = ['offer', 'idea', 'deferred', 'question', 'approval', 'needs', 'resolve', 'done', 'package_done', 'check', 'merged', 'artifact', 'file', 'stub', 'sudo', 'command', 'reach', 'permit', 'retract', 'title'];
 const sharedKinds = ['progress', 'image', 'message', 'result', 'lesson'];
 const sections = text => [...text.matchAll(/^### `([^`]+)`$/gm)].map(match => match[1]);
 
@@ -61,8 +61,9 @@ for (const role of roles) {
     const text = read(role);
     const fallback = text.split('\n').find(line => line.startsWith(`If you opened \`protocol/app/${role}.md\` itself by its path`));
     assert.ok(fallback && fallback.includes(`/protocol/app/${role}.md`) && fallback.includes('dropped'));
-    assert.ok(fallback.includes('`repo-law.md`'));
-    assert.equal(fallback.includes('read `cards.md`'), !['reviewer', 'verifier'].includes(role));
+    assert.equal(fallback.includes('`repo-law.md`'), role !== 'researcher');
+    assert.equal(fallback.includes('read `cards.md`'), !['reviewer', 'verifier', 'researcher'].includes(role));
+    if (role === 'researcher') assert.ok(!fallback.includes('`cards.md`'));
     assert.equal(fallback.includes('`cards-lead.md`'), role === 'lead');
     assert.equal(fallback.includes('`realism.md`'), ['lead', 'sub-lead', 'reviewer', 'verifier'].includes(role));
   });

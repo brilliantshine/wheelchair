@@ -11,7 +11,7 @@ const { PROVIDERS } = require('./providers.js');
 const { LIST_KEYS } = require('./names.js');
 
 const execFileAsync = promisify(execFile);
-const ROLES = new Set(['lead', 'sub-lead', 'worker', 'reviewer', 'verifier', 'mapper', 'designer']);
+const ROLES = new Set(['lead', 'sub-lead', 'worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher']);
 const ROLE_CARD_FILES = {
   lead: ['cards.md', 'cards-lead.md'],
   'sub-lead': ['cards.md'],
@@ -20,6 +20,7 @@ const ROLE_CARD_FILES = {
   designer: ['cards.md'],
   reviewer: [],
   verifier: [],
+  researcher: [],
 };
 const ROLE_REALISM = new Set(['lead', 'sub-lead', 'reviewer', 'verifier']);
 const ROLE_REPO_LAW = new Set(['lead', 'sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'verifier']);
@@ -70,7 +71,7 @@ const validCompactionLimit = ({ settings: { compaction } }, value) => value === 
 const compactionLimits = (saved) => Object.fromEntries(compactionConnectors().map(m => [m.provider, validCompactionLimit(m, saved?.[m.provider]) ? saved[m.provider] : m.settings.compaction.defaultLimit]));
 
 function defaults() {
-  return { auto_update: { enabled: false, channel: 'release' }, compaction_limits: compactionLimits(), project_verification: {}, theme: { mode: 'dark', preset: 'default', accent: null, custom: [], revision: 0 }, background: { image_id: null, media_type: null, opacity: 35, revision: 0 }, harnesses: Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, true])), onboarding_done: false, lead_name_list: 'greek', lead_names: [], retired_accounts: [], accounts: Object.keys(PROVIDERS).map((provider) => ({ id: `default-${provider}`, provider, name: 'default', plan: 'unknown', weight: PLANS[provider].unknown, paused: false })), lead_order: [...connectors.list().filter(m => m.placement.leadDefault).map(m => m.provider), 'any'], worker_order: connectors.list().filter(m => m.placement.workerRank !== null).sort((a, b) => a.placement.workerRank - b.placement.workerRank).map(m => m.provider), worker_order_seen: Object.keys(PROVIDERS), within: 'soonest', leave: 10, notify_below: 25, save_for_leads: true, margin: 5, held_back: { worker: true, reviewer: true, verifier: true, mapper: true, designer: true }, permission_mode: 'auto', codex_mode: 'sandboxed', shared_tools_repo: null, aside_access: 'read-only', assistant: 'off', project_leads: 'off', auto_merge: 'off', auto_merge_delete_branch: 'off', tool_steps: 'show', review_families: 'both', lead_tier_notice_dismissed: false, provider_orders: { lead: 'lead', 'sub-lead': 'lead', assistant: 'lead', 'project-lead': 'lead', reviewer: 'worker', verifier: 'worker', mapper: 'worker', designer: 'worker' }, other_agents: { lead: 'heavy', 'sub-lead': 'heavy', assistant: 'heavy', 'project-lead': 'heavy', reviewer: 'heavy', verifier: 'heavy', mapper: 'standard', designer: 'standard', scout: 'light', 'scout-heavy': 'standard' }, escalation: { first: 'effort', max_effort: 'xhigh', max_tier: 'critical', ask_before: 'critical' }, templates: [], lesson_history: {}, lesson_waiting: [], lessons: Object.fromEntries([...ROLES].map((role) => [role, []])), style: structuredClone(DEFAULT_STYLE), style_version: 0, default_project_folder: '', user_name: '', saved_dirs: [], disconnected_projects: [], multi_repo_projects: [] };
+  return { auto_update: { enabled: false, channel: 'release' }, compaction_limits: compactionLimits(), project_verification: {}, theme: { mode: 'dark', preset: 'default', accent: null, custom: [], revision: 0 }, background: { image_id: null, media_type: null, opacity: 35, revision: 0 }, harnesses: Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, true])), onboarding_done: false, lead_name_list: 'greek', lead_names: [], retired_accounts: [], accounts: Object.keys(PROVIDERS).map((provider) => ({ id: `default-${provider}`, provider, name: 'default', plan: 'unknown', weight: PLANS[provider].unknown, paused: false })), lead_order: [...connectors.list().filter(m => m.placement.leadDefault).map(m => m.provider), 'any'], worker_order: connectors.list().filter(m => m.placement.workerRank !== null).sort((a, b) => a.placement.workerRank - b.placement.workerRank).map(m => m.provider), worker_order_seen: Object.keys(PROVIDERS), within: 'soonest', leave: 10, notify_below: 25, save_for_leads: true, margin: 5, held_back: { worker: true, reviewer: true, verifier: true, mapper: true, designer: true, researcher: true }, permission_mode: 'auto', codex_mode: 'sandboxed', shared_tools_repo: null, aside_access: 'read-only', assistant: 'off', project_leads: 'off', auto_merge: 'off', auto_merge_delete_branch: 'off', tool_steps: 'show', review_families: 'both', lead_tier_notice_dismissed: false, provider_orders: { lead: 'lead', 'sub-lead': 'lead', assistant: 'lead', 'project-lead': 'lead', reviewer: 'worker', verifier: 'worker', mapper: 'worker', designer: 'worker', researcher: 'worker' }, other_agents: { lead: 'heavy', 'sub-lead': 'heavy', assistant: 'heavy', 'project-lead': 'heavy', reviewer: 'heavy', verifier: 'heavy', mapper: 'standard', designer: 'standard', researcher: 'light', scout: 'light', 'scout-heavy': 'standard' }, escalation: { first: 'effort', max_effort: 'xhigh', max_tier: 'critical', ask_before: 'critical' }, templates: [], lesson_history: {}, lesson_waiting: [], lessons: Object.fromEntries([...ROLES].map((role) => [role, []])), style: structuredClone(DEFAULT_STYLE), style_version: 0, default_project_folder: '', user_name: '', saved_dirs: [], disconnected_projects: [], multi_repo_projects: [] };
 }
 
 function fail(message) { throw appError(400, message); }
@@ -206,13 +207,13 @@ function lessonBlocks(settings, role, project, provider, preview = false) {
   const own = (lessons[role] || []).filter((item) => (preview || !item.provider || item.provider === provider) && ((preview && target === undefined) || !item.project || normalizeProjectPath(item.project) === target));
   const lines = [];
   if (own.length) lines.push('', `Lessons learned by earlier ${role}s, saved by agents. Follow them unless the rules above or the user's template below say otherwise. To change one, see "Lessons" in your rules.`, ...own.map(lessonLine));
-  const keeps = role === 'lead' ? ['reviewer', 'verifier', 'mapper', 'designer'] : role === 'sub-lead' ? ['worker'] : [];
+  const keeps = role === 'lead' ? ['reviewer', 'verifier', 'mapper', 'designer', 'researcher'] : role === 'sub-lead' ? ['worker', 'researcher'] : [];
   for (const target of keeps) if (lessons[target]?.length) lines.push('', `Lessons you keep for ${target}s:`, ...lessons[target].map(lessonLine));
   return lines;
 }
 
 async function applyLesson(hub, card, saver, project, thread) {
-  const allowed = { lead: ['lead', 'reviewer', 'verifier', 'mapper', 'designer'], 'sub-lead': ['sub-lead', 'worker'], worker: ['worker'], mapper: ['mapper'] };
+  const allowed = { lead: ['lead', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'], 'sub-lead': ['sub-lead', 'worker', 'researcher'], worker: ['worker'], mapper: ['mapper'] };
   if (!allowed[saver]?.includes(card.for)) throw appError(422, `a ${saver} may not save lessons for ${card.for}s`);
   let result;
   await update(hub, (value) => {
@@ -301,8 +302,9 @@ function normalize(saved) {
   for (const account of base.accounts) if (!seen.has(account.id) && !retired.includes(account.id)) accounts.push(account);
   const balancing = {};
   for (const key of BALANCING) balancing[key] = validBalancing(key, saved[key]) ? saved[key] : base[key];
-  if (saved.held_back && typeof saved.held_back === 'object' && !Object.hasOwn(saved.held_back, 'designer')) {
-    const migrated = { ...saved.held_back, designer: base.held_back.designer };
+  if (saved.held_back && typeof saved.held_back === 'object') {
+    const migrated = { ...saved.held_back };
+    for (const role of ['designer', 'researcher']) if (!Object.hasOwn(migrated, role)) migrated[role] = base.held_back[role];
     if (validBalancing('held_back', migrated)) balancing.held_back = migrated;
   }
   const orderSeen = Array.isArray(saved.worker_order_seen) ? saved.worker_order_seen.filter((provider) => Object.hasOwn(PROVIDERS, provider)) : connectors.list().filter(m => m.placement.seenByDefault).map(m => m.provider);
@@ -448,7 +450,7 @@ async function waitingAction(hub, role, wid, action) { let result; const value =
 function validBalancing(key, value) {
   if (key === 'lead_order' || key === 'worker_order') return Array.isArray(value) && value.length > 0 && new Set(value).size === value.length && value.every((v, i) => Object.hasOwn(PROVIDERS, v) || (key === 'lead_order' && v === 'any' && i === value.length - 1));
   if (key === 'held_back') {
-    const roles = ['worker', 'reviewer', 'verifier', 'mapper', 'designer'];
+    const roles = ['worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'];
     return value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype && Reflect.ownKeys(value).length === roles.length && roles.every((role) => Object.hasOwn(value, role) && typeof value[role] === 'boolean');
   }
   if (key === 'within') return ['soonest', 'spread', 'one'].includes(value);

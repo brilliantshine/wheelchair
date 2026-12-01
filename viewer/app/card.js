@@ -29,6 +29,7 @@ const shown = new Set([
   'file',
   'stub',
   'sudo',
+  'command',
 ]);
 
 const legacyKinds = new Set(['diagram']);
@@ -53,6 +54,7 @@ const roles = {
   file: ['lead'],
   stub: ['lead'],
   sudo: ['lead'],
+  command: ['lead'],
   title: ['lead'],
   resolve: ['lead'],
   retract: ['lead'],
@@ -94,7 +96,7 @@ const sudoMachineFields = {
 const fields = {
   lesson: {
     action: (v) => ['add', 'replace', 'remove'].includes(v),
-    for: (v) => ['lead', 'sub-lead', 'worker', 'reviewer', 'verifier', 'mapper', 'designer'].includes(v),
+    for: (v) => ['lead', 'sub-lead', 'worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'].includes(v),
     why: (v) => line(v) && !/[\v\f\u0085\u2028\u2029]/.test(v),
     text: (v) => v === undefined || (line(v) && v.length <= 300 && !/[\v\f\u0085\u2028\u2029]/.test(v)),
     lesson: (v) => v === undefined || (typeof v === 'string' && /^L[0-9a-f]{6}$/.test(v)),
@@ -193,6 +195,7 @@ const fields = {
     duplicate: (value) => value === undefined || typeof value === 'boolean',
   },
   sudo: sudoFields,
+  command: sudoFields,
   title: { title: text },
   resolve: { card: text, note: text },
   retract: { card: text, note: (value) => text(value) && !/[\r\n]/.test(value) },
@@ -296,11 +299,11 @@ function resolvable(thread, cardId, mode) {
 function retractable(thread, cardId) {
   const target = (thread.cards || []).find((item) => item.id === cardId && !item.replaced);
   if (!target) return { ok: false, reason: 'no such card in this thread' };
-  if (!['question', 'offer', 'approval', 'needs', 'sudo', 'deferred', 'reach', 'permit'].includes(target.kind)) {
-    return { ok: false, reason: 'only a question, offer, approval, needs, sudo, deferred, reach or permit card can be retracted' };
+  if (!['question', 'offer', 'approval', 'needs', 'sudo', 'command', 'deferred', 'reach', 'permit'].includes(target.kind)) {
+    return { ok: false, reason: 'only a question, offer, approval, needs, sudo, command, deferred, reach or permit card can be retracted' };
   }
   if (target.kind === 'needs' && target.system) return { ok: false, reason: 'a system needs card closes itself' };
-  if (target.kind !== 'sudo' && target.answered) return { ok: false, reason: 'card is already answered' };
+  if (!['sudo', 'command'].includes(target.kind) && target.answered) return { ok: false, reason: 'card is already answered' };
   return { ok: true, card: target };
 }
 

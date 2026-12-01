@@ -145,12 +145,12 @@ async function currentStatus(hub, snapshot) {
 function addNeeds(needs, thread) {
   for (const card of thread.cards) {
     const open = !card.replaced && !card.answered && ['question', 'needs', 'approval', 'merged', 'reach', 'permit'].includes(card.kind);
-    if (!open) continue;
+    if (!open && !(card.kind === 'command' && card.state === 'waiting' && !card.answered && !card.replaced && !card.retracted_at)) continue;
     needs.push({
       thread_id: thread.id,
       card_id: card.id,
       kind: card.kind,
-      title: card.kind === 'permit' ? `Push to #${card.pr_number}?` : card.title || card.question || 'Approval',
+      title: card.kind === 'command' ? 'Run a command?' : card.kind === 'permit' ? `Push to #${card.pr_number}?` : card.title || card.question || 'Approval',
     });
   }
 }

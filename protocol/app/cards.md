@@ -59,13 +59,14 @@ Rules for every card:
 | `file` | yes | lead | no |
 | `stub` | yes | lead | no |
 | `sudo` | yes | lead | no |
+| `command` | yes | lead | no |
 | `reach` | yes | lead | no |
 | `permit` | yes | lead | no |
 | `lesson` | yes | lead, sub-lead, worker, mapper | no |
 | `title` | never | lead | no |
 | `resolve` | never | lead | no |
 | `retract` | never | lead | no |
-| `message` | never | any session except reviewer, verifier, the assistant and a project lead | no |
+| `message` | never | any session except reviewer, verifier, researcher, the assistant and a project lead | no |
 | `result` | never | worker, mapper, designer, sub-lead | no |
 
 A pinned kind sits at the top of the thread, and posting a new card of that kind replaces
@@ -138,7 +139,7 @@ sees. See your role's Lessons section for when to save one.
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `action` | `add` \| `replace` \| `remove` | yes | What to do |
-| `for` | role | yes | Whose lessons: lead may save for lead, reviewer, verifier, mapper, designer; sub-lead for sub-lead, worker; worker for worker; mapper for mapper |
+| `for` | role | yes | Whose lessons: lead may save for lead, reviewer, verifier, mapper, designer, researcher; sub-lead for sub-lead, worker, researcher; worker for worker; mapper for mapper |
 | `text` | string | `add`, `replace` | 1-300 characters, one line |
 | `lesson` | string | `replace`, `remove` | The id of the lesson, as shown in your instructions |
 | `only_ai` | string | no | `add`/`replace`: `any` or `claude`, `gpt`, `gemini`, `kimi`, `openrouter`; the lesson reaches only agents on that AI. Name the AI of the agent that made the mistake |
@@ -197,7 +198,7 @@ ending never does.
 | `commit` | string | no | The commit the result is about, when there is one |
 | `commits` | object | no | Multi-repo result: `{ [alias]: sha }` for the commits the result is about |
 
-Reviewers and verifiers never run `card.js`. Their report is the last assistant message of
+Reviewers, verifiers and researchers never run `card.js`. Their report is the last assistant message of
 their turn; the app reads it from the transcript when the turn ends and delivers it to the
 session that started them as their `result`.
 
@@ -236,6 +237,7 @@ The press forms, in full:
 - `[card <id>] keep going` and `[card <id>] talk about: <needs card title>`, on your `needs` card
 - `[card <id>] picked: allow`, `picked: don't allow` and `allow failed: <reason>`, on your `reach` card
 - `[card <id>] picked: allow`, `picked: don't allow` and `allow failed: <reason>`, on your `permit` card
+- `[card <id>] talk about: command request`, `[card <id>] ran: exit <n>` (then the output), `[card <id>] declined` and `[card <id>] run failed: <reason>`, on your `command` card
 - `[card <id>] sudo ran: exit <n>`, `declined`, `sudo expired`, `sudo failed: <reason>` and `talk about: sudo request`, on your `sudo` card
 
 Two consequences for a lead. Nothing you write in the reply to a `[wc:from ...]` message
@@ -244,7 +246,7 @@ message from the user that arrives while you are mid-turn waits and is typed in 
 turn ends.
 
 An app `[wc:from app]` reminder means your turn ended without the card your starter is
-waiting for; for a reviewer or verifier it means the last turn ended with no report.
+waiting for; for a reviewer, verifier or researcher it means the last turn ended with no report.
 
 ## The commands, in one place
 

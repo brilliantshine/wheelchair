@@ -18,7 +18,7 @@ Source: `viewer/pages/aside.js:63`, `viewer/pages/aside.js:68`, `protocol/app/as
 
 Once a feature has a plan directory, the lead draws or updates a proposed flow, a sequence or arrangement of steps, when a turn discusses that design. Under Settings, You, Diagrams, Ask draws only when you ask or a lead draws a proposed flow, Default draws when the arrangement itself is the answer, and High draws whenever the answer has a shape. A shape means three or more related things, a branch, or an order that matters; an answer without one gets no picture at any setting.
 
-Source: `protocol/app/lead.md:1159`, `viewer/pages/settings.js:478`, `viewer/pages/settings.js:479`, `viewer/pages/settings.js:480`, `protocol/sensitivity.md:28`
+Source: `protocol/app/lead.md:1192`, `viewer/pages/settings.js:479`, `viewer/pages/settings.js:480`, `viewer/pages/settings.js:481`, `protocol/sensitivity.md:28`
 
 ### Where can I find pictures?
 
@@ -26,10 +26,10 @@ The thread's right column lists pictures by title under Project documents and `a
 
 ![The viewer: an explanation panel above a flow](../viewer.png)
 
-Source: `viewer/pages/thread.js:803`, `viewer/pages/thread.js:804`, `viewer/pages/thread.js:793`, `viewer/pages/thread.js:758`, `viewer/pages/thread.js:1770`, `viewer/pages/picture.js:13`, `protocol/artifacts.md:16`, `protocol/artifacts.md:101`
+Source: `viewer/pages/thread.js:805`, `viewer/pages/thread.js:806`, `viewer/pages/thread.js:795`, `viewer/pages/thread.js:760`, `viewer/pages/thread.js:1793`, `viewer/pages/picture.js:13`, `protocol/artifacts.md:16`, `protocol/artifacts.md:101`
 
 ### Can I see a screen before it is built?
 
 Yes. For a feature that changes something visible, a designer, an agent making proposed screen pictures called mockups, normally makes them during planning. You can give feedback, including a comment on a spot, and planning stays open until you agree. A trivial visible part may be skipped.
 
-Source: `protocol/app/lead.md:1018`, `protocol/app/lead.md:1019`, `protocol/app/lead.md:1026`, `protocol/app/lead.md:1031`
+Source: `protocol/app/lead.md:1051`, `protocol/app/lead.md:1052`, `protocol/app/lead.md:1059`, `protocol/app/lead.md:1064`

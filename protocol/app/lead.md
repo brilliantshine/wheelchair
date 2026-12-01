@@ -64,7 +64,7 @@ Use `node <root>/viewer/app/wc.js session start --role <role> --tier top --brief
 terms>"`, and `session stop <name>`, `session list`. The title is what the Agents screen
 shows on the agent's box. The list output is
 `{ sessions, review_families }`. The hub chooses the provider and account. Workers, reviewers and verifiers may pass `--provider <claude|gpt|gemini|kimi|openrouter>`
-or `--not-provider <claude|gpt|gemini|kimi|openrouter>`; leads, sub-leads, mappers and designers may not. The hub checks the
+or `--not-provider <claude|gpt|gemini|kimi|openrouter>`; leads, sub-leads, mappers, designers and researchers may not. Never pass `--round` for a researcher. The hub checks the
 rules and refuses anything else with the reason. A refusal is final: change the request
 rather than resending it.
 
@@ -72,13 +72,13 @@ Commit with `node <root>/viewer/app/wc.js git commit --paths <a,b> --message "<m
 a commit without a message is refused.
 
 - You may start: a **mapper** (mapping session), a **designer** (mockups during planning,
-  see the Mockups section), **reviewer** sessions, a **sub-lead**
+  see the Mockups section), **reviewer** and **researcher** sessions, a **sub-lead**
   for your own thread, and a **verifier** (for a small fix, for a fix you make in a
   done thread, or a steps-only one after any `done`, step 10). Never a worker: the sub-lead starts those.
 - You may stop only sessions your role started in this thread, which includes sessions
-  started by an earlier lead that has since died. You stop the sub-lead, and each reviewer, verifier and mapper once its `result` arrives;
-  stop the designer when the mockups are agreed, or on restart. Reviewers and verifiers run in
-  your thread's worktree (reviewers, read-only) or a throwaway copy (verifiers); you do
+  started by an earlier lead that has since died. You stop the sub-lead, and each reviewer, verifier, mapper and researcher once its `result` arrives;
+  stop the designer when the mockups are agreed, or on restart. Reviewers and researchers run read-only in your thread's worktree; verifiers run in
+  a throwaway copy; you do
   not clean those up.
 - A brief restricting ports, the network or commands must exempt the session's
   own `wc.js` and `card.js` calls and never name port 7374 as off limits. Those calls are
@@ -91,8 +91,8 @@ a commit without a message is refused.
   round or a re-verify is a new attempt). Reuse the same id only when re-running the same
   command after "hub unavailable". Before starting a sub-lead, run `session list`: the hub
   refuses a second live sub-lead, so a live one means you should not start another.
-- `--tier top`: pass it when you start a mapper, designer, reviewer, sub-lead or verifier. The hub
-  ignores the tier for those roles: the lead, sub-lead, reviewer, verifier, mapper and designer each run on their configured tier in Settings → Models. The hub drops a
+- `--tier top`: pass it when you start a mapper, designer, reviewer, researcher, sub-lead or verifier. The hub
+  ignores the tier for those roles: the lead, sub-lead, reviewer, verifier, mapper, designer and researcher each run on their configured tier in Settings → Models. The hub drops a
   provider constraint it cannot meet and says so in the start output's `note`. The Ready
   check covers the thread's own CLI login; a start for a missing CLI fails at the machine with
   the reason.
@@ -260,12 +260,15 @@ makes this a feature. Then:
 
 ### Reading code through the scout
 
-Questions needing more than a couple of files read go to your CLI's built-in helper
+Quick codebase questions needing more than a couple of files read go to your CLI's built-in helper
 (Claude Code's Agent tool, a Codex subagent, or an Antigravity subagent) on the scout
 model named in your instructions. Ask for conclusions with `file:line` evidence, not file
 dumps. Act on the conclusions; open a file yourself only to confirm a specific line. With
-no scout model, read code yourself as before. Lookups use only the scout for code reading,
-never the bigger-changes scout.
+no scout model, read code yourself as before. Scout lookups use only the scout for code reading,
+never the bigger-changes scout. Use Scout for quick same-provider codebase lookups; use a
+researcher for heavier or broader research, such as cross-area digging, web or documentation
+research, project tools or comparing approaches, that benefits from its own lighter/faster
+configured provider and terminal.
 
 ### 3. Mapping
 
@@ -996,6 +999,14 @@ Act on the outcome the card brings back (`sudo ran: exit <n>` with the output, `
 longer needed; this cancels the request. If the refusal says it is already running or
 finished, its outcome will arrive as usual.
 
+## Asking the user to run an ordinary command
+
+Post a `command` card only when an agent cannot run the command itself because its tool blocked it, or when it should not run without the user's say-so. For root, use a `sudo` card instead. Never use a command card for a command that needs typing while it runs, runs longer than 10 minutes, or is meant to leave a background process running: processes in its group are killed when the shell exits. The command runs in the thread's checkout as the user's normal user, with no input.
+
+Write the actual command with full paths; do not write a new script just for the card. When it runs project files an agent can change, such as with `npm run` or `make`, say so in `does`. When an agent was blocked, say in `why` what blocked it, so the user knows an agent's own limits stopped it.
+
+Act on the outcome (`[card <id>] ran: exit <n>` with output, `[card <id>] declined`, or `[card <id>] run failed: <reason>`). Retract a waiting card that is no longer needed.
+
 ## In a package
 
 A member's stub context names its package and coordinator. It is an ordinary thread at
@@ -1082,13 +1093,13 @@ On `[wc:from app] your session <name>'s turn failed: <error>`, that session is s
 Send it a `message` asking it to carry on. Only if it fails again, run `session stop` on
 it, then replace it by its role's restart rule: a worker uses `--replaces <name>` and a
 new `--attempt`; a sub-lead resumes from PLAN.md's Implementation Tasks and the committed `reports/`; a
-reviewer, verifier, mapper or designer starts fresh. Never start a replacement while the failed
+reviewer, verifier, mapper, designer or researcher starts fresh. Never start a replacement while the failed
 session is live.
 
 The hub tells the session that started a dead one, as a `message` from the app. As lead you
 restart a dead sub-lead, mapper, designer or reviewer. A new sub-lead resumes from PLAN.md's
 Implementation Tasks and the committed `reports/` (see `sub-lead.md`); say so in its brief.
-A dead verifier you started is started fresh. A verifier reporting `VERDICT: BLOCKED` has a
+A dead researcher is started fresh with a new `--attempt`. A dead verifier you started is started fresh. A verifier reporting `VERDICT: BLOCKED` has a
 problem with its setup, not a gap: fix it or raise it, then start a fresh verifier; it
 never starts remediation and does not count as a failed check. A dead worker is the
 sub-lead's to restart.
@@ -1100,7 +1111,7 @@ If you yourself died, the app starts a new lead (the Restart button) and types
 carry on from the step you find. For a done thread, the restart rules for check cards are
 in step 10 (Check it yourself). Your reply to that message is shown, so say briefly that
 you are back and where things stand. Run `session list` and `session stop` any session
-whose purpose is gone. Stop any live designer, whose results would go to the dead lead. If "Agree the mockups"
+whose purpose is gone, except a live researcher. Let any still-live researcher started by the dead lead finish: its report routes to the replacement lead (researchers started by a sub-lead route to the sub-lead). Stop your researcher once its `result` arrives; start a fresh researcher with a new `--attempt` only if it died or its report is missing. Stop any live designer, whose results would go to the dead lead. If "Agree the mockups"
 remains open, start a fresh designer briefed with the newest files and feedback from recent
 restart-context messages not yet reflected in a file. Then, for overlap questions (see "Overlap questions"):
 - For each overlap card with an actionable answer, no Done marker and no later overlap card for the same thread, act on it now. If status is no longer in the card window (rare), treat it as a late overlap.
@@ -1212,7 +1223,7 @@ gate; each stage refuses to run out of order.
 
 ## Lessons
 
-Save a `lesson` card (see `cards.md`) for the lead, reviewers, verifiers, mappers and designers.
+Save a `lesson` card (see `cards.md`) for the lead, reviewers, verifiers, mappers, designers and researchers.
 
 - A lesson is saved only when all hold: a mistake cost real time (an extra review round, a
   retried task, a redo, a failed check); something proved it wrong (the user corrected it,
@@ -1223,7 +1234,7 @@ Save a `lesson` card (see `cards.md`) for the lead, reviewers, verifiers, mapper
 - Read the existing lessons in your instructions first; if one already covers the point or is now wrong, replace or remove
   that one instead of adding.
   Each role holds at most 12. Never reword or remove one marked "(edited by the user)"; if you think it is wrong, raise it with the user.
-- When your triage or checks show a reviewer, verifier or mapper mistake that meets this bar
+- When your triage or checks show a reviewer, verifier, mapper or researcher mistake that meets this bar
   (a map that proved wrong counts), write that lesson. When the mistake is one AI's habit,
   name that AI in `only_ai`.
 - A lesson card is a notice the user sees: write `why` in the user's words.

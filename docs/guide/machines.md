@@ -12,7 +12,7 @@ Source: `viewer/pages/new.js:511`, `viewer/pages/new.js:518`, `viewer/pages/new.
 
 The Ready check tests whether the thread's provider, the AI service, is left out, the machine service is reachable and current, and the thread's agent program is installed and signed in. The approval card's **Re-check** runs it again; **Start building** also rechecks it.
 
-Source: `viewer/app/ready.js:32`, `viewer/app/ready.js:35`, `viewer/app/ready.js:40`, `viewer/app/ready.js:48`, `viewer/app/ready.js:55`, `viewer/app/ready.js:63`, `protocol/app/cards-lead.md:81`, `protocol/app/cards-lead.md:82`
+Source: `viewer/app/ready.js:32`, `viewer/app/ready.js:35`, `viewer/app/ready.js:40`, `viewer/app/ready.js:48`, `viewer/app/ready.js:55`, `viewer/app/ready.js:63`, `protocol/app/cards-lead.md:91`, `protocol/app/cards-lead.md:92`
 
 ### Can I use a Mac?
 
@@ -30,4 +30,4 @@ Source: `machine/lib/win-env.js:28`, `machine/lib/win-env.js:91`
 
 Partly. The Windows bridge lets an agent run and inspect supported Windows apps and keeps a separate Windows copy of its working project, synchronized with its working copy. Some apps installed through the Microsoft Store hand windows to processes the bridge cannot control. A Windows-side project tool is a tool running on Windows against that copy; it waits for the copy to be ready. See [Windows bridge setup](../../README.md#windows-bridge).
 
-Source: `machine/lib/win-sync.js:84`, `machine/lib/win-apps.js:340`, `protocol/app/worker.md:54`, `protocol/app/worker.md:56`, `machine/lib/win-tool-proxy.js:17`
+Source: `machine/lib/win-sync.js:84`, `machine/lib/win-apps.js:340`, `protocol/app/worker.md:56`, `protocol/app/worker.md:58`, `machine/lib/win-tool-proxy.js:17`

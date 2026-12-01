@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const LESSON_ROLE_PLURAL = { lead: 'leads', 'sub-lead': 'sub-leads', worker: 'workers', reviewer: 'reviewers', verifier: 'verifiers', mapper: 'mappers', designer: 'designers' };
+  const LESSON_ROLE_PLURAL = { lead: 'leads', 'sub-lead': 'sub-leads', worker: 'workers', reviewer: 'reviewers', verifier: 'verifiers', mapper: 'mappers', designer: 'designers', researcher: 'researchers' };
   const PROVIDER_LABEL = Object.fromEntries((window.WHEELCHAIR_TOOLS || []).map((t) => [t.provider, t.label]));
   const API = '/wheelchair/api';
   const id = new URLSearchParams(location.search).get('id') || '';
@@ -87,6 +87,8 @@
   const cardErrors = {};
   const sendingNow = {};     // queued message `at` -> true while its Send now call runs
   const declining = {};      // card id -> true while a sudo Decline call is pending
+  const commandAsk = {};     // card id -> true while a command card asks "Run it now?"
+  const commandSending = {}; // card id -> 'run' | 'decline' | 'talk' while that press is pending
   const formCache = new Map();
   let attachments = [];
   let uploading = false;
@@ -979,13 +981,13 @@
     }
   }
 
-  const CARD_KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'lesson', 'permit']);
+  const CARD_KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit']);
   // Everything outside the card itself that its drawing reads; a change redraws just that card.
   function cardSig(card, pinned) {
     const t = thread();
     const latestDone = card.kind === 'check' ? [...data.cards].reverse().find((c) => c.kind === 'done' && !c.retracted_at) : null;
     return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [[...mergedRepos(card)], t.pr_states], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.imported && t.imported.at,
-      cardErrors[card.id], declining[card.id], mergedArchiveAsk[card.id], pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
+      cardErrors[card.id], declining[card.id], commandAsk[card.id], commandSending[card.id], mergedArchiveAsk[card.id], pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
       card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null]);
   }
   // Brings the chat to `entries` ({key, sig, make}) without redrawing what did not change. An
@@ -1020,7 +1022,7 @@
     const plain = assistant ? text.slice('[wc:assistant] '.length) : text;
     const match = assistant && /^\[card [^\]]+\] (.*)$/s.exec(plain);
     if (!match) return { text: plain, assistant, card: false };
-    const action = match[1].startsWith('sudo ran:') ? match[1].split('\n', 1)[0] : match[1]
+    const action = /^(?:sudo ran:|ran: exit)/.test(match[1]) ? match[1].split('\n', 1)[0] : match[1]
       .replace(/^picked:\s*/i, 'Picked ').replace(/^removed:\s*/i, 'Removed ').replace(/^talk about:\s*/i, 'Talk about: ');
     if (!action) return { text: plain, assistant, card: false };
     return { text: 'Your assistant: ' + action, assistant, card: true };
@@ -1242,6 +1244,27 @@
       delete declining[card.id];
       cardErrors[card.id] = e.message;
     }
+    sigs.chat = null; render();
+  }
+  // A command card's presses. As with sudo, the card changes only when the hub reports it.
+  async function commandPress(card, action) {
+    if (commandSending[card.id]) return;
+    commandSending[card.id] = action;
+    delete commandAsk[card.id];
+    delete cardErrors[card.id];
+    sigs.chat = null; render();
+    try {
+      await post(T + '/cards/' + encodeURIComponent(card.id) + '/press', { action });
+      await poll(true);
+    } catch (e) {
+      cardErrors[card.id] = e.message;
+    }
+    delete commandSending[card.id];
+    sigs.chat = null; render();
+  }
+  // Run takes a second tap; this only shows or hides the question.
+  function askToRun(card, asking) {
+    if (asking) { commandAsk[card.id] = true; delete cardErrors[card.id]; } else delete commandAsk[card.id];
     sigs.chat = null; render();
   }
   // One press at a time per card: a question or offer greys out the moment it is tapped, so a
@@ -1873,6 +1896,50 @@
         }
         break;
       }
+      case 'command': {
+        const state = card.state || 'waiting';
+        box.dataset.state = state;
+        head(box, 'Run a command', state === 'waiting' ? 'warn' : '');
+        box.appendChild(el('pre', 'sudo-command', card.command));
+        const facts = el('div', 'sudo-facts');
+        facts.appendChild(el('div', 'eyebrow', 'What it does'));
+        facts.appendChild(el('p', '', card.does));
+        facts.appendChild(el('div', 'eyebrow', 'Why'));
+        facts.appendChild(el('p', '', card.why));
+        box.appendChild(facts);
+        if (card.retracted_at) {
+          // The withdrawal tag below replaces the state and its controls.
+        } else if (state === 'waiting') {
+          const actions = el('div', 'actions');
+          const sending = commandSending[card.id];
+          const closed = Boolean(sending) || thread().archived;
+          if (commandAsk[card.id] && !sending) {
+            actions.appendChild(el('span', 'command-ask', 'Run it now?'));
+            actions.appendChild(button('Yes, run it', 'primary', () => commandPress(live(card), 'run'), closed));
+            actions.appendChild(button('Cancel', '', () => askToRun(card, false), closed));
+          } else {
+            actions.appendChild(button(sending === 'run' ? 'Starting…' : 'Run', 'primary', () => askToRun(card, true), closed));
+            actions.appendChild(button(sending === 'decline' ? 'Declining…' : 'Decline', 'danger', () => commandPress(live(card), 'decline'), closed));
+            actions.appendChild(button('Talk about it', '', () => commandPress(live(card), 'talk'), closed));
+          }
+          box.appendChild(actions);
+        } else if (state === 'running') {
+          box.appendChild(el('p', 'sudo-outcome', 'Running…'));
+        } else {
+          const result = el('div', 'sudo-result');
+          if (state === 'ran') {
+            result.appendChild(el('p', 'sudo-outcome' + (card.exit_code === 0 ? '' : ' bad'), 'Ran: exit ' + card.exit_code));
+          } else if (state === 'declined') {
+            result.appendChild(el('p', 'sudo-outcome', 'Declined'));
+          } else {
+            result.appendChild(el('p', 'sudo-outcome bad', 'Failed: ' + (card.reason || 'no reason given')));
+          }
+          if (state !== 'declined' && card.output) result.appendChild(el('pre', 'sudo-output', card.output));
+          if (state !== 'declined' && card.truncated) result.appendChild(el('p', 'dim sudo-cut', 'Output cut'));
+          box.appendChild(result);
+        }
+        break;
+      }
       case 'lesson': {
         const snap = card.snapshot || {};
         const plural = LESSON_ROLE_PLURAL[card.for] || (card.for + 's');
@@ -1896,7 +1963,12 @@
     if (card.retracted_at || ['offer', 'question', 'reach', 'permit', 'approval'].includes(card.kind) || (card.kind === 'check' && card.answered_by === 'assistant') || card.kind === 'merged' || (card.kind === 'needs' && card.resolved_by)) {
       const t = answeredTag(card); if (t) box.appendChild(t);
     }
-    if (cardErrors[card.id]) box.appendChild(el('div', 'card-error', (card.kind === 'sudo' ? '' : 'Could not send: ') + cardErrors[card.id]));
+    if (cardErrors[card.id]) box.appendChild(el('div', 'card-error', (card.kind === 'sudo' || card.kind === 'command' ? '' : 'Could not send: ') + cardErrors[card.id]));
+    if (card.kind === 'command') {
+      const error = box.querySelector(':scope > .card-error');
+      const actions = box.querySelector(':scope > .actions');
+      if (error && actions) box.insertBefore(error, actions);
+    }
     if (frozen() && !isArtifact(card) && card.kind !== 'image') box.querySelectorAll('button, input, textarea, select').forEach((n) => { n.disabled = true; });
     return box;
   }
@@ -2069,7 +2141,7 @@
     const leadNow = leadSession();
     // Text selected in the chat (for an aside) would vanish with a redraw, so the redraw waits
     // until the selection is gone; the selectionchange listener above calls render() then.
-    const chatSig = JSON.stringify([data.items, pending, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, cardErrors, declining, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
+    const chatSig = JSON.stringify([data.items, pending, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, cardErrors, declining, commandAsk, commandSending, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
     // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
     // what came before the import has to leave the chat at once.
     const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);

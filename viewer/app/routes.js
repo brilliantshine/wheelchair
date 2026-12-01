@@ -804,6 +804,9 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     const result = await hub.event(body);
     return send(response, result.duplicate ? 200 : 202, result);
   }
+  if (bits[1] === 'command-outcome' && request.method === 'POST') {
+    return send(response, 200, await require('./cards.js').commandOutcome(hub, body));
+  }
   if (bits[1] === 'sudo-outcome' && request.method === 'POST') {
     return send(response, 200, await require('./cards.js').sudoOutcome(hub, body));
   }

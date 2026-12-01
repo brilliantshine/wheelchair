@@ -2141,7 +2141,7 @@ test('retract validates targets, removes pins and refuses stale presses', async 
   assert.equal(validate('retract', { card: 'x', note: 'one\ntwo' }, 'lead').ok, false);
   assert.equal(validate('retract', { card: 'x', note: 'No longer needed' }, 'worker').ok, false);
   const targets = { cards: [{ id: 'x', kind: 'idea' }, { id: 's', kind: 'needs', system: true }, { id: 'a', kind: 'question', answered: true }, { id: 'r', kind: 'offer', replaced: true }] };
-  for (const [id, reason] of [['x', 'only a question, offer, approval, needs, sudo, deferred, reach or permit card can be retracted'], ['s', 'a system needs card closes itself'], ['a', 'card is already answered'], ['r', 'no such card in this thread']]) assert.equal(retractable(targets, id).reason, reason);
+  for (const [id, reason] of [['x', 'only a question, offer, approval, needs, sudo, command, deferred, reach or permit card can be retracted'], ['s', 'a system needs card closes itself'], ['a', 'card is already answered'], ['r', 'no such card in this thread']]) assert.equal(retractable(targets, id).reason, reason);
   await withContext(async (context) => {
     const made = await thread(context); const other = await thread(context); const lead = made.sessions[0].name;
     const foreign = await openNeed(context, other);
@@ -2345,4 +2345,59 @@ test('stub additions validate and append only to unopened candidates', async () 
       await fs.writeFile(targetFile, JSON.stringify(original));
     }
   });
+});
+
+test('researcher lifecycle, shared workspace and transcript report', async () => {
+  await withContext(async context => {
+    await api(context, '/settings/preferences', { method: 'PUT', body: { shared_tools_repo: 'owner/tools', provider_orders: { researcher: ['gpt'] } } });
+    const made = await thread(context);
+    const lead = made.sessions[0];
+    const sub = await startSublead(context, made, lead, 'research-sub');
+    const worker = (await machinePost(context, '/machine/session', { calling_session: sub.name, action: 'start', role: 'worker', attempt_id: 'research-worker' })).body.session;
+    const start = (caller, id) => machinePost(context, '/machine/session', { calling_session: caller.name, action: 'start', role: 'researcher', attempt_id: id });
+    assert.equal((await start(worker, 'denied-research')).status, 403);
+    const a = await start(lead, 'lead-research');
+    const b = await start(sub, 'sub-research');
+    assert.equal(a.status, 200); assert.equal(b.status, 200);
+    for (const session of [a.body.session, b.body.session]) {
+      const call = context.machine.calls.find(x => x.path === '/v1/sessions' && x.body.name === session.name);
+      assert.equal(call.body.worktree, made.worktree); assert.equal(call.body.branch, made.branch);
+      assert.equal(call.body.shared_tools.repo, 'owner/tools');
+    }
+    assert.equal((await machinePost(context, '/machine/session', { calling_session: worker.name, action: 'stop', name: a.body.session.name })).status, 403);
+    assert.equal((await machinePost(context, '/machine/session', { calling_session: sub.name, action: 'stop', name: b.body.session.name })).status, 200);
+    await event(context, made.id, lead.name, 'turn-ended');
+    context.machine.sessions.get(a.body.session.name).transcript = [
+      { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Research findings.' }] } },
+    ].map(row => JSON.stringify(row)).join('\n');
+    await event(context, made.id, a.body.session.name, 'turn-ended');
+    const stored = await (new Hub({ stateDir: context.state })).thread(made.id);
+    const result = stored.cards.find(x => x.kind === 'result' && x.session === a.body.session.name);
+    assert.equal(result.task, 'researcher'); assert.equal(result.outcome, 'done'); assert.equal(result.summary, 'Research findings.');
+    assert.equal(context.machine.sessions.get(lead.name).submits.at(-1), `[wc:from ${a.body.session.name}] result: Research findings.`);
+    assert.equal((await machinePost(context, '/machine/session', { calling_session: lead.name, action: 'stop', name: a.body.session.name })).status, 200);
+  });
+});
+
+test('only researcher reports route to a live replacement starter', async () => {
+  for (const starterRole of ['lead', 'sub-lead']) for (const role of ['researcher', 'reviewer', 'verifier']) {
+    await withContext(async context => {
+      const made = await thread(context);
+      const lead = made.sessions[0];
+      const live = starterRole === 'lead' ? lead : await startSublead(context, made, lead, 'replacement-sub');
+      const starter = role === 'reviewer' ? lead : live;
+      const response = await machinePost(context, '/machine/session', { calling_session: starter.name, action: 'start', role, attempt_id: 'routing' });
+      assert.equal(response.status, 200);
+      const target = response.body.session;
+      const hub = new Hub({ stateDir: context.state });
+      const state = await hub.thread(made.id);
+      state.sessions.push({ name: 'old-starter', role: starterRole, live: false, queue: [] });
+      state.sessions.find(s => s.name === target.name).started_by = 'old-starter';
+      await hub.save(state);
+      await event(context, made.id, target.name, 'turn-ended', { 'last-assistant-message': 'Routed findings.' });
+      const after = await hub.thread(made.id);
+      const recipient = after.sessions.find(s => s.name === (role === 'researcher' ? live.name : 'old-starter'));
+      assert.ok(recipient.queue.some(q => q.text === `[wc:from ${target.name}] result: Routed findings.`));
+    });
+  }
 });

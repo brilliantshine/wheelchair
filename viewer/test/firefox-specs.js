@@ -38,4 +38,5 @@ module.exports = [
   'project-setup.spec.js', // Horizontal scroll containment on desktop and phone.
   'app-multi-repo.spec.js', // Horizontal scroll containment on phone.
   'app-updates.spec.js', // Horizontal scroll containment at phone width.
+  'app-command-card.spec.js', // Scroll containment of long commands and output.
 ];
