@@ -70,9 +70,12 @@ test('taps at the far corner are clamped to the mockup edge', async ({ page }) =
   const bodies = [];
   await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
   await page.getByRole('button', { name: 'Comment on a spot' }).click();
-  await page.locator('.spot-layer').evaluate((n) => n.scrollIntoView({ block: 'center' })); // clear of the sticky nav
+  // The comment box sticks above the composer, over the mockup: scroll the mockup's bottom edge clear of it.
+  await page.locator('.spot-layer').evaluate((n) => window.scrollBy(0, n.getBoundingClientRect().bottom - n.closest('.card').querySelector('.spot-box').getBoundingClientRect().top + 8));
   const r = await page.locator('.spot-layer').boundingBox();
-  await page.mouse.click(r.x + r.width - 0.2, r.y + r.height - 0.2);
+  const corner = { x: r.x + r.width - 0.2, y: r.y + r.height - 0.2 };
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className, corner)).toBe('spot-layer');
+  await page.mouse.click(corner.x, corner.y);
   await page.locator('.spot-text').fill('corner');
   await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
   await expect.poll(() => bodies.length).toBe(1);

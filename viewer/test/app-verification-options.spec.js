@@ -144,7 +144,7 @@ test.describe('New thread', () => {
 test.describe('Thread page', () => {
   const control = (page) => page.locator('#head select#verification');
   const shown = (page) => control(page).locator('option:checked');
-  const open = async (page, id) => { await go(page, `thread?id=${id}`); await expect(control(page)).toBeVisible(); };
+  const open = async (page, id) => { await go(page, `thread?id=${id}`); if (page.viewportSize().width < 900) await page.locator('#head-menu-toggle').click(); await expect(control(page)).toBeVisible(); };
 
   test('shows an inherited level, then an override, amber for Quick and Skip', async ({ page }) => {
     const made = await ctx.make({ project: STARFALL });
