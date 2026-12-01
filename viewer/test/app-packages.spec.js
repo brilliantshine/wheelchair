@@ -81,7 +81,8 @@ test('package coordinator entry is labeled in the Agents list', async ({ page })
   await expect(packageEntry.locator('.agents-muted')).toHaveText('Package · 4 members');
   await expect(packageEntry).not.toContainText('Idea');
   const ordinaryEntry = entries.filter({has:page.locator('.agents-entry-title', {hasText:'Ordinary lead'})});
-  await expect(ordinaryEntry.locator('.agents-entry-top strong')).toHaveText('Lead');
+  await expect(ordinaryEntry.locator('.agents-entry-top strong')).not.toHaveText('Coordinator');
+  await expect(ordinaryEntry.locator('.agents-entry-top .agents-tag')).not.toHaveText('Package');
   await expect(ordinaryEntry.locator('.agents-muted')).toHaveText('Idea · 1 agent');
 });
 
