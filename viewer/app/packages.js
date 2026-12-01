@@ -8,6 +8,19 @@ function canConvert(thread) {
 function hasClosing(thread) {
   return thread.cards.some(c => c.kind === 'package_done' && c.at >= thread.package.finished_at);
 }
+// A thread is owned here when this hub has its record and that record is not handed off.
+function ownedHere(thread) { return Boolean(thread) && !thread.handed_off; }
+// The link a member carries in a handoff file: { id, title, item, item_title, scope }.
+// Taken from the coordinator's record here when this hub has one (even handed off), otherwise
+// from the member's carried `package_of_info` ({ title, item_title, scope }).
+function memberLink(member, threadsById) {
+  if (!member?.package_of) return null;
+  const get = id => threadsById instanceof Map ? threadsById.get(id) : threadsById[id];
+  const coordinator = get(member.package_of), info = member.package_of_info || {};
+  const item = coordinator?.package?.items?.find(i => i.id === member.package_item);
+  if (coordinator?.package) return { id: member.package_of, title: coordinator.title || coordinator.id, item: member.package_item, item_title: item?.title ?? info.item_title ?? '', scope: item?.scope ?? info.scope ?? '' };
+  return { id: member.package_of, title: info.title || '', item: member.package_item, item_title: info.item_title || '', scope: info.scope || '' };
+}
 function itemStates(coordinator, threadsById) {
   const items = coordinator.package.items;
   const get = id => threadsById instanceof Map ? threadsById.get(id) : threadsById[id];
@@ -118,4 +131,4 @@ async function dispatch(hub, input) {
     return { thread: member.id };
   });
 }
-module.exports = { canConvert, hasClosing, itemStates, recompute, memberEvent, dispatch };
+module.exports = { ownedHere, memberLink, canConvert, hasClosing, itemStates, recompute, memberEvent, dispatch };
