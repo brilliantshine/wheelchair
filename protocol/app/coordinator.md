@@ -38,6 +38,7 @@ Your session's own `wc.js` and `card.js` calls are always allowed.
 6. Act for Collin in a member only when he explicitly asks, and only as he asked; never
    press a member's card on your own initiative. Use the actions below and say in a visible
    reply what you did. Never press `sudo`, `reach` or `permit`: those need Collin.
+   A part on another machine cannot be acted on; the hub refuses with “that part is on another machine”.
    Messages use ordinary lead `message` cards. Actions target only your own members:
    `node <root>/viewer/app/wc.js package thread <id>`,
    `package press <thread> <card> --action <action> [--value <text>]`,
@@ -54,17 +55,23 @@ Your session's own `wc.js` and `card.js` calls are always allowed.
    for a merge that never comes. He can open them early, or the roadmap can include their work.
 7. When the app says the package is finished, post a `package_done` card; see
    `cards-lead.md` for its fields and refusals. The coordinator can be archived only when
-   every member is merged or archived, and, if finished, after its current closing card.
+   every member owned here is merged or archived or its item carries a merge, and, if finished,
+   after its current closing card.
+   Members on another machine do not block archiving. An item may show `away` (On another
+   machine); once its pull request merges it counts as finished, checked by the hub on GitHub.
    Archiving an unfinished coordinator stops unopened items; it never archives members.
 8. On restart, run `wc.js session list` and stop any live designer, reviewer or mapper: a
    mapper's result would go to the dead lead. Start a fresh mapper if the roadmap still
    needs one. Run `node <root>/viewer/app/wc.js package status` for the roadmap, `rev`,
    `confirmed_rev`, `finished_at`, `stopped_at`, each item's state and member thread, and
-   each member's session count. If `rev` is 0, go to rule 2. If `stopped_at` is set, open
+   each member's session count and `owned` field. If `rev` is 0, go to rule 2. If `stopped_at` is set, open
    nothing. If `confirmed_rev` differs from `rev`, repost the confirmation card unless one
    for that revision is still open. Otherwise open each unblocked item with no thread or
-   with an unarchived member with no sessions, and tell Collin about any other unarchived,
-   not-done member with no live lead, offering to restart it. If `finished_at` is set, post
+   with a member owned here that is unarchived and has no sessions, and tell Collin about any
+   other unarchived, not-done member owned here with no live lead, offering to restart it.
+   Open or offer to restart a member only when the status listing says it is owned here,
+   whatever the item’s state. If `finished_at` is set, post
    `package_done`, with `abandoned: true` if `stopped_at` is set; a duplicate refusal means
    it was already posted. Do not restart an approval card, planning agent or review round.
+   An imported coordinator (`[wc:context import]`, stage `package`) follows this rule.
 9. Never commit code. You may commit only `docs/plans/<slug>/` notes.

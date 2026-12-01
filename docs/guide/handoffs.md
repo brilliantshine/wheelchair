@@ -4,21 +4,27 @@ A handoff lets you pick up a thread on another machine or account using a file a
 
 ### When can I export a thread?
 
-You can export when the thread is idle at a stopping point after the idea is confirmed and mapping is finished, after the plan is approved, or when work is done. Changes must be committed, meaning saved in Git, and the repository's origin, its source address, must be on GitHub. Multi-repo threads, archived threads, the assistant and project leads cannot be exported. The lead is the agent guiding the thread; other agents include a sub-lead coordinating the build and a mapper examining the project. An aside is a side conversation. Wait if agents or the lead are busy, an aside is open, a root command or cross-project request is waiting, or a file is uploading. A finished thread's pull request must still be open.
+You can export when the thread is idle at a stopping point after the idea is confirmed and mapping is finished, after the plan is approved, or when work is done. A package coordinator can be exported whenever it is quiet and on its branch, even without plan documents. A thread in a package can be handed off on its own. Changes must be committed, meaning saved in Git, and the repository's origin, its source address, must be on GitHub. Multi-repo threads, archived threads, the assistant and project leads cannot be exported. The lead is the agent guiding the thread; other agents include a sub-lead coordinating the build and a mapper examining the project. An aside is a side conversation. Wait if agents or the lead are busy, an aside is open, a root command or cross-project request is waiting, or a file is uploading. A finished thread's pull request must still be open.
 
-Source: `viewer/app/handoff.js:91`, `viewer/app/handoff.js:100`, `viewer/app/handoff.js:101`, `viewer/app/handoff.js:103`, `viewer/app/handoff.js:104`, `viewer/app/handoff.js:105`, `viewer/app/handoff.js:132`, `viewer/app/handoff.js:139`, `viewer/app/handoff.js:143`, `viewer/app/handoff.js:145`, `viewer/app/handoff.js:148`, `viewer/app/handoff.js:159`
+Source: `viewer/app/handoff.js` (`stageFor`, `exportReason`), `viewer/app/handoff.js:91`, `viewer/app/handoff.js:100`, `viewer/app/handoff.js:101`, `viewer/app/handoff.js:103`, `viewer/app/handoff.js:104`, `viewer/app/handoff.js:105`, `viewer/app/handoff.js:132`, `viewer/app/handoff.js:139`, `viewer/app/handoff.js:143`, `viewer/app/handoff.js:145`, `viewer/app/handoff.js:148`, `viewer/app/handoff.js:159`
 
 ### What travels in a handoff?
 
-The file holds the thread's stage, its point in the workflow, and readable history, along with branch details and lessons saved from the thread. Export pushes the branch to GitHub; committed code and plan documents travel there. The file does not contain code, live cards or sessions.
+The file holds the thread's stage, its point in the workflow, and readable history, along with branch details, lessons saved from the thread and its package links, if any. Export pushes the branch to GitHub; committed code and plan documents travel there. The file does not contain code, live cards or sessions.
 
-Source: `viewer/app/handoff.js:64`, `viewer/app/handoff.js:76`, `viewer/app/handoff.js:77`, `viewer/app/handoff.js:178`
+Source: `viewer/app/handoff.js` (`buildHandoffFile`), `viewer/app/handoff.js:64`, `viewer/app/handoff.js:76`, `viewer/app/handoff.js:77`, `viewer/app/handoff.js:178`
 
 ### How do I import a handoff?
 
-Import a handoff from the New thread screen. Choose **Import a handoff** there, then choose a machine, project and file. The project's GitHub origin must match the file, and the branch must contain the exported work and agree with the file's stage.
+Import a handoff from the New thread screen. Choose **Import a handoff** there, then choose a machine, project and file. The project's GitHub origin must match the file, and the branch must contain the exported work and agree with the file's stage; for a package coordinator, the stopping point is `package` rather than a plan stage.
 
-Source: `viewer/pages/new.html:49`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/app/handoff-import.js:43`
+Source: `viewer/app/handoff-import.js` (`importHandoff`), `viewer/pages/new.html:49`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/app/handoff-import.js:43`
+
+### What does “On another machine” mean in a package?
+
+It means that part is not owned by this app on this machine. Its package link stays visible, but the coordinator cannot act on it here. The hub checks GitHub and counts the part as finished once its pull request merges. Parts on another machine do not prevent you from archiving the coordinator.
+
+Source: `viewer/app/packages.js`, `viewer/app/threads.js` (`pollMerged`, `archive`)
 
 ### What if I already have the thread?
 
