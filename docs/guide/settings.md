@@ -48,7 +48,7 @@ Source: `viewer/pages/settings.js:2115`, `viewer/pages/settings.js:2121`, `viewe
 
 Yes. Use the separate **Personal assistant** and **Project leads** switches under **Assistant and project leads**. See [personal assistant and project lead](assistant-and-project-lead.md) for their scope.
 
-Source: `viewer/pages/settings.js:1357`, `viewer/pages/settings.js:1360`
+Source: `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1361`
 
 ### Why did updating wheelchair stop with "Local uncommitted changes"?
 

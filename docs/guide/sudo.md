@@ -6,7 +6,7 @@ Some tasks need a root command, a command with administrator privileges. You dec
 
 The lead, the agent running your thread, posts a sudo card with the exact command, what it changes and why it is needed. Workers and sub-leads, agents that build and coordinate work, ask the lead to bring a request to you. If the separate helper is not installed, the card cannot be posted and the lead tells you how to install it.
 
-Source: `protocol/app/lead.md:973`, `protocol/app/cards-lead.md:267`, `protocol/app/cards-lead.md:275`
+Source: `protocol/app/lead.md:976`, `protocol/app/cards-lead.md:267`, `protocol/app/cards-lead.md:275`
 
 ### What can I do with a sudo card?
 
@@ -24,4 +24,4 @@ Source: `sudo-helper/AGENTS.md:3`
 
 No. The lead asks you through a sudo card instead. Agents must not run sudo themselves, and a card's command must not run a script or file an agent wrote or can edit; the card warns about editable files named in the command.
 
-Source: `protocol/app/worker.md:33`, `protocol/app/lead.md:973`, `protocol/app/lead.md:977`, `protocol/app/cards-lead.md:267`, `protocol/app/cards-lead.md:273`
+Source: `protocol/app/worker.md:33`, `protocol/app/lead.md:976`, `protocol/app/lead.md:980`, `protocol/app/cards-lead.md:267`, `protocol/app/cards-lead.md:273`
