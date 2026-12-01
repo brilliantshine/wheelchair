@@ -311,6 +311,8 @@ Validation additions; Decision 12.
 | T3 | Sidebar collapse memory, away labels/chip/top-level row, Agents archived packages section (after T2) | `viewer/pages/threads.js`, `viewer/pages/thread.js` (chip/roadmap), `viewer/pages/agents.js`, `viewer/app/agents.js`, `viewer/app/routes.js` (summaries), their CSS, `app-packages.spec.js`, `app-threads.spec.js`, `app-agents.test.js`, Agents part of `app-packages.test.js` | standard / gpt-6.1-terra (claude unavailable) | wc-0476fdfc71f5-worker-4 | `node --test viewer/test/app-agents.test.js viewer/test/app-packages.test.js`; `test:browser -- app-packages.spec.js app-threads.spec.js` | done |
 | T3b | T3 fix-ups: chip waits for package summaries before saying "on another machine", remove /tmp screenshots, Agents line in viewer/app/API.md | `viewer/pages/thread.js` (chip), `viewer/test/app-packages.spec.js`, `viewer/app/API.md` (Agents paragraph) | light / gpt-6-luna (claude unavailable) | wc-0476fdfc71f5-worker-6 | `test:browser -- app-packages.spec.js app-threads.spec.js`; agents/packages node tests | done |
 | T4 | Protocol (coordinator.md rules 6/7/8, lead.md imported stage) and guide pages | `protocol/app/coordinator.md`, `protocol/app/lead.md` (Imported threads), `docs/guide/handoffs.md`, `threads.md`, `agents-and-models.md`, `README.md`, `viewer/test/protocol-rules.test.js` | standard / gpt-6.1-terra (claude unavailable) | wc-0476fdfc71f5-worker-3 | `node --test viewer/test/protocol-rules.test.js`; read rendered rules | done |
+| R1 | Remediation 1: sidebar shows Merged/Archived for parts with no record here | `viewer/pages/threads.js` (else branch), `viewer/test/app-packages.spec.js` | light / gpt-6-luna | wc-0476fdfc71f5-worker-7 | `test:browser -- app-packages.spec.js app-threads.spec.js` | in progress |
+| R2 | Remediation 1: guide `Source:` line references after line shifts, and file:line for new package answers | `docs/guide/*.md` (Source lines) | standard / gpt-6.1-terra | wc-0476fdfc71f5-worker-8 | reference-check script output | in progress |
 
 ## Log
 
@@ -346,4 +348,4 @@ Validation additions; Decision 12.
 - 2026-11-30 — Choice: T3b, pages/thread.js: a failed summaries or features request is retried at the next poll without showing "Could not load the thread"; until summaries load the chip is a plain "Part of <title>" and the roadmap appears once they arrive.
 - 2026-11-30 — Choice: T3b, app-packages.spec.js: `afterEach` unrouteAll at file scope.
 - 2026-11-30 — T3b accepted (band: scout): chip waits for summaries, regression test with delayed list request, /tmp screenshots removed, Agents API line updated.
-
+- 2026-11-30 — Verification attempt 1 (gemini-4-neon) FAIL on fb580f6d: 2 gaps (sidebar label for away merged/archived items; stale guide Source line numbers), both normal use, 0 rare paths. REMEDIATION-1.md; R1 and R2 dispatched to gpt (the builders' provider).
