@@ -12,7 +12,7 @@ Source: `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `protocol/app/le
 
 Start a thread, describe the idea, and take it into planning. Choose **Take it into planning**, confirm the goal and answer design questions; after review, decide when to start building. See [feature planning](threads.md#what-happens-when-a-feature-goes-into-planning).
 
-Source: `protocol/app/lead.md:223`, `protocol/app/cards-lead.md:15`, `protocol/app/lead.md:275`, `protocol/app/lead.md:285`, `protocol/app/lead.md:485`
+Source: `protocol/app/lead.md:223`, `protocol/app/cards-lead.md:15`, `protocol/app/lead.md:278`, `protocol/app/lead.md:288`, `protocol/app/lead.md:488`
 
 ### How do I work on two things at once in the same project?
 
@@ -36,7 +36,7 @@ Source: `viewer/app/handoff.js:121`, `viewer/app/handoff.js:130`, `viewer/app/ha
 
 Ask the personal assistant. Turn on **Personal assistant** in **Settings → Assistant and project leads**, then ask it where things stand. It can report across your threads and highlight what is waiting for you. See [the personal assistant](assistant-and-project-lead.md#what-can-the-personal-assistant-do).
 
-Source: `viewer/pages/settings.js:1354`, `viewer/pages/settings.js:1357`, `protocol/app/assistant.md:21`
+Source: `viewer/pages/settings.js:1355`, `viewer/pages/settings.js:1358`, `protocol/app/assistant.md:21`
 
 ### How do I give agents a tool or an API key?
 
@@ -48,10 +48,10 @@ Source: `protocol/tools.md:3`, `viewer/pages/project-tools.js:151`, `protocol/to
 
 Choose the AI for reviews and checks in Settings. In **Settings → Models → Reviewers and checkers**, choose an available AI provider or **Mix families** to use different AI makers for review and checking when available. See [choosing reviewers and checkers](settings.md#can-i-choose-who-reviews-and-checks-work).
 
-Source: `viewer/pages/settings.js:1242`, `viewer/pages/settings.js:1243`
+Source: `viewer/pages/settings.js:1243`, `viewer/pages/settings.js:1244`
 
 ### How do I let an agent run a command that needs root?
 
 Approve it through a sudo card. Tell the lead what needs doing. The lead can present a sudo card with the exact command and why it is needed; read it and choose **Open to run**, **Decline**, or **Talk about it**. The separate root helper must be installed first. See [root command requests](sudo.md#how-does-an-agent-ask-to-run-a-root-command) and [sudo cards](sudo.md#what-can-i-do-with-a-sudo-card).
 
-Source: `protocol/app/lead.md:973`, `protocol/app/cards-lead.md:267`, `protocol/app/cards-lead.md:275`, `protocol/app/cards-lead.md:281`
+Source: `protocol/app/lead.md:976`, `protocol/app/cards-lead.md:267`, `protocol/app/cards-lead.md:275`, `protocol/app/cards-lead.md:281`
