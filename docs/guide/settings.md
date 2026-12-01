@@ -6,7 +6,7 @@ Settings controls how wheelchair chooses agents and how the app looks and commun
 
 Yes. On the **Projects** page, open your project's Settings and choose **Verification default**: Full, Quick or Skip. Full is the default, and a thread can override it. See [review and verification](review-and-verification.md).
 
-Source: `viewer/pages/projects.html:87`, `viewer/pages/projects.html:88`, `viewer/pages/projects.html:89`, `viewer/pages/projects.js:497`, `viewer/app/settings.js:64`
+Source: `viewer/pages/projects.html:87`, `viewer/pages/projects.html:88`, `viewer/pages/projects.html:89`, `viewer/pages/projects.js:499`, `viewer/app/settings.js:74`
 
 ### Can I choose who reviews and checks work?
 

@@ -756,7 +756,9 @@ For multi-repo, the following rules replace the single-PR cases below. In small 
 
 A multi-repo `verified: true` on `full`, or `verification: "quick"` on `quick`, requires every `done.prs` entry to match its verified commit in the verifier’s `COMMITS:` or the sub-lead build `result.commits` (only a `docs/plans/` diff in primary is allowed), every omitted member to have zero commits ahead of its default branch, and no surviving gap pushed as-is.
 
-In steps 0–8, run `python3 <root>/viewer/app/pr-wait.py <window-start-unix-seconds> <pr-url-1>@<pushed-commit-1> <pr-url-2>@<pushed-commit-2> ...` in the foreground. It polls the set on one 30-minute window, at most ten minutes per invocation; reset the window whenever a push in any repo adds commits. Ready means all are ready or merged at their pushed commits: post `done` with ordered `prs`. Any `CLOSED` PR ends the wait without `done`; say which closed. Repair conflicts, behind or failed checks in the affected alias, re-verify and run that repo’s full run if required, then push and resume.
+Before running `pr-wait.py`, read `pr_ci_wait` from `wc.js session list`. Use its `mode` in the commands below. If `pr_ci_wait` is absent on an older hub, omit the new flags so the script keeps its default five-minute wait.
+
+In steps 0–8, run `python3 <root>/viewer/app/pr-wait.py --no-checks-wait <mode> --repo-dir <workspace-root> [--ci-seen-repos <a,b>] <window-start-unix-seconds> <pr-url-1>@<pushed-commit-1>@<alias-1> ...` in the foreground, including `--ci-seen-repos` when `pr_ci_wait.ci_seen_repos` is non-empty. It polls the set on one 30-minute window, at most ten minutes per invocation; reset the window whenever a push in any repo adds commits. Ready means all are ready or merged at their pushed commits: post `done` with ordered `prs`. Any `CLOSED` PR ends the wait without `done`; say which closed. Repair conflicts, behind or failed checks in the affected alias, re-verify and run that repo’s full run if required, then push and resume.
 
 When a PR merged at another commit, fetch its `origin pull/<n>/head` and test whether the pushed commit is an ancestor of the merged head. On exit 0, adopt the merged head for that alias, fast-forward its workspace checkout with `wc.js git merge --repo <alias> --ff-only <merged>`, and continue waiting. On exit 1, post an independent `stub` with the missed `<alias>:<sha>` commits; if siblings remain `OPEN`, also post a `needs` card listing them, and end the wait. A fetch failure or other exit takes the existing lookup-failure path.
 
@@ -771,19 +773,21 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
    successful `wc.js git push`; use this remote tip as the `done` card's `head`.
 2. **Wait.** Run the following foreground command with the PR URL, pushed commit and
    current window's start time (Unix seconds). It prints each successful response, polls
-   every 60 seconds, and stops after 10 minutes, or when the PR is not `OPEN`, its head is not the pushed commit, it is `DIRTY` or `BEHIND`, a check failed, or it is ready (`CLEAN`, `HAS_HOOKS`, or `BLOCKED` with nothing failed or pending). A gh
+   every 60 seconds, and stops after 10 minutes, or when the PR is not `OPEN`, its head is not the pushed commit, it is `DIRTY` or `BEHIND`, a check failed, or it is ready (`CLEAN`, `HAS_HOOKS`, or `BLOCKED`, each with nothing failed or pending). A gh
    error is ignored. Repeat while the 30-minute window lasts.
 
-   Run `python3 <root>/viewer/app/pr-wait.py <pr-url> <pushed-commit> <window-start-unix-seconds>` in the foreground, with a shell timeout of at least 11 minutes. It prints each response and ends with a `STOP:` line naming why it stopped.
+   Run `python3 <root>/viewer/app/pr-wait.py --no-checks-wait <mode> --repo-dir <worktree-root> [--ci-seen] <pr-url> <pushed-commit> <window-start-unix-seconds>` in the foreground, including `--ci-seen` when `pr_ci_wait.ci_seen` is true, with a shell timeout of at least 11 minutes. It prints each response and ends with a `STOP:` line naming why it stopped.
 
    A check is a `statusCheckRollup` entry. A CheckRun is failed if `COMPLETED` with a
    conclusion other than `SUCCESS`, `NEUTRAL` or `SKIPPED`, and pending if not
    `COMPLETED`. A StatusContext is failed for `FAILURE` or `ERROR`, pending for `PENDING`
-   or `EXPECTED`; otherwise it passed. `CLEAN` and `HAS_HOOKS` are ready; `DIRTY` means
-   conflicts; `BEHIND` needs the base merged in; `UNSTABLE` means wait or repair a failure;
-   `BLOCKED` is ready only with no failed or pending checks (a rule such as review may
-   remain for the user); `UNKNOWN`, `DRAFT` and other states mean wait. A ready state with
-   no checks waits five minutes from the window start, polling every 60 seconds throughout.
+   or `EXPECTED`; otherwise it passed. `CLEAN`, `HAS_HOOKS` and `BLOCKED` are ready only
+   with no failed or pending checks (a rule such as review may remain for the user on
+   `BLOCKED`); `DIRTY` means conflicts; `BEHIND` needs the base merged in; `UNSTABLE` means
+   wait or repair a failure; `UNKNOWN`, `DRAFT` and other states mean wait. For a ready
+   state with no checks, `auto` waits five minutes from the window start only if the repo has
+   files in `.github/workflows` or CI was previously seen on it; `wait` always waits five
+   minutes, and `no-wait` skips that wait. During the wait, poll every 60 seconds.
 3. **Ready:** post `done` with `head`. For `quick` or `skip`, apply Verification levels above. For `full`, set `verified: true` only when all three hold:
    (a) you hold in your own context a passing check naming a commit: the sub-lead's build
    `result` and its `commit` for a planned build; a passing verifier `result` and the commit

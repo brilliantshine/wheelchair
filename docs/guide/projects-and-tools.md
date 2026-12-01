@@ -10,9 +10,9 @@ Source: `machine/service.js:2351`, `machine/lib/projects.js:414`, `machine/lib/p
 
 ### What can I see on the Projects page?
 
-You can see a project's work and settings. Work groups features by stage; Settings holds Tools and Verification default, the default checking level for new threads, which you can override per thread.
+You can see a project's work and settings. Work groups features by stage; Settings holds Tools and Verification default, the default checking level for new threads, which you can override per thread. It also holds **PR checks wait**, with **Auto**, **Wait 5 min**, and **No wait** choices.
 
-Source: `viewer/pages/projects.html:43`, `viewer/pages/projects.html:73`, `viewer/pages/projects.html:87`, `viewer/pages/projects.html:88`, `viewer/pages/projects.html:89`, `viewer/pages/projects.html:100`
+Source: `viewer/pages/projects.html:43`, `viewer/pages/projects.html:73`, `viewer/pages/projects.html:87`, `viewer/pages/projects.html:88`, `viewer/pages/projects.html:89`, `viewer/pages/projects.html:122`, `viewer/pages/projects.html:101`, `viewer/pages/projects.html:108`, `viewer/pages/projects.html:109`, `viewer/pages/projects.html:110`
 
 ### How do I give agents tools?
 

@@ -17,7 +17,9 @@ const pending = { __typename: 'StatusContext', context: 'build', state: 'PENDING
 
 test('merge state and identity decisions', () => {
   const cases = [
-    [{ state: 'MERGED' }, true], [{ state: 'MERGED', headRefOid: 'b'.repeat(40) }, 'the pull request is at bbbbbbb, not aaaaaaa'],
+    [{ state: 'MERGED', statusCheckRollup: [failed, pending] }, true], [{ state: 'MERGED' }, true], [{ state: 'MERGED', headRefOid: 'b'.repeat(40) }, 'the pull request is at bbbbbbb, not aaaaaaa'],
+    [{ mergeStateStatus: 'CLEAN', statusCheckRollup: [failed] }, 'checks not passed yet: tests: failed'],
+    [{ mergeStateStatus: 'HAS_HOOKS', statusCheckRollup: [pending] }, 'checks not passed yet: build: running'],
     [{ mergeStateStatus: 'CLEAN' }, true], [{ mergeStateStatus: 'HAS_HOOKS' }, true],
     [{ mergeStateStatus: 'BLOCKED', statusCheckRollup: [{ ...failed, conclusion: 'SUCCESS' }] }, true],
     [{ mergeStateStatus: 'BLOCKED', statusCheckRollup: [pending] }, 'checks not passed yet: build: running'],

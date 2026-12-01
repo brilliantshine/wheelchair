@@ -637,7 +637,17 @@ async function pollMerged(hub) {
         const done = require('./cards.js').currentDone(thread);
         const urls = multi.isMultiRepoThread(thread) ? require('./handoff.js').donePrs(thread) : [url];
         if (!urls.length) continue;
-        const states = await Promise.all(urls.map(u => execFileAsync('gh', ['pr', 'view', u, '--json', 'state'], { timeout: 15000 }).then(r => JSON.parse(r.stdout).state)));
+        const responses = await Promise.allSettled(urls.map(u => execFileAsync('gh', ['pr', 'view', u, '--json', 'state,statusCheckRollup'], { timeout: 15000 }).then(r => JSON.parse(r.stdout))));
+        const seenPaths = responses.flatMap((response, i) => {
+          if (response.status !== 'fulfilled' || !Array.isArray(response.value.statusCheckRollup) || !response.value.statusCheckRollup.length) return [];
+          if (!multi.isMultiRepoThread(thread)) return [thread.project];
+          const entry = done.prs.find(pr => pr.pr_url === urls[i]);
+          const member = entry && multi.memberRepo(thread, entry.repo);
+          return member ? [member.path] : [];
+        });
+        if (seenPaths.length) await require('./settings.js').recordProjectCiSeen(hub, seenPaths).catch(() => {});
+        if (responses.some(response => response.status === 'rejected')) continue;
+        const states = responses.map(response => response.value.state);
         const allMerged = states.every(state => state === 'MERGED');
         if (!allMerged && !multi.isMultiRepoThread(thread)) continue;
         await hub.withThread(thread.id, async () => {
