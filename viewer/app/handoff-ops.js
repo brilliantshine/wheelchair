@@ -123,13 +123,15 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
   } finally { hub.runningHandoffOps.delete(thread.id); }
 }
 async function catchUp(hub, id) {
-  const thread = await hub.thread(id);
-  const coordinatorId = thread.package ? id : thread.package_of;
-  if (!coordinatorId) return;
-  await hub.withThread(coordinatorId, async () => {
-    const coordinator = await hub.thread(coordinatorId).catch(error => { if (error.status === 404) return null; throw error; });
-    if (coordinator?.package && !coordinator.handed_off) await require('./packages.js').recompute(hub, coordinator);
-  });
+  try {
+    const thread = await hub.thread(id);
+    const coordinatorId = thread.package ? id : thread.package_of;
+    if (!coordinatorId) return;
+    await hub.withThread(coordinatorId, async () => {
+      const coordinator = await hub.thread(coordinatorId).catch(error => { if (error.status === 404) return null; throw error; });
+      if (coordinator?.package && !coordinator.handed_off) await require('./packages.js').recompute(hub, coordinator);
+    });
+  } catch { /* recompute runs again at the next member event */ }
 }
 async function runOperation(hub, id, { reimport = false } = {}) {
   const result = await hub.withThread(id, async () => runLocked(hub, await hub.thread(id), reimport));

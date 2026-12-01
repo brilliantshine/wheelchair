@@ -110,6 +110,8 @@ Antigravity sessions use a per-session `--settings` file with `trustedWorkspaces
 
 Claude's settings run `machine/statusline.sh claude <session>` to display the model and five-hour usage and forward status payloads at most once a minute, with the same local spool fallback as hooks. `StopFailure` forwards `limit-hit` with `error` and `limited_until`, or `turn-failed` with `error`. Usage events carry `reading: {account, at, five_hour, week, plan_type?, limited_until?}`; each window is null or `{used, resets_at}`. Codex readings come from appended rollout lines and travel in the `reading` field of the `turn-ended` event. Reset times and `at` are ISO strings.
 
+For handoff `status` and `inspect`, omitting `slug` skips plan files and returns null idea and plan statuses and `map_committed: false`.
+
 ### Login sessions
 
 All routes require the hub secret. `POST /v1/logins` accepts `{account, cli, dir}` and returns `201 {state: "starting"}`. The directory must match the account folder contract, or be null for the matching default account. It seeds the folder and replaces any existing `wc-login-<account>` tmux session.
@@ -146,5 +148,3 @@ its session and worktree until the stop is confirmed.
 Status returns `{version, state, active_thread_id, active_commit, target_available, newest, refused, earlier_branch, files, files_count, index_lock, last, kept}`. It reads metadata only; it never scans the working tree. States are `mismatch`, `busy`, `interrupted`, `stale`, `moved`, `trying-this`, `trying-other`, and `none`. File lists are capped at 50 with a total count. Each kept entry carries its ref, label, thread ID, date, `missing`, and `old_identity` (and optionally branch).
 
 Try and back return `{accepted: true, status}` once their folder lock is held and finish in the background; Status exposes the result in `last`. Dismiss and forget return `{ok: true, status}` on success. A scan-free refusal returns `{accepted: false, reason, status}`. Back, dismiss and forget check the supplied version under the folder lock; forget deletes only a recorded kept pin.
-
-For handoff `status` and `inspect`, omitting `slug` skips plan files and returns null idea and plan statuses and `map_committed: false`.

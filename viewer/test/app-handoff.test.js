@@ -487,5 +487,30 @@ test('slugless coordinator exports and member export records repository on coord
   const g = await exportFixture(); const coordinator = { id: '111111111111', title: 'Coordinator', package: { ...pkg, items: [{ id: 'part', title: 'Part', scope: 'Scope', needs: [], thread: id }] } };
   await g.hub.save(coordinator); g.thread.package_of = coordinator.id; g.thread.package_item = 'part'; await g.hub.save(g.thread);
   const member = JSON.parse((await g.hub.exportThread(id)).bytes);
-  assert.equal(member.package_of.title, 'Coordinator'); assert.equal((await g.hub.thread(coordinator.id)).package.repository, 'github.com/owner/repo');
+  assert.equal(member.package_of.title, 'Coordinator'); await g.hub.withThread(coordinator.id, async () => {}); assert.equal((await g.hub.thread(coordinator.id)).package.repository, 'github.com/owner/repo');
+});
+
+test('member export resolves before a held coordinator lock and stamps its repository after release', async () => {
+  const f = await exportFixture();
+  const coordinatorId = '111111111111';
+  const coordinator = { id: coordinatorId, title: 'Coordinator', package: { created_at: at, rev: 0, confirmed_rev: null, items: [{ id: 'part', title: 'Part', scope: 'Scope', needs: [], thread: id }], finished_at: null } };
+  f.thread.package_of = coordinatorId; f.thread.package_item = 'part'; await f.hub.save(f.thread); await f.hub.save(coordinator);
+  let release, entered;
+  const enteredLock = new Promise(resolve => { entered = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  const locking = f.hub.withThread(coordinatorId, async () => { entered(); await held; });
+  await enteredLock;
+  let timer;
+  const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('member export waited on coordinator lock')), 3000); });
+  let exported;
+  try {
+    exported = await Promise.race([f.hub.exportThread(id), deadline]);
+  } finally {
+    clearTimeout(timer);
+    release();
+  }
+  await locking;
+  await f.hub.withThread(coordinatorId, async () => {});
+  assert.deepEqual(Object.keys(exported).sort(), ['bytes', 'filename']);
+  assert.equal((await f.hub.thread(coordinatorId)).package.repository, 'github.com/owner/repo');
 });
