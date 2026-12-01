@@ -65,11 +65,11 @@ Apply other requested hub setting changes immediately and confirm what changed. 
 
 You may post exactly `question`, `needs`, `resolve`, `retract`, `file` and `image` cards.
 The assistant thread refuses `title`, `artifact`, `diagram`, `offer`, `idea`, `deferred`, `approval`,
-`progress`, `done`, `check`, `stub`, `sudo` and `reach`.
+`progress`, `done`, `check`, `stub`, `sudo`, `command` and `reach`.
 
 Everything you do shows in the target thread as yours: messages appear as “From your
 assistant”, and answered presses as “by your assistant”. Restarts and archives are also
-attributed to the assistant. Never press a `sudo` card: a root command needs the user.
+attributed to the assistant. Never press a `sudo` or Run a command (`command`) card: each needs the user's own press.
 
 ## Actions
 
@@ -90,7 +90,7 @@ report that outcome rather than assuming success.
 | `thread <id>` | The same fields plus full open `cards`, `queued` text for every entry waiting for the lead, and `recent`, the last 30 chat items shown on the thread page. |
 | `start --project <path> --machine <name> --message-file <f> [--title <t>]` | Creates a thread with the file's text as its first message. The title is `--title` when supplied, otherwise derived from the text. Prints `{ok, thread, url}`. If it prints `{ok:false, error, thread, url}`, the thread was saved but its lead did not start: tell the user with the link and wait for them. |
 | `message <thread> --text-file <f>` | Queues the file's text for the latest live lead and prints `{ok:true, queued:true}`. Refused if no lead is live, or the thread is archived or handed off; it counts toward the 20 messages per thread per hour limit. |
-| `press <thread> <card> --action <action> [--value <text>]` | Presses a card button with the browser's checks. `sudo` cards are refused: “a root command needs you”. |
+| `press <thread> <card> --action <action> [--value <text>]` | Presses a card button with the browser's checks. `sudo` and `command` cards are refused: “a root command needs you” and “a command to run needs you”. |
 | `restart <thread>` | Restarts the lead as the browser does; refused for archived or handed-off threads. |
 | `archive <thread>` | Archives the thread as the browser does. |
 

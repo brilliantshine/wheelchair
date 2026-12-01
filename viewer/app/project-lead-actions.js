@@ -87,7 +87,7 @@ async function dispatch(hub, input) {
 async function runPolicy(hub, input, policy) {
   policy.press = async (request) => {
     const target = await hub.thread(request.thread);
-    if (['sudo', 'reach', 'permit'].includes(target.cards.find(card => card.id === request.card)?.kind)) throw appError(403, 'that needs you');
+    if (['sudo', 'command', 'reach', 'permit'].includes(target.cards.find(card => card.id === request.card)?.kind)) throw appError(403, 'that needs you');
   };
   return require('./assistant-actions.js').run(hub, input, policy);
 }

@@ -30,4 +30,4 @@ Source: `machine/lib/win-env.js:28`, `machine/lib/win-env.js:91`
 
 Partly. The Windows bridge lets an agent run and inspect supported Windows apps and keeps a separate Windows copy of its working project, synchronized with its working copy. Some apps installed through the Microsoft Store hand windows to processes the bridge cannot control. A Windows-side project tool is a tool running on Windows against that copy; it waits for the copy to be ready. See [Windows bridge setup](../../README.md#windows-bridge).
 
-Source: `machine/lib/win-sync.js:84`, `machine/lib/win-apps.js:340`, `protocol/app/worker.md:54`, `protocol/app/worker.md:56`, `machine/lib/win-tool-proxy.js:17`
+Source: `machine/lib/win-sync.js:84`, `machine/lib/win-apps.js:340`, `protocol/app/worker.md:56`, `protocol/app/worker.md:58`, `machine/lib/win-tool-proxy.js:17`
