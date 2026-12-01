@@ -1,6 +1,6 @@
 ---
 slug: project-tools-list
-status: implementing
+status: verifying
 created: 2026-12-01
 ---
 
@@ -327,7 +327,7 @@ New and updated tests must cover:
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Built-in tools registry (`builtin-tools.js`), machine read & `builtin-prep` endpoint, hub pass-through, and backend unit/service tests (Spec §1, §2) | `machine/lib/builtin-tools.js`, `machine/lib/project-tools.js`, `machine/service.js`, `viewer/app/routes.js`, `machine/test/builtin-tools.test.js`, `machine/test/project-tools.test.js`, `machine/test/project-tools-service.test.js`, `viewer/test/app-project-tools.test.js` | standard (gpt / gpt-6.1-terra) | `wc-e40f975e56fb-worker` | `node --test machine/test/builtin-tools.test.js machine/test/unity-prep.test.js machine/test/project-tools.test.js machine/test/project-tools-service.test.js machine/test/name-guard.test.js` && `node --test viewer/test/app-project-tools.test.js viewer/test/app-project-tools-card.test.js` | done |
 | T2 | Project Settings unified tools list, built-in catalog UI, responsive styles, and Playwright browser tests (Spec §3) | `viewer/pages/project-tools.js`, `viewer/pages/settings.css`, `viewer/test/app-project-tools.spec.js` | standard (gpt / gpt-6.1-terra) | `wc-e40f975e56fb-worker-3` | `npm --prefix viewer run test:browser -- app-project-tools.spec.js` && `node --test viewer/test/app-project-tools.test.js viewer/test/app-project-tools-card.test.js` | done |
-| T3 | Update routers (`viewer/AGENTS.md`, `machine/AGENTS.md`) and user guide (`docs/guide/projects-and-tools.md`, `docs/guide/README.md`, plus script-driven remap of shifted `Source:` lines in `docs/guide/*.md`) (Spec §4) | `viewer/AGENTS.md`, `machine/AGENTS.md`, `docs/guide/` | standard (gpt / gpt-6.1-terra) | `wc-e40f975e56fb-worker-4` | verify every `Source:` line in touched `docs/guide/*.md` matches target code | in_progress |
+| T3 | Update routers (`viewer/AGENTS.md`, `machine/AGENTS.md`) and user guide (`docs/guide/projects-and-tools.md`, `docs/guide/README.md`, plus script-driven remap of shifted `Source:` lines in `docs/guide/*.md`) (Spec §4) | `viewer/AGENTS.md`, `machine/AGENTS.md`, `docs/guide/` | standard (gpt / gpt-6.1-terra) | `wc-e40f975e56fb-worker-4` | verify every `Source:` line in touched `docs/guide/*.md` matches target code | done |
 
 ## Log
 
@@ -343,3 +343,7 @@ New and updated tests must cover:
 - 2026-12-01 — Choice: T2, `viewer/pages/project-tools.js`: unknown catalog match kinds fail closed; failed initial prep with no HTTP status uses the same failure path as HTTP >= 400; `readProject()` resets `catalogOpen = false`.
 - 2026-12-01 — Choice: T2, `viewer/test/app-project-tools.spec.js`: one global `afterEach` `unrouteAll` covers every test; screenshot capture is gated by `WHEELCHAIR_SCREENSHOTS`; aborted poll test waits one poll interval to verify polling stopped.
 - 2026-12-01 — T2 accepted (band: bigger-scout): merged `wc-e40f975e56fb-w2` (238 browser tests and 27 viewer unit tests passed); applied integration polish for `Added` button busy-lock, optional `setup` link, and duplicate `refreshKeyStatus` paint.
+- 2026-12-01 — Choice: T3, `docs/guide/projects-and-tools.md` & `README.md`: added dedicated `How do I add tools that come with wheelchair?` Q&A and index entry.
+- 2026-12-01 — Choice: T3, `docs/guide/threads.md`: removed pre-existing redundant blank citation `protocol/app/lead.md:1160` and fixed two other pre-existing blank citations discovered by the remap checker.
+- 2026-12-01 — T3 accepted (band: scout): merged `wc-e40f975e56fb-w4` (219/219 `Source:` citations and `README.md` anchors verified).
+- 2026-12-01: Wrote `COMPLETION.md`, set `status: verifying`, and launched verification attempt 1.
