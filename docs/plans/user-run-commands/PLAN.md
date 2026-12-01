@@ -405,6 +405,11 @@ Write these tests and run:
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Machine runner: `POST /v1/commands/start`, process-group runner, tracking, restart cleanup, outcome delivery (S4) | `machine/lib/commands.js`, `machine/service.js` wiring, `machine/test/commands.test.js` | standard / gpt-6.1-terra | wc-5c13a5f8ac5b-worker | `bash machine/test/run.sh machine/test/commands.test.js`; `bash machine/test/run.sh` | in progress |
+| T2 | Hub: card contract incl. cards.md/cards-lead.md, store/retract, presses, state handler, outcome route, Needs you, handoff, bubble (S1, S2, S3, S5, S7) | `viewer/app/{card,cards,threads,project-lead-actions,routes,views,handoff,machine-client}.js`, `connectors/hub-common.js`, `protocol/app/cards.md`, `protocol/app/cards-lead.md`, `viewer/test/app-command-card.test.js`, `viewer/test/protocol-rules.test.js` | standard / gpt-6.1-terra | wc-5c13a5f8ac5b-worker-2 | `node --test viewer/test/app-command-card.test.js viewer/test/protocol-rules.test.js`; `node --test viewer/test/*.test.js` | in progress |
+| T3 | Thread page: card render, Run second tap, states, press bubble (S6, S5 bubble) — after T2 | `viewer/pages/thread.js`, its styles, `viewer/test/app-command-card.spec.js`, `viewer/test/firefox-specs.js` | standard / claude-sonnet-5-5 | | `npm --prefix viewer run test:browser -- app-command-card.spec.js` | not started |
+| T4 | Role files and user guide (S8) | `protocol/app/{lead,worker,sub-lead,assistant,project-lead}.md`, `docs/guide/` | standard / gpt-6.1-terra (asked claude; hub placed it on gpt) | wc-5c13a5f8ac5b-worker-3 | `node --test viewer/test/protocol-rules.test.js`; rendered read-through | in progress |
+| T5 | Guide `Source:` references into code and card docs after T1–T4 merge (S8) | `docs/guide/` | light | | `grep -rn 'Source:' docs/guide` checks | not started |
 
 ## Log
 
