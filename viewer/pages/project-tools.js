@@ -147,14 +147,14 @@
     const view = h('div', { class: 'pt-view' });
     const machineSel = bound ? null : h('select', { 'aria-label': 'Machine', id: 'pt-machine' });
     const projectSel = bound ? null : h('select', { 'aria-label': 'Project', id: 'pt-project' });
-    const about = "The tools (MCP servers) agents get in a project, kept in the project's .mcp.json on its default branch.";
+    const about = 'Available to threads in this project';
 
     // Every DOM query goes through this mount's own root, never the container a later mount reuses.
     const root = h('div', { class: 'pt' },
       h('div', { class: 'pt-head-group' },
         h('div', {},
-          h(bound ? 'h2' : 'h1', { text: 'Project tools' }),
-          h('p', { class: 'lede', text: bound ? about : about + ' Pick a project to see and change them.' }),
+          h('div', { class: 'pt-tools-head' }, h(bound ? 'h2' : 'h1', { text: 'Tools' }),
+            h('p', { class: 'hint', text: bound ? about : about + '. Pick a project to see and change them.' })),
           primary && h('p', { class: 'mr-note', text: `Showing the tools and keys of the primary repo, ${primary.alias}. Tools in the other repos are not loaded in multi-repo threads.` })),
         !bound && h('div', { class: 'pt-picker' },
           h('label', {}, h('span', { text: 'Machine' }), machineSel),
@@ -326,7 +326,7 @@
       formState = null;
       const parts = [];
       const editable = r.mode === 'tools' && r.source?.state !== 'unreadable';
-      const section = h('section', { class: 'pt-tools-section' }, h('div', { class: 'pt-tools-head' }, h('h2', { text: 'Tools' }), h('p', { class: 'hint', text: 'Available to threads in this project' })));
+      const section = h('section', { class: 'pt-tools-section' });
       if (r.notice) section.append(h('p', { class: 'pt-notice', text: r.notice }));
       els.waiting = h('div', {});
       if (r.mode === 'tools') {
