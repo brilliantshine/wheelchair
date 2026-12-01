@@ -10,15 +10,20 @@ const resultOf = entry => Object.fromEntries(['state', 'exit_code', 'output', 't
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 function signalGroup(pgid, signal) {
   if (!Number.isSafeInteger(pgid) || pgid <= 0) return false;
-  try { process.kill(-pgid, signal); return true; } catch (error) { if (error.code === 'ESRCH') return false; throw error; }
+  try { process.kill(-pgid, signal); return true; } catch { return false; }
+}
+
+function positiveFinite(value, fallback) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
 class CommandRequests {
   constructor(service, atomicWrite, readJson, requestJson, options = {}) {
     this.service = service; this.atomicWrite = atomicWrite; this.readJson = readJson; this.requestJson = requestJson;
     this.file = path.join(service.stateDir, 'command-requests.json');
-    this.timeout = options.timeoutMs ?? Number(process.env.WHEELCHAIR_COMMAND_TIMEOUT_MS || 600000);
-    this.grace = options.killGraceMs ?? Number(process.env.WHEELCHAIR_COMMAND_KILL_GRACE_MS || 10000);
+    this.timeout = options.timeoutMs ?? positiveFinite(process.env.WHEELCHAIR_COMMAND_TIMEOUT_MS || 600000, 600000);
+    this.grace = options.killGraceMs ?? positiveFinite(process.env.WHEELCHAIR_COMMAND_KILL_GRACE_MS || 10000, 10000);
     this.drain = options.drainWaitMs ?? 2000;
     this.entries = {}; this.finished = []; this.lock = Promise.resolve();
   }
@@ -115,4 +120,4 @@ class CommandRequests {
     } finally { this.ticking = false; }
   }
 }
-module.exports = { CommandRequests };
+module.exports = { CommandRequests, signalGroup };
