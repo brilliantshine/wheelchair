@@ -124,3 +124,15 @@ $ npm --prefix viewer run test:browser -- app-command-card.spec.js
 ```
 
 On the task branches: `bash machine/test/run.sh` 1077 pass, 2 skipped, 0 fail (R1); `node --test viewer/test/*.test.js` 1289/1289 (R2).
+
+### Remediation 2 — after verification attempt 2 (`1fe583c9`)
+
+Verifiers: claude-opus-5-5 (FAIL), gpt-6.2-sol (FAIL). Both confirmed Remediation 1 gaps 2–7 fixed. Gaps and brief: `REMEDIATION-2.md`. The lead answered: fix both.
+
+| Gap | Fix | Where | Validated by |
+|-----|-----|-------|--------------|
+| 1 guide references in `handoffs.md` moved twice by R3 | every guide reference remapped from the merge-base with a difflib line map; the 27 remaining mismatches are references already wrong on main, each listed with base and current text | `docs/guide/*.md` (list in `reports/R4.md`) | line-map script re-run by sub-lead; protocol-rules 52/52 |
+| 2 retract refusal text named only sudo as checked by state | names sudo and command | `protocol/app/cards-lead.md:418-419` | read |
+
+Lane: R4 standard / gpt-6.1-terra. Docs-only change; code and tests unchanged since attempt 2.
+
