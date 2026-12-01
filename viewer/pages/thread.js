@@ -454,7 +454,7 @@
       if (exportAsk) {
         const done = () => { exportAsk = false; setMenuOpen(false); sigs.head = null; renderHead(); };
         wrap.append(el('span', 'dim', 'Export and hand off? This thread stops taking work here.'),
-          headControl(button('Confirm', 'primary small', async () => { try { await download(T + '/export', 'POST'); done(); await poll(); } catch (e) { done(); showError(e.message); } }), 'export-confirm'),
+          headControl(button('Confirm', 'primary small', async () => { try { await download(T + '/export', 'POST'); done(); await poll(); } catch (e) { done(); showError(e.message); if (!wideScreen.matches) errorEl.scrollIntoView({ block: 'nearest' }); } }), 'export-confirm'),
           headControl(button('Cancel', 'small', () => { exportAsk = false; renderHead(); }), 'export-cancel'));
       } else {
         const exportButton = headControl(button('Export', 'small', () => { exportAsk = true; renderHead(); }, isMulti(t) || !(t.export && t.export.ok) || t.archived || frozen()), 'export');
