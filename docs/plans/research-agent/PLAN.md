@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: Who should be able to start a research agent?
-- **Context:** Today, a thread lead can start mapper, designer, reviewer, sub-lead, and verifier; a sub-lead can start worker and verifier. Both lead and sub-lead have Scout for quick lookups.
-- **Options:**
-  - `lead-and-sublead`: Lead and sub-lead — both can start researchers during planning, triage, or builds.
-  - `lead-only`: Lead only — only the thread lead starts researchers; builds stay strictly sub-lead + workers + verifiers.
-- **Recommendation:** `lead-and-sublead` — both already use Scout for quick lookups and both run into broader questions during planning or implementation.
-
 ### Q2: Should the research agent have access to project tools?
 - **Context:** Today, project tools (`shared_tools_repo` and project MCP/tools) are passed to lead, sub-lead, worker, and verifier, but not to mapper, reviewer, or designer.
 - **Options:**
@@ -51,10 +44,14 @@ Log and is deleted from here.
 | 3 | Research agent reports via its final assistant message (transcript-based delivery, like reviewer and verifier) rather than `card.js result`. | Lighter models are more reliable when their final response is the report itself, without needing to format JSON and invoke `card.js`; also keeps the role strictly read-only. | defaulted |
 | 4 | Research agent runs in the thread's worktree as read-only (no code edits, no git writes, Codex sandbox forced to `read-only` like reviewer), and multiple researchers may run in parallel per thread. | Matches IDEA.md's non-goal against code edits/commits while letting a starter fan out independent research questions. | defaulted |
 | 5 | Include `researcher` in `ROLES` (behavior templates, lessons with `lead` as saver), `held_back` (default `true`, with saved-settings migration like `designer`), and quiet tracking. | Keeps the new role consistent with every other configured role in Settings and usage balancing. | defaulted |
+| 6 | Both thread leads and build sub-leads can start and stop `researcher` sessions. | Both roles run into broader research questions during planning, triage, and builds. | user |
 
 ## Spec
 
-To be filled as Open Questions are settled.
+(In progress — remaining Open Questions: Q2, Q3.)
+
+- **Role & callers:** New role `researcher` (Settings → Models label **Research**, Agents abbreviation `Res`, lesson plural `researchers`). Both `lead` and `sub-lead` may start and stop `researcher` sessions via `wc.js session start --role researcher --tier top --brief-file <path> --attempt <id> --title "<title>"`. Multiple `researcher` sessions may run in parallel per thread.
+- **Workspace & reporting:** Runs in the thread's worktree as read-only (no edits, no git writes, Codex sandbox forced to `read-only`). Reports via its final assistant message (transcript-based delivery to the starter, like `reviewer` and `verifier`); starter stops it once its `result` arrives.
 
 ## Accepted Risks
 
