@@ -59,6 +59,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What is a project?](projects-and-tools.md#what-is-a-project)
 - [What can I see on the Projects page?](projects-and-tools.md#what-can-i-see-on-the-projects-page)
 - [How do I give agents tools?](projects-and-tools.md#how-do-i-give-agents-tools)
+- [How do I add tools that come with wheelchair?](projects-and-tools.md#how-do-i-add-tools-that-come-with-wheelchair)
 - [Which agents get project tools?](projects-and-tools.md#which-agents-get-project-tools)
 - [Where do I put a tool's API key?](projects-and-tools.md#where-do-i-put-a-tools-api-key)
 - [Can I share tools across projects?](projects-and-tools.md#can-i-share-tools-across-projects)
