@@ -2,7 +2,10 @@
 slug: mockup-rect-comment
 date: 2026-12-01
 implemented-by: "standard (gpt / gpt-6.1-terra: T1, T2, T3), light (gpt / gpt-6-luna: T4)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: "claude / claude-opus-5-5 (quick)"
+    checks: "standard (gpt / gpt-6.1-terra: T1, T2, T3), light (gpt / gpt-6-luna: T4)"
 ---
 
 # Completion Report — Rectangle drag-select for mockup spot comments
