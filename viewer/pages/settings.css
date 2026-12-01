@@ -680,7 +680,8 @@ button.danger { color: var(--bad-text); }
 .pt-tools-section > .hint, .pt-tools > .hint { margin: 0; }
 #pt-browse-builtin { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .pt-chip.source { color: #9ac9f4; background: #233447; }
-.pt-chip.pt-folder-good { font-size: 11px; line-height: normal; }
+.pt-chip.pt-folder-good, .pt-tool-head .pt-chip.set { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; line-height: normal; }
+.pt-chip.pt-folder-good::before, .pt-tool-head .pt-chip.set::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 .pt-tool-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 .pt-tool-actions button { padding: 3px 9px; min-height: 0; font-size: 12px; }
 .pt-catalog { border: 1px solid var(--line-2); background: var(--panel); border-radius: 10px; padding: 10px 14px; }
