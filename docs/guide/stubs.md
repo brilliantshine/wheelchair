@@ -18,7 +18,7 @@ Source: `protocol/app/lead.md:571`, `protocol/app/lead.md:1014`, `viewer/app/thr
 
 Yes. Save it from the New thread screen with a message or attachment. It has no parent thread and no lead, the agent that runs a thread and talks to you, until you open it; the saved text becomes the lead's starting context.
 
-Source: `viewer/pages/new.js:881`, `viewer/pages/new.js:883`, `viewer/app/threads.js:69`, `viewer/app/threads.js:92`, `viewer/app/threads.js:103`, `viewer/app/threads.js:172`
+Source: `viewer/pages/new.js:881`, `viewer/pages/new.js:883`, `viewer/app/threads.js:69`, `viewer/app/threads.js:92`, `viewer/app/threads.js:103`, `viewer/app/threads.js:173`, `viewer/app/threads.js:174`
 
 ### Does deferred work get a follow-up automatically?
 
