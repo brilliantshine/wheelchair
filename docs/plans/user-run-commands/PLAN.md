@@ -36,8 +36,9 @@ None.
 | 13 | On service restart, a still-running command's process group is killed before it is reported failed | The unit uses `KillMode=process`, so the command would otherwise outlive the service | review-round-1 |
 | 14 | Archive leaves a running command to finish; presses are refused server-side on archived threads | Stale tabs must not start commands after archive; archive is Collin's deliberate act | review-round-1 |
 | 15 | Supersedes 14: archive is refused while a command is running or freshly starting; presses stay refused after archive | Archive commits and removes the checkout the command runs in | review-round-2 |
-| 17 | Split off: recovering a lost Run answer and guarding archive during a command move to their own thread. Supersedes 12, 15 and 16: Run is a single call; on any failure the card stays `waiting` | Collin picked "Split it off" after three review rounds of findings in that part | user |
 | 16 | A machine's definitive refusal of a start fails the card; only a lost or 5xx answer leaves it `starting` | A card must not be stuck retrying something the machine will never run | review-round-2 |
+| 17 | Split off: recovering a lost Run answer and guarding archive during a command move to their own thread. Supersedes 12, 15 and 16: Run is a single call; on any failure the card stays `waiting` | Collin picked "Split it off" after three review rounds of findings in that part | user |
+| 18 | Decisions 12, 15 and 16 are superseded by 17 and no longer apply (there is no `starting` state). Decision 14 stands again, minus the archive guard, which was split off | Keeps the log readable against the Spec after the split | review-round-4 |
 
 ## Spec
 
@@ -120,9 +121,11 @@ All presses require `waiting` (else 409 `this command is no longer waiting`).
 - Time limit 10 minutes: then the process group gets SIGTERM, and SIGKILL 10 seconds
   later; the outcome is `failed` with reason `timed out after 10 minutes` and the output
   so far.
-- When the shell exits, any process still in its group gets SIGTERM, then SIGKILL 10
-  seconds later if any remains, before the result is recorded. A command cannot leave
-  anything running behind it.
+- When the shell process exits (its exit event, not the closing of its output streams,
+  which a background child may hold open), any process still in its group gets SIGTERM,
+  then SIGKILL 10 seconds later if any remains. The runner then waits up to 2 more seconds
+  for the output streams to close and records the result with the output collected so
+  far. A command cannot leave anything running behind it.
 - Outcomes: exit → `ran` with `exit_code` (a signal death maps to `128 + signal number`),
   `output`, `truncated`; spawn error → `failed` with the error message as reason.
 - Tracking is persisted (mode 600) in `<stateDir>/command-requests.json`, keyed by card id:
@@ -143,9 +146,16 @@ All presses require `waiting` (else 409 `this command is no longer waiting`).
   anything not newer by rank, sets state and result fields, and on the first terminal
   state queues exactly one message to the latest live lead (else the card's poster, else
   the last lead), in the same save:
-  - `[card <id>] ran: exit <n>` then a newline and the output
+  - `[card <id>] ran: exit <n>` then a newline and the output, made terminal-safe: every
+    control character other than newline and tab (C0, DEL, and C1 U+0080–U+009F,
+    including ESC) is replaced by its visible escape `\xNN` (or `\u00NN` for C1), and
+    carriage returns become `\r`. The card stores and shows the same cleaned text, so the
+    page and the lead see the same thing.
   - `[card <id>] declined`
-  - `[card <id>] run failed: <reason>`
+  - `[card <id>] run failed: <reason>` (reason cleaned the same way)
+- The thread's bubble for a `ran:` press shows only its first line, like `sudo ran:`
+  (`connectors/hub-common.js` `cardBubble`, and any viewer formatter with the same
+  `sudo ran` rule).
 - `POST /api/machine/command-outcome` validates the body (state one of `running`, `ran`,
   `failed`; `exit_code` integer for `ran`), finds the thread by `thread_id` and the card by
   `id`, and refuses with 409 unless that card is a `command` card. It applies the state
@@ -223,13 +233,15 @@ Write these tests and run:
   and archived refusals, a failed or lost Run answer leaves `waiting` with the 502 message,
   repeated Run sends the same start (S3, with a fake machine client), outcome endpoint
   refusing a non-command card, 200 for a repeated terminal result, a result applied to a
-  `waiting` card, exactly one lead message per card, archived thread stores without a
+  `waiting` card, output with ESC, CR and other control characters reaches the lead
+  message and the card as visible escapes, the bubble shows only `ran: exit N`, exactly one lead message per card, archived thread stores without a
   message (S5), Needs you and handoff (S7).
 - `bash machine/test/run.sh machine/test/commands.test.js`: start, repeated start after
   finish spawns nothing, cwd refusal, stdin closed, a `WHEELCHAIR_SECRET_TEST` variable set
   in the service is absent while an ordinary variable such as `XDG_RUNTIME_DIR` is present,
-  output cut at 32 KiB each end, timeout with a shortened limit, a background child left by
-  the shell is killed before the result is recorded, reload kills a surviving process
+  output cut at 32 KiB each end, timeout with a shortened limit, a background child that keeps
+  stdout open after the shell exits is killed and the result recorded within seconds (not
+  at the time limit), reload kills a surviving process
   group and records failed, delivery retry until 2xx.
 - `npm --prefix viewer run test:browser -- app-command-card.spec.js`: card renders, Run
   needs the second tap, Cancel goes back, Decline, a 502 shows its message with the
@@ -338,6 +350,23 @@ Write these tests and run:
 - S5: results for a `waiting` card apply; any non-command card refused.
 - S1: backticked heading and protocol test list.
 - Non-goals: names the split part.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| mechanics | blocking | Raw output pasted into the lead's terminal; control characters can break the paste or act as input | downgraded (major) | Real in normal use (ANSI colour output is common) but it does not build the wrong thing. S5 makes output terminal-safe |
+| mechanics | major | Group cleanup must start on shell exit, not stream close | upheld | S4 order specified; test with a child holding stdout |
+| mechanics | minor | Press bubble would show the whole output | upheld | S5: bubble shows first line, like `sudo ran:` |
+| intent | minor | Decision Log still reads as if 12, 15, 16 were in force; 16 sits after 17 | upheld | Decision 18 marks them superseded; order fixed |
+
+### Round 5 — 2026-12-01
+
+**Lanes:** intent lens; mechanics lens; cross-family: yes.
+
+**Changed since Round 4:**
+- Decision Log: 16/17 order fixed; Decision 18 marks 12, 15, 16 superseded.
+- S4: group cleanup starts on the shell's exit event; bounded wait for streams.
+- S5: output and reasons made terminal-safe (visible escapes) for the card and the lead; bubble shows the first line only.
+- Validation: tests for both.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
