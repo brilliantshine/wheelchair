@@ -274,15 +274,15 @@
 
   // ---- head: verification level ----
   const LEVELS = { full: 'Full', quick: 'Quick', skip: 'Skip' };
-  // The closed control reads "Verification: Quick"; "(default)" marks a level inherited from the project.
+  // The closed control reads "Verification: Quick" (phone: "Quick", under its label); "(default)" marks a level inherited from the project.
   function verificationControl(t) {
     const amber = t.effective_verification === 'quick' || t.effective_verification === 'skip';
     const select = el('select', 'btn small verify-select' + (amber ? ' amber' : ''));
     select.id = 'verification';
     select.setAttribute('aria-label', 'Verification');
-    const option = (value, text) => { const o = el('option', '', text); o.value = value; select.appendChild(o); };
-    option('', 'Verification: ' + (LEVELS[t.project_verification] || 'Full') + ' (default)');
-    for (const [value, label] of Object.entries(LEVELS)) option(value, 'Verification: ' + label);
+    const option = (value, text) => { const o = el('option', '', text); o.value = value; select.appendChild(o); }; const prefix = wideScreen.matches ? 'Verification: ' : '';
+    option('', prefix + (LEVELS[t.project_verification] || 'Full') + ' (default)');
+    for (const [value, label] of Object.entries(LEVELS)) option(value, prefix + label);
     select.value = t.verification || '';
     select.disabled = !!t.verification_locked || verifySaving;
     if (t.verification_locked) select.title = t.archived ? 'Archived' : frozen() ? 'Handoff in progress' : 'Locked while verifying';
@@ -389,7 +389,7 @@
     const active = document.activeElement;
     const focusKey = active && headEl.contains(active) ? active.dataset.headFocus : '';
     headDirty = false; sigs.head = headSignature();
-    headEl.textContent = '';
+    const menuScrollTop = $('head-menu')?.scrollTop || 0; headEl.textContent = '';
     const back = el('a', 'back', '\u2039');
     back.href = '/wheelchair/app/threads'; back.setAttribute('aria-label', 'Back to threads');
     headEl.appendChild(back);
@@ -485,7 +485,7 @@
     if (!special(t) && line.querySelector('a, button, select')) phoneControls.appendChild(menuToggle(t));
     headEl.appendChild(line);
     // Back to the same control; in the open menu, a replaced one (Export to Confirm) leaves focus on the menu.
-    if (focusKey && !focusHead(focusKey) && menuOpen) { if (!focusHead('head-menu')) focusHead('menu-toggle'); }
+    if (focusKey && !focusHead(focusKey) && menuOpen) { if (!focusHead('head-menu')) focusHead('menu-toggle'); } if (menuOpen && menuScrollTop) line.scrollTop = menuScrollTop;
     const reason = $('export-reason');
     reason.textContent = isMulti(t) ? EXPORT_MULTI : t.export && t.export.reason || '';
     reason.hidden = !!(special(t) || t.archived || frozen() || (!isMulti(t) && (!t.export || t.export.ok || !t.export.reason)));
@@ -882,7 +882,7 @@
 
   async function doArchive() {
     try { await post(T + '/archive'); menuOpen = false; archiveAsk = false; exportAsk = false; sigs.head = null; renderHead(); await poll(); }
-    catch (e) { showError('Archive failed: ' + e.message); }
+    catch (e) { if (!wideScreen.matches) setMenuOpen(false); showError('Archive failed: ' + e.message); }
   }
 
   // ---- stub opening, dead lead ----
