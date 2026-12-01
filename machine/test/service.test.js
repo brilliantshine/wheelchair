@@ -2149,7 +2149,7 @@ test('Codex researcher receives project tools and read-only terminal in both mod
     for (const mode of ['sandboxed', 'unrestricted']) {
       const worktree = path.join(env.state, `research-${mode}`);
       await write(path.join(worktree, '.mcp.json'), JSON.stringify({ mcpServers: { local: { command: 'node' } } }));
-      const session = await start(env, { cli: 'codex', role: 'researcher', role_prompt: 'Research only.', thread_id: mode, token: mode, worktree, codex_mode: mode });
+      const session = await start(env, { cli: 'codex', role: 'researcher', thread_id: mode, token: mode, worktree, codex_mode: mode });
       const argv = argvOf(env, session.name);
       assert.deepEqual(argv.slice(0, 5), ['codex', '-s', 'read-only', '-a', 'never']);
       assert.ok(argv.includes('mcp_servers.project_local.command=<redacted>'));
