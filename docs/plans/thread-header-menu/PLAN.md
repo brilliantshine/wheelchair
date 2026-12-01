@@ -303,6 +303,7 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js \
 | T2 | Update existing Playwright specs and `viewer/test/firefox-specs.js` for phone menu & Files sheet | `viewer/test/app-ui.spec.js`, `app-threads.spec.js`, `app-verification-options.spec.js`, `app-handoff.spec.js`, `app-files.spec.js`, `app-files-followup.spec.js`, `app-pictures.spec.js`, `app-try.spec.js`, `app-multi-repo.spec.js`, `firefox-specs.js` | standard (`gpt-6.1-terra`) | `wc-a5a94c94455a-worker-2` | Spec §8 existing specs in Playwright (Chromium + Firefox) | done |
 | T3 | Add dedicated `viewer/test/app-thread-header-menu.spec.js` covering all phone & desktop Spec §7 checks | `viewer/test/app-thread-header-menu.spec.js` | standard (`gpt-6.1-terra`) | `wc-a5a94c94455a-worker-5` | `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-thread-header-menu.spec.js` | done |
 | T4 | Update `docs/guide/threads.md` (and `README.md` if needed) + script-driven `Source:` line remap across `docs/guide/` | `docs/guide/` | standard (`gpt-6.1-terra`) | `wc-a5a94c94455a-worker-4` | Script verification of all `viewer/pages/thread.*:<line>` citations in `docs/guide/` | done |
+| T5 | Sync `sigs.head` in `renderHead()` and defer poll redraw during `pointerDownInHead` (Firefox outside-click fix) | `viewer/pages/thread.js` | light (`gpt-6-luna`) | `wc-a5a94c94455a-worker-6` | `node --check viewer/pages/thread.js` + `app-thread-header-menu.spec.js` (Chromium + Firefox) | in_progress |
 
 ## Log
 
