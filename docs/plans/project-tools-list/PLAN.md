@@ -236,6 +236,9 @@ New and updated tests must cover:
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | During a version skew where the viewer updates before a remote machine updates, `builtin_tools` is absent from `/project-tools/read` and the catalog shows "No built-in tools available on this machine" until that machine updates. | Wheelchair's Ready check already flags mismatched machine versions, and duplicating Unity metadata back into `project-tools.js` would violate IDEA.md's goal of keeping built-in tool definitions out of Project Settings UI code. | review-round-1 |
+| A hand-corrupted `.mcp.json` stdio entry whose `args` contains both `'mcp-for-unity'` and a non-string element (e.g. `12`) can still match the Unity built-in badge in the UI even though the launcher rejects non-string `args`. | Rare path: malformed input that neither the Project Tools UI nor any built-in preset ever writes; normal stdio entries always have string arrays. | lead-check |
+| Minor sub-12 px layout variance vs the static HTML mockups (72 px vs 61 px folder card height, 10 px vs 7 px card list gap, 164 px/184 px vs 175 px phone action button widths). | Rare path / cosmetic variance within the existing `.pt-tool` / `.pt-tools` CSS design system; desktop and phone captures match the approved layout, hierarchy, alignment, and readability. | lead-check |
+| The opt-in `test.skip` screenshot helper `capture folder tool screens` (`viewer/test/app-project-tools.spec.js:1462`) expects the folder-only empty message while `.mcp.json` servers remain in its fixture, and already times out on `main` at the hidden phone sidebar click. | Rare path: opt-in capture helper skipped by default, not run by Spec §6 or `test:browser`, and already failing on `main` at the comparison commit. | lead-check |
 
 ## Check Once Built
 
