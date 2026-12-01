@@ -6,7 +6,7 @@ Some tasks need you to run a command. A root command has administrator privilege
 
 The lead can post a Run a command card when an agent cannot run a command itself or needs your say-so. The card shows the command, what it does and why it is needed. Workers and sub-leads ask the lead to bring the request to you.
 
-Source: `protocol/app/lead.md:1001`, `protocol/app/lead.md:1003`, `protocol/app/worker.md:35`, `protocol/app/sub-lead.md:151`
+Source: `protocol/app/lead.md:1001`, `protocol/app/lead.md:1003`, `protocol/app/worker.md:35`, `protocol/app/sub-lead.md:151`, `protocol/app/cards-lead.md:324`, `protocol/app/cards-lead.md:328`, `protocol/app/cards-lead.md:329`, `protocol/app/cards-lead.md:330`, `viewer/pages/thread.js:1737`, `viewer/pages/thread.js:1740`, `viewer/pages/thread.js:1742`
 
 ### What can I do with a Run a command card?
 
@@ -14,7 +14,7 @@ A waiting card appears under Needs you. Choose Run to see “Run it now?”, the
 
 The command runs on the thread's machine in its checkout as your normal user, not root, with no input and for at most 10 minutes. Anything it leaves running in its own process group is stopped when it ends. The card shows Running, then Ran: exit N with the output, or Failed; long output is marked Output cut. If Run cannot reach the machine, the card says so and stays waiting so you can try again.
 
-Source: `protocol/app/lead.md:1001`, `protocol/app/lead.md:1005`, `protocol/app/assistant.md:72`
+Source: `protocol/app/lead.md:1001`, `protocol/app/lead.md:1005`, `protocol/app/assistant.md:72`, `viewer/app/views.js:148`, `protocol/app/cards-lead.md:332`, `protocol/app/cards-lead.md:333`, `protocol/app/cards-lead.md:334`, `protocol/app/cards-lead.md:335`, `protocol/app/cards-lead.md:336`, `viewer/pages/thread.js:1751`, `viewer/pages/thread.js:1752`, `viewer/pages/thread.js:1753`, `viewer/pages/thread.js:1755`, `viewer/pages/thread.js:1756`, `viewer/pages/thread.js:1757`, `viewer/pages/thread.js:1761`, `viewer/pages/thread.js:1765`, `viewer/pages/thread.js:1769`, `viewer/pages/thread.js:1772`, `viewer/app/threads.js:427`, `viewer/app/threads.js:431`, `viewer/app/cards.js:455`, `viewer/app/cards.js:458`
 
 ### How does an agent ask to run a root command?
 

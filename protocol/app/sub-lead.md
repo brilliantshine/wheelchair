@@ -148,7 +148,7 @@ Record each task's lane in the table: the tier plus the resolved model
 
 - Only the lead asks the user for sudo. If a task needs a command run as root, yours or a worker's, send the lead a `message` with `asks: true` and the exact command (full paths, no `~`, the actual commands rather than a script an agent wrote), what it changes and why; never run `sudo` yourself.
 
-- If a command you or a worker cannot run, or that needs the user's say-so, is needed, send the lead a `message` with the exact command, what it does and why, including what blocked the agent.
+- If a command you or a worker cannot run, or that needs the user's say-so, is needed, send the lead a `message` with `asks: true` and the exact command, what it does and why, including what blocked the agent.
 
 - Post a `progress` card (`done`, `total`, the machines in use, `choice_waiting` false)
   when a task is dispatched and when you accept one. The lead sets `choice_waiting` while
