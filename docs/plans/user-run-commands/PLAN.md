@@ -1,6 +1,6 @@
 ---
 slug: user-run-commands
-status: ready-for-review
+status: approved
 created: 2026-11-30
 ---
 
@@ -51,6 +51,21 @@ the command as its own user in the thread's checkout, with no input, and the car
 Running, then to Ran (exit code and output) or Failed. The lead gets one message with the
 outcome. Nothing involving the sudo helper changes.
 
+```mermaid
+flowchart LR
+  L[Lead posts command card] --> W[waiting: Run / Decline / Talk]
+  W -->|Decline or withdraw| D[declined]
+  W -->|Talk| L
+  W -->|Run, confirmed| M[Machine starts it in the thread checkout]
+  M -->|no answer| W
+  M --> R[running]
+  R -->|shell exits, group cleaned| X[ran: exit N + output]
+  R -->|10 min or restart| F[failed]
+  X --> O[One message to the lead]
+  F --> O
+  D --> O
+```
+
 ### S1. Card contract (`viewer/app/card.js`, `protocol/app/cards.md`, `protocol/app/cards-lead.md`)
 
 - Kind `command`, emitted only by a lead (`kind -> roles` table). Fields, all required, no
@@ -63,7 +78,9 @@ outcome. Nothing involving the sudo helper changes.
   and its press forms to "The press forms" list. Add a ``### `command` `` section
   (backticked, like the other kind headings) to `cards-lead.md` after `### sudo`, and add
   `command` to the lead-kind list in `viewer/test/protocol-rules.test.js`: fields, what Collin sees, states, what reaches the lead
-  (S5), and that the command must not depend on typing anything while it runs.
+  (S5), and that the command must not depend on typing anything while it runs, must finish
+  within 10 minutes, and that anything it leaves running in its own process group is
+  killed when it ends.
 
 ### S2. Hub storing the card (`viewer/app/cards.js`)
 
@@ -124,8 +141,10 @@ All presses require `waiting` (else 409 `this command is no longer waiting`).
 - When the shell process exits (its exit event, not the closing of its output streams,
   which a background child may hold open), any process still in its group gets SIGTERM,
   then SIGKILL 10 seconds later if any remains. The runner then waits up to 2 more seconds
-  for the output streams to close and records the result with the output collected so
-  far. A command cannot leave anything running behind it.
+  for the output streams to close, destroys them if still open, and records the result
+  with the output collected so far. Nothing left in the command's process group survives
+  it; work the command hands to something outside the group (such as a service started
+  with `systemctl --user`) is not affected.
 - Outcomes: exit → `ran` with `exit_code` (a signal death maps to `128 + signal number`),
   `output`, `truncated`; spawn error → `failed` with the error message as reason.
 - Tracking is persisted (mode 600) in `<stateDir>/command-requests.json`, keyed by card id:
@@ -146,13 +165,15 @@ All presses require `waiting` (else 409 `this command is no longer waiting`).
   anything not newer by rank, sets state and result fields, and on the first terminal
   state queues exactly one message to the latest live lead (else the card's poster, else
   the last lead), in the same save:
-  - `[card <id>] ran: exit <n>` then a newline and the output, made terminal-safe: every
-    control character other than newline and tab (C0, DEL, and C1 U+0080–U+009F,
-    including ESC) is replaced by its visible escape `\xNN` (or `\u00NN` for C1), and
-    carriage returns become `\r`. The card stores and shows the same cleaned text, so the
-    page and the lead see the same thing.
+  - `[card <id>] ran: exit <n>` then a newline and the output, made terminal-safe: first
+    whole ANSI CSI sequences (ESC `[` … final byte) and OSC sequences (ESC `]` … BEL or
+    ESC `\`) are removed; then every remaining control character other than newline and
+    tab (C0, DEL, and C1 U+0080–U+009F, including ESC) is replaced by its visible escape
+    `\xNN` (or `\u00NN` for C1), and carriage returns become `\r`. The card stores and
+    shows the same cleaned text, so the page and the lead see the same thing.
   - `[card <id>] declined`
-  - `[card <id>] run failed: <reason>` (reason cleaned the same way)
+  - `[card <id>] run failed: <reason>` (reason cleaned the same way), then a newline and
+    the cleaned output when there is any (such as the partial output of a timed-out command)
 - The thread's bubble for a `ran:` press shows only its first line, like `sudo ran:`
   (`connectors/hub-common.js` `cardBubble` and `viewer/pages/thread.js` near line 857, both
   of which special-case `sudo ran:`).
@@ -198,7 +219,8 @@ All presses require `waiting` (else 409 `this command is no longer waiting`).
 - `protocol/app/lead.md`: new section "Asking the user to run an ordinary command" after
   the root section: post a `command` card only when an agent cannot run the command itself
   (blocked by its tool) or it should not run without Collin's say-so; never for root (use
-  `sudo`); never for commands that need typing while they run. Write the actual command
+  `sudo`); never for commands that need typing while they run, run longer than 10 minutes, or are
+  meant to leave a background process running (it is killed when the shell exits). Write the actual command
   with full paths, and do not write a new script just for the card; when it runs project
   files an agent can change (such as `npm run` or `make`), say so in `does`. When an agent
   was blocked, say in `why` what blocked it, so Collin knows he is approving something an
@@ -233,13 +255,15 @@ Write these tests and run:
   and archived refusals, a failed or lost Run answer leaves `waiting` with the 502 message,
   repeated Run sends the same start (S3, with a fake machine client), outcome endpoint
   refusing a non-command card, 200 for a repeated terminal result, a result applied to a
-  `waiting` card, output with ESC, CR and other control characters reaches the lead
+  `waiting` card, output with an ANSI colour sequence has it removed, and ESC, CR and other control
+  characters reach the lead
   message and the card as visible escapes, the bubble shows only `ran: exit N`, exactly one lead message per card, archived thread stores without a
   message (S5), Needs you and handoff (S7).
 - `bash machine/test/run.sh machine/test/commands.test.js`: start, repeated start after
   finish spawns nothing, cwd refusal, stdin closed, a `WHEELCHAIR_SECRET_TEST` variable set
   in the service is absent while an ordinary variable such as `XDG_RUNTIME_DIR` is present,
-  output cut at 32 KiB each end, timeout with a shortened limit, a background child that keeps
+  output cut at 32 KiB each end, timeout with a shortened limit (its partial output reaches the lead's `run failed`
+  message), a background child that keeps
   stdout open after the shell exits is killed and the result recorded within seconds (not
   at the time limit), reload kills a surviving process
   group and records failed, delivery retry until 2xx.
@@ -267,6 +291,7 @@ Write these tests and run:
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | The outcome route does not check that the reporting machine is the one that started the command | Needs one of Collin's own registered machines to forge a callback: tampering, a rare path (`realism.md`) | review-round-1 |
+| Restart cleanup may signal a process-group id reused after a reboot | Needs a reboot while a command runs plus id reuse (rare path, `realism.md`) | review-round-5 |
 | A service crash between spawning the command and saving its process group leaves a command restart cannot stop | A crash inside a sub-second window (rare path, `realism.md`) | review-round-2 |
 
 ## Review Rounds
@@ -370,6 +395,11 @@ Write these tests and run:
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Protocol text does not tell the lead about the 10-minute limit or that background processes are killed | upheld | S1 and S8 say both |
+| intent | minor | Escaped colour codes make the card unreadable | upheld | S5 removes whole CSI/OSC sequences before escaping the rest |
+| mechanics | major | "Cannot leave anything running" overclaims; streams after the drain deadline unspecified | downgraded (minor) | A wording overclaim a careful reader reconciles; S4 now limits it to the process group and destroys open streams |
+| mechanics | major | Rare path: restart cleanup may signal a reused process-group id after a reboot | accepted-risk | Rare path (reboot mid-command plus id reuse); Accepted Risks |
+| mechanics | major | Timed-out command's partial output never reaches the lead | downgraded (minor) | Worst outcome is the lead asking Collin what the card shows; S5 now appends the output to `run failed` |
 
 ## Implementation Tasks
 
