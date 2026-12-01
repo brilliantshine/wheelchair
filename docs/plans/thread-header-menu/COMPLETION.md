@@ -93,4 +93,18 @@ Captured and inspected all 3 phone states against approved v2 mockups (`mockup-p
 
 ## Remediation rounds
 
-*(None yet.)*
+### Remediation 1 (from Verification Attempt 1 on `4e7da89f0822986e23a5c53bb62b8a81b7033376`)
+
+- **R1-1 (`claude-sonnet-5-5`, merged `6ef65868b`):**
+  - **§3 Archive failure feedback (`viewer/pages/thread.js:885`):** `doArchive()` `catch (e)` now closes the phone menu (`if (!wideScreen.matches) setMenuOpen(false);`) before calling `showError(...)`, so `#head-menu` never obscures `#error`.
+  - **§5 Open-menu scroll preservation across poll redraws (`viewer/pages/thread.js:392,488`):** `renderHead()` captures `#head-menu.scrollTop` before clearing `#head` and restores it after `focusHead()` whenever `menuOpen && menuScrollTop`, keeping the focused `Confirm archive` button visible in landscape (`667×375`) poll redraws.
+  - **Open-menu mockup Verification select (`viewer/pages/thread.js:283-285`, `viewer/pages/thread.css:354-355`):** `verificationControl()` omits the `'Verification: '` prefix on phone (`!wideScreen.matches`, where `<label class="menu-only">Verification</label>` sits above it) while preserving `'Verification: '` on desktop (`wideScreen.matches`); `.head-actions.menu-open .verify-select.amber` uses neutral `--bg` fill with `--warn-line` border and `--warn` text matching `mockup-phone-header-menu-open-v2.html`.
+  - All `docs/guide/` line citations in `viewer/pages/thread.js` (<= 1770) and `viewer/pages/thread.css` (<= 320) remain unshifted.
+- **R1-2 (`gpt-6.1-terra`, merged `cbc5d9b13`):**
+  - **§7 Files scroll-lock test (`viewer/test/app-thread-header-menu.spec.js:128-146`):** Seeded 20 extra file cards so `#files-panel` overflows (`scrollHeight > clientHeight`), recorded `window.scrollY` before opening `#files-sheet`, asserted `window.scrollY` stays unchanged on open, during `#files-panel` scroll (`scrollTop > 0`), and after every close path.
+  - Added Chromium + Firefox regression tests for rejected archive closing the phone menu and exposing `#error`, landscape `667×375` open-menu `scrollTop` + focus preservation across redraw, and phone vs desktop Verification labels and neutral fill.
+- **Note on Files sheet mockup placeholder sections:** `PLAN.md` §4 specifies "`#files-panel` stays the direct container populated by `fillFiles(filesPanel)` and `mountCopy()`, so `:scope > .files-section` and `#files-panel .copy-panel` continue working unchanged." The "More files" section in `mockup-phone-files-open.html` is static mockup filler to demonstrate scrollability, not an app section or section-order change.
+- **Remediation 1 validation:**
+  - `node --check viewer/pages/thread.js` → `exit 0`
+  - `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-verification-options.spec.js` → `80 passed, 4 skipped` (Chromium + Firefox, after R1-1)
+  - `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-thread-header-menu.spec.js` → `46 passed (33.1s)` (Chromium + Firefox, after R1-2)
