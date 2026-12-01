@@ -154,8 +154,8 @@ All presses require `waiting` (else 409 `this command is no longer waiting`).
   - `[card <id>] declined`
   - `[card <id>] run failed: <reason>` (reason cleaned the same way)
 - The thread's bubble for a `ran:` press shows only its first line, like `sudo ran:`
-  (`connectors/hub-common.js` `cardBubble`, and any viewer formatter with the same
-  `sudo ran` rule).
+  (`connectors/hub-common.js` `cardBubble` and `viewer/pages/thread.js` near line 857, both
+  of which special-case `sudo ran:`).
 - `POST /api/machine/command-outcome` validates the body (state one of `running`, `ran`,
   `failed`; `exit_code` integer for `ran`), finds the thread by `thread_id` and the card by
   `id`, and refuses with 409 unless that card is a `command` card. It applies the state
