@@ -1,6 +1,6 @@
 ---
 slug: thread-header-menu
-status: verifying
+status: done
 created: 2026-12-01
 ---
 
@@ -343,3 +343,4 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js \
 - 2026-12-01 — Choice: R4-1, `viewer/test/app-spot-comment.spec.js`: scroll `.spot-layer`'s bottom edge 8px clear of sticky `.spot-box` rather than a fixed offset, and assert `document.elementFromPoint` hits `.spot-layer` before clicking; left `thread.css` unchanged because `.spot-box` already covered the mockup on merge-base `69dc43d49`.
 - 2026-12-01 — Choice: R4-1, `viewer/test/app-spot-comment.spec.js`: reported pre-existing upper-clamp coverage gap (clicks arrive at whole pixels in Chromium and Firefox) without adding an out-of-scope tap case.
 - 2026-12-01 — R4-1 accepted (band: scout): merged `wc-a5a94c94455a-w15` (`2e834036b`), independently re-verified 104/104 Chromium + Firefox tests passing in `viewer/test/app-spot-comment.spec.js` + `viewer/test/app-thread-header-menu.spec.js`.
+- 2026-12-01: Sub-lead completed build and full verification (`7ffef6cf4`); stopped sub-lead and set `status: done`.
