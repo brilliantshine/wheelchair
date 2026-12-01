@@ -427,7 +427,7 @@
     phoneControls.appendChild(filesToggle);
     headEl.appendChild(phoneControls);
 
-    const line = el('div', 'head-actions' + (archiveAsk ? ' asking' : '') + (menuOpen ? ' menu-open' : ''));
+    const line = el('div', 'head-actions' + (archiveAsk ? ' asking' : '') + (menuOpen ? ' menu-open' : '')); let verifyGroup;
     line.id = 'head-menu'; line.tabIndex = -1; line.dataset.headFocus = 'head-menu';
     // Badges and the PR link sit with the buttons on a wide screen, beside the title on a phone.
     const marks = wideScreen.matches ? line : titleLine;
@@ -442,7 +442,7 @@
       line.appendChild(term);
     }
     if (!special(t)) {
-      const group = el('div', 'verify-menu-group menu-sep');
+      const group = el('div', 'verify-menu-group menu-sep'); verifyGroup = group;
       const label = el('label', 'menu-only', 'Verification'); label.htmlFor = 'verification';
       const select = verificationControl(t);
       group.append(label, select, el('div', 'menu-helper menu-only', select.title));
@@ -480,7 +480,7 @@
     if (verifyError && !special(t)) {
       const err = el('span', 'verify-error', verifyError);
       err.setAttribute('role', 'alert');
-      line.appendChild(err);
+      verifyGroup.appendChild(err);
     }
     if (!special(t) && line.querySelector('a, button, select')) phoneControls.appendChild(menuToggle(t));
     headEl.appendChild(line);
@@ -841,7 +841,7 @@
     redraw();
     if (key === null || filesSheet.hidden) return;
     const next = key && [...filesPanel.querySelectorAll('a, button')].find((n) => sheetFocusKey(n) === key);
-    if (next) next.focus({ preventScroll: true });
+    if (next) { next.focus({ preventScroll: true }); next.scrollIntoView({ block: 'nearest' }); }
     if (!next || document.activeElement !== next) filesClose.focus({ preventScroll: true });
   }
   const behindSheet = () => [$('app-nav'), shellEl, ...document.querySelectorAll('.wc-asst-float')];
@@ -882,7 +882,7 @@
 
   async function doArchive() {
     try { await post(T + '/archive'); menuOpen = false; archiveAsk = false; exportAsk = false; sigs.head = null; renderHead(); await poll(); }
-    catch (e) { if (!wideScreen.matches) setMenuOpen(false); showError('Archive failed: ' + e.message); }
+    catch (e) { if (!wideScreen.matches) setMenuOpen(false); showError('Archive failed: ' + e.message); if (!wideScreen.matches) errorEl.scrollIntoView({ block: 'nearest' }); }
   }
 
   // ---- stub opening, dead lead ----
