@@ -92,4 +92,35 @@ Screenshots at 390 px (waiting, confirm, ran) were posted to the thread as image
 
 ## Remediation rounds
 
-None yet.
+### Remediation 1 — after verification attempt 1 (`2712bbc7`)
+
+Verifiers: claude-opus-5-5 (FAIL), gpt-6.2-sol (FAIL). Merged gaps and briefs: `REMEDIATION-1.md`. One rare path accepted (whitespace-only command at the machine; Accepted Risks). The lead answered: fix all seven, none deferred.
+
+| Gap | Fix | Where | Validated by |
+|-----|-----|-------|--------------|
+| 1 stale guide `Source:` refs | every reference re-checked against base text and moved | `docs/guide/*.md` (R3; list in `reports/R3.md`) | sub-lead mechanical base-text check; protocol-rules 52/52 |
+| 2 handoffs guide missing command export rule | added, with source | `docs/guide/handoffs.md:7-9` | read |
+| 3 dropped response stalls delivery | `requestJson` rejects on aborted / error / close before end | `machine/service.js` `requestJson` (~284-300) | `commands.test.js` dropped-response tests |
+| 4 output not merged in order | one pipe: `exec 2>&1` before the command, stderr ignored | `machine/lib/commands.js:86` | `commands.test.js` alternating-stream order test |
+| 5 SIGKILL deadline restarted after timeout | `killAt` fixed at first SIGTERM; cleanup waits only until it | `machine/lib/commands.js:49-51`, `:93-96` | `commands.test.js` timeout deadline test |
+| 6 withdrawn + archived answered 422 | archived checked first for command cards | `viewer/app/threads.js:443-444` | `app-command-card.test.js` R2 test a |
+| 7 socket error shown instead of `no answer` | machine text only for an HTTP error answer | `viewer/app/machine-client.js:134-139`; `viewer/app/threads.js:430` | `app-command-card.test.js` R2 tests b–d |
+
+Lanes: R1, R2, R3 standard / gpt-6.1-terra.
+
+Validation at `ba215c8e` (sub-lead):
+
+```
+$ node --test viewer/test/app-command-card.test.js viewer/test/protocol-rules.test.js
+# tests 71
+# pass 71
+# fail 0
+$ bash machine/test/run.sh machine/test/commands.test.js
+# tests 22
+# pass 22
+# fail 0
+$ npm --prefix viewer run test:browser -- app-command-card.spec.js
+  22 passed (9.8s)
+```
+
+On the task branches: `bash machine/test/run.sh` 1077 pass, 2 skipped, 0 fail (R1); `node --test viewer/test/*.test.js` 1289/1289 (R2).
