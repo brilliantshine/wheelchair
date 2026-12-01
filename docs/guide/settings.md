@@ -24,7 +24,7 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the provider whose capacity is reserved for leads, and checkboxes select workers, reviewers, verifiers, mappers, designers and researchers to hold back when capacity falls below it. The separate preference to try other providers first does not itself hold anyone back; selected work can wait if no account, a provider login, has room.
 
-Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2610`, `viewer/pages/settings.js:2716`, `viewer/pages/settings.js:2717`, `viewer/pages/settings.js:2719`, `viewer/pages/settings.js:2720`, `viewer/app/balancer.js:53`, `viewer/app/balancer.js:149`
+Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2610`, `viewer/pages/settings.js:2715`, `viewer/pages/settings.js:2716`, `viewer/pages/settings.js:2717`, `viewer/pages/settings.js:2719`, `viewer/pages/settings.js:2720`, `viewer/app/balancer.js:53`, `viewer/app/balancer.js:149`
 
 ### How often will agents draw diagrams?
 
@@ -42,7 +42,7 @@ Source: `viewer/pages/settings.js:17`, `viewer/pages/settings.js:1584`, `viewer/
 
 Yes. Under **You**, **Writing style** controls length, lists and headings, technical terms, phrases to avoid and your own instructions; only leads follow it. Theme modes are system, light and dark, with presets and custom colors. **Background Customization** lets you set a background across devices.
 
-Source: `viewer/pages/settings.js:2115`, `viewer/pages/settings.js:2121`, `viewer/pages/settings.js:2122`, `viewer/pages/settings.js:2123`, `viewer/pages/settings.js:2125`, `viewer/pages/settings.js:2129`, `viewer/app/theme.js:4`, `viewer/app/theme.js:5`, `viewer/pages/settings.js:2943`
+Source: `viewer/pages/settings.js:2115`, `viewer/pages/settings.js:2121`, `viewer/pages/settings.js:2122`, `viewer/pages/settings.js:2123`, `viewer/pages/settings.js:2125`, `viewer/pages/settings.js:2129`, `viewer/app/theme.js:4`, `viewer/app/theme.js:5`, `viewer/app/theme.js:28`, `viewer/pages/settings.js:2943`
 
 ### Can I turn the assistant and project leads on or off?
 
