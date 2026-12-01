@@ -18,7 +18,7 @@ Source: `viewer/pages/aside.js:63`, `viewer/pages/aside.js:68`, `protocol/app/as
 
 Once a feature has a plan directory, the lead draws or updates a proposed flow, a sequence or arrangement of steps, when a turn discusses that design. Under Settings, You, Diagrams, Ask draws only when you ask or a lead draws a proposed flow, Default draws when the arrangement itself is the answer, and High draws whenever the answer has a shape. A shape means three or more related things, a branch, or an order that matters; an answer without one gets no picture at any setting.
 
-Source: `protocol/app/lead.md:1158`, `viewer/pages/settings.js:478`, `viewer/pages/settings.js:479`, `viewer/pages/settings.js:480`, `protocol/sensitivity.md:28`
+Source: `protocol/app/lead.md:1159`, `viewer/pages/settings.js:478`, `viewer/pages/settings.js:479`, `viewer/pages/settings.js:480`, `protocol/sensitivity.md:28`
 
 ### Where can I find pictures?
 
@@ -26,7 +26,7 @@ The thread's right column lists pictures by title under Project documents and `a
 
 ![The viewer: an explanation panel above a flow](../viewer.png)
 
-Source: `viewer/pages/thread.js:702`, `viewer/pages/thread.js:703`, `viewer/pages/thread.js:667`, `viewer/pages/thread.js:677`, `viewer/pages/thread.js:1592`, `viewer/pages/picture.js:13`, `protocol/artifacts.md:16`, `protocol/artifacts.md:101`
+Source: `viewer/pages/thread.js:704`, `viewer/pages/thread.js:705`, `viewer/pages/thread.js:669`, `viewer/pages/thread.js:679`, `viewer/pages/thread.js:1594`, `viewer/pages/picture.js:13`, `protocol/artifacts.md:16`, `protocol/artifacts.md:101`
 
 ### Can I see a screen before it is built?
 
