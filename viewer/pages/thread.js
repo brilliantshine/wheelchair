@@ -34,8 +34,23 @@
     try { if (text) localStorage.setItem(DRAFT_KEY, text); else localStorage.removeItem(DRAFT_KEY); }
     catch (e) { /* this page only */ }
   }
+  function sizeMsg() {
+    msgEl.style.height = '';
+    msgEl.style.overflowY = '';
+    if (!msgEl.value) return;
+    const cs = getComputedStyle(msgEl);
+    const min = parseFloat(cs.minHeight) || 0;
+    const max = parseFloat(cs.maxHeight) || 120;
+    const border = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+    const content = msgEl.scrollHeight + border;
+    const next = Math.min(max, Math.max(min, content));
+    if (next > msgEl.offsetHeight) msgEl.style.height = next + 'px';
+    if (content > max) msgEl.style.overflowY = 'auto';
+  }
   msgEl.value = readDraft();
-  msgEl.addEventListener('input', () => writeDraft(msgEl.value));
+  sizeMsg();
+  msgEl.addEventListener('input', () => { writeDraft(msgEl.value); sizeMsg(); });
+  window.addEventListener('resize', sizeMsg);
 
   let data = null;
   let seenCutoffKey;         // the cutoff and hand-off state the chat last drew with
@@ -2123,7 +2138,10 @@
     else if (!copy.started) { copy.started = true; copy.lastCard = lastCard; copyLoad(); }
     else if (lastCard !== copy.lastCard) { copy.lastCard = lastCard; copyFresh(); }
     sync('copy', [t.archived, t.project, t.machine, isMulti(t) && [t.multi_repo.name, filesCount()]], renderCopy);
-    document.body.classList.toggle('assistant-thread', special(t));
+    const wasSpecial = document.body.classList.contains('assistant-thread');
+    const isSpecial = special(t);
+    document.body.classList.toggle('assistant-thread', isSpecial);
+    if (wasSpecial !== isSpecial) sizeMsg();
     document.title = titleOf(t) + ' - thread';
     const headSig = headSignature();
     if (sigs.head !== headSig) {
@@ -2290,7 +2308,7 @@
       }
       const message = [text, paths.map((path) => '[attached: ' + path + ']').join('\n')].filter(Boolean).join('\n\n');
       await sendAsUser(message);
-      msgEl.value = ''; if (readDraft() === rawDraft) writeDraft(''); attachments = attachments.filter((file) => !sending.includes(file)); attachmentError.textContent = ''; renderAttachments();
+      msgEl.value = ''; sizeMsg(); if (readDraft() === rawDraft) writeDraft(''); attachments = attachments.filter((file) => !sending.includes(file)); attachmentError.textContent = ''; renderAttachments();
       sigs.chat = null; await poll(); render();
     } catch (e) { showError(e.message.startsWith('Upload failed:') ? e.message : 'Message not sent: ' + e.message); }
     finally { uploading = false; renderAttachments(); render(); }
