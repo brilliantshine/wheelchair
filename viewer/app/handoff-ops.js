@@ -13,7 +13,7 @@ async function revokes(hub) {
 function revokeLock(hub, fn) { return hub.state.queued(revokePath(hub), fn); }
 async function writeRevokes(hub, entries) { await atomicWrite(revokePath(hub), `${JSON.stringify(entries, null, 2)}\n`); }
 function operation(kind, parent, file) {
-  return { kind, repository: file?.repository || null, carried: file ? { stage: file.stage, exported_at: file.exported_at, history: file.history, pr_url: file.pr_url || null, verification: file.thread?.verification || null } : null, parent, claim_sha: null, last_error: null, claim_landed: false, applied: false, started_at: new Date().toISOString() };
+  return { kind, repository: file?.repository || null, carried: file ? { stage: file.stage, exported_at: file.exported_at, history: file.history, pr_url: file.pr_url || null, verification: file.thread?.verification || null } : null, package_fields: file?.version === 4 ? { package: file.package || null, package_of: file.package_of || null } : null, parent, claim_sha: null, last_error: null, claim_landed: false, applied: false, started_at: new Date().toISOString() };
 }
 function request(hub, thread, action, fields = {}) {
   return hub.client.handoff(thread.machine, { action, thread_id: thread.id, project: thread.project, ...fields });
@@ -25,9 +25,9 @@ async function checked(hub, thread, action, fields) {
 }
 async function preclaim(hub, thread, parent) {
   const branch = `wc/${thread.id}`;
-  const inspect = await checked(hub, thread, 'inspect', { branch, head: parent, slug: thread.slug, ...(thread.worktree ? { worktree: thread.worktree } : {}) });
+  const inspect = await checked(hub, thread, 'inspect', { branch, head: parent, ...(thread.slug ? { slug: thread.slug } : {}), ...(thread.worktree ? { worktree: thread.worktree } : {}) });
   if (inspect.worktree_exists) {
-    const status = await checked(hub, thread, 'status', { worktree: thread.worktree, slug: thread.slug });
+    const status = await checked(hub, thread, 'status', { worktree: thread.worktree, ...(thread.slug ? { slug: thread.slug } : {}) });
     if (status.branch !== branch) throw new Error("The thread here isn't on its branch");
     if (status.dirty) throw new Error('The thread here has uncommitted changes');
     if (!['same', 'ahead'].includes(inspect.relation)) throw new Error("The thread here has commits that aren't in the file");
@@ -95,11 +95,17 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
       running = await checked(hub, thread, 'running');
       if (running.names?.length) throw new Error("Couldn't stop the agent working here");
       const branch = `wc/${thread.id}`;
-      const inspect = await checked(hub, thread, 'inspect', { branch, head: op.claim_sha, slug: thread.slug, ...(thread.worktree ? { worktree: thread.worktree } : {}) });
+      const inspect = await checked(hub, thread, 'inspect', { branch, head: op.claim_sha, ...(thread.slug ? { slug: thread.slug } : {}), ...(thread.worktree ? { worktree: thread.worktree } : {}) });
       if (inspect.worktree_exists) await checked(hub, thread, 'fast-forward', { worktree: thread.worktree, branch, head: op.claim_sha });
       else { thread.worktree = null; await hub.save(thread); await checked(hub, thread, 'set-branch', { branch, sha: op.claim_sha }); }
       await checked(hub, thread, 'reopen');
       if (op.carried) { thread.imported = { at: op.started_at, ...op.carried }; thread.verification = op.carried.verification || null; }
+      if (op.package_fields) {
+        for (const key of ['package', 'package_of', 'package_item', 'package_of_info']) delete thread[key];
+        if (op.package_fields.package) thread.package = { ...op.package_fields.package, repository: op.repository };
+        const link = op.package_fields.package_of;
+        if (link) { thread.package_of = link.id; thread.package_item = link.item; thread.package_of_info = { title: link.title, item_title: link.item_title, scope: link.scope }; }
+      }
       if (op.kind === 'advance') {
         require('./peer-log.js').dropHeld(thread);
         for (const card of thread.cards || []) require('./cards.js').retractCard(card, 'import', 'Replaced by an import');
@@ -116,8 +122,18 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
     throw appError(409, error.message);
   } finally { hub.runningHandoffOps.delete(thread.id); }
 }
+async function catchUp(hub, id) {
+  const thread = await hub.thread(id);
+  const coordinatorId = thread.package ? id : thread.package_of;
+  if (!coordinatorId) return;
+  await hub.withThread(coordinatorId, async () => {
+    const coordinator = await hub.thread(coordinatorId).catch(error => { if (error.status === 404) return null; throw error; });
+    if (coordinator?.package && !coordinator.handed_off) await require('./packages.js').recompute(hub, coordinator);
+  });
+}
 async function runOperation(hub, id, { reimport = false } = {}) {
   const result = await hub.withThread(id, async () => runLocked(hub, await hub.thread(id), reimport));
+  await catchUp(hub, id);
   await hub.restartLead(id).catch(() => {});
   return result;
 }
@@ -141,11 +157,11 @@ async function advanceLocked(hub, thread, file, { lessons, targetProject } = {})
 }
 async function startCreate(hub, input) {
   const result = await hub.withThread(input.file.thread.id, () => createLocked(hub, { file: input.file, machine: input.machine, project: input.project }));
-  await hub.restartLead(result.id).catch(() => {}); return result;
+  await catchUp(hub, result.id); await hub.restartLead(result.id).catch(() => {}); return result;
 }
 async function startAdvance(hub, thread, file) {
   const result = await hub.withThread(thread.id, async () => advanceLocked(hub, await hub.thread(thread.id), file));
-  await hub.restartLead(result.id).catch(() => {}); return result;
+  await catchUp(hub, result.id); await hub.restartLead(result.id).catch(() => {}); return result;
 }
 async function undo(hub, id) {
   const target = await hub.thread(id);
@@ -164,6 +180,7 @@ async function undo(hub, id) {
     return runLocked(hub, thread);
     });
   });
+  await catchUp(hub, id);
   await hub.restartLead(id).catch(() => {}); return result;
 }
 async function cancel(hub, id) {
@@ -210,4 +227,4 @@ async function dismiss(hub, target) {
     const entries = await revokes(hub); await writeRevokes(hub, entries.filter((entry) => !(entry.thread_id === target.thread_id && entry.sha === target.sha && entry.last_result === 'failed'))); return { ok: true };
   }));
 }
-module.exports = { operation, preclaim, claim, abandon, revokes, revokeLock, writeRevokes, request, checked, TAKING_BACK, runLocked, createLocked, advanceLocked, runOperation, startCreate, startAdvance, undo, cancel, sweepEntry, sweep, startSweep, dismiss };
+module.exports = { catchUp, operation, preclaim, claim, abandon, revokes, revokeLock, writeRevokes, request, checked, TAKING_BACK, runLocked, createLocked, advanceLocked, runOperation, startCreate, startAdvance, undo, cancel, sweepEntry, sweep, startSweep, dismiss };

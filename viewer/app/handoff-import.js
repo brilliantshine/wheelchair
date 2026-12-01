@@ -35,12 +35,12 @@ async function importHandoff(hub, bytes, machine, project) {
       }
       const targetMachine = thread?.machine || machine, targetProject = thread?.project || project;
       const call = (action, extra = {}) => hub.client.handoff(targetMachine, { action, thread_id: id, project: targetProject, ...extra });
-      const inspect = await call('inspect', { branch: file.branch, head: file.head, slug: file.thread.slug, ...(thread?.worktree ? { worktree: thread.worktree } : {}), ...(thread?.handed_off?.head ? { fallback_head: thread.handed_off.head } : {}) });
+      const inspect = await call('inspect', { branch: file.branch, head: file.head, ...(file.thread.slug ? { slug: file.thread.slug } : {}), ...(thread?.worktree ? { worktree: thread.worktree } : {}), ...(thread?.handed_off?.head ? { fallback_head: thread.handed_off.head } : {}) });
       if (inspect.result === 'failed') throw appError(409, inspect.error);
       if (!inspect.repository) throw appError(422, "That project's origin isn't on GitHub");
       if (inspect.repository !== file.repository) throw appError(422, `This file is for ${file.repository}, but that project is ${inspect.repository}`);
       if (!inspect.remote_has_branch || !inspect.remote_contains_head) throw appError(409, "The branch on GitHub doesn't have the exported work");
-      const stageOk = file.stage === 'idea-confirmed' ? inspect.idea_status === 'confirmed' && inspect.map_committed && [null, 'planning'].includes(inspect.plan_status) : inspect.plan_status === file.stage;
+      const stageOk = file.stage === 'package' ? true : file.stage === 'idea-confirmed' ? inspect.idea_status === 'confirmed' && inspect.map_committed && [null, 'planning'].includes(inspect.plan_status) : inspect.plan_status === file.stage;
       if (!stageOk) throw appError(422, `The file says ${file.stage}, but the branch doesn't`);
       const own = (await ops.revokes(hub)).find((entry) => entry.thread_id === id && entry.sha === inspect.remote_tip);
       if (!thread) {
@@ -75,7 +75,7 @@ async function importHandoff(hub, bytes, machine, project) {
   } finally {
     if (revoke) setImmediate(() => ops.sweepEntry(hub, revoke).catch(() => {}));
   }
-  if (['created', 'advanced'].includes(result.outcome)) await hub.restartLead(id).catch(() => {});
+  if (['created', 'advanced'].includes(result.outcome)) { await ops.catchUp(hub, id); await hub.restartLead(id).catch(() => {}); }
   return result;
 }
 module.exports = { importHandoff };
