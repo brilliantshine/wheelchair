@@ -399,7 +399,9 @@
       for (const id of new Set([...prepSeqById.keys(), ...prepTimersById.keys(), ...prepStatusById.keys()])) cancelPrep(id);
     }
     function setupLine(item) {
-      return item.setup && h('p', { class: 'hint' }, item.setup.text + ' ', h('a', { href: item.setup.link_url, target: '_blank', rel: 'noopener', text: item.setup.link_label }));
+      if (!item.setup) return null;
+      const link = item.setup.link_url && item.setup.link_label;
+      return h('p', { class: 'hint' }, item.setup.text, link && ' ', link && h('a', { href: item.setup.link_url, target: '_blank', rel: 'noopener', text: item.setup.link_label }));
     }
     function paintActiveTools() {
       if (destroyed || !els.tools) return;
@@ -425,7 +427,7 @@
       if (!items.length) panel.append(h('p', { class: 'hint', text: 'No built-in tools available on this machine.' }));
       for (const item of items) {
         const added = hasBuiltin(item);
-        panel.append(h('div', { class: 'pt-catalog-row' }, h('div', { class: 'pt-catalog-body' }, h('h4', { text: item.name }), h('p', { class: 'hint', text: item.description }), setupLine(item), prepStatusById.has(item.id) && h('p', { role: 'status', text: prepStatusById.get(item.id) })), lockBtn(added ? 'Added' : 'Add', () => addBuiltin(item), { disabled: added })));
+        panel.append(h('div', { class: 'pt-catalog-row' }, h('div', { class: 'pt-catalog-body' }, h('h4', { text: item.name }), h('p', { class: 'hint', text: item.description }), setupLine(item), prepStatusById.has(item.id) && h('p', { role: 'status', text: prepStatusById.get(item.id) })), added ? button('Added', () => {}, { disabled: true }) : lockBtn('Add', () => addBuiltin(item))));
       }
       els.catalog.replaceChildren(panel);
     }
@@ -1039,8 +1041,7 @@
           if (Object.hasOwn(updated, field)) row[field] = updated[field]; else delete row[field];
         }
       }
-      els.paintFolders?.();
-      if (els.tools) paintTools();
+      if (els.tools) paintTools(); else els.paintFolders?.();
       for (const fn of formState?.refreshers || []) fn();
     }
 
