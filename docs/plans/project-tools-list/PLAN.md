@@ -1,6 +1,6 @@
 ---
 slug: project-tools-list
-status: verifying
+status: done
 created: 2026-12-01
 ---
 
@@ -347,3 +347,4 @@ New and updated tests must cover:
 - 2026-12-01 — Choice: T3, `docs/guide/threads.md`: removed pre-existing redundant blank citation `protocol/app/lead.md:1160` and fixed two other pre-existing blank citations discovered by the remap checker.
 - 2026-12-01 — T3 accepted (band: scout): merged `wc-e40f975e56fb-w4` (219/219 `Source:` citations and `README.md` anchors verified).
 - 2026-12-01: Wrote `COMPLETION.md`, set `status: verifying`, and launched verification attempt 1.
+- 2026-12-01: Verification attempt 1 passed at `39ab60eb4` with 0 gaps and pre-push full run passed (2 Chromium failures confirmed pre-existing on `main`). Set `status: done` and opening pull request.
