@@ -12,7 +12,7 @@ Source: `protocol/app/lead.md:238`, `protocol/app/lead.md:241`, `protocol/app/le
 
 The Deferred list records hardening left out of a lighter-mode build, with evidence and notes for later. A card, a box in the thread with buttons, shows the list as it changes. It is labelled **Saved for the follow-up** in two-part mode and **Skipped for this proof of concept** in proof-of-concept mode; its hint explains that the items go into a new thread or are accepted as risks. Review or verification can add suitable hardening; failed required validation and items you pulled back cannot be deferred.
 
-Source: `viewer/pages/thread.js:1269`, `viewer/pages/thread.js:1271`, `protocol/app/lead.md:331`, `protocol/app/lead.md:335`, `protocol/app/lead.md:382`, `protocol/app/lead.md:534`
+Source: `viewer/pages/thread.js:1439`, `viewer/pages/thread.js:1441`, `protocol/app/lead.md:331`, `protocol/app/lead.md:335`, `protocol/app/lead.md:382`, `protocol/app/lead.md:534`
 
 ### Can I pull a deferred item back into the build?
 

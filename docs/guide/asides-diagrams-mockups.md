@@ -22,11 +22,11 @@ Source: `protocol/app/lead.md:1159`, `viewer/pages/settings.js:478`, `viewer/pag
 
 ### Where can I find pictures?
 
-The thread's right column lists pictures by title under Project documents and `artifacts/`; the phone panel has the same list. Open full size opens a picture on its own page with a link back to the thread. The panel above a flow says what it shows and leaves out; drag boxes to rearrange it.
+The thread's right column lists pictures by title under Project documents and `artifacts/`; the phone Files sheet has the same list. Open full size opens a picture on its own page with a link back to the thread. The panel above a flow says what it shows and leaves out; drag boxes to rearrange it.
 
 ![The viewer: an explanation panel above a flow](../viewer.png)
 
-Source: `viewer/pages/thread.js:704`, `viewer/pages/thread.js:705`, `viewer/pages/thread.js:669`, `viewer/pages/thread.js:679`, `viewer/pages/thread.js:1594`, `viewer/pages/picture.js:13`, `protocol/artifacts.md:16`, `protocol/artifacts.md:101`
+Source: `viewer/pages/thread.js:803`, `viewer/pages/thread.js:804`, `viewer/pages/thread.js:793`, `viewer/pages/thread.js:758`, `viewer/pages/thread.js:1770`, `viewer/pages/picture.js:13`, `protocol/artifacts.md:16`, `protocol/artifacts.md:101`
 
 ### Can I see a screen before it is built?
 
