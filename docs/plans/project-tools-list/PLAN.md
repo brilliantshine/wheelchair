@@ -45,6 +45,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 Mockup clarifications:
 - In the phone mockup, `.catalog{display:none}` illustrates the initial collapsed state; in the real app, **Browse wheelchair tools** toggles the catalog open and closed at all viewport widths, stacking catalog rows cleanly on narrow screens (`<=600px`).
 - The `Runs on Windows` checkbox shown on the Unity card in the mockups is illustrative of the existing loopback-HTTP control; in the real app, `Runs on Windows` continues to appear only on loopback HTTP entries (`windowsTarget`), never on stdio entries such as MCP for Unity.
+- The Save bar stays at the bottom of the `Tools` section, above `Keys on this machine`, matching existing behavior (Keys save immediately on this machine rather than via the `.mcp.json` Save PR bar); the mockups' placement below Keys is illustrative.
 
 ### 1. Built-in tools registry (`machine/lib/builtin-tools.js`)
 
@@ -75,18 +76,23 @@ Initial entry in `BUILTIN_TOOLS`:
   - `default_server_name: 'unity'`
   - `description: 'Connect agents to the Unity Editor to work with your project.'`
   - `setup`:
-    - `text: 'Install the Unity package and set transport to Stdio.'`
+    - `text: 'Install the Unity package, commit it so every Windows copy has it, and set transport to Stdio.'`
     - `link_label: 'Setup instructions'`
     - `link_url: 'https://coplaydev.github.io/unity-mcp/getting-started/install'`
   - `prep: true`
   - `entry: null`
   - `match: { args_include: ['mcp-for-unity'] }`
-  - `prepare(ctx, input)`: obtains the shared `unityPrep` function from `ctx` (`ctx.getUnityPrep()`), calls `const res = await unityPrep(input)`, and returns `{ status: 200, body: { entry: res.command ? { command: res.command, args: ['--from', 'mcpforunityserver', 'mcp-for-unity', '--transport', 'stdio'] } : null, command: res.command ?? null, message: res.message, fetch: res.fetch } }`. Because `unity-prep` reports setup failures as HTTP 200 `{ command: null, message }`, returning HTTP 200 with `entry: null` preserves those failure replies identically.
+  - `prepare(ctx, input)`: obtains the shared `unityPrep` function from `ctx` (`ctx.getUnityPrep()`), calls `const res = await unityPrep(input)`, and formats `fetch` (when `res.fetch` is present) with a tool-specific `message`:
+    - `ready` -> `'Ready'`
+    - `failed` -> `"Couldn't fetch it: " + (res.fetch.reason || 'request failed') + '; the first agent will fetch it instead'`
+    - `running` -> `'Getting MCP for Unity ready on Windows…'`
+    Returns `{ status: 200, body: { entry: res.command ? { command: res.command, args: ['--from', 'mcpforunityserver', 'mcp-for-unity', '--transport', 'stdio'] } : null, command: res.command ?? null, message: res.message, fetch: res.fetch ? { ...res.fetch, message } : undefined } }`. Because `unity-prep` reports setup failures as HTTP 200 `{ command: null, message }`, returning HTTP 200 with `entry: null` preserves those failure replies identically while keeping all Unity/Windows status wording on the machine side.
 
 ### 2. Machine and hub endpoints
 
 - **`machine/lib/project-tools.js`**:
   - Include `builtin_tools: listBuiltinTools()` in the response of `readProjectTools` for all read modes (`tools`, `keys-only`, and `unreachable`).
+  - Update the `keys-only` notice wording from `"Tools can't be shown or edited here: pull requests need a GitHub origin"` to `"Built-in and custom .mcp.json tools can't be shown or edited here: pull requests need a GitHub origin"` so it stays accurate alongside visible folder tools and needs no duplicate UI hint.
 - **`machine/service.js`**:
   - Extract a small helper `getUnityPrep()` on the service (`this.unityPrep ||= require('./lib/unity-prep').createUnityPrep({ detected: this.win.detected, winEnv: this.win.winEnv }); return this.unityPrep;`).
   - Add `POST /v1/project-tools/builtin-prep` behind the same `this.authorize(request, 'hub')` check as `/v1/project-tools/unity-prep`. Reads `{ id, path, poll }` from the JSON body, calls `prepareBuiltinTool(input?.id, { getUnityPrep: () => this.getUnityPrep() }, { path: input?.path, poll: !!input?.poll })`, and sends `send(response, result.status, result.body)`.
@@ -104,14 +110,14 @@ Follow the agreed desktop and phone mockups:
 - **Unified `Tools` section**:
   - Render one `<section class="pt-tools-section">` with heading `Tools` and subtitle `Available to threads in this project`.
   - **Mode handling**:
-    - `tools` mode with readable `.mcp.json`: show `Waiting to merge` (when present), file warnings, the **Actions bar**, the collapsible **Built-in catalog panel**, the **Unified active tools list**, the custom tool **form**, and the **Save bar**.
-    - `tools` mode with `r.source?.state === 'unreadable'`: show the existing unreadable-file warning and `Start over` box inside the `Tools` section, hide the Actions bar and catalog, and still render folder tools in the unified active tools list below.
-    - `keys-only` mode: show `r.notice`, hide `.mcp.json` add/edit/catalog controls, show a one-line hint `Built-in and custom .mcp.json tools require a GitHub repository.`, and render folder tools + Keys.
+    - Editable `tools` mode (`r.mode === 'tools' && r.source?.state !== 'unreadable'`, which covers **both** `source.state === 'ok'` and `source.state === 'missing'` so a new project with no `.mcp.json` yet can add its first tool): show `Waiting to merge` (when present), file warnings, the **Actions bar**, the collapsible **Built-in catalog panel**, the **Unified active tools list**, the custom tool **form**, and the **Save bar** (at the bottom of the `Tools` section, above `Keys on this machine`).
+    - `tools` mode with `r.source?.state === 'unreadable'`: show the existing unreadable-file warning and `Start over` box inside the `Tools` section, hide the Actions bar, catalog, form, and Save bar, and still render folder tools in the unified active tools list below.
+    - `keys-only` mode: show `r.notice` (updated in §2 to explain that built-in and custom `.mcp.json` tools require a GitHub origin), hide `.mcp.json` add/edit/catalog controls, and render folder tools + Keys.
     - `unreachable` mode: show `r.notice`, hide `.mcp.json` add/edit/catalog controls, and render folder tools, folder notes, and Keys.
-  - **Actions bar** (`.actions`, readable `tools` mode only):
+  - **Actions bar** (`.actions`, editable `tools` mode only):
     - **Add custom tool** button (`id="pt-add"`, opens the existing custom `.mcp.json` server form).
-    - **Browse wheelchair tools** button (`id="pt-browse-builtin"`, `aria-expanded="true|false"`): always rendered in readable `tools` mode; toggles the built-in catalog panel open/closed at every viewport width (collapsed by default on load).
-  - **Built-in catalog panel** (`.pt-catalog`, rendered when toggled open in readable `tools` mode):
+    - **Browse wheelchair tools** button (`id="pt-browse-builtin"`, `aria-expanded="true|false"`): always rendered in editable `tools` mode; toggles the built-in catalog panel open/closed at every viewport width (collapsed by default on load).
+  - **Built-in catalog panel** (`.pt-catalog`, rendered when toggled open in editable `tools` mode):
     - Header: `Tools from wheelchair` with count (`0 tools`, `1 tool`, `N tools`).
     - When `(state.read.builtin_tools || []).length === 0`: render hint `No built-in tools available on this machine.`
     - Otherwise render one `.pt-catalog-row` per item in `state.read.builtin_tools`:
@@ -135,11 +141,12 @@ Follow the agreed desktop and phone mockups:
         - Bump `const seq = (prepSeqById.get(item.id) || 0) + 1; prepSeqById.set(item.id, seq);`, clear any existing timer for `item.id`, capture `const c = tag();`.
         - Acquire the view busy lock: `setBusy(true)` before `post('/project-tools/builtin-prep', { machine: c.machine, path: c.path, id: item.id })` and `setBusy(false)` in `finally` (preventing concurrent Save or Add clicks while initial prep is in flight).
         - After await: if `prepSeqById.get(item.id) !== seq || !fresh(c)` return.
-        - If HTTP `res.status >= 400` or `!body?.entry`: set `prepStatusById.set(item.id, body?.message || body?.error || ('Could not prepare ' + item.name + '.'))`, repaint catalog/tools, and return without adding an entry.
-        - Otherwise allocate a unique server key via `allocateBuiltinName(item.default_server_name)`, set `state.tools[name] = structuredClone(body.entry)`, repaint Save bar, and update fetch status:
-          - `ready` -> `'Ready'`
-          - `failed` -> `"Couldn't fetch it: " + (fetchState.reason || 'request failed') + '; the first agent will fetch it instead'`
-          - `running` -> `'Getting ' + item.name + ' ready on Windows…'`, scheduling a 3-second poll to `POST /project-tools/builtin-prep` with `{ machine: c.machine, path: c.path, id: item.id, poll: true }`. On poll completion (checking `prepSeqById.get(item.id) === seq && fresh(c)`): if network error (rejected/no status), HTTP `status >= 400`, or `!next.body?.fetch`, treat as terminal `{ state: 'failed', reason: next.body?.message || next.body?.error || 'request failed' }` so polling never hangs.
+        - If HTTP `res.status >= 400` or `!body?.entry`: set `prepStatusById.set(item.id, body?.message || body?.error || ('Could not prepare ' + item.name + '.'))`, repaint catalog and active tools, and return without adding an entry.
+        - Otherwise recheck whether any draft in `state.tools` already matches `item.match` (e.g., if the user submitted the open custom form via `Keep changes` while prep was in flight). If no matching entry exists yet, allocate a unique server key via `allocateBuiltinName(item.default_server_name)` and set `state.tools[name] = structuredClone(body.entry)`.
+        - Always repaint active tools, catalog, and Save bar immediately (including when `body.fetch` is absent, such as non-WSL Unity prep).
+        - If `body.fetch` is present, pass it to a shared `handleFetch(fetchState)` handler:
+          - Display `fetchState.message` if provided by the machine, otherwise fall back generically (`ready` -> `'Ready'`, `running` -> `'Getting ' + item.name + ' ready…'`, `failed` -> `"Couldn't prepare " + item.name + ': ' + (fetchState.reason || 'request failed')`), store in `prepStatusById.set(item.id, text)`, and repaint active tools and catalog.
+          - When `fetchState.state === 'running'`, schedule a 3-second poll (`prepTimersById.set(item.id, setTimeout(...))`) to `POST /project-tools/builtin-prep` with `{ machine: c.machine, path: c.path, id: item.id, poll: true }`. On every poll reply (checking `prepSeqById.get(item.id) === seq && fresh(c)`): if network error (rejected/no status), HTTP `status >= 400`, or `!next.body?.fetch`, call `handleFetch({ state: 'failed', reason: next.body?.message || next.body?.error || 'request failed' })`; otherwise call `handleFetch(next.body.fetch)` so each `running` reply schedules the next poll until `ready` or `failed`.
   - **Prep cancellation**:
     - Clear all timers, bump every sequence counter, and clear `prepStatusById` on `clearView()`, `readProject()` (including same-project reread, since `fresh(c)` alone still passes on reread), and `destroy()`.
     - Whenever a `.mcp.json` entry is removed (`Remove`) or edited (`Edit` save) such that no entry in `state.tools` matches a built-in `item.id` anymore, cancel `prepTimersById.get(item.id)`, bump `prepSeqById`, and delete `prepStatusById.get(item.id)`.
@@ -150,18 +157,18 @@ Follow the agreed desktop and phone mockups:
       - Header: `row.name`, source chip `.pt-chip.source` (`This project` when `row.source === 'project'`, `Shared` otherwise), kind chip (`row.kind`).
       - Status line (preserving both existing rules): render only when `!row.key_missing`; when `row.status === 'ok'`, script tools show `Working` (`.pt-folder-good`) and server tools show `"server tools don't work on Kimi or Pi"` (`.pt-warn`); when `row.status !== 'ok'`, show `row.reason` (`.pt-warn`).
       - Body: `row.note` (if present), `row.key_lines` (`.pt-warn` when `row.key_missing`, else `.hint`), and subtle hint `To add or change a folder tool, ask in a thread.`
-    - Render `.mcp.json` server cards (only in readable `tools` mode, from `Object.keys(state.tools)`):
+    - Render `.mcp.json` server cards (only in editable `tools` mode, from `Object.keys(state.tools)`):
       - Check `const builtin = findBuiltinForEntry(state.tools[name])`.
       - Header:
         - If matched: display `builtin.name` (and if `name !== builtin.default_server_name`, show `name` in a `.mono` chip so renamed/numbered entries stay clear), source chip `.pt-chip.source` with `Wheelchair`, and type/kind chip.
         - If not matched: display `name`, source chip `.pt-chip.source` with `This project`, and type/kind chip.
       - Controls: keep existing `Runs on Windows` toggle + status (loopback HTTP entries only), `Edit`, `Remove`, command/URL/rows, key chips, and warnings.
       - Built-in details: if matched, show `prepStatusById.get(builtin.id)` (if set, `role="status"`) and `builtin.setup.text` + external link (if `builtin.setup` is present) inside the card.
-    - Empty state (when no folder tools and, in readable `tools` mode, no `.mcp.json` tools exist):
-      - Readable `tools` mode: `No tools yet. Add a custom tool, browse wheelchair tools, or ask in a thread to make a folder tool.`
+    - Empty state (when no folder tools and, in editable `tools` mode, no `.mcp.json` tools exist):
+      - Editable `tools` mode: `No tools yet. Add a custom tool, browse wheelchair tools, or ask in a thread to make a folder tool.`
       - `keys-only`, `unreadable`, or `unreachable` mode: `No folder tools yet. Ask in a thread to make one for this project or the shared tools project.`
   - **Preserved sections**:
-    - Keep `Waiting to merge`, `Keys on this machine`, `Save` bar, and bottom notes working identically.
+    - Keep `Waiting to merge`, `Keys on this machine`, `Save` bar (at the bottom of the `Tools` section, above `Keys on this machine`), and bottom notes working identically.
   - **Styling (`viewer/pages/settings.css`)**:
     - Add styles for `.pt-catalog`, `.pt-catalog-head`, `.pt-catalog-row`, `.pt-catalog-body`, `.pt-chip.source`, and responsive mobile layout (`@media (max-width: 600px)`) matching the agreed mockups, ensuring `.pt-catalog` displays cleanly stacked at `<=600px` when toggled open.
 
@@ -182,18 +189,19 @@ Follow the agreed desktop and phone mockups:
 
 Targeted unit, service, and browser tests (full suite runs before push via `test-support/full-run.sh`):
 
-- `node --test machine/test/builtin-tools.test.js machine/test/unity-prep.test.js machine/test/project-tools.test.js machine/test/project-tools-service.test.js`
+- `node --test machine/test/builtin-tools.test.js machine/test/unity-prep.test.js machine/test/project-tools.test.js machine/test/project-tools-service.test.js machine/test/name-guard.test.js`
 - `node --test viewer/test/app-project-tools.test.js viewer/test/app-project-tools-card.test.js`
 - `npm --prefix viewer run test:browser -- app-project-tools.spec.js`
 
 New and updated tests must cover:
-1. `machine/test/builtin-tools.test.js`: `listBuiltinTools()` returns Unity with expected metadata/match rule; `prepareBuiltinTool` returns 400 on missing id, 404 on unknown id, shares `getUnityPrep()` for `unity` (preserving HTTP 200 `{ entry: null, command: null, message }` on failure), and returns static entries directly for non-prep tools.
-2. `machine/test/project-tools.test.js` & `machine/test/project-tools-service.test.js`: `read` includes `builtin_tools` in `tools`, `keys-only`, and `unreachable` modes; `POST /v1/project-tools/builtin-prep` validates and dispatches `unity` (sharing cache/fetch state with `unity-prep`) and rejects unknown ids; `POST /v1/project-tools/unity-prep` continues to work.
+1. `machine/test/builtin-tools.test.js`: `listBuiltinTools()` returns Unity with expected metadata/match rule; `prepareBuiltinTool` returns 400 on missing id, 404 on unknown id, shares `getUnityPrep()` for `unity` (preserving HTTP 200 `{ entry: null, command: null, message }` on failure and attaching `fetch.message` when `fetch` is present), and returns static entries directly for non-prep tools.
+2. `machine/test/project-tools.test.js` & `machine/test/project-tools-service.test.js`: `read` includes `builtin_tools` in `tools`, `keys-only` (with updated notice wording), and `unreachable` modes; `POST /v1/project-tools/builtin-prep` validates and dispatches `unity` (sharing cache/fetch state with `unity-prep`) and rejects unknown ids; `POST /v1/project-tools/unity-prep` continues to work.
 3. `viewer/test/app-project-tools.test.js` & `viewer/test/app-project-tools.spec.js`:
-   - Update browser fixture to stub `/project-tools/builtin-prep` alongside `/project-tools/unity-prep`, and update folder-tool selectors from the removed `.pt-folder-tools` section to the unified `.pt-tools` list.
+   - Update browser fixture to stub `/project-tools/builtin-prep` alongside `/project-tools/unity-prep`, and update folder-tool tests from the removed `.pt-folder-tools` section to the unified `.pt-tools` list (scoping the zero-controls check to folder-tool cards rather than all of `.pt-tools`, and testing the unified empty state with both `folder_tools.rows: []` and `tools: {}`).
    - Verify no standalone "Add MCP for Unity" button or always-visible Unity hint.
    - Verify unified active list renders folder tools (`This project`, `Shared`, preserving Kimi/Pi server warning and `key_missing` suppression of `Working`) and `.mcp.json` tools (`This project`, `Wheelchair`) together, and that key writes/conflicts refresh folder key lines without dropping unsaved `.mcp.json` drafts.
-   - Verify "Browse wheelchair tools" toggles the catalog open/closed at both desktop and phone (`390x844`) widths; adding MCP for Unity acquires the busy lock (blocking Save and repeat Add while in flight), calls `/project-tools/builtin-prep`, adds the `unity` entry, polls fetch status (including terminal fallback on network/HTTP error), badges it `Wheelchair`, marks it `Added` in the catalog, and removing or editing it away from matching cancels polling and re-enables `Add`.
+   - Verify adding and saving the first built-in preset works when `.mcp.json` is missing (`source.state === 'missing'`).
+   - Verify "Browse wheelchair tools" toggles the catalog open/closed at both desktop and phone (`390x844`) widths; adding MCP for Unity acquires the busy lock (blocking Save and repeat Add while in flight), calls `/project-tools/builtin-prep`, adds the `unity` entry and repaints active list + catalog even when `fetch` is omitted (non-WSL), avoids duplicating if the custom form added a matching entry while prep was in flight, polls fetch status across multiple `running -> running -> ready` replies (plus terminal fallback on network/HTTP error), badges it `Wheelchair`, marks it `Added` in the catalog, and removing or editing it away from matching cancels polling and re-enables `Add`.
    - Verify suffix allocation (`unity-2`) when an unrelated `.mcp.json` server OR a folder tool already uses `unity`.
    - Verify `keys-only`, `unreadable`, and `unreachable` modes render folder tools and keys without catalog/add buttons.
 
@@ -240,6 +248,8 @@ New and updated tests must cover:
 
 ### Round 2 — 2026-12-01
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 1:**
 - §1 & §2: Replaced `prepareUnity` with explicit `ctx.getUnityPrep()` sharing `this.unityPrep` across `/v1/project-tools/builtin-prep` and `/v1/project-tools/unity-prep`; preserved HTTP 200 `{ entry: null, command: null, message, fetch }` on setup failure; included `builtin_tools` in `unreachable` mode too.
 - §1 & Mockups: Shortened Unity `setup.text` to match mockups; clarified phone catalog toggleability at `<=600px` and loopback-HTTP-only `Runs on Windows`.
@@ -247,6 +257,27 @@ New and updated tests must cover:
 - §4: Added `docs/guide/README.md` update per `CONTRIBUTING.md`.
 - §6: Switched browser command to `npm --prefix viewer run test:browser -- app-project-tools.spec.js` and added concrete test/fixture update requirements.
 - Accepted Risks: Added transient version-skew risk for older machines lacking `builtin_tools`.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | `keys-only` one-line hint duplicated `r.notice` and `r.notice` still said "Tools can't be shown" | upheld | Fixed in Spec §2 & §3: updated `r.notice` in `machine/lib/project-tools.js` and dropped the duplicate UI hint |
+| intent | minor | UI prep status hardcoded Unity/Windows wording instead of reading machine-supplied status text | upheld | Fixed in Spec §1 & §3: `unity` `prepare` attaches `fetch.message`; UI renders `fetch.message` with generic fallbacks |
+| intent | minor | Shortened Unity `setup.text` dropped the wheelchair-specific step to commit the Unity package for every Windows copy | upheld | Fixed in Spec §1: updated `setup.text` to include committing the package for every Windows copy |
+| mechanics | blocking | Spec gated editable controls on "readable `.mcp.json`" and omitted `source.state === 'missing'` | upheld | Fixed in Spec §3 & §6: explicitly specified editable `tools` mode as `r.source?.state !== 'unreadable'` (covering both `'ok'` and `'missing'`) and added a browser test from `'missing'` |
+| mechanics | blocking | Prepared add only repainted Save before checking `fetch`, leaving non-WSL adds without `fetch` invisible | upheld | Fixed in Spec §3 & §6: always repaint active tools, catalog, and Save bar immediately after adding, whether or not `body.fetch` is present |
+| mechanics | minor | Poll handler didn't explicitly re-schedule another poll on repeated `running` replies | upheld | Fixed in Spec §3 & §6: shared `handleFetch(fetchState)` handler schedules the next poll on every `running` reply; added `running -> running -> ready` test |
+| mechanics | minor | Open custom form could add a matching draft during in-flight prep, causing a duplicate `unity-2` | upheld | Fixed in Spec §3 & §6: recheck `matchBuiltin` after `await` before allocating/inserting |
+| mechanics | minor | Existing folder-only assertions (zero controls in list; empty-folder fixture with MCP servers) need updating alongside selectors | upheld | Fixed in Spec §6: scope zero-controls check to folder-tool cards and test unified empty state with both sources empty |
+| mechanics | minor | Missing `node --test machine/test/name-guard.test.js` in targeted validation commands | upheld | Fixed in Spec §6: added `machine/test/name-guard.test.js` |
+| mechanics | minor | Save bar placement relative to Keys conflicted between mockups (below Keys) and existing section layout (above Keys) | upheld | Fixed in Spec Mockups & §3: settled Save bar at the bottom of the `Tools` section, above `Keys on this machine` |
+
+### Round 3 — 2026-12-01
+
+**Changed since Round 2:**
+- §1: Added committing the Unity package for every Windows copy to `setup.text`; attached tool-specific `fetch.message` in `unity`'s `prepare` reply so the UI carries no Unity/Windows status strings.
+- §2 & §3: Updated `keys-only` `r.notice` wording in `machine/lib/project-tools.js` and removed the duplicate UI hint; clarified editable `tools` mode as `r.source?.state !== 'unreadable'` (explicitly covering both `'ok'` and `'missing'`); settled Save bar at the bottom of `Tools` above `Keys`.
+- §3: In `addBuiltin`, recheck `matchBuiltin` after `await` to prevent duplicates from concurrent custom-form edits, always repaint active tools + catalog + Save bar even when `body.fetch` is absent, and route all fetch replies through a shared `handleFetch(fetchState)` handler that re-polls on every `running` reply and renders `fetch.message` generically.
+- §6: Added `machine/test/name-guard.test.js`, browser test from `source.state === 'missing'`, `running -> running -> ready` poll test, non-WSL no-`fetch` repaint test, concurrent custom-form dedupe test, and explicit guidance for updating folder-only assertions.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -268,3 +299,4 @@ New and updated tests must cover:
 - 2026-12-01: Q2 answered (`Save into the project's .mcp.json (like today)`). Waiting for designer mockups.
 - 2026-12-01: Mockups agreed (`project-tools-desktop.html`, `project-tools-phone.html`). Designer stopped. Spec finalized and `status` set to `ready-for-review`.
 - 2026-12-01: Round 1 triaged (19 findings: 18 upheld, 1 accepted-risk). All fixes applied to Spec; launching Round 2.
+- 2026-12-01: Round 2 triaged (10 findings: 10 upheld, including 2 blocking). All fixes applied to Spec; launching Round 3.
