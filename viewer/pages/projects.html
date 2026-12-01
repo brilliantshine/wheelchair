@@ -97,6 +97,28 @@
         </div>
         <p id="verify-shared" class="proj-hint" hidden></p>
       </section>
+      <section class="proj-verify" aria-labelledby="pr-ci-wait-heading">
+        <h2 id="pr-ci-wait-heading">PR checks wait</h2>
+        <p class="proj-hint">How the lead handles the 5-minute wait when GitHub reports no CI checks yet.</p>
+        <div class="box proj-verify-box">
+          <div class="proj-verify-row">
+            <strong>No-checks wait</strong>
+            <span id="pr-ci-wait-status" class="note" role="status"></span>
+            <div id="pr-ci-wait-modes" class="seg-radio" role="radiogroup" aria-labelledby="pr-ci-wait-heading">
+              <button type="button" role="radio" aria-checked="false" data-value="auto" disabled>Auto</button>
+              <button type="button" role="radio" aria-checked="false" data-value="wait" disabled>Wait 5 min</button>
+              <button type="button" role="radio" aria-checked="false" data-value="no-wait" disabled>No wait</button>
+            </div>
+          </div>
+          <div class="proj-legend">
+            <div><b>Auto</b> · Check .github/workflows and previously seen CI</div>
+            <div><b>Wait 5 min</b> · Always wait 5 minutes</div>
+            <div><b>No wait</b> · Skip the 5-minute wait</div>
+          </div>
+          <p id="pr-ci-wait-seen" class="proj-hint" hidden></p>
+          <p id="pr-ci-wait-shared" class="proj-hint" hidden></p>
+        </div>
+      </section>
       <div id="project-tools" class="panel proj-tools"></div>
       <section id="remove-section" class="proj-remove" aria-labelledby="remove-heading">
         <h2 id="remove-heading">Remove project</h2>
