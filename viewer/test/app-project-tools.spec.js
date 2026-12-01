@@ -1661,8 +1661,9 @@ test('missing file accepts a built-in and reserves folder names', async ({ page 
 });
 
 test('broken matching arguments do not mark an entry as a built-in', async ({ page }) => {
-  await open(page, { read: readBody({ source: { state: 'ok', document: { mcpServers: { broken: { args: ['mcp-for-unity'] } } } } }) });
+  await open(page, { read: readBody({ source: { state: 'ok', document: { mcpServers: { broken: { args: ['mcp-for-unity'] }, wrongType: { type: 'http', command: 'uvx', args: ['mcp-for-unity'] } } } } }) });
   await expect(tool(page, 'broken')).not.toContainText('Wheelchair');
+  await expect(tool(page, 'wrongType')).not.toContainText('Wheelchair');
   await page.locator('#pt-browse-builtin').click();
   await expect(page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true })).toBeEnabled();
 });

@@ -153,7 +153,7 @@
     const root = h('div', { class: 'pt' },
       h('div', { class: 'pt-head-group' },
         h('div', {},
-          h('div', { class: 'pt-tools-head' }, h(bound ? 'h2' : 'h1', { text: 'Tools' }),
+          h('div', { class: 'pt-tools-head' }, h(bound ? 'h2' : 'h1', { id: 'pt-tools-heading', text: 'Tools' }),
             h('p', { class: 'hint', text: bound ? about : about + '. Pick a project to see and change them.' })),
           primary && h('p', { class: 'mr-note', text: `Showing the tools and keys of the primary repo, ${primary.alias}. Tools in the other repos are not loaded in multi-repo threads.` })),
         !bound && h('div', { class: 'pt-picker' },
@@ -326,7 +326,7 @@
       formState = null;
       const parts = [];
       const editable = r.mode === 'tools' && r.source?.state !== 'unreadable';
-      const section = h('section', { class: 'pt-tools-section' });
+      const section = h('section', { class: 'pt-tools-section', 'aria-labelledby': 'pt-tools-heading' });
       if (r.notice) section.append(h('p', { class: 'pt-notice', text: r.notice }));
       els.waiting = h('div', {});
       if (r.mode === 'tools') {
@@ -385,8 +385,8 @@
     function matchBuiltin(entry, item) {
       const m = item.match;
       if (!m || !Object.keys(m).length) return false;
-      if (m.kind === 'stdio' && !(typeof entry?.command === 'string' && entry.command && !entry.url)) return false;
-      if (m.kind === 'http' && !(typeof entry?.url === 'string' && entry.url && !entry.command)) return false;
+      if (m.kind === 'stdio' && !((entry?.type === undefined || entry?.type === 'stdio') && typeof entry?.command === 'string' && entry.command && !entry.url)) return false;
+      if (m.kind === 'http' && !((entry?.type === 'http' || entry?.type === 'sse') && typeof entry?.url === 'string' && entry.url && !entry.command)) return false;
       if (m.kind && m.kind !== 'stdio' && m.kind !== 'http') return false;
       if (Object.hasOwn(m, 'args_include') && (!Array.isArray(entry?.args) || !Array.isArray(m.args_include) || !m.args_include.every(x => typeof x === 'string' && entry.args.includes(x)))) return false;
       if (Object.hasOwn(m, 'command') && entry?.command !== m.command) return false;

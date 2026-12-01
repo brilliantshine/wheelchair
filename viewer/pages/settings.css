@@ -226,7 +226,7 @@ button.danger { color: var(--bad-text); }
 .note { white-space: pre-line; }
 
 /* ---- Project tools ---- */
-.pt { display: flex; flex-direction: column; gap: 10px; max-width: 760px; min-width: 0; }
+.pt { display: flex; flex-direction: column; gap: 18px; max-width: 760px; min-width: 0; }
 .pt-head-group { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .pt-view { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 .pt-picker { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -674,6 +674,7 @@ button.danger { color: var(--bad-text); }
   [data-block="updates"] .status { padding: 12px 14px; }
 }
 
+.proj-tools .pt { gap: 10px; }
 .pt-tools-section { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .pt-tools-section > div:empty { display: none; }
 .pt-tools-section > .hint, .pt-tools > .hint { margin: 0; }
