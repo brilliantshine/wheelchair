@@ -1,6 +1,6 @@
 ---
 slug: pr-ci-wait
-status: ready-for-review
+status: approved
 created: 2026-12-01
 ---
 
@@ -33,6 +33,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 6 | Keep `pr-wait.py` backward-compatible: omitting `--no-checks-wait` defaults to `wait` (existing 300-second wait). | Prevents breaking existing callers, older hubs, or existing `pr-wait.test.js` fixtures. | defaulted |
 | 7 | Record `project_ci_seen` best-effort whenever the hub observes a non-empty `statusCheckRollup` in `pr-gate.js` (`hub.js` `done` card check) or `auto-merge.js`, whether the check passed or failed; failures to persist `project_ci_seen` never block `done` or auto-merge. | Captures external CI even on a first PR whose checks are still running/failing or appear after `done`, without adding any new failure mode to PR completion. | defaulted |
 | 8 | Supersedes D2/D7 on `pr-gate.js`, `pr-wait.py`, and `threads.js`: (a) both `pr-gate.js` and `pr-wait.py` require zero failed or pending checks in `statusCheckRollup` even when `mergeStateStatus` is `CLEAN` or `HAS_HOOKS`, honoring IDEA.md's constraint; (b) `checkPr` returns `has_checks` while `judgePr` keeps its `{ ok, reason }` shape; (c) `threads.js` (`pollMerged`) also requests `statusCheckRollup` alongside `state` and records `project_ci_seen` so external CI is learned even when `auto_merge` is off. The 30-minute window, 60-second poll interval, and auto-merge's 2-minute check window remain unchanged. | Fixes Round 1 findings M1, M2, I1, I2 without adding extra GitHub API calls. | review-round-1 |
+| 9 | Supersedes D7/D8 on CI-seen recording sites and clarifies `auto-merge.js`: (a) record `project_ci_seen` only in `threads.js` (`pollMerged`, which already polls every accepted unmerged `done` PR every 60s whether `auto_merge` is on or off) and on refused `done` cards in `hub.js` (only when `view` matches the thread's branch, base, and head), dropping redundant recording in `auto-merge.js` and on accepted `done` cards in `hub.js`; (b) because `auto-merge.js` calls `judgePr`, tightening `judgePr` intentionally also prevents auto-merge from merging a `CLEAN`/`HAS_HOOKS` PR while checks are failing or pending; (c) already-`MERGED` PRs remain exempt in `pr-gate.js` and `pr-wait.py`. | Simplifies CI learning, keeps `settings.update` off the `done` acceptance path, and aligns `auto-merge.js` and `MERGED` behavior with IDEA.md. | review-round-2 |
 
 ## Spec
 
@@ -42,7 +43,24 @@ Replace the unconditional 5-minute no-checks wait in pull request readiness poll
 1. `<repo-dir>/.github/workflows/` contains at least one `.yml` or `.yaml` file, **or**
 2. The hub has previously observed a non-empty `statusCheckRollup` on a PR for that repository (`project_ci_seen`).
 
-Otherwise, when GitHub reports the PR ready (`CLEAN`, `HAS_HOOKS`, or `BLOCKED` with no failed or pending checks) and `statusCheckRollup` is empty, `pr-wait.py` finishes immediately without waiting 300 seconds.
+Otherwise, when GitHub reports an open PR ready (`CLEAN`, `HAS_HOOKS`, or `BLOCKED` with no failed or pending checks) and `statusCheckRollup` is empty, `pr-wait.py` finishes immediately without waiting 300 seconds.
+
+```mermaid
+flowchart TD
+  A["Lead pushes PR and reads project wait setting"] --> B{"Setting mode?"}
+  B -- "Wait 5 min" --> W["Wait up to 5 min when GitHub reports no checks"]
+  B -- "No wait" --> S["Skip 5-min empty-checks wait"]
+  B -- "Auto" --> C{"Repo has .github/workflows/*.yml/.yaml or CI seen before?"}
+  C -- "Yes" --> W
+  C -- "No" --> S
+  W --> D{"PR open with no failed/pending checks, or already merged?"}
+  S --> D
+  D -- "Yes" --> E["Lead posts Done"]
+  E --> F["Hub merge poll reads PR state and checks every 60s"]
+  F --> G{"Any CI check seen?"}
+  G -- "Yes" --> H["Remember CI seen for that repo"]
+  G -- "No" --> I["Keep polling until merged"]
+```
 
 ### S1. Settings storage and HTTP API (`viewer/app/settings.js`, `viewer/app/routes.js`, `viewer/app/API.md`)
 
@@ -73,29 +91,27 @@ Otherwise, when GitHub reports the PR ready (`CLEAN`, `HAS_HOOKS`, or `BLOCKED` 
    - Document `PUT /settings/project-pr-ci-wait`.
    - Update `POST /machine/session` (`list`) documentation to list `verification` and `pr_ci_wait`.
 
-### S2. Done gate check enforcement and auto-learn CI observation (`viewer/app/pr-gate.js`, `viewer/app/hub.js`, `viewer/app/auto-merge.js`, `viewer/app/threads.js`)
+### S2. Done gate check enforcement and auto-learn CI observation (`viewer/app/pr-gate.js`, `viewer/app/hub.js`, `viewer/app/threads.js`)
 
 1. **`viewer/app/pr-gate.js`**:
    - In `judgePr(view, thread, card)`:
      - Keep the return shape `{ ok: true }` / `{ ok: false, reason }` unchanged.
-     - Require `!checks.length` on `CLEAN` and `HAS_HOOKS` as well as `BLOCKED`: if `['CLEAN', 'HAS_HOOKS', 'BLOCKED'].includes(view.mergeStateStatus) && !checks.length`, return `{ ok: true }`. If `['CLEAN', 'HAS_HOOKS', 'UNSTABLE', 'BLOCKED'].includes(view.mergeStateStatus)` and `checks.length > 0`, return `refuse(\`checks not passed yet: ${checks.slice(0, 5).join(', ')}\`)`.
+     - Keep already-`MERGED` PRs exempt (`if (view.state === 'MERGED') return { ok: true };` remains unchanged before check inspection, matching `protocol/app/lead.md`'s Merged rule).
+     - For `OPEN` PRs, require `!checks.length` on `CLEAN` and `HAS_HOOKS` as well as `BLOCKED`: if `['CLEAN', 'HAS_HOOKS', 'BLOCKED'].includes(view.mergeStateStatus) && !checks.length`, return `{ ok: true }`. If `['CLEAN', 'HAS_HOOKS', 'UNSTABLE', 'BLOCKED'].includes(view.mergeStateStatus)` and `checks.length > 0`, return `refuse(\`checks not passed yet: ${checks.slice(0, 5).join(', ')}\`)`.
+     - Note: because `viewer/app/auto-merge.js` calls `judgePr`, this intentionally also prevents auto-merge from merging a `CLEAN`/`HAS_HOOKS` PR while checks are failing or pending.
    - In `checkPr(thread, card)`:
-     - Return `{ ...judgePr(view, thread, card), has_checks: Array.isArray(view.statusCheckRollup) && view.statusCheckRollup.length > 0 }` (when `view` was parsed).
+     - Return `{ ...judgePr(view, thread, card), has_checks }` where `has_checks` is `true` only when `view` passed the PR identity checks (matching the thread's branch, `default_branch`, and `card.head` at `pr-gate.js:11-13`) AND `Array.isArray(view.statusCheckRollup) && view.statusCheckRollup.length > 0`; otherwise `false`.
 
-2. **`viewer/app/hub.js` (`acceptCard` for `done` cards)**:
-   - Track `seenPaths = []` before checking GitHub.
-   - Single-repo: after `const gate = await require('./pr-gate.js').checkPr(thread, checked.card)`, if `gate.has_checks`, push `thread.project` to `seenPaths`. If `!gate.ok`, call `await settings.recordProjectCiSeen(this, seenPaths).catch(() => {})` before throwing `appError(422, gate.reason)`.
-   - Multi-repo: after `results` arrive for `checked.card.prs`, push `member.path` to `seenPaths` for every entry whose `checkPr` result had `has_checks === true`. If any result failed or a changed repo is missing, call `await settings.recordProjectCiSeen(this, seenPaths).catch(() => {})` before throwing `appError(422, ...)`.
-   - When the gate passes, do **not** await `recordProjectCiSeen` before `this.withThread(...)` (so it cannot eat into the 20-second `deadline` at `hub.js:258,279`); instead, call `if (seenPaths.length) await settings.recordProjectCiSeen(this, seenPaths).catch(() => {})` immediately **after** `this.withThread(...)` completes.
+2. **`viewer/app/hub.js` (`acceptCard` for refused `done` cards)**:
+   - On refused `done` cards only (accepted `done` cards are observed off the request path by `pollMerged` in S2.3, keeping `settings.update` off the `done` acceptance response path):
+     - Single-repo: if `!gate.ok` and `gate.has_checks`, call `await settings.recordProjectCiSeen(this, [thread.project]).catch(() => {})` before throwing `appError(422, gate.reason)`.
+     - Multi-repo: if any `checkPr` result failed or a changed repo is missing, collect `member.path` for every entry whose `checkPr` result had `has_checks === true`; if non-empty, call `await settings.recordProjectCiSeen(this, seenPaths).catch(() => {})` before throwing `appError(422, ...)`.
 
-3. **`viewer/app/auto-merge.js`**:
-   - Single-repo `attempt`: after parsing `view` from `gh pr view`, if `Array.isArray(view.statusCheckRollup) && view.statusCheckRollup.length > 0`, call `await settings.recordProjectCiSeen(hub, [thread.project]).catch(() => {})`.
-   - Multi-repo `attemptMulti`: after fetching `viewMulti` for all `done.prs` entries, collect `member.path` for every entry whose parsed `view.statusCheckRollup` is non-empty; if non-empty, call `await settings.recordProjectCiSeen(hub, seenPaths).catch(() => {})`.
-
-4. **`viewer/app/threads.js` (`pollMerged`)**:
+3. **`viewer/app/threads.js` (`pollMerged`)**:
    - Change `gh pr view u --json state` (`threads.js:640`) to `gh pr view u --json state,statusCheckRollup`.
-   - Parse each response's `state` and `statusCheckRollup`. Collect repo paths for every URL whose `statusCheckRollup` is a non-empty array (`thread.project` for single-repo; for multi-repo, look up the `done.prs` entry matching `u` and its `member.path` from `thread.multi_repo.repos`).
-   - If any repo paths were collected, call `await settings.recordProjectCiSeen(hub, seenPaths).catch(() => {})` (outside `hub.withThread`), even if the PR is not merged yet.
+   - Use `Promise.allSettled` (or per-URL error handling) so that if one member's GitHub request fails on a multi-repo thread, CI observations from any successful sibling response are still recorded for that sweep, while keeping `pr_states` / `merged` card updates gated on every URL succeeding.
+   - Parse each fulfilled response's `state` and `statusCheckRollup`. Collect repo paths for every URL whose `statusCheckRollup` is a non-empty array (`thread.project` for single-repo; for multi-repo, look up the `done.prs` entry matching `u` and its `member.path` from `thread.multi_repo.repos`).
+   - If any repo paths were collected, call `await settings.recordProjectCiSeen(hub, seenPaths).catch(() => {})` (outside `hub.withThread`), even if the PR is not merged yet or another member's lookup failed.
 
 ### S3. Session delivery (`viewer/app/sessions.js`, `viewer/app/wc.js`)
 
@@ -131,7 +147,8 @@ Otherwise, when GitHub reports the PR ready (`CLEAN`, `HAS_HOOKS`, or `BLOCKED` 
    - On missing directory or `OSError`, returns `False`.
 
 3. **Readiness and empty-wait decision per repo**:
-   - In both single-repo and multi-repo modes, a `CLEAN`, `HAS_HOOKS`, or `BLOCKED` PR is ready only when `not failed and not pending` (matching `pr-gate.js` and IDEA.md's constraint).
+   - Already-`MERGED` PRs remain exempt (unchanged): `pr-wait.py` continues to treat `MERGED` at the pushed commit as ready/merged without checking `statusCheckRollup`.
+   - For `OPEN` PRs in both single-repo and multi-repo modes, `CLEAN`, `HAS_HOOKS`, and `BLOCKED` are ready only when `not failed and not pending` (matching `pr-gate.js` and IDEA.md's constraint).
    - `needs_empty_wait(mode, repo_dir, ci_seen, has_alias=True)`:
      - `mode == 'wait'` -> `True`
      - `mode == 'no-wait'` -> `False`
@@ -176,12 +193,13 @@ Otherwise, when GitHub reports the PR ready (`CLEAN`, `HAS_HOOKS`, or `BLOCKED` 
      - Before running `pr-wait.py`, read `pr_ci_wait` from `wc.js session list` (if absent on an older hub, omit the new flags so `pr-wait.py` keeps its default 5-minute wait).
      - Multi-repo command: `python3 <root>/viewer/app/pr-wait.py --no-checks-wait <mode> --repo-dir <workspace-root> [--ci-seen-repos <a,b>] <window-start-unix-seconds> <pr-url-1>@<pushed-commit-1>@<alias-1> ...` (include `--ci-seen-repos` when `pr_ci_wait.ci_seen_repos` is non-empty).
      - Single-repo command (step 2): `python3 <root>/viewer/app/pr-wait.py --no-checks-wait <mode> --repo-dir <worktree-root> [--ci-seen] <pr-url> <pushed-commit> <window-start-unix-seconds>` (include `--ci-seen` when `pr_ci_wait.ci_seen` is true).
+     - Update the readiness rules (`lead.md:774,782`) so `CLEAN`, `HAS_HOOKS`, and `BLOCKED` are all described as ready only with no failed or pending checks (while already-`MERGED` PRs remain handled by step 4).
      - Update the description of the 5-minute no-checks wait: in `auto`, a repo waits 5 minutes from window start only when it has `.github/workflows` files or CI was previously seen on it; `wait` always waits 5 minutes; `no-wait` skips the 5-minute wait.
 2. **`docs/guide/`**:
    - `docs/guide/pull-requests.md`: update "How many pull requests does a thread make?" to explain the per-project no-checks wait (`Auto` checks for `.github/workflows` files or previously seen CI, and projects can override it to `Wait 5 min` or `No wait` on the Projects page).
    - `docs/guide/projects-and-tools.md`: update "What can I see on the Projects page?" to mention **PR checks wait** (`Auto`, `Wait 5 min`, `No wait`) under the Settings tab.
    - Check `docs/guide/README.md` (update if any question heading is added or renamed).
-   - Refresh every `Source:` line reference across `docs/guide/` (including `docs/guide/pull-requests.md`, `docs/guide/projects-and-tools.md`, `docs/guide/threads.md`) whose target lines shifted due to edits in `protocol/app/lead.md`, `viewer/app/settings.js`, `viewer/app/pr-gate.js`, `viewer/app/auto-merge.js`, `viewer/app/routes.js`, or `viewer/pages/projects.js`.
+   - Refresh every `Source:` line reference across `docs/guide/` (including `docs/guide/pull-requests.md`, `docs/guide/projects-and-tools.md`, `docs/guide/threads.md`, `docs/guide/handoffs.md`) whose target lines shifted due to edits in any modified source file (`protocol/app/lead.md`, `viewer/app/settings.js`, `viewer/app/pr-gate.js`, `viewer/app/hub.js`, `viewer/app/threads.js`, `viewer/app/sessions.js`, `viewer/app/routes.js`, `viewer/pages/projects.js`).
 
 ### S7. Tests
 
@@ -189,21 +207,21 @@ Otherwise, when GitHub reports the PR ready (`CLEAN`, `HAS_HOOKS`, or `BLOCKED` 
    - Unit tests for `settings.normalize`, `projectPrCiWaitFor`, `projectCiSeenFor`, `recordProjectCiSeen` (normalization, `multi:` filtering, prototype-pollution safety, no-op without revision bump when already recorded).
    - Route tests for `PUT /settings/project-pr-ci-wait` (valid modes, `'auto'` deletes override, trailing-slash normalization, `multi:<id>` keys, `400` on invalid mode or empty project) and `GET /settings` returning `project_pr_ci_wait` and `project_ci_seen`.
    - `POST /machine/session` (`list`) and `wc.js session list` compact output returning `pr_ci_wait` for single-repo (`{ mode, ci_seen }`) and multi-repo (`{ mode, ci_seen_repos }`).
-   - Auto-learn tests verifying `project_ci_seen` is recorded on non-empty `statusCheckRollup` during `hub.acceptCard` (`done` accepted and `done` refused, single-repo and multi-repo), `auto-merge.js`, and `threads.js` (`pollMerged` even when `auto_merge` is off).
+   - Auto-learn tests verifying `project_ci_seen` is recorded on non-empty `statusCheckRollup` during `hub.acceptCard` (refused `done` when PR identity matches, single-repo and multi-repo; NOT recorded when a single-repo refused PR fails branch/base/head identity checks) and `threads.js` (`pollMerged` even when `auto_merge` is off, and partial multi-repo failure still recording checks from successful sibling responses).
 2. **Create `viewer/test/app-pr-ci-wait.spec.js`** (Playwright):
    - Verifies `#pr-ci-wait-modes` renders `Auto`, `Wait 5 min`, `No wait`, saves via `PUT /settings/project-pr-ci-wait`, persists across reload, displays `#pr-ci-wait-seen` when `project_ci_seen` is set (single-repo and multi-repo), displays `#pr-ci-wait-shared` for shared paths across machines, and does not get clobbered by background settings polls while a write is in flight.
 3. **Update `viewer/test/pr-wait.test.js`**:
    - Test `--no-checks-wait` (`auto`, `wait`, `no-wait`, omitted default = `wait`, invalid value exits non-zero).
    - Test `--repo-dir` with `.github/workflows/ci.yml` / `.yaml` vs empty/missing/non-yaml/hidden files.
    - Test `--ci-seen` (single-repo) and `--ci-seen-repos` + `<url>@<commit>@<alias>` (multi-repo with mixed CI / no-CI repos, and missing alias fallback to `wait`).
-   - Test `CLEAN` / `HAS_HOOKS` with a pending check does not stop as `ready`.
+   - Test `CLEAN` / `HAS_HOOKS` with a pending check does not stop as `ready`, while already-`MERGED` still stops as merged/ready.
 4. **Update `viewer/test/app-done-gate.test.js`**:
-   - Keep existing `judgePr` exact-object assertions passing and add cases asserting `CLEAN` and `HAS_HOOKS` with failing or pending checks in `statusCheckRollup` are refused (`checks not passed yet: ...`).
+   - Keep existing `judgePr` exact-object assertions passing, verify `MERGED` remains `{ ok: true }` even with failing/pending checks, and add cases asserting `OPEN` `CLEAN` and `HAS_HOOKS` with failing or pending checks in `statusCheckRollup` are refused (`checks not passed yet: ...`).
 
 ### Non-goals
 
 - Changing the 30-minute overall readiness window or 60-second poll interval.
-- Changing auto-merge's 2-minute check window or its `CLEAN`/`HAS_HOOKS` requirement.
+- Changing auto-merge's 2-minute check window (note: tightening `judgePr` in S2.1 intentionally prevents auto-merge from merging a `CLEAN`/`HAS_HOOKS` PR while checks are failing or pending).
 - Adding a per-thread override on the New thread page (override lives on the Projects page).
 - Adding a separate "reset CI seen" button (`No wait` overrides learned CI directly).
 
@@ -214,7 +232,7 @@ Otherwise, when GitHub reports the PR ready (`CLEAN`, `HAS_HOOKS`, or `BLOCKED` 
 - **No-op writes**: `recordProjectCiSeen` skips `settings.update` when all observed repo paths are already recorded, avoiding unnecessary disk writes and `settings_revision` bumps.
 - **Unreadable or empty `.github/workflows/`**: treated as no workflow files (never crashes `pr-wait.py`). Non-`.yml`/`.yaml` files, hidden files, and subdirectories inside `.github/workflows/` do not trigger the wait.
 - **Older hub**: if `wc.js session list` omits `pr_ci_wait`, omitting `--no-checks-wait` keeps `pr-wait.py`'s default `wait` behavior.
-- **External CI on PR #1 (best-effort timing)**: on a repo with no `.github/workflows/` and external CI, `pr-wait.py` in `auto` mode exits once GitHub reports `CLEAN`/`HAS_HOOKS`/`BLOCKED` with empty checks. If external CI registers before `hub.js` runs `checkPr`, the hub records `project_ci_seen` and refuses `done` if checks are running or failed so the lead returns to polling. If external CI registers only after `done` is accepted, PR #1 already finished, and `pollMerged` (or `auto-merge.js`) records `project_ci_seen` when it next polls the PR so subsequent PRs wait 5 minutes automatically.
+- **External CI on PR #1 (best-effort timing)**: on a repo with no `.github/workflows/` and external CI, `pr-wait.py` in `auto` mode exits once GitHub reports `CLEAN`/`HAS_HOOKS`/`BLOCKED` with empty checks. If external CI registers before `hub.js` runs `checkPr`, the hub records `project_ci_seen` (when the PR matches the thread's branch, base, and head) and refuses `done` if checks are running or failed so the lead returns to polling. If external CI registers only after `done` is accepted, PR #1 already finished, and `pollMerged` records `project_ci_seen` on its next 60-second poll as long as the thread is still in the polling set (unarchived or package thread, not yet marked merged). If the thread is archived or already marked merged before external checks appear, PR #1 will not teach `Auto` and the user can set the project to `Wait 5 min` on the Projects page.
 
 ### Validation commands
 
@@ -223,6 +241,7 @@ Otherwise, when GitHub reports the PR ready (`CLEAN`, `HAS_HOOKS`, or `BLOCKED` 
 - S4 & S7: `node --test viewer/test/pr-wait.test.js`
 - S5 & S7: `npm --prefix viewer run test:browser -- test/app-pr-ci-wait.spec.js test/app-verification-options.spec.js`
 - S6: `node --test viewer/test/protocol-rules.test.js`
+- Additive guard (`viewer/app/**`, `viewer/pages/**`): `node --test machine/test/name-guard.test.js`
 
 ## Accepted Risks
 
@@ -256,6 +275,8 @@ Otherwise, when GitHub reports the PR ready (`CLEAN`, `HAS_HOOKS`, or `BLOCKED` 
 
 ### Round 2 — 2026-12-01
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 1:**
 - Appended Decision Log D8 clarifying `pr-gate.js`, `pr-wait.py`, and `threads.js` changes.
 - S2.1 & S4.3: required zero failed/pending checks in `statusCheckRollup` even for `CLEAN` and `HAS_HOOKS` in both `pr-gate.js` and `pr-wait.py`; kept `judgePr` return shape `{ ok, reason }` and put `has_checks` on `checkPr`.
@@ -265,6 +286,19 @@ Otherwise, when GitHub reports the PR ready (`CLEAN`, `HAS_HOOKS`, or `BLOCKED` 
 - S6.2: added `docs/guide/README.md` check and refreshing all shifted `Source:` references across `docs/guide/`.
 - S7: added explicit test specifications for new and updated test files.
 - Edge cases: clarified external CI PR #1 learning as best-effort timing.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+| mechanics | blocking | S2.1 and S4.3 do not state whether already-`MERGED` PRs remain exempt from IDEA.md's failing/pending checks constraint | downgraded (minor) | `pr-gate.js:14`, `pr-wait.py:54,88`, and `lead.md:805` already exempt `MERGED` before check inspection, and S2.1/S4.3 only edited `OPEN` `CLEAN`/`HAS_HOOKS`. Explicitly stated in S2.1, S4.3, S7, and D9 that `MERGED` remains exempt. |
+| mechanics | major | On single-repo refused `done` cards, `checkPr` could report `has_checks: true` for a PR URL from another repo whose branch/base/head failed `judgePr` (`pr-gate.js:11-13`, `hub.js:271`) | downgraded (minor) | Leads open PRs from their own worktree (`wc.js git pr`), so a wrong-repo URL is not normal use, and `No wait` overrides if ever hit. Fixed in S2.1: `checkPr` sets `has_checks: true` only when `view` passes the branch/base/head identity checks at `pr-gate.js:11-13`. |
+| mechanics | minor | Awaiting `recordProjectCiSeen` after `withThread` in S2.2 still delays the `done` response on a slow settings write | upheld | Cut accepted-path `recordProjectCiSeen` from S2.2 (per intent I1); `pollMerged` (S2.3) observes all accepted `done` PRs off the request path. |
+| mechanics | minor | `pollMerged` (`threads.js:640`) uses `Promise.all`, discarding sibling CI observations if one member's GitHub lookup fails | upheld | Updated S2.3 and S7 to use `Promise.allSettled` so successful sibling responses record CI even if another member fails, while keeping merge updates gated on all succeeding. |
+| mechanics | minor | External-CI edge case does not note that archived or already-merged threads leave `pollMerged`'s polling set (`threads.js:629,652`) | upheld | Updated Edge Cases to state that limit and point to the `Wait 5 min` override. |
+| mechanics | minor | S6.1 leaves `protocol/app/lead.md:774,782` unconditionally saying `CLEAN` and `HAS_HOOKS` are ready | upheld | Updated S6.1 to align `lead.md:774,782` with S2.1 and S4.3. |
+| mechanics | minor | S6.2's list of edited source files omits `viewer/app/threads.js`, whose edit shifts `docs/guide/handoffs.md:27` | upheld | Updated S6.2 to list every modified source file including `viewer/app/threads.js` (and `docs/guide/handoffs.md`). |
+| mechanics | minor | Validation commands omit `node --test machine/test/name-guard.test.js` mapped to `viewer/app/**` and `viewer/pages/**` (`test-map.json:144,151`) | upheld | Added `node --test machine/test/name-guard.test.js` to Validation commands. |
+| intent | minor | Recording `project_ci_seen` in `auto-merge.js` and accepted `hub.js` is redundant with `pollMerged` (`threads.js:628-640`), which polls every accepted unmerged `done` PR every 60s regardless of `auto_merge` | upheld | Cut S2.3 (`auto-merge.js`) and accepted-path recording in S2.2 (`hub.js`); kept `pollMerged` (S2.3) and refused-`done` recording (S2.2); logged D9. |
+| intent | minor | Tightening `judgePr` in S2.1 also makes `auto-merge.js` refuse (`not-ready`) a `CLEAN`/`HAS_HOOKS` PR with failing/pending non-required checks, which Non-goals and D8 did not state | upheld | Updated S2.1, Non-goals, and D9 to note this intentional consequence of tightening `judgePr`. |
 
 ## Prior Work
 
@@ -281,3 +315,4 @@ Otherwise, when GitHub reports the PR ready (`CLEAN`, `HAS_HOOKS`, or `BLOCKED` 
 - 2026-12-01: IDEA.md confirmed (`mode: thorough`). Overlap check via `session leads` found no active overlapping threads.
 - 2026-12-01: Q1 and Q2 settled by user. Second overlap check via `session leads` before `ready-for-review` found only one unrelated active thread (`99ec4e17ba87`).
 - 2026-12-01: Round 1 review completed (9 findings: 1 blocking, 2 major, 6 minor; all 9 upheld and fixed). Starting Round 2.
+- 2026-12-01: Round 2 review completed (10 findings: 0 upheld blocking/major; 2 downgraded to minor and fixed, 8 minor upheld and fixed). Round 2 clean; Mermaid diagram added; status set to `approved`.
