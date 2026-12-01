@@ -435,6 +435,15 @@ async function dismissEmptyLeadNotice(hub, value) {
   if (!value.lead_tier_notice_dismissed && !settings.legacyLeadDiffs(value, await settings.models(hub)).length) value.lead_tier_notice_dismissed = true;
 }
 async function handleSettings(hub, request, response, url, bits, body) {
+  if (bits[1] === 'project-pr-ci-wait' && bits.length === 2 && request.method === 'PUT') {
+    const project = normalizeProjectPath(body?.project), mode = body?.mode;
+    if (typeof project !== 'string' || !project || !settings.PR_CI_WAIT_MODES.includes(mode)) throw appError(400, 'invalid project or PR wait mode');
+    const value = await settings.update(hub, current => {
+      if (mode === 'auto') delete current.project_pr_ci_wait[project];
+      else Object.defineProperty(current.project_pr_ci_wait, project, { value: mode, writable: true, enumerable: true, configurable: true });
+    });
+    return send(response, 200, { project, mode, project_pr_ci_wait: value.project_pr_ci_wait });
+  }
   if (bits[1] === 'project-verification' && bits.length === 2 && request.method === 'PUT') {
     const project = normalizeProjectPath(body?.project);
     const verification = body?.verification;
