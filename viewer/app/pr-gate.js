@@ -22,15 +22,15 @@ function judgePr(view, thread, card) {
     }
     return result ? `${check.name || check.context}: ${result}` : null;
   }).filter(Boolean);
-  if (['CLEAN', 'HAS_HOOKS'].includes(view.mergeStateStatus) || (view.mergeStateStatus === 'BLOCKED' && !checks.length)) return { ok: true };
+  if (['CLEAN', 'HAS_HOOKS', 'BLOCKED'].includes(view.mergeStateStatus) && !checks.length) return { ok: true };
   if (view.mergeStateStatus === 'DIRTY') return refuse(`the pull request conflicts with ${view.baseRefName}`);
   if (view.mergeStateStatus === 'BEHIND') return refuse(`${view.baseRefName} moved on and must be merged in`);
-  if (['UNSTABLE', 'BLOCKED'].includes(view.mergeStateStatus)) return refuse(`checks not passed yet: ${checks.slice(0, 5).join(', ')}`);
+  if (['CLEAN', 'HAS_HOOKS', 'UNSTABLE', 'BLOCKED'].includes(view.mergeStateStatus) && checks.length) return refuse(`checks not passed yet: ${checks.slice(0, 5).join(', ')}`);
   return refuse('GitHub is still working out whether it can merge; try again in a minute');
 }
 
 async function checkPr(thread, card) {
-  if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(card.pr_url)) return { ok: false, reason: 'the pull request link is not a GitHub pull request' };
+  if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(card.pr_url)) return { ok: false, reason: 'the pull request link is not a GitHub pull request', has_checks: false };
   let view;
   try {
     const result = await execFileAsync('gh', ['pr', 'view', card.pr_url, '--json', 'state,mergeStateStatus,headRefName,baseRefName,headRefOid,statusCheckRollup'], { timeout: 15000 });
@@ -38,10 +38,13 @@ async function checkPr(thread, card) {
     if (!view || typeof view !== 'object' || Array.isArray(view)) throw new Error('invalid response');
   } catch (error) {
     const stderr = String(error.stderr || '');
-    if (/authentication|gh auth login|HTTP 401|HTTP 403|HTTP 404|Could not resolve to/i.test(stderr)) return { ok: false, reason: `the app's GitHub login can't read this pull request: ${stderr.split(/\r?\n/)[0]}` };
-    return { ok: false, reason: unavailable };
+    if (/authentication|gh auth login|HTTP 401|HTTP 403|HTTP 404|Could not resolve to/i.test(stderr)) return { ok: false, reason: `the app's GitHub login can't read this pull request: ${stderr.split(/\r?\n/)[0]}`, has_checks: false };
+    return { ok: false, reason: unavailable, has_checks: false };
   }
-  return judgePr(view, thread, card);
+  const branch = thread.target_pr && card.pr_url === thread.target_pr.url ? thread.target_pr.head_branch : thread.branch;
+  const matches = (!branch || view.headRefName === branch) && (!thread.default_branch || view.baseRefName === thread.default_branch) && view.headRefOid === card.head;
+  const has_checks = Boolean(matches && Array.isArray(view.statusCheckRollup) && view.statusCheckRollup.length);
+  return { ...judgePr(view, thread, card), has_checks };
 }
 
 module.exports = { checkPr, judgePr };
