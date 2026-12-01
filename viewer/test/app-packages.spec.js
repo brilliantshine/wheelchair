@@ -68,6 +68,24 @@ test('unopened member is opened by its coordinator', async ({ page }) => {
   await expect(page.locator('#stub-open').getByRole('button', { name: /^Open/ })).toHaveCount(0);
 });
 
+test('package coordinator entry is labeled in the Agents list', async ({ page }) => {
+  const coordinator = await ctx.make({ title:'Package coordinator' });
+  const ordinary = await ctx.make({ title:'Ordinary lead' });
+  await ctx.patch(coordinator.id, t => { t.package = { items:[{id:'a',title:'A',needs:[],thread:null},{id:'b',title:'B',needs:[],thread:null},{id:'c',title:'C',needs:[],thread:null},{id:'d',title:'D',needs:[],thread:null}] }; t.slug = 'package-test-coordinator'; t.last_status = 'planning'; });
+  await signIn(page, ctx);
+  await page.goto(`${ctx.server.url}/app/agents`);
+  const entries = page.locator('.agents-sidebar .agents-entry');
+  const packageEntry = entries.filter({has:page.locator('.agents-entry-title', {hasText:'Package coordinator'})});
+  await expect(packageEntry.locator('.agents-entry-top strong')).toHaveText('Coordinator');
+  await expect(packageEntry.locator('.agents-entry-top .agents-tag')).toHaveText('Package');
+  await expect(packageEntry.locator('.agents-muted')).toHaveText('Package · 4 members');
+  await expect(packageEntry).not.toContainText('Idea');
+  const ordinaryEntry = entries.filter({has:page.locator('.agents-entry-title', {hasText:'Ordinary lead'})});
+  await expect(ordinaryEntry.locator('.agents-entry-top strong')).not.toHaveText('Coordinator');
+  await expect(ordinaryEntry.locator('.agents-entry-top .agents-tag')).not.toHaveText('Package');
+  await expect(ordinaryEntry.locator('.agents-muted')).toHaveText('Idea · 1 agent');
+});
+
 test('package closing cards and package offer', async ({ page }) => {
   const made = await ctx.make({ title: 'Package' });
   await ctx.patch(made.id, t => { t.cards.push({ id:'finish-card', kind:'package_done', title:'Complete', shipped:['Alpha shipped', 'Beta shipped'], at:'2026-01-01T00:00:00Z' }, { id:'stop-card', kind:'package_done', title:'Stopped', abandoned:true, shipped:['Gamma shipped'], at:'2026-01-02T00:00:00Z' }); });
