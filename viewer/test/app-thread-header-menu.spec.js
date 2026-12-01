@@ -84,6 +84,41 @@ test('redraw preserves confirmation and verification focus; pointer click reache
   await expect(page.locator('#head h1')).toHaveText('Deferred title');
 });
 
+test('rejected archive closes the phone menu and reveals the error', async ({ page }) => {
+  const made = await seed();
+  await page.route(`**/api/threads/${made.id}/archive`, route => route.request().method() === 'POST' ? route.fulfill({ status: 409, json: { error: 'Archive rejected by test' } }) : route.continue());
+  await open(page, made.id); await openMenu(page);
+  await menu(page).getByRole('button', { name: 'Archive', exact: true }).click();
+  await menu(page).getByRole('button', { name: 'Confirm archive' }).click();
+  await expect(menu(page)).toBeHidden(); await expect(menu(page)).not.toHaveClass(/menu-open/);
+  const error = page.locator('#error'); await expect(error).toBeVisible(); await expect(error).toContainText('Archive failed');
+  const errorBox = await error.boundingBox(); const menuBox = await menu(page).boundingBox();
+  expect(!menuBox || errorBox.x + errorBox.width <= menuBox.x || menuBox.x + menuBox.width <= errorBox.x || errorBox.y + errorBox.height <= menuBox.y || menuBox.y + menuBox.height <= errorBox.y).toBe(true);
+});
+
+test('landscape menu keeps its scroll and focused confirmation across redraw', async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  const made = await seed(); await open(page, made.id); await openMenu(page);
+  await menu(page).getByRole('button', { name: 'Archive', exact: true }).click();
+  await menu(page).evaluate(e => { e.scrollTop = e.scrollHeight; });
+  expect(await menu(page).evaluate(e => e.scrollTop)).toBeGreaterThan(50);
+  await menu(page).getByRole('button', { name: 'Confirm archive' }).focus();
+  await redraw(ctx, made.id, 'Landscape redraw'); await expect(page.locator('#head h1')).toHaveText('Landscape redraw', { timeout: 10000 });
+  const confirm = menu(page).getByRole('button', { name: 'Confirm archive' });
+  await expect(confirm).toBeFocused(); expect(await menu(page).evaluate(e => e.scrollTop)).toBeGreaterThan(50);
+  const btn = await confirm.boundingBox(); const box = await menu(page).boundingBox();
+  expect(btn.y).toBeGreaterThanOrEqual(box.y); expect(btn.y + btn.height).toBeLessThanOrEqual(box.y + box.height);
+});
+
+test('verification label and fill match the viewport', async ({ page }) => {
+  const made = await seed({ verification: 'quick' }); await open(page, made.id); await openMenu(page);
+  const select = page.locator('#verification'); await expect(select.locator('option:checked')).toHaveText('Quick'); await expect(select).toHaveClass(/amber/);
+  const colors = await select.evaluate(e => [getComputedStyle(e).backgroundColor, getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()]);
+  const bg = await page.evaluate(value => { const e = document.createElement('div'); e.style.color = value; document.body.append(e); const color = getComputedStyle(e).color; e.remove(); return color; }, colors[1]);
+  expect(colors[0]).toBe(bg);
+  await page.setViewportSize({ width: 1280, height: 800 }); await expect(select.locator('option:checked')).toHaveText('Verification: Quick');
+});
+
 test('failed verification save reopens the phone menu', async ({ page }) => {
   const made = await seed(); let release; const gate = new Promise(r => { release = r; });
   await page.route(`**/api/threads/${made.id}/verification`, async r => { await gate; await r.fulfill({ status: 422, json: { detail: 'No change' } }); });
@@ -92,19 +127,22 @@ test('failed verification save reopens the phone menu', async ({ page }) => {
 
 test('Files sheet traps focus, locks scroll, survives redraw and restores focus on every close path', async ({ page }) => {
   const made = await seed(); await ctx.timedTranscript(made.id, Array.from({ length: 80 }, (_, i) => ['human', `Long message ${i}`, new Date(Date.UTC(2030, 0, 1, 0, i)).toISOString()]));
+  await ctx.patch(made.id, t => { for (let i = 0; i < 20; i++) t.cards.push({ id: `extra${i}`, kind: 'file', title: `Extra ${i}`, file: `extra${i}.pdf`, name: `extra${i}.pdf`, size: 10, at: '2030-01-01T00:00:00Z', created_at: '2030-01-01T00:00:00Z' }); });
   await open(page, made.id); await expect(page.locator('#files-toggle')).toHaveText('Files');
-  await page.evaluate(() => scrollTo(0, document.body.scrollHeight)); let y;
+  await page.evaluate(() => scrollTo(0, 1000)); const beforeOpenY = await page.evaluate(() => window.scrollY); expect(beforeOpenY).toBeGreaterThan(100);
   for (const close of ['button', 'backdrop', 'Escape']) {
-    await page.locator('#files-toggle').click(); y = await page.evaluate(() => scrollY); const sheet = page.locator('#files-sheet'); await expect(sheet).toBeVisible();
+    const tb = await page.locator('#files-toggle').boundingBox(); await page.mouse.click(tb.x + tb.width / 2, tb.y + tb.height / 2);
+    const sheet = page.locator('#files-sheet'); await expect(sheet).toBeVisible(); expect(await page.evaluate(() => window.scrollY)).toBe(beforeOpenY);
     const box = await sheet.locator('.files-sheet-dialog').boundingBox(); expect(box.y).toBeGreaterThanOrEqual(0); expect(box.y + box.height).toBeLessThanOrEqual(844);
     expect(await page.locator('#app-nav').evaluate(e => e.inert)).toBe(true); expect(await page.locator('.shell').evaluate(e => e.inert)).toBe(true);
     await page.keyboard.press('Shift+Tab'); expect(await sheet.locator('.files-sheet-dialog').evaluate(e => e.contains(document.activeElement))).toBe(true);
     await page.keyboard.press('Tab'); expect(await sheet.locator('.files-sheet-dialog').evaluate(e => e.contains(document.activeElement))).toBe(true);
     const link = sheet.locator('a[download="report.pdf"]'); await link.focus();
-    if (close === 'button') { await ctx.patch(made.id, t => { t.cards.push({ id: 'f2', kind: 'file', title: 'New', file: 'new.pdf', name: 'new.pdf', size: 10, at: '2031-01-01T00:00:00Z', created_at: '2031-01-01T00:00:00Z' }); }); await expect(sheet.locator('a[download="new.pdf"]')).toBeVisible({ timeout: 10000 }); await expect(link).toBeFocused(); y = await page.evaluate(() => scrollY); }
-    await sheet.locator('#files-panel').evaluate(e => { e.scrollTop = e.scrollHeight; });
+    if (close === 'button') { await ctx.patch(made.id, t => { t.cards.push({ id: 'f2', kind: 'file', title: 'New', file: 'new.pdf', name: 'new.pdf', size: 10, at: '2031-01-01T00:00:00Z', created_at: '2031-01-01T00:00:00Z' }); }); await expect(sheet.locator('a[download="new.pdf"]')).toBeVisible({ timeout: 10000 }); await expect(link).toBeFocused(); }
+    const panel = sheet.locator('#files-panel'); expect(await panel.evaluate(e => e.scrollHeight > e.clientHeight)).toBe(true);
+    await panel.evaluate(e => { e.scrollTop = 200; }); expect(await panel.evaluate(e => e.scrollTop)).toBeGreaterThan(0); expect(await page.evaluate(() => window.scrollY)).toBe(beforeOpenY);
     if (close === 'button') await page.locator('#files-close').click(); else if (close === 'backdrop') await sheet.locator('.files-sheet-backdrop').click({ position: { x: 2, y: 2 } }); else await page.keyboard.press('Escape');
-    await expect(sheet).toBeHidden(); await expect(page.locator('#files-toggle')).toBeFocused(); expect(await page.evaluate(() => scrollY)).toBe(y);
+    await expect(sheet).toBeHidden(); await expect(page.locator('#files-toggle')).toBeFocused(); expect(await page.evaluate(() => window.scrollY)).toBe(beforeOpenY);
   }
 });
 
