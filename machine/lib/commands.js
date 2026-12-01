@@ -46,9 +46,9 @@ class CommandRequests {
     });
     this.lock = operation.catch(() => {}); return operation;
   }
-  async cleanup(pgid) {
+  async cleanup(pgid, killAt = Date.now() + this.grace) {
     if (!signalGroup(pgid, 'SIGTERM')) return;
-    await delay(this.grace);
+    await delay(Math.max(0, killAt - Date.now()));
     if (signalGroup(pgid, 0)) signalGroup(pgid, 'SIGKILL');
   }
   async recover(id, pgid) {
@@ -83,19 +83,19 @@ class CommandRequests {
   async run(input) {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('WHEELCHAIR_'))); env.TERM = 'dumb';
     let child;
-    try { child = spawn('/bin/sh', ['-c', input.command], { cwd: input.cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env }); }
+    try { child = spawn('/bin/sh', ['-c', 'exec 2>&1\n' + input.command], { cwd: input.cwd, stdio: ['ignore', 'pipe', 'ignore'], detached: true, env }); }
     catch (error) { await this.finish(input.id, { state: 'failed', reason: error.message }); return; }
     let first = Buffer.alloc(0), last = Buffer.alloc(0), total = 0, timedOut = false, settled = false;
     const collect = chunk => { total += chunk.length; const take = Math.min(chunk.length, 32768 - first.length); first = Buffer.concat([first, chunk.subarray(0, take)]); last = Buffer.concat([last, chunk.subarray(take)]).subarray(-32768); };
-    child.stdout.on('data', collect); child.stderr.on('data', collect);
+    child.stdout.on('data', collect);
     const closed = new Promise(resolve => child.once('close', resolve));
-    let timeoutKill;
-    const timer = setTimeout(() => { timedOut = true; signalGroup(child.pid, 'SIGTERM'); timeoutKill = setTimeout(() => signalGroup(child.pid, 'SIGKILL'), this.grace); }, this.timeout);
+    let timeoutKill, killAt;
+    const timer = setTimeout(() => { timedOut = true; killAt = Date.now() + this.grace; signalGroup(child.pid, 'SIGTERM'); timeoutKill = setTimeout(() => signalGroup(child.pid, 'SIGKILL'), this.grace); }, this.timeout);
     const finalize = async (code, signal, error) => {
       if (settled) return; settled = true; clearTimeout(timer); clearTimeout(timeoutKill);
-      await this.cleanup(child.pid);
+      await this.cleanup(child.pid, killAt);
       await Promise.race([closed, delay(this.drain)]);
-      child.stdout.destroy(); child.stderr.destroy();
+      child.stdout.destroy();
       const output = Buffer.concat([first, last]).toString('utf8');
       const result = error ? { state: 'failed', reason: error.message } : timedOut ? { state: 'failed', reason: 'timed out after 10 minutes', output, truncated: total > first.length + last.length } : { state: 'ran', exit_code: code === null ? 128 + (os.constants.signals[signal] || 0) : code, output, truncated: total > first.length + last.length };
       await this.finish(input.id, result);

@@ -289,7 +289,11 @@ function requestJson(urlText, method, headers, payload, timeout = 5000) {
     const request = transport.request(url, { method, timeout, headers: { ...headers, 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, response => {
       let answer = '';
       response.on('data', chunk => { answer += chunk; });
-      response.on('end', () => resolve({ status: response.statusCode, body: answer }));
+      let ended = false;
+      response.on('end', () => { ended = true; resolve({ status: response.statusCode, body: answer }); });
+      response.on('aborted', () => reject(new Error('response aborted')));
+      response.on('error', reject);
+      response.on('close', () => { if (!ended) reject(new Error('response closed before end')); });
     });
     request.on('timeout', () => request.destroy(new Error('timeout')));
     request.on('error', reject);

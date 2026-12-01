@@ -39,3 +39,82 @@ test('12 tracking file has mode 600', async () => { const x = await setup(); awa
 test('13 records a non-zero shell exit', async () => { const x = await setup(); await x.start('13', 'exit 3'); const r = await x.done('13'); assert.equal(r.state, 'ran'); assert.equal(r.exit_code, 3); });
 test('14 records a signal exit as 128 plus the signal number', async () => { const x = await setup(); await x.start('14', 'kill -TERM $$'); const r = await x.done('14'); assert.equal(r.state, 'ran'); assert.equal(r.exit_code, 143); });
 test('service route uses hub authorization and reports validation', async () => { const dir = await makeTemp('commands-service-'); const secretFile = path.join(dir, 'secret'); await fs.writeFile(secretFile, 'secret'); const service = new MachineService({ stateDir: path.join(dir, 'state'), host: '127.0.0.1', port: 0, secretFile, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } }); service.tmux = () => ({ ok: true, stdout: '', stderr: '' }); await service.listen(); try { const url = `http://127.0.0.1:${service.server.address().port}/v1/commands/start`; const post = headers => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ id: 'a', thread_id: 't', command: 'true', cwd: dir }) }); assert.equal((await post({})).status, 401); assert.equal((await post({ 'x-wheelchair-machine-secret': 'secret' })).status, 200); await until(() => service.commands.entries.a?.state === 'ran'); } finally { await new Promise(resolve => service.server.close(resolve)); } });
+
+test('interrupted response rejects and the next command delivery succeeds', async () => {
+  const x = await setup();
+  const service = new MachineService({ stateDir: x.dir, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } });
+  const requestJson = service.commands.requestJson;
+  let drop = true;
+  const hub = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      if (!drop) { res.writeHead(200); res.end('{}'); return; }
+      res.writeHead(200, { 'content-length': '100' }); res.write('{');
+      setTimeout(() => res.socket?.destroy(), 30);
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  const bounded = async promise => {
+    let timer;
+    try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('request deadline expired')), 1500); })]); }
+    finally { clearTimeout(timer); }
+  };
+  try {
+    const url = `http://127.0.0.1:${hub.address().port}`;
+    await assert.rejects(bounded(requestJson(url, 'POST', {}, {})), /response (aborted|closed)|aborted/i);
+    x.service.config.hub_url = url; x.runner.requestJson = requestJson;
+    await x.start('dropped', 'true'); await x.done('dropped');
+    await bounded(x.runner.tick());
+    assert.ok(x.runner.entries.dropped);
+    drop = false;
+    await bounded(x.runner.tick());
+    assert.equal(x.runner.entries.dropped, undefined);
+  } finally { await new Promise(resolve => hub.close(resolve)); }
+});
+
+test('stdout and stderr retain write order', async () => {
+  const x = await setup();
+  await x.start('ordered', 'for i in 1 2 3 4 5 6; do if [ $((i % 2)) = 1 ]; then echo $i; else echo $i >&2; fi; done');
+  assert.equal((await x.done('ordered')).output, '1\n2\n3\n4\n5\n6\n');
+});
+
+test('timeout retains the original SIGKILL deadline when cleanup is delayed', async () => {
+  const x = await setup({ timeoutMs: 200, killGraceMs: 1500, drainWaitMs: 100 });
+  const cleanup = x.runner.cleanup.bind(x.runner);
+  x.runner.cleanup = async (...args) => { await sleep(1200); return cleanup(...args); };
+  const began = Date.now();
+  await x.start('deadline', `trap 'exit 0' TERM; sh -c 'trap "" TERM; sleep 30' & echo $! > child; wait`);
+  const pid = Number(await until(async () => fs.readFile(path.join(x.dir, 'child'), 'utf8').catch(() => '')));
+  try {
+    const end = began + 2700;
+    while (Date.now() < end && x.runner.entries.deadline?.state === 'running') await sleep(20);
+    assert.equal(x.runner.entries.deadline?.state, 'failed', 'result missed original deadline');
+    const stat = await fs.readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
+    assert.ok(!stat || /\) Z /.test(stat), 'child survived SIGKILL');
+  } finally { try { process.kill(-x.runner.entries.deadline.pgid, 'SIGKILL'); } catch {} }
+});
+
+test('a dropped response releases tick for a later delivery', async () => {
+  const x = await setup();
+  const service = new MachineService({ stateDir: x.dir, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } });
+  let drop = true;
+  const hub = http.createServer((req, res) => {
+    req.resume(); req.on('end', () => {
+      if (!drop) { res.writeHead(200); res.end('{}'); return; }
+      res.writeHead(200, { 'content-length': '100' }); res.write('{');
+      setTimeout(() => res.socket?.destroy(), 30);
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  try {
+    x.service.config.hub_url = `http://127.0.0.1:${hub.address().port}`;
+    x.runner.requestJson = service.commands.requestJson;
+    await x.start('retry', 'true'); await x.done('retry');
+    x.runner.tick();
+    await until(() => !x.runner.ticking);
+    assert.ok(x.runner.entries.retry);
+    drop = false;
+    await x.runner.tick();
+    assert.equal(x.runner.entries.retry, undefined);
+  } finally { await new Promise(resolve => hub.close(resolve)); }
+});
