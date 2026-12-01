@@ -27,7 +27,11 @@ function fixture(wsl = true) {
 test('availability, role, session and argument checks are ordered', async () => {
   const off = fixture(false);
   await assert.rejects(off.bridge.handle(off.session, { op: 'info', args: [] }), { status: 422, message: 'the Windows bridge only works when Wheelchair runs in WSL' });
+  off.session.role = 'researcher';
+  await assert.rejects(off.bridge.handle(off.session, { op: 'info', args: [] }), { status: 422, message: 'the Windows bridge only works when Wheelchair runs in WSL' });
   const { bridge, session } = fixture();
+  session.role = 'researcher';
+  await assert.rejects(bridge.handle(session, { op: 'info', args: [] }), { status: 403, message: 'researchers cannot use the Windows bridge' });
   session.role = 'reviewer';
   await assert.rejects(bridge.handle(session, { op: 'info', args: [] }), { status: 403 });
   session.role = 'mapper';
