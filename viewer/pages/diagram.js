@@ -95,85 +95,125 @@
   }
   // ---- Comment on a spot (mockups only) ----
   // The text a spot comment is sent as. `plan` and `artifact` (or legacy `graph`) name the mockup's file, which carries its version.
-  function spotText(spec, x, y, comment) {
+  function spotText(spec, selection, comment) {
+    const location = selection.kind === 'point' ? selection.x + ', y=' + selection.y
+      : selection.x1 + '..' + selection.x2 + ', y=' + selection.y1 + '..' + selection.y2;
     return 'Comment on mockup "' + spec.title + '" (docs/plans/' + spec.plan + '/' + artifactDir(spec) + '/' + artifactName(spec) + '.html, ' + spec.width + 'x' + spec.height
-      + ') at x=' + x + ', y=' + y + ': ' + comment;
+      + ') at x=' + location + ': ' + comment;
   }
-  // Open drafts live here, outside any card's DOM: key (card id + mockup file) -> {x, y, text, pending, error, paint}.
-  // A redrawn card binds its new node to the same draft, so a replaced node shows it intact.
+  // Drafts survive card redraws; each overlay cancels its gesture before rebinding.
   const drafts = new Map();
-  // Adds the comment layer, pin and box to a drawn mockup. `host` is the element holding the mockup (position:relative),
-  // `after` the element the box goes under. opts: {key, send(text) -> Promise, canSend() -> bool, onSent(), inset}.
-  // Optional: canPlace() -> bool vetoes a click (it ended a pan or pinch); onToggle(active, placed) reports each change
-  // of those two; toggleCancel makes the returned button cancel the draft while spot mode is on.
-  // Returns the "Comment on a spot" button for the caller to place beside Open full size.
   function spot(host, after, spec, opts) {
     let d = drafts.get(opts.key);
+    if (d && d.cancelDrag) d.cancelDrag();
+    let drag = null;
     const btn = el('button', 'btn small spot-btn', 'Comment on a spot'); btn.type = 'button';
     btn.style.visibility = opts.canSend() ? '' : 'hidden';
     const layer = el('div', 'spot-layer'); layer.hidden = true; if (opts.inset) layer.classList.add('inset');
-    const pin = el('div', 'spot-pin'); pin.hidden = true; layer.appendChild(pin);
+    const pin = el('div', 'spot-pin'); pin.hidden = true;
+    const rect = el('div', 'spot-rect'); rect.hidden = true; layer.append(pin, rect);
     host.appendChild(layer);
     const panel = el('div', 'spot-box'); panel.hidden = true;
-    const hint = el('p', 'dim spot-hint', 'Tap the spot on the mockup.');
-    const text = el('textarea', 'spot-text'); text.rows = 3; text.placeholder = 'Your comment on this spot'; text.setAttribute('aria-label', 'Comment on this spot');
+    const coarse = !opts.touchDrag && window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const hint = el('p', 'dim spot-hint', coarse ? 'Tap the mockup to mark a spot (open full size to drag an area).' : 'Click or drag on the mockup to mark a spot or area.');
+    const text = el('textarea', 'spot-text'); text.rows = 3; text.placeholder = 'Your comment on this spot or area'; text.setAttribute('aria-label', 'Comment on this spot or area');
     const row = el('div', 'actions');
     const send = el('button', 'btn small primary', 'Send'); send.type = 'button';
     const cancel = el('button', 'btn small', 'Cancel'); cancel.type = 'button';
     const err = el('span', 'spot-error'); err.setAttribute('role', 'alert');
-    row.append(send, cancel, err);
-    panel.append(hint, text, row);
-    after.after(panel);
+    row.append(send, cancel, err); panel.append(hint, text, row); after.after(panel);
     let told = 'false,false';
     function paint() {
-      const on = !!(d && d.active);
+      const on = !!(d && d.active); const placed = on && d.selection !== null;
       layer.hidden = !on; panel.hidden = !on;
       if (opts.toggleCancel) {
         btn.textContent = on ? 'Cancel spot comment' : 'Comment on a spot';
         btn.classList.toggle('active', on); btn.disabled = !!(on && d.pending);
       }
-      const state = on + ',' + (on && d.x !== null);
-      if (state !== told) { told = state; if (opts.onToggle) opts.onToggle(on, on && d.x !== null); }
-      if (!on) { pin.hidden = true; return; }
-      const placed = d.x !== null;
-      pin.hidden = !placed;
-      if (placed) { pin.style.left = (d.x / spec.width * 100) + '%'; pin.style.top = (d.y / spec.height * 100) + '%'; }
+      const state = on + ',' + placed;
+      if (state !== told) { told = state; if (opts.onToggle) opts.onToggle(on, placed); }
+      pin.hidden = true; rect.hidden = true;
+      if (!on) return;
+      const selection = drag && drag.moved && drag.rect ? drag.rect : d.selection;
+      if (selection && selection.kind === 'point') {
+        pin.hidden = false; pin.style.left = (selection.x / spec.width * 100) + '%'; pin.style.top = (selection.y / spec.height * 100) + '%';
+      } else if (selection) {
+        rect.hidden = false; rect.style.left = (selection.x1 / spec.width * 100) + '%'; rect.style.top = (selection.y1 / spec.height * 100) + '%';
+        rect.style.width = ((selection.x2 - selection.x1 + 1) / spec.width * 100) + '%'; rect.style.height = ((selection.y2 - selection.y1 + 1) / spec.height * 100) + '%';
+      }
       hint.hidden = placed; text.hidden = false; send.hidden = false;
       if (text.value !== d.text) text.value = d.text;
       text.disabled = d.pending || !placed; send.disabled = d.pending || !placed || !d.text.trim(); cancel.disabled = d.pending;
-      layer.classList.toggle('pending', d.pending);
-      err.textContent = d.error || '';
+      layer.classList.toggle('pending', d.pending); err.textContent = d.error || '';
     }
     if (d) d.paint = paint;
-    function discard() { if (!d || d.pending) return; drafts.delete(opts.key); d.active = false; paint(); }
+    function cancelDrag() {
+      const cur = drag; drag = null;
+      if (d) d.cancelDrag = null;
+      if (cur) { try { if (layer.hasPointerCapture(cur.id)) layer.releasePointerCapture(cur.id); } catch (e) { /* pointer already gone */ } }
+      paint();
+    }
+    function discard() { if (!d || d.pending) return; cancelDrag(); drafts.delete(opts.key); d.active = false; paint(); }
     btn.addEventListener('click', () => {
       if (d && d.active) { if (opts.toggleCancel) discard(); return; }
-      d = { active: true, x: null, y: null, text: '', pending: false, error: '', paint }; drafts.set(opts.key, d); paint();
+      d = { active: true, selection: null, text: '', pending: false, error: '', paint, cancelDrag: null }; drafts.set(opts.key, d); paint();
     });
-    layer.addEventListener('click', (ev) => {
-      if (!d || d.pending) return;
-      if (opts.canPlace && !opts.canPlace()) return;
-      const r = layer.getBoundingClientRect();
-      const sx = r.width / spec.width; const sy = r.height / spec.height;
-      if (!(sx > 0 && sy > 0)) return;
+    function point(ev) {
+      const r = layer.getBoundingClientRect(); const sx = r.width / spec.width; const sy = r.height / spec.height;
+      if (!(sx > 0 && sy > 0)) return null;
       const clamp = (v, max) => Math.max(0, Math.min(max - 1, Math.round(v)));
-      d.x = clamp((ev.clientX - r.left) / sx, spec.width); d.y = clamp((ev.clientY - r.top) / sy, spec.height); d.error = '';
-      paint();
+      return { x: clamp((ev.clientX - r.left) / sx, spec.width), y: clamp((ev.clientY - r.top) / sy, spec.height) };
+    }
+    function rectangle(cur, p) {
+      return { kind: 'rect', x1: Math.min(cur.startX, p.x), y1: Math.min(cur.startY, p.y), x2: Math.max(cur.startX, p.x), y2: Math.max(cur.startY, p.y) };
+    }
+    layer.addEventListener('pointerdown', (ev) => {
+      if (!d || !d.active || d.pending || !layer.isConnected || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+      if (drag && drag.id !== ev.pointerId) { cancelDrag(); return; }
+      if (opts.canStart && !opts.canStart()) return;
+      const p = point(ev); if (!p) return;
+      const allowDrag = ev.pointerType === 'mouse' || !!opts.touchDrag;
+      drag = { id: ev.pointerId, startClientX: ev.clientX, startClientY: ev.clientY, startX: p.x, startY: p.y, allowDrag, moved: false, rect: null };
+      d.cancelDrag = cancelDrag;
+      if (allowDrag) { try { layer.setPointerCapture(ev.pointerId); } catch (e) { /* pointer already gone */ } }
     });
-    text.addEventListener('input', () => { if (!d) return; d.text = text.value; send.disabled = d.pending || d.x === null || !d.text.trim(); });
+    layer.addEventListener('pointermove', (ev) => {
+      if (!drag || ev.pointerId !== drag.id || !layer.isConnected) return;
+      const distance = Math.hypot(ev.clientX - drag.startClientX, ev.clientY - drag.startClientY);
+      if (!drag.allowDrag) { if (distance >= 6) cancelDrag(); return; }
+      if (ev.pointerType === 'mouse' && (ev.buttons & 1) === 0) { cancelDrag(); return; }
+      if (distance >= 6) drag.moved = true;
+      if (drag.moved) { const p = point(ev); if (p) { drag.rect = rectangle(drag, p); paint(); } }
+    });
+    const cancelPointer = (ev) => { if (drag && ev.pointerId === drag.id) cancelDrag(); };
+    layer.addEventListener('pointercancel', cancelPointer); layer.addEventListener('lostpointercapture', cancelPointer);
+    layer.addEventListener('pointerup', (ev) => {
+      if (!drag || ev.pointerId !== drag.id) return;
+      const cur = drag; drag = null; d.cancelDrag = null;
+      try { if (layer.hasPointerCapture(ev.pointerId)) layer.releasePointerCapture(ev.pointerId); } catch (e) { /* pointer already gone */ }
+      if (!layer.isConnected || (opts.canPlace && !opts.canPlace())) { paint(); return; }
+      const isDrag = cur.moved || Math.hypot(ev.clientX - cur.startClientX, ev.clientY - cur.startClientY) >= 6;
+      const p = point(ev); if (!p || (!cur.allowDrag && isDrag)) { paint(); return; }
+      if (cur.allowDrag && isDrag) {
+        const area = rectangle(cur, p);
+        d.selection = area.x1 === area.x2 && area.y1 === area.y2 ? { kind: 'point', x: area.x1, y: area.y1 } : area;
+      } else d.selection = { kind: 'point', x: p.x, y: p.y };
+      d.error = ''; d.paint();
+    });
+    text.addEventListener('input', () => { if (!d) return; d.text = text.value; send.disabled = d.pending || d.selection === null || !d.text.trim(); });
     cancel.addEventListener('click', discard);
     send.addEventListener('click', async () => {
+      if (d && d.cancelDrag) d.cancelDrag();
       const mine = d; const comment = mine && mine.text.trim();
-      if (!mine || mine.pending || !comment || mine.x === null) return;
+      if (!mine || mine.pending || !comment || mine.selection === null) return;
       mine.pending = true; mine.error = ''; mine.paint();
       try {
-        await opts.send(spotText(spec, mine.x, mine.y, comment));
+        await opts.send(spotText(spec, mine.selection, comment));
         drafts.delete(opts.key); mine.active = false; mine.pending = false; mine.paint();
         if (opts.onSent) opts.onSent();
       } catch (e) { mine.pending = false; mine.error = 'Comment not sent: ' + (e && e.message ? e.message : String(e)); mine.paint(); }
     });
-    paint();
-    return btn;
+    paint(); return btn;
   }
   // The picture itself, as a card draws it: a form, or an iframe (html sandboxed).
   function draw(card, box, ctx, cache, frameClass) {

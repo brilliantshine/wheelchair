@@ -56,3 +56,5 @@
   .picture-zoom-controls [data-action="zoom-reset"] { min-width: 60px; }
   .picture-zoom-controls [data-action="zoom-fit"] { min-width: 70px; }
 }
+
+.picture-viewport .spot-layer { touch-action: none; }
