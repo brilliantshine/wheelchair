@@ -613,3 +613,4 @@ Build accepted: approval 3bc889fd-9315-4f2b-a0a5-ebe583d94a5b
 - 2026-11-30 — Choice: R1-1, app-packages.spec.js: the test sets the coordinator's stage through `slug` and `last_status: planning`, and checks the ordinary lead still reads "Idea · 1 agent".
 - 2026-11-30 — R1-1 report said no choices; the scout listed 1 (above).
 - 2026-11-30 — R1-1 accepted (band: scout): second attempt (first attempt's test expected the fixture's lead name to be "Lead"); app-packages and app-agents-decks 85 pass, app-agents 13 pass, mutation fails the new test.
+- 2026-11-30 — Verification attempt 2 (gemini-4-neon) on 67ba7e7e: PASS. Full run on 67ba7e7e: viewer-browser and machine exit 1. app-asides:51 and app-hidden-tabs:79 confirmed on main at 6388cdf1 (same test, same error). machine/test/service.test.js:433 (overlapping failed start) failed once and was not reproduced on main or here in 3 suite runs each, so it goes to remediation 2 as must-fix (R2-1, standard gpt).
