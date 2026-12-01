@@ -1,5 +1,7 @@
 # Map: finished agents in the tree
 
+> Package handoff, sidebar and Agents paths rechecked against `5da8a1e047a2f2c12109e51ce1b116adeee7e3ce`; see [package portability and views](package-portability-and-views.md). Other claims retain their stated checked commits.
+
 Checked against: `207c02f5e0b56cfbcc96046cca10a8df92002a9c` (origin/main)
 Files covered: `viewer/app/agents.js`, `viewer/app/sessions.js`, `viewer/app/state.js`, `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/pages/agents.js`, `viewer/pages/views.css`, `viewer/test/app-agents.test.js`, `viewer/test/app-views.spec.js`, `viewer/test/helpers/app-views-setup.js`, `viewer/playwright.config.js`, `viewer/package.json`
 

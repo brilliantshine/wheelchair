@@ -1,5 +1,7 @@
 # Map: thread coordination and package hooks
 
+> Package handoff, sidebar and Agents paths rechecked against `5da8a1e047a2f2c12109e51ce1b116adeee7e3ce`; see [package portability and views](package-portability-and-views.md). Other claims retain their stated checked commits.
+
 Checked against: `6388cdf1e9bcff6ff04d22aa256328ea439405a7` (origin/main); line pointers refer to worktree HEAD `898865dd24bb848b149f6fb40b5e481f8d748d01`. Files covered: `viewer/app/threads.js`, `viewer/app/state.js`, `viewer/app/hub.js`, `viewer/app/cards.js`, `viewer/app/agents.js`, `viewer/app/sessions.js`, `viewer/app/settings.js`, `viewer/app/peers.js`, `viewer/app/peer-log.js`, `viewer/app/project-lead.js`, `viewer/app/project-lead-actions.js`, `viewer/app/routes.js`, `viewer/app/views.js`, `viewer/pages/threads.js`, `viewer/pages/thread.js`, `viewer/pages/thread.html`, `viewer/pages/agents.js`, `machine/service.js`, `protocol/app/lead.md`, `protocol/app/project-lead.md`.
 
 ```text
