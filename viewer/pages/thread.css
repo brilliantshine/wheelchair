@@ -386,9 +386,10 @@ iframe.mockup-frame { display: block; position: absolute; top: 0; left: 0; borde
   #composer #attach { width: 44px; height: 44px; min-height: 44px; }
 }
 
-/* ---- sudo cards: the command in full, never truncated ---- */
-.card-sudo { background: var(--panel); border-color: var(--warn-line); }
-.card-sudo .eyebrow.warn { color: var(--warn); }
+/* ---- sudo and command cards: the command in full, never truncated ---- */
+.card-sudo, .card-command { background: var(--panel); border-color: var(--warn-line); }
+.card-sudo .eyebrow.warn, .card-command .eyebrow.warn { color: var(--warn); }
+.command-ask { font-weight: 600; font-size: 14px; }
 .sudo-command, .sudo-output { margin: 10px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--code-bg);
   font: 13px/1.5 var(--mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; box-sizing: border-box; }
 .sudo-output { max-height: 320px; overflow: auto; }
