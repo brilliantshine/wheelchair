@@ -2,7 +2,8 @@
 slug: project-tools-list
 date: 2026-12-01
 implemented-by: standard (gpt / gpt-6.1-terra: T1, T2, T3)
-verified-by: []
+verified-by:
+  - attempt 1: claude / claude-opus-5-5 (commit 39ab60eb49a8f21e9075b24c3df3ac21c06b8a08, PASS, 0 gaps)
 ---
 
 # Completion Report — Project tools list in settings
@@ -68,6 +69,24 @@ Python verification script across `docs/guide/handoffs.md`, `multi-repo.md`, `pr
 exit 0
 checked=219 bad=0
 ```
+
+### Pre-push full run (`bash test-support/full-run.sh /tmp/wc-e40f975e56fb-fullrun-1`)
+`summary.txt`:
+```text
+commit 39ab60eb49a8f21e9075b24c3df3ac21c06b8a08
+suite viewer-browser exit 1 seconds 614
+suite viewer-node exit 0 seconds 137
+suite machine exit 0 seconds 182
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 21
+suite install exit 0 seconds 50
+suite sudo-helper exit 0 seconds 9
+```
+
+`viewer-browser` had 2144 passed, 45 skipped, and 2 Chromium failures, both confirmed pre-existing on `origin/main` at comparison commit `3a10d276493a66dbb81f0eee7b4492fb48aaf7f3` (re-ran `npm --prefix viewer run test:browser -- app-asides.spec.js app-hidden-tabs.spec.js` on both the branch and a detached checkout of `3a10d276493a66dbb81f0eee7b4492fb48aaf7f3`; identical 2 failures / 8 passed with identical errors):
+1. `[chromium] › test/app-asides.spec.js:51:1 › archiving makes all aside controls read-only and hides creation controls` — `Test timeout of 30000ms exceeded.` (`Error: page.unrouteAll: Target page, context or browser has been closed` at `app-asides.spec.js:87:15`).
+2. `[chromium] › test/app-hidden-tabs.spec.js:79:1 › an aside poll pauses while hidden, and a closed aside is not polled on show` — `Test timeout of 30000ms exceeded.` (`<nav class="col-list" aria-label="Threads">…</nav> intercepts pointer events` clicking `Aside 1 ·` at `app-hidden-tabs.spec.js:94:57`).
 
 ## Known gaps / residual risks
 
