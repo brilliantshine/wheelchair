@@ -1,6 +1,6 @@
 ---
 slug: thread-header-menu
-status: draft
+status: confirmed
 mode: thorough
 created: 2026-12-01
 ---
