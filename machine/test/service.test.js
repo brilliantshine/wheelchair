@@ -435,10 +435,35 @@ test('a worker start after an overlapping failed one skips the branch the other 
     const repo = path.join(root, 'project'); await fs.mkdir(repo, { recursive: true });
     const input = (n) => ({ role: 'worker', thread_id: 'gap', token: `gap-${n}`, name: `wc-gap-worker-${n}`, project_dir: repo, project: 'project', serviceWorktree: true });
     process.env.FAKE_FETCH_FAIL_ONCE = path.join(root, 'fetch-failed');
-    const [failed, second] = await Promise.all([
-      api(env, 'POST', '/v1/sessions', { cli: 'claude', ...input(1) }, hubHeader),
-      start(env, input(2)),
-    ]);
+    // Hold the first fetch until both starts have reserved their branches. Request order
+    // alone does not determine which start finishes its asynchronous preparation first.
+    const createWorktree = env.instance.createWorktree.bind(env.instance);
+    const allocated = new Map();
+    const allocation = (name) => new Promise(resolve => allocated.set(name, resolve));
+    const firstAllocated = allocation('wc-gap-worker-1');
+    const secondAllocated = allocation('wc-gap-worker-2');
+    env.instance.createWorktree = (body, name) => {
+      const result = createWorktree(body, name);
+      allocated.get(name)?.();
+      return result;
+    };
+    const inRepoQueue = env.instance.inRepoQueue.bind(env.instance);
+    let releaseFetch;
+    const fetchGate = new Promise(resolve => { releaseFetch = resolve; });
+    let firstQueue = true;
+    env.instance.inRepoQueue = (repoPath, run) => {
+      if (!firstQueue) return inRepoQueue(repoPath, run);
+      firstQueue = false;
+      return inRepoQueue(repoPath, async () => { await fetchGate; return run(); });
+    };
+    const firstStart = api(env, 'POST', '/v1/sessions', { cli: 'claude', ...input(1) }, hubHeader);
+    let secondStart;
+    try {
+      await firstAllocated;
+      secondStart = start(env, input(2));
+      await secondAllocated;
+    } finally { releaseFetch(); }
+    const [failed, second] = await Promise.all([firstStart, secondStart]);
     assert.notEqual(failed.status, 201);
     assert.equal(second.branch, 'wc-gap-w2');
     assert.equal((await start(env, input(3))).branch, 'wc-gap-w3');
