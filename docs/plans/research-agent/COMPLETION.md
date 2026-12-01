@@ -27,6 +27,12 @@ verified-by:
   - round: 4
     lane: gpt / gpt-6.2-sol
     checks: standard / gpt-6.1-terra (T1, T2, T3, T5, R1-2), standard / claude-sonnet-5-5 (T4), standard / gpt-6-luna (R1-1), standard / gpt-6.2-sol (R2-1, R3-1)
+  - round: 5
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1, T2, T3, T5, R1-2), standard / claude-sonnet-5-5 (T4), standard / gpt-6-luna (R1-1), standard / gpt-6.2-sol (R2-1, R3-1, R4-1)
+  - round: 5
+    lane: gpt / gpt-6.2-sol
+    checks: standard / gpt-6.1-terra (T1, T2, T3, T5, R1-2), standard / claude-sonnet-5-5 (T4), standard / gpt-6-luna (R1-1), standard / gpt-6.2-sol (R2-1, R3-1, R4-1)
 ---
 
 # Completion Report — Dedicated research agent
@@ -161,3 +167,9 @@ Attempt 3 verifiers checked `6fb8cbfa55e96daf61d059ff455534d5dbbe69c5`. GPT (`gp
 Attempt 4 verifiers checked `98150981d17a2fa25c24bee15d70d9afa82e93ea`. GPT (`gpt-6.2-sol`) reported `VERDICT: PASS`; Claude (`claude-opus-5-5`) passed all Spec, R1, R2, and R3 checks and flagged one dropped citation in `docs/guide/projects-and-tools.md:23` (`CONTRIBUTING.md:52`):
 
 1. **R4-1 (`docs/guide/projects-and-tools.md:23`):** Restored `connectors/agy/machine.js:162` and `166` alongside `138`, `143`, `148` so "Antigravity receives a private per-agent configuration file" is directly cited. Verified across all 17 `docs/guide/*.md` files (565 citations) comparing `7b9a01e8..HEAD`: 0 out-of-bounds citations, 0 retained unshifted citations, 0 broken `docs/guide/README.md` heading links.
+
+### Remediation 5
+
+Attempt 5 verifiers (`claude / claude-opus-5-5` and `gpt / gpt-6.2-sol`) both reported `VERDICT: PASS` on `f5fc28a01a00bbbf1c34936b8dff4b4990a1fa5f`. The subsequent pre-push `bash test-support/full-run.sh` surfaced one non-baseline failure in `viewer-node` (`viewer/test/app-lessons-history.test.js:92`):
+
+1. **R5-1 (`viewer/test/app-lessons-history.test.js:92`):** Replaced hardcoded `waiting: 84` (7 roles × 12) with `waiting: arrivals.length` (96 for the 8 roles in `s.ROLES` after adding `researcher`). Re-ran `node --test viewer/test/app-lessons-history.test.js` → 20 pass, 0 fail.
