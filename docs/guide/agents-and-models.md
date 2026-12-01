@@ -30,7 +30,7 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. A thread card also has an **Open terminal** button.
 
-Source: `viewer/pages/agents.js:160`, `viewer/pages/agents.js:176`, `viewer/pages/agents.js:254`, `viewer/pages/agents.js:169`, `viewer/pages/agents.js:34`, `viewer/pages/agents.html:22`, `viewer/pages/thread.js:1449`
+Source: `viewer/pages/agents.js:160`, `viewer/pages/agents.js:178`, `viewer/pages/agents.js:272`, `viewer/pages/agents.js:169`, `viewer/pages/agents.js:34`, `viewer/pages/agents.html:22`, `viewer/pages/thread.js:1455`
 
 ### Where can I see archived packages?
 

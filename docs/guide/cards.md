@@ -6,40 +6,40 @@ A card is a panel in a thread, the conversation and work for one request. It sho
 
 Cards can ask a question, offer planning, request approval or help, show progress, or report done and check steps. **Your idea so far** collects your idea; the deferred list shows items saved for a follow-up or skipped in a proof of concept. You can also see pictures, diagrams, files, follow-up stubs, merged notices and lessons. A stub saves a starting point for another thread; a lesson is guidance saved for agents. A result passed between agents is not shown as a card.
 
-Source: `protocol/app/cards.md:134`, `protocol/app/cards-lead.md:242`, `protocol/app/cards.md:127`, `protocol/app/cards-lead.md:186`, `protocol/app/cards-lead.md:230`, `protocol/app/cards-lead.md:191`, `protocol/app/cards.md:46`, `protocol/app/cards.md:55`, `protocol/app/cards.md:68`, `protocol/app/cards-lead.md:23`, `protocol/app/cards-lead.md:41`
+Source: `protocol/app/cards.md:46`, `protocol/app/cards.md:55`, `protocol/app/cards.md:64`, `protocol/app/cards.md:69`, `protocol/app/cards.md:116`, `protocol/app/cards.md:135`, `protocol/app/cards-lead.md:32`, `protocol/app/cards-lead.md:50`, `protocol/app/cards-lead.md:205`, `protocol/app/cards-lead.md:211`, `protocol/app/cards-lead.md:255`, `protocol/app/cards-lead.md:267`
 
 ### How do I answer a question?
 
 Press an option or type your own answer in the box under the options. You can also answer in the thread. A planning offer lets you choose **Take it into planning** or **Keep talking first**.
 
-Source: `protocol/app/cards-lead.md:61`, `protocol/app/cards-lead.md:65`, `protocol/app/cards-lead.md:15`
+Source: `protocol/app/cards-lead.md:71`, `protocol/app/cards-lead.md:72`, `protocol/app/cards-lead.md:75`, `protocol/app/cards-lead.md:16`
 
 ### What does an approval card do?
 
 It shows the Ready check, which checks whether the machine and agent are ready to build, and any serious reviewer objections the lead declined or downgraded. Use **Talk about this** to discuss an objection. **Start building** is enabled when Ready passes; the app checks again when you press it.
 
-Source: `protocol/app/cards-lead.md:75`, `protocol/app/cards-lead.md:79`, `protocol/app/cards-lead.md:80`, `protocol/app/cards-lead.md:82`
+Source: `protocol/app/cards-lead.md:85`, `protocol/app/cards-lead.md:86`, `protocol/app/cards-lead.md:89`, `protocol/app/cards-lead.md:90`, `protocol/app/cards-lead.md:92`
 
 ### What does Needs you mean?
 
 **Needs you** points to work waiting for your attention, including a needs card when something is stuck or needs your decision. A lead's needs card offers **Keep going** and **Talk about it**. You can dismiss system needs cards except a permission or startup hold while its session is still held.
 
-Source: `viewer/pages/nav.js:100`, `protocol/app/cards-lead.md:88`, `protocol/app/cards-lead.md:117`, `protocol/app/cards.md:75`
+Source: `viewer/pages/nav.js:100`, `protocol/app/cards-lead.md:98`, `protocol/app/cards-lead.md:100`, `protocol/app/cards-lead.md:127`, `protocol/app/cards.md:76`
 
 ### What are sudo reach and permit cards?
 
 These cards ask you to decide whether to run a root command, allow a lead to talk to a lead in another project, or allow a thread to push its fix to someone else's pull request, a proposed change for review. 
 
-Source: `protocol/app/cards-lead.md:262`, `protocol/app/cards-lead.md:306`, `protocol/app/cards-lead.md:327`
+Source: `protocol/app/cards-lead.md:287`, `protocol/app/cards-lead.md:324`, `protocol/app/cards-lead.md:345`
 
 ### What does choice for you mean on the progress line?
 
 It means a choice is waiting for you. The line also shows build, plan review or verification progress. Pinned cards stay at the top until replaced by a new card of the same kind; an approval also unpins when **Start building** is accepted or the card is retracted.
 
-Source: `protocol/app/cards.md:91`, `protocol/app/cards.md:101`, `protocol/app/cards.md:70`, `protocol/app/cards.md:72`
+Source: `protocol/app/cards.md:92`, `protocol/app/cards.md:89`, `protocol/app/cards.md:71`, `protocol/app/cards.md:73`
 
 ### What do done check and merged cards tell me?
 
 Done describes what you can do, what was left out and where to review the pull request, a proposed change for review. **Check it yourself** gives steps and expected results and says when an agent could not try a step or found it broken. A merged card appears when the pull request is merged; for multiple repositories it appears after all listed requests are merged.
 
-Source: `protocol/app/cards-lead.md:126`, `protocol/app/cards-lead.md:131`, `protocol/app/cards-lead.md:132`, `protocol/app/cards-lead.md:133`, `protocol/app/cards-lead.md:165`, `protocol/app/cards-lead.md:180`, `protocol/app/cards-lead.md:181`
+Source: `protocol/app/cards-lead.md:156`, `protocol/app/cards-lead.md:157`, `protocol/app/cards-lead.md:158`, `protocol/app/cards-lead.md:193`, `protocol/app/cards-lead.md:195`, `protocol/app/cards-lead.md:205`, `protocol/app/cards-lead.md:206`
