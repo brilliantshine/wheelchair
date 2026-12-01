@@ -331,3 +331,7 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js \
 - 2026-12-01 — Choice: T2, export flow (`viewer/test/app-handoff.spec.js`): reopened `#head-menu` after confirmation on phone to inspect the updated export control state.
 - 2026-12-01 — T2 accepted (band: scout): merged `wc-a5a94c94455a-w2`, independently re-verified 374 passed / 4 skipped / 0 failed across all 9 updated specs in Chromium and Firefox.
 - 2026-12-01 — T5 accepted (band: scout): merged `wc-a5a94c94455a-w6`, independently re-verified `node --check viewer/pages/thread.js`, 40/40 Chromium + Firefox tests passing in `viewer/test/app-thread-header-menu.spec.js`, and 0 shifted `docs/guide/` citations (max cited `thread.js` line is 1770).
+- 2026-12-01 — Choice: R2-2, `viewer/test/app-thread-header-menu.spec.js`: Added separate tests for the three new header and error scenarios, preserving existing tests.
+- 2026-12-01 — Choice: R2-2, `viewer/test/app-thread-header-menu.spec.js`: Used the existing chat response override for the PR URL and marked the seeded session live for the lead chip.
+- 2026-12-01 — Choice: R2-2, `viewer/test/app-thread-header-menu.spec.js`: Positioned the focused file link two pixels above the panel bottom and asserted its initial position before redraw.
+- 2026-12-01 — R2-2 accepted (band: scout): merged `wc-a5a94c94455a-w12` (`407c15c88`), independently re-verified 52/52 Chromium + Firefox tests passing in `viewer/test/app-thread-header-menu.spec.js`.
