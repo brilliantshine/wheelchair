@@ -4,21 +4,21 @@ These starting points help you choose a workflow for a goal.
 
 ### How do I fix something small?
 
-Start a thread and describe the fix; the lead, the agent guiding the thread, makes a small fix directly, with no plan. Pick the machine and project on New thread. The fix is checked at the project's verification level. See [small fixes](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature).
+Start a thread and describe the fix; the lead, the agent guiding the thread, makes a small fix directly, with no plan. Pick the machine and project on New thread. The fix is checked at the thread's verification level, which defaults to the project's setting unless you override it on New thread. See [small fixes](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature).
 
-Source: `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `protocol/app/lead.md:201`, `protocol/app/lead.md:157`
+Source: `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:34`, `viewer/app/settings.js:63`, `protocol/app/lead.md:201`, `protocol/app/lead.md:157`
 
 ### How do I turn a big idea into a feature?
 
 Start a thread, describe the idea, and take it into planning. Choose **Take it into planning**, confirm the goal and answer design questions; after review, decide when to start building. See [feature planning](threads.md#what-happens-when-a-feature-goes-into-planning).
 
-Source: `protocol/app/lead.md:223`, `protocol/app/cards-lead.md:15`, `protocol/app/lead.md:275`, `protocol/app/lead.md:285`, `protocol/app/lead.md:485`
+Source: `protocol/app/lead.md:223`, `protocol/app/cards-lead.md:16`, `protocol/app/lead.md:289`, `protocol/app/lead.md:299`, `protocol/app/lead.md:499`
 
 ### How do I work on two things at once in the same project?
 
 Start a separate thread for each piece of work, in the same project. Each thread gets its own worktree, a separate working copy, and branch, a separate line of changes. See [threads](threads.md#what-is-a-thread).
 
-Source: `viewer/pages/new.html:21`, `machine/service.js:771`
+Source: `viewer/pages/new.html:21`, `machine/service.js:772`
 
 ### How do I change several repositories together?
 
@@ -54,4 +54,4 @@ Source: `viewer/pages/settings.js:1242`, `viewer/pages/settings.js:1243`
 
 Approve it through a sudo card. Tell the lead what needs doing. The lead can present a sudo card with the exact command and why it is needed; read it and choose **Open to run**, **Decline**, or **Talk about it**. The separate root helper must be installed first. See [root command requests](sudo.md#how-does-an-agent-ask-to-run-a-root-command) and [sudo cards](sudo.md#what-can-i-do-with-a-sudo-card).
 
-Source: `protocol/app/lead.md:973`, `protocol/app/cards-lead.md:267`, `protocol/app/cards-lead.md:275`, `protocol/app/cards-lead.md:281`
+Source: `protocol/app/lead.md:987`, `protocol/app/cards-lead.md:287`, `protocol/app/cards-lead.md:300`, `protocol/app/cards-lead.md:306`
