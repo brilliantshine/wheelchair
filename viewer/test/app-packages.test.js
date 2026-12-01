@@ -96,7 +96,7 @@ test('finishing follows the current roadmap and announces each transition', asyn
 test('opening an archived zero-session member is refused under its lock', async () => {
   const { dispatch } = require('../app/packages.js');
   const coordinator = { id: 'c', package: { rev: 1, confirmed_rev: 1, items: [{ id: 'a', title: 'A', scope: 'A', needs: [], thread: 'm' }] }, sessions: [{ role: 'lead', live: true, name: 'lead' }] };
-  const member = { id: 'm', archived: true, sessions: [] };
+  const member = { id: 'm', package_of: 'c', package_item: 'a', archived: true, sessions: [] };
   const records = new Map([['c', coordinator], ['m', member]]), locks = [];
   const hub = { allThreads: async () => [...records.values()], thread: async id => records.get(id), withThread: async (id, fn) => { locks.push(id); return fn(); } };
   await assert.rejects(dispatch(hub, { action: 'open', item: 'a', calling_session: 'lead' }), error => error.status === 409 && error.message === 'this thread is archived');
@@ -436,4 +436,97 @@ test('S10 coordinator agent payload lists roadmap items and member state', () =>
     { item_id: 'a', title: 'First', state: 'archived', waiting_on: null, thread_id: 'm', lead_name: 'Ada', stage: 'building', archived: true },
     { item_id: 'b', title: 'Second', state: 'waiting', waiting_on: 1, thread_id: null, lead_name: null, stage: 'idea', archived: false },
   ]);
+});
+
+test('away outcomes and ownership drive prerequisites', () => {
+  const c = { package: pkg([part('a', [], 'm'), part('b', ['a'])]) }, map = new Map();
+  assert.deepEqual(itemStates(c, map).map(i => [i.state, i.owned]), [['away', false], ['waiting', false]]);
+  map.set('m', { handed_off: true, merge_noticed_url: 'local' });
+  assert.equal(itemStates(c, map)[0].state, 'away');
+  c.package.items[0].archived = true;
+  assert.equal(itemStates(c, map)[0].state, 'archived');
+  c.package.items[0].merged_url = 'url';
+  assert.deepEqual(itemStates(c, map).map(i => i.state), ['merged', 'not_started']);
+  map.set('m', { archived: false });
+  assert.deepEqual([itemStates(c, map)[0].state, itemStates(c, map)[0].owned], ['open', true]);
+});
+
+test('roadmap preserves carried outcomes and recompute saves without a lead', async () => {
+  const a = { ...part('a', [], 'm'), merged_url: 'url', archived: true };
+  const { c, hub } = fakeRoadmap([a]);
+  await dispatch(hub, { calling_session: 'lead', action: 'roadmap', items: cleanItems([a]) });
+  assert.equal(c.package.items[0].merged_url, 'url'); assert.equal(c.package.items[0].archived, true);
+  c.package.confirmed_rev = c.package.rev; c.sessions = [];
+  let saved = null; hub.save = async t => { saved = structuredClone(t); };
+  await require('../app/packages.js').recompute(hub, c);
+  assert.ok(saved.package.finished_at);
+});
+
+test('away actions and mismatched member links are refused', async () => {
+  const { c, hub, records } = fakeRoadmap([part('a', [], 'm')]);
+  for (const action of ['thread', 'press', 'restart', 'archive']) await assert.rejects(dispatch(hub, { calling_session: 'lead', action, thread: 'm' }), { message: 'that part is on another machine' });
+  await assert.rejects(dispatch(hub, { calling_session: 'lead', action: 'open', item: 'a' }), { message: 'that part is on another machine' });
+  for (const [package_of, package_item] of [['other', 'a'], ['c', 'other']]) {
+    records.set('m', { id: 'm', package_of, package_item, cards: [], sessions: [] });
+    await assert.rejects(dispatch(hub, { calling_session: 'lead', action: 'open', item: 'a' }), { message: 'that thread is not a member of this package' });
+  }
+  assert.equal((await dispatch(hub, { calling_session: 'lead', action: 'status' })).items[0].owned, true);
+});
+
+test('handed-off members and coordinators send no member events', async () => {
+  const { c, hub, records } = fakeRoadmap([part('a', [], 'm')]);
+  const member = { id: 'm', title: 'Part', package_of: 'c', handed_off: true }; records.set('m', member);
+  await require('../app/packages.js').memberEvent(hub, 'm', 'merged');
+  assert.equal(member.package_noticed, undefined); assert.equal(c.sessions[0].queue.length, 0);
+  member.handed_off = false; c.handed_off = true;
+  await require('../app/packages.js').memberEvent(hub, 'm', 'merged');
+  assert.equal(member.package_noticed, undefined); assert.equal(c.sessions[0].queue.length, 0);
+});
+
+test('away merge polling records and announces the last part; unknown repository skips gh', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  const ctx = await setup(), oldPath = process.env.PATH;
+  try {
+    const h = await editor(ctx), t = await coordinator(ctx, h, [part('a', [], 'abc')]);
+    const bin = path.join(ctx.state, 'bin'), marker = path.join(ctx.state, 'called'); await fs.mkdir(bin);
+    await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\necho "$*" >> '${marker}'\nprintf '[{"url":"https://github.com/o/r/pull/1"}]'\n`, { mode: 0o755 }); process.env.PATH = `${bin}:${oldPath}`;
+    await h.pollMerged(); await assert.rejects(fs.stat(marker));
+    await edit(h, t.id, r => { r.package.repository = 'github.com/o/r'; });
+    await h.pollMerged();
+    const saved = await h.thread(t.id); assert.equal(saved.package.items[0].merged_url, 'https://github.com/o/r/pull/1'); assert.ok(saved.package.finished_at);
+    assert.match(saved.sessions[0].queue.map(q => q.text).join('\n'), /A merged/);
+    assert.match(await fs.readFile(marker, 'utf8'), /pr list --repo o\/r --head wc\/abc --state merged --json url/);
+  } finally { process.env.PATH = oldPath; await close(ctx); }
+});
+
+test('carried merge allows opening a dependent part', async () => {
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx), t = await coordinator(ctx, h, [{ ...part('a', [], 'missing'), merged_url: 'url' }, part('b', ['a'])]);
+    const result = await command(ctx, t.sessions[0].name, 'open', { item: 'b' }); assert.equal(result.status, 200, JSON.stringify(result.body));
+  } finally { await close(ctx); }
+});
+
+test('coordinator archive ignores away parts and stamps archive time', async () => {
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx), member = await thread(ctx), t = await coordinator(ctx, h, [part('a', [], member.id)]);
+    await edit(h, member.id, r => { r.package_of = t.id; r.package_item = 'a'; });
+    const archive = () => api(ctx, `/threads/${t.id}/archive`, { method: 'POST', body: {} });
+    assert.equal((await archive()).status, 409);
+    await edit(h, member.id, r => { r.handed_off = true; });
+    assert.equal((await archive()).status, 200); assert.ok((await h.thread(t.id)).archived_at);
+  } finally { await close(ctx); }
+});
+
+test('imported member lead receives package context', async () => {
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx), t = await thread(ctx);
+    await edit(h, t.id, r => { r.sessions = []; r.imported = { at: new Date().toISOString(), stage: 'planning', history: [] }; r.package_of = 'c'; r.package_of_info = { title: 'Big', item_title: 'Small', scope: 'Build it' }; });
+    const result = await api(ctx, `/threads/${t.id}/restart`, { method: 'POST', body: {} }); assert.equal(result.status, 201, JSON.stringify(result.body));
+    const current = await h.thread(t.id);
+    const text = [...current.sessions.flatMap(s => s.queue || []).map(q => q.text), ...ctx.machine.calls.filter(c => c.path.includes('/input')).map(c => JSON.stringify(c.body))].join('\n');
+    assert.match(text, /Part of package Big; your part: Small — Build it/);
+  } finally { await close(ctx); }
 });
