@@ -1,6 +1,6 @@
 ---
 slug: user-run-commands
-status: draft
+status: confirmed
 mode: two-part
 created: 2026-11-30
 ---
