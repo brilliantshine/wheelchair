@@ -353,7 +353,7 @@ class Hub {
     try {
       const status = await this.client.handoff(snapshot.machine, {
         action: 'status', thread_id: snapshot.id, project: snapshot.project,
-        worktree: snapshot.worktree, slug: snapshot.slug,
+        worktree: snapshot.worktree, ...(snapshot.slug ? { slug: snapshot.slug } : {}),
       });
       if (status.result === 'failed') return;
       await this.withThread(snapshot.id, async () => {
@@ -368,7 +368,7 @@ class Hub {
       const result = await chat.chat(this, id);
       const thread = await this.readSnapshot(id);
       const last = this.handoffStatusAt.get(id);
-      const refresh = !thread.archived && !thread.handed_off && thread.worktree && thread.slug && (last === undefined || Date.now() - last >= 60_000);
+      const refresh = !thread.archived && !thread.handed_off && thread.worktree && (thread.slug || thread.package) && (last === undefined || Date.now() - last >= 60_000);
       if (refresh) this.handoffStatusAt.set(id, Date.now());
       const reason = this.exportReason(thread, this.handoffStatus.get(id));
       result.thread.export = { ok: !reason, reason };

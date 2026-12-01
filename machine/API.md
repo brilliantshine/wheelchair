@@ -67,9 +67,9 @@ The following request fields are in addition to `action`, `thread_id`, and, for 
 
 | Action | Request fields | Success or action-specific response |
 |---|---|---|
-| `status` | `worktree, slug, pr_url?` | `{dirty, branch, head, remote_has_branch, remote_tip, idea_status, plan_status, map_committed, repository, pr_state, pr_error?}` |
+| `status` | `worktree, slug?, pr_url?` | `{dirty, branch, head, remote_has_branch, remote_tip, idea_status, plan_status, map_committed, repository, pr_state, pr_error?}` |
 | `push` | `worktree, branch, sha` | `{head, repository}`; failure includes git's last error line. |
-| `inspect` | `branch, head, worktree?, slug, fallback_head?` | `{repository, remote_has_branch, remote_tip, remote_contains_head, picked_up_at, local_head, worktree_exists, relation, idea_status, plan_status, map_committed}`; `relation` is `same`, `behind`, `ahead`, `diverged`, or null. |
+| `inspect` | `branch, head, worktree?, slug?, fallback_head?` | `{repository, remote_has_branch, remote_tip, remote_contains_head, picked_up_at, local_head, worktree_exists, relation, idea_status, plan_status, map_committed}`; `relation` is `same`, `behind`, `ahead`, `diverged`, or null. |
 | `claim-commit` | `parent, message` | `{sha}` |
 | `claim-state` | `branch, parent, sha` | `{result: "landed"\|"parent"\|"moved"\|"unknown", remote_tip?, picked_up_at?, error?}` |
 | `claim-push` | `branch, parent, sha` | `{result: "landed"\|"moved"\|"unknown", remote_tip?, picked_up_at?, error?}`; `unknown` may include git's last error line. |
@@ -146,3 +146,5 @@ its session and worktree until the stop is confirmed.
 Status returns `{version, state, active_thread_id, active_commit, target_available, newest, refused, earlier_branch, files, files_count, index_lock, last, kept}`. It reads metadata only; it never scans the working tree. States are `mismatch`, `busy`, `interrupted`, `stale`, `moved`, `trying-this`, `trying-other`, and `none`. File lists are capped at 50 with a total count. Each kept entry carries its ref, label, thread ID, date, `missing`, and `old_identity` (and optionally branch).
 
 Try and back return `{accepted: true, status}` once their folder lock is held and finish in the background; Status exposes the result in `last`. Dismiss and forget return `{ok: true, status}` on success. A scan-free refusal returns `{accepted: false, reason, status}`. Back, dismiss and forget check the supplied version under the folder lock; forget deletes only a recorded kept pin.
+
+For handoff `status` and `inspect`, omitting `slug` skips plan files and returns null idea and plan statuses and `map_committed: false`.

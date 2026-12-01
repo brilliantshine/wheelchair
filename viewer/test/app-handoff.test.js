@@ -11,7 +11,7 @@ test('handoff validator checks schema, limits and unknown fields', () => {
   assert.equal(valid(file), true);
   assert.equal(validateHandoffFile('{').ok, false);
   for (const edit of [
-    (f) => { f.thread.id = 'bad'; }, (f) => { f.version = 4; }, (f) => { f.extra = 1; },
+    (f) => { f.thread.id = 'bad'; }, (f) => { f.version = 5; }, (f) => { f.extra = 1; },
     (f) => { f.thread.extra = 1; }, (f) => { f.history = [{ at, who: 'lead', kind: 'question', text: 'x', extra: 1 }]; },
     (f) => { f.history = [{ at, who: 'nobody', kind: 'question', text: 'x' }]; },
     (f) => { f.branch = 'wc/other'; }, (f) => { f.pr_url = 'url'; }, (f) => { f.stage = 'done'; },
@@ -384,19 +384,19 @@ test('chat holds the thread lock through assembly while status refresh remains o
 test('handoff versions translate v1 and enforce their history labels', () => {
   const file = sample();
   file.history = [{ at, who: 'user', kind: 'message', text: 'hello' }];
-  assert.equal(file.version, 3);
+  assert.equal(file.version, 4);
   assert.equal(validateHandoffFile(JSON.stringify(file)).file.history[0].who, 'user');
   const old = { format: 'wheelchair-handoff', version: 1, exported_at: at, thread: { id, title: 'Title', slug: 'plan' }, repository: 'github.com/owner/repo', branch: `wc/${id}`, head: 'a'.repeat(40), stage: 'approved', history: [{ at, who: 'collin', kind: 'message', text: 'hello' }] };
   const v2 = { format: 'wheelchair-handoff', version: 2, exported_at: at, thread: { id, title: 'Title', slug: 'plan' }, repository: 'github.com/owner/repo', branch: `wc/${id}`, head: 'a'.repeat(40), stage: 'approved', history: [{ at, who: 'user', kind: 'message', text: 'hello' }] };
   assert.equal(validateHandoffFile(JSON.stringify(v2)).ok, true);
   const translated = validateHandoffFile(JSON.stringify(old));
   assert.equal(translated.file.history[0].who, 'user');
-  for (const [version, who, what] of [[1, 'user', 'invalid history'], [2, 'collin', 'invalid history'], [4, 'user', 'unknown format or version']]) {
+  for (const [version, who, what] of [[1, 'user', 'invalid history'], [2, 'collin', 'invalid history'], [5, 'user', 'unknown format or version']]) {
     const bad = structuredClone(version === 1 ? old : v2); bad.version = version; bad.history[0].who = who;
     assert.equal(validateHandoffFile(JSON.stringify(bad)).what, what);
   }
   const reexport = buildHandoffFile({ id, title: 'Title', slug: 'plan', imported: { at, history: translated.file.history }, sent: [], cards: [] }, { head: 'a'.repeat(40), stage: 'approved', repository: 'github.com/owner/repo' });
-  assert.equal(reexport.version, 3); assert.equal(reexport.history[0].who, 'user');
+  assert.equal(reexport.version, 4); assert.equal(reexport.history[0].who, 'user');
 });
 
 test('v3 exports only this thread’s lessons in transferable scope', () => {
@@ -455,4 +455,37 @@ test('handoff carries only explicit valid verification overrides', () => {
   }
   const file = sample(); file.thread.verification = null; assert.equal(valid(file), true);
   for (const value of ['other', '', 1, true, {}, []]) { file.thread.verification = value; assert.equal(valid(file), false); }
+});
+
+test('v4 package exports refresh owned outcomes and preserve away outcomes and member links', () => {
+  const { stageFor, exportReason } = require('../app/handoff.js');
+  const merged = '111111111111', archived = '222222222222', away = '333333333333';
+  const item = (name, thread) => ({ id: name, title: name, scope: `${name} scope`, needs: [], thread });
+  const coordinator = { id, title: 'Coordinator', slug: null, cards: [], sessions: [], package: { created_at: at, rev: 1, confirmed_rev: 1, finished_at: null, items: [item('one', merged), item('two', archived), { ...item('three', away), merged_url: 'carried' }] } };
+  const members = new Map([[merged, { id: merged, merge_noticed_url: 'merged' }], [archived, { id: archived, archived: true }], [away, { id: away, archived: true, handed_off: {} }], [id, coordinator]]);
+  const options = { head: 'a'.repeat(40), stage: 'package', repository: 'github.com/owner/repo', threadsById: members };
+  const result = buildHandoffFile(coordinator, options);
+  assert.equal(result.version, 4); assert.ok(valid(result));
+  assert.equal(result.package.items[0].merged_url, 'merged'); assert.equal(result.package.items[1].archived, true);
+  assert.equal(result.package.items[2].merged_url, 'carried'); assert.equal(result.package.items[2].archived, undefined);
+  const status = { branch: `wc/${id}`, repository: options.repository };
+  assert.equal(stageFor(coordinator, status), 'package'); assert.equal(exportReason({}, coordinator, status), null);
+  coordinator.cards.push({ kind: 'merged' }); assert.equal(exportReason({}, coordinator, status), null);
+  const member = { id: merged, title: 'Member', slug: 'part', package_of: id, package_item: 'one' };
+  assert.deepEqual(buildHandoffFile(member, { ...options, stage: 'approved' }).package_of, { id, title: 'Coordinator', item: 'one', item_title: 'one', scope: 'one scope' });
+  member.package_of_info = { title: 'Carried', item_title: 'Part', scope: 'Scope' };
+  assert.deepEqual(buildHandoffFile(member, { ...options, stage: 'approved', threadsById: new Map() }).package_of, { id, title: 'Carried', item: 'one', item_title: 'Part', scope: 'Scope' });
+  const bad = structuredClone(result); bad.package.items[0].archived = false; assert.equal(valid(bad), false);
+});
+
+test('slugless coordinator exports and member export records repository on coordinator', async () => {
+  const f = await exportFixture();
+  const pkg = { created_at: at, rev: 0, confirmed_rev: null, items: [], finished_at: null };
+  f.thread.slug = null; f.thread.package = pkg; await f.hub.save(f.thread);
+  const out = await f.hub.exportThread(id); assert.equal(JSON.parse(out.bytes).stage, 'package');
+  assert.equal(Object.hasOwn(f.calls.find(c => c.action === 'status'), 'slug'), false);
+  const g = await exportFixture(); const coordinator = { id: '111111111111', title: 'Coordinator', package: { ...pkg, items: [{ id: 'part', title: 'Part', scope: 'Scope', needs: [], thread: id }] } };
+  await g.hub.save(coordinator); g.thread.package_of = coordinator.id; g.thread.package_item = 'part'; await g.hub.save(g.thread);
+  const member = JSON.parse((await g.hub.exportThread(id)).bytes);
+  assert.equal(member.package_of.title, 'Coordinator'); assert.equal((await g.hub.thread(coordinator.id)).package.repository, 'github.com/owner/repo');
 });

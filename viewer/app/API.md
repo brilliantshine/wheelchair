@@ -216,7 +216,7 @@ cancelled-claim revocations. `POST /handoff-revokes/dismiss` accepts
 
 `POST /threads/import?machine=<machine>&project=<project>` accepts a raw handoff file (at most 10 MB). It returns `{outcome, id, note?}` with outcome `created`, `advanced`, or `opened`; invalid files return 422, conflicts return 409, and oversized bodies return 413.
 
-Handoff exports use version 2 with `who: user` for the user's history; version 1 files still import.
+Handoff exports use version 4, carrying optional coordinator `package` and member `package_of` links. Stage `package` permits a null thread slug; versions 1–3 still import, and version 1 history is normalized to `who: user`.
 
 The archived and live HTML artifact routes (including their aliases) accept `download=1` to serve an inert attachment under the HTML file’s own name.
 
