@@ -123,7 +123,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ### Round 1 — 2026-11-30
 
-**Lanes:** see below once started.
+**Lanes:** intent — claude / claude-opus-5-5; mechanics — gpt / gpt-6.2-sol; cross-family: yes.
 
 **Changed since Round 0:** n/a (first round — whole Spec in scope)
 
