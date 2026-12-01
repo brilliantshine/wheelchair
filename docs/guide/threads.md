@@ -50,7 +50,7 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:43`, `protocol/app/mapper.md:61`, `protocol/app/mapper.md:62`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:275`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:87`, `protocol/templates/PLAN.md:124`, `protocol/app/lead.md:1152`, `protocol/app/sub-lead.md:269`, `protocol/app/sub-lead.md:271`, `protocol/app/sub-lead.md:368`, `protocol/app/lead.md:280`, `protocol/app/lead.md:302`, `protocol/app/lead.md:478`, `protocol/app/lead.md:513`, `protocol/app/sub-lead.md:274`, `protocol/app/lead.md:552`, `protocol/app/lead.md:176`, `protocol/app/sub-lead.md:249`
+Source: `protocol/app/mapper.md:43`, `protocol/app/mapper.md:61`, `protocol/app/mapper.md:62`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:275`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:87`, `protocol/templates/PLAN.md:124`, `protocol/app/lead.md:1152`, `protocol/app/sub-lead.md:267`, `protocol/app/sub-lead.md:269`, `protocol/app/sub-lead.md:366`, `protocol/app/lead.md:280`, `protocol/app/lead.md:302`, `protocol/app/lead.md:478`, `protocol/app/lead.md:513`, `protocol/app/sub-lead.md:272`, `protocol/app/lead.md:552`, `protocol/app/lead.md:176`, `protocol/app/sub-lead.md:247`
 
 ### What if the lead stops or I am finished with a thread?
 
