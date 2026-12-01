@@ -285,6 +285,7 @@ Write these tests and run:
 | 1 | Stop a running command from the card | Commands have a 10-minute limit; normal use is short commands | planning | Needs a kill endpoint keyed by card id and a `cancelled` state |
 | 2 | Live output while a command runs | The card shows the full output when it ends | planning | Machine would stream or poll partial output to the hub |
 | 3 | Expire a waiting card after a while | The lead withdraws cards it no longer needs | planning | Sudo helper uses one hour (`sudo-helper/helper.py` waiting_ttl) |
+| 4 | A press on a withdrawn command card answers S3's 409 `this command is no longer waiting` (and the assistant's 403) instead of the generic 422 `this card was withdrawn` | Nothing runs either way and the page hides the buttons on a withdrawn card; only the error text differs | verification | In `press` (`viewer/app/threads.js:443-445`), for command cards run the archived, assistant and waiting checks before the withdrawn check; add a test |
 
 ## Accepted Risks
 
@@ -476,3 +477,4 @@ Build accepted: approval 0b0440f8-1d78-4e9c-9804-7b96d6dd63ac
 - 2026-12-01 — Choice: R4, docs/guide/machines.md, threads.md, recipes.md: replaced a duplicate `worker.md:58` with `:56`; added `service.js:1799, 1809, 1814`; changed `handoff.js:102` to `:101`.
 - 2026-12-01 — R4 accepted (band: scout): sub-lead re-ran the line-map script — the 27 remaining lines are all base references that were already wrong on main (blank, brace or unrelated line), each listed in reports/R4.md. Every handoffs.md merge-base reference now lands on its mapped line; cards-lead.md:418-419 names command; protocol-rules 52/52. The scout found no changed reference that fails to support its claim.
 - 2026-12-01 — Verification attempt 3 on d0934d98: claude PASS, gpt FAIL (one new gap: a press on a withdrawn command card answers 422 instead of S3's 409 or the assistant's 403). Attempt-2 gaps confirmed fixed; no rare paths. Sent to the lead as hardening.
+- 2026-12-01 — Lead deferred the attempt-3 gap (Deferred row 4, source verification). All-deferred re-check used.
