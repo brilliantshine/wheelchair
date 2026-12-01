@@ -312,7 +312,7 @@ flowchart TD
 | T1 | Settings storage, HTTP route, API docs, and session delivery (S1, S3, S7.1 partial) | `viewer/app/settings.js`, `viewer/app/routes.js`, `viewer/app/sessions.js`, `viewer/app/wc.js`, `viewer/app/API.md`, `viewer/test/app-pr-ci-wait.test.js` | standard / gpt-6.1-terra | `wc-9c60441d1fda-worker` | `node --test viewer/test/app-pr-ci-wait.test.js viewer/test/app-verification-options.test.js` & `name-guard.test.js` | done |
 | T2 | Foreground PR poller no-checks wait, workflow check, and check enforcement (S4, S7.3) | `viewer/app/pr-wait.py`, `viewer/test/pr-wait.test.js` | standard / gpt-6.1-terra | `wc-9c60441d1fda-worker-2` | `node --test viewer/test/pr-wait.test.js` & `name-guard.test.js` | done |
 | T3 | Done gate check enforcement and auto-learn CI observation (S2, S7.1 auto-learn, S7.4) | `viewer/app/pr-gate.js`, `viewer/app/hub.js`, `viewer/app/threads.js`, `viewer/test/app-done-gate.test.js`, `viewer/test/app-pr-ci-wait.test.js` | standard / gpt-6.1-terra | `wc-9c60441d1fda-worker-3` | `node --test viewer/test/app-done-gate.test.js viewer/test/app-auto-merge.test.js viewer/test/multi-repo-projects.test.js viewer/test/app-pr-ci-wait.test.js` | done |
-| T4 | Projects page PR checks wait UI and Playwright test (S5, S7.2) | `viewer/pages/projects.html`, `viewer/pages/projects.js`, `viewer/test/app-pr-ci-wait.spec.js` | standard / gpt-6.1-terra | `wc-9c60441d1fda-worker-4` | `npm --prefix viewer run test:browser -- test/app-pr-ci-wait.spec.js test/app-verification-options.spec.js` | in-progress |
+| T4 | Projects page PR checks wait UI and Playwright test (S5, S7.2) | `viewer/pages/projects.html`, `viewer/pages/projects.js`, `viewer/test/app-pr-ci-wait.spec.js`, `viewer/test/app-verification-options.spec.js` | standard / gpt-6.1-terra | `wc-9c60441d1fda-worker-4` | `npm --prefix viewer run test:browser -- test/app-pr-ci-wait.spec.js test/app-verification-options.spec.js` | done |
 | T5 | Lead protocol, user guide updates, and script-driven `Source:` ref remap (S6) | `protocol/app/lead.md`, `docs/guide/` | standard | — | `node --test viewer/test/protocol-rules.test.js` | pending (after T1–T4) |
 
 ## Log
@@ -325,3 +325,6 @@ flowchart TD
 - 2026-12-01 — Choice: T1, `viewer/app/settings.js`: Treat null-prototype dictionaries as plain objects alongside ordinary object literals.
 - 2026-12-01 — T1 accepted (band: scout): settings storage, HTTP route, API docs, and session delivery merged.
 - 2026-12-01 — T3 accepted (band: scout): done gate check enforcement and auto-learn CI observation merged.
+- 2026-12-01 — Choice: T4, `viewer/pages/projects.js`: display multi-repo aliases in their saved member order.
+- 2026-12-01 — Choice: T4, `viewer/test/app-pr-ci-wait.spec.js`: add an optional screenshot environment variable to capture the visible settings page.
+- 2026-12-01 — T4 accepted (band: scout): Projects page PR checks wait UI and Playwright test merged (expanded boundary to scope existing verification locators in `app-verification-options.spec.js`).
