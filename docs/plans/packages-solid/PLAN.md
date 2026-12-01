@@ -199,7 +199,7 @@ whatever machine was picked (today's behaviour, unchanged).
 
 ### Round 2 — 2026-11-30
 
-**Lanes:** pending.
+**Lanes:** intent — claude / claude-opus-5-5; mechanics — gpt; cross-family: yes.
 
 **Changed since Round 1:** S1 rewritten (version 1–4 reading, coordinator stage `package`,
 outcome stamps on coordinator export, package fields in `handoff_op`, advance replaces
