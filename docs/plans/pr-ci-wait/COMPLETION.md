@@ -2,7 +2,10 @@
 slug: pr-ci-wait
 date: 2026-12-01
 implemented-by: standard / gpt-6.1-terra (T1–T5; sub-lead: gemini-4-neon)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra
 ---
 
 # Completion Report — Skip the 5-minute PR wait on repos without CI
@@ -48,6 +51,26 @@ All targeted Validation commands from `PLAN.md` were run and passed (details in 
 4. `npm --prefix viewer run test:browser -- test/app-pr-ci-wait.spec.js test/app-verification-options.spec.js`: **exit 0** (45 passed, 4 optional screenshot tests skipped across Chromium and Firefox)
 5. `node --test viewer/test/protocol-rules.test.js`: **exit 0** (56/56 passed)
 6. `node --test machine/test/name-guard.test.js`: **exit 0** (2/2 passed)
+
+### Pre-push full run (`bash test-support/full-run.sh`, commit `a47dbe631195c7df723354a93767b4e9445c010c`)
+
+```text
+commit a47dbe631195c7df723354a93767b4e9445c010c
+suite viewer-browser exit 1 seconds 639
+suite viewer-node exit 0 seconds 139
+suite machine exit 0 seconds 178
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 5
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 50
+suite sudo-helper exit 0 seconds 9
+```
+
+**`viewer-browser` failures confirmed already on main (comparison commit `e921e46380b2ab9906a34735e7a40a68d0ee7792`):**
+7 of 8 suites exited 0; in `viewer-browser` (2233 passed, 43 skipped, 3 failed), all 3 failing tests were re-run in a clean detached clone at `e921e46380b2ab9906a34735e7a40a68d0ee7792` and failed with the exact same errors:
+1. `[chromium] › test/app-asides.spec.js:51:1 › archiving makes all aside controls read-only and hides creation controls` — `Test timeout of 30000ms exceeded.` / `Error: page.unrouteAll: Target page, context or browser has been closed` at `app-asides.spec.js:87:15`.
+2. `[chromium] › test/app-hidden-tabs.spec.js:79:1 › an aside poll pauses while hidden, and a closed aside is not polled on show` — `Error: locator.click: Test timeout of 30000ms exceeded.` / `<nav class="col-list" aria-label="Threads">…</nav> intercepts pointer events` at `app-hidden-tabs.spec.js:94:57`.
+3. `[chromium] › test/app-threads.spec.js:840:5 › phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error` — `Expected pattern: /You picked Not quite/`, `Received string: " Answered"` at `app-threads.spec.js:849:51`.
 
 ## Known gaps / residual risks
 
