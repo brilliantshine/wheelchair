@@ -309,7 +309,7 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Settings storage, HTTP route, API docs, and session delivery (S1, S3, S7.1 partial) | `viewer/app/settings.js`, `viewer/app/routes.js`, `viewer/app/sessions.js`, `viewer/app/wc.js`, `viewer/app/API.md`, `viewer/test/app-pr-ci-wait.test.js` | standard / gpt-6.1-terra | `wc-9c60441d1fda-worker` | `node --test viewer/test/app-pr-ci-wait.test.js viewer/test/app-verification-options.test.js` & `name-guard.test.js` | in-progress |
+| T1 | Settings storage, HTTP route, API docs, and session delivery (S1, S3, S7.1 partial) | `viewer/app/settings.js`, `viewer/app/routes.js`, `viewer/app/sessions.js`, `viewer/app/wc.js`, `viewer/app/API.md`, `viewer/test/app-pr-ci-wait.test.js` | standard / gpt-6.1-terra | `wc-9c60441d1fda-worker` | `node --test viewer/test/app-pr-ci-wait.test.js viewer/test/app-verification-options.test.js` & `name-guard.test.js` | done |
 | T2 | Foreground PR poller no-checks wait, workflow check, and check enforcement (S4, S7.3) | `viewer/app/pr-wait.py`, `viewer/test/pr-wait.test.js` | standard / gpt-6.1-terra | `wc-9c60441d1fda-worker-2` | `node --test viewer/test/pr-wait.test.js` & `name-guard.test.js` | done |
 | T3 | Done gate check enforcement and auto-learn CI observation (S2, S7.1 auto-learn, S7.4) | `viewer/app/pr-gate.js`, `viewer/app/hub.js`, `viewer/app/threads.js`, `viewer/test/app-done-gate.test.js`, `viewer/test/app-pr-ci-wait.test.js` | standard | — | `node --test viewer/test/app-done-gate.test.js viewer/test/app-auto-merge.test.js viewer/test/multi-repo-projects.test.js viewer/test/app-pr-ci-wait.test.js` | pending (after T1) |
 | T4 | Projects page PR checks wait UI and Playwright test (S5, S7.2) | `viewer/pages/projects.html`, `viewer/pages/projects.js`, `viewer/test/app-pr-ci-wait.spec.js` | standard | — | `npm --prefix viewer run test:browser -- test/app-pr-ci-wait.spec.js test/app-verification-options.spec.js` | pending (after T1) |
@@ -322,3 +322,5 @@ flowchart TD
 - 2026-12-01: Round 1 review completed (9 findings: 1 blocking, 2 major, 6 minor; all 9 upheld and fixed). Starting Round 2.
 - 2026-12-01: Round 2 review completed (10 findings: 0 upheld blocking/major; 2 downgraded to minor and fixed, 8 minor upheld and fixed). Round 2 clean; Mermaid diagram added; status set to `approved`.
 - 2026-12-01 — T2 accepted (band: scout): PR poller no-checks wait, workflow check, and check enforcement merged.
+- 2026-12-01 — Choice: T1, `viewer/app/settings.js`: Treat null-prototype dictionaries as plain objects alongside ordinary object literals.
+- 2026-12-01 — T1 accepted (band: scout): settings storage, HTTP route, API docs, and session delivery merged.
