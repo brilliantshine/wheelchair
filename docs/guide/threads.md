@@ -30,6 +30,12 @@ A project's **Work** tab lists features by stage; **Settings** holds its verific
 
 Source: `viewer/pages/nav.js:100`, `viewer/pages/projects.js:16`, `viewer/app/views.js:147`, `viewer/pages/thread.js:1651`, `viewer/pages/aside.js:63`, `viewer/pages/aside.js:68`, `viewer/pages/aside.js:84`, `viewer/pages/aside.js:96`, `viewer/pages/thread.js:678`, `viewer/pages/thread.js:1592`, `viewer/pages/projects.html:36`, `viewer/pages/projects.html:43`, `viewer/pages/agents.js:159`, `viewer/pages/agents.js:174`, `viewer/pages/agents.js:252`, `viewer/pages/agents.js:34`, `viewer/pages/projects.html:87`, `viewer/pages/projects.js:275`
 
+### Does the thread list remember collapsed packages?
+
+Yes. When you collapse a package group in the thread list, it stays collapsed when you reload in that browser. Each browser remembers its own choices.
+
+Source: `viewer/pages/threads.js`
+
 ### What files does a planned feature leave behind?
 
 The feature's records live under `docs/plans/<slug>/` in the project:
