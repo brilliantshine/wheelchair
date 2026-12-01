@@ -1448,6 +1448,35 @@ test('folder tools empty state', async ({ page }) => {
   await expect(page.locator('.pt-tools')).toContainText('No tools yet.');
 });
 
+test('unified active list renders folder tools alongside custom and Wheelchair servers', async ({ page }) => {
+  await open(page, { read: readBody({
+    source: { state: 'ok', document: { mcpServers: {
+      web: { type: 'http', url: 'https://api.example.com/mcp' },
+      unity: { command: 'uvx', args: ['--from', 'mcpforunityserver', 'mcp-for-unity', '--transport', 'stdio'] },
+    } } },
+    folder_tools: { notes: [], rows: [
+      { name: 'build-assets', source: 'project', kind: 'script', status: 'ok', note: 'Builds game assets.' },
+      { name: 'needs-key', source: 'project', kind: 'script', status: 'ok', keys: ['ASSET_KEY'], key_missing: ['ASSET_KEY'] },
+      { name: 'design-library', source: 'shared', kind: 'server', status: 'ok', note: 'Searches design library.' },
+    ] },
+  }) });
+  const list = page.locator('.pt-tools');
+  const projectFolder = list.locator('.pt-tool:not([data-tool])', { hasText: 'build-assets' });
+  const missingKeyFolder = list.locator('.pt-tool:not([data-tool])', { hasText: 'needs-key' });
+  const sharedFolder = list.locator('.pt-tool:not([data-tool])', { hasText: 'design-library' });
+  await expect(projectFolder).toContainText('This project');
+  await expect(projectFolder).toContainText('Working');
+  await expect(missingKeyFolder).toContainText('This project');
+  await expect(missingKeyFolder).not.toContainText('Working');
+  await expect(sharedFolder).toContainText('Shared');
+  await expect(sharedFolder).toContainText("server tools don't work on Kimi or Pi");
+  await expect(tool(page, 'web')).toContainText('This project');
+  await expect(tool(page, 'unity')).toContainText('Wheelchair');
+  await expect(tool(page, 'unity').getByRole('link', { name: 'Setup instructions' })).toBeVisible();
+  await page.locator('#pt-browse-builtin').click();
+  await expect(page.locator('.pt-catalog').getByRole('button', { name: 'Added' })).toBeDisabled();
+});
+
 test('capture folder tool screens', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium' || !process.env.WHEELCHAIR_SCREENSHOTS);
   const capture = async name => { const file = path.join(runDir(), name); await page.screenshot({ path: file }); await fs.copyFile(file, path.join(process.env.WHEELCHAIR_SCREENSHOTS, name)); };
