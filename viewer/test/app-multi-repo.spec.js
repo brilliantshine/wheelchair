@@ -271,6 +271,7 @@ test.describe('phone', () => {
     await expect(card).toContainText('Left as is');
     await expect(card.getByRole('link', { name: 'Review pull request' })).toHaveCount(0);
 
+    await page.locator('#head-menu-toggle').click();
     const exporter = page.locator('#head').getByRole('button', { name: 'Export' });
     await expect(exporter).toBeDisabled();
     await expect(exporter).toHaveAttribute('title', 'Handoff is not supported for multi-repo threads yet');

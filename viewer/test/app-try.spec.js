@@ -216,11 +216,14 @@ test('a refused write shows the reason and re-reads Status once', async ({ page 
 test('refused hides the panel; an interrupted switch brings it back as needing you; Done and Dismiss send the version', async ({ page }) => {
   const fake = await setup(page, S({ refused: 'This folder runs wheelchair itself; switching it would swap the running app for untested code.' }), { closed: true });
   await expect.poll(() => fake.gets).toBeGreaterThan(0);
-  await expect(page.locator('#head-files')).toBeHidden();
+  await expect(page.locator('#files-toggle')).toBeHidden();
   await expect(panel(page)).toHaveCount(0);
   fake.status = S({ refused: 'This folder runs wheelchair itself; switching it would swap the running app for untested code.', state: 'interrupted', files: ['a', 'b'], files_count: 2, earlier_branch: 'main', index_lock: '/tmp/project/.git/index.lock' });
   await page.reload();
-  await expect(page.locator('#files-toggle')).toHaveText('Files · Your copy needs you');
+  await expect(page.locator('#files-toggle')).toHaveText('Files');
+  await expect(page.locator('#files-toggle')).toHaveClass(/needs-you/);
+  await expect(page.locator('#files-toggle .menu-dot.amber')).toBeVisible();
+  await expect(page.locator('#files-toggle')).toHaveAttribute('aria-label', 'Files · Your copy needs you');
   await page.locator('#files-toggle').click();
   await expect(panel(page)).toContainText('A switch was interrupted.');
   await expect(panel(page)).toContainText('main');
@@ -245,7 +248,7 @@ test('nothing overflows at phone width with long paths', async ({ page }) => {
 test('a thread with nothing new to try shows no panel and no Files button', async ({ page }) => {
   const fake = await setup(page, S({ nothing_new: true }), { closed: true });
   await expect.poll(() => fake.gets).toBeGreaterThan(0);
-  await expect(page.locator('#head-files')).toBeHidden();
+  await expect(page.locator('#files-toggle')).toBeHidden();
   await expect(panel(page)).toHaveCount(0);
 });
 
@@ -260,7 +263,7 @@ test('on a wide screen the panel sits last in the files column', async ({ page }
 test('the panel appears without a reload once the thread has something new, re-read when Files opens', async ({ page }) => {
   const fake = await setup(page, S({ nothing_new: true }), { closed: true });
   await expect.poll(() => fake.gets).toBeGreaterThan(0);
-  await expect(page.locator('#head-files')).toBeHidden();
+  await expect(page.locator('#files-toggle')).toBeHidden();
   fake.status = S();
   await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
   await expect(page.locator('#files-toggle')).toBeVisible();
