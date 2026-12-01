@@ -1103,7 +1103,7 @@ If you yourself died, the app starts a new lead (the Restart button) and types
 carry on from the step you find. For a done thread, the restart rules for check cards are
 in step 10 (Check it yourself). Your reply to that message is shown, so say briefly that
 you are back and where things stand. Run `session list` and `session stop` any session
-whose purpose is gone, except a live researcher. Let any still-live researcher finish: its report routes to the replacement lead. Stop it once its `result` arrives; start a fresh researcher with a new `--attempt` only if it died or its report is missing. Stop any live designer, whose results would go to the dead lead. If "Agree the mockups"
+whose purpose is gone, except a live researcher. Let any still-live researcher started by the dead lead finish: its report routes to the replacement lead (researchers started by a sub-lead route to the sub-lead). Stop your researcher once its `result` arrives; start a fresh researcher with a new `--attempt` only if it died or its report is missing. Stop any live designer, whose results would go to the dead lead. If "Agree the mockups"
 remains open, start a fresh designer briefed with the newest files and feedback from recent
 restart-context messages not yet reflected in a file. Then, for overlap questions (see "Overlap questions"):
 - For each overlap card with an actionable answer, no Done marker and no later overlap card for the same thread, act on it now. If status is no longer in the card window (rare), treat it as a late overlap.

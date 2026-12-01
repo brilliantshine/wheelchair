@@ -169,7 +169,7 @@ Record each task's lane in the table: the tier plus the resolved model
   that worktree after the merge still names the original worker's session.
   A dead verifier is started fresh. Start a dead researcher fresh with a new `--attempt`.
 
-On sub-lead restart, run `session list`. Let any still-live researcher finish so its report routes to the replacement sub-lead, and stop it once its `result` arrives. Start a fresh researcher with a new `--attempt` only if it died or its report is missing.
+On sub-lead restart, run `session list`. Let any still-live researcher started by the dead sub-lead finish so its report routes to the replacement sub-lead (researchers started by the lead route to the lead), and stop it once its `result` arrives. Start a fresh researcher with a new `--attempt` only if it died or its report is missing.
 
 ## A finished worker is a claim
 
