@@ -405,10 +405,11 @@ Write these tests and run:
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Machine runner: `POST /v1/commands/start`, process-group runner, tracking, restart cleanup, outcome delivery (S4) | `machine/lib/commands.js`, `machine/service.js` wiring, `machine/test/commands.test.js` | standard / gpt-6.1-terra | wc-5c13a5f8ac5b-worker | `bash machine/test/run.sh machine/test/commands.test.js`; `bash machine/test/run.sh` | in progress |
+| T1 | Machine runner: `POST /v1/commands/start`, process-group runner, tracking, restart cleanup, outcome delivery (S4) | `machine/lib/commands.js`, `machine/service.js` wiring, `machine/test/commands.test.js` | standard / gpt-6.1-terra | wc-5c13a5f8ac5b-worker | `bash machine/test/run.sh machine/test/commands.test.js`; `bash machine/test/run.sh` | done |
 | T2 | Hub: card contract incl. cards.md/cards-lead.md, store/retract, presses, state handler, outcome route, Needs you, handoff, bubble (S1, S2, S3, S5, S7) | `viewer/app/{card,cards,threads,project-lead-actions,routes,views,handoff,machine-client}.js`, `connectors/hub-common.js`, `protocol/app/cards.md`, `protocol/app/cards-lead.md`, `viewer/test/app-command-card.test.js`, `viewer/test/protocol-rules.test.js` | standard / gpt-6.1-terra; rung 2: effort high, rewritten brief (attempt 1 hit its fails-twice guardrail on a wrong test assertion and left coverage incomplete) | wc-5c13a5f8ac5b-worker-4 (replaces worker-2, same branch) | `node --test viewer/test/app-command-card.test.js viewer/test/protocol-rules.test.js`; `node --test viewer/test/*.test.js` | in progress |
 | T3 | Thread page: card render, Run second tap, states, press bubble (S6, S5 bubble) — after T2 | `viewer/pages/thread.js`, its styles, `viewer/test/app-command-card.spec.js`, `viewer/test/firefox-specs.js` | standard / claude-sonnet-5-5 | | `npm --prefix viewer run test:browser -- app-command-card.spec.js` | not started |
 | T4 | Role files and user guide (S8) | `protocol/app/{lead,worker,sub-lead,assistant,project-lead}.md`, `docs/guide/` | standard / gpt-6.1-terra (asked claude; hub placed it on gpt) | wc-5c13a5f8ac5b-worker-3 | `node --test viewer/test/protocol-rules.test.js`; rendered read-through | done |
+| T1b | Runner hardening found in T1's read: group signalling never throws (EPERM), bad env numbers fall back, missing start-order and 400 tests | `machine/lib/commands.js`, `machine/test/commands.test.js` | light / gpt-6-luna | | `bash machine/test/run.sh machine/test/commands.test.js` | not started |
 | T5 | Guide `Source:` references into code and card docs after T1–T4 merge (S8) | `docs/guide/` | light | | `grep -rn 'Source:' docs/guide` checks | not started |
 
 ## Log
@@ -420,3 +421,12 @@ Build accepted: approval 0b0440f8-1d78-4e9c-9804-7b96d6dd63ac
 - 2026-12-01 — Choice: T4, protocol/app/assistant.md: press table replaced the quoted refusal text with a generic description (not in the worker's report; T5 restores both quoted refusals).
 - 2026-12-01 — T4 accepted (band: scout): S8 role and guide text present; worker reported 1 choice, scout found 3 more (logged above). Follow-ups to T5: sub-lead asks: true, assistant refusal quotes, Needs-you lists in docs/guide/threads.md:25 and docs/guide/assistant-and-project-lead.md:31.
 - 2026-12-01 — T2 attempt 1 stopped at its fails-twice guardrail (test asserted `body.message`, route uses `body.detail`) with tests 1–17 incomplete; restarted on the same branch with a rewritten brief and effort high.
+- 2026-12-01 — Choice: T1, machine/lib/commands.js: tracking file envelope is `{ entries, finished }`.
+- 2026-12-01 — Choice: T1, machine/lib/commands.js: truncated output keeps the raw first/last 32 KiB with no cut marker and no "timed out" text appended.
+- 2026-12-01 — Choice: T1, machine/lib/commands.js: `delivery_id` is sha256 of `<id>:<state>`, as in sudo.js (not in the worker's report; listed by the scout).
+- 2026-12-01 — Choice: T1, machine/lib/commands.js: timeout and kill-grace env overrides read in the module's constructor rather than in service.js (not reported).
+- 2026-12-01 — Choice: T1, machine/lib/commands.js: restart recovery runs unawaited from `load()` so startup does not wait for the kill grace (not reported).
+- 2026-12-01 — Choice: T1, machine/lib/commands.js: start waits for the pgid save, so its 200 can already carry a terminal state (not reported).
+- 2026-12-01 — Choice: T1, machine/lib/commands.js: the tracking entry's `acked` field is never written; entries are removed on acknowledgement instead (not reported).
+- 2026-12-01 — Choice: T1, machine/test/commands.test.js: added a 13th test for the service route (not reported).
+- 2026-12-01 — T1 accepted (band: scout): validation re-run (13/13 targeted; machine suite 1068 pass, 2 skipped, 0 fail). Worker reported 2 choices; scout listed 6 more (logged above). Follow-ups to T1b: `signalGroup` rethrows EPERM (crash in timeout timer, stuck `running` entry), NaN env values, start-order and 400 test gaps.
