@@ -1,5 +1,7 @@
 # Map: thread handoffs
 
+> Package handoff, sidebar and Agents paths rechecked against `5da8a1e047a2f2c12109e51ce1b116adeee7e3ce`; see [package portability and views](package-portability-and-views.md). Other claims retain their stated checked commits.
+
 Checked against: `c9c6451819f00556a5d875d42f6a8e462f3eb22a` (origin/main; covered files match this worktree).
 Files covered: `viewer/app/handoff.js`, `viewer/app/handoff-import.js`, `viewer/app/handoff-ops.js`, `viewer/app/routes.js`, `viewer/pages/new.js`, `viewer/pages/thread.js`, `machine/service.js`.
 

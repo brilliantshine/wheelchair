@@ -12,7 +12,7 @@ Source: `protocol/app/lead.md:987`, `protocol/app/lead.md:990`, `viewer/app/thre
 
 Press **Start a thread about it** on an item in the done card, the box reporting finished work, then open the resulting stub when you want to start. A follow-up needing its parent thread's unmerged work can wait for the parent, or you can choose to start it now.
 
-Source: `protocol/app/lead.md:557`, `protocol/app/lead.md:987`, `viewer/app/threads.js:165`, `viewer/pages/thread.js:107`
+Source: `protocol/app/lead.md:557`, `protocol/app/lead.md:987`, `viewer/app/threads.js:165`, `viewer/pages/thread.js:109`
 
 ### Can I save an idea without starting work?
 

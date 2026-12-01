@@ -1,5 +1,7 @@
 # Map: Agents screen
 
+> Package handoff, sidebar and Agents paths rechecked against `5da8a1e047a2f2c12109e51ce1b116adeee7e3ce`; see [package portability and views](package-portability-and-views.md). Other claims retain their stated checked commits.
+
 Checked against: `dd85af5f2d49c4fc6440a1c450aeaefebdc5ed5f` (origin/main)
 Files covered: `viewer/pages/agents.html`, `viewer/pages/agents.js`, `viewer/pages/views.css`, `viewer/test/app-views.spec.js`, `viewer/test/helpers/app-views-setup.js`, `viewer/test/app-agents.test.js`, `viewer/playwright.config.js`, `viewer/package.json`
 

@@ -8,6 +8,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
 - [What happens when a feature goes into planning?](threads.md#what-happens-when-a-feature-goes-into-planning)
 - [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app)
+- [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
 - [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread)
 
@@ -42,6 +43,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Which AI providers can I use?](agents-and-models.md#which-ai-providers-can-i-use)
 - [What happens when an account reaches its usage limit?](agents-and-models.md#what-happens-when-an-account-reaches-its-usage-limit)
 - [How are models chosen?](agents-and-models.md#how-are-models-chosen)
+- [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)
 - [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals)
 
 ## Personal assistant and project lead
@@ -90,6 +92,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [When can I export a thread?](handoffs.md#when-can-i-export-a-thread)
 - [What travels in a handoff?](handoffs.md#what-travels-in-a-handoff)
 - [How do I import a handoff?](handoffs.md#how-do-i-import-a-handoff)
+- [What does “On another machine” mean in a package?](handoffs.md#what-does-on-another-machine-mean-in-a-package)
 - [What if I already have the thread?](handoffs.md#what-if-i-already-have-the-thread)
 - [Can I undo a handoff?](handoffs.md#can-i-undo-a-handoff)
 - [What is the claim commit?](handoffs.md#what-is-the-claim-commit)

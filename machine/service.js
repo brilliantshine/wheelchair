@@ -2359,8 +2359,8 @@ class MachineService {
     const { action, thread_id: id } = input;
     if (typeof id !== 'string' || !/^[0-9a-f]{12}$/.test(id)) invalid('invalid thread_id');
     const fields = {
-      status: ['worktree', 'slug'], push: ['worktree', 'branch', 'sha'],
-      inspect: ['branch', 'head', 'slug'], 'claim-commit': ['parent', 'message'],
+      status: ['worktree'], push: ['worktree', 'branch', 'sha'],
+      inspect: ['branch', 'head'], 'claim-commit': ['parent', 'message'],
       'claim-state': ['branch', 'parent', 'sha'], 'claim-push': ['branch', 'parent', 'sha'],
       'claim-revoke': ['branch', 'parent', 'sha'], reopen: [],
       'fast-forward': ['worktree', 'branch', 'head'], 'set-branch': ['branch', 'sha'],
@@ -2405,6 +2405,7 @@ class MachineService {
     const ancestor = async (a, b) => (await git('merge-base', '--is-ancestor', a, b)).ok;
     const repository = async () => normalizeGithubOrigin(await run('remote', 'get-url', 'origin'));
     const statuses = async (ref, slug) => {
+      if (!slug) return { idea_status: null, plan_status: null, map_committed: false };
       const show = async name => git('show', `${ref}:docs/plans/${slug}/${name}.md`);
       const [idea, plan, map] = await Promise.all(['IDEA', 'PLAN', 'MAP'].map(show));
       const status = result => result.ok ? (result.stdout.match(/^status:\s*([^\s#]+)/m)?.[1] || null) : null;

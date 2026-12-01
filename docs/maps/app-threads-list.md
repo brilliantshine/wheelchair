@@ -1,5 +1,7 @@
 # Map: the Threads list
 
+> Package handoff, sidebar and Agents paths rechecked against `5da8a1e047a2f2c12109e51ce1b116adeee7e3ce`; see [package portability and views](package-portability-and-views.md). Other claims retain their stated checked commits.
+
 > Project setup, discovery and identity paths rechecked against `4d78f10dab6b5cfcaadf4c1bcb3903bd529b4395`; see [project setup and clone](../plans/project-setup-clone/MAP.md). Other claims retain their stated checked commits.
 
 > Project catalog and removal-related paths were rechecked against `d42af89f3efc1b7a064b742f7bf345d05bd90410`; see [project catalog and retained state](project-catalog-removal.md). Other claims below retain their stated checked commits.
