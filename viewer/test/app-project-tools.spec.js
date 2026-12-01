@@ -17,6 +17,7 @@ test.beforeAll(async () => {
   context = { state, server };
 });
 test.afterAll(async () => { await context.server.stop(); });
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 const SERVERS = () => ({
   db: { command: 'npx', args: ['-y', 'db-mcp'], env: { DB_TOKEN: '${DB_TOKEN}', MODE: 'ro' }, timeout: 5 },
@@ -25,10 +26,12 @@ const SERVERS = () => ({
     headers: { Authorization: 'Bearer ${API_KEY}', 'X-Weird': 'a ${A} b ${B}', 'X-Plain': '1' },
   },
 });
+const UNITY = { id: 'unity', name: 'MCP for Unity', description: 'Connect to Unity', default_server_name: 'unity', match: { kind: 'stdio', args_include: ['mcp-for-unity'] }, prep: true, setup: { text: 'Install the package.', link_label: 'Setup instructions', link_url: 'https://example.com/setup' } };
 const readBody = (over = {}) => ({
   mode: 'tools', notice: null, repo: 'o/n', default_branch: 'main',
   token: { project: '/p', baseline: { repo: 'o/n', source_state: 'ok', branch: 'main', mode: '100644', oid: 'abc' }, key_revision: 1 },
   source: { state: 'ok', reason: null, document: { other: 1, mcpServers: SERVERS() } },
+  builtin_tools: [UNITY],
   checks: {}, file_warnings: [], keys: ['API_KEY'],
   references: { DB_TOKEN: ['db'], API_KEY: ['web', 'other-tool'] },
   reserved: { exact: ['PATH'], prefixes: ['GIT_'] },
@@ -60,7 +63,7 @@ async function stub(page, { read = readBody(), replies = [], gate = null, unity 
       if (Array.isArray(out)) return out[1] === null ? route.abort() : route.fulfill({ status: out[0], json: out[1] });
       return route.fulfill({ json: out || { wsl: true, status } });
     }
-    if (kind === 'unity-prep') { calls.unity.push(body); if (unityGate && !body.poll) await unityGate; return route.fulfill({ json: unity.shift() || { command: 'uvx' } }); }
+    if (kind === 'unity-prep' || kind === 'builtin-prep') { calls.unity.push(body); if (unityGate && !body.poll) await unityGate; const out = unity.shift() || { command: 'uvx' }; if (Array.isArray(out)) return out[1] === null ? route.abort() : route.fulfill({ status: out[0], json: out[1] }); return route.fulfill({ json: { ...out, ...(out.command ? { entry: { command: out.command, args: ['--from', 'mcpforunityserver', 'mcp-for-unity', '--transport', 'stdio'] } } : {}) } }); }
     (kind === 'save' ? calls.save : calls.remove).push(body);
     if (gate) await gate;
     const [status, json] = replies.shift() || [200, { outcome: 'saved', key_revision: 1, keys: ['API_KEY'], warnings: [] }];
@@ -304,10 +307,10 @@ for (const [label, reply, check] of [
 
 test('keys-only mode shows the notice and only the keys list', async ({ page }) => {
   await open(page, { read: readBody({
-    mode: 'keys-only', notice: "Tools can't be shown or edited here: pull requests need a GitHub origin",
+    mode: 'keys-only', notice: "Wheelchair and custom tools (saved in .mcp.json) can't be shown or edited here: pull requests need a single matching GitHub fetch and push destination",
     token: { project: '/p', baseline: null, key_revision: 4 }, source: null, checks: {}, references: {}, keys: ['A_KEY'],
   }) });
-  await expect(page.getByText("Tools can't be shown or edited here")).toBeVisible();
+  await expect(page.getByText("Wheelchair and custom tools (saved in .mcp.json) can't be shown or edited here", { exact: false })).toBeVisible();
   await expect(page.locator('.pt-tool')).toHaveCount(0);
   await expect(page.locator('#pt-add')).toHaveCount(0);
   await expect(keyRow(page, 'A_KEY')).toContainText('unknown');
@@ -751,7 +754,7 @@ test('an edited header name with a space at the end is refused', async ({ page }
 
 test('the open editor shows the value field when a key is removed from the Keys list', async ({ page }) => {
   await open(page, { replies: [[200, { outcome: 'removed', key_revision: 2, keys: [] }]] });
-  await page.getByRole('button', { name: 'Add a tool' }).click();
+  await page.locator('#pt-add').click();
   await page.getByRole('button', { name: 'Add a setting' }).click();
   await page.getByLabel('Setting name').fill('API_KEY');
   await page.getByLabel('Setting kind').selectOption('key');
@@ -840,7 +843,7 @@ test('R6-1: removing a tool closes its open editor and the tool does not come ba
 
 test('R6-1: a tool the form cannot edit still shows its kind and what it runs', async ({ page }) => {
   await open(page, { read: withTools({ w: { type: 'http', url: 'https://x', env: {} } }) });
-  await expect(tool(page, 'w').locator('.pt-chip')).toHaveText('web address');
+  await expect(tool(page, 'w').locator('.pt-chip:not(.source)')).toHaveText('web address');
   await expect(tool(page, 'w')).toContainText('https://x');
   await expect(tool(page, 'w')).toContainText('Edit in the file');
 });
@@ -932,7 +935,7 @@ test('R7-2: a read-only value with a newline shows in its JSON form, not collaps
 test('R8-2: a tool with both url and command shows every raw field in file order', async ({ page }) => {
   await open(page, { read: withTools({ w: { type: 'http', url: 'https://x', command: 'run-me', headers: { A: 'b' } } }) });
   const card = tool(page, 'w');
-  await expect(card.locator('.pt-chip').first()).toHaveText('web address');
+  await expect(card.locator('.pt-chip:not(.source)').first()).toHaveText('web address');
   const lines = await card.locator('.pt-field').allTextContents();
   expect(lines).toEqual(['type: http', 'url: https://x', 'command: run-me', 'headers: {"A":"b"}']);
   await expect(card.getByRole('button', { name: /^Edit / })).toHaveCount(0);
@@ -941,7 +944,7 @@ test('R8-2: a tool with both url and command shows every raw field in file order
 test('R8-2: an unknown type is shown as written with all its fields', async ({ page }) => {
   await open(page, { read: withTools({ c: { type: 'custom', timeout: 5000 } }) });
   const card = tool(page, 'c');
-  await expect(card.locator('.pt-chip').first()).toHaveText('custom');
+  await expect(card.locator('.pt-chip:not(.source)').first()).toHaveText('custom');
   await expect(card).toContainText('type: custom');
   await expect(card).toContainText('timeout: 5000');
 });
@@ -972,41 +975,17 @@ test('R8-2: a field value with HTML is shown as text and creates no element', as
   await expect(card.locator('b')).toHaveCount(0);
 });
 
-test('Unity preset adds distinct tools and reports preparation', async ({ page }) => {
-  const calls = await open(page, { unity: [ { command: '/mnt/c/uvx.exe', fetch: { state: 'running' } }, { command: '/mnt/c/uvx.exe', fetch: { state: 'ready' } }, { command: 'uvx' }, { command: null, message: 'Install uv' } ] });
-  expect(calls.unity).toHaveLength(0);
-  await page.getByRole('button', { name: 'Add MCP for Unity' }).click();
-  await expect(tool(page, 'unity')).toContainText('/mnt/c/uvx.exe --from mcpforunityserver mcp-for-unity --transport stdio');
-  await expect(page.getByText('Getting MCP for Unity ready on Windows…')).toBeVisible();
-  await expect(page.getByText('Ready', { exact: true })).toBeVisible({ timeout: 6000 });
-  expect(calls.unity[1].poll).toBe(true);
-  await page.getByRole('button', { name: 'Add MCP for Unity' }).click();
-  await expect(tool(page, 'unity-2')).toContainText('uvx --from mcpforunityserver');
-  await page.getByRole('button', { name: 'Add MCP for Unity' }).click();
-  await expect(page.getByText('Install uv', { exact: true })).toBeVisible();
-  await expect(tool(page, 'unity-3')).toHaveCount(0);
+test('catalog prepares a preset and polls to ready', async ({ page }) => {
+  const calls = await open(page, { unity: [{ command: 'uvx', fetch: { state: 'running' } }, { fetch: { state: 'running' } }, { fetch: { state: 'ready' } }] });
+  await expect(page.getByRole('button', { name: 'Add MCP for Unity' })).toHaveCount(0);
+  await page.locator('#pt-browse-builtin').click();
+  await page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(tool(page, 'unity')).toContainText('Wheelchair');
+  await expect(page.locator('.pt-catalog').getByRole('button', { name: 'Added' })).toBeDisabled();
+  await expect(page.locator('.pt-tools').getByText('Ready', { exact: true })).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('.pt-catalog').getByText('Ready', { exact: true })).toBeVisible();
+  expect(calls.unity.filter(c => c.poll)).toHaveLength(2);
 });
-
-test('Unity preset reports a failed fetch', async ({ page }) => {
-  await open(page, { unity: [{ command: 'uvx', fetch: { state: 'failed', reason: 'network' } }] });
-  await page.getByRole('button', { name: 'Add MCP for Unity' }).click();
-  await expect(page.getByText("Couldn't fetch it: network; the first agent will fetch it instead")).toBeVisible();
-});
-
-test('Unity button ignores a double press while the first request is held', async ({ page }) => {
-  let release;
-  const unityGate = new Promise(resolve => { release = resolve; });
-  const calls = await open(page, { unityGate, unity: [{ command: 'uvx' }] });
-  const button = page.getByRole('button', { name: 'Add MCP for Unity' });
-  await button.click();
-  await expect(button).toBeDisabled();
-  await button.dispatchEvent('click');
-  expect(calls.unity).toHaveLength(1);
-  release();
-  await expect(tool(page, 'unity')).toBeVisible();
-  expect(calls.unity).toHaveLength(1);
-});
-
 
 // ---- Runs on Windows ------------------------------------------------------------------------
 const LOCAL = () => ({ type: 'http', url: 'http://localhost:8080/mcp' });
@@ -1207,8 +1186,10 @@ test('Cancel, Keep changes, a reload and the Unity poll end with a line for the 
   await tool(page, 'loc').getByRole('button', { name: 'Edit loc' }).click();
   await page.getByRole('button', { name: 'Keep changes' }).click();
   await expect(line(page, 'loc')).toContainText('Reachable on Windows');
-  await page.getByRole('button', { name: 'Add MCP for Unity' }).click();
-  await expect(page.getByText('Ready')).toBeVisible({ timeout: 10000 });
+  await page.locator('#pt-browse-builtin').click();
+  await page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.locator('.pt-tools').getByText('Ready', { exact: true })).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('.pt-catalog').getByText('Ready', { exact: true })).toBeVisible();
   await expect(line(page, 'loc')).toContainText('Reachable on Windows');
   await page.locator('#side-projects button[data-path="/tmp/proj-beta"]').click();
   await page.getByRole('tab', { name: 'Settings', exact: true }).click();
@@ -1335,12 +1316,13 @@ test('timing: a Unity poll re-render while a check is pending still ends on the 
   const calls = await open(page, { read: winRead({ windows: ['loc'] }), unity: [{ command: 'uvx', fetch: { state: 'running' } }, { fetch: { state: 'ready' } }],
     winStatus: async (n, body) => { await gate.promise; return reply(body, 'reachable', { note: 'after-poll' }); } });
   await expect.poll(() => calls.status.length).toBe(1);
-  await page.getByRole('button', { name: 'Add MCP for Unity' }).click();
-  await expect(page.getByText('Getting MCP for Unity ready on Windows')).toBeVisible();
+  await page.locator('#pt-browse-builtin').click();
+  await page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.locator('.pt-tools').getByText('Getting MCP for Unity ready…')).toBeVisible();
   await expect(line(page, 'loc')).toContainText('Checking');
   // The poll fires after 3 s and repaints the tools while the status request is still held.
   await expect.poll(() => calls.unity.filter((c) => c.poll).length, { timeout: 10000 }).toBe(1);
-  await expect(page.getByText('Ready')).toBeVisible();
+  await expect(page.locator('.pt-tools').getByText('Ready', { exact: true })).toBeVisible();
   await expect(line(page, 'loc')).toContainText('Checking');
   expect(calls.status).toHaveLength(1);
   gate.release();
@@ -1444,8 +1426,11 @@ test('folder tools show mixed and empty states', async ({ page }) => {
     { name: 'missing', source: 'shared', kind: 'script', status: 'missing-program', reason: 'program missing' },
     { name: 'hidden', source: 'shared', kind: 'script', status: 'hidden', reason: 'hidden: this project has its own tool with the same name' },
   ] } }) });
-  const list = page.locator('.pt-folder-tools');
+  const list = page.locator('.pt-tools');
   await expect(list).toContainText('search');
+  await expect(list).toContainText('This project');
+  await expect(list).toContainText('Shared');
+  await expect(tool(page, 'web')).toContainText('This project');
   await expect(list).toContainText('Working');
   await expect(list).toContainText("server tools don't work on Kimi or Pi");
   await expect(list).toContainText('bad<b>');
@@ -1453,12 +1438,12 @@ test('folder tools show mixed and empty states', async ({ page }) => {
   await expect(list.locator('b')).toHaveCount(0);
   await expect(list).toContainText('program missing');
   await expect(list).toContainText('hidden: this project has its own tool with the same name');
-  await expect(list.locator('button, input, select, textarea, [contenteditable]')).toHaveCount(0);
+  await expect(list.locator('.pt-tool:not([data-tool])').locator('button, input, select, textarea, [contenteditable]')).toHaveCount(0);
 });
 
 test('folder tools empty state', async ({ page }) => {
-  await open(page, { read: readBody({ folder_tools: { rows: [], notes: [] } }) });
-  await expect(page.locator('.pt-folder-tools')).toContainText('No folder tools yet.');
+  await open(page, { read: readBody({ source: { state: 'ok', document: { mcpServers: {} } }, folder_tools: { rows: [], notes: [] } }) });
+  await expect(page.locator('.pt-tools')).toContainText('No tools yet.');
 });
 
 test('capture folder tool screens', async ({ page, browserName }) => {
@@ -1480,7 +1465,7 @@ test('capture folder tool screens', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#side-projects button[data-path="/tmp/proj-beta"]').click();
   await page.getByRole('tab', { name: 'Settings', exact: true }).click();
-  await expect(page.locator('.pt-folder-tools')).toContainText('No folder tools yet.');
+  await expect(page.locator('.pt-tools')).toContainText('No folder tools yet.');
   await capture('tools-empty-phone.png');
 });
 
@@ -1546,7 +1531,7 @@ test('a key conflict keeps drafts even when status refresh fails', async ({ page
 test('shared project folder keys point to Settings and are absent from the project editor', async ({ page }) => {
   const line = 'needs key WEATHER_TOKEN, not set on this machine; set it in Settings, Shared tools, Shared keys';
   await open(page, { read: readBody({ folder_tools: { rows: [{ name: 'weather', source: 'project', kind: 'script', status: 'ok', key_missing: true, key_lines: [line] }], notes: [] }, key_info: [] }) });
-  await expect(page.locator('.pt-folder-tools')).toContainText(line);
+  await expect(page.locator('.pt-tools')).toContainText(line);
   await expect(keyRow(page, 'WEATHER_TOKEN')).toHaveCount(0);
 });
 
@@ -1647,4 +1632,123 @@ test('a late read from the previous project leaves the new mount usable', async 
     await tool(page, 'web').getByRole('button', { name: 'Edit web' }).click();
     await expect(page.getByLabel('URL', { exact: true })).toBeEnabled();
   } finally { release(); }
+});
+
+test('catalog toggles at desktop and phone widths and reports an empty registry', async ({ page }) => {
+  await open(page, { read: readBody({ builtin_tools: [] }) });
+  for (const size of [{ width: 1100, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    const browse = page.locator('#pt-browse-builtin');
+    await expect(browse).toHaveAttribute('aria-expanded', 'false');
+    await browse.click();
+    await expect(page.locator('.pt-catalog')).toContainText('0 tools');
+    await expect(page.locator('.pt-catalog')).toContainText('No built-in tools available on this machine.');
+    await browse.click();
+    await expect(page.locator('.pt-catalog')).toHaveCount(0);
+  }
+});
+
+test('missing file accepts a built-in and reserves folder names', async ({ page }) => {
+  const calls = await open(page, { read: readBody({ source: { state: 'missing', document: null }, folder_tools: { rows: [{ name: 'unity', source: 'project', kind: 'script', status: 'ok' }], notes: [] } }) });
+  await page.locator('#pt-browse-builtin').click();
+  await page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(tool(page, 'unity-2').locator('.mono.pt-chip')).toHaveText('unity-2');
+  await page.locator('#pt-save').click();
+  await expect.poll(() => calls.save.length).toBe(1);
+  expect(calls.save[0].tools['unity-2'].command).toBe('uvx');
+});
+
+test('broken matching arguments do not mark an entry as a built-in', async ({ page }) => {
+  await open(page, { read: readBody({ source: { state: 'ok', document: { mcpServers: { broken: { args: ['mcp-for-unity'] } } } } }) });
+  await expect(tool(page, 'broken')).not.toContainText('Wheelchair');
+  await page.locator('#pt-browse-builtin').click();
+  await expect(page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true })).toBeEnabled();
+});
+
+test('prep locks save and repeat add, and repaints without fetch', async ({ page }) => {
+  let release; const unityGate = new Promise(resolve => { release = resolve; });
+  try {
+    const calls = await open(page, { unityGate });
+    await page.locator('#pt-browse-builtin').click();
+    await page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.locator('#pt-save')).toBeDisabled();
+    await expect(page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+    expect(calls.unity).toHaveLength(1);
+    release();
+    await expect(tool(page, 'unity')).toContainText('Wheelchair');
+    await expect(page.locator('.pt-catalog').getByRole('button', { name: 'Added' })).toBeDisabled();
+  } finally { release(); }
+});
+
+test('capture unified catalog screens', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium' || !process.env.WHEELCHAIR_SCREENSHOTS);
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await open(page, { read: readBody({ folder_tools: { rows: [{ name: 'build-assets', source: 'project', kind: 'script', status: 'ok', note: 'Builds the project’s game assets.' }, { name: 'design-library', source: 'shared', kind: 'server', status: 'ok' }], notes: [] } }) });
+  await page.locator('#pt-browse-builtin').click();
+  await page.screenshot({ path: '/tmp/wc-t2-desktop.png' });
+  await page.locator('#pt-browse-builtin').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: '/tmp/wc-t2-phone.png' });
+});
+
+test('unrelated server name gets a suffix and removing a preset cancels polling', async ({ page }) => {
+  const calls = await open(page, { read: readBody({ source: { state: 'ok', document: { mcpServers: { unity: { command: 'other' } } } } }), unity: [{ command: 'uvx', fetch: { state: 'running' } }] });
+  await page.locator('#pt-browse-builtin').click();
+  await page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(tool(page, 'unity-2').locator('.mono.pt-chip')).toHaveText('unity-2');
+  await tool(page, 'unity-2').getByRole('button', { name: 'Remove unity-2' }).click();
+  await page.getByRole('button', { name: 'Yes, remove unity-2' }).click();
+  await expect(page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true })).toBeEnabled();
+  await page.waitForTimeout(3200);
+  expect(calls.unity).toHaveLength(1);
+});
+
+test('poll failure shows fallback and remains added', async ({ page }) => {
+  await open(page, { unity: [{ command: 'uvx', fetch: { state: 'running' } }, [503, { error: 'offline' }]] });
+  await page.locator('#pt-browse-builtin').click();
+  await page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.locator('.pt-catalog')).toContainText("Couldn't prepare MCP for Unity: offline", { timeout: 7000 });
+  await expect(page.locator('.pt-catalog').getByRole('button', { name: 'Added' })).toBeDisabled();
+});
+
+for (const mode of ['keys-only', 'unreadable', 'unreachable']) {
+  test(mode + ' keeps folder tools and keys without editing controls', async ({ page }) => {
+    await open(page, { read: readBody({ mode: mode === 'unreadable' ? 'tools' : mode, source: mode === 'unreadable' ? { state: 'unreadable', reason: 'broken' } : null, notice: 'Notice', folder_tools: { rows: [{ name: 'folder', source: 'shared', kind: 'script', status: 'ok', key_missing: true, key_lines: ['missing key'] }], notes: ['folder note'] } }) });
+    await expect(page.locator('.pt-tools')).toContainText('folder note');
+    await expect(page.locator('.pt-tools')).toContainText('Shared');
+    await expect(page.locator('.pt-tools')).toContainText('missing key');
+    await expect(page.locator('.pt-tools')).not.toContainText('Working');
+    await expect(page.locator('#pt-add, #pt-browse-builtin, .pt-catalog')).toHaveCount(0);
+    await expect(page.locator('.pt-keys')).toBeVisible();
+  });
+}
+
+test('a matching custom draft submitted during prep is not duplicated', async ({ page }) => {
+  let release; const unityGate = new Promise(resolve => { release = resolve; });
+  try {
+    await open(page, { unityGate });
+    await page.locator('#pt-add').click();
+    await page.getByLabel('Name', { exact: true }).fill('mine');
+    await page.getByLabel('Command', { exact: true }).fill('uvx');
+    await page.getByLabel('Arguments, one per line').fill('mcp-for-unity');
+    await page.locator('#pt-browse-builtin').click();
+    await page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('button', { name: 'Add to the list' }).click();
+    release();
+    await expect(page.locator('.pt-catalog').getByRole('button', { name: 'Added' })).toBeDisabled();
+    await expect(tool(page, 'mine')).toContainText('Wheelchair');
+    await expect(tool(page, 'unity')).toHaveCount(0);
+  } finally { release(); }
+});
+
+test('editing a preset away from its match cancels its poll', async ({ page }) => {
+  const calls = await open(page, { unity: [{ command: 'uvx', fetch: { state: 'running' } }] });
+  await page.locator('#pt-browse-builtin').click();
+  await page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true }).click();
+  await tool(page, 'unity').getByRole('button', { name: 'Edit unity' }).click();
+  await page.getByLabel('Arguments, one per line').fill('different');
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true })).toBeEnabled();
+  await page.waitForTimeout(3200);
+  expect(calls.unity).toHaveLength(1);
 });
