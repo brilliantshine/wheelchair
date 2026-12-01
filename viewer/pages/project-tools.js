@@ -339,9 +339,9 @@
         paintWaiting();
       }
       if (editable) {
-        els.addBtn = button('Add custom tool', () => openForm(null), { id: 'pt-add' });
-        els.browseChevron = h('span', { 'aria-hidden': 'true', text: ' ⌄' });
-        els.browseBtn = h('button', { type: 'button', id: 'pt-browse-builtin', 'aria-expanded': 'false' }, 'Browse wheelchair tools', els.browseChevron);
+        els.addBtn = button('+ Add custom tool', () => openForm(null), { id: 'pt-add' });
+        els.browseChevron = h('span', { class: 'pt-browse-chevron', 'aria-hidden': 'true', text: '⌄' });
+        els.browseBtn = h('button', { type: 'button', id: 'pt-browse-builtin', 'aria-expanded': 'false' }, h('span', { class: 'pt-browse-label', text: 'Browse wheelchair tools' }), els.browseChevron);
         els.browseBtn.addEventListener('click', () => { catalogOpen = !catalogOpen; paintCatalog(); });
         els.actions = h('div', { class: 'actions' }, els.addBtn, els.browseBtn);
         els.catalog = h('div', {});
@@ -430,14 +430,14 @@
       els.addBtn.disabled = state.loading;
       els.browseBtn.disabled = state.loading;
       els.browseBtn.setAttribute('aria-expanded', String(catalogOpen));
-      els.browseChevron.textContent = catalogOpen ? ' ⌃' : ' ⌄';
+      els.browseChevron.textContent = catalogOpen ? '⌃' : '⌄';
       if (!catalogOpen) { els.catalog.replaceChildren(); return; }
       const items = builtins();
       const panel = h('div', { class: 'pt-catalog' }, h('div', { class: 'pt-catalog-head' }, h('h3', { text: 'Tools from wheelchair' }), h('span', { class: 'hint', text: items.length + (items.length === 1 ? ' tool' : ' tools') })));
       if (!items.length) panel.append(h('p', { class: 'hint', text: 'No built-in tools available on this machine.' }));
       for (const item of items) {
         const added = hasBuiltin(item);
-        panel.append(h('div', { class: 'pt-catalog-row' }, h('div', { class: 'pt-catalog-body' }, h('h4', { text: item.name }), h('p', { class: 'hint', text: item.description }), setupLine(item), prepStatusById.has(item.id) && h('p', { role: 'status', text: prepStatusById.get(item.id) })), added ? button('Added', () => {}, { disabled: true }) : lockBtn('Add', () => addBuiltin(item))));
+        panel.append(h('div', { class: 'pt-catalog-row' }, h('div', { class: 'pt-catalog-body' }, h('h4', { text: item.name }), h('p', { class: 'hint', text: item.description }), setupLine(item), prepStatusById.has(item.id) && h('p', { role: 'status', text: prepStatusById.get(item.id) })), added ? button('✓ Added', () => {}, { disabled: true }) : lockBtn('Add', () => addBuiltin(item))));
       }
       els.catalog.replaceChildren(panel);
     }
