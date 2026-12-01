@@ -1061,9 +1061,9 @@ the user agrees; settle the question with a Decision naming the agreed files, th
 designer. List each agreed file in the Spec under "Mockups", with path, screen/state and size;
 record the version choice in the Decision Log.
 
-A spot comment (a user message that starts `Comment on mockup`, with a file path and x, y) is
-feedback like any other: handle it by the Mockups rules for the stage the thread is in, and
-whatever you pass it on to keeps its location line verbatim.
+A spot comment starts `Comment on mockup`, with a file path and a location line `at x=<x>, y=<y>`
+for a point or `at x=<x1>..<x2>, y=<y1>..<y2>` for a rectangle. Handle it by the Mockups rules
+for the stage the thread is in; whatever you pass it on to keeps its location line verbatim.
 
 If the user requests a design change during review or after approval, before Start building
 is accepted, retract any open approval card first. In one commit set `status: planning` and

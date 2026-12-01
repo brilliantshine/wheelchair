@@ -103,7 +103,7 @@
 
     // ---- Toolbar ----
     const defaultHint = () => isCoarse() ? 'Drag to pan · pinch to zoom' : 'Drag to pan · scroll to zoom';
-    const spotHint = (placed) => (isCoarse() ? 'Tap' : 'Click') + ' the picture to ' + (placed ? 'move the pin' : 'place a pin');
+    const spotHint = (placed) => (isCoarse() ? 'Tap' : 'Click') + (placed ? ' or drag to move the selection' : ' or drag to mark a spot or area');
     const setHint = (text) => { hintEl.textContent = text; };
     setHint(defaultHint());
     outBtn.addEventListener('click', () => zoomCentre(1 / STEP));
@@ -128,7 +128,7 @@
     // ---- Drag and pinch ----
     const pointers = new Map();
     let pinchIds = null; let prevMid = null; let prevDist = 0;
-    let dragMoved = false; let pinching = false; let suppressNextClick = false;
+    let dragMoved = false; let pinching = false; let suppressNextClick = false; let spaceHeld = false;
 
     function capture(pointerId) { try { viewportEl.setPointerCapture(pointerId); } catch (e) { /* the pointer is already gone */ } }
     function pair() {
@@ -153,10 +153,12 @@
     }
 
     viewportEl.addEventListener('pointerdown', (ev) => {
-      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      if (ev.pointerType === 'mouse' && ev.button !== 0 && ev.button !== 1) return;
+      if (ev.pointerType === 'mouse' && ev.button === 1) ev.preventDefault();
       if (pointers.size === 0) { dragMoved = false; pinching = false; pinchIds = null; suppressNextClick = false; }
-      // No capture here: a stationary tap has to reach the spot layer as its own click.
-      pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, startX: ev.clientX, startY: ev.clientY, lastX: ev.clientX, lastY: ev.clientY });
+      // A spot gesture stays with the layer until a pinch takes over.
+      const onSpot = Boolean(getSpotActive && getSpotActive() && ev.target && ev.target.closest && ev.target.closest('.spot-layer') && !(ev.pointerType === 'mouse' && (ev.button === 1 || spaceHeld)));
+      pointers.set(ev.pointerId, { button: ev.button, onSpot, x: ev.clientX, y: ev.clientY, startX: ev.clientX, startY: ev.clientY, lastX: ev.clientX, lastY: ev.clientY });
       if (pointers.size === 2) {
         pinching = true; suppressNextClick = true;
         basePinch();
@@ -166,7 +168,7 @@
     viewportEl.addEventListener('pointermove', (ev) => {
       const p = pointers.get(ev.pointerId);
       if (!p) return;
-      if (ev.pointerType === 'mouse' && (ev.buttons & 1) === 0) { endPointer(ev.pointerId); return; }
+      if (ev.pointerType === 'mouse' && (ev.buttons & (p.button === 1 ? 4 : 1)) === 0) { endPointer(ev.pointerId); return; }
       p.lastX = ev.clientX; p.lastY = ev.clientY;
       if (pinching) {
         p.x = ev.clientX; p.y = ev.clientY;
@@ -183,7 +185,7 @@
         prevMid = now.mid; prevDist = now.dist;
         return;
       }
-      if (pointers.size !== 1) return;
+      if (pointers.size !== 1 || p.onSpot) return;
       if (!dragMoved) {
         // p.x/p.y stay at the start until the threshold, so the first pan includes that travel.
         if (Math.hypot(ev.clientX - p.startX, ev.clientY - p.startY) < DRAG_PX) return;
@@ -197,6 +199,9 @@
       isFitted = false;
       clampPan(); render();
     });
+    const preventMiddle = (ev) => { if (ev.button === 1) ev.preventDefault(); };
+    viewportEl.addEventListener('mousedown', preventMiddle);
+    viewportEl.addEventListener('auxclick', preventMiddle);
     const onPointerEnd = (ev) => endPointer(ev.pointerId);
     window.addEventListener('pointerup', onPointerEnd);
     window.addEventListener('pointercancel', onPointerEnd);
@@ -218,10 +223,18 @@
       if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
       const t = ev.target;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (ev.code === 'Space') {
+        if (getSpotActive && getSpotActive()) { ev.preventDefault(); spaceHeld = true; }
+        return;
+      }
       if (!Object.prototype.hasOwnProperty.call(keys, ev.key)) return;
       ev.preventDefault(); keys[ev.key]();
     };
+    const onKeyUp = (ev) => { if (ev.code === 'Space' && spaceHeld) { ev.preventDefault(); spaceHeld = false; } };
+    const onBlur = () => { spaceHeld = false; };
     window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
 
     // ---- Opening and resizing ----
     const observer = new ResizeObserver(() => {
@@ -253,6 +266,7 @@
       setHint,
       defaultHint,
       spotHint,
+      canStartSpot: () => pointers.size === 0 && !pinching && !spaceHeld,
       consumeSuppressedClick() { const was = suppressNextClick; suppressNextClick = false; return was; },
       getState: () => ({ scale, tx, ty, fitScale: fitScale(), isFitted }),
       destroy() {
@@ -260,6 +274,10 @@
         window.removeEventListener('pointerup', onPointerEnd);
         window.removeEventListener('pointercancel', onPointerEnd);
         window.removeEventListener('keydown', onKey);
+        window.removeEventListener('keyup', onKeyUp);
+        window.removeEventListener('blur', onBlur);
+        viewportEl.removeEventListener('mousedown', preventMiddle);
+        viewportEl.removeEventListener('auxclick', preventMiddle);
         if (pageEl) pageEl.classList.remove('has-viewport');
         bodyEl.classList.remove('is-viewport');
       },
