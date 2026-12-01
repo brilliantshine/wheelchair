@@ -2,7 +2,16 @@
 slug: feature-packages
 date: 2026-11-30
 implemented-by: "standard gpt-6.1-terra (T1 at effort xhigh on attempt 3, T2, T4 at effort xhigh on attempt 3); light gpt-6-luna (T3, T5); sub-lead claude-opus-5-5"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gemini / gemini-4-neon
+    checks: gpt / gpt-6.1-terra, gpt-6-luna
+  - round: 2
+    lane: gemini / gemini-4-neon
+    checks: gpt / gpt-6.1-terra, gpt-6-luna
+  - round: 3
+    lane: gemini / gemini-4-neon
+    checks: gpt / gpt-6.1-terra, gpt-6-luna
 ---
 
 # Completion Report — Feature packages
@@ -174,3 +183,24 @@ exit 0
 ```
 
 Lanes: standard gpt-6.1-terra (cause and fix), light gpt-6-luna (deadlines).
+
+### Verification attempt 3 and full run
+
+Verification attempt 3 (gemini-4-neon) passed on `49315c1d6eb4004f1810dfe36a5f853a0ccaf18b`. Pre-push full run on that commit (`bash test-support/full-run.sh`), `summary.txt`:
+
+```
+commit 49315c1d6eb4004f1810dfe36a5f853a0ccaf18b
+suite viewer-browser exit 1 seconds 590
+suite viewer-node exit 0 seconds 132
+suite machine exit 0 seconds 177
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 21
+suite install exit 0 seconds 44
+suite sudo-helper exit 0 seconds 9
+```
+
+`viewer-browser` exit 1 comes from two tests only (2098 passed, 43 skipped). Both fail on main at `6388cdf1` with the same error, so they are baseline:
+- `viewer/test/app-asides.spec.js:51` "archiving makes all aside controls read-only and hides creation controls": 30 s timeout, then `page.unrouteAll: Target page, context or browser has been closed` at line 87. Confirmed on main by verification attempt 1.
+- `viewer/test/app-hidden-tabs.spec.js:79` "an aside poll pauses while hidden, and a closed aside is not polled on show": 30 s timeout; the Threads nav intercepts the click on "Aside 1". Confirmed on main by the sub-lead in a clone at `6388cdf1`.
+
