@@ -1,6 +1,6 @@
 ---
 slug: thread-header-menu
-status: approved
+status: implementing
 created: 2026-12-01
 ---
 
