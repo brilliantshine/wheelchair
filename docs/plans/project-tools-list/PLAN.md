@@ -15,30 +15,15 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: How should Project Settings organize built-in wheelchair tools and project-made tools?
-- **Context:** Today Project Settings has a "Folder tools" section (project and shared `.wheelchair/tools/`), a separate "Tools" section (`.mcp.json` servers), and a dedicated "Add MCP for Unity" button with always-visible Unity setup instructions. Replacing the Unity button with a general list of wheelchair-shipped tools and project-made tools sets the main layout of the page.
-- **Options:**
-  1. **Unified active tools list + browseable built-in catalog** — One main list of tools active for this project (project-made folder tools, `.mcp.json` servers, shared tools, and added wheelchair tools), each badged with its source (`This project`, `Shared`, `Wheelchair`), plus a collapsible/expandable "Add from wheelchair" (or built-in tools) catalog where you can browse and add wheelchair-shipped tools like MCP for Unity.
-  2. **Two separate sections ("From wheelchair" and "Project tools")** — One section always listing the tools that ship with wheelchair (showing whether each is added, with Add/setup details) and a separate section listing the project's own tools (and shared tools).
-  3. **One list with filter tabs ("All", "Wheelchair", "Project", "Shared")** — A single tools list with filter pills at the top to switch between built-in wheelchair tools and project-made tools.
-- **Recommendation:** Option 1 (unified active list + browseable built-in catalog), or Option 2 if Collin wants built-in tools always visible at a glance. Lean Option 2 or Option 1 — let's recommend Option 1 so Project Settings stays focused on what a project actually uses while still making built-in tools one tap away.
-
 ### Q2: How should a wheelchair-shipped tool (starting with MCP for Unity) be enabled for a project?
-- **Context:** Today, clicking "Add MCP for Unity" runs `/project-tools/unity-prep` (finding Windows `uvx.exe` and fetching the server on WSL) and adds a `unity` server entry to the project's `.mcp.json` (saved via a PR). Future wheelchair tools might be `.mcp.json` server presets or built-in folder tools.
+- **Context:** Today, clicking "Add MCP for Unity" runs `/project-tools/unity-prep` (finding Windows `uvx.exe` and fetching the server on WSL) and adds a `unity` server entry to the project's `.mcp.json` (saved via a PR). Future wheelchair tools might follow the same preset model or be shipped directly inside wheelchair.
 - **Options:**
-  1. **Built-in catalog of ready-made presets that add to the project's `.mcp.json` (saved via PR, with optional prep/setup hooks)** — Works identically to today's Unity flow under the hood, keeps existing Unity projects 100% compatible, and commits the tool config to the repo so collaborators and other machines get it too.
-  2. **Built-in tools shipped inside wheelchair and enabled per project without editing `.mcp.json`** — Turning a built-in tool on stores a toggle (in project config or machine state) and wheelchair injects it at session start, keeping `.mcp.json` untouched and letting wheelchair update the tool definition automatically.
-- **Recommendation:** Option 1 for compatibility and repo-level sharing, or Option 2 if Collin wants wheelchair-shipped tools to be first-class built-ins decoupled from `.mcp.json`.
+  1. **Add to the project's `.mcp.json` via PR (same as today)** — Built-in catalog items are ready-made tool presets with optional machine prep and setup notes; adding one puts it in `.mcp.json` (saved via PR). Existing Unity setups stay 100% compatible and travel with the repo.
+  2. **Enable in wheelchair without editing `.mcp.json`** — Wheelchair keeps the tool definition itself and stores a per-project on/off toggle, injecting enabled built-in tools at session start and updating them automatically when wheelchair updates.
+- **Recommendation:** Option 1 (`mcp-preset`) for full compatibility with existing `.mcp.json` Unity setups, repo-level sharing, and minimal moving parts.
 
-### Q3: How should project-made tools (`.wheelchair/tools/` folder tools vs `.mcp.json` servers) appear together?
-- **Context:** Projects can have folder tools (`.wheelchair/tools/<name>/`, edited via threads) and `.mcp.json` server tools (edited via Project Settings form and saved as a PR).
-- **Options:**
-  1. **Show both in the project tools list, clearly labeled by type** (e.g. `folder tool` / `MCP server`), keeping edit/remove controls on `.mcp.json` tools and "edit in a thread" hint on folder tools.
-  2. **Keep folder tools and `.mcp.json` tools in separate subsections** under Project tools.
-- **Recommendation:** Option 1 so users see all project-made tools in one place without having to know the difference between `.wheelchair/tools/` and `.mcp.json` up front.
-
-### Q4: Agree the mockups
-- **Context:** Project Settings UI changes visibly on both desktop and phone. Once layout and grouping are settled, a designer will produce mockups for Collin to review and agree.
+### Q3: Agree the mockups
+- **Context:** Project Settings UI changes visibly on both desktop and phone. Designer session is creating desktop and phone mockups for the unified active tools list + browseable built-in catalog.
 
 ## Watch List
 
@@ -57,10 +42,23 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 | # | Decision | Rationale | Source |
 |---|----------|-----------|--------|
+| 1 | Use a unified active tools list (badged by source: Wheelchair, This project, Shared) plus a browseable built-in catalog to add tools that come with wheelchair. | Keeps Project Settings focused on what the project actually uses while keeping built-in tools one tap away without dedicated per-tool buttons. | user |
+| 2 | Show project-made folder tools (`.wheelchair/tools/`) and `.mcp.json` servers together in the active list, clearly labeled by type and keeping each kind's existing edit flow (inline form + Save PR for `.mcp.json`; "edit in a thread" for folder tools). | Avoids splitting a project's own tools across two separate sections while preserving existing editing boundaries. | defaulted |
+| 3 | Show built-in tool setup notes (such as Unity Editor instructions and Windows prep status) only inside that tool's catalog item and its active card when added, removing the always-visible Unity paragraph from Project Settings. | Prevents non-Unity projects from seeing Unity-specific setup instructions. | defaulted |
 
 ## Spec
 
-To be filled as decisions land.
+### Layout and navigation (Project Settings — Tools tab)
+- Replace the separate "Folder tools" and "Tools" sections and remove the dedicated **Add MCP for Unity** button and its always-visible hint paragraph.
+- Show one unified **Tools** list of all tools active for the selected project:
+  - Project-made folder tools (`.wheelchair/tools/<name>/`) badged `This project` + kind (`script` / `server`), with their existing status/key lines and "To add or change a folder tool, ask in a thread" guidance.
+  - Shared folder tools badged `Shared` + kind (`script` / `server`).
+  - Project `.mcp.json` servers badged `This project` (or `Wheelchair` when recognized as a built-in wheelchair tool, such as MCP for Unity), keeping Edit / Remove / Runs on Windows / Save PR controls.
+- Provide a browseable **Tools from wheelchair** (built-in catalog) control/panel where users can see all tools that ship with wheelchair (starting with MCP for Unity), read each tool's short description and setup instructions, and add it to the project.
+- Keep the **Add custom tool** button (formerly "Add a tool") for manually adding a `.mcp.json` server.
+- Keep the **Keys** section and waiting-PRs banner intact.
+
+*(Remaining architecture, catalog registry, storage/prep behavior, mockups, and validation commands to be filled as Q2 and mockups settle.)*
 
 ## Accepted Risks
 
@@ -87,3 +85,4 @@ To be filled as decisions land.
 ## Log
 
 - 2026-12-01: IDEA.md confirmed (mode: thorough). MAP.md completed against `3a10d276493a66dbb81f0eee7b4492fb48aaf7f3`.
+- 2026-12-01: Q1 answered (`Active list + built-in catalog`). Starting designer for desktop and phone mockups.
