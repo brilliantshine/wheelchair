@@ -97,7 +97,7 @@ test.describe('phone', () => {
     const made = await seed();
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await expect(page.locator('#files-panel')).toBeHidden();
-    await page.getByRole('button', { name: /^Files \(\d+\)$/ }).click();
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
     const panel = page.locator('#files-panel');
     await expect(panel.getByRole('link', { name: 'Flow latest' })).toBeVisible();
     await expect(panel.getByRole('link', { name: 'Flow static' })).toBeVisible();

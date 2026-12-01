@@ -702,6 +702,7 @@ for (const [label, size] of SIZES) {
       await req;
       await expect(page.locator('#dead')).toBeHidden();
 
+      if (size.width < 900) await page.locator('#head-menu-toggle').click();
       await page.getByRole('button', { name: 'Archive', exact: true }).click();
       const archive = page.waitForRequest((r) => r.url().endsWith(`/threads/${made.id}/archive`));
       await page.getByRole('button', { name: 'Confirm archive' }).click();
