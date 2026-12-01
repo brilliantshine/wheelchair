@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: Should the research agent have access to project tools?
-- **Context:** Today, project tools (`shared_tools_repo` and project MCP/tools) are passed to lead, sub-lead, worker, and verifier, but not to mapper, reviewer, or designer.
-- **Options:**
-  - `with-tools`: Yes, give it project tools — it can use configured project/shared tools (such as web, doc, or API lookup tools) alongside reading the codebase.
-  - `codebase-only`: No, codebase and built-in CLI capabilities only — keeps it without project API keys or custom tools.
-- **Recommendation:** `with-tools` — broader research often needs project-configured lookup tools, and project tools are already opt-in per project.
-
 ### Q3: What should the default model tier and provider order be in Settings → Models?
 - **Context:** Roles in Settings → Models have a default tier (`Light`, `Standard`, `Heavy`, `Critical`) and provider order (`Lead order` or `Worker order`), all changeable by the user.
 - **Options:**
@@ -45,13 +38,14 @@ Log and is deleted from here.
 | 4 | Research agent runs in the thread's worktree as read-only (no code edits, no git writes, Codex sandbox forced to `read-only` like reviewer), and multiple researchers may run in parallel per thread. | Matches IDEA.md's non-goal against code edits/commits while letting a starter fan out independent research questions. | defaulted |
 | 5 | Include `researcher` in `ROLES` (behavior templates, lessons with `lead` as saver), `held_back` (default `true`, with saved-settings migration like `designer`), and quiet tracking. | Keeps the new role consistent with every other configured role in Settings and usage balancing. | defaulted |
 | 6 | Both thread leads and build sub-leads can start and stop `researcher` sessions. | Both roles run into broader research questions during planning, triage, and builds. | user |
+| 7 | Give `researcher` access to project tools (`shared_tools_repo` and project MCP/tools). | Broader research benefits from project-configured web, doc, or API lookup tools. | user |
 
 ## Spec
 
-(In progress — remaining Open Questions: Q2, Q3.)
+(In progress — remaining Open Questions: Q3.)
 
 - **Role & callers:** New role `researcher` (Settings → Models label **Research**, Agents abbreviation `Res`, lesson plural `researchers`). Both `lead` and `sub-lead` may start and stop `researcher` sessions via `wc.js session start --role researcher --tier top --brief-file <path> --attempt <id> --title "<title>"`. Multiple `researcher` sessions may run in parallel per thread.
-- **Workspace & reporting:** Runs in the thread's worktree as read-only (no edits, no git writes, Codex sandbox forced to `read-only`). Reports via its final assistant message (transcript-based delivery to the starter, like `reviewer` and `verifier`); starter stops it once its `result` arrives.
+- **Workspace, tools & reporting:** Runs in the thread's worktree as read-only (no edits, no git writes, Codex sandbox forced to `read-only`), with access to project tools (`shared_tools_repo` and project MCP/tools). Reports via its final assistant message (transcript-based delivery to the starter, like `reviewer` and `verifier`); starter stops it once its `result` arrives.
 
 ## Accepted Risks
 
