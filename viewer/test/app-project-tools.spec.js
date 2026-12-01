@@ -978,6 +978,8 @@ test('R8-2: a field value with HTML is shown as text and creates no element', as
 test('catalog prepares a preset and polls to ready', async ({ page }) => {
   const calls = await open(page, { unity: [{ command: 'uvx', fetch: { state: 'running' } }, { fetch: { state: 'running' } }, { fetch: { state: 'ready' } }] });
   await expect(page.getByRole('button', { name: 'Add MCP for Unity' })).toHaveCount(0);
+  await expect(page.getByText('Install the package.')).not.toBeVisible();
+  await expect(page.getByRole('link', { name: 'Setup instructions' })).not.toBeVisible();
   await page.locator('#pt-browse-builtin').click();
   await page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true }).click();
   await expect(tool(page, 'unity')).toContainText('Wheelchair');
@@ -1709,6 +1711,18 @@ test('poll failure shows fallback and remains added', async ({ page }) => {
   await page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.locator('.pt-catalog')).toContainText("Couldn't prepare MCP for Unity: offline", { timeout: 7000 });
   await expect(page.locator('.pt-catalog').getByRole('button', { name: 'Added' })).toBeDisabled();
+});
+
+test('aborted preparation poll fails terminally and remains added', async ({ page }) => {
+  const calls = await open(page, { unity: [{ command: 'uvx', fetch: { state: 'running' } }, [0, null]] });
+  await page.locator('#pt-browse-builtin').click();
+  await page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.locator('.pt-catalog')).toContainText("Couldn't prepare MCP for Unity: request failed", { timeout: 7000 });
+  await expect(tool(page, 'unity')).toBeVisible();
+  await expect(page.locator('.pt-catalog').getByRole('button', { name: 'Added' })).toBeDisabled();
+  expect(calls.unity.filter(c => c.poll)).toHaveLength(1);
+  await page.waitForTimeout(3200);
+  expect(calls.unity.filter(c => c.poll)).toHaveLength(1);
 });
 
 for (const mode of ['keys-only', 'unreadable', 'unreachable']) {
