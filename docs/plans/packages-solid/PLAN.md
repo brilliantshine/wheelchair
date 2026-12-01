@@ -65,6 +65,8 @@ this hub has its record and that record is not `handed_off`.
   exported, whatever plan documents it has. `stageFor` returns `package` for it; the
   export button, exporter and importer all accept it. A coordinator is never given another
   stage.
+- **Multi-repo coordinators** stay unexportable, as every multi-repo thread is today; the
+  new stage changes nothing for them.
 - **Coordinators without a slug.** The hub's handoff status refresh (`viewer/app/hub.js`
   `chat`, today gated on `thread.slug`), export, import and Undo work for a coordinator with
   no slug: they send no `slug` to the machine. The machine's handoff `status` and `inspect`
@@ -97,11 +99,13 @@ this hub has its record and that record is not `handed_off`.
   machine when this hub has no record of it or its record is handed off.
 - **Item state.** For an item whose member is on another machine: `merged` if the item has
   `merged_url`; else `archived` if the item has `archived: true`; else the new state
-  `away`, shown as "On another machine" in the roadmap, sidebar and the coordinator's
-  status listing. Prerequisite checks and completion use these states.
+  `away`, shown as "On another machine" in the roadmap, sidebar, the Agents tab's package
+  tree (`viewer/pages/agents.js` `itemLabel`) and the coordinator's status listing; the
+  status listing also says for each item whether its member is owned here. Prerequisite checks and completion use these states.
 - **Member side.** A member whose coordinator is on another machine keeps its
   "Part of <title>" chip, marked "on another machine" and not linked; the title comes from
-  the coordinator's record here if any, else `package_of_info`. It sends no member events.
+  the coordinator's record here if any, else `package_of_info`. It sends no member events. Member events (done, merged, archived) are sent only by a
+  member owned here; a handed-off copy sends none.
   In the Threads sidebar: if the coordinator's record is here (handed off), the member stays
   in that coordinator's group as today; if there is no coordinator record here, the member is
   listed as an ordinary top-level row with that chip.
@@ -150,11 +154,14 @@ this hub has its record and that record is not `handed_off`.
 ### S5. Protocol and guide
 
 - `protocol/app/coordinator.md`: rule 6 says a part on another machine cannot be acted on;
-  rule 7 says members on another machine don't block archiving; rule 8 (restart) leaves
-  `away` items alone (no open, no restart offer); a new line says an imported coordinator
+  rule 7 says members on another machine don't block archiving; rule 8 (restart) opens or
+  offers to restart only members owned here (per the status listing), whatever the item's
+  state; a new line says an imported coordinator
   (`[wc:context import]`, stage `package`) follows rule 8.
 - `protocol/app/lead.md`, Imported threads: add stage `package` → follow
   `coordinator.md` rule 8 (one line).
+- `machine/API.md`: `slug` becomes optional for handoff `status` and `inspect`; without it
+  the plan and idea status come back empty.
 - `docs/guide/handoffs.md`: a thread in a package can be handed off on its own; its links
   go with it; what "On another machine" means; a package thread can be handed off whenever
   it is quiet (add it to the stopping points and the stage-matching answer).
@@ -172,7 +179,7 @@ this hub has its record and that record is not `handed_off`.
 
 ### Validation
 
-- `node --test viewer/test/app-handoff.test.js viewer/test/app-handoff-import.test.js viewer/test/app-handoff-ops.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-packages.test.js viewer/test/app-agents.test.js`
+- `node --test viewer/test/app-handoff.test.js viewer/test/app-handoff-import.test.js viewer/test/app-handoff-ops.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-packages.test.js viewer/test/app-agents.test.js viewer/test/protocol-rules.test.js`
 - `npm --prefix viewer run test:browser -- app-packages.spec.js app-threads.spec.js app-handoff.spec.js`
 - `bash machine/test/run.sh` (machine handoff actions without a slug)
 - Protocol edits have no suite: read the rendered `coordinator.md` and `lead.md` changes and check the imported coordinator's context leads it to rule 8 (CONTRIBUTING.md, Validation).
@@ -193,6 +200,8 @@ this hub has its record and that record is not `handed_off`.
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | A part on another machine that is abandoned (archived there) never counts as archived here, so the package never reports finished | Rare path: needs a moved part plus abandonment; the coordinator can still be archived (Decision 11) | review-round-1 |
+| A hub restart in the instant between saving an away part's merge (or finishing an import/undo) and the package recompute leaves `finished_at` unset until the next member event | Rare path: a restart inside a sub-second window | review-round-3 |
+| An archived coordinator with no lead record at all (its lead never started after an import) is missing from the Agents tab's archived section | Rare path: a failed lead start plus archiving; the sidebar and roadmap still show it | review-round-3 |
 
 ## Review Rounds
 
@@ -267,6 +276,14 @@ Validation additions; Decision 12.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Agents tab tree would show raw "away" | upheld | S2 item state |
+| mechanics | blocking | Multi-repo coordinators and the new stage | downgraded minor: the exporter refuses multi-repo before any stage check (`viewer/app/handoff.js:159`); wording only | S1 multi-repo line |
+| mechanics | major | Restart between merge save and recompute | accepted-risk (rare path) | Accepted Risks |
+| mechanics | major | Archived coordinator with no lead record missing from Agents | accepted-risk (rare path) | Accepted Risks |
+| mechanics | minor | Events from a handed-off member copy | upheld | S2 member side |
+| mechanics | minor | Rule 8 needs an ownership check | upheld | S2 status listing, S5 rule 8 |
+| mechanics | minor | machine/API.md not updated | upheld | S5 |
+| mechanics | minor | protocol-rules test missing | upheld | Validation |
 
 ## Implementation Tasks
 
