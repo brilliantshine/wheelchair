@@ -1,0 +1,96 @@
+---
+slug: thread-header-menu
+date: 2026-12-01
+implemented-by: standard (claude-sonnet-5-5), standard (gpt-6.1-terra), light (gpt-6-luna)
+verified-by: []
+---
+
+# Completion Report — Less cramped thread header
+
+Written for a hostile reviewer: every claim checkable, no claim without evidence.
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|-----------|--------|----------------------------|--------------|
+| §1 Desktop (`>= 900px`) unchanged: inline actions, confirmations, `.verify-error`, `stub`/`archived` badges, single-repo PR link, `#files` sidebar; phone-only controls & `#files-sheet` hidden | this run | `viewer/pages/thread.css:21`, `viewer/pages/thread.css:256`, `viewer/pages/thread.js:433-437` | `app-thread-header-menu.spec.js` (desktop inline + outside click), `app-ui.spec.js`, `app-files.spec.js`, `app-verification-options.spec.js`, `app-threads.spec.js` |
+| §1 Resizing across `900px` closes phone menu & Files sheet, re-renders `#head`, and calls `mountCopy()` | this run | `viewer/pages/thread.js:618-623` | `app-thread-header-menu.spec.js` (resize menu & files) |
+| §2 Compact single-row phone header (`< 900px`): `flex-wrap: nowrap`, `.title-block { flex: 1 1 0; min-width: 0; }`, single-line truncated `h1`, secondary chips & phone badges/PR link wrapping inside `.thread-title-line`, `<= 90px` height at `390×844` and `320×568`, no horizontal overflow, stable `--head-h` / `#pinned` | this run | `viewer/pages/thread.css:258-277`, `viewer/pages/thread.js:426-437`, `viewer/pages/thread.js:485` | `app-thread-header-menu.spec.js` (`390px`, `320px`, stable offsets), `app-ui.spec.js`, `app-verification-options.spec.js` |
+| §2 Persistent `#files-toggle` inside `.head-phone-controls`: count-free `Files` label, `44px` touch target, hidden when empty or special, `needs-you` class + amber dot + `aria-label="Files · Your copy needs you"` + `title` when copy needs attention | this run | `viewer/pages/thread.js:126-129`, `viewer/pages/thread.js:426-428`, `viewer/pages/thread.js:600-617`, `viewer/pages/thread.css:271-277` | `app-files.spec.js`, `app-files-followup.spec.js`, `app-pictures.spec.js`, `app-try.spec.js`, `app-thread-header-menu.spec.js` |
+| §2 `#head-menu-toggle` disclosure button (`aria-controls="head-menu"`, `aria-expanded`, no `aria-haspopup`, `44×44px`, omitted on special threads) with amber dot + accessible label when Verification is `quick` or `skip` | this run | `viewer/pages/thread.js:373-384`, `viewer/pages/thread.js:485`, `viewer/pages/thread.css:274-277` | `app-thread-header-menu.spec.js` (quick/skip indicators, special threads), `app-assistant.spec.js`, `app-project-lead.spec.js` |
+| §3 Floating action menu popover (`#head-menu.menu-open`) with all 5 action rows, `.menu-only` Verification label & helper, inline `.export-menu-reason`, `Archive thread?` heading, `44px` touch targets, right-aligned below header (`z-index: 20`), `#export-reason` retained below `#pinned` | this run | `viewer/pages/thread.js:430-486`, `viewer/pages/thread.css:279-309` | `app-thread-header-menu.spec.js`, `app-handoff.spec.js`, `app-multi-repo.spec.js`, `app-threads.spec.js`, `app-verification-options.spec.js` |
+| §3 Menu interactions: `composedPath()` outside click (guarded to `menuOpen && !wideScreen.matches`), Escape closes and focuses `#head-menu-toggle`, nav links close menu, Export/Archive/Verification keep menu open, failed phone Verification save reopens menu, `doArchive()` clears `menuOpen`/`archiveAsk`/`exportAsk` and re-renders before `poll()` without touching `mergedArchiveAsk` | this run | `viewer/pages/thread.js:322`, `viewer/pages/thread.js:342-353`, `viewer/pages/thread.js:364-370`, `viewer/pages/thread.js:455`, `viewer/pages/thread.js:880`, `viewer/pages/thread.js:883-886` | `app-thread-header-menu.spec.js`, `app-handoff.spec.js`, `app-threads.spec.js` |
+| §4 Scrollable phone Files modal sheet (`#files-sheet` direct child of `<body>`, `z-index: 42`, `inset: 12px 8px 8px`, `#0008` backdrop, sticky `.files-sheet-head` with `#files-close`, scrollable `#files-panel`, `44px` links, background scroll lock) | this run | `viewer/pages/thread.html:72-81`, `viewer/pages/thread.css:311-336` | `app-files.spec.js`, `app-thread-header-menu.spec.js`, `app-try.spec.js` |
+| §4 Files sheet modal behavior: aside mutual exclusion, closed→open-only `copyFresh()` + `inert` on `#app-nav`/`.shell`/`.wc-asst-float`, `Tab`/`Shift+Tab` focus trap, `document` Escape precedence over overlays, live-redraw focus preservation (`keepSheetFocus` + `data-copy-key`), close-path focus restoration to `#files-toggle`, `mountCopy()` reconciliation | this run | `viewer/pages/thread.js:600-617`, `viewer/pages/thread.js:647-711`, `viewer/pages/thread.js:827-881` | `app-thread-header-menu.spec.js`, `app-files.spec.js`, `app-try.spec.js` |
+| §5 Poll redraw, confirmation reset & focus preservation: `setMenuOpen(false)` immediate DOM reset, `headSignature()` synced on direct `renderHead()`, deferred `headDirty` redraw while `#verification` is focused or `pointerDownInHead` is true, `verifyRefocus` across `setVerification()` via `#head-menu` (`tabindex="-1"`), general `data-head-focus` restoration in `renderHead()` | this run | `viewer/pages/thread.js:79-81`, `viewer/pages/thread.js:291-327`, `viewer/pages/thread.js:337-362`, `viewer/pages/thread.js:389-391`, `viewer/pages/thread.js:487-488`, `viewer/pages/thread.js:2036-2061` | `app-thread-header-menu.spec.js` (40/40 Chromium + Firefox), `app-verification-options.spec.js` |
+| §6 Edge cases: special threads (assistant, project lead), archived threads, unopened stubs, multi-repo threads, single-repo PR link, no horizontal overflow at `390×844` and `320×568` | this run | `viewer/pages/thread.css:556`, `viewer/pages/thread.js:433-485`, `viewer/pages/thread.js:607` | `app-assistant.spec.js`, `app-project-lead.spec.js`, `app-multi-repo.spec.js`, `app-thread-header-menu.spec.js` |
+| §7 Docs & guide: `docs/guide/threads.md`, `docs/guide/asides-diagrams-mockups.md`, and script-remapped `viewer/pages/thread.*` `Source:` line citations across `docs/guide/` | this run | `docs/guide/threads.md`, `docs/guide/asides-diagrams-mockups.md`, `docs/guide/agents-and-models.md`, `docs/guide/handoffs.md`, `docs/guide/plan-modes.md`, `docs/guide/review-and-verification.md`, `docs/guide/stubs.md` | Python citation verification script (all 29 `viewer/pages/thread.*` citations verified against `HEAD`; max `thread.js` line `1770`, unaffected by T5 edits after line `2033`) |
+| §7 Tests & Firefox list: updated 9 existing Playwright specs, added `viewer/test/app-thread-header-menu.spec.js`, added `app-thread-header-menu.spec.js`, `app-files.spec.js`, `app-files-followup.spec.js`, `app-try.spec.js` to `viewer/test/firefox-specs.js` | this run | `viewer/test/app-thread-header-menu.spec.js`, `viewer/test/firefox-specs.js`, and 9 updated specs | Spec §8 Playwright suites (Chromium + Firefox) |
+
+## Deviations from plan
+
+- **Scroll lock (`viewer/pages/thread.css:335-336`):** Spec §4 specified `overflow: hidden` on both `html:has(body.files-sheet-open)` and `body.files-sheet-open`. Using `overflow: hidden` on `body` turned `body` into a scroll container, which unstuck `position: sticky` `#head` and `#pinned` while the Files sheet was open. Implementation uses `html:has(body.files-sheet-open) { overflow: hidden; }` and `body.files-sheet-open { overflow: clip; }`, which locks background scrolling while keeping sticky elements anchored.
+- **Minor visual polish & interaction choices (logged in `PLAN.md`):** Phone header is 61px vs mockup 70px (`8px 12px` padding per Spec §2, 44px touch targets); Verification select retains existing `Verification: Quick` option wording; Files sheet retains app section titles ("Project documents", "Sent to you") and Download links; menu nav links close on next tick (`setTimeout(..., 0)`) so click navigation is not cancelled when a confirmation is pending; failed Export also closes the phone menu so the error banner is visible; `renderHead()` syncs `sigs.head = headSignature()` and `render()` defers poll redraws while `pointerDownInHead` is true so Firefox does not cancel outside clicks when a poll lands mid-click.
+
+## Routers
+
+None — this change moved no ownership and no router (`AGENTS.md`, `viewer/AGENTS.md`) named a file it moved or changed ownership of.
+
+## Validation evidence
+
+### Syntax check (`node --check viewer/pages/thread.js`)
+
+```text
+exit 0
+```
+
+### Dedicated phone header, menu & Files sheet spec (Chromium + Firefox, after T5 merge)
+
+Command: `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-thread-header-menu.spec.js`
+
+```text
+Running 40 tests using 2 workers
+  40 passed (45.4s)
+exit 0
+```
+
+### All 9 updated existing specs (Chromium + Firefox)
+
+Command: `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-ui.spec.js viewer/test/app-threads.spec.js viewer/test/app-verification-options.spec.js viewer/test/app-handoff.spec.js viewer/test/app-files.spec.js viewer/test/app-files-followup.spec.js viewer/test/app-pictures.spec.js viewer/test/app-try.spec.js viewer/test/app-multi-repo.spec.js`
+
+```text
+Running 378 tests using 2 workers
+  4 skipped
+  374 passed (4.9m)
+exit 0
+```
+
+### Special-thread specs (Chromium)
+
+Command: `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-assistant.spec.js viewer/test/app-project-lead.spec.js`
+
+```text
+Running 24 tests using 2 workers
+  24 passed
+exit 0
+```
+
+### Guide citation verification
+
+```text
+Total thread.* citations: 29, max thread.js line: 1770
+All 29 viewer/pages/thread.{js,css,html}:<line> citations verified against HEAD.
+```
+
+### Visual mockup comparison (`390×844`)
+
+Captured and inspected all 3 phone states against approved v2 mockups (`mockup-phone-header-closed-v2.html`, `mockup-phone-header-menu-open-v2.html`, `mockup-phone-files-open.html`) and posted as `image` cards.
+
+## Known gaps / residual risks
+
+- Accepted Risks recorded in `docs/plans/thread-header-menu/PLAN.md` (three sub-second rare-path races from Review Round 3).
+- `viewer/pages/background.css:7` still references the removed `.head-files` selector (harmless unused selector, outside scope).
+
+## Remediation rounds
+
+*(None yet.)*
