@@ -39,6 +39,12 @@ verified-by:
   - round: 6
     lane: gpt / gpt-6.2-sol
     checks: standard / gpt-6.1-terra (T1, T2, T3, T5, R1-2), standard / claude-sonnet-5-5 (T4), standard / gpt-6-luna (R1-1), standard / gpt-6.2-sol (R2-1, R3-1, R4-1, R5-1)
+  - round: 7
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1, T2, T3, T5, R1-2), standard / claude-sonnet-5-5 (T4), standard / gpt-6-luna (R1-1), standard / gpt-6.2-sol (R2-1, R3-1, R4-1, R5-1, R6-1)
+  - round: 7
+    lane: gpt / gpt-6.2-sol
+    checks: standard / gpt-6.1-terra (T1, T2, T3, T5, R1-2), standard / claude-sonnet-5-5 (T4), standard / gpt-6-luna (R1-1), standard / gpt-6.2-sol (R2-1, R3-1, R4-1, R5-1, R6-1)
 ---
 
 # Completion Report — Dedicated research agent
@@ -185,3 +191,26 @@ Attempt 5 verifiers (`claude / claude-opus-5-5` and `gpt / gpt-6.2-sol`) both re
 Attempt 6 verifiers checked `190e086d4520a566698ba73232efe53a7c666b8a`. Claude (`claude-opus-5-5`) reported `VERDICT: PASS`; GPT (`gpt-6.2-sol`) passed R5-1 (`app-lessons-history.test.js`: 20/20) and all Spec checks and flagged one dropped T5 citation (`viewer/app/agents.js:71,74` in `docs/guide/agents-and-models.md:39`, `CONTRIBUTING.md:52`):
 
 1. **R6-1 (`docs/guide/agents-and-models.md`, `docs/guide/settings.md`, `docs/guide/projects-and-tools.md`):** Restored `viewer/app/agents.js:71,74` along with all remaining valid supporting citations dropped from `7b9a01e8` in T5 (16 citations total, mapped to `HEAD` line numbers). Verified across all 17 `docs/guide/*.md` files comparing `7b9a01e8..HEAD`: 0 out-of-bounds citations, 0 retained unshifted citations, 0 broken `docs/guide/README.md` heading links.
+
+## Pre-push full test run
+
+Attempt 7 verifiers (`claude / claude-opus-5-5` and `gpt / gpt-6.2-sol`) both reported `VERDICT: PASS` on `a8ee4554e98cc86546f191fe29f7b1830cf431e4`.
+
+`bash test-support/full-run.sh` summary (`summary.txt`):
+
+```text
+commit a8ee4554e98cc86546f191fe29f7b1830cf431e4
+suite viewer-browser exit 1 seconds 650
+suite viewer-node exit 0 seconds 186
+suite machine exit 0 seconds 188
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 20
+suite install exit 0 seconds 50
+suite sudo-helper exit 0 seconds 9
+```
+
+### `viewer-browser` failures (2 baseline-confirmed on `main`, 1 transient rerun pass)
+
+1. **`test/app-asides.spec.js:51:1` (`archiving makes all aside controls read-only and hides creation controls`)** and **`test/app-hidden-tabs.spec.js:79:1` (`an aside poll pauses while hidden, and a closed aside is not polled on show`):** Confirmed already failing on `origin/main` at comparison commit `7b9a01e818d46163fe7336e9ae1d6c5e9fbdd426` with the exact same error (`30000ms` timeout, `<nav class="col-list" aria-label="Threads">…</nav> intercepts pointer events`). Neither spec nor aside layout code was modified on this branch.
+2. **`test/background-network.spec.js:218:1` (`failed late save cannot affect a new section visit`):** Untouched on this branch (`git diff 7b9a01e8..HEAD` empty for background code and spec); re-ran `npm --prefix viewer run test:browser -- test/background-network.spec.js` on `a8ee4554e98cc86546f191fe29f7b1830cf431e4` → `10 passed (5.5s)`, exit `0`.
