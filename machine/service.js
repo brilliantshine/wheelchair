@@ -214,7 +214,7 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const PREVIEW_TIMEOUT_MS = 60_000;
 // A session's in-memory copy hashes are dropped when it stops or ends, or after this long without new lines.
 const COPY_HASHES_IDLE_MS = 10 * 60_000;
-const ROLE_CARDS = { lead: ['cards.md', 'cards-lead.md'], 'sub-lead': ['cards.md'], worker: ['cards.md'], mapper: ['cards.md'], designer: ['cards.md'], reviewer: [], verifier: [] };
+const ROLE_CARDS = { lead: ['cards.md', 'cards-lead.md'], 'sub-lead': ['cards.md'], worker: ['cards.md'], mapper: ['cards.md'], designer: ['cards.md'], reviewer: [], verifier: [], researcher: [] };
 const ROLE_REALISM = new Set(['lead', 'sub-lead', 'reviewer', 'verifier']);
 const ROLE_REPO_LAW = new Set(['lead', 'sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'verifier']);
 function composeRolePrompt(input) {
@@ -2115,6 +2115,7 @@ class MachineService {
     return { ok: result.ok, status: result.status, stdout: result.stdout, stderr: result.stderr };
   }
   async git(session, input) {
+    if (session.role === 'researcher') throw Object.assign(new Error('researchers cannot run git write operations'), { status: 403 });
     const operation = input.operation; const args = Array.isArray(input.args) ? input.args.map(String) : [];
     const allowed = new Set(['fetch', 'commit', 'merge', 'cherry-pick', 'revert', 'push', 'pr', 'worktree-remove']);
     if (!allowed.has(operation)) die('unsupported git operation');

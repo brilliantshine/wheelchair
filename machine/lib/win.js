@@ -451,6 +451,7 @@ class WinBridge {
 
   async handle(session, body) {
     if (!this.detected.wsl) throw error(422, NOT_WSL);
+    if (session.role === 'researcher') throw error(403, 'researchers cannot use the Windows bridge');
     if (session.role === 'reviewer' || session.role === 'mapper') throw error(403, 'reviewers and mappers cannot use the Windows bridge');
     this.check(session);
     const op = body?.op;

@@ -2127,3 +2127,33 @@ esac
     const commands = await log(env); assert.match(commands, /git clone https:\/\/github.com\/user\/repo.git/); assert.doesNotMatch(commands, /gh repo clone/); assert.match(commands, /commit.gpgsign=false/); assert.match(commands, /user.name=wheelchair/); assert.match(commands, /gh repo create user\/success --private/); assert.match(commands, /gh repo create user\/push-fail --public/);
   } finally { if (prior === undefined) delete process.env.PROJECT_FAIL; else process.env.PROJECT_FAIL = prior; await env.close(); }
 });
+
+test('researcher git and multi-repo Windows guards run before operations', async () => {
+  const env = await service(await temp()); try {
+    await start(env, { role: 'researcher', role_prompt: 'Research only.', token: 'research-token' });
+    const headers = { 'x-wheelchair-session-token': 'research-token' };
+    const before = await log(env);
+    for (const operation of ['commit', 'fetch', 'pr', 'worktree-remove']) {
+      const result = await api(env, 'POST', '/v1/agent/git', { operation, paths: ['a'], message: 'test' }, headers);
+      assert.deepEqual(result, { status: 403, body: { error: 'researchers cannot run git write operations' } });
+    }
+    assert.equal(await log(env), before);
+    env.instance.sessions['wc-t-researcher'].repos = { primary: { worktree: env.state } };
+    const win = await api(env, 'POST', '/v1/agent/win', { op: 'info', args: [] }, headers);
+    assert.deepEqual(win, { status: 422, body: { error: 'Windows bridge is not supported on multi-repo threads yet' } });
+  } finally { await env.close(); }
+});
+
+test('Codex researcher receives project tools and read-only terminal in both modes', async () => {
+  const env = await service(await temp(), { pane: readyCodex }); try {
+    for (const mode of ['sandboxed', 'unrestricted']) {
+      const worktree = path.join(env.state, `research-${mode}`);
+      await write(path.join(worktree, '.mcp.json'), JSON.stringify({ mcpServers: { local: { command: 'node' } } }));
+      const session = await start(env, { cli: 'codex', role: 'researcher', role_prompt: 'Research only.', thread_id: mode, token: mode, worktree, codex_mode: mode });
+      const argv = argvOf(env, session.name);
+      assert.deepEqual(argv.slice(0, 5), ['codex', '-s', 'read-only', '-a', 'never']);
+      assert.ok(argv.includes('mcp_servers.project_local.command=<redacted>'));
+      assert.equal(env.instance.sessions[session.name].codex_mode, mode);
+    }
+  } finally { await env.close(); }
+});
