@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); if (process.env.WC_SCREENS_DIR) await fs.mkdir(process.env.WC_SCREENS_DIR, { recursive: true }); });
 test.beforeEach(async () => { await ctx.reset(); });
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 test.afterAll(async () => { await ctx?.close(); });
 for (const [size, viewport] of [['phone', {width:390,height:844}], ['desktop', {width:1440,height:900}]]) {
   test.describe(size, () => {
@@ -128,7 +129,6 @@ test('away packages and collapse survive reload', async ({ page }) => {
   await expect(page.locator(`[data-id="${orphan.id}"]`)).toContainText('Part of Remote package · on another machine');
   await page.locator('.package-toggle').click(); await page.reload();
   await expect(page.locator('.package-toggle')).toHaveAttribute('aria-expanded', 'false');
-  await page.screenshot({path:'/tmp/t3-sidebar.png'});
   await page.goto(`${ctx.server.url}/app/thread?id=${parent.id}`);
   await expect(page.locator('.package-roadmap')).toContainText('On another machine');
   await page.goto(`${ctx.server.url}/app/thread?id=${orphan.id}`);
@@ -158,7 +158,6 @@ test('archived packages are ordered and read only', async ({ page }) => {
   await expect(page.locator('.agents-heading')).toContainText('Archived');
   await section.locator('summary').click();
   await expect(section.locator('.agents-entry-title')).toHaveText(['New package','Old package']);
-  await page.screenshot({path:'/tmp/t3-agents.png'});
   await page.locator('.agents-box[data-thread]').first().click();
   await expect(page.getByRole('button', {name:'Open terminal'})).toHaveCount(0);
   await expect(page.locator('#agents-terminal')).toBeHidden();
@@ -167,4 +166,25 @@ test('archived packages are ordered and read only', async ({ page }) => {
   await page.goto(`${ctx.server.url}/app/agents?lead=${newer.id}`);
   await page.locator(`.agents-box[data-thread="${newer.id}"]`).dblclick();
   await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + newer.id));
+});
+
+
+test('member chip waits for coordinator summary before deciding ownership', async ({ page }) => {
+  const coordinator = await ctx.make({ title:'Here coordinator' });
+  const member = await ctx.make({ title:'Member with local coordinator' });
+  await ctx.patch(member.id, t => { t.package_of = coordinator.id; t.package_of_info = { title:'Here coordinator', item_title:'Member with local coordinator', scope:'scope' }; });
+  await signIn(page, ctx);
+  let release;
+  let intercepted;
+  const held = new Promise(resolve => { intercepted = resolve; });
+  const delay = new Promise(resolve => { release = resolve; });
+  await page.route('**/wheelchair/api/threads?view=list', async route => { intercepted(); await delay; await route.continue(); });
+  await page.goto(`${ctx.server.url}/app/thread?id=${member.id}`);
+  await held;
+  const chip = page.locator('#head .package-badge');
+  await expect(chip).toContainText('Part of Here coordinator');
+  await expect(chip).not.toContainText('on another machine');
+  await expect(chip).toHaveJSProperty('tagName', 'SPAN');
+  release();
+  await expect(chip).toHaveJSProperty('tagName', 'A');
 });
