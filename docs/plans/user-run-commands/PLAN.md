@@ -323,6 +323,13 @@ Write these tests and run:
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Starting view reads as if a start is under way when nothing retries | upheld | pending |
+| intent | minor | No way to decline after a 502 even when the machine is reachable again | upheld | pending |
+| intent | minor | Project lead's press refusal lives in `project-lead-actions.js`; S3 does not name it | upheld | pending |
+| mechanics | major | Archive cutoff should count from the latest dispatch, not the first | upheld | pending |
+| mechanics | major | Shell exit is published while a background child in the group keeps running | upheld | pending |
+| mechanics | major | Machine answers other than 400/422/5xx (404 older machine, 401) leave the card `starting` | upheld | pending |
+| mechanics | minor | Protocol heading must be backticked and the protocol test's lead-kind list updated | upheld | pending |
 
 ## Implementation Tasks
 
