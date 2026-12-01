@@ -36,4 +36,4 @@ Source: `machine/lib/win-sync.js:84`, `machine/lib/win-apps.js:340`, `protocol/a
 
 Yes, through WSL2 (untested; macOS Docker Desktop is not covered here). Turn on **Docker Desktop → Settings → Resources → WSL Integration** for your WSL2 distribution so `docker` and `docker compose` work natively inside WSL2, and keep repositories under your Linux home folder (`~/...`). Because each thread gets its own separate working copy (a git worktree), two threads running at once can collide on hardcoded ports or container names unless your Compose setup isolates them. You do not need the Windows bridge just for Docker Desktop. See [Docker Desktop on Windows](../../README.md#docker-desktop-on-windows).
 
-Source: `README.md:117`, `README.md:121`, `README.md:123`, `README.md:125`, `machine/service.js:777`
+Source: `README.md:117`, `README.md:121`, `README.md:122`, `README.md:123`, `README.md:125`, `machine/service.js:777`

@@ -120,7 +120,7 @@ While wheelchair itself runs in WSL2 rather than a container, projects that use 
 
 1. Open **Docker Desktop → Settings → Resources → WSL Integration** and turn it on for your WSL2 distribution. Once enabled, `docker` and `docker compose` work natively inside WSL2.
 2. Keep your project repos under the Linux home folder (`~/...`), not `/mnt/c`.
-3. Watch for shared ports and container names: each thread gets its own separate working copy (a git worktree), so two threads running at once will collide on hardcoded host ports or container names unless your Compose setup isolates them (for example, per-project names or dynamic ports).
+3. Watch for shared ports and container names: each thread gets its own separate working copy (a git worktree), so two threads running at once will collide unless your Compose setup isolates them. Distinct Compose project names isolate generated container names, while explicit `container_name` values and fixed host-port mappings still collide unless you avoid them or use dynamic/configurable ports.
 
 You do not need the Windows bridge just for Docker Desktop; the bridge is only for native Windows desktop apps or `.exe` tools.
 
