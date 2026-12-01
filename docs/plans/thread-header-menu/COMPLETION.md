@@ -124,3 +124,17 @@ Captured and inspected all 3 phone states against approved v2 mockups (`mockup-p
   - `node --check viewer/pages/thread.js` → `exit 0`
   - `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-verification-options.spec.js` → `86 passed, 4 skipped` (Chromium + Firefox, after R2-1)
   - `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-thread-header-menu.spec.js` → `52 passed (33.7s)` (Chromium + Firefox, after R2-2)
+
+### Remediation 3 (from Verification Attempt 3 on `d5acb9e141f0b2389172190d855f3d9591b55e96`)
+
+- **R3-1 (`claude-sonnet-5-5`, merged `0e3307027`):**
+  - **§2 & §6 `.thread-title-line` wrapping, `h1` width, and unclipped PR link (`viewer/pages/thread.css:356-360`):** Replaced Remediation 2's `flex-wrap: nowrap; overflow-x: auto;` and `4em` `h1` override with compact wrapping rules (`.thread-head { padding: 6px 10px; gap: 6px; }`, `.thread-title-line { flex-wrap: wrap; gap: 2px 5px; }`, compact `11px` / `1px 5px` chips/PR link, `.thread-head .meta { margin-top: 2px; line-height: 1.25; }`) while keeping `h1` at line 264's `flex: 1 1 6em`. Live Chromium + Firefox probes confirmed `head: 73px <= 90px` at both `320×568` (`h1: 107-126px`) and `390×844` (`h1: 192-201px`), full PR link (`116-118px`) completely inside `.title-block`, and closed phone header `57px` matching `mockup-phone-header-closed-v2.html`.
+  - **§3 Export refusal feedback when scrolled partway down chat (`viewer/pages/thread.js:457`):** Added `if (!wideScreen.matches) errorEl.scrollIntoView({ block: 'nearest' });` right after `showError(e.message);` in the Export confirm `catch (e)` handler (same line, strictly line-count neutral).
+  - All `docs/guide/` line citations in `viewer/pages/thread.js` (<= 1770) and `viewer/pages/thread.css` (<= 320) remain exact.
+- **R3-2 (`gpt-6.1-terra`, merged `8bdb892d4`):**
+  - Strengthened `viewer/test/app-thread-header-menu.spec.js` at both `320×568` (`minTitle: 100`) and `390×844` (`minTitle: 150`) to assert `#head.offsetHeight <= 90`, `h1` width `>= minTitle`, visible live lead chip inside `.title-block`, and visible PR link (`width >= 60`) fully inside `.title-block`'s bounding box with no horizontal page overflow.
+  - Added Chromium + Firefox regression test `export failure scrolls the error below the header` from `scrollY = 1000` at `390×844`.
+- **Remediation 3 validation:**
+  - `node --check viewer/pages/thread.js` → `exit 0`
+  - `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-verification-options.spec.js` → `92 passed, 4 skipped` (Chromium + Firefox, after R3-1)
+  - `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-thread-header-menu.spec.js` → `56 passed` (Chromium + Firefox, after R3-2)
