@@ -2,7 +2,7 @@
 slug: thread-header-menu
 date: 2026-12-01
 implemented-by: standard (claude-sonnet-5-5), standard (gpt-6.1-terra), light (gpt-6-luna)
-verified-by: []
+verified-by: [claude-opus-5-5, gpt-6.2-sol]
 ---
 
 # Completion Report — Less cramped thread header
@@ -146,3 +146,31 @@ Captured and inspected all 3 phone states against approved v2 mockups (`mockup-p
   - Updated `viewer/test/app-spot-comment.spec.js:73-78` to scroll `.spot-layer`'s bottom edge 8px clear of `.spot-box` and assert `document.elementFromPoint(corner.x, corner.y)` hits `.spot-layer` before clicking, keeping all x/y assertions unchanged. `viewer/pages/thread.css` was left unchanged (no `docs/guide/` line-citation shift).
 - **Remediation 4 validation:**
   - `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-spot-comment.spec.js viewer/test/app-thread-header-menu.spec.js` → `104 passed (1.0m)` (Chromium + Firefox, after R4-1)
+
+## Verification & Pre-push Full Run
+
+- **Verification Attempt 5 (on `0620688bbf081ea98c2e62bedeedb6b23df94be6`):**
+  - `wc-a5a94c94455a-verifier-9` (`claude-opus-5-5`): **PASS** (`48 passed` on `app-spot-comment.spec.js`, `454 passed / 4 skipped` on Spec §8, all 3 mockups at `390×844` and all `docs/guide/` `Source:` citations verified).
+  - `wc-a5a94c94455a-verifier-10` (`gpt-6.2-sol`): **PASS** (`48 passed` on `app-spot-comment.spec.js`, `454 passed / 4 skipped` on Spec §8, all 3 mockups at `390×844` in Chromium and Firefox verified).
+- **Rare paths accepted during verification:** 1 (`verification-4` in `PLAN.md` Accepted Risks: `320×568` package-member thread simultaneously displaying live lead chip + `Part of …` chip + PR link + optional `archived` badge wrapping to `93px`–`113px` with zero horizontal overflow).
+- **Pre-push full run (`bash test-support/full-run.sh /tmp/wc-a5a94c94455a-full-run-2`):**
+
+```text
+commit 0620688bbf081ea98c2e62bedeedb6b23df94be6
+suite viewer-browser exit 1 seconds 633
+suite viewer-node exit 0 seconds 132
+suite machine exit 0 seconds 180
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 20
+suite install exit 0 seconds 51
+suite sudo-helper exit 0 seconds 9
+```
+
+- **Notes on `viewer-browser` (`2193 passed, 43 skipped, 4 failed`):**
+  - Confirmed baseline failures on merge-base `69dc43d49aa6ba6d85d09eb05460b6cb9bb76ccc` (reproduced with identical `<nav class="col-list" aria-label="Threads"> intercepts pointer events` error in a detached worktree at `69dc43d49`):
+    - `[chromium] › test/app-asides.spec.js:51:1 › archiving makes all aside controls read-only and hides creation controls`
+    - `[chromium] › test/app-hidden-tabs.spec.js:79:1 › an aside poll pauses while hidden, and a closed aside is not polled on show`
+  - Transient unrelated full-run flakes (both passed in full run 1 on `eeaf708f5` and passed immediately on targeted re-run `3 passed (2.9s)`):
+    - `[chromium] › test/background-network.spec.js:101:1 › native candidate completion cannot replace newer candidate or Remove`
+    - `[firefox] › test/browser.spec.js:2442:1 › legacy verdict fields have no visual effect` (`route.fetch: connect ECONNREFUSED`)
