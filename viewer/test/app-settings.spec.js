@@ -795,6 +795,17 @@ test.describe('categories', () => {
     await expect(page.locator('.lessons-edit h2')).toHaveText('Lessons learned · Mapper');
   });
 
+  test("the researcher lesson address opens the researcher's editor", async ({ page }) => {
+    await openPage(page, context, '/app/settings#models');
+    await goTo(page, 'behavior/lessons/researcher');
+    await expect(view(page, 'behavior')).toBeVisible();
+    await expect(page.locator('.lessons-edit h2')).toHaveText('Lessons learned · Researcher');
+    await openPage(page, context, '/app/settings#behavior/lessons/researcher');
+    await page.reload();
+    await expect(page.locator('.lessons-edit h2')).toHaveText('Lessons learned · Researcher');
+    await expect(page.locator('.lessons-edit')).toContainText('No lessons for researchers right now.');
+  });
+
   test('on a phone no hash lists the categories, and ‹ Settings returns to the list', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openPage(page, context, '/app/settings');
@@ -1125,6 +1136,23 @@ test.describe('one place for sign-in, usage and each draft', () => {
     await expect(page.locator('.balancing')).toContainText('Held back when GPT runs short');
     await expect(page.locator('#bal-leave')).toHaveValue('33');
     expect(Object.keys(saved[0]).sort()).toEqual(['held_back', 'leave', 'margin', 'notify_below', 'save_for_leads', 'within']);
+  });
+
+  test('the Researchers tick saves held_back.researcher and leaves the other roles alone', async ({ page }) => {
+    await openPage(page, context, '/app/settings#usage');
+    const box = page.getByRole('checkbox', { name: 'Researchers', exact: true });
+    const before = (await settings(page)).held_back;
+    expect(before.researcher).toBe(true);
+    await expect(box).toBeChecked();
+    await box.uncheck();
+    await page.locator('#bal-save').click();
+    await expect.poll(async () => (await settings(page)).held_back).toEqual({ ...before, researcher: false });
+    await page.reload();
+    await expect(box).not.toBeChecked();
+    // put the default back
+    await box.check();
+    await page.locator('#bal-save').click();
+    await expect.poll(async () => (await settings(page)).held_back).toEqual(before);
   });
 
   test('opening Usage and balancing re-reads the reserved provider and keeps what was typed', async ({ page }) => {
@@ -1498,7 +1526,7 @@ test.describe('Models: tiers, ladders and notices', () => {
     for (const provider of ['kimi', 'openrouter']) await call(page, `/settings/harnesses/${provider}`, { enabled: false });
     await call(page, '/settings/balancing', { lead_order: ['claude', 'gpt', 'any'], worker_order: ['gpt', 'claude', 'gemini'] });
   }
-  const open = async (page) => { await page.goto(`${own.server.url}/app/settings#models`); await page.reload(); await expect(page.locator('.m-agent')).toHaveCount(10); };
+  const open = async (page) => { await page.goto(`${own.server.url}/app/settings#models`); await page.reload(); await expect(page.locator('.m-agent')).toHaveCount(11); };
   const row = (page, role) => page.locator(`.m-agent[data-row="${role}"]`);
   const preview = (page, role) => row(page, role).locator('.m-preview');
   const disclosure = (page, role) => row(page, role).locator('details.m-order');
@@ -1506,10 +1534,10 @@ test.describe('Models: tiers, ladders and notices', () => {
   const items = (list) => list.locator('li > span');
   const orders = async (page) => (await settings(page)).provider_orders;
 
-  test('ten roles in order, each tier saving at once with its model preview following', async ({ page }) => {
+  test('eleven roles in order, each tier saving at once with its model preview following', async ({ page }) => {
     await seed(page);
     await open(page);
-    await expect(page.locator('.m-agent .m-role')).toHaveText(['Leads', 'Sub-leads', 'Plan reviewers', 'Checker', 'Code mapping', 'Mockups', 'Scout', 'Scout for bigger changes', 'Personal assistant', 'Project leads']);
+    await expect(page.locator('.m-agent .m-role')).toHaveText(['Leads', 'Sub-leads', 'Plan reviewers', 'Checker', 'Code mapping', 'Mockups', 'Research', 'Scout', 'Scout for bigger changes', 'Personal assistant', 'Project leads']);
     await expect(page.locator('[data-block="agents"] .m-box > *').nth(4)).toContainText('Reviewers and checkers');
     await expect(row(page, 'scout')).toContainText("Runs on the lead's or sub-lead's provider");
     await expect(row(page, 'scout-heavy')).toContainText("Runs on the sub-lead's provider");
@@ -1519,7 +1547,7 @@ test.describe('Models: tiers, ladders and notices', () => {
     // The preview follows the role's ladder order: Lead for Leads, Worker for the reviewers.
     await expect(preview(page, 'lead')).toHaveText(new RegExp(`^Claude: ${models.claude.heavy.model}.* · GPT: ${models.gpt.heavy.model}.* · Antigravity: `));
     await expect(preview(page, 'reviewer')).toHaveText(new RegExp(`^GPT: ${models.gpt.heavy.model}`));
-    for (const [role, title] of [['lead', 'Leads'], ['sub-lead', 'Sub-leads'], ['reviewer', 'Plan reviewers'], ['verifier', 'Checker'], ['mapper', 'Code mapping'], ['designer', 'Mockups'], ['scout', 'Scout'], ['scout-heavy', 'Scout for bigger changes'], ['assistant', 'Personal assistant'], ['project-lead', 'Project leads']]) {
+    for (const [role, title] of [['lead', 'Leads'], ['sub-lead', 'Sub-leads'], ['reviewer', 'Plan reviewers'], ['verifier', 'Checker'], ['mapper', 'Code mapping'], ['designer', 'Mockups'], ['researcher', 'Research'], ['scout', 'Scout'], ['scout-heavy', 'Scout for bigger changes'], ['assistant', 'Personal assistant'], ['project-lead', 'Project leads']]) {
       const before = (await settings(page)).other_agents[role];
       const next = before === 'critical' ? 'Light' : 'Critical';
       await tier(page, title, next).click();
@@ -1537,6 +1565,22 @@ test.describe('Models: tiers, ladders and notices', () => {
     await call(page, '/settings/preferences', { provider_orders: { mapper: ['claude'] } });
     await open(page);
     await expect(preview(page, 'mapper')).toHaveText('No provider set for this tier');
+  });
+
+  test('Research defaults to Light and the Worker order, and saves a new tier and order', async ({ page }) => {
+    await seed(page);
+    await open(page);
+    await expect(row(page, 'researcher').locator('.m-role')).toHaveText('Research');
+    await expect(tier(page, 'Research', 'Light')).toHaveAttribute('aria-checked', 'true');
+    await expect(disclosure(page, 'researcher').locator('summary')).toContainText('Default: Worker');
+    await tier(page, 'Research', 'Standard').click();
+    await expect.poll(async () => (await settings(page)).other_agents.researcher).toBe('standard');
+    await disclosure(page, 'researcher').locator('summary').click();
+    await mode(page, 'researcher', 'Default: Lead').click();
+    await expect.poll(async () => (await orders(page)).researcher).toBe('lead');
+    await open(page);
+    await expect(tier(page, 'Research', 'Standard')).toHaveAttribute('aria-checked', 'true');
+    await expect(disclosure(page, 'researcher').locator('summary')).toContainText('Default: Lead');
   });
 
   test('a refused tier or ladder save puts the choice back and says why on its row', async ({ page }) => {

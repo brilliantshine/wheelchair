@@ -261,6 +261,7 @@ class ScreenManager {
   }
   async handle(session, body) {
     if (session.role === 'reviewer') throw error(403, 'reviewers cannot use screens');
+    if (session.role === 'researcher') throw error(403, 'researchers cannot use screens');
     if (process.platform !== 'linux') throw error(422, 'screens only work on Linux machines for now');
     const op = body?.op, parsed = parseOp(op, body?.args);
     const prior = this.queues.get(session.name) || Promise.resolve();

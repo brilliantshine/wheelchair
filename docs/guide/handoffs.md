@@ -18,13 +18,13 @@ Source: `viewer/app/handoff.js:99`, `viewer/app/handoff.js:108`, `viewer/app/han
 
 Import a handoff from the New thread screen. Choose **Import a handoff** there, then choose a machine, project and file. The project's GitHub origin must match the file, and the branch must contain the exported work and agree with the file's stage; for a package coordinator, the stopping point is `package` rather than a plan stage.
 
-Source: `viewer/app/handoff-import.js:43`, `viewer/app/handoff-ops.js:107`, `viewer/pages/new.html:49`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/app/handoff-import.js:43`
+Source: `viewer/pages/new.js:917`, `viewer/pages/new.js:923`, `viewer/pages/new.html:49`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/app/handoff-import.js:43`
 
 ### What does “On another machine” mean in a package?
 
 It means that part is not owned by this app on this machine. Its package link stays visible, but the coordinator cannot act on it here. The hub checks GitHub and counts the part as finished once its pull request merges. Parts on another machine do not prevent you from archiving the coordinator.
 
-Source: `viewer/app/packages.js:12`, `viewer/app/packages.js:31`, `viewer/app/packages.js:79`, `viewer/pages/threads.js:92`, `viewer/app/threads.js:271`, `viewer/app/threads.js:671`, `viewer/app/threads.js:679`
+Source: `viewer/app/packages.js:12`, `viewer/app/packages.js:31`, `viewer/app/packages.js:79`, `viewer/pages/threads.js:117`, `viewer/pages/threads.js:118`, `viewer/app/threads.js:271`, `viewer/app/threads.js:671`, `viewer/app/threads.js:679`
 
 ### What if I already have the thread?
 
@@ -36,10 +36,10 @@ Source: `viewer/app/handoff-import.js:52`, `viewer/app/handoff-import.js:58`, `v
 
 Yes, if nobody has picked it up. The original is marked handed off and frozen, so work cannot continue there; you can download its file again or press **Undo hand-off** to continue.
 
-Source: `viewer/app/handoff.js:124`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:269`, `viewer/app/handoff-ops.js:67`, `viewer/pages/thread.js:416`
+Source: `viewer/app/handoff.js:124`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:269`, `viewer/app/handoff-ops.js:67`, `viewer/pages/thread.js:421`
 
 ### What is the claim commit?
 
 A claim commit is an empty Git save that Import or Undo pushes to the branch to show who holds the work. If you take the branch by hand without wheelchair, push an empty commit named `handoff: picked up <time>` too.
 
-Source: `viewer/app/handoff-ops.js:56`, `viewer/app/handoff-ops.js:61`, `machine/service.js:2442`
+Source: `viewer/app/handoff-ops.js:56`, `viewer/app/handoff-ops.js:61`, `machine/service.js:2443`

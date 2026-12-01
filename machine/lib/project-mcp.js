@@ -6,7 +6,7 @@ const fsc = require('node:fs').constants;
 const { windowsTarget } = require('./win-mark');
 
 const DUPLICATE_HEADERS = Symbol('duplicate headers');
-const TOOL_ROLES = new Set(['lead', 'sub-lead', 'worker', 'verifier']);
+const TOOL_ROLES = new Set(['lead', 'sub-lead', 'worker', 'verifier', 'researcher']);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 // How a server is named in a skip line: bare when it is a plain name, JSON-quoted otherwise, so a
 // name with control characters or spaces cannot break the line's text.

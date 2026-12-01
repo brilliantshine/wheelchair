@@ -6,7 +6,7 @@ These optional helpers answer in their own threads, conversations for working wi
 
 Turn these helpers on in **Settings → Assistant and project leads**. Turn on **Personal assistant** or **Project leads**. A project lead starts when you first message it.
 
-Source: `viewer/pages/settings.js:1357`, `viewer/pages/settings.js:1359`
+Source: `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1360`
 
 ### What can the personal assistant do?
 

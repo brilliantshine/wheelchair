@@ -12,7 +12,7 @@ Source: `viewer/pages/new.js:511`, `viewer/pages/new.js:518`, `viewer/pages/new.
 
 The Ready check tests whether the thread's provider, the AI service, is left out, the machine service is reachable and current, and the thread's agent program is installed and signed in. The approval card's **Re-check** runs it again; **Start building** also rechecks it.
 
-Source: `viewer/app/ready.js:32`, `viewer/app/ready.js:35`, `viewer/app/ready.js:40`, `viewer/app/ready.js:48`, `viewer/app/ready.js:55`, `viewer/app/ready.js:63`, `protocol/app/cards-lead.md:81`, `protocol/app/cards-lead.md:82`
+Source: `viewer/app/ready.js:32`, `viewer/app/ready.js:35`, `viewer/app/ready.js:40`, `viewer/app/ready.js:48`, `viewer/app/ready.js:55`, `viewer/app/ready.js:63`, `protocol/app/cards-lead.md:91`, `protocol/app/cards-lead.md:92`
 
 ### Can I use a Mac?
 

@@ -6,7 +6,7 @@ A thread is a place to describe work and follow it through to a pull request, a 
 
 A thread has its own worktree, a separate checkout of the project, and branch, a separate line of changes. Choose a project and machine and describe your request. A project with several repositories has a checkout for each; see [multi-repo projects](multi-repo.md).
 
-Source: `machine/service.js:776`, `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:42`, `protocol/app/repo-law.md:3`
+Source: `machine/service.js:777`, `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:42`, `protocol/app/repo-law.md:3`
 
 ### How does the lead choose between a small fix and a planned feature?
 
@@ -18,7 +18,7 @@ Source: `protocol/app/lead.md:201`, `protocol/app/lead.md:223`
 
 You agree on the idea, answer design questions, review the plan and decide when to start building. A mapper, an agent that examines the project, investigates while you discuss the idea; the lead confirms the goal before design questions. Independent reviewers examine the plan, and you can discuss objections before pressing **Start building**. A sub-lead, an agent coordinating the build, directs workers, agents that implement tasks; the result is checked and the lead opens a pull request. See [plan modes](plan-modes.md), [review and verification](review-and-verification.md), and [pull requests](pull-requests.md).
 
-Source: `protocol/app/lead.md:254`, `protocol/app/lead.md:275`, `protocol/app/lead.md:285`, `protocol/app/lead.md:362`, `protocol/app/lead.md:483`, `protocol/app/lead.md:493`, `protocol/app/lead.md:510`, `protocol/app/lead.md:552`
+Source: `protocol/app/lead.md:277`, `protocol/app/lead.md:292`, `protocol/app/lead.md:302`, `protocol/app/lead.md:379`, `protocol/app/lead.md:500`, `protocol/app/lead.md:510`, `protocol/app/lead.md:527`, `protocol/app/lead.md:569`
 
 ### How do I find my way around the app?
 
@@ -28,7 +28,7 @@ Select text in a lead's message and choose **Ask about this**, **Say it simpler*
 
 A project's **Work** tab lists features by stage; **Settings** holds its verification default and Project tools, and the project page lists machines. **Agents** lists sessions and opens their browser terminals. See [projects and tools](projects-and-tools.md) and [agents](agents-and-models.md).
 
-Source: `viewer/pages/nav.js:100`, `viewer/pages/projects.js:16`, `viewer/app/views.js:147`, `viewer/app/views.js:148`, `viewer/pages/thread.js:1676`, `viewer/pages/aside.js:63`, `viewer/pages/aside.js:68`, `viewer/pages/aside.js:84`, `viewer/pages/aside.js:96`, `viewer/pages/thread.js:682`, `viewer/pages/thread.js:1617`, `viewer/pages/projects.html:36`, `viewer/pages/projects.html:43`, `viewer/pages/agents.js:160`, `viewer/pages/agents.js:176`, `viewer/pages/agents.js:254`, `viewer/pages/agents.js:34`, `viewer/pages/projects.html:87`, `viewer/pages/projects.js:275`
+Source: `viewer/pages/nav.js:100`, `viewer/pages/projects.js:16`, `viewer/app/views.js:147`, `viewer/app/views.js:148`, `viewer/pages/thread.js:1688`, `viewer/pages/aside.js:63`, `viewer/pages/aside.js:68`, `viewer/pages/aside.js:84`, `viewer/pages/aside.js:96`, `viewer/pages/thread.js:687`, `viewer/pages/thread.js:1629`, `viewer/pages/projects.html:36`, `viewer/pages/projects.html:43`, `viewer/pages/agents.js:160`, `viewer/pages/agents.js:178`, `viewer/pages/agents.js:272`, `viewer/pages/agents.js:34`, `viewer/pages/projects.html:87`, `viewer/pages/projects.js:275`
 
 ### Does the thread list remember collapsed packages?
 
@@ -50,10 +50,10 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:43`, `protocol/app/mapper.md:61`, `protocol/app/mapper.md:62`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:275`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:87`, `protocol/templates/PLAN.md:124`, `protocol/app/sub-lead.md:269`, `protocol/app/sub-lead.md:271`, `protocol/app/sub-lead.md:368`, `protocol/app/lead.md:280`, `protocol/app/lead.md:302`, `protocol/app/lead.md:478`, `protocol/app/lead.md:513`, `protocol/app/sub-lead.md:274`, `protocol/app/lead.md:552`, `protocol/app/lead.md:176`, `protocol/app/sub-lead.md:249`
+Source: `protocol/app/mapper.md:43`, `protocol/app/mapper.md:61`, `protocol/app/mapper.md:62`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:292`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:87`, `protocol/templates/PLAN.md:124`, `protocol/app/lead.md:1185`, `protocol/app/sub-lead.md:271`, `protocol/app/sub-lead.md:273`, `protocol/app/sub-lead.md:370`, `protocol/app/lead.md:297`, `protocol/app/lead.md:319`, `protocol/app/lead.md:495`, `protocol/app/lead.md:530`, `protocol/app/sub-lead.md:276`, `protocol/app/lead.md:569`, `protocol/app/lead.md:176`, `protocol/app/sub-lead.md:251`
 
 ### What if the lead stops or I am finished with a thread?
 
-When the lead is no longer live and the thread is eligible, **Restart lead** starts a replacement that picks up from the plan files and thread context. **Archive** stops the thread’s sessions and removes it from active lists. For ordinary worktrees, it attempts to commit changes, including a merge in progress, then removes the worktree if clean. It keeps worktrees with a rebase in progress or where a commit, status check or removal fails. A verifier’s separate checkout with changes is kept without committing them. A pending session or rebase can prevent archive from finishing; retry after resolving it.
+When the lead is no longer live and the thread is eligible, **Restart lead** starts a replacement that picks up from the plan files and thread context. **Archive** stops the thread’s sessions and removes it from active lists. For ordinary worktrees, it attempts to commit changes, including a merge in progress, then removes the worktree if clean. It keeps worktrees with a rebase in progress or where a commit, status check or removal fails. Stopping a verifier force-removes its separate checkout without committing changes. A pending session or rebase can prevent archive from finishing; retry after resolving it.
 
-Source: `viewer/pages/thread.js:777`, `viewer/pages/thread.js:784`, `protocol/app/lead.md:1085`, `viewer/pages/thread.js:373`, `viewer/app/threads.js:285`, `viewer/app/threads.js:289`, `viewer/app/threads.js:294`, `viewer/app/threads.js:312`, `viewer/pages/projects.js:564`, `machine/service.js:1775`, `machine/service.js:1802`, `machine/service.js:1804`, `machine/service.js:1807`, `machine/service.js:1814`, `machine/service.js:1817`, `machine/service.js:1819`, `machine/service.js:1822`, `machine/service.js:1825`
+Source: `viewer/pages/thread.js:783`, `viewer/pages/thread.js:790`, `protocol/app/lead.md:1109`, `viewer/pages/thread.js:378`, `viewer/app/threads.js:292`, `viewer/app/threads.js:294`, `viewer/app/threads.js:307`, `viewer/app/threads.js:320`, `viewer/app/threads.js:327`, `viewer/pages/threads.js:162`, `viewer/app/views.js:35`, `machine/service.js:1725`, `machine/service.js:1727`, `machine/service.js:1730`, `machine/service.js:1785`, `machine/service.js:1807`, `machine/service.js:1810`, `machine/service.js:1814`, `machine/service.js:1819`, `machine/service.js:1822`, `machine/service.js:1825`
