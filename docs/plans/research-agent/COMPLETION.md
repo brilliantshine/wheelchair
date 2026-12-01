@@ -2,7 +2,13 @@
 slug: research-agent
 date: 2026-12-01
 implemented-by: standard / gpt-6.1-terra (T1, T2, T3, T5), standard / claude-sonnet-5-5 (T4)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1, T2, T3, T5), standard / claude-sonnet-5-5 (T4)
+  - round: 1
+    lane: gpt / gpt-6.2-sol
+    checks: standard / gpt-6.1-terra (T1, T2, T3, T5), standard / claude-sonnet-5-5 (T4)
 ---
 
 # Completion Report — Dedicated research agent
@@ -108,4 +114,10 @@ Index heading check complete.
 
 ## Remediation rounds
 
-None yet.
+### Remediation 1
+
+Attempt 1 verifiers checked `becd3651ec2ce0a16b50e1412a2a81139794562b`: Claude (`claude-opus-5-5`) reported `VERDICT: PASS`; GPT (`gpt-6.2-sol`) reported `VERDICT: FAIL` with 3 gaps:
+
+1. **Rare path (`connectors/codex/hub.js:47` empty Codex turn after earlier interrupted turn):** Judged a rare path under `realism.md` and recorded in `PLAN.md` Accepted Risks (`verification-1`).
+2. **R1-1 (`protocol/app/lead.md:1106`, `protocol/app/sub-lead.md:172`):** Scoped restart instructions so each replacement role waits for and stops only still-live researchers started by its own dead role (zero line shift). Re-ran `node --test viewer/test/protocol-rules.test.js` → 56 pass, 0 fail.
+3. **R1-2 (`docs/guide/*.md` — `CONTRIBUTING.md:43`):** Updated all branch-shifted `Source:` line references across 12 affected guide files (`asides-diagrams-mockups.md`, `assistant-and-project-lead.md`, `handoffs.md`, `multi-repo.md`, `plan-modes.md`, `pull-requests.md`, `recipes.md`, `review-and-verification.md`, `settings.md`, `stubs.md`, `sudo.md`, `threads.md`). Verified 0 out-of-bounds citations, 0 remaining branch shifts, and 0 broken `docs/guide/README.md` heading links.
