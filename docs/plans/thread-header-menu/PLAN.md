@@ -30,6 +30,7 @@ get buried as this file grows.
 | 5 | On phones (`< 900px`), move all 5 action controls (`Open in terminal`, `Verification`, `Agents`, `Export`, `Archive`) into the header menu (with an amber dot on the menu button when Verification is `Quick` or `Skip`), and move the phone `Files` button into the header row beside the menu button. | Reclaims both the two extra button rows and the separate Files row below the header. | user |
 | 6 | Phone `Files` button shows just `Files` (no count) and opens a scrollable overlay sheet/popup (similar to the assistant popup) visible at any scroll position instead of expanding inline at the top of the chat; opening `Files` closes the action menu and vice versa. | Collin doesn't need the count and wants to view files from anywhere in the thread without scrolling back to the top. | user |
 | 7 | Agreed phone mockups (v2 headers + scrollable Files sheet): `docs/plans/thread-header-menu/artifacts/mockup-phone-header-closed-v2.html`, `docs/plans/thread-header-menu/artifacts/mockup-phone-header-menu-open-v2.html`, and `docs/plans/thread-header-menu/artifacts/mockup-phone-files-open.html`. | Collin approved the v2 phone mockups with count-free `Files` button and scrollable Files sheet. | user |
+| 8 | On phones (`< 900px`), when "Your copy" needs attention, `#files-toggle` keeps the short `Files` label with `needs-you` amber styling, a small amber dot, `aria-label="Files · Your copy needs you"`, and `title="Your copy needs you"` instead of appending `· Your copy needs you` text inline; full status text stays inside the Files sheet. | Appending the full status text would break the compact single-row phone header at `320–390px`, while the amber dot + accessible label matches the approved Verification indicator pattern. | review-round-1 |
 
 ## Spec
 
@@ -41,52 +42,60 @@ get buried as this file grows.
 
 ### 1. Viewport scope and desktop preservation
 
-- **Desktop (`min-width: 900px`)**: Unchanged. Inline header action controls (`Open in terminal`, `Verification`, `Agents`, `Export`, `Archive`), inline export/archive confirmations, `.verify-error`, and the right-hand `#files` sidebar behave identically to before. `#head-menu-toggle`, the phone popover styling, `#files-toggle`, and `#files-sheet` are hidden on desktop (`display: none`).
-- **Phones / narrow screens (`max-width: 899px`)**: Compact sticky header with a floating action menu popover and a scrollable `Files` overlay sheet.
-- **Resizing across `900px`**: When `wideScreen` (`matchMedia('(min-width: 900px)')`) changes to `true` (desktop), close both the phone action menu (`menuOpen = false`) and the phone Files sheet (`setPanel(false)`), and run `mountCopy()` so "Your copy" moves cleanly to `#files` (and back to `#files-panel` when crossing to `< 900px`).
+- **Desktop (`min-width: 900px`)**: Unchanged. Inline header action controls (`Open in terminal`, `Verification`, `Agents`, `Export`, `Archive`), inline export/archive confirmations, `.verify-error`, `stub` / `archived` badges, single-repo `Pull request #N` link, and the right-hand `#files` sidebar keep their exact current DOM placement, wrapping, and sticky header height. `#head-menu-toggle`, the phone popover styling, phone-only menu helpers/headings, `#files-toggle`, and `#files-sheet` are hidden on desktop (`display: none`).
+- **Phones / narrow screens (`max-width: 899px`)**: Compact single-row sticky header with a floating action menu popover and a scrollable `Files` modal overlay sheet.
+- **Resizing across `900px`**: When `wideScreen` (`matchMedia('(min-width: 900px)')`) changes, close both the phone action menu (`setMenuOpen(false)`) and the phone Files sheet (`setPanel(false)`), call `renderHead()` (so badges/PR link move between `.head-actions` on desktop and `.thread-title-line` on phone), and call `mountCopy()` (so "Your copy" moves cleanly between `#files` and `#files-panel`).
 
 ### 2. Compact phone header (`#head` at `max-width: 899px`)
 
-- **Structure of `#head`**:
-  - Left: Back link (`a.back`, `‹`, `aria-label="Back to threads"`).
-  - Middle (`.title-block`):
-    - `.thread-title-line`: Thread `h1`, live lead chip (`a.lead-chip` or `span.lead-chip`), `Package` badge, `Part of ...` package parent chip, and (for ordinary threads) `stub` badge, `archived` badge, and single-repo `Pull request #N` link (`prLink`). Keeping badges and the PR link in `.title-block` / `.head-badges` ensures they stay visible on phones without opening the menu, and still appear in `#head` on desktop.
+- **Single-row phone flex layout (`max-width: 899px`)**:
+  - `.thread-head` uses `flex-wrap: nowrap; align-items: center; gap: 8px; padding: 8px 12px;` (removing the old `.head-actions { display: contents; }` / `order` wrapping rules and `.title-block { flex: 1 1 55%; }`).
+  - Left: Back link (`a.back`, `‹`, `aria-label="Back to threads"`, `flex: none`).
+  - Middle (`.title-block`, `flex: 1 1 0; min-width: 0;`):
+    - `.thread-title-line`: Thread `h1`, live lead chip (`a.lead-chip` or `span.lead-chip`), `Package` badge, `Part of ...` package parent chip. On phones (`!wideScreen.matches`), `renderHead()` also places the `stub` badge, `archived` badge, and single-repo `Pull request #N` link (`prLink`) in `.thread-title-line` so they stay visible without opening the menu. On desktop (`wideScreen.matches`), `renderHead()` keeps those three items at the start of `.head-actions` exactly as today.
     - `.meta`: Single swipeable mono line (`white-space: nowrap; overflow-x: auto; scrollbar-width: none;`) as today.
     - `.mr-chips`: Multi-repo chips when present, as today.
-  - Right (`.head-phone-controls`, visible only at `max-width: 899px`, `display: none` at `min-width: 900px`):
-    - **`Files` button (`#files-toggle`)**: Persistent `<button type="button" id="files-toggle" class="btn small" aria-controls="files-panel" aria-expanded="false">` mounted inside `.head-phone-controls` (removing the old `#head-files` wrapper row below `#head` from `viewer/pages/thread.html`).
+  - Right (`.head-phone-controls`, `flex: none; display: flex; align-items: center; gap: 6px;` at `max-width: 899px`; `display: none` at `min-width: 900px`):
+    - **`Files` button (`#files-toggle`)**: Persistent `<button type="button" id="files-toggle" class="btn small" aria-controls="files-sheet" aria-expanded="false">` mounted inside `.head-phone-controls` (removing the old `#head-files` wrapper row below `#head` from `viewer/pages/thread.html`).
       - Hidden (`hidden = true`) when `filesCount() === 0 && !phoneCopy` (and always hidden on `special(t)` threads via existing CSS + `mountCopy()`).
       - Visible text is always `Files` (no count).
-      - Minimum touch target height `44px` on phone (`min-height: 44px`).
-      - When `phoneCopy && copyNeedsYou()` is true: toggles class `needs-you` (amber border/text + small amber dot inside/beside label) and sets `aria-label="Files · Your copy needs you"` and `title="Your copy needs you"`; otherwise clears `aria-label` (so accessible name is `Files`) and `title`.
+      - Minimum touch target height `44px` on phone (`min-height: 44px; white-space: nowrap;`).
+      - When `phoneCopy && copyNeedsYou()` is true: toggles class `needs-you` (amber border/text + small amber dot `<span class="menu-dot amber" aria-hidden="true"></span>`) and sets `aria-label="Files · Your copy needs you"` and `title="Your copy needs you"`; otherwise removes the dot, clears `aria-label` (so accessible name is `Files`), and clears `title`.
     - **Action menu button (`#head-menu-toggle`)**: Rendered inside `.head-phone-controls` for ordinary threads (`!special(t)`) whenever `.head-actions` has at least one control. Not rendered on `special(t)` (assistant / project lead) threads.
-      - Button displays `⋯` (`\u22ef` or `\u2026` styled clearly) with `class="btn small head-menu-toggle"`, `aria-haspopup="true"`, `aria-controls="head-menu"`, `aria-expanded="true|false"`, minimum `44px × 44px` touch target on phone.
-      - Non-default verification indicator: when `t.effective_verification === 'quick' || t.effective_verification === 'skip'`, renders a small amber dot `<span class="menu-dot amber" aria-hidden="true"></span>` on the button and sets `aria-label="Thread actions · Verification: Quick"` (or `Skip`) and matching `title`; otherwise `aria-label="Thread actions"` and `title="Thread actions"`.
-- **Single-header height**: `#head` no longer wraps action buttons into 2–3 rows on phones. Neither opening the action menu nor opening the Files sheet changes `#head`'s `offsetHeight` or `--head-h`, so `#dead`, `#pinned`, and chat scroll position never jump.
+      - Uses disclosure semantics (not ARIA menu): `class="btn small head-menu-toggle"`, `aria-controls="head-menu"`, `aria-expanded="true|false"`, no `aria-haspopup`, displaying `⋯` (`\u22ef`), minimum `44px × 44px` touch target on phone.
+      - Non-default verification indicator: when `t.effective_verification === 'quick' || t.effective_verification === 'skip'`, renders `<span class="menu-dot amber" aria-hidden="true"></span>` on the button and sets `aria-label="Thread actions · Verification: Quick"` (or `Skip`) and matching `title`; otherwise `aria-label="Thread actions"` and `title="Thread actions"`.
+- **Single-header height**: `#head` stays on a single row even at `320px` width (no wrapping of Back, title, Files, and menu toggle). Neither opening `#head-menu` nor opening `#files-sheet` changes `#head`'s `offsetHeight`, `--head-h`, or `#pinned`'s `top` offset, so chat scroll position never jumps.
 
 ### 3. Floating action menu popover (`#head-menu` at `max-width: 899px`)
 
 - **Single DOM container, responsive presentation**:
-  - `.head-actions` carries `id="head-menu"` and holds the 5 thread action controls: `Open in terminal` (when `lead && !t.archived`), `Verification` (`#verification` select), `Agents`, `Export` (`.export-action` with inline export confirmation), `Archive` (with inline archive confirmation when `!t.archived`), and `.verify-error` (`role="alert"`).
-  - At `min-width: 900px`: `.head-actions` renders inline in `#head` exactly as today (no popover chrome, always visible).
+  - `.head-actions` carries `id="head-menu"` (and `tabindex="-1"` so it can hold temporary focus during Verification saves) and holds the 5 thread action controls:
+    1. `Open in terminal` (when `lead && !t.archived`)
+    2. `Verification` (`.verify-menu-group` wrapping a phone-only `<label class="menu-only" for="verification">Verification</label>`, `#verification` select, and a phone-only `<div class="menu-helper menu-only">` displaying `select.title`, e.g. `Set for this thread` / `Inherited from the project's default` / lock reason)
+    3. `Agents`
+    4. `Export` (`.export-action` with inline export confirmation; when Export is disabled and a reason exists — `isMulti(t) ? EXPORT_MULTI : t.export?.reason` — also renders `<div class="export-menu-reason menu-only">` inline below the disabled Export button so touch users see why Export is disabled even while the popover covers `#export-reason`)
+    5. `Archive` (when `!t.archived`; when `archiveAsk` is true, renders a phone-only `<div class="archive-title menu-only">Archive thread?</div>` above the existing confirmation note `Stops its sessions and removes the worktree.` when `!stubless` and the `Confirm archive` / `Cancel` buttons)
+    6. `.verify-error` (`role="alert"`) when present.
+  - At `min-width: 900px`: `.head-actions` renders inline in `#head` exactly as today, `.verify-menu-group` uses `display: contents`, and `.menu-only` elements are `display: none`.
   - At `max-width: 899px`:
     - When `menuOpen === false`: `.head-actions` is hidden (`display: none`).
-    - When `menuOpen === true`: `.head-actions.menu-open` renders as a floating popover anchored below `#head-menu-toggle`, right-aligned (`position: absolute; top: calc(100% + 4px); right: 12px; z-index: 20;`), `width: min(300px, calc(100vw - 24px))`, `max-height: calc(100dvh - var(--nav-h) - var(--head-h) - 24px)`, `overflow-y: auto`, panel background, border, rounded corners, and subtle shadow matching `mockup-phone-header-menu-open-v2.html`.
+    - When `menuOpen === true`: `.head-actions.menu-open` renders as a floating popover anchored below `#head-menu-toggle`, right-aligned (`position: absolute; top: calc(100% + 4px); right: 12px; z-index: 20;`), `width: min(300px, calc(100vw - 24px))`, `max-height: calc(100dvh - var(--nav-h) - var(--head-h) - 24px)`, `overflow-y: auto`, panel background, border, rounded corners, and shadow matching `mockup-phone-header-menu-open-v2.html`.
     - Controls inside the phone popover stack vertically as full-width rows with comfortable touch targets (`min-height: 44px`), and `#verification` fills the menu width cleanly without horizontal overflow (`document.documentElement.scrollWidth <= window.innerWidth`).
 - **Interaction rules**:
-  - Clicking `#head-menu-toggle` toggles `menuOpen`. Opening it calls `setPanel(false)` so the Files sheet and action menu are never open together.
-  - Clicking outside `#head-menu` and `#head-menu-toggle` closes the menu (`menuOpen = false`) and resets any pending inline confirmation (`archiveAsk = false; exportAsk = false;`) so reopening the menu later never shows a stale confirmation.
-  - Pressing `Escape` while `menuOpen` is true closes the menu (`menuOpen = false; archiveAsk = false; exportAsk = false;`), re-renders/updates attributes, and returns focus to `#head-menu-toggle`.
-  - Clicking a navigation link inside `#head-menu` (`Open in terminal`, `Agents`) closes the menu.
-  - Clicking `Export`, `Archive`, `Cancel`, or changing `#verification` keeps `menuOpen = true` so inline confirmations (`Export and hand off?...` + `Confirm`/`Cancel`, `Stops its sessions and removes the worktree.` + `Confirm archive`/`Cancel`), optimistic Verification saving, and `.verify-error` remain visible in-place.
-  - Confirming `Archive` (`doArchive()` success) or `Export` download closes `menuOpen` (`menuOpen = false`).
-  - `#export-reason` remains in `.chat-wrap` below `#pinned` as before (so disabled export reasons remain visible and existing handoff/multi-repo assertions hold).
+  - Clicking `#head-menu-toggle` toggles `setMenuOpen(!menuOpen)`. Opening closes the Files sheet (`setPanel(false)`).
+  - **Outside-click detection**: the document click listener classifies clicks using `e.composedPath()` (checking whether `#head-menu` or `#head-menu-toggle` is in the original event path, not `contains(e.target)` after bubbling). Because `Export`, `Archive`, and `Cancel` rebuild `#head` and detach `e.target` during their click handlers, using `composedPath()` guarantees those clicks are recognized as inside `#head-menu` and never trigger an accidental close.
+  - Clicking outside `#head-menu` and `#head-menu-toggle` calls `setMenuOpen(false)`.
+  - Pressing `Escape` while `menuOpen` is true calls `setMenuOpen(false)` and returns focus to `#head-menu-toggle`.
+  - Clicking a navigation link inside `#head-menu` (`Open in terminal`, `Agents`) calls `setMenuOpen(false)`.
+  - Clicking `Export`, `Archive`, `Cancel`, or changing `#verification` keeps `menuOpen = true` so inline confirmations, optimistic Verification saving, and `.verify-error` remain visible in-place.
+  - Confirming `Archive` (`doArchive()` success) sets `menuOpen = false` alongside `archiveAsk = false` without changing `mergedArchiveAsk` or desktop Archive behavior. Confirming `Export` download closes `menuOpen` (`setMenuOpen(false)`).
+  - `#export-reason` remains in `.chat-wrap` below `#pinned` as before (so desktop and existing handoff/multi-repo assertions hold).
 
 ### 4. Scrollable phone Files overlay sheet (`#files-sheet` / `#files-panel` at `max-width: 899px`)
 
 - **HTML structure (`viewer/pages/thread.html`)**:
   - Remove `#head-files` from `.col-main`.
-  - Replace the bare `<section id="files-panel" ...>` in `.col-main` with an overlay sheet wrapper:
+  - Place `#files-sheet` as a direct child of `<body>` (sibling of `#app-nav` and `.shell`, like `.wc-asst-panel`, so background regions can be marked `inert` cleanly and `#files-sheet` avoids ancestor stacking contexts):
     ```html
     <div id="files-sheet" class="files-sheet" hidden>
       <div class="files-sheet-backdrop"></div>
@@ -100,55 +109,61 @@ get buried as this file grows.
     </div>
     ```
   - `#files-panel` stays the direct container populated by `fillFiles(filesPanel)` and `mountCopy()`, so `:scope > .files-section` and `#files-panel .copy-panel` continue working unchanged.
-- **Overlay layout & scrolling (`max-width: 899px`)**:
-  - `.files-sheet:not([hidden])` is `position: fixed; inset: 0; z-index: 40; display: flex; align-items: flex-end; justify-content: center; padding: 12px;` (or centered/bottom sheet matching `mockup-phone-files-open.html`, above `#head` and `#composer`, below `#aside-panel` at `z-index: 50`).
-  - `.files-sheet-backdrop` covers the viewport (`position: fixed; inset: 0; background: rgba(0, 0, 0, .55);`).
-  - `.files-sheet-dialog` is a flex column (`position: relative; z-index: 1; width: min(420px, calc(100vw - 24px)); max-height: min(75dvh, calc(100dvh - 48px)); background: var(--panel); border: 1px solid var(--line-2); border-radius: 14px; display: flex; flex-direction: column; overflow: hidden;`).
-  - `.files-sheet-head` stays fixed at the top of the sheet (`flex: none`) with title `Files` and `#files-close` (`min-width: 44px; min-height: 44px`).
-  - `#files-panel` is the scrollable body (`flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px 14px 14px;`), visible immediately at any chat scroll position without scrolling back to the top.
+- **Overlay layout & scrolling (`max-width: 899px`, matching `mockup-phone-files-open.html`)**:
+  - `.files-sheet:not([hidden])` is `position: fixed; inset: 0; z-index: 42;` — above `#head` (`9`), `#head-menu` (`20`), and `.wc-asst-float` (`40`, so the floating assistant launcher is covered by the backdrop and cannot open a second dialog over Files), and below `.wc-asst-shade` (`45`), `.wc-asst-panel` (`50`), and `#aside-panel` (`50`).
+  - `.files-sheet-backdrop` is `position: fixed; inset: 0; background: #0008;`.
+  - `.files-sheet-dialog` is `position: fixed; inset: 12px 8px 8px; z-index: 1; background: var(--bg); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: 0 8px 40px #000a; display: flex; flex-direction: column; overflow: hidden;`.
+  - `.files-sheet-head` stays fixed at the top of the sheet (`flex: none; display: flex; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line);`) with `<h2>Files</h2>` and `#files-close` (`min-width: 44px; min-height: 44px;`).
+  - `#files-panel` is the scrollable body (`flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 16px 24px;`), visible immediately at any chat scroll position without scrolling back to the top.
   - Every `a` inside `#files-panel` keeps `min-height: 44px` on phone.
   - At `min-width: 900px`: `.files-sheet` is `display: none !important;`.
-- **Interaction rules**:
-  - Clicking `#files-toggle` toggles `setPanel(open)`. Opening calls `closeMenu()` (so the action menu closes) and `copyFresh()`, unhides `#files-sheet`, sets `filesToggle.setAttribute('aria-expanded', 'true')`, and moves focus into `#files-close` (or the sheet dialog).
-  - Closing (`setPanel(false)`): clicking `#files-close`, clicking `.files-sheet-backdrop`, clicking `#files-toggle` while open, pressing `Escape` (returns focus to `#files-toggle`), clicking any link (`<a>`) inside `#files-panel`, or when all files/copy items disappear (`filesCount() === 0 && !phoneCopy`).
-  - Closing does not reset chat scroll position.
+- **Modal behavior, focus containment, and interaction rules**:
+  - Because `#files-sheet` is a full-viewport modal above `#head`, `#files-toggle` and `#head-menu-toggle` are covered while it is open; users dismiss the sheet via `#files-close`, clicking `.files-sheet-backdrop`, pressing `Escape`, or clicking a link inside `#files-panel`.
+  - **Closed-to-open transition only**: `setPanel(open)` checks `const wasOpen = !filesSheet.hidden;` and exits if there is no state change (`open === wasOpen`, when `open` is true and `filesPanel.children.length > 0`). On closed→open only: call `setMenuOpen(false)`, unhide `#files-sheet`, set `filesToggle.setAttribute('aria-expanded', 'true')`, mark `#app-nav`, `.shell`, and any `.wc-asst-float` element `inert = true`, move focus to `#files-close`, and call `copyFresh()`.
+  - **Keyboard focus trap**: while `#files-sheet` is open, `Tab` and `Shift+Tab` wrap within focusable elements inside `.files-sheet-dialog`.
+  - **Escape precedence**: `#files-sheet`'s `keydown` handler handles `Escape` only when `!filesSheet.hidden` and no higher overlay (`.wc-asst-panel:not([hidden])`, `#aside-panel:not([hidden])`) is open, calling `ev.stopPropagation()` and `setPanel(false)`.
+  - **Closing (`setPanel(false)`)**: clears `inert` on `#app-nav`, `.shell`, and `.wc-asst-float`, hides `#files-sheet`, sets `filesToggle.setAttribute('aria-expanded', 'false')`, and restores focus to `#files-toggle` whenever `!wideScreen.matches && !filesToggle.hidden` (including close button, backdrop click, Escape, and download links that stay on the page; when closed due to resize to desktop or empty files, focus is not left on hidden content). Closing does not reset chat scroll position.
+  - **`mountCopy()` reconciliation**: `mountCopy()` updates `#files-toggle`'s visibility, `needs-you` class/dot, and `aria-label`, and calls `setPanel(false)` only when `filesCount() === 0 && !phoneCopy`; it never calls `setPanel(true)`, never calls `copyFresh()`, and never moves focus when the sheet is already open.
 
-### 5. Poll redraw & focus preservation (`viewer/pages/thread.js`)
+### 5. Poll redraw, confirmation reset & focus preservation (`viewer/pages/thread.js`)
 
-- `menuOpen` is module-level state. Calling `setMenuOpen(open)` updates `menuOpen`, resets `archiveAsk = false; exportAsk = false;` when closing, and updates `#head-menu` (`.menu-open`) and `#head-menu-toggle` (`aria-expanded`) without losing focus.
-- `renderHead()` preserves:
-  - The persistent `#files-toggle` element (re-attached into `.head-phone-controls` on each `renderHead()` so its listener, `hidden`, `needs-you`, `aria-expanded`, and `aria-label` state survive intact).
-  - Open menu state (`menuOpen` applies `.menu-open` to `#head-menu` and `aria-expanded` to `#head-menu-toggle`).
-  - Focus: before clearing `headEl.textContent = ''`, record a stable `data-head-focus` key from `document.activeElement` if it is inside `headEl` (e.g. `menu-toggle`, `files-toggle`, `verification`, `terminal`, `agents`, `export`, `export-confirm`, `export-cancel`, `archive`, `archive-confirm`, `archive-cancel`); after rebuilding `#head`, restore focus to the matching element (or fallback to `#head-menu-toggle` when `menuOpen` is true and the previous control was replaced, e.g. `Export` → `Confirm`, or `Archive` → `Confirm archive`).
-- `renderHead()` always reflects the current `menuOpen` state and restores focus, handling both poll redraws and explicit `renderHead()` calls (e.g. `setVerification`, `archiveAsk`, `exportAsk`).
+- **`setMenuOpen(open)`**: updates `menuOpen`, and when closing (`open === false`), resets `archiveAsk = false; exportAsk = false;`. If either confirmation flag was `true`, clears `sigs.head = null` and calls `renderHead()` immediately so stale Confirm buttons are removed from the DOM on every close path (toggle click, outside click, Escape, nav link, opening Files, resizing across `900px`). Otherwise updates `#head-menu` (`.menu-open`) and `#head-menu-toggle` (`aria-expanded`) in place without losing focus.
+- **Persistent `#files-toggle`**: `renderHead()` re-attaches the persistent `#files-toggle` element into `.head-phone-controls` so its listener, `hidden`, `needs-you`, `aria-expanded`, and `aria-label` state survive redraws intact.
+- **Surviving open `<select>` and Verification saves**:
+  - **Defer background poll redraw while `#verification` is focused**: in `render()`, if `#head`'s signature changed while `document.activeElement && document.activeElement.id === 'verification'` and `!verifySaving`, set `headDirty = true` and skip rebuilding `#head` so a background poll never destroys an open native `<select>` picker. On `#verification` `blur`, if `headDirty` is true, clear `headDirty` and call `renderHead()`.
+  - **Restore focus across `setVerification()`**: before `verifySaving = true`, record `verifyRefocus = (document.activeElement && document.activeElement.id === 'verification')`. On the `verifySaving = true` redraw (where `#verification` becomes disabled and unfocusable), move focus to `#head-menu` (when `menuOpen`) or `#head-menu-toggle` so focus stays inside the header; a document `focusin` listener clears `verifyRefocus = false` if the user explicitly moves focus outside `#head` before the save finishes. When `setVerification()` finishes and re-enables `#verification`, if `verifyRefocus` is still `true` and `!select.disabled`, restore focus to `#verification` and clear `verifyRefocus`.
+- **General focus restoration in `renderHead()`**: before clearing `headEl.textContent = ''`, record a stable `data-head-focus` key from `document.activeElement` if it is inside `headEl` (`menu-toggle`, `files-toggle`, `verification`, `terminal`, `agents`, `export`, `export-confirm`, `export-cancel`, `archive`, `archive-confirm`, `archive-cancel`); after rebuilding `#head`, restore focus to the matching focusable element (or fallback to `#head-menu` / `#head-menu-toggle` when `menuOpen` is true and the previous control was replaced, e.g. `Export` → `Confirm`, or `Archive` → `Confirm archive`).
 
 ### 6. Edge cases & boundaries
 
 - **Special threads (assistant, project lead)**: No `#head-menu-toggle`, no `#files-toggle`, no `#files-sheet` (existing `body.assistant-thread` rules + `!special(t)` guard).
 - **Archived threads**: `#head-menu-toggle` still appears on phones because `Verification` (disabled/locked) and `Agents` (and disabled `Export`) remain in `.head-actions`; `Open in terminal` and `Archive` are omitted as before.
-- **Unopened stubs**: `stub` badge stays visible in the header; `Archive` confirmation inside the menu still omits the worktree warning (`!stubless`) as before.
-- **Multi-repo threads**: `.mr-chips` stay visible in `.title-block`; `Export` inside the menu is disabled with `EXPORT_MULTI` title and `#export-reason` remains visible below `#pinned`.
-- **Single-repo PR link**: Stays visible directly in `.title-block` / header badges on phones (not hidden in the menu).
-- **No horizontal overflow**: At `390×844` (with long thread titles, long file paths in `#files-panel`, and open action menu), `document.documentElement.scrollWidth <= window.innerWidth`.
-- **Non-goals**: No changes to `#app-nav`, `#composer`, `#pinned` folding behavior, server routes, or `docs/guide/` (the user guide does not document phone header button placement or inline Files expansion).
+- **Unopened stubs**: `stub` badge stays visible in `.thread-title-line` on phones (and `.head-actions` on desktop); `Archive` confirmation inside the menu still omits the worktree warning (`!stubless`) as before.
+- **Multi-repo threads**: `.mr-chips` stay visible in `.title-block`; `Export` inside the menu is disabled with `EXPORT_MULTI` title and inline `.export-menu-reason` on phone, while `#export-reason` remains visible below `#pinned`.
+- **Single-repo PR link**: Stays visible directly in `.thread-title-line` on phones and in `.head-actions` on desktop.
+- **No horizontal overflow**: At both `390×844` and `320×568` (with long thread titles, long file paths in `#files-panel`, and open action menu), `document.documentElement.scrollWidth <= window.innerWidth` and phone header controls stay on one horizontal row.
+- **Non-goals**: No changes to `#app-nav`, `#composer`, `#pinned` folding behavior, or server routes.
 
 ### 7. Files to touch
 
-- `viewer/pages/thread.html` — remove `#head-files`, wrap `#files-panel` in `#files-sheet` overlay structure.
-- `viewer/pages/thread.css` — compact phone `#head`, `.head-phone-controls`, `.head-menu-toggle` + `.menu-dot.amber`, floating `#head-menu.menu-open` popover at `< 900px`, `#files-sheet` scrollable overlay at `< 900px`, desktop `>= 900px` preservation.
-- `viewer/pages/thread.js` — persistent `#files-toggle` inside `#head`, `#head-menu-toggle` + `menuOpen` state, Escape/outside-click/resize/mutual-exclusion handlers, focus restoration across `renderHead()`, `#files-sheet` open/close logic, plain `Files` label with `needs-you` class and accessible label.
+- `viewer/pages/thread.html` — remove `#head-files`, place `#files-sheet` modal overlay structure as a direct child of `<body>` wrapping `#files-panel`.
+- `viewer/pages/thread.css` — compact single-row phone `#head` (`flex-wrap: nowrap`, `.title-block { flex: 1 1 0; min-width: 0; }`), `.head-phone-controls`, `.head-menu-toggle` + `.menu-dot.amber`, floating `#head-menu.menu-open` popover and `.menu-only` helpers/headings at `< 900px`, `#files-sheet` modal overlay matching `mockup-phone-files-open.html` at `< 900px` (`z-index: 42`), desktop `>= 900px` preservation.
+- `viewer/pages/thread.js` — desktop/phone placement of badges and PR link, persistent `#files-toggle` inside `#head`, `#head-menu-toggle` (disclosure ARIA) + `menuOpen` state, `composedPath()` outside-click, Escape/resize/mutual-exclusion handlers, immediate confirmation DOM reset on menu close, deferred poll redraw while `#verification` is focused, `verifyRefocus` across `setVerification()`, `#files-sheet` modal `inert`/focus-trap/Escape-precedence/closed-to-open-only `copyFresh()`, plain `Files` label with `needs-you` class/dot and accessible label.
+- `docs/guide/threads.md` (and `docs/guide/index.json` if headings/entries change) — note that on narrow screens thread actions (Archive, Verification, Agents, Export, Open in terminal) live in the header menu and Files opens as an overlay sheet, and update shifted `viewer/pages/thread.js` source line references.
 - Existing browser tests updated for phone menu / phone Files sheet:
   - `viewer/test/app-ui.spec.js` (phone header height/compactness, menu open/close, sticky placement)
   - `viewer/test/app-threads.spec.js` (phone archive confirmation via menu if at phone viewport; desktop unchanged)
   - `viewer/test/app-verification-options.spec.js` (phone verification via menu if at phone viewport; desktop unchanged)
   - `viewer/test/app-handoff.spec.js` (phone export via menu; `#export-reason` below `#pinned` unchanged)
-  - `viewer/test/app-files.spec.js` (phone `Files` button without count, scrollable overlay sheet visible when scrolled down, 44px touch targets, close button/backdrop/Escape/link-click)
+  - `viewer/test/app-files.spec.js` (phone `Files` button without count, modal overlay sheet visible when scrolled down, close via `#files-close` / backdrop / Escape / link click instead of clicking covered toggle, 44px touch targets)
+  - `viewer/test/app-files-followup.spec.js` (phone `Files` button selector updated from `/Files \(/` to count-free `Files`)
+  - `viewer/test/app-pictures.spec.js` (phone `Files` button selector updated from `/^Files \(\d+\)$/` to count-free `Files`)
   - `viewer/test/app-try.spec.js` (phone `Files` button `needs-you` class + `aria-label` instead of `#head-files` / `Files · Your copy needs you` text)
   - `viewer/test/app-multi-repo.spec.js` (phone export button checked after opening `#head-menu-toggle`)
 - New dedicated Playwright spec `viewer/test/app-thread-header-menu.spec.js` covering:
-  - Phone (`390×844`): compact header height vs actions hidden by default, opening/closing `#head-menu` (click toggle, outside click, Escape, nav link), non-default Verification amber dot, Verification change + Archive confirmation + Export confirmation staying open inside menu across 2s poll redraws without losing focus, `Files` button (no count) opening scrollable `#files-sheet` in viewport while scrolled far down in chat, mutual exclusion between action menu and Files sheet, special threads showing no menu button, no horizontal overflow.
-  - Desktop (`1280×800`): inline buttons remain visible with no menu toggle; resizing from phone (`390×844`) with menu/sheet open to desktop (`1280×800`) closes both cleanly.
-- `viewer/test/firefox-specs.js` — add `app-thread-header-menu.spec.js` (tests touch targets, scroll, overlay layout, and pixels in both Chromium and Firefox).
+  - Phone (`390×844` and `320×568`): compact single-row header (`<= 90px` on ordinary single-repo thread, controls stay on one row at `320px`, no horizontal overflow), opening/closing `#head-menu` leaves `--head-h` and `#pinned` `top` unchanged, outside click / Escape / nav link close and reset confirmation markup immediately, non-default Verification amber dot, inline disabled Export reason inside menu, Archive confirmation and Verification change surviving an active `headSig`-mutating poll redraw (`ctx.patch`) without losing focus, `Files` button (no count) opening scrollable modal `#files-sheet` in viewport while scrolled far down in chat with `Tab` focus containment and close-path focus restoration to `#files-toggle`, mutual exclusion between action menu and Files sheet, special threads showing no menu button.
+  - Desktop (`1280×800`): inline buttons, badges, and PR link remain in `.head-actions` unchanged with no menu toggle; resizing from phone (`390×844`) with menu/sheet open to desktop (`1280×800`) closes both cleanly.
+- `viewer/test/firefox-specs.js` — add `app-thread-header-menu.spec.js`, `app-files.spec.js`, and `app-files-followup.spec.js` (all test touch targets, scroll, or overlay layout; `app-pictures.spec.js` is already listed).
 
 ### 8. Validation commands
 
@@ -157,6 +172,8 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js \
   viewer/test/app-thread-header-menu.spec.js \
   viewer/test/app-ui.spec.js \
   viewer/test/app-files.spec.js \
+  viewer/test/app-files-followup.spec.js \
+  viewer/test/app-pictures.spec.js \
   viewer/test/app-try.spec.js \
   viewer/test/app-handoff.spec.js \
   viewer/test/app-verification-options.spec.js \
@@ -180,9 +197,41 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js \
 
 ### Round 1 — 2026-12-01
 
-**Lanes:** pending launch.
+**Lanes:** `claude / claude-opus-5-5` (intent); `gpt / gpt-6.2-sol` (mechanics); cross-family: yes.
 
 **Changed since Round 0:** n/a (first round — whole Spec in scope)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | §2 moves `stub`, `archived`, and single-repo PR link into `.title-block` at both widths, changing desktop layout against Decision 4. | upheld | Keep them in `.head-actions` when `wideScreen.matches` and place in `.thread-title-line` only on phone (`!wideScreen.matches`), re-rendering on `wideScreen` change (§1, §2). |
+| intent | major | §4 Files sheet geometry (`min(420px, ...)`, `75dvh` bottom sheet) contradicts approved `mockup-phone-files-open.html` (`inset: 12px 8px 8px`, `#0008` backdrop). | upheld | Updated §4 to match `mockup-phone-files-open.html` geometry and backdrop exactly. |
+| intent | major | `app-files.spec.js` tests touch targets and scroll but wasn't added to `viewer/test/firefox-specs.js`. | upheld | Added `app-files.spec.js` (and `app-files-followup.spec.js`) alongside `app-thread-header-menu.spec.js` in `firefox-specs.js` (§7). |
+| intent | minor | Disabled Export reason in `#export-reason` is covered by the open phone menu, unlike `mockup-phone-header-menu-open-v2.html`. | upheld | Render inline `.export-menu-reason` (phone-only) beneath disabled Export inside `#head-menu` while keeping `#export-reason` intact (§3). |
+| intent | minor | Replacing visible `· Your copy needs you` text on `#files-toggle` with amber dot + `aria-label` wasn't logged in Decision Log. | upheld | Logged Decision 8 (`review-round-1`) explaining the compact single-row phone indicator and `aria-label` while full status stays in the Files sheet. |
+| intent | minor | Small details from `mockup-phone-header-menu-open-v2.html` (`Archive thread?` heading, Verification helper) weren't reconciled in §3. | upheld | Specified phone-only `.menu-only` Verification label/helper and `Archive thread?` heading in §3 (hidden on desktop). |
+| mechanics | blocking | Full-viewport Files sheet backdrop covers `#head`, making `#files-toggle` and `#head-menu-toggle` unreachable while open; `app-files.spec.js` clicks covered toggle. | upheld | Specified modal dismissal via `#files-close`, backdrop, Escape, or link click (not covered toggle) and updated `app-files.spec.js` in §4 and §7. |
+| mechanics | blocking | Focus restoration loses `#verification` across disabled saving state, poll redraw can destroy open native `<select>`, and test must mutate `headSig`. | upheld | Added `verifyRefocus` across `setVerification()`, deferred background `renderHead()` while `#verification` has focus (`headDirty` flushed on blur), and required `ctx.patch` `headSig` mutation in test (§5, §7). |
+| mechanics | major | Outside-click handler checking DOM containment during bubbling treats detached `Export`/`Archive`/`Cancel` targets as outside clicks. | upheld | Specified `e.composedPath()` classification against `#head-menu` and `#head-menu-toggle` (§3). |
+| mechanics | major | Desktop preservation conflicts with moving `stub`/`archived`/PR link into `.title-block` at both widths (same root as intent finding 1). | upheld | Resolved with intent finding 1: desktop keeps them in `.head-actions`, phone places them in `.thread-title-line` (§1, §2). |
+| mechanics | major | Modal Files sheet lacked keyboard focus trap, background `inert`, close-path focus restoration, `z-index` separation from `.wc-asst-float` (`40`), and Escape precedence. | upheld | Moved `#files-sheet` to direct child of `<body>` at `z-index: 42`, added `inert` on `#app-nav`/`.shell`/`.wc-asst-float`, `Tab` trap, Escape precedence, and close-path focus restoration (§4). |
+| mechanics | major | `mountCopy()` calls `setPanel(true)` when already open, which would steal focus and loop `copyFresh()`. | upheld | Separated closed-to-open transition side effects in `setPanel()` from `mountCopy()` reconciliation (§4). |
+| mechanics | major | Closing menu must clear confirmation DOM immediately across all close paths, and `doArchive()` must preserve desktop/merged-card behavior. | upheld | `setMenuOpen(false)` clears `archiveAsk`/`exportAsk` and immediately re-renders `#head` if either was set; `doArchive()` resets `menuOpen` without touching `mergedArchiveAsk` (§3, §5). |
+| mechanics | major | `app-files-followup.spec.js` and `app-pictures.spec.js` still click by `/Files \(/` and were missing from §7/§8; `app-files-followup.spec.js` needs Firefox coverage. | upheld | Added both specs to §7 and §8 and added `app-files-followup.spec.js` to `firefox-specs.js` (§7, §8). |
+| mechanics | minor | Compactness check lacked measurable baseline and `flex: 1 1 55%` wraps at `320px`. | upheld | Specified `flex-wrap: nowrap` + `.title-block { flex: 1 1 0; min-width: 0; }` on phone and added `320×568` row check, `<= 90px` height check, and `--head-h`/`#pinned` stability checks (§2, §7). |
+| mechanics | minor | `aria-haspopup="true"` announces an ARIA menu instead of a disclosure. | upheld | Removed `aria-haspopup="true"`, keeping `aria-expanded` and `aria-controls` (§2). |
+| mechanics | minor | Blanket exclusion of `docs/guide/` conflicts with `CONTRIBUTING.md:41-43`. | upheld | Removed exclusion from §6 and added `docs/guide/threads.md` (and `index.json` if needed) to §7. |
+
+### Round 2 — 2026-12-01
+
+**Lanes:** pending launch.
+
+**Changed since Round 1:**
+- §1 & §2: Keep `stub`/`archived` badges and single-repo PR link in `.head-actions` on desktop (`wideScreen.matches`) and place them in `.thread-title-line` on phone (`!wideScreen.matches`); re-render on `wideScreen` change.
+- §2: Single-row phone flex sizing (`flex-wrap: nowrap`, `.title-block { flex: 1 1 0; min-width: 0; }`) for `320px+` without wrapping; removed `aria-haspopup="true"` in favor of disclosure ARIA; logged Decision 8 for `#files-toggle` amber dot + `aria-label`.
+- §3: Added phone-only `.menu-only` Verification label/helper, inline disabled Export reason, and `Archive thread?` heading; specified `e.composedPath()` outside-click detection; scoped `doArchive()` menu reset.
+- §4: Matched `mockup-phone-files-open.html` geometry (`inset: 12px 8px 8px`, `#0008` backdrop), moved `#files-sheet` to direct child of `<body>` at `z-index: 42`, added `inert` + `Tab` focus trap + Escape precedence + close-path focus restoration, removed covered-toggle close path, and separated closed-to-open side effects from `mountCopy()`.
+- §5: Immediate confirmation DOM reset in `setMenuOpen(false)`, deferred poll `renderHead()` while `#verification` has focus (`headDirty` flushed on blur), and `verifyRefocus` across `setVerification()`.
+- §6, §7, §8: Added `docs/guide/threads.md`, `app-files-followup.spec.js`, `app-pictures.spec.js`, `firefox-specs.js` entries (`app-files.spec.js`, `app-files-followup.spec.js`, `app-thread-header-menu.spec.js`), `320×568` + `<= 90px` + `--head-h` stability + `ctx.patch` `headSig`-mutation test assertions.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -201,3 +250,4 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js \
 
 - 2026-12-01: Created `PLAN.md` from `MAP.md` and confirmed `IDEA.md`. No overlapping active threads found via `session leads`. Started designer (`design-1`) and posted Q1.
 - 2026-12-01: Settled Q1 (phones/narrow screens only), Q2 (all 5 actions in menu + Files in header), Files label/scrollable overlay sheet, and Q3 (agreed v2 phone mockups + scrollable Files sheet). Stopped designer. Ran `session leads` before `ready-for-review` (no overlapping active threads). Set `status: ready-for-review`.
+- 2026-12-01: Triaged Round 1 review (intent + mechanics, 17 upheld findings) and updated Spec, Decision Log (Decision 8), and Review Rounds for Round 2.
