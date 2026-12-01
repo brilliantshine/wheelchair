@@ -31,6 +31,10 @@ None.
 | 8 | No mockup: the card reuses the sudo card's layout with different buttons | Trivial visible part (lead.md Mockups allows skipping) | defaulted |
 | 9 | The assistant and project lead cannot press any button on this card | IDEA.md constraint: nothing runs without Collin pressing Run; mirrors the sudo rule in `viewer/app/threads.js` press | defaulted |
 | 10 | A waiting card never expires; the lead withdraws it when no longer needed | Simpler than the sudo helper's one-hour expiry; expiry listed in Deferred | defaulted |
+| 11 | The command gets the service's environment minus `WHEELCHAIR_*` variables, replacing the short allowlist | Ordinary user commands (`systemctl --user`, keyring-backed `gh`/`git`) need what systemd gives a user service; the allowlist was not a real boundary | review-round-1 |
+| 12 | Run saves a `starting` state before calling the machine; from then on Decline and withdraw are refused and Run can only be retried | A lost reply must never let a decline override a command that is really running | review-round-1 |
+| 13 | On service restart, a still-running command's process group is killed before it is reported failed | The unit uses `KillMode=process`, so the command would otherwise outlive the service | review-round-1 |
+| 14 | Archive leaves a running command to finish; presses are refused server-side on archived threads | Stale tabs must not start commands after archive; archive is Collin's deliberate act | review-round-1 |
 
 ## Spec
 
@@ -60,42 +64,54 @@ outcome. Nothing involving the sudo helper changes.
 
 - `acceptCard` stores a `command` card with `state: 'waiting'`. The machine passes it
   through unchanged (no registration step, unlike sudo).
-- States: `waiting`, `running`, `ran`, `declined`, `failed`. Rank: waiting 0, running 1,
-  the other three 2. A state never moves to an equal or lower rank.
+- States: `waiting`, `starting`, `running`, `ran`, `declined`, `failed`. Rank: waiting 0,
+  starting 1, running 2, the other three 3. A state never moves to an equal or lower rank.
 - Retract: allowed only while `waiting`; it sets `state: 'declined'` and marks the card
   withdrawn as for other kinds, in one save. No machine call (the machine knows nothing
-  about a card until Run). While `running` or after, refused with
+  about a card until Run). From `starting` on, refused with
   `the command is already <state>`. A retract sends nothing to the lead.
 
 ### S3. Presses (`viewer/app/threads.js`, `viewer/app/routes.js` if the route needs it)
 
-All three presses require the card to be `waiting`, not withdrawn, and not pressed by the
-assistant or a project lead (`a command to run needs you`, 403). Otherwise 409
-`this command is no longer waiting`.
+Every press on a `command` card is refused with 403 `a command to run needs you` when it
+comes from the assistant or a project lead, and with 409 `thread is archived` on an
+archived thread (checked on the server, not only in the page).
 
-- `talk`: queues `[card <id>] talk about: command request` to the latest live lead; the card
-  stays waiting. 409 `no live lead` if none.
-- `decline`: sets `declined` through the state handler (S5), which tells the lead. No
-  machine call.
-- `run`: under the thread's lock, re-check `waiting`, then call the thread's machine
-  (S4, start) with `{ id: <card id>, thread_id, command, cwd }`. `cwd` is the thread's
-  worktree, or the workspace folder for a multi-repo thread. If the machine accepts, set
-  `state: 'running'` and save. If it cannot be reached, answers an error, or times out
-  (10 s), leave the card `waiting` and answer 502
-  `Couldn't reach <machine> to run it. Try again.` The machine treats a repeated start for
-  the same card id as already started (idempotent), so a retry after a lost answer never
-  runs the command twice.
+- `talk` and `decline` require `waiting` (else 409 `this command is no longer waiting`).
+  `talk` queues `[card <id>] talk about: command request` to the latest live lead and the
+  card stays waiting (409 `no live lead` if none). `decline` sets `declined` through the
+  state handler (S5), which tells the lead. Neither calls the machine.
+- `run` requires `waiting` or `starting`:
+  1. Under the thread's lock, if `waiting`, set `state: 'starting'`, record
+     `run_machine: <thread.machine>` and save **before** calling the machine. From here the
+     card can no longer be declined or withdrawn.
+  2. Call the thread's machine (S4, start) with `{ id: <card id>, thread_id, command,
+     cwd }`, timeout 10 s. `cwd` is the thread's worktree, or the workspace folder for a
+     multi-repo thread.
+  3. If the machine answers 200 with a state, apply it through S5 (`running`, or a terminal
+     state if the command already finished). If it cannot be reached, errors or times out,
+     the card stays `starting` and the press answers 502
+     `Couldn't reach <machine> to start it. Try again.`
+  - A `run` press on a `starting` card skips step 1 and re-sends the same start. The
+    machine's start is idempotent by card id (S4), so a retry never runs the command twice,
+    whether the earlier request was lost or only its answer was.
 
 ### S4. Machine runner (`machine/lib/commands.js`, new; `machine/service.js`)
 
 - Endpoint `POST /v1/commands/start`, hub-authenticated like the sudo cancel endpoint.
   Body as in S3. Refuses (400) a missing or invalid field and (422) a `cwd` that is not an
-  existing directory. A start for an id already known returns 200 with its current state
-  and does nothing else.
+  existing directory. Before spawning, it writes the card id to the tracking file as
+  `running` (durable reservation); a start for an id already in the tracking file, or in
+  its remembered list of finished ids, returns 200 with the current or last state and
+  spawns nothing. The finished-id list keeps the last 500 ids and is persisted with the
+  tracking file.
 - Runs `/bin/sh -c <command>` with `cwd`, stdin closed (`'ignore'`), stdout and stderr
-  merged, in its own process group. Environment: only `HOME`, `PATH`, `USER`, `LOGNAME`,
-  `SHELL`, `LANG` copied from the service's own environment if set, plus `TERM=dumb`. No
-  other variable is passed, so no wheelchair secret or session token reaches the command.
+  merged, detached in its own process group; the group id is saved in the tracking entry.
+- Environment: the service's own environment, minus every variable whose name starts with
+  `WHEELCHAIR_`, plus `TERM=dumb`. This keeps what systemd gives a user service
+  (`XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS` and so on) so `systemctl --user`, `gh` and
+  `git` behave as they do for Collin. It is not a security boundary: the command runs as
+  the same user as every agent, and Collin's approval of the shown text is the control.
 - Output keeps the first 32 KiB and the last 32 KiB, with `truncated: true` when anything
   was cut (same rule as `sudo-helper/helper.py`).
 - Time limit 10 minutes: then the process group gets SIGTERM, and SIGKILL 10 seconds
@@ -104,13 +120,16 @@ assistant or a project lead (`a command to run needs you`, 403). Otherwise 409
 - Outcomes: exit → `ran` with `exit_code` (a signal death maps to `128 + signal number`),
   `output`, `truncated`; spawn error → `failed` with the error message as reason.
 - Tracking is persisted (mode 600) in `<stateDir>/command-requests.json`, keyed by card id:
-  state, result, and whether the hub acknowledged it. On service start, any entry still
-  `running` becomes `failed` with reason `the machine service restarted while it ran`
-  (its process died with the service).
+  thread id, process group id, state, result, and whether the hub acknowledged it.
+- Service restart: the installed unit uses `KillMode=process`, so a running command can
+  outlive the service. On start, for each entry still `running`, the service sends SIGTERM
+  to its process group, then SIGKILL 10 seconds later if any process in it remains, then
+  records `failed` with reason `the machine service restarted while it ran`.
 - Delivery: a timer (same interval as the sudo poll) posts each unacknowledged terminal
   result to the hub's `POST /api/machine/command-outcome` with the machine secret, body
   `{ id, thread_id, state, exit_code?, output?, truncated?, reason?, delivery_id }`,
-  retrying until a 2xx, then drops the entry. A 409 for an unknown card also drops it.
+  retrying until a 2xx, then removes the entry from tracking (its id stays in the
+  finished-id list). A 409 for an unknown card also ends it.
 
 ### S5. One state handler and the lead's message (`viewer/app/cards.js`, `viewer/app/routes.js`)
 
@@ -121,10 +140,12 @@ assistant or a project lead (`a command to run needs you`, 403). Otherwise 409
   - `[card <id>] ran: exit <n>` then a newline and the output
   - `[card <id>] declined`
   - `[card <id>] run failed: <reason>`
-- `POST /api/machine/command-outcome` validates the body (state one of `ran`, `failed`;
-  `exit_code` integer for `ran`), finds the thread by `thread_id`, the card by `id`, and
-  applies the state under the thread lock. Unknown thread or card → 409. Repeats are
-  harmless (rank rule).
+- `POST /api/machine/command-outcome` validates the body (state one of `running`, `ran`,
+  `failed`; `exit_code` integer for `ran`), finds the thread by `thread_id` and the card by
+  `id`, and refuses with 409 unless that card is a `command` card in `starting` or
+  `running`. It applies the state under the thread lock. Repeats are harmless (rank rule).
+  On an archived thread the result is stored on the card and acknowledged, and no message
+  is queued.
 
 ### S6. Thread page (`viewer/pages/thread.js`, its styles)
 
@@ -141,13 +162,16 @@ assistant or a project lead (`a command to run needs you`, 403). Otherwise 409
   "Failed: <reason>" with the output if any.
 - A withdrawn card shows the usual withdrawn tag instead of state and buttons.
 
-### S7. Needs you, handoff, assistant (`viewer/app/views.js`, `viewer/app/handoff.js`)
+### S7. Needs you, handoff, archive, assistant (`viewer/app/views.js`, `viewer/app/handoff.js`)
 
 - `addNeeds` counts a `command` card that is `waiting`, not answered, not replaced and not
   withdrawn, titled `Run a command?`. The sudo card's omission is left as it is.
-- Handoff refuses export while any `command` card is `waiting` or `running`
+- Handoff refuses export while any `command` card is `waiting`, `starting` or `running`
   (`A command is waiting`), and lists the card in exported history like a sudo card
   (command, state, exit code, reason). Add `command` to the handoff `KINDS` set.
+- Archive does nothing special: presses are refused on an archived thread (S3); a command
+  already running keeps running to its end or its time limit, and its result is stored
+  without a lead message (S5).
 - The assistant's and project lead's card lists treat `command` like `sudo` (they cannot
   post it).
 
@@ -156,17 +180,20 @@ assistant or a project lead (`a command to run needs you`, 403). Otherwise 409
 - `protocol/app/lead.md`: new section "Asking the user to run an ordinary command" after
   the root section: post a `command` card only when an agent cannot run the command itself
   (blocked by its tool) or it should not run without Collin's say-so; never for root (use
-  `sudo`); never for commands that need typing while they run; write the actual command
-  with full paths, never a script an agent wrote or can edit; act on the outcome; retract a
-  waiting card that is no longer needed.
+  `sudo`); never for commands that need typing while they run. Write the actual command
+  with full paths, and do not write a new script just for the card; when it runs project
+  files an agent can change (such as `npm run` or `make`), say so in `does`. When an agent
+  was blocked, say in `why` what blocked it, so Collin knows he is approving something an
+  agent's own limits stopped. Act on the outcome; retract a waiting card that is no longer
+  needed.
 - `protocol/app/worker.md` and `protocol/app/sub-lead.md`: one line each, next to the sudo
   line: a command they cannot run, or that needs Collin's say-so, goes to the lead as a
-  `message` with the exact command, what it does and why.
+  `message` with the exact command, what it does and why (including what blocked them).
 - `docs/guide/`: add entries for "How does an agent ask me to run an ordinary command?"
   and "What can I do with a Run a command card?" (on `sudo.md` renamed in its heading to
   cover both, or a new page linked from `README.md`), update `README.md`'s index, and fix
-  any `Source:` line numbers in `docs/guide/sudo.md` and `docs/guide/cards.md` that this
-  change shifts.
+  every `Source:` reference anywhere in `docs/guide/` that this change's edits shift
+  (`grep -rn 'Source:' docs/guide` for each edited file).
 
 ### Non-goals
 
@@ -179,16 +206,24 @@ helper, any change to how agents run their own commands or to the Permission nee
 Write these tests and run:
 
 - `node --test viewer/test/app-command-card.test.js`: card validation (S1), store and
-  retract (S2), all presses incl. assistant refusal, idempotent run retry, 502 leaves
-  waiting (S3, with a fake machine client), outcome endpoint and exactly one lead message
-  per card (S5), Needs you and handoff (S7).
-- `bash machine/test/run.sh machine/test/commands.test.js`: start, idempotent restart,
-  cwd refusal, stdin closed, environment limited (a variable like
-  `WHEELCHAIR_SECRET_TEST` set in the service is absent), output cut at 32 KiB each end,
-  timeout with a shortened limit, running→failed on reload, delivery retry until 2xx.
+  retract including refusal from `starting` (S2), all presses incl. assistant and archived
+  refusals, `starting` saved before the machine call, retry re-sends the same start, 502
+  leaves `starting` (S3, with a fake machine client), outcome endpoint refusing a
+  non-command card or a waiting card, exactly one lead message per card, archived thread
+  stores without a message (S5), Needs you and handoff (S7).
+- `bash machine/test/run.sh machine/test/commands.test.js`: start, repeated start after
+  finish spawns nothing, cwd refusal, stdin closed, a `WHEELCHAIR_SECRET_TEST` variable set
+  in the service is absent while an ordinary variable such as `XDG_RUNTIME_DIR` is present,
+  output cut at 32 KiB each end, timeout with a shortened limit, reload kills a surviving
+  process group and records failed, delivery retry until 2xx.
 - `npm --prefix viewer run test:browser -- app-command-card.spec.js`: card renders, Run
-  needs the second tap, Cancel goes back, Decline, running and ran states, withdrawn,
-  phone width (390 px) with no horizontal scroll outside the output block.
+  needs the second tap, Cancel goes back, Decline, starting / running / ran states,
+  withdrawn, phone width (390 px) with no horizontal scroll outside the output block. Add
+  `app-command-card.spec.js` to `viewer/test/firefox-specs.js` (it tests scroll
+  containment).
+- Protocol edits (S1, S8): read the rendered `cards.md`, `cards-lead.md`, `lead.md`,
+  `worker.md` and `sub-lead.md` sections and confirm the worker/sub-lead message still
+  gives the lead everything a `command` card needs.
 - `node test-support/pick-tests.js --base <comparison commit>` and the commands it prints.
 
 ## Deferred
@@ -203,6 +238,8 @@ Write these tests and run:
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| The outcome route does not check that the reporting machine is the one that started the command | Needs one of Collin's own registered machines to forge a callback: tampering, a rare path (`realism.md`) | review-round-1 |
+| A machine that stays unreachable leaves a `starting` card unable to be declined or withdrawn | Needs a machine to go away for good mid-start; Collin can still archive the thread | review-round-1 |
 
 ## Review Rounds
 
@@ -211,6 +248,32 @@ Write these tests and run:
 **Lanes:** intent lens (claude / claude-opus-5-5); mechanics lens (gpt / gpt-6.2-sol); cross-family: yes.
 
 **Changed since Round 0:** n/a (first round — whole Spec in scope)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | S4 env allowlist drops XDG_RUNTIME_DIR / DBUS address, breaking ordinary user commands | upheld | S4 now passes service env minus `WHEELCHAIR_*`; Decision 11 |
+| intent | minor | S8 "never a script an agent can edit" clashes with running project commands | upheld | S8 reworded: no new script; say in `does` when it runs editable project files |
+| intent | minor | Lead should say what blocked the agent so approval is informed | upheld | S8: `why` names what blocked it |
+| mechanics | blocking | Lost start reply leaves card waiting; decline/retract can override a running command | upheld | `starting` saved before dispatch, retry-only, machine reserves durably and remembers 500 finished ids; Decision 12 |
+| mechanics | blocking | Env allowlist is no credential boundary: command can read machine secret from disk | declined | Every agent already runs as the same user and can read the same files (`machine/service.js:983` tmux under the service); the card adds no new reach. The control is Collin's approval of the shown text; S4 now says so instead of claiming a boundary |
+| mechanics | blocking | `KillMode=process` lets a command survive a restart unwatched | upheld | S4: restart kills the saved process group, then reports failed; Decision 13 |
+| mechanics | major | Archive: no lifecycle rule; stale tab can press Run after archive | upheld | S3 server-side archived refusal; S7 archive rule; S5 archived outcome stored silently; Decision 14 |
+| mechanics | major | Outcome route trusts any machine secret and any card id | downgraded (minor) | S5 now requires a `command` card in `starting`/`running`. Another of Collin's own machines forging a result is tampering, a rare path (Accepted Risks) |
+| mechanics | minor | Firefox list and protocol rendered-output review missing | upheld | Validation adds both |
+| mechanics | minor | Source refs in other guide pages shift too | upheld | S8 covers every shifted `Source:` in `docs/guide/` |
+
+### Round 2 — 2026-11-30
+
+**Lanes:** intent lens; mechanics lens; cross-family: yes.
+
+**Changed since Round 1:**
+- S2: new `starting` state; retract refused from `starting` on.
+- S3: archived and assistant refusals for every press; Run saves `starting` before the machine call; retry-only from `starting`.
+- S4: durable reservation and remembered finished ids; environment is service env minus `WHEELCHAIR_*`; restart kills a surviving process group.
+- S5: outcome route requires a `command` card in `starting`/`running`; archived threads store silently.
+- S7: archive rule; handoff blocks on `starting`.
+- S8: script rule reworded; `why` names what blocked the agent; all shifted guide `Source:` refs.
+- Validation: tests for the above, Firefox list, protocol read-through.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
