@@ -9,6 +9,7 @@ that makes it checkable: `viewer/app/card.js` validates against it.
 | File | Read by | What it is for |
 |---|---|---|
 | `lead.md` | the lead of a thread | The whole lifecycle from the lead's side: small fix or offer, ideation, mapping, planning, silent review, approval and the Ready check, Start building, done, in-thread review fixes, stubs, restarts, which `status:` it writes and when |
+| `coordinator.md` | a lead whose thread became a package; the machine adds it after `lead.md` for such leads | Coordinating the roadmap and member threads |
 | `project-lead.md` | a project lead | Acting for the user in one project: where its threads stand, questions about its code and history, its actions, and what it refuses |
 | `sub-lead.md` | the sub-lead the lead starts at Start building | Running the build: decompose, brief, tier rules, escalation on evidence, merging workers, verification and its two-attempts rule, resuming after a restart |
 | `designer.md` | a design session | Drafting and revising mockups for the lead |

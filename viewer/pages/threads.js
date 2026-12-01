@@ -18,6 +18,7 @@
   const QUICK_STAGE = { building: 'Building', verifying: 'Verifying', verified: 'Verified' };
   const PROVIDER_LABEL = Object.fromEntries((window.WHEELCHAIR_TOOLS || []).map((t) => [t.provider, t.label]));
   let threads = [];
+  const collapsedPackages = new Set();
   let notices = [];
   let titles = {};
   let stages = {};   // thread id -> stage label, from the features data
@@ -96,6 +97,29 @@
     return li;
   }
 
+  function packageRow(t) {
+    const li = el('li', 'package-group');
+    const header = el('div', 'package-header');
+    const toggle = el('button', 'package-toggle', collapsedPackages.has(t.id) ? '▸' : '▾');
+    toggle.type = 'button'; toggle.setAttribute('aria-label', 'Toggle package');
+    toggle.setAttribute('aria-expanded', String(!collapsedPackages.has(t.id)));
+    toggle.onclick = () => { if (collapsedPackages.has(t.id)) collapsedPackages.delete(t.id); else collapsedPackages.add(t.id); render(); };
+    const link = el('a', 'row-link title', nameOf(t)); link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(t.id);
+    const items = t.package.items || [];
+    const info = el('div', 'package-info'); const title = el('div', 'package-title'); title.append(link, el('span', 'badge', 'Package')); info.append(title, el('span', 'package-count', items.filter(i => ['merged', 'archived'].includes(i.state)).length + ' of ' + items.length + ' done')); header.append(toggle, info);
+    li.append(header);
+    if (!collapsedPackages.has(t.id)) {
+      const list = el('ul', 'package-members');
+      for (const item of items) {
+        const member = threads.find(x => x.id === item.thread_id);
+        if (member) { const child = row(member); child.classList.add('package-member'); if (member.archived) child.classList.add('package-archived'); child.querySelector('.sub').textContent = item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : (stages[member.id] || (member.done_card ? 'Done' : QUICK_STAGE[member.progress_stage]) || 'Idea'); list.append(child); }
+        else { const child = el('li', 'row package-member'); const top = el('div', 'top'); top.append(el('span', 'dotmark package-unopened-dot'), document.createTextNode(item.title)); child.append(top, el('div', 'sub', item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : item.state === 'stopped' ? 'Stopped' : 'Not started')); list.append(child); }
+      }
+      li.append(list);
+    }
+    return li;
+  }
+
   // A pinned conversation row (the assistant's, or a project lead's): never archivable, with a line
   // of its latest reply. A project lead with no record yet has no thread to link to.
   function conversationRow(t, cls, label, empty) {
@@ -133,7 +157,7 @@
 
   function render() {
     const assistant = threads.find((t) => t.assistant);
-    const shown = threads.filter((t) => !t.assistant && !t.project_lead && !!t.archived === showArchived)
+    const shown = threads.filter((t) => !t.assistant && !t.project_lead && !t.package_of && !!t.archived === showArchived)
       .sort((a, b) => stamp(b) - stamp(a));
     archivedBtn.setAttribute('aria-pressed', String(showArchived));
     archivedBtn.textContent = showArchived ? '\u2190 Back to threads' : 'Archived';
@@ -210,7 +234,7 @@
         if (!record) li.querySelector('a').addEventListener('click', (ev) => { ev.preventDefault(); openProjectLead(first.machine, first.project); });
         listEl.appendChild(li);
       }
-      for (const t of members) listEl.appendChild(row(t));
+      for (const t of members) listEl.appendChild(t.package ? packageRow(t) : row(t));
     }
   }
 

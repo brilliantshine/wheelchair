@@ -63,7 +63,7 @@ async function listLeads(hub, callerThread, { allProjects = false } = {}) {
         ...(require('./multi-repo.js').isMultiRepoThread(thread) ? { prs: currentDone(thread)?.prs } : {}),
       });
     }
-    if (sameProject && candidateStub(hub, thread)) Object.assign(entry, { stub: true, summary: thread.context, takes_additions: !(thread.sessions || []).length, waits_on_parent: Boolean(thread.depends_on_parent && !thread.ready) });
+    if (sameProject && !thread.package_of && candidateStub(hub, thread)) Object.assign(entry, { stub: true, summary: thread.context, takes_additions: !(thread.sessions || []).length, waits_on_parent: Boolean(thread.depends_on_parent && !thread.ready) });
     leads.push(entry);
   }
   return { leads };

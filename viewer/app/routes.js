@@ -815,6 +815,10 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     try { return send(response, 200, await require('./project-lead-actions.js').dispatch(hub, body)); }
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
+  if (bits[1] === 'package' && request.method === 'POST') {
+    try { return send(response, 200, await require('./packages.js').dispatch(hub, body)); }
+    catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
+  }
   if (bits[1] === 'session' && request.method === 'POST') {
     return send(response, 200, await hub.sessionRequest(body));
   }
@@ -841,9 +845,11 @@ async function listThreads(hub, lean = true) {
     // `?view=list` is what the pages poll: each thread's summary without its history
     // (cards, sent messages, briefs), which is most of the bytes and none of the list.
 
+    const byId = new Map(all.map(t => [t.id, t]));
     return all.map((record) => {
       const thread = { ...record, ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
       if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
+      if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: require('./packages.js').itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, ...summary } = thread;
       // A small fix writes no plan, so it has no stage; its done card is what says it finished.
       const doneCard = (cards || []).some((card) => card.kind === 'done' && !card.replaced);
@@ -1067,6 +1073,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, result);
   }
   if (request.method === 'POST' && bits[2] === 'open') {
+    if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
     const result = await hub.openStub(id, body);
     const clean = (thread) => ({ ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), sessions: thread.sessions.map(publicSession) });
     return send(response, 200, result.waiting ? { ...result, thread: clean(result.thread) } : clean(result));

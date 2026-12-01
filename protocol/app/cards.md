@@ -51,6 +51,7 @@ Rules for every card:
 | `progress` | yes | sub-lead, lead | yes |
 | `needs` | yes | lead | no |
 | `done` | yes | lead | no |
+| `package_done` | yes | lead | no |
 | `check` | yes | lead | no |
 | `merged` | yes | app | no |
 | `artifact` | yes | lead | no |
@@ -225,7 +226,7 @@ the lead can open that path.
 
 The press forms, in full:
 
-- `[card <id>] picked: <option label>`, `[card <id>] picked: take it into planning` and `[card <id>] picked: keep talking first`
+- `[card <id>] picked: <option label>`, `[card <id>] picked: take it into planning`, `[card <id>] picked: take it on as a package` and `[card <id>] picked: keep talking first`
 - `[card <id>] answered: <text>`, their own words in a question card's box
 - `[card <id>] removed: <bullet text>`
 - `[card <id>] talk about: <finding>`

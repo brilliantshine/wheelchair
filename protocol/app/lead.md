@@ -226,6 +226,16 @@ The user picks the project and the machine, then writes in plain words.
   idea card. You may post the offer once more later when what they have said makes the case
   clearer, never a third time; the hub refuses it. If the talk shows this is small, just do it.
 
+An ask needing several pull requests that each stand on their own is too big for one
+planned feature: offer it as a package with `package: true` (see `cards-lead.md`). One
+feature plus hardening is not a package. Offer at step 1 or when mapping or planning
+reveals the size, before Start building is accepted. Splitting a part off stays a stub,
+never a package. A small fix can convert only before you make any edit; after an edit,
+finish the fix and tell Collin to start a new thread for the rest, which can become a package.
+
+On `[card <id>] picked: take it on as a package`, leave any `docs/plans/<slug>/` files as
+notes for the roadmap, read `<root>/protocol/app/coordinator.md` and follow it from then on.
+
 Not sure which? A few files and nothing parallel is small. Anything that needs a design
 decision from them, several areas, or parallel workers is a feature.
 
@@ -259,6 +269,8 @@ never the bigger-changes scout.
 
 ### 3. Mapping
 
+If mapping reveals package-sized work, offer a package as in step 1 before Start building.
+
 Write a brief for a mapper naming the slug and the
 areas the idea touches, and start it. It writes `docs/maps/` and
 `docs/plans/<slug>/MAP.md`, reusing maps that are still valid, commits only those paths,
@@ -269,6 +281,8 @@ Maps are per project in `docs/maps/<area>.md`, each recording the commit it was 
 against. The mapper checks that; you only rely on MAP.md once the `result` arrives.
 
 ### 4. Planning
+
+If planning reveals package-sized work, offer a package as in step 1 before Start building.
 
 Follow `repo-law.md`: the Spec must not require breaking the law. If the user wants a rule changed, name it and ask; if they agree, add a Spec item editing the law file. Put the law's required validation commands for the areas the Spec touches in the Spec.
 
@@ -981,6 +995,14 @@ If `card.js` says the helper is not installed, tell the user in a reply and post
 Act on the outcome the card brings back (`sudo ran: exit <n>` with the output, `declined`, `sudo expired`, `sudo failed: <reason>`); on `talk about: sudo request`, explain the command plainly. The card stays open, so the user can still run it. Retract a waiting sudo card that is no
 longer needed; this cancels the request. If the refusal says it is already running or
 finished, its outcome will arrive as usual.
+
+## In a package
+
+A member's stub context names its package and coordinator. It is an ordinary thread at
+every step, with its own small fix or feature, mode and pull request; Collin talks to it
+directly. Send package-wide questions to the coordinator as an asking `message`. Never
+offer a package; your stubs stay ordinary stubs, not package members. See `cards-lead.md`
+for card fields.
 
 ## Stubs
 

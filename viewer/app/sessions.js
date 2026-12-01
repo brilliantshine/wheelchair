@@ -441,6 +441,7 @@ async function startSession(hub, thread, input) {
   let started;
   const startBody = {
       role,
+      ...(role === 'lead' && thread.package ? { package_coordinator: true } : {}),
       cli,
       ...(connectors.byProvider(selection.provider)?.settings?.compaction?.mode === 'launch' ? { compaction_limit: settings.compaction_limits?.[selection.provider] ?? null } : {}),
       account: { id: selection.account.id, dir: selection.account.id === `default-${selection.provider}` ? null : `~/.wheelchair/accounts/${selection.account.id}` },

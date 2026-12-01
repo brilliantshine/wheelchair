@@ -280,6 +280,7 @@ class Hub {
       }
       return cards.acceptCard(this, payload, head, deadline);
     });
+    if (result.kind === 'done' && !result[cards.REPLAY]) await require('./packages.js').memberEvent(this, payload.thread_id, 'done');
     if (!result.targetThread) return head && result.kind === 'done' && !result[cards.REPLAY] ? { id: result.id, kind: 'done', head: result.head } : result;
     const delivery = await this.withThread(result.targetThread, async () => {
       const chosen = await this.updateThread(result.targetThread, (thread) => {
@@ -302,7 +303,7 @@ class Hub {
   createStub(parent, card) { return threads.createStub(this, parent, card); }
   openStub(id, input) { return this.withThread(id, () => threads.openStub(this, id, input)); }
   restartLead(id, by) { return this.withThread(id, () => threads.restartLead(this, id, by)); }
-  archive(id, by) { return this.withThread(id, () => threads.archive(this, id, by)); }
+  async archive(id, by) { const result = await this.withThread(id, () => threads.archive(this, id, by)); if ((await this.thread(id)).archived) await require('./packages.js').memberEvent(this, id, 'archived'); return result; }
   archivedDocument(id, file) { return threads.archivedDocument(this, id, file); }
   dismiss(id, cardId) { return this.withThread(id, () => threads.dismiss(this, id, cardId)); }
   press(id, cardId, input, by) { return this.withThread(id, () => threads.press(this, id, cardId, input, by)); }

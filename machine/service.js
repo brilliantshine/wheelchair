@@ -224,6 +224,7 @@ function composeRolePrompt(input) {
   const header = cards.length ? 'Your role rules and card rules are below, already loaded: do not read these files again unless this text is no longer in your context.' : 'Your role rules are below, already loaded: do not read these files again unless this text is no longer in your context.';
   const read = file => fs.readFileSync(path.join(ROOT, 'protocol', 'app', file), 'utf8').trimEnd();
   const parts = [`${first}\n${header} \`<root>\` is \`${ROOT}\`.`, read(`${['assistant', 'project-lead'].includes(input.prompt_role) ? input.prompt_role : input.role}.md`)];
+  if (input.package_coordinator === true && input.role === 'lead' && !['assistant', 'project-lead'].includes(input.prompt_role)) parts.push(`--- coordinator.md ---\n${read('coordinator.md')}`);
   if (!['assistant', 'project-lead'].includes(input.prompt_role) && ROLE_REALISM.has(input.role)) parts.push(`--- realism.md ---\n${read('realism.md')}`);
   if (!['assistant', 'project-lead'].includes(input.prompt_role) && ROLE_REPO_LAW.has(input.role)) parts.push(`--- repo-law.md ---\n${read('repo-law.md')}`);
   for (const file of cards) parts.push(`--- ${file} ---\n${read(file)}`);
@@ -906,6 +907,8 @@ class MachineService {
   }
 
   async start(input) {
+    if (Object.hasOwn(input, 'package_coordinator') && (typeof input.package_coordinator !== 'boolean'
+      || (input.package_coordinator === true && (input.role !== 'lead' || ['prompt_role', 'project_lead', 'assistant'].some(key => Object.hasOwn(input, key)))))) die('invalid start body');
     if (input.project_lead === true || input.prompt_role === 'project-lead') {
       if (input.role !== 'lead' || input.project_lead !== true || input.prompt_role !== 'project-lead' || typeof input.project_dir !== 'string' || !path.isAbsolute(input.project_dir) || !input.project || !input.project_machine || Object.hasOwn(input, 'worktree') || Object.hasOwn(input, 'branch') || Object.hasOwn(input, 'assistant') || Object.hasOwn(input, 'from_remote_branch') || Object.hasOwn(input, 'default_branch')) die('invalid start body');
       input.multi_repo ? this.projectLead().multiFolder(input.multi_repo, threadName(input.thread_id)) : this.projectLead().folder(path.resolve(input.project_dir), input.thread_id);
@@ -3007,12 +3010,13 @@ class MachineService {
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/tool-keys') { const agent = await this.authorize(request, 'agent'); await bodyOf(request); const found = await folderTools.discover({ worktree: (agent.primary_worktree || agent.worktree), shared: agent.shared_tools?.copy, path: await this.tmuxPath() }); const rows = found.rows.filter(row => row.tool?.keys.length); const result = []; for (const row of rows) { const storeName = folderTools.toolKeyStore(row, !!agent.shared_tools?.own); const store = storeName === 'shared' ? await readSharedKeys(this.stateDir) : await readKeyStore(this.stateDir, await projectIdentity((agent.primary_worktree || agent.worktree))); result.push({ name: row.name, source: row.source, store: storeName, keys: row.tool.keys.map(name => { const reason = Object.hasOwn(store.keys, name) ? usableReason(store.keys[name]) : 'not set on this machine'; return { name, set: reason === null, reason }; }) }); } return send(response, 200, { tools: result }); }
       if (request.method === 'POST' && url.pathname === '/v1/agent/git') { const agent = await this.authorize(request, 'agent'); return send(response, 200, await this.git(agent, await bodyOf(request))); }
-      if (request.method === 'POST' && ['/v1/agent/assistant', '/v1/agent/project-lead'].includes(url.pathname)) {
+      if (request.method === 'POST' && ['/v1/agent/assistant', '/v1/agent/project-lead', '/v1/agent/package'].includes(url.pathname)) {
         const agent = await this.authorize(request, 'agent');
         const input = await bodyOf(request);
         if (!this.config.hub_url) return send(response, 503, { error: 'hub unavailable' });
         let relay;
-        try { relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${url.pathname.endsWith('project-lead') ? 'project-lead' : 'assistant'}`, 'POST', { [HUB_HEADER]: await this.secret() }, { ...input, calling_session: agent.name }, 120000); }
+        const relayPath = { '/v1/agent/assistant': 'assistant', '/v1/agent/project-lead': 'project-lead', '/v1/agent/package': 'package' }[url.pathname];
+        try { relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${relayPath}`, 'POST', { [HUB_HEADER]: await this.secret() }, { ...input, calling_session: agent.name }, 120000); }
         catch { return send(response, 503, { error: 'hub unavailable' }); }
         if (relay.status >= 502 && relay.status <= 504) return send(response, 503, { error: 'hub unavailable' });
         response.writeHead(relay.status >= 200 && relay.status < 300 ? 200 : relay.status, { 'content-type': 'application/json; charset=utf-8' });

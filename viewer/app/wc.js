@@ -141,6 +141,15 @@ function assistantRequest(operation, tail, projectLead = false) {
   return { path: projectLead ? '/project-lead' : '/assistant', body };
 }
 
+function packageRequest(operation, tail) {
+  if (['thread', 'press', 'restart', 'archive'].includes(operation)) { const request = assistantRequest(operation, tail, true); request.path = '/package'; return request; }
+  const parsed = flags(tail), body = { action: operation };
+  if (operation === 'roadmap') { if (!parsed.file) throw new Error('roadmap requires --file'); Object.assign(body, JSON.parse(fs.readFileSync(parsed.file, 'utf8'))); }
+  else if (operation === 'open') { if (!parsed._[0]) throw new Error('open requires an item id'); body.item = parsed._[0]; }
+  else if (!['stop', 'status'].includes(operation)) throw new Error('unsupported package action');
+  return { path: '/package', body };
+}
+
 function screenRequest(operation, tail) {
   if (!['start', 'run', 'shot', 'windows', 'move', 'click', 'drag', 'type', 'key', 'focus', 'stop', 'status'].includes(operation)) {
     throw new Error('unsupported screen operation');
@@ -230,6 +239,7 @@ async function main(argv) {
   const base = process.env.WHEELCHAIR_MACHINE_URL || `${origin}/v1/agent`;
   const input = group === 'git'
     ? gitRequest(operation, tail)
+    : group === 'package' ? packageRequest(operation, tail)
     : (group === 'assistant' || group === 'project-lead')
       ? assistantRequest(operation, tail, group === 'project-lead')
     : group === 'session'
@@ -239,18 +249,18 @@ async function main(argv) {
         : group === 'win'
           ? winRequest(operation, tail)
       : null;
-  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead|session <start|stop|list|leads [--all-projects]>|screen|win …');
-  const result = (group === 'session' || (['assistant', 'project-lead'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings'].includes(operation)))
+  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead|package|session <start|stop|list|leads [--all-projects]>|screen|win …');
+  const result = (group === 'session' || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings'].includes(operation)))
     ? await postSessionWithRetry(`${base}${input.path}`, token, input.body)
     : await request(`${base}${input.path}`, token, input.body);
-  if (['assistant', 'project-lead'].includes(group) && (result.status < 200 || result.status >= 300)) {
+  if (['assistant', 'project-lead', 'package'].includes(group) && (result.status < 200 || result.status >= 300)) {
     let failure; try { failure = JSON.parse(result.output); } catch { failure = {}; }
     process.stdout.write(`${JSON.stringify({ ok: false, ...failure, error: result.status === 503 ? 'hub unavailable' : (failure.error || 'request failed'), ok: false })}\n`); return;
   }
   if (result.status < 200 || result.status >= 300) {
     throw new Error(result.status === 503 ? 'hub unavailable' : result.output);
   }
-  if (['assistant', 'project-lead'].includes(group)) { process.stdout.write(`${JSON.stringify(JSON.parse(result.output))}\n`); return; }
+  if (['assistant', 'project-lead', 'package'].includes(group)) { process.stdout.write(`${JSON.stringify(JSON.parse(result.output))}\n`); return; }
   if (group === 'win' && operation === 'info') {
     const response = JSON.parse(result.output);
     for (const warning of response.disk?.warnings || []) process.stderr.write(`${warning}\n`);
@@ -274,7 +284,7 @@ async function main(argv) {
 
 if (require.main === module) {
   main(process.argv.slice(2)).catch((error) => {
-    if (['assistant', 'project-lead'].includes(process.argv[2])) process.stdout.write(`${JSON.stringify({ ok: false, error: ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND'].includes(error.code) ? 'hub unavailable' : error.message })}\n`);
+    if (['assistant', 'project-lead', 'package'].includes(process.argv[2])) process.stdout.write(`${JSON.stringify({ ok: false, error: ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND'].includes(error.code) ? 'hub unavailable' : error.message })}\n`);
     else { process.stderr.write(`wc: ${error.message}\n`); process.exitCode = 1; }
   });
 }

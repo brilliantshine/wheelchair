@@ -506,3 +506,16 @@ body.assistant-thread #composer .send-row { grid-template-columns: 1fr auto; gri
 body.assistant-thread #composer textarea { min-height: 36px; border: 0; padding: 0; }
 body.assistant-thread #composer textarea:focus-visible { outline: 0; }
 @media (max-width: 899px) { body.assistant-thread .col-main { min-height: calc(100dvh - var(--nav-h)); } }
+
+.package-roadmap { margin-bottom: 8px; border-color: var(--accent-line); }
+.package-badge { color: var(--accent-text); border-color: var(--accent-line); background: var(--accent-chip); }
+.package-roadmap-row { display: flex; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.package-roadmap-heading { display: flex; justify-content: space-between; align-items: baseline; }
+.package-roadmap-title { flex: 1; }
+.package-roadmap-number { color: var(--dim); font-size: 11px; }
+
+.package-roadmap-state.good { color: var(--good); }
+.package-roadmap-state.accent { color: var(--accent-vis); }
+.package-roadmap-state.warn { color: var(--warn); }
+.package-roadmap-state.muted { color: var(--dim); }
+.package-roadmap-archived { opacity: .55; }
