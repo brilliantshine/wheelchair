@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Overlap with 439ce28d7757 (Run a command card: dropped connections and archive): shared command-card files and state machine
-- **Context:** Thread `439ce28d7757` ("Run a command card: dropped connections and archive", slug `command-run-safety`, currently in ideation/mapping) is handling lost Run replies and archiving while a command runs. Both threads touch `machine/lib/commands.js`, `machine/service.js`, `viewer/app/{cards,threads,routes,views}.js`, `viewer/pages/thread.js`, `protocol/app/{cards-lead,lead}.md`, and `docs/guide/`, though the functional features are distinct.
-- **Options:**
-  - Keep the plan as it is (build all four items here and rebase/merge around whichever PR lands first).
-  - Change it: leave the shared command-card state changes out of this plan (keep only the withdrawn-press fix here, or pause until the other thread finishes).
-  - Change it: leave the shared command-card area out of this plan (it can come back later as a follow-up).
-- **Recommendation:** Keep the plan as it is — the two threads solve separate problems (stopping, live output, expiry, and withdrawn-press ordering here vs. dropped Run connections and archive there).
-
 ### Q1: Stopping a running command — one tap or confirm?
 - **Context:** Running a command requires a second tap ("Run it now?" -> "Yes, run it" / "Cancel") to prevent accidental execution. For stopping a running command, we need to decide whether a single tap stops it immediately or asks for confirmation.
 - **Options:**
@@ -51,6 +43,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | # | Decision | Rationale | Source |
 |---|----------|-----------|--------|
 | 1 | Skip designer mockups for this feature | The visible changes (Stop button and live output in running state, Cancelled and Expired outcomes) reuse existing command/sudo card components and CSS classes (`actions`, `danger` button, `sudo-outcome`, `sudo-output`, `sudo-cut`) with no new layout or design language. | defaulted |
+| 2 | Overlap with 439ce28d7757: Keep the plan as it is (stop button, live output, waiting expiry, and withdrawn-press ordering); thread 439ce28d7757 was working on dropped Run replies and archiving during a command, not these four items (overlap card d65feedd-5f84-429f-9524-39426233d98b) | Collin chose to keep both threads moving in parallel since their features are distinct and only share underlying files. | user |
 
 ## Spec
 
