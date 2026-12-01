@@ -36,6 +36,7 @@ None.
 | 13 | On service restart, a still-running command's process group is killed before it is reported failed | The unit uses `KillMode=process`, so the command would otherwise outlive the service | review-round-1 |
 | 14 | Archive leaves a running command to finish; presses are refused server-side on archived threads | Stale tabs must not start commands after archive; archive is Collin's deliberate act | review-round-1 |
 | 15 | Supersedes 14: archive is refused while a command is running or freshly starting; presses stay refused after archive | Archive commits and removes the checkout the command runs in | review-round-2 |
+| 17 | Split off: recovering a lost Run answer and guarding archive during a command move to their own thread. Supersedes 12, 15 and 16: Run is a single call; on any failure the card stays `waiting` | Collin picked "Split it off" after three review rounds of findings in that part | user |
 | 16 | A machine's definitive refusal of a start fails the card; only a lost or 5xx answer leaves it `starting` | A card must not be stuck retrying something the machine will never run | review-round-2 |
 
 ## Spec
@@ -58,57 +59,54 @@ outcome. Nothing involving the sudo helper changes.
 - Not pinned. Retractable: add `command` to the retractable kinds list and its refusal text
   (rule 2 in `cards-lead.md`).
 - Add the kind to the kinds table in `cards.md` (shown: yes, emitted by: lead, pinned: no)
-  and its press forms to "The press forms" list. Add a `### command` section to
-  `cards-lead.md` after `### sudo`: fields, what Collin sees, states, what reaches the lead
+  and its press forms to "The press forms" list. Add a ``### `command` `` section
+  (backticked, like the other kind headings) to `cards-lead.md` after `### sudo`, and add
+  `command` to the lead-kind list in `viewer/test/protocol-rules.test.js`: fields, what Collin sees, states, what reaches the lead
   (S5), and that the command must not depend on typing anything while it runs.
 
 ### S2. Hub storing the card (`viewer/app/cards.js`)
 
 - `acceptCard` stores a `command` card with `state: 'waiting'`. The machine passes it
   through unchanged (no registration step, unlike sudo).
-- States: `waiting`, `starting`, `running`, `ran`, `declined`, `failed`. Rank: waiting 0,
-  starting 1, running 2, the other three 3. A state never moves to an equal or lower rank.
+- States: `waiting`, `running`, `ran`, `declined`, `failed`. Rank: waiting 0, running 1,
+  the other three 2. A state never moves to an equal or lower rank.
 - Retract: allowed only while `waiting`; it sets `state: 'declined'` and marks the card
-  withdrawn as for other kinds, in one save. No machine call (the machine knows nothing
-  about a card until Run). From `starting` on, refused with
-  `the command is already <state>`. A retract sends nothing to the lead.
+  withdrawn as for other kinds, in one save, with no machine call. From `running` on,
+  refused with `the command is already <state>`. A retract sends nothing to the lead.
 
-### S3. Presses (`viewer/app/threads.js`, `viewer/app/routes.js` if the route needs it)
+### S3. Presses (`viewer/app/threads.js`, `viewer/app/project-lead-actions.js`, `viewer/app/routes.js` if the route needs it)
 
-Every press on a `command` card is refused with 403 `a command to run needs you` when it
-comes from the assistant or a project lead, and with 409 `thread is archived` on an
-archived thread (checked on the server, not only in the page).
+Every press on a `command` card is refused on the server with 409 `thread is archived` on
+an archived thread, and is refused when it comes from the assistant or a project lead:
+the assistant with 403 `a command to run needs you` (`threads.js`, beside the sudo
+refusal), the project lead with its existing "needs you" refusal by adding `command` to the
+kinds list in `project-lead-actions.js` (that message wins for the project lead).
 
-- `talk` requires `waiting` or `starting`; `decline` requires `waiting` (else 409
-  `this command is no longer waiting`). `talk` queues
-  `[card <id>] talk about: command request` to the latest live lead and changes nothing on
-  the card (409 `no live lead` if none). `decline` sets `declined` through the state
-  handler (S5), which tells the lead. Neither calls the machine.
-- `run` requires `waiting` or `starting`:
-  1. Under the thread's lock, if `waiting`, set `state: 'starting'`, record
-     `run_machine: <thread.machine>` and `starting_at: <now>`, and save **before** calling the machine. From here the
-     card can no longer be declined or withdrawn.
-  2. Call the thread's machine (S4, start) with `{ id: <card id>, thread_id, command,
-     cwd }`, timeout 10 s. `cwd` is the thread's worktree, or the workspace folder for a
-     multi-repo thread.
-  3. If the machine answers 200 with a state, apply it through S5 (`running`, or a terminal
-     state if the command already finished). If it answers 400 or 422 (a definitive
-     refusal before anything was spawned, S4), apply `failed` through S5 with the
-     machine's error as the reason, and answer 422 with that reason. If it cannot be
-     reached, answers 5xx or times out, the card stays `starting` and the press answers 502
-     `Couldn't reach <machine> to start it. Try again.`
-  - A `run` press on a `starting` card skips step 1 and re-sends the same start. The
-    machine's start is idempotent by card id (S4), so a retry never runs the command twice,
-    whether the earlier request was lost or only its answer was.
+All presses require `waiting` (else 409 `this command is no longer waiting`).
+
+- `talk` queues `[card <id>] talk about: command request` to the latest live lead and
+  changes nothing on the card (409 `no live lead` if none).
+- `decline` sets `declined` through the state handler (S5), which tells the lead. No
+  machine call.
+- `run` calls the thread's machine (S4, start) with `{ id: <card id>, thread_id, command,
+  cwd }`, timeout 10 s. `cwd` is the thread's worktree, or the workspace folder for a
+  multi-repo thread. On 200 with a state, apply it through S5 (`running`, or a terminal
+  state if the command already finished). On any other answer, no answer, or a timeout,
+  the card stays `waiting` and the press answers 502
+  `Couldn't start it on <machine>: <machine's error, or "no answer">. Try again.` The
+  machine's start is idempotent by card id (S4), so pressing Run again never runs the
+  command twice.
+- What happens when the answer to Run is lost although the command started (the card
+  stays `waiting` and can still be declined) is out of this thread's scope; see Non-goals.
 
 ### S4. Machine runner (`machine/lib/commands.js`, new; `machine/service.js`)
 
 - Endpoint `POST /v1/commands/start`, hub-authenticated like the sudo cancel endpoint.
-  Body as in S3. First, a start for an id already in the tracking file, or in its
-  remembered list of finished ids, returns 200 with the current or last state and spawns
-  nothing. Otherwise it refuses (400) a missing or invalid field and (422) a `cwd` that is
-  not an existing directory, spawning nothing. Before spawning, it writes the card id to
-  the tracking file as `running` (durable reservation). The finished-id list keeps the last 500 ids and is persisted with the
+  Body as in S3. A start for an id already in the tracking file, or in its remembered
+  list of finished ids, returns 200 with the current or last state and spawns nothing.
+  Otherwise it refuses (400) a missing or invalid field and (422) a `cwd` that is not an
+  existing directory, spawning nothing. Before spawning, it writes the card id to the
+  tracking file as `running`. The finished-id list keeps the last 500 ids and is persisted with the
   tracking file.
 - Runs `/bin/sh -c <command>` with `cwd`, stdin closed (`'ignore'`), stdout and stderr
   merged, detached in its own process group; the group id is saved in the tracking entry.
@@ -122,6 +120,9 @@ archived thread (checked on the server, not only in the page).
 - Time limit 10 minutes: then the process group gets SIGTERM, and SIGKILL 10 seconds
   later; the outcome is `failed` with reason `timed out after 10 minutes` and the output
   so far.
+- When the shell exits, any process still in its group gets SIGTERM, then SIGKILL 10
+  seconds later if any remains, before the result is recorded. A command cannot leave
+  anything running behind it.
 - Outcomes: exit → `ran` with `exit_code` (a signal death maps to `128 + signal number`),
   `output`, `truncated`; spawn error → `failed` with the error message as reason.
 - Tracking is persisted (mode 600) in `<stateDir>/command-requests.json`, keyed by card id:
@@ -147,10 +148,10 @@ archived thread (checked on the server, not only in the page).
   - `[card <id>] run failed: <reason>`
 - `POST /api/machine/command-outcome` validates the body (state one of `running`, `ran`,
   `failed`; `exit_code` integer for `ran`), finds the thread by `thread_id` and the card by
-  `id`, and refuses with 409 unless that card is a `command` card that is not `waiting`.
-  It applies the state under the thread lock. A result for a card already in a terminal
-  state is a 200 no-op, so a redelivered result whose acknowledgement was lost stops
-  retrying.
+  `id`, and refuses with 409 unless that card is a `command` card. It applies the state
+  under the thread lock. A result for a card already in a terminal state is a 200 no-op,
+  so a redelivered result whose acknowledgement was lost stops retrying. A result for a
+  `waiting` card (its Run answer was lost) is applied normally.
   On an archived thread the result is stored on the card and acknowledged, and no message
   is queued.
 
@@ -162,11 +163,8 @@ archived thread (checked on the server, not only in the page).
 - Waiting: buttons **Run** (primary), **Decline** (danger), **Talk about it**. Pressing
   Run replaces the buttons with **Run it now?** and two buttons, **Yes, run it** and
   **Cancel**; only Yes sends the press. While a press is in flight its button reads
-  "Starting…" or "Declining…" and the others are disabled. Buttons are disabled on an
-  archived thread.
-- Starting (also after a reload): "Waiting to start on <machine>…", a 502's message when
-  one was just returned, and buttons **Run again** (same **Run it now?** confirm, re-sends
-  the start) and **Talk about it**. No Decline. A 422 from Run shows the card as Failed.
+  "Starting…" or "Declining…" and the others are disabled. A 502 shows its message on
+  the card above the waiting buttons. Buttons are disabled on an archived thread.
 - Running: "Running…". Ran: "Ran: exit N" (marked bad when N is not 0), the output in a
   scrolling block, "Output cut" when truncated. Declined: "Declined". Failed:
   "Failed: <reason>" with the output if any.
@@ -174,16 +172,14 @@ archived thread (checked on the server, not only in the page).
 
 ### S7. Needs you, handoff, archive, assistant (`viewer/app/views.js`, `viewer/app/handoff.js`)
 
-- `addNeeds` counts a `command` card that is `waiting` or `starting`, not answered, not replaced and not
+- `addNeeds` counts a `command` card that is `waiting`, not answered, not replaced and not
   withdrawn, titled `Run a command?`. The sudo card's omission is left as it is.
-- Handoff refuses export while any `command` card is `waiting`, `starting` or `running`
+- Handoff refuses export while any `command` card is `waiting` or `running`
   (`A command is waiting`), and lists the card in exported history like a sudo card
   (command, state, exit code, reason). Add `command` to the handoff `KINDS` set.
-- Archive (`viewer/app/threads.js`, beside its other refusals) refuses with 409
-  `A command is running; try again when it finishes` while any `command` card is
-  `running`, or `starting` with `starting_at` less than 11 minutes ago (after that, any
-  command it started has hit its 10-minute limit). Presses are refused once archived (S3).
-  A result arriving for an archived thread is stored without a lead message (S5).
+- Archive does nothing new beyond the press refusal (S3); guarding archive during a
+  running command is out of scope (Non-goals). A result arriving for an archived thread
+  is stored without a lead message (S5).
 - The assistant's and project lead's card lists treat `command` like `sudo` (they cannot
   post it).
 
@@ -212,7 +208,9 @@ archived thread (checked on the server, not only in the page).
 
 ### Non-goals
 
-Interactive commands, editing the command on the card, cancelling a running command,
+Recovering when the answer to Run is lost after the command started (so a later
+Decline is not overridden by a command that really ran), and guarding archive while a
+command runs: split into their own thread (Decision 17). Interactive commands, editing the command on the card, cancelling a running command,
 live output while running, expiring old waiting cards, any change to the sudo card or
 helper, any change to how agents run their own commands or to the Permission needed card.
 
@@ -220,23 +218,22 @@ helper, any change to how agents run their own commands or to the Permission nee
 
 Write these tests and run:
 
-- `node --test viewer/test/app-command-card.test.js`: card validation (S1), store and
-  retract including refusal from `starting` (S2), all presses incl. assistant and archived
-  refusals, `starting` saved before the machine call, retry re-sends the same start, 502
-  leaves `starting`, a machine 422 makes the card failed, Talk allowed from `starting` (S3,
-  with a fake machine client), archive refused while running or freshly starting and
-  allowed after 11 minutes, outcome endpoint refusing a
-  non-command card or a waiting card and answering 200 to a repeated terminal result, exactly one lead message per card, archived thread
-  stores without a message (S5), Needs you and handoff (S7).
+- `node --test viewer/test/app-command-card.test.js viewer/test/protocol-rules.test.js`:
+  card validation (S1), store and retract (S2), all presses incl. assistant, project lead
+  and archived refusals, a failed or lost Run answer leaves `waiting` with the 502 message,
+  repeated Run sends the same start (S3, with a fake machine client), outcome endpoint
+  refusing a non-command card, 200 for a repeated terminal result, a result applied to a
+  `waiting` card, exactly one lead message per card, archived thread stores without a
+  message (S5), Needs you and handoff (S7).
 - `bash machine/test/run.sh machine/test/commands.test.js`: start, repeated start after
-  finish spawns nothing, a repeated start whose cwd has since gone answers its state (not
-  422), cwd refusal, stdin closed, a `WHEELCHAIR_SECRET_TEST` variable set
+  finish spawns nothing, cwd refusal, stdin closed, a `WHEELCHAIR_SECRET_TEST` variable set
   in the service is absent while an ordinary variable such as `XDG_RUNTIME_DIR` is present,
-  output cut at 32 KiB each end, timeout with a shortened limit, reload kills a surviving
-  process group and records failed, delivery retry until 2xx.
+  output cut at 32 KiB each end, timeout with a shortened limit, a background child left by
+  the shell is killed before the result is recorded, reload kills a surviving process
+  group and records failed, delivery retry until 2xx.
 - `npm --prefix viewer run test:browser -- app-command-card.spec.js`: card renders, Run
-  needs the second tap, Cancel goes back, Decline, a 502 then reload shows the starting
-  view with Run again and no Decline, running / ran states,
+  needs the second tap, Cancel goes back, Decline, a 502 shows its message with the
+  waiting buttons, running / ran states,
   withdrawn, phone width (390 px) with no horizontal scroll outside the output block. Add
   `app-command-card.spec.js` to `viewer/test/firefox-specs.js` (it tests scroll
   containment).
@@ -258,7 +255,6 @@ Write these tests and run:
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | The outcome route does not check that the reporting machine is the one that started the command | Needs one of Collin's own registered machines to forge a callback: tampering, a rare path (`realism.md`) | review-round-1 |
-| A machine that stays unreachable leaves a `starting` card unable to be declined or withdrawn | Needs a machine to go away for good mid-start; Collin can still archive the thread after 11 minutes | review-round-1 |
 | A service crash between spawning the command and saving its process group leaves a command restart cannot stop | A crash inside a sub-second window (rare path, `realism.md`) | review-round-2 |
 
 ## Review Rounds
@@ -323,13 +319,28 @@ Write these tests and run:
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| intent | minor | Starting view reads as if a start is under way when nothing retries | upheld | pending |
-| intent | minor | No way to decline after a 502 even when the machine is reachable again | upheld | pending |
-| intent | minor | Project lead's press refusal lives in `project-lead-actions.js`; S3 does not name it | upheld | pending |
-| mechanics | major | Archive cutoff should count from the latest dispatch, not the first | upheld | pending |
-| mechanics | major | Shell exit is published while a background child in the group keeps running | upheld | pending |
-| mechanics | major | Machine answers other than 400/422/5xx (404 older machine, 401) leave the card `starting` | upheld | pending |
-| mechanics | minor | Protocol heading must be backticked and the protocol test's lead-kind list updated | upheld | pending |
+| intent | minor | Starting view reads as if a start is under way when nothing retries | upheld | Removed with the split (Decision 17) |
+| intent | minor | No way to decline after a 502 even when the machine is reachable again | upheld | Removed with the split: the card stays `waiting` |
+| intent | minor | Project lead's press refusal lives in `project-lead-actions.js`; S3 does not name it | upheld | S3 names it; its message wins for the project lead |
+| mechanics | major | Archive cutoff should count from the latest dispatch, not the first | upheld | Removed with the split |
+| mechanics | major | Shell exit is published while a background child in the group keeps running | upheld | S4 kills the rest of the group before recording |
+| mechanics | major | Machine answers other than 400/422/5xx (404 older machine, 401) leave the card `starting` | upheld | S3: any non-200 leaves `waiting` with the message |
+| mechanics | minor | Protocol heading must be backticked and the protocol test's lead-kind list updated | upheld | S1 and validation updated |
+
+### Round 4 — 2026-12-01
+
+**Lanes:** intent lens; mechanics lens; cross-family: yes.
+
+**Changed since Round 3:**
+- Split (Decision 17): `starting` state, retry-only Run, archive guard and their rules removed. Run is one call; any failure leaves the card `waiting`.
+- S3: project-lead refusal via `project-lead-actions.js`.
+- S4: leftover processes in the group are killed before the result is recorded.
+- S5: results for a `waiting` card apply; any non-command card refused.
+- S1: backticked heading and protocol test list.
+- Non-goals: names the split part.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Implementation Tasks
 
