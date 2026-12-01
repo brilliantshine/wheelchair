@@ -15,6 +15,7 @@ that makes it checkable: `viewer/app/card.js` validates against it.
 | `designer.md` | a design session | Drafting and revising mockups for the lead |
 | `mapper.md` | a mapping session | Building or reusing `docs/maps/` and the plan's MAP.md, committing only those paths |
 | `worker.md` | a worker | Doing one briefed task inside its ownership boundary, asking the lead when the plan is silent, reporting |
+| `researcher.md` | a research session | Investigating broader questions read-only and reporting grounded findings |
 | `reviewer.md` | a plan reviewer | The two lenses, the severity ladder and the one-line finding format; read-only |
 | `verifier.md` | a verifier | Falsifying claims against the Spec or the reported problem; names the commit it checked |
 | `realism.md` | lead, sub-lead, reviewer, verifier | The realism bar: normal use vs rare path, the always-fixed list, check once built; the machine loads it into those four roles' starting instructions |
