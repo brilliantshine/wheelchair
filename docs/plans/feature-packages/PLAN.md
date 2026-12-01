@@ -1,6 +1,6 @@
 ---
 slug: feature-packages
-status: implementing   # planning | ready-for-review | approved | implementing | verifying | done
+status: verifying   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-11-30
 ---
 
