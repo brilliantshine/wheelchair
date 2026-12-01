@@ -299,6 +299,10 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js \
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Compact phone header, floating `#head-menu` popover, and `#files-sheet` modal overlay (`tricky`) | `viewer/pages/thread.html`, `viewer/pages/thread.css`, `viewer/pages/thread.js` | standard (`claude-sonnet-5-5`) | `wc-a5a94c94455a-worker` | `node --check viewer/pages/thread.js` + `app-assistant.spec.js` + `app-project-lead.spec.js` + 3 mockup screenshots | in_progress |
+| T2 | Update existing Playwright specs and `viewer/test/firefox-specs.js` for phone menu & Files sheet | `viewer/test/app-ui.spec.js`, `app-threads.spec.js`, `app-verification-options.spec.js`, `app-handoff.spec.js`, `app-files.spec.js`, `app-files-followup.spec.js`, `app-pictures.spec.js`, `app-try.spec.js`, `app-multi-repo.spec.js`, `firefox-specs.js` | standard (`gemini-4-hydrogen`) | — | Spec §8 existing specs in Playwright (Chromium + Firefox) | pending |
+| T3 | Add dedicated `viewer/test/app-thread-header-menu.spec.js` covering all phone & desktop Spec §7 checks | `viewer/test/app-thread-header-menu.spec.js` | standard (`gemini-4-hydrogen`) | — | `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-thread-header-menu.spec.js` | pending |
+| T4 | Update `docs/guide/threads.md` (and `README.md` if needed) + script-driven `Source:` line remap across `docs/guide/` | `docs/guide/` | standard (`gemini-4-hydrogen`) | — | Script verification of all `viewer/pages/thread.*:<line>` citations in `docs/guide/` | pending |
 
 ## Log
 
