@@ -24,4 +24,4 @@ Source: `protocol/app/lead.md:738`, `protocol/app/lead.md:742`
 
 No. Handoff export is not supported for multi-repo threads. A single-repository thread can use [handoffs](handoffs.md) at a suitable stopping point. Multi-repo threads load project tools only from the primary repository.
 
-Source: `viewer/app/handoff.js:190`, `viewer/app/handoff.js:121`, `viewer/pages/project-tools.js:159`
+Source: `viewer/app/handoff.js:192`, `viewer/app/handoff.js:122`, `viewer/pages/project-tools.js:159`

@@ -45,6 +45,7 @@ function machineKeyedTools(session) { const adapter = adapters[session.cli]; ret
 const { limitedUntil } = require('./lib/limits');
 const { AsideTurns } = require('./lib/aside-turns');
 const { SudoRequests } = require('./lib/sudo');
+const { CommandRequests } = require('./lib/commands');
 const { ScreenManager, screenTools } = require('./lib/screen');
 const { WinBridge } = require('./lib/win');
 
@@ -288,7 +289,11 @@ function requestJson(urlText, method, headers, payload, timeout = 5000) {
     const request = transport.request(url, { method, timeout, headers: { ...headers, 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, response => {
       let answer = '';
       response.on('data', chunk => { answer += chunk; });
-      response.on('end', () => resolve({ status: response.statusCode, body: answer }));
+      let ended = false;
+      response.on('end', () => { ended = true; resolve({ status: response.statusCode, body: answer }); });
+      response.on('aborted', () => reject(new Error('response aborted')));
+      response.on('error', reject);
+      response.on('close', () => { if (!ended) reject(new Error('response closed before end')); });
     });
     request.on('timeout', () => request.destroy(new Error('timeout')));
     request.on('error', reject);
@@ -350,6 +355,7 @@ class MachineService {
     this.uploadRequests = new Map();
     this.options = options;
     this.sudo = new SudoRequests(this, atomicWrite, readJson, requestJson);
+    this.commands = new CommandRequests(this, atomicWrite, readJson, requestJson);
     this.screens = new ScreenManager(this);
     this.win = new WinBridge(this, options.win || {});
   }
@@ -487,6 +493,7 @@ class MachineService {
     await atomicWrite(this.configPath, `${json(this.config)}\n`);
     await this.asideTurns.load();
     await this.sudo.load();
+    await this.commands.load();
     this.sessions = await readJson(this.sessionsPath, {});
     const markers = await readJson(this.archiveMarkersPath, { archiving: [], archived: [] });
     this.archivingThreads = new Set(markers.archiving || []);
@@ -2878,6 +2885,10 @@ class MachineService {
         if (request.method === 'POST' && pathBits[3] === 'submit') { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id }); return send(response, 200, result); }
         if (request.method === 'POST' && pathBits[3] === 'keys') { const input = await bodyOf(request); return send(response, 200, this.raw(name, String(input.keys || ''))); }
       }
+      if (request.method === 'POST' && url.pathname === '/v1/commands/start') {
+        await this.authorize(request, 'hub');
+        return send(response, 200, await this.commands.start(await bodyOf(request)));
+      }
       if (request.method === 'POST' && pathBits[0] === 'v1' && pathBits[1] === 'sudo' && pathBits.length === 4 && pathBits[3] === 'cancel' && /^[0-9a-f]{32}$/.test(pathBits[2])) {
         await this.authorize(request, 'hub');
         try { return send(response, 200, await this.sudo.cancel(pathBits[2])); }
@@ -3039,7 +3050,9 @@ class MachineService {
     this.spoolTimer.unref();
     this.sudoTimer = setInterval(() => this.sudo.tick().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_SUDO_POLL_MS || 2000));
     this.sudoTimer.unref();
-    this.server.once('close', () => { clearInterval(this.spoolTimer); clearInterval(this.pollTimer); clearInterval(this.stepsTimer); clearInterval(this.kimiTimer); clearInterval(this.trustTimer); clearInterval(this.sudoTimer); clearInterval(this.screenTimer); clearInterval(this.winTimer); clearInterval(this.win.healthTimer); clearInterval(this.agyToolsTimer); clearInterval(this.copyHashesTimer); this.screens.stopTimers(); for (const name of this.compactionWatchers.keys()) this.stopCompactionWatcher(name); });
+    this.commandTimer = setInterval(() => this.commands.tick().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_COMMAND_POLL_MS || process.env.WHEELCHAIR_SUDO_POLL_MS || 2000));
+    this.commandTimer.unref();
+    this.server.once('close', () => { clearInterval(this.spoolTimer); clearInterval(this.pollTimer); clearInterval(this.stepsTimer); clearInterval(this.kimiTimer); clearInterval(this.trustTimer); clearInterval(this.sudoTimer); clearInterval(this.commandTimer); clearInterval(this.screenTimer); clearInterval(this.winTimer); clearInterval(this.win.healthTimer); clearInterval(this.agyToolsTimer); clearInterval(this.copyHashesTimer); this.screens.stopTimers(); for (const name of this.compactionWatchers.keys()) this.stopCompactionWatcher(name); });
     process.stdout.write(`machine service listening on ${this.config.host}:${this.config.port}\n`);
     await this.drainSpool('events'); await this.drainSpool('cards');
   }

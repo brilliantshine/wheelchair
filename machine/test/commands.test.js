@@ -1,0 +1,120 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const http = require('node:http');
+const { spawn } = require('node:child_process');
+const { makeTemp } = require('../../test-support/run-dir');
+const { CommandRequests, signalGroup } = require('../lib/commands');
+const { MachineService } = require('../service');
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(fn) { const end = Date.now() + 5000; while (Date.now() < end) { const value = await fn(); if (value) return value; await sleep(20); } assert.fail('deadline expired'); }
+async function setup(options = {}) {
+  const dir = await makeTemp('commands-');
+  const service = { stateDir: dir, config: { hub_url: '' }, secret: async () => 'secret', log: e => { throw e; } };
+  const write = async (file, body, mode) => { const tmp = file + '.tmp'; await fs.writeFile(tmp, body, { mode }); await fs.rename(tmp, file); };
+  const read = async (file, fallback) => { try { return JSON.parse(await fs.readFile(file)); } catch (e) { if (e.code === 'ENOENT') return fallback; throw e; } };
+  const request = async (url, method, headers, body) => { const res = await fetch(url, { method, headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { status: res.status }; };
+  const runner = new CommandRequests(service, write, read, request, { timeoutMs: 3000, killGraceMs: 40, drainWaitMs: 100, ...options }); await runner.load();
+  const start = (id, command, cwd = dir) => runner.start({ id, thread_id: 'thread', command, cwd });
+  const done = id => until(() => runner.entries[id]?.state !== 'running' && runner.entries[id]);
+  return { dir, runner, service, start, done, write, read, request };
+}
+test('1 runs in cwd and captures output', async () => { const x = await setup(); await x.start('1', 'pwd; echo hi'); const r = await x.done('1'); assert.equal(r.state, 'ran'); assert.equal(r.exit_code, 0); assert.equal(r.output, `${x.dir}\nhi\n`); });
+test('2 finished ids prevent another spawn', async () => { const x = await setup(); await x.start('2', 'echo yes >> marker'); await x.done('2'); x.service.config.hub_url = 'http://hub'; x.runner.requestJson = async () => ({ status: 200 }); await x.runner.tick(); assert.deepEqual(await x.start('2', 'echo again >> marker'), { state: 'ran', exit_code: 0 }); assert.equal(await fs.readFile(path.join(x.dir, 'marker'), 'utf8'), 'yes\n'); });
+test('3 running ids prevent another spawn', async () => { const x = await setup(); await x.start('3', 'sleep 0.3; echo yes >> marker'); assert.deepEqual(await x.start('3', 'echo again >> marker'), { state: 'running' }); await x.done('3'); assert.equal(await fs.readFile(path.join(x.dir, 'marker'), 'utf8'), 'yes\n'); });
+test('3a dedupe precedes validation for finished and running ids', async () => { const x = await setup(); await x.start('finished', 'true'); await x.done('finished'); assert.equal((await x.runner.start({ id: 'finished', cwd: '/no/such/directory' })).state, 'ran'); await x.start('running', 'sleep 0.3'); assert.deepEqual(await x.runner.start({ id: 'running' }), { state: 'running' }); await x.done('running'); });
+test('4 invalid inputs and cwd refuse without spawning', async () => { const x = await setup(); await assert.rejects(x.start('4', 'touch marker', '/no/such/directory'), { status: 422 }); await assert.rejects(x.runner.start({ id: '4', command: 'touch marker', cwd: x.dir }), { status: 400 }); await assert.rejects(fs.stat(path.join(x.dir, 'marker')), { code: 'ENOENT' }); });
+test('4a rejects oversized, NUL-containing, and empty-id requests without tracking', async () => { const x = await setup(); for (const input of [{ id: 'large', thread_id: 'thread', command: 'x'.repeat(4097), cwd: x.dir }, { id: 'nul', thread_id: 'thread', command: 'echo a\0b', cwd: x.dir }, { id: '', thread_id: 'thread', command: 'true', cwd: x.dir }]) { await assert.rejects(x.runner.start(input), { status: 400 }); assert.equal(x.runner.entries[input.id], undefined); } });
+test('4b missing process group does not throw', () => { assert.equal(signalGroup(2147483647, 'SIGTERM'), false); });
+test('5 stdin is closed', async () => { const x = await setup(); await x.start('5', 'read x; echo "rc=$?"'); assert.match((await x.done('5')).output, /rc=[1-9]/); });
+test('6 filters wheelchair environment', async () => { const x = await setup(); process.env.WHEELCHAIR_SECRET_TEST = 'x'; const old = process.env.XDG_RUNTIME_DIR; process.env.XDG_RUNTIME_DIR = '/some/path'; try { await x.start('6', 'env'); const r = await x.done('6'); assert.doesNotMatch(r.output, /WHEELCHAIR_SECRET_TEST/); assert.match(r.output, /XDG_RUNTIME_DIR=\/some\/path/); assert.match(r.output, /TERM=dumb/); } finally { delete process.env.WHEELCHAIR_SECRET_TEST; if (old === undefined) delete process.env.XDG_RUNTIME_DIR; else process.env.XDG_RUNTIME_DIR = old; } });
+test('7 output retains first and last 32 KiB', async () => { const x = await setup(); await x.start('7', "head -c 32768 /dev/zero | tr '\\0' A; head -c 100 /dev/zero | tr '\\0' B; head -c 32768 /dev/zero | tr '\\0' C"); const r = await x.done('7'); assert.equal(r.output, 'A'.repeat(32768) + 'C'.repeat(32768)); assert.equal(r.truncated, true); await x.start('7b', 'echo short'); assert.equal((await x.done('7b')).truncated, false); });
+test('8 timeout reports partial output', async () => { const x = await setup({ timeoutMs: 100 }); await x.start('8', 'echo partial; sleep 30'); const r = await x.done('8'); assert.equal(r.state, 'failed'); assert.equal(r.reason, 'timed out after 10 minutes'); assert.match(r.output, /partial/); });
+test('9 shell exit cleans background process before recording', async () => { const x = await setup(); const began = Date.now(); await x.start('9', 'sleep 30 & echo $! > child; echo done'); const r = await x.done('9'); assert.ok(Date.now() - began < 2000); assert.match(r.output, /done/); const pid = Number(await fs.readFile(path.join(x.dir, 'child'), 'utf8')); const stat = await fs.readFile(`/proc/${pid}/stat`, 'utf8').catch(() => ''); assert.ok(!stat || /\) Z /.test(stat)); });
+test('10 reload kills group and records restart failure', async () => { const x = await setup(); const child = spawn('/bin/sh', ['-c', 'exec sleep 30'], { detached: true, stdio: 'ignore' }); try { await x.write(path.join(x.dir, 'command-requests.json'), JSON.stringify({ entries: { ten: { thread_id: 'thread', pgid: child.pid, state: 'running', acked: false } }, finished: [] }), 0o600); const r = new CommandRequests(x.service, x.write, x.read, x.request, { killGraceMs: 40 }); await r.load(); const entry = await until(() => r.entries.ten.state === 'failed' && r.entries.ten); assert.equal(entry.reason, 'the machine service restarted while it ran'); assert.throws(() => process.kill(child.pid, 0), { code: 'ESRCH' }); } finally { try { process.kill(-child.pid, 'SIGKILL'); } catch {} } });
+test('11 delivery retries 500 and completes on 200 or 409', async () => { const x = await setup(); const calls = []; let status = 500; const hub = http.createServer((req, res) => { let body = ''; req.on('data', c => body += c); req.on('end', () => { calls.push({ body: JSON.parse(body), secret: req.headers['x-wheelchair-machine-secret'], url: req.url }); res.writeHead(status); res.end('{}'); }); }); await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve)); try { x.service.config.hub_url = `http://127.0.0.1:${hub.address().port}`; await x.start('11', 'true'); await x.done('11'); await x.runner.tick(); await x.runner.tick(); assert.ok(x.runner.entries['11']); status = 200; await x.runner.tick(); assert.equal(x.runner.entries['11'], undefined); assert.equal(calls.length, 3); assert.equal(calls[0].secret, 'secret'); assert.equal(calls[0].url, '/api/machine/command-outcome'); assert.equal(calls[0].body.delivery_id, calls[2].body.delivery_id); assert.equal(x.runner.finished[0].id, '11'); await x.start('11b', 'true'); await x.done('11b'); status = 409; await x.runner.tick(); assert.equal(x.runner.entries['11b'], undefined); } finally { await new Promise(resolve => hub.close(resolve)); } });
+test('12 tracking file has mode 600', async () => { const x = await setup(); await x.start('12', 'true'); await x.done('12'); assert.equal((await fs.stat(path.join(x.dir, 'command-requests.json'))).mode & 0o777, 0o600); });
+test('13 records a non-zero shell exit', async () => { const x = await setup(); await x.start('13', 'exit 3'); const r = await x.done('13'); assert.equal(r.state, 'ran'); assert.equal(r.exit_code, 3); });
+test('14 records a signal exit as 128 plus the signal number', async () => { const x = await setup(); await x.start('14', 'kill -TERM $$'); const r = await x.done('14'); assert.equal(r.state, 'ran'); assert.equal(r.exit_code, 143); });
+test('service route uses hub authorization and reports validation', async () => { const dir = await makeTemp('commands-service-'); const secretFile = path.join(dir, 'secret'); await fs.writeFile(secretFile, 'secret'); const service = new MachineService({ stateDir: path.join(dir, 'state'), host: '127.0.0.1', port: 0, secretFile, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } }); service.tmux = () => ({ ok: true, stdout: '', stderr: '' }); await service.listen(); try { const url = `http://127.0.0.1:${service.server.address().port}/v1/commands/start`; const post = headers => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ id: 'a', thread_id: 't', command: 'true', cwd: dir }) }); assert.equal((await post({})).status, 401); assert.equal((await post({ 'x-wheelchair-machine-secret': 'secret' })).status, 200); await until(() => service.commands.entries.a?.state === 'ran'); } finally { await new Promise(resolve => service.server.close(resolve)); } });
+
+test('interrupted response rejects and the next command delivery succeeds', async () => {
+  const x = await setup();
+  const service = new MachineService({ stateDir: x.dir, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } });
+  const requestJson = service.commands.requestJson;
+  let drop = true;
+  const hub = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      if (!drop) { res.writeHead(200); res.end('{}'); return; }
+      res.writeHead(200, { 'content-length': '100' }); res.write('{');
+      setTimeout(() => res.socket?.destroy(), 30);
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  const bounded = async promise => {
+    let timer;
+    try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('request deadline expired')), 1500); })]); }
+    finally { clearTimeout(timer); }
+  };
+  try {
+    const url = `http://127.0.0.1:${hub.address().port}`;
+    await assert.rejects(bounded(requestJson(url, 'POST', {}, {})), /response (aborted|closed)|aborted/i);
+    x.service.config.hub_url = url; x.runner.requestJson = requestJson;
+    await x.start('dropped', 'true'); await x.done('dropped');
+    await bounded(x.runner.tick());
+    assert.ok(x.runner.entries.dropped);
+    drop = false;
+    await bounded(x.runner.tick());
+    assert.equal(x.runner.entries.dropped, undefined);
+  } finally { await new Promise(resolve => hub.close(resolve)); }
+});
+
+test('stdout and stderr retain write order', async () => {
+  const x = await setup();
+  await x.start('ordered', 'for i in 1 2 3 4 5 6; do if [ $((i % 2)) = 1 ]; then echo $i; else echo $i >&2; fi; done');
+  assert.equal((await x.done('ordered')).output, '1\n2\n3\n4\n5\n6\n');
+});
+
+test('timeout retains the original SIGKILL deadline when cleanup is delayed', async () => {
+  const x = await setup({ timeoutMs: 200, killGraceMs: 1500, drainWaitMs: 100 });
+  const cleanup = x.runner.cleanup.bind(x.runner);
+  x.runner.cleanup = async (...args) => { await sleep(1200); return cleanup(...args); };
+  const began = Date.now();
+  await x.start('deadline', `trap 'exit 0' TERM; sh -c 'trap "" TERM; sleep 30' & echo $! > child; wait`);
+  const pid = Number(await until(async () => fs.readFile(path.join(x.dir, 'child'), 'utf8').catch(() => '')));
+  try {
+    const end = began + 2700;
+    while (Date.now() < end && x.runner.entries.deadline?.state === 'running') await sleep(20);
+    assert.equal(x.runner.entries.deadline?.state, 'failed', 'result missed original deadline');
+    const stat = await fs.readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
+    assert.ok(!stat || /\) Z /.test(stat), 'child survived SIGKILL');
+  } finally { try { process.kill(-x.runner.entries.deadline.pgid, 'SIGKILL'); } catch {} }
+});
+
+test('a dropped response releases tick for a later delivery', async () => {
+  const x = await setup();
+  const service = new MachineService({ stateDir: x.dir, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } });
+  let drop = true;
+  const hub = http.createServer((req, res) => {
+    req.resume(); req.on('end', () => {
+      if (!drop) { res.writeHead(200); res.end('{}'); return; }
+      res.writeHead(200, { 'content-length': '100' }); res.write('{');
+      setTimeout(() => res.socket?.destroy(), 30);
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  try {
+    x.service.config.hub_url = `http://127.0.0.1:${hub.address().port}`;
+    x.runner.requestJson = service.commands.requestJson;
+    await x.start('retry', 'true'); await x.done('retry');
+    x.runner.tick();
+    await until(() => !x.runner.ticking);
+    assert.ok(x.runner.entries.retry);
+    drop = false;
+    await x.runner.tick();
+    assert.equal(x.runner.entries.retry, undefined);
+  } finally { await new Promise(resolve => hub.close(resolve)); }
+});

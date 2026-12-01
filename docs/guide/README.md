@@ -105,7 +105,10 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Where can I find pictures?](asides-diagrams-mockups.md#where-can-i-find-pictures)
 - [Can I see a screen before it is built?](asides-diagrams-mockups.md#can-i-see-a-screen-before-it-is-built)
 
-## Root commands
+## Commands you run
+
+- [How does an agent ask me to run an ordinary command?](sudo.md#how-does-an-agent-ask-me-to-run-an-ordinary-command)
+- [What can I do with a Run a command card?](sudo.md#what-can-i-do-with-a-run-a-command-card)
 
 - [How does an agent ask to run a root command?](sudo.md#how-does-an-agent-ask-to-run-a-root-command)
 - [What can I do with a sudo card?](sudo.md#what-can-i-do-with-a-sudo-card)
