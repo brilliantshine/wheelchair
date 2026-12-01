@@ -4,15 +4,15 @@ A pull request proposes the thread's changes for merging into the project. The d
 
 ### How many pull requests does a thread make?
 
-A thread normally makes one pull request; in a multi-repository project it makes one per changed repository and none for untouched repositories. The lead, the agent running the thread and talking to you, waits until GitHub reports the pull request ready to merge before posting done. The lead considers a blocked pull request ready if no check has failed or is pending, even if a review is still needed. Its readiness wait has a 30-minute window; the lead never merges the pull request.
+A thread normally makes one pull request; in a multi-repository project it makes one per changed repository and none for untouched repositories. The lead, the agent running the thread and talking to you, waits until GitHub reports the pull request ready to merge before posting done. The lead considers a blocked pull request ready if no check has failed or is pending, even if a review is still needed. Its readiness wait has a 30-minute window; the lead never merges the pull request. When no checks have appeared, each project’s **PR checks wait** setting controls the extra wait: **Auto** waits five minutes if the repository has files in `.github/workflows` or CI was previously seen on it. On the Projects page you can choose **Wait 5 min** or **No wait** instead.
 
-Source: `protocol/app/lead.md:571`, `protocol/app/lead.md:573`, `protocol/app/lead.md:755`, `protocol/app/lead.md:759`, `protocol/app/lead.md:767`, `protocol/app/lead.md:784`
+Source: `protocol/app/lead.md:571`, `protocol/app/lead.md:573`, `protocol/app/lead.md:755`, `protocol/app/lead.md:759`, `protocol/app/lead.md:769`, `protocol/app/lead.md:784`, `protocol/app/lead.md:788`, `protocol/app/lead.md:789`, `viewer/pages/projects.html:108`
 
 ### How do I turn on automatic merging?
 
 In Settings, turn **Merge pull requests when done** On; it defaults to Off. While it is On, **Delete the branch after merging** appears as a separate choice. It applies to pull requests checked after you turn it on, not earlier checks. A branch is the thread's separate line of changes. If selected, deletion is attempted only after the app merges and only when GitHub identifies the repository holding the branch; the thread keeps its local copy.
 
-Source: `viewer/app/settings.js:357`, `viewer/pages/settings.js:1368`, `viewer/pages/settings.js:1375`, `viewer/pages/settings.js:1376`, `viewer/pages/settings.js:1378`, `viewer/app/auto-merge.js:100`, `viewer/app/auto-merge.js:168`
+Source: `viewer/app/settings.js:378`, `viewer/pages/settings.js:1368`, `viewer/pages/settings.js:1375`, `viewer/pages/settings.js:1376`, `viewer/pages/settings.js:1378`, `viewer/app/auto-merge.js:100`, `viewer/app/auto-merge.js:168`
 
 ### When does the app try to merge?
 
