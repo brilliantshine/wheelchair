@@ -882,7 +882,12 @@ async function sessionRequest(hub, payload) {
     const problems = projectToolProblems(thread.project_tools && thread.project_tools.state, thread.sessions).map((line) => line.text);
     const leadEntry = [...thread.sessions].reverse().find((item) => item.role === 'lead');
     const listed = thread.sessions.map((item) => (item === leadEntry ? { ...publicSession(item), project_tools: { problems } } : publicSession(item)));
-    return { sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, await settingsStore.load(hub)) };
+    const config = await settingsStore.load(hub);
+    const mode = settingsStore.projectPrCiWaitFor(config, thread.project);
+    const pr_ci_wait = thread.multi_repo
+      ? { mode, ci_seen_repos: thread.multi_repo.repos.filter(r => settingsStore.projectCiSeenFor(config, r.path)).map(r => r.alias).sort() }
+      : { mode, ci_seen: settingsStore.projectCiSeenFor(config, thread.project) };
+    return { sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait };
   }
   if (payload.action === 'stop') return stopSession(hub, thread, caller, payload.name);
   if (payload.action === 'start' && special(thread)) throw appError(403, 'the assistant starts threads, not helpers');
