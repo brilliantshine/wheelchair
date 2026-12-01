@@ -388,7 +388,7 @@
     const lead = leadSession();
     const active = document.activeElement;
     const focusKey = active && headEl.contains(active) ? active.dataset.headFocus : '';
-    headDirty = false;
+    headDirty = false; sigs.head = headSignature();
     headEl.textContent = '';
     const back = el('a', 'back', '\u2039');
     back.href = '/wheelchair/app/threads'; back.setAttribute('aria-label', 'Back to threads');
@@ -2033,6 +2033,11 @@
   }
   document.addEventListener('selectionchange', () => { if (data && !selectingInChat()) render(); });
 
+  function headSignature() {
+    const t = thread();
+    return JSON.stringify([t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded]);
+  }
+
   function render() {
     if (!data) return;
     // Recorded before the banners and pins above the chat change, so the chat can be put back.
@@ -2048,10 +2053,10 @@
     sync('copy', [t.archived, t.project, t.machine, isMulti(t) && [t.multi_repo.name, filesCount()]], renderCopy);
     document.body.classList.toggle('assistant-thread', special(t));
     document.title = titleOf(t) + ' - thread';
-    const headSig = JSON.stringify([t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded]);
+    const headSig = headSignature();
     if (sigs.head !== headSig) {
-      // Redrawing would close an open Verification picker: wait until it loses focus.
-      if (!verifySaving && document.activeElement && document.activeElement.id === 'verification') headDirty = true;
+      // Redrawing would close an open Verification picker or cancel a click in #head: wait until pointer/focus settles.
+      if (!verifySaving && (pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification'))) headDirty = true;
       else { sigs.head = headSig; renderHead(); }
     }
     sync('files', [planRoot(t), slug(), t.archived, data.cards.filter(isArtifact), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
