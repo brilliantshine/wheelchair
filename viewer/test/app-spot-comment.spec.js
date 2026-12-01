@@ -31,13 +31,24 @@ const open = async (page, made) => {
   await expect(page.locator('.card-diagram .mockup-box')).toHaveCount(1);
 };
 // The mockup is 600x900 shown at box width / 600, so a tap at CSS (px, py) in the layer means round(px / s).
+// Firefox PointerEvent delivers subpixel clientY differing from MouseEvent by up to ~0.2px when scrolled, so read the delivered pointerup.
 async function tapAt(page, fx, fy) {
-  await page.locator('.spot-layer').evaluate((n) => n.scrollIntoView({ block: 'center' })); // clear of the sticky nav
-  const r = await page.locator('.spot-layer').boundingBox();
+  const layer = page.locator('.spot-layer');
+  await layer.evaluate((n) => n.scrollIntoView({ block: 'center' })); // clear of the sticky nav
+  const r = await layer.boundingBox();
   const s = Math.min(1, r.width / 600);
   const cx = Math.round(r.x + r.width * fx); const cy = Math.round(r.y + r.height * fy); // whole pixels, as touch events give
+  await layer.evaluate((n) => {
+    window.__spotTap = null;
+    n.addEventListener('pointerup', (e) => {
+      const b = n.getBoundingClientRect(); window.__spotTap = { x: e.clientX, y: e.clientY, left: b.left, top: b.top, w: b.width, h: b.height };
+    }, { capture: true, once: true });
+  });
   await page.mouse.click(cx, cy);
-  return { x: Math.round((cx - r.x) / s), y: Math.round((cy - r.y) / s), s };
+  const ev = await page.evaluate(() => window.__spotTap);
+  expect(ev).toBeTruthy();
+  expect(Math.abs(ev.x - cx)).toBeLessThan(1); expect(Math.abs(ev.y - cy)).toBeLessThan(1);
+  return { x: Math.round((ev.x - ev.left) / (ev.w / 600)), y: Math.round((ev.y - ev.top) / (ev.h / 900)), s };
 }
 
 test('a tap on a scaled mockup sends the exact message with rounded coordinates', async ({ page }) => {
@@ -330,7 +341,6 @@ test('the picture page sends the same format and shows Sent to the thread', asyn
   const bodies = [];
   await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
   await openPicture(page, made, card);
-  await page.getByRole('button', { name: 'Comment on a spot' }).click();
   await waitForPictureLayout(page);
   await page.locator('[data-action="zoom-reset"]').click();
   const bounds = await page.locator('.picture-viewport').boundingBox();
@@ -338,6 +348,7 @@ test('the picture page sends the same format and shows Sent to the thread', asyn
   await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width * 0.8, bounds.y + bounds.height * 0.8, { steps: 5 });
   await page.mouse.up();
+  await page.getByRole('button', { name: 'Comment on a spot' }).click();
   const r = await page.locator('.spot-layer').boundingBox();
   await page.mouse.click(Math.ceil(r.x + 99.5), Math.ceil(r.y + 199.5));
   await page.locator('.spot-text').fill('Move it');
@@ -557,3 +568,115 @@ for (const legacy of LEGACY) {
     } finally { await fs.rm(repo, { recursive: true, force: true }); }
   });
 }
+
+const RECT = (x1, x2, y1, y2, c) => `Comment on mockup "Home mockup" (docs/plans/dark/graphs/home.html, 600x900) at x=${x1}..${x2}, y=${y1}..${y2}: ${c}`;
+async function dragInline(page, a, b) {
+  const layer = page.locator('.spot-layer');
+  await layer.evaluate((n) => n.scrollIntoView({ block: 'center' }));
+  const r = await layer.boundingBox();
+  const pos = (p) => ({ x: Math.round(r.x + r.width * p[0]), y: Math.round(r.y + r.height * p[1]) });
+  const from = pos(a), to = pos(b);
+  await layer.evaluate((n) => {
+    window.__spotDrag = [null, null];
+    n.addEventListener('pointerdown', (e) => { const b = n.getBoundingClientRect(); window.__spotDrag[0] = { x: e.clientX, y: e.clientY, left: b.left, top: b.top, w: b.width, h: b.height }; }, { capture: true, once: true });
+    n.addEventListener('pointerup', (e) => { const b = n.getBoundingClientRect(); window.__spotDrag[1] = { x: e.clientX, y: e.clientY, left: b.left, top: b.top, w: b.width, h: b.height }; }, { capture: true, once: true });
+  });
+  await page.mouse.move(from.x, from.y); await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 3 }); await page.mouse.up();
+  const [evDown, evUp] = await page.evaluate(() => window.__spotDrag);
+  expect(evDown && evUp).toBeTruthy();
+  expect(Math.abs(evDown.x - from.x)).toBeLessThan(1); expect(Math.abs(evDown.y - from.y)).toBeLessThan(1);
+  expect(Math.abs(evUp.x - to.x)).toBeLessThan(1); expect(Math.abs(evUp.y - to.y)).toBeLessThan(1);
+  const point = (p) => ({ x: Math.max(0, Math.min(599, Math.round((p.x-p.left)*600/p.w))), y: Math.max(0, Math.min(899, Math.round((p.y-p.top)*900/p.h))) });
+  return [point(evDown), point(evUp)];
+}
+for (const reverse of [false, true]) test(`inline rectangle sends normalized pixels ${reverse ? 'reverse' : 'forward'}`, async ({ page }) => {
+  const { made } = await seed(); await open(page, made);
+  const bodies = []; await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
+  await page.getByRole('button', { name: 'Comment on a spot' }).click();
+  const points = await dragInline(page, reverse ? [0.7, 0.6] : [0.2, 0.2], reverse ? [0.2, 0.2] : [0.7, 0.6]);
+  await expect(page.locator('.spot-rect')).toBeVisible(); await expect(page.locator('.spot-pin')).toBeHidden();
+  await page.locator('.spot-text').fill('Area'); await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies).toEqual([{ text: RECT(Math.min(...points.map(p => p.x)), Math.max(...points.map(p => p.x)), Math.min(...points.map(p => p.y)), Math.max(...points.map(p => p.y)), 'Area') }]);
+});
+
+test('inline drag clamps edges and switching selection preserves the draft', async ({ page }) => {
+  const { made } = await seed(); await open(page, made);
+  const bodies = []; await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
+  await page.getByRole('button', { name: 'Comment on a spot' }).click();
+  await dragInline(page, [0.5, 0.5], [-0.02, -0.02]);
+  await expect(page.locator('.spot-rect')).toBeVisible();
+  expect(await page.locator('.spot-rect').evaluate(n => n.style.left)).toBe('0%');
+  expect(await page.locator('.spot-rect').evaluate(n => n.style.top)).toBe('0%'); await page.locator('.spot-text').fill('Draft');
+  await tapAt(page, 0.5, 0.5); await expect(page.locator('.spot-pin')).toBeVisible(); await expect(page.locator('.spot-text')).toHaveValue('Draft');
+  await dragInline(page, [0.2, 0.2], [1.02, 1.02]); await expect(page.locator('.spot-rect')).toBeVisible(); await expect(page.locator('.spot-text')).toHaveValue('Draft');
+  await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0].text).toMatch(/at x=\d+\.\.599, y=\d+\.\.899: Draft$/);
+});
+
+test('threshold, release without move, and return to start', async ({ page }) => {
+  const { made } = await seed(); await open(page, made); await page.getByRole('button', { name: 'Comment on a spot' }).click();
+  const layer = page.locator('.spot-layer');
+  await layer.evaluate(n => n.scrollIntoView({ block: 'center' }));
+  const r = await layer.boundingBox(); const x = Math.round(r.x+r.width*0.4), y = Math.round(r.y+r.height*0.4);
+  await layer.dispatchEvent('pointerdown', { pointerId: 42, pointerType: 'mouse', button: 0, buttons: 1, clientX: x, clientY: y });
+  await layer.dispatchEvent('pointerup', { pointerId: 42, pointerType: 'mouse', button: 0, clientX: x+10, clientY: y+10 });
+  await expect(page.locator('.spot-rect')).toBeVisible();
+  await layer.evaluate(n => n.scrollIntoView({ block: 'center' }));
+  const r2 = await layer.boundingBox(); const x2 = Math.round(r2.x+r2.width*0.4), y2 = Math.round(r2.y+r2.height*0.4);
+  await page.mouse.move(x2,y2); await page.mouse.down(); await page.mouse.move(x2+15,y2+15); await page.mouse.move(x2,y2); await page.mouse.up();
+  await expect(page.locator('.spot-pin')).toBeVisible(); await expect(page.locator('.spot-rect')).toBeHidden();
+  await layer.dispatchEvent('pointerdown', { pointerId: 43, pointerType: 'mouse', button: 0, buttons: 1, clientX: x2, clientY: y2 });
+  await layer.dispatchEvent('pointerup', { pointerId: 43, pointerType: 'mouse', button: 0, clientX: x2+10, clientY: y2+10 });
+  await expect(page.locator('.spot-rect')).toBeVisible(); await expect(page.locator('.spot-pin')).toBeHidden();
+  await page.locator('.spot-text').fill('Threshold');
+  const bodies = []; await page.route('**/messages', async route => { bodies.push(route.request().postDataJSON()); await route.continue(); });
+  await page.mouse.move(x2,y2); await page.mouse.down(); await page.mouse.move(x2+3,y2); await page.mouse.up();
+  await expect(page.locator('.spot-pin')).toBeVisible(); await expect(page.locator('.spot-rect')).toBeHidden();
+  await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0].text).toMatch(/at x=\d+, y=\d+: Threshold$/);
+});
+
+test('card redraw cancels an active drag and keeps the committed draft', async ({ page }) => {
+  const { made } = await seed(); await open(page, made); await page.getByRole('button', { name: 'Comment on a spot' }).click();
+  const p = await tapAt(page, 0.4, 0.4); await page.locator('.spot-text').fill('Kept');
+  const r = await page.locator('.spot-layer').boundingBox(); const x = r.x+r.width*0.5, y = r.y+r.height*0.4;
+  await page.mouse.move(x,y); await page.mouse.down(); await page.mouse.move(x+30,y+30);
+  await page.evaluate(() => { window.__oldCard = document.querySelector('.card-diagram'); });
+  await ctx.patch(made.id, t => { t.kept_files = ['changed.txt']; });
+  await expect.poll(() => page.evaluate(() => window.__oldCard.isConnected), { timeout: 8000 }).toBe(false);
+  await page.mouse.up(); await expect(page.locator('.spot-pin')).toBeVisible(); await expect(page.locator('.spot-rect')).toBeHidden(); await expect(page.locator('.spot-text')).toHaveValue('Kept');
+  await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click(); await expect(page.locator('#chat .human').last()).toContainText(TEXT(p.x,p.y,'Kept'));
+});
+
+test('picture page sends a rectangle comment', async ({ page }) => {
+  const { made, card } = await seed(); const bodies = [];
+  await page.route('**/messages', async route => { bodies.push(route.request().postDataJSON()); await route.continue(); });
+  await openPicture(page, made, card); await page.getByRole('button', { name: 'Comment on a spot' }).click(); await waitForPictureLayout(page);
+  const [a,b] = await dragInline(page, [0.3,0.3], [0.6,0.6]); await expect(page.locator('.spot-rect')).toBeVisible();
+  await page.locator('.spot-text').fill('Picture area'); await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies).toEqual([{ text: RECT(a.x,b.x,a.y,b.y,'Picture area') }]);
+});
+
+test.describe('inline phone touch', () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test('tap selects and touch drag scrolls without replacing it', async ({ page, context, browserName }) => {
+    test.skip(browserName !== 'chromium', 'trusted touch drag uses CDP');
+    const { made } = await seed(390, 844); await open(page, made); await page.getByRole('button', { name: 'Comment on a spot' }).click();
+    const layer = page.locator('.spot-layer'); await layer.evaluate(n => n.scrollIntoView({ block: 'center' }));
+    let r = await layer.boundingBox(); const x = Math.round(r.x+r.width/2), y = Math.max(220, Math.round(r.y+r.height/2));
+    await page.touchscreen.tap(x,y); await expect(page.locator('.spot-pin')).toBeVisible();
+    const pin = await page.locator('.spot-pin').getAttribute('style'); await expect(layer).toHaveCSS('touch-action', 'manipulation');
+    const before = await page.evaluate(() => document.scrollingElement.scrollTop);
+    const cdp = await context.newCDPSession(page); const send = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+    await send('touchStart', [{ id: 1, x, y }]);
+    for (const dy of [20, 40, 80, 120]) await send('touchMove', [{ id: 1, x, y: y-dy }]);
+    await send('touchEnd', []); await cdp.detach();
+    await expect.poll(() => page.evaluate(() => document.scrollingElement.scrollTop)).not.toBe(before);
+    await expect(page.locator('.spot-rect')).toBeHidden(); await expect(page.locator('.spot-pin')).toHaveAttribute('style', pin);
+  });
+});

@@ -139,23 +139,22 @@
     };
     let els = {};
     let formState = null;
-    let unityMessage = '';
-    let unityPollTimer = null;
-    let unitySeq = 0;
+    const prepSeqById = new Map(), prepTimersById = new Map(), prepStatusById = new Map();
+    let catalogOpen = false;
     const wsl = () => state.read?.wsl === true;
 
     const status = h('div', { class: 'pt-status', role: 'status' });
     const view = h('div', { class: 'pt-view' });
     const machineSel = bound ? null : h('select', { 'aria-label': 'Machine', id: 'pt-machine' });
     const projectSel = bound ? null : h('select', { 'aria-label': 'Project', id: 'pt-project' });
-    const about = "The tools (MCP servers) agents get in a project, kept in the project's .mcp.json on its default branch.";
+    const about = 'Available to threads in this project';
 
     // Every DOM query goes through this mount's own root, never the container a later mount reuses.
     const root = h('div', { class: 'pt' },
       h('div', { class: 'pt-head-group' },
         h('div', {},
-          h(bound ? 'h2' : 'h1', { text: 'Project tools' }),
-          h('p', { class: 'lede', text: bound ? about : about + ' Pick a project to see and change them.' }),
+          h('div', { class: 'pt-tools-head' }, h(bound ? 'h2' : 'h1', { id: 'pt-tools-heading', text: 'Tools' }),
+            h('p', { class: 'hint', text: bound ? about : about + '. Pick a project to see and change them.' })),
           primary && h('p', { class: 'mr-note', text: `Showing the tools and keys of the primary repo, ${primary.alias}. Tools in the other repos are not loaded in multi-repo threads.` })),
         !bound && h('div', { class: 'pt-picker' },
           h('label', {}, h('span', { text: 'Machine' }), machineSel),
@@ -253,6 +252,7 @@
     const fresh = (t) => t.machine === state.machine && t.path === state.path && t.gen === state.gen;
 
     function clearView() {
+      cancelAllPrep();
       state.readSeq++;
       state.gen++;
       state.read = null;
@@ -265,6 +265,8 @@
 
     async function readProject(keepStatus) {
       if (destroyed) return { ok: false, stale: true };
+      cancelAllPrep();
+      catalogOpen = false;
       const seq = ++state.readSeq;
       const machine = state.machine;
       const path = state.path;
@@ -323,47 +325,44 @@
       els = {};
       formState = null;
       const parts = [];
-      const toolsMode = r.mode === 'tools';
-      if (r.notice) parts.push(h('p', { class: 'pt-notice', text: r.notice }));
-      const folders = r.folder_tools || { rows: [], notes: [] };
-      els.folders = h('div', { class: 'pt-tools' });
-      function folderCards() { return (state.read.folder_tools?.rows || []).map(row => h('div', { class: 'pt-tool' },
-        h('div', { class: 'pt-tool-head' }, h('h3', { text: row.name }),
-          row.kind && h('span', { class: 'pt-chip', text: row.kind }),
-          h('span', { class: 'pt-chip', text: row.source === 'project' ? 'this project' : 'shared' })),
-        !row.key_missing && h('p', { class: row.status === 'ok' && row.kind === 'script' ? 'pt-folder-good' : 'pt-warn', text: row.status === 'ok' ? (row.kind === 'server' ? "server tools don't work on Kimi or Pi" : 'Working') : row.reason }),
-        row.note && h('p', { class: 'hint', text: row.note }),
-        (row.key_lines || []).map(line => h('p', { class: row.key_missing ? 'pt-warn' : 'hint', text: line })))); }
-      els.paintFolders = () => { const cards = folderCards(); els.folders.replaceChildren(...(state.read.folder_tools?.notes || []).map(text => h('p', { class: 'hint', text })), ...(cards.length ? cards : [h('p', { class: 'hint', text: 'No folder tools yet. Ask in a thread to make one for this project or the shared tools project.' })])); };
-      parts.push(h('section', { class: 'pt-folder-tools' }, h('h2', { text: 'Folder tools' }),
-        h('p', { class: 'hint', text: 'To add or change a folder tool, ask in a thread.' }),
-        els.folders));
-      els.paintFolders();
-
-      if (toolsMode) {
-        els.waiting = h('div', {});
-        if (r.source?.state === 'unreadable') {
-          parts.push(h('div', { class: 'pt-box' },
-            h('p', { class: 'pt-notice', text: 'The tools file can\'t be read: ' + (r.source.reason || 'unknown reason') }),
-            h('p', { class: 'hint', text: 'Tools can\'t be edited here until it is fixed in the file, or you start over with an empty list (this replaces whatever is there).' }),
-            lockBtn('Start over', startOver, { class: 'danger' })), els.waiting);
-        } else {
-          for (const w of r.file_warnings || []) parts.push(h('p', { class: 'pt-warn', text: w }));
-          els.tools = h('div', { class: 'pt-tools' });
-          els.form = h('div', {});
-          els.save = h('div', { class: 'pt-savebar' });
-          parts.push(els.waiting,
-            h('section', {}, h('h2', { text: 'Tools' }), els.tools, els.form, els.save));
-        }
+      const editable = r.mode === 'tools' && r.source?.state !== 'unreadable';
+      const section = h('section', { class: 'pt-tools-section', 'aria-labelledby': 'pt-tools-heading' });
+      if (r.notice) section.append(h('p', { class: 'pt-notice', text: r.notice }));
+      els.waiting = h('div', {});
+      if (r.mode === 'tools') {
+        section.append(els.waiting);
+        if (!editable) section.append(h('div', { class: 'pt-box' },
+          h('p', { class: 'pt-notice', text: "The tools file can't be read: " + (r.source.reason || 'unknown reason') }),
+          h('p', { class: 'hint', text: "Tools can't be edited here until it is fixed in the file, or you start over with an empty list (this replaces whatever is there)." }),
+          lockBtn('Start over', startOver, { class: 'danger' })));
+        else for (const w of r.file_warnings || []) section.append(h('p', { class: 'pt-warn', text: w }));
         paintWaiting();
       }
+      if (editable) {
+        els.addBtn = button('+ Add custom tool', () => openForm(null), { id: 'pt-add' });
+        els.browseChevron = h('span', { class: 'pt-browse-chevron', 'aria-hidden': 'true', text: '⌄' });
+        els.browseBtn = h('button', { type: 'button', id: 'pt-browse-builtin', 'aria-expanded': 'false' }, h('span', { class: 'pt-browse-label', text: 'Browse wheelchair tools' }), els.browseChevron);
+        els.browseBtn.addEventListener('click', () => { catalogOpen = !catalogOpen; paintCatalog(); });
+        els.actions = h('div', { class: 'actions' }, els.addBtn, els.browseBtn);
+        els.catalog = h('div', {});
+        section.append(els.actions, els.catalog);
+      }
+      els.tools = h('div', { class: 'pt-tools' });
+      els.paintFolders = paintActiveTools;
+      section.append(els.tools);
+      if (editable) {
+        els.form = h('div', {});
+        els.save = h('div', { class: 'pt-savebar' });
+        section.append(els.form, els.save);
+      }
+      parts.push(section);
       els.keys = h('section', { class: 'pt-keys' });
       parts.push(els.keys);
       parts.push(h('div', { class: 'pt-notes' },
         h('p', { class: 'hint', text: "Antigravity agents don't get tools that use ${...}, except an env value exactly ${KEY} for that key, and don't get sse tools." }),
         h('p', { class: 'hint', text: 'Keys are kept on this machine only, so another machine running this project needs its own keys entered.' })));
       view.replaceChildren(...parts);
-      if (els.tools) { paintTools(); paintSave(); }
+      paintActiveTools(); paintCatalog(); paintSave();
       paintKeys();
     }
 
@@ -381,46 +380,104 @@
       els.waiting.replaceChildren(...kids);
     }
 
-    function paintTools() {
-      if (destroyed) return;
-      const names = Object.keys(state.tools);
-      const kids = names.map((name) => toolCard(name));
-      if (!names.length) kids.push(h('p', { class: 'hint', text: 'No tools yet.' }));
-      kids.push(h('div', { class: 'actions' }, button('Add a tool', () => openForm(null), { id: 'pt-add', disabled: state.loading }), lockBtn('Add MCP for Unity', addUnity)));
-      kids.push(h('p', { class: 'hint' }, 'Add the MCP for Unity package to your Unity project and commit it, so every Windows copy has it. In Unity, open Window > MCP for Unity and set the transport to Stdio (once per Windows user). Each agent opens Unity on its own copy and picks that Editor. ', h('a', { href: 'https://coplaydev.github.io/unity-mcp/getting-started/install', target: '_blank', rel: 'noopener', text: 'MCP for Unity installation' })));
-      kids.push(h('p', { role: 'status', text: unityMessage }));
+    const editableTools = () => state.read?.mode === 'tools' && state.read.source?.state !== 'unreadable';
+    const builtins = () => state.read?.builtin_tools || [];
+    function matchBuiltin(entry, item) {
+      const m = item.match;
+      if (!m || !Object.keys(m).length) return false;
+      if (m.kind === 'stdio' && !((entry?.type === undefined || entry?.type === 'stdio') && typeof entry?.command === 'string' && entry.command && !entry.url)) return false;
+      if (m.kind === 'http' && !((entry?.type === 'http' || entry?.type === 'sse') && typeof entry?.url === 'string' && entry.url && !entry.command)) return false;
+      if (m.kind && m.kind !== 'stdio' && m.kind !== 'http') return false;
+      if (Object.hasOwn(m, 'args_include') && (!Array.isArray(entry?.args) || !Array.isArray(m.args_include) || !m.args_include.every(x => typeof x === 'string' && entry.args.includes(x)))) return false;
+      if (Object.hasOwn(m, 'command') && entry?.command !== m.command) return false;
+      if (Object.hasOwn(m, 'url') && entry?.url !== m.url) return false;
+      return true;
+    }
+    const findBuiltinForEntry = entry => builtins().find(item => matchBuiltin(entry, item));
+    const hasBuiltin = item => Object.values(state.tools).some(entry => matchBuiltin(entry, item));
+    function cancelPrep(id) {
+      clearTimeout(prepTimersById.get(id)); prepTimersById.delete(id);
+      prepSeqById.set(id, (prepSeqById.get(id) || 0) + 1); prepStatusById.delete(id);
+    }
+    function cancelAllPrep() {
+      for (const id of new Set([...prepSeqById.keys(), ...prepTimersById.keys(), ...prepStatusById.keys()])) cancelPrep(id);
+    }
+    function setupLine(item) {
+      if (!item.setup) return null;
+      const link = item.setup.link_url && item.setup.link_label;
+      return h('p', { class: 'hint' }, item.setup.text, link && ' ', link && h('a', { href: item.setup.link_url, target: '_blank', rel: 'noopener', text: item.setup.link_label }));
+    }
+    function paintActiveTools() {
+      if (destroyed || !els.tools) return;
+      const rows = state.read.folder_tools?.rows || [];
+      const cards = rows.map(row => {
+        const goodScript = !row.key_missing && row.status === 'ok' && row.kind === 'script';
+        const hint = row.note ? row.note + ' · To add or change a folder tool, ask in a thread.' : 'To add or change a folder tool, ask in a thread.';
+        return h('div', { class: 'pt-tool' },
+          h('div', { class: 'pt-tool-head' }, h('h3', { text: row.name }), h('span', { class: 'pt-chip source', text: row.source === 'project' ? 'This project' : 'Shared' }), row.kind && h('span', { class: 'pt-chip', text: row.kind }), goodScript && h('span', { class: 'pt-chip pt-folder-good', text: 'Working' })),
+          !row.key_missing && !goodScript && h('p', { class: 'pt-warn', text: row.status === 'ok' ? "server tools don't work on Kimi or Pi" : row.reason }),
+          (row.key_lines || []).map(line => h('p', { class: row.key_missing ? 'pt-warn' : 'hint', text: line })),
+          h('p', { class: 'hint', text: hint }));
+      });
+      const names = editableTools() ? Object.keys(state.tools) : [];
+      const kids = [...(state.read.folder_tools?.notes || []).map(text => h('p', { class: 'hint', text })), ...cards, ...names.map(toolCard)];
+      if (!cards.length && !names.length) kids.push(h('p', { class: 'hint', text: editableTools() ? 'No tools yet. Add a custom tool, browse wheelchair tools, or ask in a thread to make a folder tool.' : 'No folder tools yet. Ask in a thread to make one for this project or the shared tools project.' }));
       els.tools.replaceChildren(...kids);
     }
-
-    async function addUnity() {
-      if (state.busy || state.loading) return;
-      const seq = ++unitySeq;
-      if (unityPollTimer) clearTimeout(unityPollTimer);
-      unityPollTimer = null;
-      const c = tag();
-      setBusy(true);
-      let result;
-      try { result = await post('/project-tools/unity-prep', { machine: c.machine, path: c.path }); }
-      finally { setBusy(false); }
-      if (seq !== unitySeq) return;
-      if (!fresh(c)) return;
-      const body = result.body;
-      if (!body?.command) { unityMessage = body?.message || 'Could not prepare MCP for Unity.'; paintTools(); return; }
-      let name = 'unity', n = 2;
-      while (Object.hasOwn(state.tools, name)) name = 'unity-' + n++;
-      setOwn(state.tools, name, { command: body.command, args: ['--from', 'mcpforunityserver', 'mcp-for-unity', '--transport', 'stdio'] });
-      paintSave();
-      async function update(fetchState) {
-        if (seq !== unitySeq || !fresh(c)) return;
-        unityMessage = fetchState?.state === 'ready' ? 'Ready' : fetchState?.state === 'failed' ? "Couldn't fetch it: " + fetchState.reason + '; the first agent will fetch it instead' : fetchState ? 'Getting MCP for Unity ready on Windows…' : '';
-        paintTools();
-        if (fetchState?.state === 'running') unityPollTimer = setTimeout(async () => {
-          if (seq !== unitySeq || !fresh(c)) return;
-          const next = await post('/project-tools/unity-prep', { machine: c.machine, path: c.path, poll: true });
-          if (seq === unitySeq && fresh(c)) update(next.body?.fetch || { state: 'failed', reason: next.body?.message || 'request failed' });
-        }, 3000);
+    function paintTools() { paintActiveTools(); paintCatalog(); }
+    function paintCatalog() {
+      if (destroyed || !els.catalog) return;
+      els.addBtn.disabled = state.loading;
+      els.browseBtn.disabled = state.loading;
+      els.browseBtn.setAttribute('aria-expanded', String(catalogOpen));
+      els.browseChevron.textContent = catalogOpen ? '⌃' : '⌄';
+      if (!catalogOpen) { els.catalog.replaceChildren(); return; }
+      const items = builtins();
+      const panel = h('div', { class: 'pt-catalog' }, h('div', { class: 'pt-catalog-head' }, h('h3', { text: 'Tools from wheelchair' }), h('span', { class: 'hint', text: items.length + (items.length === 1 ? ' tool' : ' tools') })));
+      if (!items.length) panel.append(h('p', { class: 'hint', text: 'No built-in tools available on this machine.' }));
+      for (const item of items) {
+        const added = hasBuiltin(item);
+        panel.append(h('div', { class: 'pt-catalog-row' }, h('div', { class: 'pt-catalog-body' }, h('h4', { text: item.name }), h('p', { class: 'hint', text: item.description }), setupLine(item), prepStatusById.has(item.id) && h('p', { role: 'status', text: prepStatusById.get(item.id) })), added ? button('✓ Added', () => {}, { disabled: true }) : lockBtn('Add', () => addBuiltin(item))));
       }
-      update(body.fetch);
+      els.catalog.replaceChildren(panel);
+    }
+    function allocateBuiltinName(baseName) {
+      const used = new Set([...Object.keys(state.tools), ...(state.read.folder_tools?.rows || []).map(r => r.name)]);
+      let name = baseName, n = 2; while (used.has(name)) name = baseName + '-' + n++; return name;
+    }
+    async function addBuiltin(item) {
+      if (state.busy || state.loading) return;
+      if (!item.prep) {
+        if (!isPlain(item.entry)) return;
+        setOwn(state.tools, allocateBuiltinName(item.default_server_name), structuredClone(item.entry));
+        paintTools(); paintSave(); return;
+      }
+      cancelPrep(item.id);
+      const seq = prepSeqById.get(item.id), c = tag();
+      setBusy(true); paintCatalog();
+      let result;
+      try { result = await post('/project-tools/builtin-prep', { machine: c.machine, path: c.path, id: item.id }); }
+      finally { setBusy(false); }
+      if (prepSeqById.get(item.id) !== seq || !fresh(c)) return;
+      const body = result?.body;
+      if (!result?.status || result.status >= 400 || !body?.entry) {
+        prepStatusById.set(item.id, body?.message || body?.error || ('Could not prepare ' + item.name + '.')); paintTools(); return;
+      }
+      if (!hasBuiltin(item)) setOwn(state.tools, allocateBuiltinName(item.default_server_name), structuredClone(body.entry));
+      paintTools(); paintSave();
+      function handleFetch(fetchState) {
+        if (prepSeqById.get(item.id) !== seq || !fresh(c)) return;
+        const text = fetchState.message || (fetchState.state === 'ready' ? 'Ready' : fetchState.state === 'running' ? 'Getting ' + item.name + ' ready…' : "Couldn't prepare " + item.name + ': ' + (fetchState.reason || 'request failed'));
+        prepStatusById.set(item.id, text); paintTools();
+        if (fetchState.state === 'running') prepTimersById.set(item.id, setTimeout(async () => {
+          if (prepSeqById.get(item.id) !== seq || !fresh(c)) return;
+          let next; try { next = await post('/project-tools/builtin-prep', { machine: c.machine, path: c.path, id: item.id, poll: true }); } catch { next = null; }
+          if (prepSeqById.get(item.id) !== seq || !fresh(c)) return;
+          if (!next?.status || next.status >= 400 || !next.body?.fetch) handleFetch({ state: 'failed', reason: next?.body?.message || next?.body?.error || 'request failed' });
+          else handleFetch(next.body.fetch);
+        }, 3000));
+      }
+      if (body.fetch) handleFetch(body.fetch);
     }
 
     const keyChip = (key) => {
@@ -608,7 +665,24 @@
       else if (raw.type === 'http') chip = 'web address';
       else if (raw.type === undefined || raw.type === 'stdio') chip = 'command';
       else chip = asText(raw.type);
-      card.append(h('div', { class: 'pt-tool-head' }, h('h3', { text: showText(name) }), h('span', { class: 'pt-chip', text: chip })));
+      const builtin = findBuiltinForEntry(raw);
+      const prepStatus = builtin && prepStatusById.has(builtin.id) ? prepStatusById.get(builtin.id) : null;
+      const actions = h('div', { class: 'pt-tool-actions' });
+      if (editable) actions.append(button('Edit', () => openForm(name), { 'aria-label': 'Edit ' + name }));
+      const confirmHost = h('div', { class: 'pt-confirm', hidden: true });
+      const remove = button('Remove', () => {
+        confirmHost.hidden = false;
+        remove.hidden = true;
+        confirmHost.replaceChildren(
+          h('p', { text: 'Remove ' + name + '? It goes away when you Save.' }),
+          h('div', { class: 'actions' },
+            button('Yes, remove ' + name, () => { if (state.loading) return; const oldBuiltin = findBuiltinForEntry(state.tools[name]); delete state.tools[name]; if (oldBuiltin && !hasBuiltin(oldBuiltin)) cancelPrep(oldBuiltin.id); delete state.baseName[name]; state.windows.delete(name); if (formState && formState.origName === name) { formState = null; els.form.replaceChildren(); } paintTools(); paintSave(); }, { class: 'danger' }),
+            button('Cancel', () => { confirmHost.hidden = true; remove.hidden = false; })));
+      }, { 'aria-label': 'Remove ' + name });
+      actions.append(remove);
+      card.append(h('div', { class: 'pt-tool-head' }, h('h3', { text: builtin ? builtin.name : showText(name) }), builtin && name !== builtin.default_server_name && h('span', { class: 'pt-chip mono', text: name }), h('span', { class: 'pt-chip source', text: builtin ? 'Wheelchair' : 'This project' }), h('span', { class: 'pt-chip', text: chip }), prepStatus === 'Ready' && h('span', { class: 'pt-chip pt-folder-good', role: 'status', text: prepStatus }), actions), confirmHost);
+      if (prepStatus && prepStatus !== 'Ready') card.append(h('p', { role: 'status', text: prepStatus }));
+      if (builtin?.setup) card.append(setupLine(builtin));
       if (editable) {
         for (const [k, x] of p.extras) card.append(h('p', { class: 'hint' }, h('span', { class: 'mono', text: k + ': ' + JSON.stringify(x) }), ' (edit in the file)'));
         card.append(h('p', { class: 'pt-runs mono', text: p.kind === 'command' ? [showText(p.command), ...p.args.map((x) => showText(x))].join(' ') : showText(p.url) }));
@@ -639,20 +713,6 @@
       for (const key of myKeys) {
         if (!state.keys.includes(key)) card.append(h('p', { class: 'pt-warn', text: 'needs ' + key + ', not set on this machine' }));
       }
-      const actions = h('div', { class: 'actions' });
-      if (editable) actions.append(button('Edit', () => openForm(name), { 'aria-label': 'Edit ' + name }));
-      const confirmHost = h('div', { class: 'pt-confirm', hidden: true });
-      const remove = button('Remove', () => {
-        confirmHost.hidden = false;
-        remove.hidden = true;
-        confirmHost.replaceChildren(
-          h('p', { text: 'Remove ' + name + '? It goes away when you Save.' }),
-          h('div', { class: 'actions' },
-            button('Yes, remove ' + name, () => { if (state.loading) return; delete state.tools[name]; delete state.baseName[name]; state.windows.delete(name); if (formState && formState.origName === name) { formState = null; els.form.replaceChildren(); } paintTools(); paintSave(); }, { class: 'danger' }),
-            button('Cancel', () => { confirmHost.hidden = true; remove.hidden = false; })));
-      }, { 'aria-label': 'Remove ' + name });
-      actions.append(remove);
-      card.append(actions, confirmHost);
       return card;
     }
 
@@ -781,6 +841,7 @@
       function apply() {
         if (state.loading) return;
         showErr('');
+        const oldBuiltin = origName === null ? null : findBuiltinForEntry(state.tools[origName]);
         // An untouched name is kept exactly as read and not validated; an edited one is refused, not trimmed.
         const name = origName !== null && !f.touched.name ? origName : f.name;
         if (origName === null || f.touched.name) {
@@ -837,6 +898,7 @@
           state.tools = next;
           state.baseName = nextBase;
         } else setOwn(state.tools, name, entry);
+        if (oldBuiltin && !hasBuiltin(oldBuiltin)) cancelPrep(oldBuiltin.id);
         formState = null;
         els.form.replaceChildren();
         paintTools(); paintSave();
@@ -989,8 +1051,7 @@
           if (Object.hasOwn(updated, field)) row[field] = updated[field]; else delete row[field];
         }
       }
-      els.paintFolders?.();
-      if (els.tools) paintTools();
+      if (els.tools) paintTools(); else els.paintFolders?.();
       for (const fn of formState?.refreshers || []) fn();
     }
 
@@ -1139,9 +1200,7 @@
       destroyed = true;
       state.gen++;
       state.readSeq++;
-      unitySeq++;
-      clearTimeout(unityPollTimer);
-      unityPollTimer = null;
+      cancelAllPrep();
       clearTimeout(store.timer);
       store.timer = null;
       options?.onBusyChange?.(false);

@@ -6,21 +6,27 @@ Projects give threads a place to work. Tools give agents extra capabilities.
 
 A project is a Git repository, a folder with version history; setting up an existing folder also checks its GitHub origin remote when present. A [multi-repo project](multi-repo.md) brings several repositories together.
 
-Source: `machine/service.js:2346`, `machine/lib/projects.js:414`, `machine/lib/projects.js:528`, `viewer/app/multi-repo.js:21`
+Source: `machine/service.js:2351`, `machine/lib/projects.js:414`, `machine/lib/projects.js:528`, `viewer/app/multi-repo.js:21`
 
 ### What can I see on the Projects page?
 
-You can see a project's work and settings. Work groups features by stage; Settings holds Project tools and Verification default, the default checking level for new threads, which you can override per thread. It also holds **PR checks wait**, with **Auto**, **Wait 5 min**, and **No wait** choices.
+You can see a project's work and settings. Work groups features by stage; Settings holds Tools and Verification default, the default checking level for new threads, which you can override per thread. It also holds **PR checks wait**, with **Auto**, **Wait 5 min**, and **No wait** choices.
 
 Source: `viewer/pages/projects.html:43`, `viewer/pages/projects.html:73`, `viewer/pages/projects.html:87`, `viewer/pages/projects.html:88`, `viewer/pages/projects.html:89`, `viewer/pages/projects.html:122`, `viewer/pages/projects.html:101`, `viewer/pages/projects.html:108`, `viewer/pages/projects.html:109`, `viewer/pages/projects.html:110`
 
 ### How do I give agents tools?
 
-Give agents tools by adding folder tools or project tool servers to the project. Add a folder tool, a folder with a description and its files, under `.wheelchair/tools/`; valid folder tools connect automatically for supported agents without editing `.mcp.json`. Or put project tool servers in `.mcp.json` at the repository root in the `.mcp.json` server format used by Claude Code, an AI coding tool, committed on the branch new threads start from. MCP (Model Context Protocol) lets agents call external tools. The [tool guide](../../protocol/tools.md) explains how to make and test folder tools. You can also manage project servers under Projects, the project's Settings tab, Project tools.
+Give agents tools by adding folder tools or project tool servers to the project. Add a folder tool, a folder with a description and its files, under `.wheelchair/tools/`; valid folder tools connect automatically for supported agents without editing `.mcp.json`. Or put project tool servers in `.mcp.json` at the repository root in the `.mcp.json` server format used by Claude Code, an AI coding tool, committed on the branch new threads start from. MCP (Model Context Protocol) lets agents call external tools. The [tool guide](../../protocol/tools.md) explains how to make and test folder tools. Under Projects → Settings → Tools, see project and shared folder tools alongside `.mcp.json` servers, add custom servers, and browse built-in wheelchair tools.
 
 Codex and Antigravity are AI tools wheelchair can run. For `.mcp.json` servers, Codex sees each as `project_<name>`; give both names in project instructions. Calls are pre-approved. Codex accepts `Authorization: Bearer ${NAME}`, a whole header value `${NAME}`, and literal headers; an `env` value exactly `${KEY}` passes that variable through. It skips SSE servers (a streaming connection type), duplicate headers, unsupported `${...}` forms, and names outside letters, digits, `_` and `-`. A stdio server is a program communicating through standard input and output. Antigravity receives a private per-agent configuration file, removed after the agent ends; it accepts `${...}` only in a stdio `env` entry `KEY: ${KEY}` and skips the same SSE, duplicate-header and name cases. A missing stdio program is reported. A Project tools problem card lists skipped or broken tools and closes after a clean start; `wc.js session list` shows `project_tools.problems` on the lead's entry. The startup problems check covers configuration and whether programs exist.
 
-Source: `protocol/tools.md:3`, `machine/service.js:1094`, `machine/service.js:1101`, `machine/service.js:1129`, `viewer/pages/project-tools.js:151`, `connectors/codex/machine.js:33`, `connectors/codex/machine.js:43`, `connectors/codex/machine.js:46`, `connectors/codex/machine.js:61`, `connectors/codex/machine.js:67`, `connectors/codex/machine.js:80`, `connectors/codex/machine.js:95`, `connectors/agy/machine.js:138`, `connectors/agy/machine.js:143`, `connectors/agy/machine.js:148`, `connectors/agy/machine.js:162`, `connectors/agy/machine.js:166`, `machine/API.md:10`, `machine/lib/project-programs.js:42`, `viewer/app/sessions.js:156`, `viewer/app/sessions.js:190`, `viewer/app/sessions.js:217`, `viewer/app/sessions.js:884`, `viewer/app/sessions.js:881`
+Source: `protocol/tools.md:3`, `machine/service.js:1099`, `machine/service.js:1106`, `machine/service.js:1134`, `viewer/pages/project-tools.js:156`, `viewer/pages/project-tools.js:342`, `machine/lib/project-tools.js:262`, `connectors/codex/machine.js:33`, `connectors/codex/machine.js:43`, `connectors/codex/machine.js:46`, `connectors/codex/machine.js:61`, `connectors/codex/machine.js:67`, `connectors/codex/machine.js:80`, `connectors/codex/machine.js:95`, `connectors/agy/machine.js:138`, `connectors/agy/machine.js:143`, `connectors/agy/machine.js:148`, `connectors/agy/machine.js:162`, `connectors/agy/machine.js:166`, `machine/API.md:10`, `machine/lib/project-programs.js:42`, `viewer/app/sessions.js:156`, `viewer/app/sessions.js:190`, `viewer/app/sessions.js:217`, `viewer/app/sessions.js:884`, `viewer/app/sessions.js:881`
+
+### How do I add tools that come with wheelchair?
+
+Under Projects → Settings → Tools, choose **Browse wheelchair tools** to see built-in tools such as MCP for Unity. Add a tool, then use the Save PR flow to add its entry to the project's `.mcp.json`; new threads get the change after the pull request is merged.
+
+Source: `machine/lib/builtin-tools.js:5`, `machine/lib/builtin-tools.js:24`, `viewer/pages/project-tools.js:344`, `viewer/pages/project-tools.js:466`, `viewer/pages/project-tools.js:1064`, `viewer/pages/project-tools.js:1100`, `machine/lib/project-tools.js:262`
 
 ### Which agents get project tools?
 
@@ -30,9 +36,9 @@ Source: `machine/lib/project-mcp.js:9`, `protocol/tools.md:127`, `connectors/kim
 
 ### Where do I put a tool's API key?
 
-Put a tool's API key in the key settings for its machine. Set a project tool's secret key under Projects, the project's Settings tab, Project tools, **Keys on this machine**. A shared tool is offered to other projects from a selected shared tools project; set its key under Settings, Shared tools, **Shared keys on this machine**. Each machine has its own keys; a folder tool declares the key names it needs, and a tool missing a key is not offered. Do not put secrets in committed tool files. See the [key details](../../protocol/tools.md#keys).
+Put a tool's API key in the key settings for its machine. Set a project tool's secret key under Projects, the project's Settings tab, Tools, **Keys on this machine**. A shared tool is offered to other projects from a selected shared tools project; set its key under Settings, Shared tools, **Shared keys on this machine**. Each machine has its own keys; a folder tool declares the key names it needs, and a tool missing a key is not offered. Do not put secrets in committed tool files. See the [key details](../../protocol/tools.md#keys).
 
-Source: `viewer/pages/projects.html:36`, `viewer/pages/project-tools.js:1096`, `viewer/pages/settings.js:3432`, `protocol/tools.md:101`, `protocol/tools.md:72`, `protocol/tools.md:89`, `protocol/tools.md:93`, `protocol/tools.md:95`
+Source: `viewer/pages/projects.html:36`, `viewer/pages/project-tools.js:1157`, `viewer/pages/settings.js:3432`, `protocol/tools.md:101`, `protocol/tools.md:72`, `protocol/tools.md:89`, `protocol/tools.md:93`, `protocol/tools.md:95`
 
 ### Can I share tools across projects?
 

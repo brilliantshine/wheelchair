@@ -95,7 +95,8 @@
     const why = cantSendWhy(thread);
     if (why) { noteEl.hidden = false; noteEl.textContent = 'Comments on a spot cannot be sent: ' + why + '.'; }
     const btn = window.WCDiagram.spot(wrap, viewport.viewportEl, spec, {
-      toggleCancel: true,
+      toggleCancel: true, touchDrag: true,
+      canStart: () => viewport.canStartSpot(),
       canPlace: () => !viewport.consumeSuppressedClick(),
       onToggle: (active, placed) => { spotActive = active; viewport.setHint(active ? viewport.spotHint(placed) : viewport.defaultHint()); },
       key: cardId + '|' + window.WCDiagram.artifactName(spec), inset: true,

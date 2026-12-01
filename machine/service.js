@@ -360,6 +360,11 @@ class MachineService {
     this.win = new WinBridge(this, options.win || {});
   }
 
+  getUnityPrep() {
+    this.unityPrep ||= require('./lib/unity-prep').createUnityPrep({ detected: this.win.detected, winEnv: this.win.winEnv });
+    return this.unityPrep;
+  }
+
   async withThreadLock(id, fn) {
     const previous = this.threadLocks.get(id) || Promise.resolve();
     let release;
@@ -2703,8 +2708,13 @@ class MachineService {
       if (request.method === 'POST' && url.pathname === '/v1/project-tools/unity-prep') {
         await this.authorize(request, 'hub');
         const input = await bodyOf(request);
-        this.unityPrep ||= require('./lib/unity-prep').createUnityPrep({ detected: this.win.detected, winEnv: this.win.winEnv });
-        return send(response, 200, await this.unityPrep(input));
+        return send(response, 200, await this.getUnityPrep()(input));
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/project-tools/builtin-prep') {
+        await this.authorize(request, 'hub');
+        const input = await bodyOf(request);
+        const result = await require('./lib/builtin-tools').prepareBuiltinTool(input?.id, { getUnityPrep: () => this.getUnityPrep() }, { path: input?.path, poll: !!input?.poll });
+        return send(response, result.status, result.body);
       }
       if (request.method === 'POST' && url.pathname === '/v1/project-tools/windows-status') {
         await this.authorize(request, 'hub');
