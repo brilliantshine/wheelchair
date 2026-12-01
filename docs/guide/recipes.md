@@ -40,9 +40,9 @@ Source: `viewer/pages/settings.js:1355`, `viewer/pages/settings.js:1358`, `proto
 
 ### How do I give agents a tool or an API key?
 
-Give the project a tool: add a folder tool to the project, or manage project tool servers under **Projects → Settings → Project tools**. Put a project tool's key under **Keys on this machine**; each machine keeps its own keys, and a tool missing a required key is not offered. See [giving agents tools](projects-and-tools.md#how-do-i-give-agents-tools) and [API keys](projects-and-tools.md#where-do-i-put-a-tools-api-key).
+Give the project a tool: add a folder tool to the project, or manage project tool servers under **Projects → Settings → Tools**. Put a project tool's key under **Keys on this machine**; each machine keeps its own keys, and a tool missing a required key is not offered. See [giving agents tools](projects-and-tools.md#how-do-i-give-agents-tools) and [API keys](projects-and-tools.md#where-do-i-put-a-tools-api-key).
 
-Source: `protocol/tools.md:3`, `viewer/pages/project-tools.js:150`, `protocol/tools.md:89`, `protocol/tools.md:93`
+Source: `protocol/tools.md:3`, `viewer/pages/project-tools.js:156`, `viewer/pages/project-tools.js:342`, `machine/lib/project-tools.js:262`, `protocol/tools.md:89`, `protocol/tools.md:93`
 
 ### How do I use a different AI for some of the work?
 
