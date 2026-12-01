@@ -41,6 +41,6 @@ in your result and carry on.
 
 Post a `result` with task `mockups` listing each file, screen and state, and width x height.
 
-A spot comment's x and y are in the mockup's own pixels (from its top-left); render the file to see what sits there before changing it.
+A spot comment's `x` and `y`, in `at x=<x>, y=<y>` for a point or `at x=<x1>..<x2>, y=<y1>..<y2>` for a rectangle, are in the mockup's own pixels from its top-left. Keep the location line verbatim when passing it on; render the file to see what sits at that point or inside that rectangle before changing it.
 Wait for revision `message`s from the lead; answer each with new versions and a new `result`.
 Never talk to the user or post shown cards.
