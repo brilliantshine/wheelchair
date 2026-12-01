@@ -609,3 +609,7 @@ Build accepted: approval 3bc889fd-9315-4f2b-a0a5-ebe583d94a5b
 - 2026-11-30 — T5 report said no choices; the scout listed 1 (above).
 - 2026-11-30 — T5 accepted (band: scout): `--accent-text` for the toggle, package fetch wrapped in try/catch, double-click test now fails under a navigation mutation; app-packages and app-threads 180 pass (rerun by the sub-lead).
 - 2026-11-30 — Sub-lead stopped at a usage limit after T5; all five tasks are merged; COMPLETION.md and verification are not started.
+- 2026-11-30 — Verification attempt 1 (gemini-4-neon) on 5501a6dd: FAIL, one gap (Agents list shows a coordinator as an ordinary lead); no rare paths. The lead said fix it, not defer. It confirmed the app-asides timeout and the intermittent app-handoff export test on main at 6388cdf1.
+- 2026-11-30 — Choice: R1-1, app-packages.spec.js: the test sets the coordinator's stage through `slug` and `last_status: planning`, and checks the ordinary lead still reads "Idea · 1 agent".
+- 2026-11-30 — R1-1 report said no choices; the scout listed 1 (above).
+- 2026-11-30 — R1-1 accepted (band: scout): second attempt (first attempt's test expected the fixture's lead name to be "Lead"); app-packages and app-agents-decks 85 pass, app-agents 13 pass, mutation fails the new test.
