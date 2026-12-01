@@ -1,6 +1,6 @@
 ---
 slug: research-agent
-status: implementing
+status: verifying
 created: 2026-12-01
 ---
 
