@@ -34,6 +34,13 @@ test('update routes, checks, guards, stale recovery and detached runner', async 
     fs.writeFileSync(path.join(tmp, 'serving'), '{}'); assert.equal((await apply(first))[1].error, 'not_serving'); fs.writeFileSync(serving, '{"serve":true,"origin":"x"}');
     git(root, 'checkout', '-b', 'other'); assert.equal((await apply(first))[1].error, 'wrong_branch'); git(root, 'checkout', 'main');
     fs.writeFileSync(path.join(root, 'tracked'), 'dirty'); assert.equal((await apply(first))[1].error, 'dirty_tree'); git(root, 'checkout', '--', 'tracked');
+    const plan = path.join(root, 'docs/plans/p/graphs/run.json'); fs.mkdirSync(path.dirname(plan), { recursive: true }); fs.writeFileSync(plan, '{"x":1}'); git(root, 'add', 'docs'); git(root, 'commit', '-m', 'plan'); git(root, 'push');
+    const withPlan = git(root, 'rev-parse', 'HEAD'); fs.writeFileSync(plan, '{"x":2}');
+    assert.equal(require('../update-runner').safety(root, 'main', withPlan), null);
+    fs.writeFileSync(path.join(root, 'tracked'), 'dirty'); assert.equal(require('../update-runner').safety(root, 'main', withPlan)[0], 'dirty_tree'); git(root, 'checkout', '--', 'tracked');
+    fs.writeFileSync(plan, '{"x":3}'); git(root, 'commit', '-am', 'plan moved'); git(root, 'push'); const planMoved = git(root, 'rev-parse', 'HEAD'); git(root, 'checkout', '-q', withPlan); git(root, 'checkout', '-q', '-B', 'main', withPlan); fs.writeFileSync(plan, '{"x":2}');
+    const clash = require('../update-runner').safety(root, 'main', planMoved); assert.equal(clash[0], 'dirty_tree'); assert.match(clash[1], /docs\/plans\/p\/graphs\/run\.json/);
+    git(root, 'checkout', '--', plan); git(root, 'checkout', '-q', '-B', 'main', planMoved);
     fs.writeFileSync(path.join(root, 'tracked'), 'two'); git(root, 'commit', '-am', 'two'); const second = git(root, 'rev-parse', 'HEAD'); assert.equal((await apply(first))[1].error, 'unpushed_commits'); git(root, 'push');
     assert.equal((await check('main'))[1].state, 'update_available');
     assert.equal((await apply(first))[1].error, 'ahead_of_target'); assert.equal((await check('release'))[1].state, 'ahead_of_release');
@@ -44,8 +51,9 @@ test('update routes, checks, guards, stale recovery and detached runner', async 
     svc.updateOpInFlight = true; assert.equal((await check('main'))[1].error, 'update_in_progress'); svc.updateOpInFlight = false;
     fs.writeFileSync(path.join(state, 'auto-update-state.json'), JSON.stringify({ state: 'updating', pid: 2147483647, target_sha: second })); const stale = (await api('status'))[1]; assert.equal(stale.state, 'error'); assert.equal(stale.last_failed_sha, second);
     fs.writeFileSync(path.join(state, 'auto-update-state.json'), JSON.stringify({ state: 'error', last_failed_sha: second, last_failed_error: 'install failed', last_attempted_sha: second })); const retry = (await check('main'))[1]; assert.equal(retry.state, 'update_available'); assert.equal(retry.error, 'install failed');
+    fs.writeFileSync(plan, '{"x":4}');
     assert.equal((await apply(second))[0], 202); let result; for (let i = 0; i < 200; i++) { await delay(50); result = JSON.parse(fs.readFileSync(path.join(state, 'auto-update-state.json'))); if (result.state !== 'updating') break; }
-    assert.equal(result.state, 'succeeded'); assert.equal(result.last_failed_sha, null); assert.match(fs.readFileSync(path.join(state, 'auto-update.log'), 'utf8'), /token=\[redacted\]/);
+    assert.equal(result.state, 'succeeded'); assert.equal(result.last_failed_sha, null); assert.equal(fs.readFileSync(plan, 'utf8'), '{"x":4}'); assert.match(fs.readFileSync(path.join(state, 'auto-update.log'), 'utf8'), /token=\[redacted\]/);
     process.env.WHEELCHAIR_UPDATE_INSTALL_CMD = "echo 'bad?token=secret' >&2; exit 1"; assert.equal((await apply(second))[0], 202);
     for (let i = 0; i < 200; i++) { await delay(50); result = JSON.parse(fs.readFileSync(path.join(state, 'auto-update-state.json'))); if (result.state !== 'updating') break; }
     assert.equal(result.state, 'error'); assert.equal(result.last_failed_sha, second); assert.doesNotMatch(result.error, /secret/); assert.equal(git(root, 'rev-parse', 'HEAD'), second);
