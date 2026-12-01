@@ -21,7 +21,7 @@ const post = (hub, card, session = 'lead') => hub.acceptCard({ ...card, session,
 test('card schema and saver pairs', async () => {
   assert.equal(validate('lesson', add({ why: undefined }), 'lead').ok, false);
   assert.equal(validate('lesson', add({ only_ai: ['gpt'] }), 'worker').ok, false);
-  for (const role of ['reviewer', 'verifier']) assert.equal(validate('lesson', add(), role).ok, false);
+  for (const role of ['reviewer', 'verifier', 'researcher']) assert.equal(validate('lesson', add(), role).ok, false);
   const hub = await fixture();
   await assert.rejects(post(hub, add(), 'lead'), /a lead may not save lessons for workers/);
   const saved = await post(hub, add(), 'worker');
@@ -165,7 +165,7 @@ test('settings PUT merges edits and removals over HTTP', async () => {
 
 test('all saver and target pairs enforce the role matrix', async () => {
   const hub = await fixture();
-  const pairs = { lead: ['lead', 'reviewer', 'verifier', 'mapper', 'designer'], 'sub-lead': ['sub-lead', 'worker'], worker: ['worker'], mapper: ['mapper'], designer: [] };
+  const pairs = { lead: ['lead', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'], 'sub-lead': ['sub-lead', 'worker', 'researcher'], worker: ['worker'], mapper: ['mapper'], designer: [] };
   for (const [saver, targets] of Object.entries(pairs)) for (const target of settings.ROLES) {
     const operation = settings.applyLesson(hub, add({ for: target, text: `${saver} to ${target}` }), saver, '/project', 'one');
     if (targets.includes(target)) await operation;
