@@ -29,6 +29,7 @@ const shown = new Set([
   'file',
   'stub',
   'sudo',
+  'command',
 ]);
 
 const legacyKinds = new Set(['diagram']);
@@ -53,6 +54,7 @@ const roles = {
   file: ['lead'],
   stub: ['lead'],
   sudo: ['lead'],
+  command: ['lead'],
   title: ['lead'],
   resolve: ['lead'],
   retract: ['lead'],
@@ -193,6 +195,7 @@ const fields = {
     duplicate: (value) => value === undefined || typeof value === 'boolean',
   },
   sudo: sudoFields,
+  command: sudoFields,
   title: { title: text },
   resolve: { card: text, note: text },
   retract: { card: text, note: (value) => text(value) && !/[\r\n]/.test(value) },
@@ -296,11 +299,11 @@ function resolvable(thread, cardId, mode) {
 function retractable(thread, cardId) {
   const target = (thread.cards || []).find((item) => item.id === cardId && !item.replaced);
   if (!target) return { ok: false, reason: 'no such card in this thread' };
-  if (!['question', 'offer', 'approval', 'needs', 'sudo', 'deferred', 'reach', 'permit'].includes(target.kind)) {
-    return { ok: false, reason: 'only a question, offer, approval, needs, sudo, deferred, reach or permit card can be retracted' };
+  if (!['question', 'offer', 'approval', 'needs', 'sudo', 'command', 'deferred', 'reach', 'permit'].includes(target.kind)) {
+    return { ok: false, reason: 'only a question, offer, approval, needs, sudo, command, deferred, reach or permit card can be retracted' };
   }
   if (target.kind === 'needs' && target.system) return { ok: false, reason: 'a system needs card closes itself' };
-  if (target.kind !== 'sudo' && target.answered) return { ok: false, reason: 'card is already answered' };
+  if (!['sudo', 'command'].includes(target.kind) && target.answered) return { ok: false, reason: 'card is already answered' };
   return { ok: true, card: target };
 }
 

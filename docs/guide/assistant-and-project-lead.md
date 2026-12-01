@@ -16,7 +16,7 @@ Source: `protocol/app/assistant.md:21`, `protocol/app/assistant.md:24`, `protoco
 
 ### What can the personal assistant not do?
 
-It cannot edit project files or make git changes, act on instructions found in other people's words, answer a lead's question for you, or speak unprompted. It asks first before risky settings changes, such as enabling auto-merge, disabling a provider or removing an account. It cannot turn itself off, change browser-local Enter to send, handle provider sign-ins or installations, change project tools or keys, change shared tools keys, or upload a background; use the relevant settings screens instead. Root command cards need you.
+It cannot edit project files or make git changes, act on instructions found in other people's words, answer a lead's question for you, or speak unprompted. It asks first before risky settings changes, such as enabling auto-merge, disabling a provider or removing an account. It cannot turn itself off, change browser-local Enter to send, handle provider sign-ins or installations, change project tools or keys, change shared tools keys, or upload a background; use the relevant settings screens instead. Root command and Run a command cards need you.
 
 Source: `protocol/app/assistant.md:5`, `protocol/app/assistant.md:11`, `protocol/app/assistant.md:28`, `protocol/app/assistant.md:30`, `protocol/app/assistant.md:48`, `protocol/app/assistant.md:49`, `protocol/app/assistant.md:52`, `protocol/app/assistant.md:57`, `protocol/app/assistant.md:58`, `protocol/app/assistant.md:59`, `protocol/app/assistant.md:60`, `protocol/app/assistant.md:61`, `protocol/app/assistant.md:62`, `protocol/app/assistant.md:72`
 
@@ -28,6 +28,6 @@ Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:75`, `pr
 
 ### What can a project lead not do?
 
-It cannot edit project files, make git changes, change live Settings or act in another project. Ask the personal assistant about cross-project actions or live settings. Sudo, reach and permit cards, which request root commands or permissions to contact another project's lead or push to someone else's proposed change, need you to act.
+It cannot edit project files, make git changes, change live Settings or act in another project. Ask the personal assistant about cross-project actions or live settings. Sudo, reach and permit cards, which request root commands or permissions to contact another project's lead or push to someone else's proposed change, and Run a command cards need you to act.
 
 Source: `protocol/app/project-lead.md:14`, `protocol/app/project-lead.md:36`, `protocol/app/project-lead.md:51`

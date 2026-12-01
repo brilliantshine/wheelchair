@@ -8,7 +8,7 @@ Fresh reviewers, agents who examine a plan for problems, examine the plan before
 
 The lead, the agent running the thread and talking to you, assesses findings. A round passes when the lead agrees with no finding serious enough to block the plan or require major changes, and no user decision remains open. After three rounds without a clean result since your last decision, you can continue or discuss the objections. A card is a box in the thread with buttons you press.
 
-Source: `viewer/pages/settings.js:1244`, `protocol/app/lead.md:366`, `protocol/app/lead.md:372`, `protocol/app/lead.md:378`, `protocol/app/lead.md:466`
+Source: `viewer/pages/settings.js:1244`, `protocol/app/lead.md:379`, `protocol/app/lead.md:387`, `protocol/app/lead.md:392`, `protocol/app/lead.md:480`, `protocol/app/lead.md:481`
 
 ### What do full quick and skip verification mean?
 
@@ -16,16 +16,16 @@ Source: `viewer/pages/settings.js:1244`, `protocol/app/lead.md:366`, `protocol/a
 
 For quick to be recorded as passed, a passing result must name the checked commit, the done version, the commit reported as finished, may differ only in plan documents, and no surviving gap may have been pushed as it is. Otherwise the done card, the box reporting finished work, explains the limitation. Quick and skip normally omit Check it yourself and are left for you to merge.
 
-Source: `protocol/app/lead.md:164`, `protocol/app/lead.md:165`, `protocol/app/lead.md:170`, `protocol/app/lead.md:176`, `protocol/app/lead.md:181`, `protocol/app/lead.md:183`, `protocol/app/lead.md:184`, `protocol/app/lead.md:185`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:90`, `protocol/app/sub-lead.md:250`, `protocol/app/sub-lead.md:256`, `protocol/app/sub-lead.md:315`, `protocol/app/lead.md:626`, `viewer/app/auto-merge.js:30`
+Source: `protocol/app/lead.md:164`, `protocol/app/lead.md:165`, `protocol/app/lead.md:170`, `protocol/app/lead.md:176`, `protocol/app/lead.md:181`, `protocol/app/lead.md:183`, `protocol/app/lead.md:184`, `protocol/app/lead.md:185`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:90`, `protocol/app/sub-lead.md:250`, `protocol/app/sub-lead.md:256`, `protocol/app/sub-lead.md:315`, `protocol/app/lead.md:640`, `viewer/app/auto-merge.js:30`
 
 ### What happens when verification finds a gap?
 
 The build team fixes gaps and checks again, recording repair attempts in the plan. A gap surviving two fix attempts comes to you for a decision. In lighter plan modes suitable hardening can be deferred, but failed required validation and items you pulled back must be fixed; the done card identifies work pushed as it is.
 
-Source: `protocol/app/sub-lead.md:341`, `protocol/app/sub-lead.md:375`, `protocol/app/sub-lead.md:370`, `protocol/app/lead.md:533`, `protocol/app/lead.md:537`, `protocol/app/lead.md:604`
+Source: `protocol/app/sub-lead.md:341`, `protocol/app/sub-lead.md:375`, `protocol/app/sub-lead.md:370`, `protocol/app/lead.md:547`, `protocol/app/lead.md:553`, `protocol/app/lead.md:618`
 
 ### What is Check it yourself?
 
 Check it yourself is a check card giving you steps to try, expected results and how to pick up the change. After a full-verification done card, an agent normally tries the steps on that exact version first; the card says what matched, was not tried or appeared broken. **Fix it now** asks the lead to address a broken step. The check follows done and is not required to post it; quick and skip normally omit it.
 
-Source: `protocol/app/lead.md:626`, `protocol/app/lead.md:628`, `protocol/app/lead.md:630`, `protocol/app/lead.md:643`, `protocol/app/lead.md:648`, `protocol/app/lead.md:653`, `protocol/app/lead.md:668`, `protocol/app/lead.md:692`, `viewer/pages/thread.js:1584`
+Source: `protocol/app/lead.md:640`, `protocol/app/lead.md:642`, `protocol/app/lead.md:644`, `protocol/app/lead.md:657`, `protocol/app/lead.md:661`, `protocol/app/lead.md:672`, `protocol/app/lead.md:682`, `protocol/app/lead.md:706`, `viewer/pages/thread.js:1619`

@@ -18,10 +18,10 @@ Source: `viewer/pages/new.html:57`, `viewer/pages/new.js:59`, `viewer/pages/new.
 
 It opens one pull request, a proposed change for review, for each repository with commits, or saved changes, ahead of its default branch. Untouched repositories get none; the pull requests are checked together.
 
-Source: `protocol/app/lead.md:741`, `protocol/app/lead.md:745`
+Source: `protocol/app/lead.md:755`, `protocol/app/lead.md:759`
 
 ### Can I export a multi-repo thread?
 
 No. Handoff export is not supported for multi-repo threads. A single-repository thread can use [handoffs](handoffs.md) at a suitable stopping point. Multi-repo threads load project tools only from the primary repository.
 
-Source: `viewer/app/handoff.js:190`, `viewer/app/handoff.js:121`, `viewer/pages/project-tools.js:159`
+Source: `viewer/app/handoff.js:192`, `viewer/app/handoff.js:122`, `viewer/pages/project-tools.js:159`

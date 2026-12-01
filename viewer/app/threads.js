@@ -416,12 +416,37 @@ async function pressSudo(hub, thread, card, input) {
   return { queued: false, state: card.state };
 }
 
+async function pressCommand(hub, thread, card, input) {
+  if (!['run', 'decline', 'talk'].includes(input.action)) throw appError(400, 'unknown card press');
+  if (card.state !== 'waiting') throw appError(409, 'this command is no longer waiting');
+  if (input.action === 'talk') {
+    const lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
+    if (!lead) throw appError(409, 'no live lead');
+    await hub.enqueue(thread, lead.name, `[card ${card.id}] talk about: command request`, 'card');
+    return { queued: true, text: 'talk about: command request' };
+  }
+  let status = { state: 'declined' };
+  if (input.action === 'run') {
+    try {
+      status = await hub.client.commandStart(thread.machine, { id: card.id, thread_id: thread.id, command: card.command, cwd: thread.worktree });
+      if (!require('./cards.js').validCommandStatus(status)) throw new Error('no answer');
+    } catch (error) {
+      const detail = error.machineAnswer ? error.message : 'no answer';
+      throw appError(502, `Couldn't start it on ${thread.machine}: ${detail}. Try again.`);
+    }
+  }
+  await require('./cards.js').applyCommandState(hub, thread, card.id, status);
+  return { queued: false, state: card.state };
+}
+
 async function press(hub, id, cardId, input, by) {
   const thread = await hub.thread(id);
   require('./handoff.js').refuseFrozen(hub, thread);
   const card = thread.cards.find((item) => item.id === cardId && !item.replaced);
   if (!card) throw appError(404, 'card not found');
+  if (card.kind === 'command' && thread.archived) throw appError(409, 'thread is archived');
   if (card.retracted_at) throw appError(422, 'this card was withdrawn');
+  if (card.kind === 'command' && by === 'assistant') throw appError(403, 'a command to run needs you');
   if (by === 'assistant' && card.kind === 'sudo') throw appError(403, 'a root command needs you');
   const attribute = () => { if (by === 'assistant') card.answered_by = 'assistant'; else delete card.answered_by; };
   const prefix = by === 'assistant' ? '[wc:assistant] ' : '';
@@ -499,6 +524,7 @@ async function press(hub, id, cardId, input, by) {
     if (!(card.bullets || []).some((bullet) => bullet.text === input.value)) throw appError(400, 'removed text must match a bullet');
     if (card.kind === 'deferred' && card.locked) throw appError(422, 'this card is locked');
   }
+  if (card.kind === 'command') return pressCommand(hub, thread, card, input);
   if (card.kind === 'sudo') return pressSudo(hub, thread, card, input);
   if (input.action === 'recheck') {
     if (card.kind !== 'approval') throw appError(400, 're-check requires an approval card');

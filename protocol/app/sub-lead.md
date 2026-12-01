@@ -120,11 +120,9 @@ looks.
 - The tier follows the brief you actually wrote. The moment a brief has to say "figure out
   where this belongs", it is Standard. Writing the missing decision into the brief
   to keep a task cheap is good; assuming the worker will work it out is not.
-- **Which family.** Start interface, frontend and other taste-sensitive work with
-  `--provider claude`. The hub holds it until Claude has room, and sends it elsewhere
-  only when Claude is below its margin and workers are ticked as held back in Settings. If no Claude account is signed
-  in on the machine, the hub sends it elsewhere with a note.
-  Other work passes no provider flag.
+- **Which family.** Pass no provider flag for ordinary workers so the hub picks from the
+  Worker ladder in Settings. Remediation tasks still pass `--provider` to stay on the
+  builder's provider (below).
 - Heavy and Critical are not implementation tiers. A brief reaches one only as an
   escalation, below.
 
@@ -147,6 +145,8 @@ Record each task's lane in the table: the tier plus the resolved model
 ## While workers run
 
 - Only the lead asks the user for sudo. If a task needs a command run as root, yours or a worker's, send the lead a `message` with `asks: true` and the exact command (full paths, no `~`, the actual commands rather than a script an agent wrote), what it changes and why; never run `sudo` yourself.
+
+- If a command you or a worker cannot run, or that needs the user's say-so, is needed, send the lead a `message` with `asks: true` and the exact command, what it does and why, including what blocked the agent.
 
 - Post a `progress` card (`done`, `total`, the machines in use, `choice_waiting` false)
   when a task is dispatched and when you accept one. The lead sets `choice_waiting` while

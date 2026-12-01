@@ -11,7 +11,7 @@ const { special } = require('./assistant.js');
 const { resolvable, retractable, truncateTitle, validate } = require('./card.js');
 
 const REPLAY = Symbol('replay');
-const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'package_done', 'check', 'stub', 'sudo', 'reach']);
+const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'package_done', 'check', 'stub', 'sudo', 'command', 'reach']);
 const PROJECT_LEAD_CARDS = new Set(['question', 'needs', 'resolve', 'retract', 'file', 'image']);
 const SINGLETONS = new Set(['offer', 'idea', 'deferred', 'progress']);
 
@@ -212,6 +212,10 @@ async function acceptCard(hub, payload, doneHead, doneDeadline) {
         if (status.state !== 'declined') throw appError(422, `the sudo request is already ${status.state}`);
         target.state = 'declined';
       }
+      if (target.kind === 'command') {
+        if (target.state !== 'waiting') throw appError(422, `the command is already ${target.state}`);
+        target.state = 'declined';
+      }
       retractCard(target, session.name, checked.card.note);
       if (thread.pinned[target.kind]?.id === target.id) delete thread.pinned[target.kind];
       if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
@@ -315,7 +319,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline) {
       if (latest && normalized(latest) === normalized(checked.card)) return { replay: { id: latest.id, kind: 'done', head: latest.head } };
     }
     const stored = ['image', 'file'].includes(checked.card.kind) ? { ...checked.card, file: path.basename(checked.card.path) } : checked.card;
-    const card = addCard(thread, checked.card.kind === 'sudo' ? { ...stored, state: 'waiting' } : stored, { session: session.name, deliveryId: payload.delivery_id });
+    const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, deliveryId: payload.delivery_id });
     if (crossThread) require('./peer-log.js').append(thread, { at: card.at, thread: crossThread, title: checked.peerTitle, session: card.to, direction: 'sent', text: card.text, ...(card.asks === true ? { question: card.id } : {}) });
     if (card.kind === 'done') {
       for (const needs of thread.cards) if (needs.kind === 'needs' && needs.auto_merge === true && !needs.answered && needs.auto_merge_head !== card.head) resolveCard(needs, 'app', 'Replaced by a newer version');
@@ -432,4 +436,58 @@ async function sudoOutcome(hub, body) {
   });
 }
 
-module.exports = { permitConflict, permitContext, REPLAY, currentDone, SINGLETONS, addCard, acceptCard, applySudoState, resolveCard, retractCard, sudoOutcome, validSudoStatus };
+const COMMAND_RANK = { waiting: 0, running: 1, ran: 2, declined: 2, failed: 2 };
+
+function terminalSafe(text) {
+  return text.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, '')
+    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, (char) => {
+      const n = char.charCodeAt(0);
+      if (n === 13) return '\\r';
+      return n >= 128 ? `\\u00${n.toString(16).padStart(2, '0')}` : `\\x${n.toString(16).padStart(2, '0')}`;
+    });
+}
+
+async function applyCommandState(hub, thread, cardId, status) {
+  const card = thread.cards.find((item) => item.id === cardId && item.kind === 'command');
+  if (!card) throw appError(409, 'unknown command card');
+  const next = status && COMMAND_RANK[status.state];
+  if (!next || next <= (COMMAND_RANK[card.state] ?? 0)) return false;
+  card.state = status.state;
+  if (next === 2) {
+    for (const key of ['exit_code', 'output', 'truncated', 'reason']) {
+      if (status[key] !== undefined && status[key] !== null) card[key] = typeof status[key] === 'string' ? terminalSafe(status[key]) : status[key];
+    }
+    const leads = thread.sessions.filter((item) => item.role === 'lead');
+    const lead = [...leads].reverse().find((item) => item.live) || leads.find((item) => item.name === card.session) || leads[leads.length - 1];
+    if (lead && !thread.archived) {
+      const line = { ran: `ran: exit ${card.exit_code}\n${card.output || ''}`, declined: 'declined', failed: `run failed: ${card.reason || 'no reason given'}${card.output ? `\n${card.output}` : ''}` }[card.state];
+      await hub.enqueue(thread, lead.name, `[card ${card.id}] ${line}`, 'card');
+      return true;
+    }
+  }
+  await hub.save(thread);
+  return true;
+}
+
+function validCommandStatus(body) {
+  const optional = (value, check) => value === undefined || check(value);
+  return Boolean(body && typeof body === 'object' && !Array.isArray(body)
+    && ['running', 'ran', 'failed'].includes(body.state)
+    && optional(body.exit_code, Number.isInteger) && optional(body.output, (v) => typeof v === 'string')
+    && optional(body.truncated, (v) => typeof v === 'boolean') && optional(body.reason, (v) => typeof v === 'string')
+    && (body.state !== 'ran' || Number.isInteger(body.exit_code)));
+}
+
+async function commandOutcome(hub, body) {
+  if (!body || typeof body.id !== 'string' || !body.id || typeof body.thread_id !== 'string' || !body.thread_id
+    || typeof body.delivery_id !== 'string' || !body.delivery_id || !validCommandStatus(body)) throw appError(400, 'invalid command outcome');
+  const owner = (await hub.allThreads()).find((item) => item.id === body.thread_id);
+  if (!owner) throw appError(409, 'unknown command card');
+  return hub.withThread(owner.id, async () => {
+    const thread = await hub.thread(owner.id);
+    await applyCommandState(hub, thread, body.id, body);
+    return { ok: true, state: thread.cards.find((item) => item.id === body.id).state };
+  });
+}
+
+module.exports = { permitConflict, permitContext, REPLAY, currentDone, SINGLETONS, addCard, acceptCard, applyCommandState, commandOutcome, terminalSafe, validCommandStatus, applySudoState, resolveCard, retractCard, sudoOutcome, validSudoStatus };

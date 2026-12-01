@@ -999,6 +999,14 @@ Act on the outcome the card brings back (`sudo ran: exit <n>` with the output, `
 longer needed; this cancels the request. If the refusal says it is already running or
 finished, its outcome will arrive as usual.
 
+## Asking the user to run an ordinary command
+
+Post a `command` card only when an agent cannot run the command itself because its tool blocked it, or when it should not run without the user's say-so. For root, use a `sudo` card instead. Never use a command card for a command that needs typing while it runs, runs longer than 10 minutes, or is meant to leave a background process running: processes in its group are killed when the shell exits. The command runs in the thread's checkout as the user's normal user, with no input.
+
+Write the actual command with full paths; do not write a new script just for the card. When it runs project files an agent can change, such as with `npm run` or `make`, say so in `does`. When an agent was blocked, say in `why` what blocked it, so the user knows an agent's own limits stopped it.
+
+Act on the outcome (`[card <id>] ran: exit <n>` with output, `[card <id>] declined`, or `[card <id>] run failed: <reason>`). Retract a waiting card that is no longer needed.
+
 ## In a package
 
 A member's stub context names its package and coordinator. It is an ordinary thread at
