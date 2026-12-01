@@ -25,7 +25,7 @@ async function fixture() {
 test('reading from remote default branch via a private ref with FETCH_HEAD and tags untouched', async () => {
   const f = await fixture(); const fetchHead = path.join(f.repo, '.git', 'FETCH_HEAD'); await fs.writeFile(fetchHead, 'unchanged');
   const refs = git('-C', f.repo, 'for-each-ref', '--format=%(refname):%(objectname)');
-  const result = await f.tools.read({ path: f.repo }); assert.equal(result.body.mode, 'tools'); assert.equal(result.body.source.document.mcpServers.old.command, 'tool');
+  const result = await f.tools.read({ path: f.repo }); assert.equal(result.body.mode, 'tools'); assert.equal(result.body.builtin_tools[0].id, 'unity'); assert.equal(result.body.source.document.mcpServers.old.command, 'tool');
   assert.equal(await fs.readFile(fetchHead, 'utf8'), 'unchanged'); assert.equal(git('-C', f.repo, 'for-each-ref', '--format=%(refname)', 'refs/wheelchair/tools', 'refs/tags'), '');
   assert.equal(git('-C', f.repo, 'for-each-ref', '--format=%(refname):%(objectname)'), refs);
 });
@@ -40,7 +40,8 @@ test('temp-worktree commit, new-branch push and PR; two saves make two PRs', asy
 });
 test('keys-only without a GitHub origin, key-only save and removal with revision checks', async () => {
   const f = await fixture(); git('-C', f.repo, 'remote', 'set-url', 'origin', f.remote);
-  const read = (await f.tools.read({ path: f.repo })).body; assert.equal(read.mode, 'keys-only');
+  const read = (await f.tools.read({ path: f.repo })).body; assert.equal(read.mode, 'keys-only'); assert.equal(read.builtin_tools[0].id, 'unity');
+  assert.equal(read.notice, "Wheelchair and custom tools (saved in .mcp.json) can't be shown or edited here: pull requests need a single matching GitHub fetch and push destination");
   const saved = await f.tools.save({ path: f.repo, token: read.token, tools: null, keys: { TOKEN: 'secret' } }); assert.deepEqual(saved.body.keys, ['TOKEN']);
   assert.equal((await f.tools.removeKey({ path: f.repo, token: read.token, name: 'TOKEN' })).status, 409);
   const token = { ...read.token, key_revision: saved.body.key_revision }; assert.equal((await f.tools.removeKey({ path: f.repo, token, name: 'TOKEN' })).body.outcome, 'removed');
@@ -61,7 +62,7 @@ test('offline fetch returns failed with original key revision and keys; Read fal
   const offline = createProjectTools({ stateDir: path.join(f.root, 'state'), commandAsync: (program, args, options) => args.includes('fetch') ? Promise.resolve({ ok: false, stderr: 'offline' }) : f.runner(program, args, options) });
   const result = await offline.save({ path: f.repo, token: read.token, tools: { x: { command: 'run' } }, keys: { TOKEN: 'secret' } });
   assert.equal(result.body.outcome, 'failed'); assert.equal(result.body.key_revision, 0); assert.deepEqual(result.body.keys, []);
-  const fallback = (await offline.read({ path: f.repo })).body; assert.equal(fallback.mode, 'unreachable'); assert.match(fallback.notice, /offline/);
+  const fallback = (await offline.read({ path: f.repo })).body; assert.equal(fallback.mode, 'unreachable'); assert.equal(fallback.builtin_tools[0].id, 'unity'); assert.match(fallback.notice, /offline/);
 });
 test('reserved names and conflicts created by edited tools are refused', async () => {
   const f = await fixture(), read = (await f.tools.read({ path: f.repo })).body;
