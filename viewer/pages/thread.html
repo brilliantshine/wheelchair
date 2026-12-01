@@ -31,8 +31,6 @@
   </nav>
   <main class="col-main">
     <section id="head" class="thread-head"></section>
-    <div id="head-files" class="head-files" hidden><button type="button" id="files-toggle" aria-controls="files-panel" aria-expanded="false">Files (0)</button></div>
-    <section id="files-panel" class="files-panel" aria-label="Files" hidden></section>
     <div id="error" class="error-banner" hidden></div>
     <section id="stub-open" class="card" hidden></section>
     <section id="handoff" class="card amber" hidden></section>
@@ -70,4 +68,14 @@
     <section id="aside-panel" hidden></section>
     <section id="files" aria-label="Files" hidden></section>
   </aside>
+</div>
+<div id="files-sheet" class="files-sheet" hidden>
+  <div class="files-sheet-backdrop"></div>
+  <div class="files-sheet-dialog" role="dialog" aria-modal="true" aria-label="Files">
+    <div class="files-sheet-head">
+      <h2>Files</h2>
+      <button type="button" id="files-close" class="btn small" aria-label="Close files">&times;</button>
+    </div>
+    <section id="files-panel" class="files-panel" aria-label="Files"></section>
+  </div>
 </div>
