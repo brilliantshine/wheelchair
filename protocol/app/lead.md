@@ -1149,9 +1149,10 @@ finish push, PR and done card first; then check for a stub whose summary starts 
 ### Imported threads
 
 On `[wc:context import]`, your reply is shown: say the thread was imported and where it
-stands. Run `session list`, then read the plan documents on the branch and resume at the
-step named by `stage`:
+stands. Run `session list`, then read the plan documents on the branch if present and resume
+at the step named by `stage`:
 
+- `package`: follow `coordinator.md` rule 8.
 - `idea-confirmed`: planning, step 4. Read IDEA.md, MAP.md and any PLAN.md on the branch,
   and ask the open questions again.
 - `approved`: approval, step 6. Post a fresh approval card with a fresh Ready check.
@@ -1161,7 +1162,7 @@ The context JSON's `import` block carries `stage`, `exported_at`, `pr_url` and `
 (the last 50 entries) for context. Post fresh cards for anything still needed. A
 `[wc:context restart]` for an imported thread carries the same `import` block.
 
-Plan modes on import: read `mode:` in IDEA.md. In a lighter mode at `idea-confirmed` or
+Plan modes on import: if IDEA.md exists, read its `mode:`. In a lighter mode at `idea-confirmed` or
 `approved`, post the `deferred` card from PLAN.md's Deferred rows (empty if none) before
 anything else, so pull-backs work again; at `done`, post it with `locked: true`. At `done` in a two-part thread, the follow-up
 stub was already posted where the thread was exported: post none on import or on a later

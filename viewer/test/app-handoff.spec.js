@@ -265,3 +265,17 @@ test('an import drops pending bubbles even without a transcript, and old text do
   await page.waitForTimeout(3000);
   await expect(page.locator('#chat .bubble.human.pending')).toContainText('same words');
 });
+
+test('slugless coordinator exports through the Export button', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  await ctx.patch(made.id, t => { t.slug = null; t.package = { created_at: '2026-01-01T00:00:00Z', rev: 0, confirmed_rev: null, items: [], finished_at: null }; t.sessions.forEach(s => { s.turn_ended = true; s.queue = []; }); });
+  const status = { branch: `wc/${made.id}`, head: 'a'.repeat(40), repository: 'github.com/owner/repo', dirty: false };
+  ctx.machine.handoffReplies.status = status; ctx.machine.handoffReplies.push = { head: status.head };
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled({ timeout: 10000 });
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  const download = page.waitForEvent('download'); await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  const downloaded = await download; const content = JSON.parse(await require('node:fs/promises').readFile(await downloaded.path(), 'utf8'));
+  expect(content.stage).toBe('package'); expect(content.thread.slug).toBeNull();
+  expect(ctx.machine.calls.find(c => c.path === '/v1/handoff' && c.body.action === 'status').body).not.toHaveProperty('slug');
+});

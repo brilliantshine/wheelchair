@@ -28,7 +28,13 @@ Select text in a lead's message and choose **Ask about this**, **Say it simpler*
 
 A project's **Work** tab lists features by stage; **Settings** holds its verification default and Project tools, and the project page lists machines. **Agents** lists sessions and opens their browser terminals. See [projects and tools](projects-and-tools.md) and [agents](agents-and-models.md).
 
-Source: `viewer/pages/nav.js:100`, `viewer/pages/projects.js:16`, `viewer/app/views.js:147`, `viewer/app/views.js:148`, `viewer/pages/thread.js:1674`, `viewer/pages/aside.js:63`, `viewer/pages/aside.js:68`, `viewer/pages/aside.js:84`, `viewer/pages/aside.js:96`, `viewer/pages/thread.js:680`, `viewer/pages/thread.js:1615`, `viewer/pages/projects.html:36`, `viewer/pages/projects.html:43`, `viewer/pages/agents.js:159`, `viewer/pages/agents.js:174`, `viewer/pages/agents.js:252`, `viewer/pages/agents.js:34`, `viewer/pages/projects.html:87`, `viewer/pages/projects.js:275`
+Source: `viewer/pages/nav.js:100`, `viewer/pages/projects.js:16`, `viewer/app/views.js:147`, `viewer/app/views.js:148`, `viewer/pages/thread.js:1676`, `viewer/pages/aside.js:63`, `viewer/pages/aside.js:68`, `viewer/pages/aside.js:84`, `viewer/pages/aside.js:96`, `viewer/pages/thread.js:682`, `viewer/pages/thread.js:1617`, `viewer/pages/projects.html:36`, `viewer/pages/projects.html:43`, `viewer/pages/agents.js:160`, `viewer/pages/agents.js:176`, `viewer/pages/agents.js:254`, `viewer/pages/agents.js:34`, `viewer/pages/projects.html:87`, `viewer/pages/projects.js:275`
+
+### Does the thread list remember collapsed packages?
+
+Yes. When you collapse a package group in the thread list, it stays collapsed when you reload in that browser. Each browser remembers its own choices.
+
+Source: `viewer/pages/threads.js:22`, `viewer/pages/threads.js:108`
 
 ### What files does a planned feature leave behind?
 
@@ -44,10 +50,10 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:43`, `protocol/app/mapper.md:61`, `protocol/app/mapper.md:62`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:275`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:87`, `protocol/templates/PLAN.md:124`, `protocol/app/lead.md:1159`, `protocol/app/sub-lead.md:271`, `protocol/app/sub-lead.md:273`, `protocol/app/sub-lead.md:370`, `protocol/app/lead.md:280`, `protocol/app/lead.md:302`, `protocol/app/lead.md:478`, `protocol/app/lead.md:513`, `protocol/app/sub-lead.md:276`, `protocol/app/lead.md:552`, `protocol/app/lead.md:176`, `protocol/app/sub-lead.md:251`
+Source: `protocol/app/mapper.md:43`, `protocol/app/mapper.md:61`, `protocol/app/mapper.md:62`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:275`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:87`, `protocol/templates/PLAN.md:124`, `protocol/app/lead.md:1160`, `protocol/app/sub-lead.md:269`, `protocol/app/sub-lead.md:271`, `protocol/app/sub-lead.md:368`, `protocol/app/lead.md:280`, `protocol/app/lead.md:302`, `protocol/app/lead.md:478`, `protocol/app/lead.md:513`, `protocol/app/sub-lead.md:274`, `protocol/app/lead.md:552`, `protocol/app/lead.md:176`, `protocol/app/sub-lead.md:249`
 
 ### What if the lead stops or I am finished with a thread?
 
 When the lead is no longer live and the thread is eligible, **Restart lead** starts a replacement that picks up from the plan files and thread context. **Archive** stops the thread’s sessions and removes it from active lists. For ordinary worktrees, it attempts to commit changes, including a merge in progress, then removes the worktree if clean. It keeps worktrees with a rebase in progress or where a commit, status check or removal fails. A verifier’s separate checkout with changes is kept without committing them. A pending session or rebase can prevent archive from finishing; retry after resolving it.
 
-Source: `viewer/pages/thread.js:775`, `viewer/pages/thread.js:782`, `protocol/app/lead.md:1085`, `viewer/pages/thread.js:371`, `viewer/app/threads.js:284`, `viewer/app/threads.js:288`, `viewer/app/threads.js:293`, `viewer/app/threads.js:310`, `viewer/pages/projects.js:564`, `machine/service.js:1770`, `machine/service.js:1797`, `machine/service.js:1799`, `machine/service.js:1802`, `machine/service.js:1809`, `machine/service.js:1812`, `machine/service.js:1814`, `machine/service.js:1817`, `machine/service.js:1820`
+Source: `viewer/pages/thread.js:777`, `viewer/pages/thread.js:784`, `protocol/app/lead.md:1085`, `viewer/pages/thread.js:373`, `viewer/app/threads.js:285`, `viewer/app/threads.js:289`, `viewer/app/threads.js:294`, `viewer/app/threads.js:312`, `viewer/pages/projects.js:564`, `machine/service.js:1777`, `machine/service.js:1794`, `machine/service.js:1799`, `machine/service.js:1809`, `machine/service.js:1814`, `machine/service.js:1817`

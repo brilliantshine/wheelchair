@@ -120,11 +120,9 @@ looks.
 - The tier follows the brief you actually wrote. The moment a brief has to say "figure out
   where this belongs", it is Standard. Writing the missing decision into the brief
   to keep a task cheap is good; assuming the worker will work it out is not.
-- **Which family.** Start interface, frontend and other taste-sensitive work with
-  `--provider claude`. The hub holds it until Claude has room, and sends it elsewhere
-  only when Claude is below its margin and workers are ticked as held back in Settings. If no Claude account is signed
-  in on the machine, the hub sends it elsewhere with a note.
-  Other work passes no provider flag.
+- **Which family.** Pass no provider flag for ordinary workers so the hub picks from the
+  Worker ladder in Settings. Remediation tasks still pass `--provider` to stay on the
+  builder's provider (below).
 - Heavy and Critical are not implementation tiers. A brief reaches one only as an
   escalation, below.
 

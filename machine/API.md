@@ -67,9 +67,9 @@ The following request fields are in addition to `action`, `thread_id`, and, for 
 
 | Action | Request fields | Success or action-specific response |
 |---|---|---|
-| `status` | `worktree, slug, pr_url?` | `{dirty, branch, head, remote_has_branch, remote_tip, idea_status, plan_status, map_committed, repository, pr_state, pr_error?}` |
+| `status` | `worktree, slug?, pr_url?` | `{dirty, branch, head, remote_has_branch, remote_tip, idea_status, plan_status, map_committed, repository, pr_state, pr_error?}` |
 | `push` | `worktree, branch, sha` | `{head, repository}`; failure includes git's last error line. |
-| `inspect` | `branch, head, worktree?, slug, fallback_head?` | `{repository, remote_has_branch, remote_tip, remote_contains_head, picked_up_at, local_head, worktree_exists, relation, idea_status, plan_status, map_committed}`; `relation` is `same`, `behind`, `ahead`, `diverged`, or null. |
+| `inspect` | `branch, head, worktree?, slug?, fallback_head?` | `{repository, remote_has_branch, remote_tip, remote_contains_head, picked_up_at, local_head, worktree_exists, relation, idea_status, plan_status, map_committed}`; `relation` is `same`, `behind`, `ahead`, `diverged`, or null. |
 | `claim-commit` | `parent, message` | `{sha}` |
 | `claim-state` | `branch, parent, sha` | `{result: "landed"\|"parent"\|"moved"\|"unknown", remote_tip?, picked_up_at?, error?}` |
 | `claim-push` | `branch, parent, sha` | `{result: "landed"\|"moved"\|"unknown", remote_tip?, picked_up_at?, error?}`; `unknown` may include git's last error line. |
@@ -109,6 +109,8 @@ Antigravity sessions use a per-session `--settings` file with `trustedWorkspaces
 `POST /v1/usage` requires hub authorization and body `{account, cli, dir}`. The CLI is `claude`, `codex`, `agy` or `kimi`; the directory follows the login account rules, including null for the matching default account. It returns `200 {reading}` in the usage event shape below, `400 {error}` for invalid input, or `502 {error}` if the 30-second probe times out, exits unsuccessfully, or produces an invalid response. For Kimi, the service reads the access token from Kimi's credential file and makes one HTTPS GET to Kimi's usage service; it never renews or writes the token and makes no request when it has expired. Claude's model endpoint is isolated to a closed local port, Codex receives only initialization and a rate-limit read, and Antigravity runs `agy -p /usage --output-format json` (reading the Gemini Models quota), so the probe sends no model message.
 
 Claude's settings run `machine/statusline.sh claude <session>` to display the model and five-hour usage and forward status payloads at most once a minute, with the same local spool fallback as hooks. `StopFailure` forwards `limit-hit` with `error` and `limited_until`, or `turn-failed` with `error`. Usage events carry `reading: {account, at, five_hour, week, plan_type?, limited_until?}`; each window is null or `{used, resets_at}`. Codex readings come from appended rollout lines and travel in the `reading` field of the `turn-ended` event. Reset times and `at` are ISO strings.
+
+For handoff `status` and `inspect`, omitting `slug` skips plan files and returns null idea and plan statuses and `map_committed: false`.
 
 ### Login sessions
 

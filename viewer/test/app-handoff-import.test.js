@@ -143,7 +143,7 @@ test('raw route rejects oversized bodies before invoking import', async () => {
 });
 
 test('invalid file shapes fail before any machine handoff call', async () => {
-  for (const edit of [(f) => { f.thread.id = 'bad'; }, (f) => { f.version = 4; }, (f) => { f.unknown = true; }, (f) => { f.history = [{ who: 'bad' }]; }]) {
+  for (const edit of [(f) => { f.thread.id = 'bad'; }, (f) => { f.version = 5; }, (f) => { f.unknown = true; }, (f) => { f.history = [{ who: 'bad' }]; }]) {
     const invalid = structuredClone(file); edit(invalid);
     const f = await operationFixture();
     await assert.rejects(importHandoff(f.hub, Buffer.from(JSON.stringify(invalid)), 'hub', '/project'), { status: 422 });
@@ -315,7 +315,7 @@ test('imports both history versions and retries interrupted old history before e
     const saved = await f.hub.thread(file.thread.id);
     assert.equal(saved.imported.history[0].who, 'user');
     const exported = buildHandoffFile(saved, { head: file.head, stage: file.stage, repository: file.repository });
-    assert.equal(exported.version, 3); assert.equal(exported.history[0].who, 'user');
+    assert.equal(exported.version, 4); assert.equal(exported.history[0].who, 'user');
   }
   const f = await operationFixture();
   const old = { ...file, history: [{ at: file.exported_at, who: 'collin', kind: 'message', text: 'interrupted' }] };
@@ -324,7 +324,7 @@ test('imports both history versions and retries interrupted old history before e
   await importHandoff(f.hub, bytes(), 'hub', '/project');
   const saved = await f.hub.thread(file.thread.id);
   const exported = buildHandoffFile(saved, { head: file.head, stage: file.stage, repository: file.repository });
-  assert.equal(exported.version, 3); assert.equal(exported.history[0].who, 'user');
+  assert.equal(exported.version, 4); assert.equal(exported.history[0].who, 'user');
 });
 
 test('v3 imports valid lessons into target scope and ignores malformed entries; v2 imports none', async () => {
@@ -420,4 +420,45 @@ test('startCreate and startAdvance do not merge file lessons', async () => {
     const after = await settings.load(f.hub);
     assert.deepEqual(after.lessons, before.lessons); assert.deepEqual(after.lesson_waiting, before.lesson_waiting);
   }
+});
+
+test('v4 creates package links and advances replace them; v3 preserves them', async () => {
+  const f = await operationFixture();
+  const link = { id: 'abcdefabcdef', title: 'Package', item: 'one', item_title: 'Part', scope: 'Scope' };
+  const input = { ...file, version: 4, package_of: link };
+  await importHandoff(f.hub, Buffer.from(JSON.stringify(input)), 'hub', '/project');
+  let saved = await f.hub.thread(file.thread.id);
+  assert.equal(saved.package_of, link.id); assert.equal(saved.package_item, link.item); assert.deepEqual(saved.package_of_info, { title: link.title, item_title: link.item_title, scope: link.scope });
+  const ops = require('../app/handoff-ops.js');
+  const v3 = { ...file, version: 3 }; await ops.startAdvance(f.hub, saved, v3);
+  saved = await f.hub.thread(file.thread.id); assert.equal(saved.package_of, link.id);
+  const pkg = { created_at: file.exported_at, rev: 0, confirmed_rev: null, items: [], finished_at: null };
+  await ops.startAdvance(f.hub, saved, { ...file, version: 4, stage: 'package', package: pkg });
+  saved = await f.hub.thread(file.thread.id); assert.equal(saved.package.repository, file.repository); assert.equal(saved.package_of, undefined);
+});
+
+test('slugless coordinator import and retry preserve carried package; cancel preserves existing links', async () => {
+  const ops = require('../app/handoff-ops.js');
+  const pkg = { created_at: file.exported_at, rev: 0, confirmed_rev: null, items: [], finished_at: null };
+  const input = { ...file, version: 4, thread: { ...file.thread, slug: null }, stage: 'package', package: pkg };
+  const f = await operationFixture(); await importHandoff(f.hub, Buffer.from(JSON.stringify(input)), 'hub', '/project');
+  assert.equal((await f.hub.thread(file.thread.id)).package.repository, file.repository);
+  assert.equal(Object.hasOwn(f.calls.find(c => c.action === 'inspect'), 'slug'), false);
+  const g = await operationFixture(); const op = ops.operation('advance', file.head, input); op.claim_landed = true; op.claim_sha = g.sha;
+  await g.hub.save({ id: file.thread.id, machine: 'hub', project: '/project', slug: null, sessions: [], cards: [], package_of: 'bbbbbbbbbbbb', handoff_op: op });
+  await ops.runOperation(g.hub, file.thread.id); assert.equal((await g.hub.thread(file.thread.id)).package.repository, file.repository);
+  const h = await operationFixture(); const pending = ops.operation('advance', file.head, input);
+  await h.hub.save({ id: file.thread.id, machine: 'hub', project: '/project', package_of: 'bbbbbbbbbbbb', handoff_op: pending });
+  await ops.cancel(h.hub, file.thread.id); assert.equal((await h.hub.thread(file.thread.id)).package_of, 'bbbbbbbbbbbb');
+});
+
+test('import of last merged member recomputes its coordinator', async () => {
+  const f = await operationFixture();
+  const coordinatorId = 'abcdefabcdef';
+  const coordinator = { id: coordinatorId, title: 'Package', machine: 'hub', project: '/project', sessions: [{ name: 'lead', role: 'lead', live: false }], queues: {}, package: { created_at: file.exported_at, rev: 1, confirmed_rev: 1, finished_at: null, items: [{ id: 'one', title: 'Part', scope: 'Scope', needs: [], thread: file.thread.id }] } };
+  await f.hub.save(coordinator);
+  const member = { id: file.thread.id, machine: 'hub', project: '/project', slug: 'title', sessions: [], cards: [], pinned: {}, merge_noticed_url: 'https://github.com/a/b/pull/1', handed_off: { head: file.head } };
+  await f.hub.save(member);
+  await require('../app/handoff-ops.js').startAdvance(f.hub, member, { ...file, version: 4, package_of: { id: coordinatorId, title: 'Package', item: 'one', item_title: 'Part', scope: 'Scope' } });
+  assert.ok((await f.hub.thread(coordinatorId)).package.finished_at);
 });

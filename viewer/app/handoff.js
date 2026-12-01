@@ -16,18 +16,36 @@ function validateHandoffFile(bytesOrString) {
   let file;
   try { file = JSON.parse(bytes.toString('utf8')); } catch { return { ok: false, what: 'invalid JSON' }; }
   const fail = (what) => ({ ok: false, what });
-  if (!keys(file, ['format', 'version', 'exported_at', 'thread', 'repository', 'branch', 'head', 'stage', 'history'], ['pr_url', ...(file?.version === 3 ? ['lessons'] : [])])) return fail('invalid fields');
-  if (file.format !== 'wheelchair-handoff' || ![1, 2, 3].includes(file.version)) return fail('unknown format or version');
+  if (!keys(file, ['format', 'version', 'exported_at', 'thread', 'repository', 'branch', 'head', 'stage', 'history'], ['pr_url', ...(file?.version >= 3 ? ['lessons'] : []), ...(file?.version === 4 ? ['package', 'package_of'] : [])])) return fail('invalid fields');
+  if (file.format !== 'wheelchair-handoff' || ![1, 2, 3, 4].includes(file.version)) return fail('unknown format or version');
   if (Object.hasOwn(file, 'lessons') && !Array.isArray(file.lessons)) return fail('invalid lessons');
   if (!iso(file.exported_at)) return fail('invalid export time');
   if (!keys(file.thread, ['id', 'title', 'slug'], ['verification']) || typeof file.thread.id !== 'string' || !/^[0-9a-f]{12}$/.test(file.thread.id)
     || (file.thread.verification != null && !['full', 'quick', 'skip'].includes(file.thread.verification))
-    || typeof file.thread.title !== 'string' || file.thread.title.length > 120 || typeof file.thread.slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(file.thread.slug)) return fail('invalid thread');
+    || typeof file.thread.title !== 'string' || file.thread.title.length > 120 || !(file.version === 4 && file.stage === 'package' && file.thread.slug === null) && (typeof file.thread.slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(file.thread.slug))) return fail('invalid thread');
   if (typeof file.repository !== 'string' || !/^github\.com\/[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(file.repository)) return fail('invalid repository');
   if (file.branch !== `wc/${file.thread.id}`) return fail('invalid branch');
   if (typeof file.head !== 'string' || !/^[0-9a-f]{40}$/.test(file.head)) return fail('invalid head');
-  if (!['idea-confirmed', 'approved', 'done'].includes(file.stage)) return fail('invalid stage');
+  if (!['idea-confirmed', 'approved', 'done', ...(file.version === 4 ? ['package'] : [])].includes(file.stage)) return fail('invalid stage');
   if (file.stage === 'done' ? typeof file.pr_url !== 'string' || !file.pr_url : Object.hasOwn(file, 'pr_url')) return fail('invalid pull request');
+  const str = value => typeof value === 'string';
+  const nullableTime = value => value === null || iso(value);
+  if (Object.hasOwn(file, 'package')) {
+    const p = file.package;
+    if (!keys(p, ['created_at', 'rev', 'confirmed_rev', 'items', 'finished_at'], ['stopped_at', 'repository']) || !iso(p.created_at)
+      || !Number.isInteger(p.rev) || p.rev < 0 || !(p.confirmed_rev === null || Number.isInteger(p.confirmed_rev) && p.confirmed_rev >= 0)
+      || !nullableTime(p.finished_at) || (Object.hasOwn(p, 'stopped_at') && !nullableTime(p.stopped_at))
+      || (Object.hasOwn(p, 'repository') && !(p.repository === null || str(p.repository) && /^github\.com\/[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(p.repository)))
+      || !Array.isArray(p.items) || !p.items.every(i => keys(i, ['id', 'title', 'scope', 'needs', 'thread'], ['merged_url', 'archived'])
+        && str(i.id) && !!i.id && str(i.title) && str(i.scope) && Array.isArray(i.needs) && i.needs.every(str)
+        && (i.thread === null || str(i.thread) && /^[0-9a-f]{12}$/.test(i.thread))
+        && (!Object.hasOwn(i, 'merged_url') || str(i.merged_url) && !!i.merged_url)
+        && (!Object.hasOwn(i, 'archived') || i.archived === true))) return fail('invalid package');
+  }
+  if (Object.hasOwn(file, 'package_of')) {
+    const link = file.package_of;
+    if (!keys(link, ['id', 'title', 'item', 'item_title', 'scope']) || !str(link.id) || !/^[0-9a-f]{12}$/.test(link.id) || !str(link.item) || !link.item || !str(link.title) || !str(link.item_title) || !str(link.scope)) return fail('invalid package link');
+  }
   if (!Array.isArray(file.history) || file.history.length > 2000 || !file.history.every((entry) => keys(entry, ['at', 'who', 'kind', 'text'])
     && iso(entry.at) && (file.version === 1 ? ['collin', 'lead', 'app'] : ['user', 'lead', 'app']).includes(entry.who) && KINDS.has(entry.kind)
     && typeof entry.text === 'string' && entry.text.length <= 20000)) return fail('invalid history');
@@ -59,7 +77,7 @@ function handoffFileName(title) {
   return `${stem || 'thread'}.wheelchair.json`;
 }
 
-function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {} }) {
+function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {}, threadsById = new Map() }) {
   const since = thread.imported?.at;
   const newer = (at) => !since || at > since;
   const history = (thread.imported?.history || []).map((entry) => ({ ...entry }));
@@ -75,7 +93,19 @@ function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {
   history.sort((a, b) => String(a.at).localeCompare(String(b.at)));
   for (const entry of history) if (typeof entry.text === 'string' && entry.text.length > 20000) entry.text = `${entry.text.slice(0, 19990)}… (cut)`;
   const carried = Object.entries(lessons).flatMap(([role, items]) => items.filter((item) => item.thread === thread.id && (!item.project || item.project === thread.project)).map((item) => ({ role, text: item.text, ...(item.provider !== undefined ? { provider: item.provider } : {}), ...(item.project ? { project: true } : {}), saved_by: item.saved_by, saved_at: item.saved_at, ...(item.kept_at !== undefined ? { kept_at: item.kept_at } : {}) })));
-  const file = { format: 'wheelchair-handoff', version: 3, exported_at: new Date().toISOString(), thread: { id: thread.id, title: thread.title || '', slug: thread.slug, ...(thread.verification != null ? { verification: thread.verification } : {}) }, repository, branch: `wc/${thread.id}`, head, stage, ...(stage === 'done' ? { pr_url } : {}), history, lessons: carried };
+  const file = { format: 'wheelchair-handoff', version: 4, exported_at: new Date().toISOString(), thread: { id: thread.id, title: thread.title || '', slug: thread.slug || null, ...(thread.verification != null ? { verification: thread.verification } : {}) }, repository, branch: `wc/${thread.id}`, head, stage, ...(stage === 'done' ? { pr_url } : {}), history, lessons: carried };
+  const packages = require('./packages.js');
+  if (thread.package) {
+    file.package = structuredClone(thread.package);
+    for (const item of file.package.items) {
+      const member = threadsById.get(item.thread);
+      if (!packages.ownedHere(member)) continue;
+      if (member.merge_noticed_url) item.merged_url = member.merge_noticed_url; else delete item.merged_url;
+      if (member.archived) item.archived = true; else delete item.archived;
+    }
+  }
+  const link = packages.memberLink(thread, threadsById);
+  if (link) file.package_of = link;
   let dropped = 0;
   let size = Buffer.byteLength(JSON.stringify(file));
   const omission = () => ({ at: history[0].at, who: 'app', kind: 'message', text: `${dropped} earlier entries were left out` });
@@ -128,6 +158,7 @@ function donePrs(thread, opts = {}) {
   return (multiDone(thread, opts)?.prs || []).map(p => p.pr_url).filter(opts.valid || (url => Boolean(url)));
 }
 function stageFor(thread, status) {
+  if (thread.package) return 'package';
   const cards = thread.cards || [];
   if (status.plan_status === 'approved' && !cards.some((c) => c.kind === 'approval' && !c.retracted_at && c.answered_action === 'start-building')) return 'approved';
   if (status.plan_status === 'done' && donePr(thread)) return 'done';
@@ -142,7 +173,7 @@ function exportReason(hub, thread, status, { pressed = false } = {}) {
   if (thread.archived) return "Archived threads can't be exported";
   if (thread.handed_off) return 'Already handed off';
   if (unfinished(hub, thread)) return "An import or undo didn't finish";
-  if ((thread.cards || []).some((card) => card.kind === 'merged') || (pressed && status && stageFor(thread, status) === 'done' && status.pr_state != null && status.pr_state !== 'OPEN')) return 'The pull request is merged or closed; nothing left to hand off';
+  if (!thread.package && ((thread.cards || []).some((card) => card.kind === 'merged') || (pressed && status && stageFor(thread, status) === 'done' && status.pr_state != null && status.pr_state !== 'OPEN'))) return 'The pull request is merged or closed; nothing left to hand off';
   if (pressed && status && stageFor(thread, status) === 'done' && (status.pr_error || status.pr_state == null)) return "Couldn't check the pull request";
   if (status && !status.repository) return "This project's origin isn't on GitHub";
   const quiet = quietReason(hub, thread);
@@ -156,14 +187,14 @@ async function exportThread(hub, id) {
   const fs = require('node:fs/promises');
   const path = require('node:path');
   const { appError } = require('./state.js');
-  return hub.withThread(id, async () => {
+  const { result, stamp } = await hub.withThread(id, async () => {
     let thread = await hub.thread(id);
     if (require('./multi-repo.js').isMultiRepoThread(thread)) throw appError(422, 'Handoff is not supported for multi-repo threads yet');
     if (special(thread)) throw appError(409, exportReason(hub, thread));
     let status;
     try {
       const pr_url = donePr(thread);
-      status = await hub.client.handoff(thread.machine, { action: 'status', thread_id: id, project: thread.project, worktree: thread.worktree, slug: thread.slug, ...(pr_url ? { pr_url } : {}) });
+      status = await hub.client.handoff(thread.machine, { action: 'status', thread_id: id, project: thread.project, worktree: thread.worktree, ...(thread.slug ? { slug: thread.slug } : {}), ...(pr_url ? { pr_url } : {}) });
       if (status.result === 'failed') throw new Error(status.error);
       hub.handoffStatus.set(id, status);
     } catch (error) { throw appError(409, error.message || 'Could not check the worktree'); }
@@ -172,7 +203,8 @@ async function exportThread(hub, id) {
     const stage = stageFor(thread, status);
     const pr_url = donePr(thread);
     const settings = await require('./settings.js').load(hub);
-    const file = buildHandoffFile(thread, { head: status.head, stage, repository: status.repository, pr_url, lessons: settings.lessons });
+    const threadsById = new Map((await hub.allThreads()).map(t => [t.id, t]));
+    const file = buildHandoffFile(thread, { head: status.head, stage, repository: status.repository, pr_url, lessons: settings.lessons, threadsById });
     const bytes = Buffer.from(JSON.stringify(file));
     const checked = validateHandoffFile(bytes);
     if (!checked.ok) throw appError(500, `Could not build the handoff file: ${checked.what}`);
@@ -218,8 +250,17 @@ async function exportThread(hub, id) {
       catch { /* Frozen even if the machine could not stop it. */ }
     }
     await hub.save(thread).catch(() => {});
-    return { bytes, filename: handoffFileName(thread.title) };
+    const stamp = thread.package_of && thread.package_of !== id && threadsById.has(thread.package_of) ? { coordinator: thread.package_of, repository: status.repository } : null;
+    return { result: { bytes, filename: handoffFileName(thread.title) }, stamp };
   });
+  if (stamp) void (async () => { try {
+    const { ownedHere } = require('./packages.js');
+    await hub.withThread(stamp.coordinator, async () => {
+      const coordinator = await hub.thread(stamp.coordinator);
+      if (ownedHere(coordinator) && coordinator.package && !coordinator.package.repository) { coordinator.package.repository = stamp.repository; await hub.save(coordinator); }
+    });
+  } catch { /* the handoff already finished; the stamp is best effort */ } })();
+  return result;
 }
 
 async function savedFile(hub, thread) {
@@ -265,7 +306,7 @@ async function banner(hub, thread) {
   if (!thread.handed_off) throw appError(404, 'thread has not been handed off');
   const value = { state: 'inspect-failed', at: thread.handed_off.at };
   try {
-    const result = await hub.client.handoff(thread.machine, { action: 'inspect', thread_id: thread.id, project: thread.project, branch: `wc/${thread.id}`, head: thread.handed_off.head, slug: thread.slug, fallback_head: thread.handed_off.head, ...(thread.worktree ? { worktree: thread.worktree } : {}) });
+    const result = await hub.client.handoff(thread.machine, { action: 'inspect', thread_id: thread.id, project: thread.project, branch: `wc/${thread.id}`, head: thread.handed_off.head, ...(thread.slug ? { slug: thread.slug } : {}), fallback_head: thread.handed_off.head, ...(thread.worktree ? { worktree: thread.worktree } : {}) });
     if (result.result === 'failed') throw new Error(result.error);
     if (result.remote_tip === thread.handed_off.head) value.state = 'unchanged';
     else {

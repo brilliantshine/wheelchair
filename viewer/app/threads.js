@@ -209,7 +209,8 @@ async function restartLead(hub, id, by) {
   if (!special(thread) && peerMessages.length) state.cross_thread_messages = peerMessages;
   if (thread.imported) state.import = { stage: thread.imported.stage, exported_at: thread.imported.exported_at, pr_url: thread.imported.pr_url, history: (thread.imported.history || []).slice(-50) };
   const firstImport = thread.imported && !thread.sessions.some((session) => session.role === 'lead' && Object.hasOwn(session, 'first_message') && Date.parse(session.created_at) > Date.parse(thread.imported.at));
-  const context = `[wc:context ${firstImport ? 'import' : 'restart'}] Thread state:\n${JSON.stringify(state)}`;
+  const packageContext = firstImport && thread.package_of && thread.package_of_info ? `\nPart of package ${thread.package_of_info.title}; your part: ${thread.package_of_info.item_title} — ${thread.package_of_info.scope}` : '';
+  const context = `[wc:context ${firstImport ? 'import' : 'restart'}] Thread state:\n${JSON.stringify(state)}${packageContext}`;
   if (thread.imported) {
     const running = await hub.client.handoff(thread.machine, { action: 'running', thread_id: thread.id });
     const prefix = `wc-${thread.id}-lead`;
@@ -267,7 +268,7 @@ async function archive(hub, id, by) {
   if (require('./handoff.js').unfinished(hub, thread)) throw appError(409, 'Retry the unfinished import first');
   if (thread.package) {
     const members = (await hub.allThreads()).filter(t => t.package_of === thread.id);
-    if (members.some(t => !t.archived && !t.merge_noticed_url)) throw appError(409, 'parts are still running: archive or merge them first');
+    if (members.some(t => require('./packages.js').ownedHere(t) && !t.archived && !t.merge_noticed_url && !thread.package.items.find(i => i.thread === t.id)?.merged_url)) throw appError(409, 'parts are still running: archive or merge them first');
     if (thread.package.finished_at && !require('./packages.js').hasClosing(thread)) throw appError(409, "the coordinator hasn't posted its closing summary yet");
     if (!thread.package.finished_at) thread.package.stopped_at ||= new Date().toISOString();
   }
@@ -294,6 +295,7 @@ async function archive(hub, id, by) {
     const names = result.pending_sessions?.join(', ') || 'a session';
     require('./cards.js').addCard(thread, { kind: 'needs', title: 'Archive waiting for a session to stop', body: `Waiting for ${names} to stop on ${thread.machine}. Archive again to retry.` }, { system: true });
     thread.archived = false;
+    delete thread.archived_at;
     await hub.save(thread);
     return result;
   }
@@ -311,10 +313,12 @@ async function archive(hub, id, by) {
       require('./sessions.js').refreshProjectTools(thread);
     }
     thread.archived = false;
+    delete thread.archived_at;
     await hub.save(thread);
     return result;
   }
   thread.archived = true;
+  thread.archived_at = new Date().toISOString();
   if (by === 'assistant') thread.archived_by = by; else delete thread.archived_by;
   thread.kept_files = Array.isArray(result.kept_uploads) ? result.kept_uploads.filter((name) => typeof name === 'string') : [];
   for (const card of thread.cards) {
@@ -658,6 +662,28 @@ async function pollMerged(hub) {
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, eligible.length) }, worker));
+  const packages = require('./packages.js');
+  const all = await hub.allThreads(), map = new Map(all.map(t => [t.id, t]));
+  for (const coordinator of all.filter(t => packages.ownedHere(t) && !t.archived && !special(t) && t.package?.repository)) {
+    const repository = coordinator.package.repository.replace(/^github\.com\//, '');
+    for (const item of coordinator.package.items.filter(i => i.thread && !i.merged_url && !packages.ownedHere(map.get(i.thread)))) {
+      try {
+        const result = await execFileAsync('gh', ['pr', 'list', '--repo', repository, '--head', `wc/${item.thread}`, '--state', 'merged', '--json', 'url'], { timeout: 15000 });
+        const url = JSON.parse(result.stdout)[0]?.url;
+        if (!url) continue;
+        await hub.withThread(coordinator.id, async () => {
+          const current = await hub.thread(coordinator.id);
+          const currentItem = current.package?.items.find(i => i.id === item.id && i.thread === item.thread);
+          const member = await hub.thread(item.thread).catch(() => null);
+          if (!packages.ownedHere(current) || current.archived || special(current) || !currentItem || currentItem.merged_url || packages.ownedHere(member)) return;
+          currentItem.merged_url = url;
+          await hub.save(current);
+          await packages.notify(hub, current, `${currentItem.title} merged`);
+          await packages.recompute(hub, current);
+        });
+      } catch { /* Retry unavailable GitHub or changed records on the next sweep. */ }
+    }
+  }
 }
 
 async function pollWaiting(hub) {
