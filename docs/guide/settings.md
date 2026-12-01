@@ -18,7 +18,7 @@ Source: `viewer/pages/settings.js:1243`, `viewer/pages/settings.js:1244`, `viewe
 
 Yes. A tier is a model level: **Light**, **Standard**, **Heavy** or **Critical**. Set models and role tiers under **Models**; **Escalation** offers **What steps up first**, **Highest effort**, **Highest tier** and **Ask me before**. Escalation changes apply to builds started afterwards.
 
-Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1346`, `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`, `viewer/pages/settings.js:1349`
+Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1346`, `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`, `viewer/pages/settings.js:1349`, `viewer/pages/settings.js:1350`
 
 ### Can I save capacity for leads?
 
@@ -36,7 +36,7 @@ Source: `viewer/pages/settings.js:479`, `viewer/pages/settings.js:480`, `viewer/
 
 Yes. Under **Agent behavior**, templates set role behavior and can be scoped to **All projects** or a project. **Lessons learned** are guidance saved by agents for future agents, with possible AI and project limits.
 
-Source: `viewer/pages/settings.js:17`, `viewer/pages/settings.js:1584`, `viewer/pages/settings.js:1969`
+Source: `viewer/pages/settings.js:17`, `viewer/pages/settings.js:1584`, `viewer/pages/settings.js:1970`
 
 ### Can I change the writing style and appearance?
 
