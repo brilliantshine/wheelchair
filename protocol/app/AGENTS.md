@@ -1,6 +1,6 @@
 # `protocol/app/` — the app's role protocol
 
-Owned by [`protocol/`](../AGENTS.md). The machine puts the role file and its card files, and for the lead, sub-lead, reviewer and verifier `realism.md`, into each session's starting instructions (Claude) or one composed file the session reads once (GPT, Antigravity, Kimi); the machine also loads `repo-law.md` after `realism.md`'s place for all seven roles, but not asides or a `role_prompt` override; asides keep their pointer. The project lead gets only `project-lead.md`, `cards.md` and `cards-lead.md`. Reviewer and verifier get neither card file. Sessions do not need the slash-command stage files. Those stay untouched until a later feature retires them.
+Owned by [`protocol/`](../AGENTS.md). The machine puts the role file and its card files, and for the lead, sub-lead, reviewer and verifier `realism.md`, into each session's starting instructions (Claude) or one composed file the session reads once (GPT, Antigravity, Kimi); the machine also loads `repo-law.md` after `realism.md`'s place for all seven roles, but not asides or a `role_prompt` override; asides keep their pointer. The project lead gets only `project-lead.md`, `cards.md` and `cards-lead.md`. Reviewer, verifier and researcher get neither card file. Sessions do not need the slash-command stage files. Those stay untouched until a later feature retires them.
 
 The organizing idea: **The user hears from the workflow only through cards and the lead's
 visible replies.** Every file here is written around that, and `cards.md` and `cards-lead.md` are the contract
@@ -15,6 +15,7 @@ that makes it checkable: `viewer/app/card.js` validates against it.
 | `designer.md` | a design session | Drafting and revising mockups for the lead |
 | `mapper.md` | a mapping session | Building or reusing `docs/maps/` and the plan's MAP.md, committing only those paths |
 | `worker.md` | a worker | Doing one briefed task inside its ownership boundary, asking the lead when the plan is silent, reporting |
+| `researcher.md` | a research session | Investigating broader questions read-only and reporting grounded findings |
 | `reviewer.md` | a plan reviewer | The two lenses, the severity ladder and the one-line finding format; read-only |
 | `verifier.md` | a verifier | Falsifying claims against the Spec or the reported problem; names the commit it checked |
 | `realism.md` | lead, sub-lead, reviewer, verifier | The realism bar: normal use vs rare path, the always-fixed list, check once built; the machine loads it into those four roles' starting instructions |

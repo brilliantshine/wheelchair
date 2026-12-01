@@ -189,3 +189,9 @@ test('sandbox options reach stdio folder entries but not HTTP entries', () => {
     assert.ok(!entry.args?.includes('--sandbox-cli')); assert.equal(entry.env?.CODEX_HOME, undefined);
   }
 });
+
+test('researcher receives project overrides with read-only Codex', () => {
+  const result = command({ ...input, role: 'researcher' }, session, worktree, { tools: true, mcp: { names: ['local'], servers: { local: { command: 'node' } } } });
+  assert.deepEqual(result.argv.slice(0, 5), ['codex', '-s', 'read-only', '-a', 'never']);
+  assert.ok(result.argv.includes('mcp_servers.project_local.command="node"'));
+});

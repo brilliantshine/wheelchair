@@ -34,11 +34,15 @@ test('settings defaults, templates, prompt composition, counts, and validation',
     assert.ok(initial.body.accounts.some((account) => account.id === 'default-gemini'));
     assert.deepEqual(initial.body.worker_order, ['gpt', 'claude', 'gemini', 'kimi']);
     assert.ok(initial.body.accounts.some((account) => account.id === 'default-kimi'));
-    assert.deepEqual(initial.body.other_agents, { lead: 'heavy', 'sub-lead': 'heavy', assistant: 'heavy', 'project-lead': 'heavy', reviewer: 'heavy', verifier: 'heavy', mapper: 'standard', designer: 'standard', scout: 'light', 'scout-heavy': 'standard' });
+    assert.deepEqual(initial.body.other_agents, { lead: 'heavy', 'sub-lead': 'heavy', assistant: 'heavy', 'project-lead': 'heavy', reviewer: 'heavy', verifier: 'heavy', mapper: 'standard', designer: 'standard', researcher: 'light', scout: 'light', 'scout-heavy': 'standard' });
     const old = settings.normalize({ other_agents: { mapper: 'heavy' }, held_back: { worker: false, reviewer: true, verifier: false, mapper: false } });
     assert.equal(old.other_agents.designer, 'standard');
-    assert.deepEqual(old.held_back, { worker: false, reviewer: true, verifier: false, mapper: false, designer: true });
+    assert.deepEqual(old.held_back, { worker: false, reviewer: true, verifier: false, mapper: false, designer: true, researcher: true });
     assert.equal(initial.body.held_back.designer, true);
+    assert.equal(initial.body.other_agents.researcher, 'light');
+    assert.equal(initial.body.provider_orders.researcher, 'worker');
+    assert.equal(initial.body.held_back.researcher, true);
+    assert.deepEqual(settings.normalize({ held_back: { worker: false, reviewer: false, verifier: true, mapper: false, designer: false } }).held_back, { worker: false, reviewer: false, verifier: true, mapper: false, designer: false, researcher: true });
     assert.equal(initial.body.permission_mode, 'auto');
     assert.equal(initial.body.codex_mode, 'sandboxed');
     assert.equal(initial.body.tool_steps, 'show');

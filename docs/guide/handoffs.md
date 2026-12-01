@@ -36,10 +36,10 @@ Source: `viewer/app/handoff-import.js:52`, `viewer/app/handoff-import.js:58`, `v
 
 Yes, if nobody has picked it up. The original is marked handed off and frozen, so work cannot continue there; you can download its file again or press **Undo hand-off** to continue.
 
-Source: `viewer/app/handoff.js:124`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:269`, `viewer/app/handoff-ops.js:67`, `viewer/pages/thread.js:421`
+Source: `viewer/app/handoff.js:124`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:269`, `viewer/app/handoff-ops.js:67`, `viewer/pages/thread.js:521`
 
 ### What is the claim commit?
 
 A claim commit is an empty Git save that Import or Undo pushes to the branch to show who holds the work. If you take the branch by hand without wheelchair, push an empty commit named `handoff: picked up <time>` too.
 
-Source: `viewer/app/handoff-ops.js:56`, `viewer/app/handoff-ops.js:61`, `machine/service.js:2437`
+Source: `viewer/app/handoff-ops.js:56`, `viewer/app/handoff-ops.js:61`, `machine/service.js:2438`

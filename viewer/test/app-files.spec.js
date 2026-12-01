@@ -101,25 +101,31 @@ test.describe('phone', () => {
 
   test('the Files button opens a panel with both sections, every link 44px tall', async ({ page }) => {
     const made = await seed();
+    await ctx.timedTranscript(made.id, Array.from({ length: 60 }, (_, i) => ['human', `message ${i}`, new Date(Date.UTC(2030, 0, 1, 0, i)).toISOString()]));
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-    const button = page.getByRole('button', { name: 'Files (6)' });
+    const button = page.getByRole('button', { name: 'Files', exact: true });
     await expect(button).toBeVisible();
     await expect(page.locator('#files')).toBeHidden();
     const panel = page.locator('#files-panel');
     await expect(panel).toBeHidden();
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
     await button.click();
+    await expect(page.locator('#files-sheet')).toBeVisible();
     await expect(panel.locator(':scope > .files-section > h3')).toHaveText(['Project documents', 'Sent to you']);
     await expect(panel.locator('.sent-row')).toHaveCount(3);
-    // The panel opens directly under its button, with nothing (such as Your copy) between them.
-    expect(await page.evaluate(() => document.getElementById('head-files').nextElementSibling.id)).toBe('files-panel');
-    const below = (await panel.boundingBox()).y - ((await button.boundingBox()).y + (await button.boundingBox()).height);
-    expect(below).toBeLessThan(40);
     await page.screenshot({ path: path.join(await shotDir(), 'T3-phone-panel.png') });
     for (const a of await panel.locator('a').all()) {
-      expect((await a.boundingBox()).height).toBeGreaterThanOrEqual(44);
+      expect(Math.round((await a.boundingBox()).height)).toBeGreaterThanOrEqual(44);
     }
     expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await page.locator('#files-close').click();
+    await expect(panel).toBeHidden();
     await button.click();
+    await page.locator('.files-sheet-backdrop').click({ position: { x: 2, y: 2 } });
+    await expect(panel).toBeHidden();
+    await button.click();
+    await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
     await button.click();
     await panel.getByRole('link', { name: 'PLAN.md' }).click();

@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const LESSON_ROLE_PLURAL = { lead: 'leads', 'sub-lead': 'sub-leads', worker: 'workers', reviewer: 'reviewers', verifier: 'verifiers', mapper: 'mappers', designer: 'designers' };
+  const LESSON_ROLE_PLURAL = { lead: 'leads', 'sub-lead': 'sub-leads', worker: 'workers', reviewer: 'reviewers', verifier: 'verifiers', mapper: 'mappers', designer: 'designers', researcher: 'researchers' };
   const PROVIDER_LABEL = Object.fromEntries((window.WHEELCHAIR_TOOLS || []).map((t) => [t.provider, t.label]));
   const API = '/wheelchair/api';
   const id = new URLSearchParams(location.search).get('id') || '';
@@ -21,8 +21,9 @@
   const $ = (x) => document.getElementById(x);
   const errorEl = $('error'); const headEl = $('head'); const stubEl = $('stub-open');
   const deadEl = $('dead'); const pinnedEl = $('pinned'); const waitEl = $('lead-wait');
-  const filesEl = $('files'); const headFilesEl = $('head-files'); const filesToggle = $('files-toggle'); const filesPanel = $('files-panel'); const chatEl = $('chat'); const queuedNote = $('queued-note');
+  const filesEl = $('files'); const filesPanel = $('files-panel'); const chatEl = $('chat'); const queuedNote = $('queued-note');
   const msgEl = $('msg'); const sendBtn = $('send');
+  const filesSheet = $('files-sheet'); const filesClose = $('files-close'); const asidePanel = $('aside-panel');
   const DRAFT_KEY = id ? 'wc-draft:thread:' + id : '';
   function readDraft() {
     if (!DRAFT_KEY) return '';
@@ -74,6 +75,10 @@
   let verifySaving = false;  // a verification change is in flight
   let verifySeq = 0;         // bumped around each change, so a poll that overlaps one never undoes it
   let verifyError = '';
+  let menuOpen = false;      // the phone's header action menu
+  let headDirty = false;     // a header redraw waiting for the Verification picker to lose focus
+  let pointerDownInHead = false;
+  let verifyRefocus = false; // Verification had focus when its change was sent
   let handoffState = null;
   let handoffKey = null;
   const mergedArchiveAsk = {};
@@ -119,6 +124,11 @@
     row.appendChild(link);
     return row;
   }
+  // The phone's Files button: one element for the page's life, moved into each redrawn header.
+  const filesToggle = button('Files', 'btn small');
+  filesToggle.id = 'files-toggle'; filesToggle.hidden = true;
+  filesToggle.dataset.headFocus = 'files-toggle';
+  filesToggle.setAttribute('aria-controls', 'files-sheet'); filesToggle.setAttribute('aria-expanded', 'false');
   const SVG = 'http://www.w3.org/2000/svg';
   // A fixed-path line icon, built as nodes.
   function icon(d, size) {
@@ -266,28 +276,38 @@
 
   // ---- head: verification level ----
   const LEVELS = { full: 'Full', quick: 'Quick', skip: 'Skip' };
-  // The closed control reads "Verification: Quick"; "(default)" marks a level inherited from the project.
+  // The closed control reads "Verification: Quick" (phone: "Quick", under its label); "(default)" marks a level inherited from the project.
   function verificationControl(t) {
     const amber = t.effective_verification === 'quick' || t.effective_verification === 'skip';
     const select = el('select', 'btn small verify-select' + (amber ? ' amber' : ''));
     select.id = 'verification';
     select.setAttribute('aria-label', 'Verification');
-    const option = (value, text) => { const o = el('option', '', text); o.value = value; select.appendChild(o); };
-    option('', 'Verification: ' + (LEVELS[t.project_verification] || 'Full') + ' (default)');
-    for (const [value, label] of Object.entries(LEVELS)) option(value, 'Verification: ' + label);
+    const option = (value, text) => { const o = el('option', '', text); o.value = value; select.appendChild(o); }; const prefix = wideScreen.matches ? 'Verification: ' : '';
+    option('', prefix + (LEVELS[t.project_verification] || 'Full') + ' (default)');
+    for (const [value, label] of Object.entries(LEVELS)) option(value, prefix + label);
     select.value = t.verification || '';
     select.disabled = !!t.verification_locked || verifySaving;
     if (t.verification_locked) select.title = t.archived ? 'Archived' : frozen() ? 'Handoff in progress' : 'Locked while verifying';
     else select.title = t.verification ? 'Set for this thread' : "Inherited from the project's default";
     select.addEventListener('change', () => setVerification(select.value));
+    select.dataset.headFocus = 'verification';
+    // After the tick the new focus is in place, so the redraw can keep it.
+    select.addEventListener('blur', () => { if (!pointerDownInHead) setTimeout(flushHead, 0); });
     return select;
   }
   async function setVerification(value) {
+    verifyRefocus = !!document.activeElement && document.activeElement.id === 'verification';
     verifySaving = true; verifyError = ''; verifySeq++;
     const t = thread();
     const before = { verification: t.verification, effective_verification: t.effective_verification };
     Object.assign(t, { verification: value || null, effective_verification: value || t.project_verification || 'full' });
     renderHead();
+    // The picker is disabled while saving: park focus on something that stays focusable.
+    let parked = null;
+    if (verifyRefocus) {
+      parked = !wideScreen.matches && !menuOpen ? 'menu-toggle' : 'head-menu';
+      focusHead(parked);
+    }
     let failed = false;
     try {
       const res = await fetch(T + '/verification', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ verification: value || null }) });
@@ -301,6 +321,11 @@
     }
     verifySaving = false; verifySeq++;
     renderHead();
+    if (failed && !wideScreen.matches) setMenuOpen(true); // the reason is inside the menu
+    const select = $('verification');
+    const active = document.activeElement;
+    if (verifyRefocus && select && !select.disabled && active && headEl.contains(active) && active.dataset.headFocus === parked) select.focus({ preventScroll: true });
+    verifyRefocus = false;
     // A refusal usually means the thread moved on (verifying, handed off): read it again.
     if (failed) poll();
   }
@@ -310,10 +335,63 @@
     const all = leads();
     return all.find((x) => x.live) || all[all.length - 1] || null;
   }
+  // ---- head: focus, the phone action menu, deferred redraws ----
+  function focusHead(key) {
+    const target = headEl.querySelector('[data-head-focus="' + key + '"]');
+    if (target) target.focus({ preventScroll: true });
+    return !!target && document.activeElement === target;
+  }
+  function setMenuOpen(open) {
+    if (!open && !menuOpen) return; // desktop's inline confirmations are never touched
+    menuOpen = open;
+    if (open) setPanel(false);
+    else {
+      const asking = archiveAsk || exportAsk;
+      archiveAsk = false; exportAsk = false;
+      if (asking) { sigs.head = null; renderHead(); return; }
+    }
+    const menu = $('head-menu'); if (menu) menu.classList.toggle('menu-open', menuOpen);
+    const toggle = $('head-menu-toggle'); if (toggle) toggle.setAttribute('aria-expanded', String(menuOpen));
+  }
+  function flushHead() {
+    if (!headDirty || pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification')) return;
+    sigs.head = null; renderHead();
+  }
+  headEl.addEventListener('pointerdown', () => { pointerDownInHead = true; });
+  // Held until after the click, so a redraw never removes the control being pressed.
+  const pointerReleased = () => { if (pointerDownInHead) setTimeout(() => { pointerDownInHead = false; flushHead(); }, 0); };
+  window.addEventListener('pointerup', pointerReleased, true);
+  window.addEventListener('pointercancel', pointerReleased, true);
+  // composedPath: Export, Archive and Cancel redraw the header, detaching their own target.
+  document.addEventListener('click', (e) => {
+    if (!menuOpen || wideScreen.matches) return;
+    if (e.composedPath().some((n) => n.id === 'head-menu' || n.id === 'head-menu-toggle')) return;
+    setMenuOpen(false);
+  });
+  // After the tick: redrawing during the click would detach the link and cancel its navigation.
+  const closeMenuSoon = () => setTimeout(() => setMenuOpen(false), 0);
+  function menuDot() { const dot = el('span', 'menu-dot amber'); dot.setAttribute('aria-hidden', 'true'); return dot; }
+  function headControl(node, key) { node.dataset.headFocus = key; return node; }
+  function menuToggle(t) {
+    const toggle = headControl(button('\u22ef', 'btn small head-menu-toggle', () => setMenuOpen(!menuOpen)), 'menu-toggle');
+    toggle.id = 'head-menu-toggle';
+    toggle.setAttribute('aria-controls', 'head-menu');
+    toggle.setAttribute('aria-expanded', String(menuOpen));
+    const level = t.effective_verification;
+    const amber = level === 'quick' || level === 'skip';
+    toggle.title = amber ? 'Thread actions \u00b7 Verification: ' + LEVELS[level] : 'Thread actions';
+    toggle.setAttribute('aria-label', toggle.title);
+    if (amber) toggle.appendChild(menuDot());
+    return toggle;
+  }
+
   function renderHead() {
     const t = thread();
     const lead = leadSession();
-    headEl.textContent = '';
+    const active = document.activeElement;
+    const focusKey = active && headEl.contains(active) ? active.dataset.headFocus : '';
+    headDirty = false; sigs.head = headSignature();
+    const menuScrollTop = $('head-menu')?.scrollTop || 0; headEl.textContent = '';
     const back = el('a', 'back', '\u2039');
     back.href = '/wheelchair/app/threads'; back.setAttribute('aria-label', 'Back to threads');
     headEl.appendChild(back);
@@ -347,47 +425,69 @@
       block.appendChild(chips);
     }
     headEl.appendChild(block);
+    const phoneControls = el('div', 'head-phone-controls');
+    phoneControls.appendChild(filesToggle);
+    headEl.appendChild(phoneControls);
 
-    const line = el('div', 'head-actions' + (archiveAsk ? ' asking' : ''));
-    if (t.stub && !t.sessions.length) line.appendChild(el('span', 'badge', 'stub'));
-    if (t.archived) line.appendChild(el('span', 'badge', t.archived_by === 'assistant' ? 'Archived by your assistant' : 'archived'));
+    const line = el('div', 'head-actions' + (archiveAsk ? ' asking' : '') + (menuOpen ? ' menu-open' : '')); let verifyGroup;
+    line.id = 'head-menu'; line.tabIndex = -1; line.dataset.headFocus = 'head-menu';
+    // Badges and the PR link sit with the buttons on a wide screen, beside the title on a phone.
+    const marks = wideScreen.matches ? line : titleLine;
+    if (t.stub && !t.sessions.length) marks.appendChild(el('span', 'badge', 'stub'));
+    if (t.archived) marks.appendChild(el('span', 'badge', t.archived_by === 'assistant' ? 'Archived by your assistant' : 'archived'));
     // A multi-repo thread has several pull requests: its done card lists them.
-    if (t.pr_url && !special(t) && !isMulti(t)) { const pr = prLink(t.pr_url, 'btn small'); pr.prepend(icon(ICON.pr, 13)); line.appendChild(pr); }
+    if (t.pr_url && !special(t) && !isMulti(t)) { const pr = prLink(t.pr_url, 'btn small'); pr.prepend(icon(ICON.pr, 13)); marks.appendChild(pr); }
     if (lead && !t.archived && !special(t)) {
-      const term = el('a', 'btn small', 'Open in terminal');
+      const term = headControl(el('a', 'btn small menu-link', 'Open in terminal'), 'terminal');
       term.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(lead.name);
+      term.addEventListener('click', closeMenuSoon);
       line.appendChild(term);
     }
-    const agents = el('a', 'btn small', 'Agents'); agents.href = '/wheelchair/app/agents?lead=' + encodeURIComponent(id);
-    if (!special(t)) line.append(verificationControl(t), agents);
     if (!special(t)) {
-      const wrap = el('div', 'export-action');
+      const group = el('div', 'verify-menu-group menu-sep'); verifyGroup = group;
+      const label = el('label', 'menu-only', 'Verification'); label.htmlFor = 'verification';
+      const select = verificationControl(t);
+      group.append(label, select, el('div', 'menu-helper menu-only', select.title));
+      const agents = headControl(el('a', 'btn small menu-link', 'Agents'), 'agents');
+      agents.href = '/wheelchair/app/agents?lead=' + encodeURIComponent(id);
+      agents.addEventListener('click', closeMenuSoon);
+      line.append(group, agents);
+      const wrap = el('div', 'export-action' + (exportAsk ? ' asking' : ''));
       if (exportAsk) {
-        wrap.append(el('span', 'dim', 'Export and hand off? This thread stops taking work here.'), button('Confirm', 'primary small', async () => { try { await download(T + '/export', 'POST'); exportAsk = false; await poll(); } catch (e) { exportAsk = false; renderHead(); showError(e.message); } }), button('Cancel', 'small', () => { exportAsk = false; renderHead(); }));
+        const done = () => { exportAsk = false; setMenuOpen(false); sigs.head = null; renderHead(); };
+        wrap.append(el('span', 'dim', 'Export and hand off? This thread stops taking work here.'),
+          headControl(button('Confirm', 'primary small', async () => { try { await download(T + '/export', 'POST'); done(); await poll(); } catch (e) { done(); showError(e.message); if (!wideScreen.matches) errorEl.scrollIntoView({ block: 'nearest' }); } }), 'export-confirm'),
+          headControl(button('Cancel', 'small', () => { exportAsk = false; renderHead(); }), 'export-cancel'));
       } else {
-        const exportButton = button('Export', 'small', () => { exportAsk = true; renderHead(); }, isMulti(t) || !(t.export && t.export.ok) || t.archived || frozen());
+        const exportButton = headControl(button('Export', 'small', () => { exportAsk = true; renderHead(); }, isMulti(t) || !(t.export && t.export.ok) || t.archived || frozen()), 'export');
+        const why = isMulti(t) ? EXPORT_MULTI : t.export && t.export.reason;
         if (isMulti(t)) exportButton.title = EXPORT_MULTI;
-        else if (exportButton.disabled && t.export && t.export.reason) exportButton.title = t.export.reason;
+        else if (exportButton.disabled && why) exportButton.title = why;
         wrap.appendChild(exportButton);
+        if (exportButton.disabled && why) wrap.appendChild(el('div', 'export-menu-reason menu-only', why));
       }
       line.appendChild(wrap);
     }
     const stubless = t.stub && !t.sessions.length;
     if (!t.archived && !special(t)) {
       if (!archiveAsk) {
-        line.appendChild(button('Archive', 'danger small archive', () => { archiveAsk = true; sigs.head = null; renderHead(); }));
+        line.appendChild(headControl(button('Archive', 'danger small archive menu-sep', () => { archiveAsk = true; sigs.head = null; renderHead(); }), 'archive'));
       } else {
+        line.appendChild(el('div', 'archive-title menu-only menu-sep', 'Archive thread?'));
         if (!stubless) line.appendChild(el('span', 'dim confirm-note archive', 'Stops its sessions and removes the worktree.'));
-        line.appendChild(button('Confirm archive', 'danger small archive', doArchive));
-        line.appendChild(button('Cancel', 'small archive', () => { archiveAsk = false; sigs.head = null; renderHead(); }));
+        line.appendChild(headControl(button('Confirm archive', 'danger small archive archive-go', doArchive), 'archive-confirm'));
+        line.appendChild(headControl(button('Cancel', 'small archive archive-no', () => { archiveAsk = false; sigs.head = null; renderHead(); }), 'archive-cancel'));
       }
     }
     if (verifyError && !special(t)) {
       const err = el('span', 'verify-error', verifyError);
       err.setAttribute('role', 'alert');
-      line.appendChild(err);
+      verifyGroup.appendChild(err);
     }
+    if (!special(t) && line.querySelector('a, button, select')) phoneControls.appendChild(menuToggle(t));
     headEl.appendChild(line);
+    // Back to the same control; in the open menu, a replaced one (Export to Confirm) leaves focus on the menu.
+    if (focusKey && !focusHead(focusKey) && menuOpen) { if (!focusHead('head-menu')) focusHead('menu-toggle'); } if (menuOpen && menuScrollTop) line.scrollTop = menuScrollTop;
     const reason = $('export-reason');
     reason.textContent = isMulti(t) ? EXPORT_MULTI : t.export && t.export.reason || '';
     reason.hidden = !!(special(t) || t.archived || frozen() || (!isMulti(t) && (!t.export || t.export.ok || !t.export.reason)));
@@ -505,15 +605,28 @@
     else copyEl.remove();
     filesEl.hidden = !filesEl.children.length;
     const n = filesCount(); const phoneCopy = copyEl.parentNode === filesPanel;
-    headFilesEl.hidden = n === 0 && !phoneCopy;
-    filesToggle.textContent = (n ? 'Files (' + n + ')' : 'Files') + (phoneCopy && copyNeedsYou() ? ' · Your copy needs you' : '');
-    filesToggle.classList.toggle('needs-you', phoneCopy && copyNeedsYou());
-    if (headFilesEl.hidden) setPanel(false);
-    else if (!filesPanel.hidden) setPanel(true);
+    const empty = n === 0 && !phoneCopy;
+    const needs = phoneCopy && copyNeedsYou();
+    filesToggle.hidden = empty || special(thread());
+    filesToggle.textContent = 'Files';
+    filesToggle.classList.toggle('needs-you', needs);
+    if (needs) {
+      filesToggle.appendChild(menuDot());
+      filesToggle.setAttribute('aria-label', 'Files \u00b7 Your copy needs you');
+      filesToggle.title = 'Your copy needs you';
+    } else { filesToggle.removeAttribute('aria-label'); filesToggle.removeAttribute('title'); }
+    if (empty) setPanel(false);
   }
-  wideScreen.addEventListener('change', () => { if (data) mountCopy(); });
-  function renderCopy() {
+  wideScreen.addEventListener('change', () => {
     if (!data) return;
+    setMenuOpen(false); setPanel(false);
+    sigs.head = null; renderHead();
+    mountCopy();
+  });
+  function renderCopy() {
+    if (data) keepSheetFocus(drawCopy);
+  }
+  function drawCopy() {
     mountCopy();
     const t = thread(); const S = copy.status;
     copyEl.textContent = '';
@@ -533,7 +646,7 @@
     }
     const head = el('div', 'copy-head');
     head.appendChild(el('h3', '', 'Your copy'));
-    head.appendChild(button('Refresh', 'small', () => copyLoad(), copy.loading || copy.sending));
+    head.appendChild(copyButton('refresh', 'Refresh', 'small', () => copyLoad(), copy.loading || copy.sending));
     copyEl.appendChild(head);
     copyEl.appendChild(el('p', 'dim copy-where', t.project + ' · ' + t.machine));
     if (!S) copyEl.appendChild(el('p', 'dim', copy.loading ? 'Loading…' : ''));
@@ -546,11 +659,11 @@
       const actions = el('div', 'actions');
       const st = S.state;
       const tryOk = S.target_available && !S.refused && !t.archived && ['none', 'moved', 'trying-other'].includes(st);
-      if (tryOk) actions.appendChild(button('Try it in my copy', 'primary small', () => { copy.ask = { type: 'try' }; renderCopy(); }, lock));
-      if (S.newest && !S.refused && !t.archived) actions.appendChild(button('Get newest', 'primary small', () => { copy.ask = { type: 'try', newest: true }; renderCopy(); }, lock));
-      if (['moved', 'trying-this', 'trying-other'].includes(st)) actions.appendChild(button('Switch back', 'small', () => { copy.ask = { type: 'back' }; renderCopy(); }, lock));
-      if (st === 'mismatch' || st === 'stale') actions.appendChild(button('Dismiss', 'small', () => copyWrite({ action: 'dismiss', version: S.version }), lock));
-      if (st === 'interrupted') actions.appendChild(button('Done', 'primary small', () => copyWrite({ action: 'dismiss', version: S.version }), lock));
+      if (tryOk) actions.appendChild(copyButton('try', 'Try it in my copy', 'primary small', () => { copy.ask = { type: 'try' }; renderCopy(); }, lock));
+      if (S.newest && !S.refused && !t.archived) actions.appendChild(copyButton('newest', 'Get newest', 'primary small', () => { copy.ask = { type: 'try', newest: true }; renderCopy(); }, lock));
+      if (['moved', 'trying-this', 'trying-other'].includes(st)) actions.appendChild(copyButton('back', 'Switch back', 'small', () => { copy.ask = { type: 'back' }; renderCopy(); }, lock));
+      if (st === 'mismatch' || st === 'stale') actions.appendChild(copyButton('dismiss', 'Dismiss', 'small', () => copyWrite({ action: 'dismiss', version: S.version }), lock));
+      if (st === 'interrupted') actions.appendChild(copyButton('done', 'Done', 'primary small', () => copyWrite({ action: 'dismiss', version: S.version }), lock));
       if (actions.children.length) copyEl.appendChild(actions);
     }
     if (S && copy.ask && copy.ask.type !== 'forget') {
@@ -563,8 +676,8 @@
         box.appendChild(el('p', 'dim', 'Close any app using the folder first.'));
       }
       const row = el('div', 'actions');
-      row.appendChild(button('Confirm', 'primary small', () => { copy.ask = null; copyWrite(a.type === 'try' ? { action: 'try' } : { action: 'back', version: S.version }); }, lock));
-      row.appendChild(button('Cancel', 'small', () => { copy.ask = null; renderCopy(); }));
+      row.appendChild(copyButton('confirm', 'Confirm', 'primary small', () => { copy.ask = null; copyWrite(a.type === 'try' ? { action: 'try' } : { action: 'back', version: S.version }); }, lock));
+      row.appendChild(copyButton('cancel', 'Cancel', 'small', () => { copy.ask = null; renderCopy(); }));
       box.appendChild(row); copyEl.appendChild(box);
     }
     if (S && S.kept && S.kept.length) {
@@ -580,10 +693,10 @@
         if (copy.ask && copy.ask.type === 'forget' && copy.ask.ref === k.ref) {
           const row = el('div', 'actions');
           row.appendChild(el('span', 'dim', 'Delete this saved commit?'));
-          row.appendChild(button('Confirm delete', 'danger small', () => { copy.ask = null; copyWrite({ action: 'forget', version: S.version, kept: k.ref }); }, lock));
-          row.appendChild(button('Cancel', 'small', () => { copy.ask = null; renderCopy(); }));
+          row.appendChild(copyButton('confirm-delete:' + k.ref, 'Confirm delete', 'danger small', () => { copy.ask = null; copyWrite({ action: 'forget', version: S.version, kept: k.ref }); }, lock));
+          row.appendChild(copyButton('cancel-delete:' + k.ref, 'Cancel', 'small', () => { copy.ask = null; renderCopy(); }));
           li.appendChild(row);
-        } else li.appendChild(button('Delete', 'danger small', () => { copy.ask = { type: 'forget', ref: k.ref }; renderCopy(); }, lock));
+        } else li.appendChild(copyButton('delete:' + k.ref, 'Delete', 'danger small', () => { copy.ask = { type: 'forget', ref: k.ref }; renderCopy(); }, lock));
         ul.appendChild(li);
       }
       copyEl.appendChild(ul);
@@ -591,6 +704,12 @@
     if (copy.error) copyEl.appendChild(el('div', 'card-error', copy.error));
   }
   function copyTake(S) { if (S) copy.status = S; }
+  // A copy button with a key that finds it again after a redraw.
+  function copyButton(key, label, cls, onclick, disabled) {
+    const b = button(label, cls, onclick, disabled);
+    b.dataset.copyKey = key;
+    return b;
+  }
   // fetch throws a TypeError on a network failure in every browser; show our sentence, not the browser's text.
   function copyErrorText(e) { return e instanceof TypeError ? "Can't reach the hub." : e.message; }
   async function copyLoad(quiet) {
@@ -708,19 +827,64 @@
     }
   }
   function renderFiles() {
-    fillFiles(filesEl);
-    fillFiles(filesPanel);
-    mountCopy();
+    keepSheetFocus(() => {
+      fillFiles(filesEl);
+      fillFiles(filesPanel);
+      mountCopy();
+    });
   }
+
+  // ---- the phone's Files sheet ----
+  const sheetFocusKey = (n) => (n.dataset.copyKey ? 'copy ' + n.dataset.copyKey : n.tagName === 'A' ? 'link ' + n.className + ' ' + n.getAttribute('href') : '');
+  // A live redraw replaces the sheet's links and buttons: keep focus on the same one, else on Close.
+  function keepSheetFocus(redraw) {
+    const active = document.activeElement;
+    const key = !filesSheet.hidden && filesPanel.contains(active) ? sheetFocusKey(active) : null;
+    redraw();
+    if (key === null || filesSheet.hidden) return;
+    const next = key && [...filesPanel.querySelectorAll('a, button')].find((n) => sheetFocusKey(n) === key);
+    if (next) { next.focus({ preventScroll: true }); next.scrollIntoView({ block: 'nearest' }); }
+    if (!next || document.activeElement !== next) filesClose.focus({ preventScroll: true });
+  }
+  const behindSheet = () => [$('app-nav'), shellEl, ...document.querySelectorAll('.wc-asst-float')];
   function setPanel(open) {
-    filesPanel.hidden = !open || !filesPanel.children.length;
-    filesToggle.setAttribute('aria-expanded', String(!filesPanel.hidden));
+    const next = open && filesPanel.children.length > 0;
+    if (next === !filesSheet.hidden) return;
+    // An open aside covers the page, and the sheet would make it inert.
+    if (next && (!asidePanel.hidden || document.body.classList.contains('aside-open'))) return;
+    if (next) setMenuOpen(false);
+    else if (filesSheet.contains(document.activeElement)) document.activeElement.blur();
+    filesSheet.hidden = !next;
+    document.body.classList.toggle('files-sheet-open', next);
+    filesToggle.setAttribute('aria-expanded', String(next));
+    for (const n of behindSheet()) if (n) n.inert = next;
+    if (next) { filesClose.focus(); copyFresh(); }
+    else if (!wideScreen.matches && !filesToggle.hidden) filesToggle.focus({ preventScroll: true });
   }
-  filesToggle.addEventListener('click', () => { const opening = filesPanel.hidden; setPanel(opening); if (opening) copyFresh(); });
+  filesToggle.addEventListener('click', () => setPanel(filesSheet.hidden));
+  filesClose.addEventListener('click', () => setPanel(false));
+  filesSheet.querySelector('.files-sheet-backdrop').addEventListener('click', () => setPanel(false));
   filesPanel.addEventListener('click', (e) => { if (e.target.closest('a')) setPanel(false); });
+  // Tab and Shift+Tab stay inside the sheet.
+  function trapTab(ev) {
+    const dialog = filesSheet.querySelector('.files-sheet-dialog');
+    const items = [...dialog.querySelectorAll('a[href], button:not(:disabled)')].filter((n) => n.getClientRects().length);
+    const edge = ev.shiftKey ? items[0] : items[items.length - 1];
+    if (document.activeElement !== edge && dialog.contains(document.activeElement)) return;
+    ev.preventDefault();
+    items[ev.shiftKey ? items.length - 1 : 0].focus();
+  }
+  document.addEventListener('keydown', (ev) => {
+    if (!filesSheet.hidden) {
+      if (document.querySelector('.wc-asst-panel:not([hidden]), #aside-panel:not([hidden])')) return;
+      if (ev.key === 'Escape') { ev.stopPropagation(); setPanel(false); }
+      else if (ev.key === 'Tab') trapTab(ev);
+    } else if (ev.key === 'Escape' && menuOpen) { setMenuOpen(false); focusHead('menu-toggle'); }
+  });
+
   async function doArchive() {
-    try { await post(T + '/archive'); archiveAsk = false; sigs.head = null; await poll(); }
-    catch (e) { showError('Archive failed: ' + e.message); }
+    try { await post(T + '/archive'); menuOpen = false; archiveAsk = false; exportAsk = false; sigs.head = null; renderHead(); await poll(); }
+    catch (e) { if (!wideScreen.matches) setMenuOpen(false); showError('Archive failed: ' + e.message); if (!wideScreen.matches) errorEl.scrollIntoView({ block: 'nearest' }); }
   }
 
   // ---- stub opening, dead lead ----
@@ -1941,6 +2105,11 @@
   }
   document.addEventListener('selectionchange', () => { if (data && !selectingInChat()) render(); });
 
+  function headSignature() {
+    const t = thread();
+    return JSON.stringify([t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded]);
+  }
+
   function render() {
     if (!data) return;
     // Recorded before the banners and pins above the chat change, so the chat can be put back.
@@ -1956,7 +2125,12 @@
     sync('copy', [t.archived, t.project, t.machine, isMulti(t) && [t.multi_repo.name, filesCount()]], renderCopy);
     document.body.classList.toggle('assistant-thread', special(t));
     document.title = titleOf(t) + ' - thread';
-    sync('head', [t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded], renderHead);
+    const headSig = headSignature();
+    if (sigs.head !== headSig) {
+      // Redrawing would close an open Verification picker or cancel a click in #head: wait until pointer/focus settles.
+      if (!verifySaving && (pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification'))) headDirty = true;
+      else { sigs.head = headSig; renderHead(); }
+    }
     sync('files', [planRoot(t), slug(), t.archived, data.cards.filter(isArtifact), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
     sync('stub', [t.stub, t.sessions.length, t.depends_on_parent, t.ready, t.context, t.parent_pr_url], renderStub);
     sync('wait', [waitingLine(), accountNames], renderWait);

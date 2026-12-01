@@ -22,6 +22,7 @@ test('export reason, confirmation and filename', async ({ page }) => {
   const id = await thread(page, { export: { ok: false, reason: 'Still busy.' } });
   await ctx.post(id, { kind: 'offer', summary: 'Plan this change.' });
   await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+  await page.locator('#head-menu-toggle').click();
   await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeDisabled();
   await expect(page.locator('#export-reason')).toHaveText('Still busy.');
   await expect(page.getByRole('button', { name: 'Export', exact: true })).toHaveAttribute('title', 'Still busy.');
@@ -45,7 +46,7 @@ test('export reason, confirmation and filename', async ({ page }) => {
   await page.unroute('**/api/threads/*/chat');
   await page.route('**/api/threads/*/chat', async (route) => { const response = await route.fetch(); const data = await response.json(); data.thread.export = { ok: true }; await route.fulfill({ response, json: data }); });
   await page.route('**/api/threads/*/export', (route) => route.fulfill({ contentType: 'application/json', headers: { 'content-disposition': 'attachment; filename="work.json"' }, body: '{}' }));
-  await page.reload(); await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.reload(); await page.locator('#head-menu-toggle').click(); await page.getByRole('button', { name: 'Export', exact: true }).click();
   await expect(page.locator('#head')).toContainText('Export and hand off?');
   const download = page.waitForEvent('download'); const refreshed = page.waitForResponse((response) => response.url().endsWith('/chat'));
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
@@ -169,10 +170,12 @@ test('export refusal shows the sentence and closes confirmation', async ({ page 
   const id = await thread(page, { export: { ok: true } });
   await page.route('**/api/threads/*/export', (route) => route.fulfill({ status: 409, json: { error: 'Export refused.' } }));
   await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+  await page.locator('#head-menu-toggle').click();
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(page.locator('#error')).toHaveText('Export refused.');
   await expect(page.getByRole('button', { name: 'Confirm', exact: true })).toHaveCount(0);
+  await page.locator('#head-menu-toggle').click();
   await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeVisible();
 });
 
@@ -272,6 +275,7 @@ test('slugless coordinator exports through the Export button', async ({ page }) 
   const status = { branch: `wc/${made.id}`, head: 'a'.repeat(40), repository: 'github.com/owner/repo', dirty: false };
   ctx.machine.handoffReplies.status = status; ctx.machine.handoffReplies.push = { head: status.head };
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.locator('#head-menu-toggle').click();
   await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled({ timeout: 10000 });
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   const download = page.waitForEvent('download'); await page.getByRole('button', { name: 'Confirm', exact: true }).click();

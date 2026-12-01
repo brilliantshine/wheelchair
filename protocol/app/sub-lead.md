@@ -136,8 +136,8 @@ cell in Settings is Not used for that CLI is refused. The old names `luna`, `ter
 Heavy (and Critical) slots, not fixed models: `--tier opus` runs whatever the Heavy cell holds.
 The hub picks the tier of a reviewer, verifier or mapper from Settings; you pass none for them.
 The hub gives it its own worktree on a new branch cut from the feature branch, so two
-write-workers never share a checkout. You may start workers and verifiers for this thread
-only. You may stop sessions you started, once their `result` arrives.
+write-workers never share a checkout. You may start workers, verifiers and researchers for this thread
+only. When a build hits a broader research question, start a researcher with `node <root>/viewer/app/wc.js session start --role researcher --tier top --brief-file <path> --attempt <id> --title "<title>"`. Never pass `--provider`, `--not-provider` or `--round` for a researcher. You may stop sessions you started, once their `result` arrives.
 
 Record each task's lane in the table: the tier plus the resolved model
 (`<root>/codex/model.sh <gpt|claude|gemini|kimi|openrouter> <tier>` prints it).
@@ -159,15 +159,17 @@ Record each task's lane in the table: the tier plus the resolved model
 - On `[wc:from app] your session <name>'s turn failed: <error>`, that session is still live.
   Send it a `message` asking it to carry on. Only if it fails again, run `session stop` on
   it, then replace it by its role's restart rule: a worker uses `--replaces <name>` and a
-  new `--attempt`; a sub-lead resumes from Implementation Tasks; a reviewer, verifier or
-  mapper starts fresh.
+  new `--attempt`; a sub-lead resumes from Implementation Tasks; a reviewer, verifier,
+  mapper or researcher starts fresh.
   Never start a replacement while the failed session is live.
 - A dead worker (the hub tells you by `message`) is restarted on the same brief, in the
   same worktree and branch, so committed partial work carries on: the same start command
   plus `--replaces <dead worker's session name>`, and a new `--attempt` id. Without
   `--replaces` the hub cuts a fresh branch and the partial work is left behind. Removing
   that worktree after the merge still names the original worker's session.
-  A dead verifier is started fresh.
+  A dead verifier is started fresh. Start a dead researcher fresh with a new `--attempt`.
+
+On sub-lead restart, run `session list`. Let any still-live researcher started by the dead sub-lead finish so its report routes to the replacement sub-lead (researchers started by the lead route to the lead), and stop it once its `result` arrives. Start a fresh researcher with a new `--attempt` only if it died or its report is missing.
 
 ## A finished worker is a claim
 
@@ -387,7 +389,7 @@ A document meant for the user goes to the lead with a `message` naming its path.
 
 ## Lessons
 
-Save a `lesson` card (see `cards.md`) for the sub-lead and for workers.
+Save a `lesson` card (see `cards.md`) for the sub-lead, workers and researchers.
 
 - A lesson is saved only when all hold: a mistake cost real time (an extra review round, a
   retried task, a redo, a failed check); something proved it wrong (the user corrected it,
