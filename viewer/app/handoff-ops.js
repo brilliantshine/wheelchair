@@ -111,7 +111,7 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
         for (const card of thread.cards || []) require('./cards.js').retractCard(card, 'import', 'Replaced by an import');
         thread.pinned = {};
       }
-      thread.handed_off = null; thread.archived = false; thread.checkout_sha = op.claim_sha; op.applied = true; op.last_error = null;
+      thread.handed_off = null; thread.archived = false; delete thread.archived_at; thread.checkout_sha = op.claim_sha; op.applied = true; op.last_error = null;
       await hub.save(thread);
     }
     delete thread.handoff_op; await hub.save(thread);

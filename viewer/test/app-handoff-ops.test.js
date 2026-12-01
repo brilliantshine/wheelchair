@@ -101,7 +101,7 @@ test('each kind retries failed steps without creating a second claim', async () 
   for (const kind of ['create', 'advance', 'undo']) for (const failure of ['claim-push', 'running', 'set-branch', 'reopen']) {
     const hub = new Hub({ stateDir: await makeTemp('handoff-matrix-') }); await hub.state.init();
     const op = ops.operation(kind, parent, kind === 'undo' ? null : { stage: 'approved', exported_at: 'date', history: [] });
-    await hub.save({ id, machine: 'hub', project: '/repo', slug: 'plan', sessions: [], cards: [], pinned: {}, handoff_op: op });
+    await hub.save({ id, machine: 'hub', project: '/repo', slug: 'plan', sessions: [], cards: [], pinned: {}, archived: true, archived_at: '2026-01-01T00:00:00Z', handoff_op: op });
     let failed = false, commits = 0, starts = 0;
     hub.client.handoff = async (_, input) => {
       if (input.action === 'claim-commit') { commits++; return { sha }; }
@@ -248,7 +248,7 @@ test('faults at every operation step converge to the uninterrupted record', asyn
   async function run(kind, failure) {
     const hub = new Hub({ stateDir: await makeTemp('handoff-converge-') }); await hub.state.init();
     const op = ops.operation(kind, parent, kind === 'undo' ? null : { stage: 'approved', exported_at: 'date', history: [], repository: 'github.com/o/r' }); op.started_at = '2026-01-01T00:00:00.000Z';
-    await hub.save({ id, machine: 'hub', project: '/repo', slug: 'plan', sessions: [], cards: [], pinned: {}, handoff_op: op });
+    await hub.save({ id, machine: 'hub', project: '/repo', slug: 'plan', sessions: [], cards: [], pinned: {}, archived: true, archived_at: '2026-01-01T00:00:00Z', handoff_op: op });
     let failed = false, commits = 0, starts = 0, calls = 0;
     hub.client.handoff = async (_, input) => {
       if (input.action === 'claim-commit') { commits++; return { sha }; }
@@ -260,7 +260,7 @@ test('faults at every operation step converge to the uninterrupted record', asyn
     hub.save = async (thread) => { if (failure === 'done' && !failed && !thread.handoff_op) { failed = true; throw new Error('fault'); } return save(thread); };
     hub.restartLead = async () => { starts++; assert.equal((await hub.thread(id)).handoff_op, undefined); };
     if (failure) { await assert.rejects(ops.runOperation(hub, id), /fault/); assert.equal(starts, 0); }
-    await ops.runOperation(hub, id); const result = await hub.thread(id); delete result.updated_at; assert.equal(commits, 1); assert.equal(starts, 1); return result;
+    await ops.runOperation(hub, id); const result = await hub.thread(id); assert.equal(result.archived, false); assert.equal(result.archived_at, undefined); delete result.updated_at; assert.equal(commits, 1); assert.equal(starts, 1); return result;
   }
   for (const kind of ['create', 'advance', 'undo']) {
     const baseline = await run(kind, null);
