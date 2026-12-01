@@ -122,10 +122,13 @@ test('away packages and collapse survive reload', async ({ page }) => {
   const member = await ctx.make({ title: 'Away part' });
   const orphan = await ctx.make({ title: 'Local part' });
   await ctx.patch(member.id, t => { t.package_of = parent.id; t.package_item = 'a'; t.handed_off = { at:'2026-01-01' }; });
-  await ctx.patch(parent.id, t => { t.package = { items:[{id:'a',title:'Away part',needs:[],thread:member.id}] }; });
+  await ctx.patch(parent.id, t => { t.package = { items:[{id:'a',title:'Away part',needs:[],thread:member.id},{id:'b',title:'Merged elsewhere',needs:[],thread:'remote-merged',merged_url:'https://github.com/example/repo/pull/2'},{id:'c',title:'Archived elsewhere',needs:[],thread:'remote-archived',archived:true}] }; });
   await ctx.patch(orphan.id, t => { t.package_of = 'missing'; t.package_of_info = { title:'Remote package', item_title:'Local part', scope:'scope' }; });
   await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/threads`);
-  await expect(page.locator('.package-member .sub')).toHaveText('On another machine');
+  await expect(page.locator('.package-member').filter({hasText:'Away part'}).locator('.sub')).toHaveText('On another machine');
+  await expect(page.locator('.package-group .package-count')).toHaveText('2 of 3 done');
+  await expect(page.locator('.package-member').filter({hasText:'Merged elsewhere'}).locator('.sub')).toHaveText('Merged');
+  await expect(page.locator('.package-member').filter({hasText:'Archived elsewhere'}).locator('.sub')).toHaveText('Archived');
   await expect(page.locator(`[data-id="${orphan.id}"]`)).toContainText('Part of Remote package · on another machine');
   await page.locator('.package-toggle').click(); await page.reload();
   await expect(page.locator('.package-toggle')).toHaveAttribute('aria-expanded', 'false');
@@ -135,7 +138,7 @@ test('away packages and collapse survive reload', async ({ page }) => {
   await expect(page.locator('#head .package-badge')).toHaveText('Part of Remote package · on another machine');
   await expect(page.locator('#head .package-badge')).toHaveJSProperty('tagName', 'SPAN');
   await page.goto(`${ctx.server.url}/app/agents?lead=${parent.id}`);
-  await expect(page.locator('.package-item')).toContainText('On another machine');
+  await expect(page.locator('.package-item').filter({hasText:'Away part'})).toContainText('On another machine');
   await ctx.patch(parent.id, t => { t.handed_off = { at:'2026-01-02' }; });
   await page.goto(`${ctx.server.url}/app/thread?id=${member.id}`);
   await expect(page.locator('#head .package-badge')).toHaveText('Part of Travel package · on another machine');
