@@ -33,6 +33,12 @@ verified-by:
   - round: 5
     lane: gpt / gpt-6.2-sol
     checks: standard / gpt-6.1-terra (T1, T2, T3, T5, R1-2), standard / claude-sonnet-5-5 (T4), standard / gpt-6-luna (R1-1), standard / gpt-6.2-sol (R2-1, R3-1, R4-1)
+  - round: 6
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1, T2, T3, T5, R1-2), standard / claude-sonnet-5-5 (T4), standard / gpt-6-luna (R1-1), standard / gpt-6.2-sol (R2-1, R3-1, R4-1, R5-1)
+  - round: 6
+    lane: gpt / gpt-6.2-sol
+    checks: standard / gpt-6.1-terra (T1, T2, T3, T5, R1-2), standard / claude-sonnet-5-5 (T4), standard / gpt-6-luna (R1-1), standard / gpt-6.2-sol (R2-1, R3-1, R4-1, R5-1)
 ---
 
 # Completion Report — Dedicated research agent
@@ -173,3 +179,9 @@ Attempt 4 verifiers checked `98150981d17a2fa25c24bee15d70d9afa82e93ea`. GPT (`gp
 Attempt 5 verifiers (`claude / claude-opus-5-5` and `gpt / gpt-6.2-sol`) both reported `VERDICT: PASS` on `f5fc28a01a00bbbf1c34936b8dff4b4990a1fa5f`. The subsequent pre-push `bash test-support/full-run.sh` surfaced one non-baseline failure in `viewer-node` (`viewer/test/app-lessons-history.test.js:92`):
 
 1. **R5-1 (`viewer/test/app-lessons-history.test.js:92`):** Replaced hardcoded `waiting: 84` (7 roles × 12) with `waiting: arrivals.length` (96 for the 8 roles in `s.ROLES` after adding `researcher`). Re-ran `node --test viewer/test/app-lessons-history.test.js` → 20 pass, 0 fail.
+
+### Remediation 6
+
+Attempt 6 verifiers checked `190e086d4520a566698ba73232efe53a7c666b8a`. Claude (`claude-opus-5-5`) reported `VERDICT: PASS`; GPT (`gpt-6.2-sol`) passed R5-1 (`app-lessons-history.test.js`: 20/20) and all Spec checks and flagged one dropped T5 citation (`viewer/app/agents.js:71,74` in `docs/guide/agents-and-models.md:39`, `CONTRIBUTING.md:52`):
+
+1. **R6-1 (`docs/guide/agents-and-models.md`, `docs/guide/settings.md`, `docs/guide/projects-and-tools.md`):** Restored `viewer/app/agents.js:71,74` along with all remaining valid supporting citations dropped from `7b9a01e8` in T5 (16 citations total, mapped to `HEAD` line numbers). Verified across all 17 `docs/guide/*.md` files comparing `7b9a01e8..HEAD`: 0 out-of-bounds citations, 0 retained unshifted citations, 0 broken `docs/guide/README.md` heading links.
