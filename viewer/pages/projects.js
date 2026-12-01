@@ -43,6 +43,8 @@
   let hubName = '';
   let settings = null;      // the last accepted /settings snapshot
   let verification = {};    // path -> level, as last saved or read
+  let prCiWait = {};
+  let ciSeen = {};
   let lastSettingsRev = null;
   const discovery = new Map(); // machine -> { seq, found, previous, due }
   let reachable = [];
@@ -488,7 +490,7 @@
   // ---- verification default -------------------------------------------------------------
 
   const saves = new Map(); // path -> { queue, ticket, pending, text, bad }
-  let inFlightVerificationWrites = 0;
+  let inFlightProjectWrites = 0;
   let writeGen = 0;
   const saveOf = (path) => {
     if (!saves.has(path)) saves.set(path, { queue: Promise.resolve(), ticket: 0, pending: null, text: '', bad: false });
@@ -525,7 +527,7 @@
       if (ticket !== save.ticket) return;
       let failure = '';
       if (savedLevel(path) !== level) {
-        inFlightVerificationWrites += 1;
+        inFlightProjectWrites += 1;
         writeGen += 1;
         try {
           const response = await fetch(`${API}/settings/project-verification`, {
@@ -544,7 +546,7 @@
           lastSettingsRev = null;
         } finally {
           writeGen += 1;
-          inFlightVerificationWrites -= 1;
+          inFlightProjectWrites -= 1;
         }
       }
       if (ticket === save.ticket) {
@@ -554,6 +556,81 @@
       refreshView();
     });
   }
+
+  // ---- PR checks wait -------------------------------------------------------------------
+
+  const prCiWaitSaves = new Map();
+  const prCiWaitSaveOf = (path) => {
+    if (!prCiWaitSaves.has(path)) prCiWaitSaves.set(path, { queue: Promise.resolve(), ticket: 0, pending: null, text: '', bad: false });
+    return prCiWaitSaves.get(path);
+  };
+  const savedPrCiWait = (path) => (Object.hasOwn(prCiWait, path) ? prCiWait[path] : 'auto');
+
+  function renderPrCiWait(catalog) {
+    if (!selection) return;
+    const { path, machine } = selection;
+    const save = prCiWaitSaveOf(path);
+    const mode = save.pending || (settings ? savedPrCiWait(path) : '');
+    for (const button of $('pr-ci-wait-modes').children) {
+      button.disabled = !settings;
+      button.setAttribute('aria-checked', String(button.dataset.value === mode));
+    }
+    const status = $('pr-ci-wait-status');
+    status.className = `note${save.bad ? ' bad' : ''}`;
+    status.textContent = save.text;
+    const others = [...new Set(catalog.list.filter((e) => e.path === path && e.machine !== machine).map((e) => machineName(e.machine)))];
+    $('pr-ci-wait-shared').hidden = others.length === 0;
+    $('pr-ci-wait-shared').textContent = others.length ? `Shared with ${others.join(', ')} (same path).` : '';
+    const group = selectedGroup();
+    const aliases = group ? group.repos.filter((repo) => Object.hasOwn(ciSeen, normPath(repo.path)) && ciSeen[normPath(repo.path)] === true).map((repo) => repo.alias) : [];
+    const seen = group ? (aliases.length ? `CI checks were seen on: ${aliases.join(', ')}.` : '')
+      : (Object.hasOwn(ciSeen, path) && ciSeen[path] === true ? 'CI checks were seen on this repo.' : '');
+    $('pr-ci-wait-seen').hidden = !seen;
+    $('pr-ci-wait-seen').textContent = seen;
+  }
+
+  function savePrCiWait(path, mode) {
+    const save = prCiWaitSaveOf(path);
+    const ticket = ++save.ticket;
+    save.pending = mode;
+    save.text = '';
+    save.bad = false;
+    refreshView();
+    save.queue = save.queue.then(async () => {
+      // A later click replaces this one.
+      if (ticket !== save.ticket) return;
+      let failure = '';
+      if (savedPrCiWait(path) !== mode) {
+        inFlightProjectWrites += 1;
+        writeGen += 1;
+        try {
+          const response = await fetch(`${API}/settings/project-pr-ci-wait`, {
+            method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: path, mode }),
+          }).catch(() => { throw new Error('Could not reach the hub.'); });
+          const body = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(body.detail || body.error || body.message || `http ${response.status}`);
+          const next = { ...prCiWait };
+          if (mode === 'auto') delete next[path];
+          else Object.defineProperty(next, path, { value: mode, writable: true, enumerable: true, configurable: true });
+          prCiWait = next;
+          if (ticket === save.ticket) save.text = 'Saved';
+        } catch (e) {
+          failure = e.message;
+          // The hub may have committed before the answer was lost: reread on the next poll.
+          lastSettingsRev = null;
+        } finally {
+          writeGen += 1;
+          inFlightProjectWrites -= 1;
+        }
+      }
+      if (ticket === save.ticket) {
+        save.pending = null;
+        if (failure) { save.text = failure; save.bad = true; }
+      }
+      refreshView();
+    });
+  }
+
 
   // ---- remove project -------------------------------------------------------------------
 
@@ -720,6 +797,7 @@
     renderGroup();
     renderWork(byId);
     renderVerification(catalog);
+    renderPrCiWait(catalog);
     renderRemove(catalog);
   }
 
@@ -824,10 +902,12 @@
     const previous = settings;
     settings = next;
     // A poll that overlaps a write leaves the revision unacknowledged, so the next one rereads.
-    if (inFlightVerificationWrites === 0 && writeGen === pollStartGen) {
+    if (inFlightProjectWrites === 0 && writeGen === pollStartGen) {
       verification = next.project_verification || {};
+      prCiWait = next.project_pr_ci_wait || {};
       if (next.settings_revision) lastSettingsRev = next.settings_revision;
     }
+    ciSeen = next.project_ci_seen || {};
     if (previous && previous.default_project_folder !== next.default_project_folder) reachable.forEach(discover);
     refreshView();
   }
@@ -907,6 +987,9 @@
   }
   for (const button of $('verify-levels').children) {
     button.addEventListener('click', () => { if (selection) saveVerification(selection.path, button.dataset.value); });
+  }
+  for (const button of $('pr-ci-wait-modes').children) {
+    button.addEventListener('click', () => { if (selection) savePrCiWait(selection.path, button.dataset.value); });
   }
   $('remove-open').addEventListener('click', () => {
     removal = { open: true, error: '' };
