@@ -1,6 +1,6 @@
 ---
 slug: research-agent
-status: ready-for-review
+status: approved
 created: 2026-12-01
 ---
 
@@ -38,6 +38,17 @@ None.
 
 ## Spec
 
+```mermaid
+flowchart TD
+  A[Lead or sub-lead starts a research agent] --> B[Hub picks Light tier and Worker provider order]
+  B --> C[Machine starts read-only session in thread worktree with project tools]
+  C --> D{Agent tries git write, screen, or Windows bridge?}
+  D -- yes --> E[Machine refuses with 403]
+  D -- no --> F[Agent finishes turn with structured report]
+  F --> G[Hub saves result card and delivers report to starter or live replacement]
+  G --> H[Starter stops research agent]
+```
+
 ### 1. Role definition, session lifecycle, and reporting (`viewer/app/sessions.js`, `viewer/app/quiet.js`, `viewer/app/card.js`)
 
 - **Role registration:** Add `'researcher'` to `SESSION_ROLES` in `viewer/app/sessions.js`.
@@ -51,7 +62,7 @@ None.
   - In `sessionRequest` (`viewer/app/sessions.js`), include `'researcher'` in the shared-worktree role list (`['mapper', 'designer', 'reviewer', 'sub-lead', 'researcher']`) so it runs in `thread.worktree` on `thread.branch` (multi-repo threads pass the same workspace root as `reviewer`/`mapper`).
   - In `startSession` (`viewer/app/sessions.js`), include `'researcher'` in the `shared_tools` allowlist (`['lead', 'sub-lead', 'worker', 'verifier', 'researcher']`).
 - **Transcript-based result delivery:**
-  - In `deliverReport` (`viewer/app/sessions.js`), include `'researcher'` alongside `'reviewer'` and `'verifier'` (`['reviewer', 'verifier', 'researcher']`). A researcher never posts `card.js` cards; when its turn ends, its last assistant message is extracted via the existing hook/transcript path, recorded as a `result` card (`task: 'researcher'`, `outcome: 'done'`, `summary: text`), and delivered as `[wc:from <name>] result: <text>`. If `target.started_by` names a `lead` or `sub-lead` session that is no longer live, route the enqueued delivery to the current live session of that starter's role if one exists (otherwise keep `target.started_by`), so a report landing after a starter restart is not stranded on a dead queue.
+  - In `deliverReport` (`viewer/app/sessions.js`), include `'researcher'` alongside `'reviewer'` and `'verifier'` (`['reviewer', 'verifier', 'researcher']`). A researcher never posts `card.js` cards; when its turn ends, its last assistant message is extracted via the existing hook/transcript path, recorded as a `result` card (`task: 'researcher'`, `outcome: 'done'`, `summary: text`), and delivered as `[wc:from <name>] result: <text>`. For `target.role === 'researcher'` only (leaving `reviewer` and `verifier` unchanged), if `target.started_by` names a `lead` or `sub-lead` session that is no longer live, route the enqueued delivery to the current live session of that starter's role if one exists (otherwise keep `target.started_by`), so a report landing after a starter restart is not stranded on a dead queue.
   - In `viewer/app/quiet.js`, add `'researcher'` to both `roles` and `reportRole` (`['reviewer', 'verifier', 'researcher']`) so quiet reminders apply if a researcher ends a turn without a report or goes silent.
 - **Card permissions:**
   - `researcher` cannot post cards (same as `reviewer` and `verifier`).
@@ -78,7 +89,7 @@ None.
   - In `lessonBlocks` (`viewer/app/settings.js`), add `'researcher'` to `keeps` for both `'lead'` (`['reviewer', 'verifier', 'mapper', 'designer', 'researcher']`) and `'sub-lead'` (`['worker', 'researcher']`).
   - In `applyLesson` (`viewer/app/settings.js`), add `'researcher'` to `allowed.lead` and `allowed['sub-lead']`.
 - **Hub API contract (`viewer/app/API.md`):**
-  - Update `viewer/app/API.md` to include `researcher` in the `other_agents` tier list, the `provider_orders` standalone role count/list (nine roles), and the `held_back` keys list.
+  - Update `viewer/app/API.md` to include `researcher` in the `other_agents` tier list, the `provider_orders` standalone role count/list (nine roles), the `held_back` keys list, session-start rules (lead and sub-lead may start `researcher`, without `--provider`/`--not-provider`), and transcript-based report delivery (including live-replacement routing on starter restart).
 
 ### 3. Machine startup, project tools, read-only enforcement, and API contract (`machine/service.js`, `machine/lib/project-mcp.js`, `machine/lib/screen.js`, `machine/lib/win.js`, `connectors/codex/machine.js`, `machine/API.md`)
 
@@ -116,17 +127,19 @@ None.
 
 - **New role file `protocol/app/researcher.md`:**
   - Concise instructions tailored for lighter models:
+    - Direct-file fallback line (`If you opened \`protocol/app/researcher.md\` itself by its path ...` with `/protocol/app/researcher.md` dropped, omitting `cards.md`, `cards-lead.md`, `realism.md`, and `repo-law.md`).
     - Purpose: investigate broader questions (codebase exploration, external docs, comparisons, logs/tests, project tools) assigned in the brief.
     - Read-only rule: never edit project files, never run git write commands (`git commit`, `git push`, `wc.js git`, etc.), never use screen or Windows commands, never start or stop sessions, and never run `card.js`. Note that on Codex, external web/doc lookups go through built-in web search or configured project tools rather than raw shell network calls.
+    - Obstacles and background work: report obstacles clearly in the report instead of stopping silently, and wait for any background work in the foreground before finishing.
     - Reporting rule: end the turn with one clear, structured report containing conclusions, concrete `file:line` or URL/command evidence, open gaps or unknowns, and no raw file dumps. The last assistant message is automatically delivered to the starter.
 - **Update `protocol/app/lead.md`:**
   - Allow starting and stopping `researcher` sessions (`--role researcher --tier top --brief-file <path> --attempt <id> --title "<title>"`, never pass `--provider`, `--not-provider`, or `--round`).
   - Add `researcher` to: the `--tier top` configured-tier role list, the "stop once its `result` arrives" list, and the read-only thread-worktree sentence.
   - Clarify when to use `researcher` vs Scout: use Scout for quick same-provider codebase lookups; use `researcher` for heavier or broader research (cross-area digging, web/docs/project-tool research, comparing approaches) that benefits from its own lighter/faster configured provider and terminal.
   - Include `researcher` in Lessons (`lead` may save lessons for `researcher`).
-  - Include `researcher` in Restarting what died: a dead researcher is started fresh with a new `--attempt`; on lead restart (`[wc:context restart]`), run `session list`, check existing `result` cards in the restart context (and any report routed to the replacement lead), stop any still-live `researcher` started by the dead lead, and start a fresh `researcher` with a new `--attempt` if research is still needed.
+  - Include `researcher` in Restarting what died: a dead researcher is started fresh with a new `--attempt`; on lead restart (`[wc:context restart]`), run `session list`, let any still-live `researcher` finish (its report routes to the replacement lead) and stop it once its `result` arrives, and start a fresh `researcher` with a new `--attempt` only if it died or its report is missing.
 - **Update `protocol/app/sub-lead.md`:**
-  - Allow starting and stopping `researcher` sessions when a build hits a broader research question (same CLI flags, stop once `result` arrives, start fresh on death; on sub-lead restart, run `session list`, stop any still-live `researcher` started by the dead sub-lead — any report finishing before stop is routed to the replacement sub-lead — and start a fresh one with a new `--attempt` if research is still needed), and include `researcher` in Lessons (`sub-lead` may save lessons for `researcher`).
+  - Allow starting and stopping `researcher` sessions when a build hits a broader research question (same CLI flags, stop once `result` arrives, start fresh on death; on sub-lead restart, run `session list`, let any still-live `researcher` finish so its report routes to the replacement sub-lead and stop it once its `result` arrives, and start a fresh one with a new `--attempt` only if it died or its report is missing), and include `researcher` in Lessons (`sub-lead` may save lessons for `researcher`).
 - **Update `protocol/app/cards.md`:**
   - Note that `researcher` (alongside `reviewer` and `verifier`) never runs `card.js` and delivers its report via its last assistant message; update `lesson.for` to list `researcher` for `lead` and `sub-lead`, and `message` exclusions to include `researcher`.
 - **Update `protocol/app/AGENTS.md`:**
@@ -155,10 +168,10 @@ npm --prefix viewer run test:browser -- test/app-settings.spec.js test/app-agent
 ```
 
 Required test updates and additions:
-- **Existing exact fixtures/assertions:** Update exact role-list, lesson-matrix, and `held_back` fixtures/assertions in `viewer/test/app-settings.test.js`, `viewer/test/app-usage.test.js` (including the balancing PUT fixture), `viewer/test/app-lessons.test.js` (update the saver/target `pairs` matrix so `lead` and `sub-lead` include `'researcher'`), `viewer/test/protocol-rules.test.js`, and `machine/test/project-mcp.test.js`.
-- **Hub lifecycle & quiet (`viewer/test/app-hub.test.js`, `viewer/test/app-quiet.test.js`):** Test `researcher` start/stop authorization (`lead` and `sub-lead` allowed; `worker` refused), shared worktree + `shared_tools` dispatch, transcript-based `deliverReport` delivery (including routing to a live replacement `lead`/`sub-lead` when `started_by` is no longer live), and quiet tracking as a report role.
+- **Existing exact fixtures/assertions:** Update exact role-list, lesson-matrix, and `held_back` fixtures/assertions in `viewer/test/app-settings.test.js`, `viewer/test/app-usage.test.js` (including the balancing PUT fixture), `viewer/test/app-lessons.test.js` (update the saver/target `pairs` matrix so `lead` and `sub-lead` include `'researcher'`), `viewer/test/protocol-rules.test.js` (add `'researcher'` to the report-role obstacle and foreground-wait tests, and allow `researcher` to omit `repo-law.md` and `cards.md` in the direct-pointer fallback test), `viewer/test/app-settings.spec.js` (update `.m-agent` count from 10 to 11, add `'Research'` to the role-order list, and add `['researcher', 'Research']` to the tier-save loop), and `machine/test/project-mcp.test.js`.
+- **Hub lifecycle & quiet (`viewer/test/app-hub.test.js`, `viewer/test/app-quiet.test.js`):** Test `researcher` start/stop authorization (`lead` and `sub-lead` allowed; `worker` refused), shared worktree + `shared_tools` dispatch, transcript-based `deliverReport` delivery (including routing to a live replacement `lead`/`sub-lead` for `researcher` only when `started_by` is no longer live), and quiet tracking as a report role.
 - **Settings & lessons (`viewer/test/app-settings.test.js`, `viewer/test/app-usage.test.js`, `viewer/test/app-lessons.test.js`):** Test `other_agents.researcher === 'light'`, `provider_orders.researcher === 'worker'`, `held_back.researcher === true`, `held_back` migration from pre-researcher and pre-designer saved settings, and `applyLesson` allowing `lead` and `sub-lead` to save lessons for `researcher`.
-- **Machine & Codex (`machine/test/project-mcp.test.js`, `machine/test/char-lib-argv.test.js`, `machine/test/project-mcp-codex.test.js`, `machine/test/screen.test.js`, `machine/test/win.test.js`, `machine/test/service.test.js`):** Test `researcher` in `TOOL_ROLES`, Codex `-s read-only -a never` launch args, and HTTP 403 rejection on `git`, `screen`, and `win` (WSL single-repo, preserving multi-repo/non-WSL `422` precedence).
+- **Machine & Codex (`machine/test/project-mcp.test.js`, `machine/test/char-lib-argv.test.js`, `machine/test/project-mcp-codex.test.js`, `machine/test/screen.test.js`, `machine/test/win.test.js`, `machine/test/service.test.js`):** Test `researcher` in `TOOL_ROLES`, Codex `-s read-only -a never` launch args, a combined machine-start test in `machine/test/service.test.js` checking that a Codex `researcher` gets both `-s read-only -a never` and project-tool MCP overrides under both `sandboxed` and `unrestricted` `codex_mode`, and HTTP 403 rejection on `git`, `screen`, and `win` (WSL single-repo, preserving multi-repo/non-WSL `422` precedence).
 - **Browser (`viewer/test/app-settings.spec.js`, `viewer/test/app-agents-decks.spec.js`):** Test **Research** in Settings → Models, **Researchers** in hold-back, lesson navigation via `#behavior/lessons/researcher`, and `RS` badge rendering on Agents.
 
 ## Accepted Risks
@@ -167,6 +180,7 @@ Required test updates and additions:
 |------|--------------|-------|
 | Project tools invoked by a researcher (`.mcp.json` servers, folder tools, or keyed scripts via `/v1/agent/tools/run`) are not OS-sandboxed read-only. | Decision 7 explicitly grants researchers project tools, which are user-configured and run under the same trust model as other tool-enabled roles (including `verifier`) across all connectors. Read-only behavior is governed by `protocol/app/researcher.md`, Codex `-s read-only -a never` for the terminal, and machine HTTP 403 guards on `git`, `screen`, and `win`. | 2 |
 | Rare path: Codex `sandboxWrapTool` `/tmp` write grant could overlap a worktree if the machine state-directory override places worktrees under `/tmp`. | Moot for `researcher` after dropping the researcher-only `readOnly` wrapper (Decision 12); pre-existing Codex sandbox behavior for non-default state directories. | 2 |
+| Rare path: a researcher finishes in the window after its `sub-lead` dies and before the replacement `sub-lead` starts, leaving its report queued on the dead sub-lead. | Requires two independent timing events (sub-lead death during an active research query and completion before replacement starts); the `result` card is still persisted on `thread.cards`, and the worst outcome is re-running a cheap light-tier read-only query with no user decision or code lost. | 3 |
 
 ## Check Once Built
 
@@ -231,6 +245,8 @@ Required test updates and additions:
 
 ### Round 3 — 2026-12-01
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 2:**
 - Appended Decision 12 dropping the Codex `readOnly` `sandboxWrapTool` override and forced `sandboxed` on Codex, keeping project-tool execution uniform with other tool-enabled roles (`verifier`) and recording the project-tool trust boundary in Accepted Risks.
 - Spec §1 & §5: Added live-replacement routing in `deliverReport` when `target.started_by` is a dead `lead`/`sub-lead`, and updated `lead.md` and `sub-lead.md` restart instructions.
@@ -239,6 +255,14 @@ Required test updates and additions:
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Restart rules tell replacement lead/sub-lead to stop a still-live researcher while `deliverReport` routes its report to them. | upheld | Simplified Spec §5 restart rules: let a still-live researcher finish so its routed report arrives, stop it on `result`, and start a fresh one only if it died or its report is missing. |
+| intent | minor | Scope of `deliverReport` replacement routing is ambiguous (researcher-only vs all report roles). | upheld | Scoped explicitly to `target.role === 'researcher'` in Spec §1 and §7. |
+| mechanics | major | A researcher report landing after its sub-lead dies and before the replacement starts stays on the dead sub-lead's queue. | accepted-risk | Rare path (two independent timing events; `result` card is still persisted and worst case is re-running a cheap light-tier query); recorded in Accepted Risks. |
+| mechanics | minor | Scope replacement routing explicitly to researcher reports so late reviewer/verifier reports aren't forwarded. | upheld | Scoped explicitly to `target.role === 'researcher'` (same fix as intent minor #2). |
+| mechanics | minor | Name exact Settings browser fixture updates in `viewer/test/app-settings.spec.js:1501,1512,1522`. | upheld | Named `.m-agent` count 10 → 11, `'Research'` in role-order list, and `['researcher', 'Research']` in tier loop in Spec §7. |
+| mechanics | minor | Specify researcher exception in `viewer/test/protocol-rules.test.js` (`repo-law.md`/`cards.md` omission, obstacle + foreground-wait rules). | upheld | Added fallback, obstacle, and foreground-wait requirements to Spec §5 (`researcher.md`) and §7 (`protocol-rules.test.js`). |
+| mechanics | minor | Extend `viewer/app/API.md` update to cover researcher start authorization and report delivery across starter restart. | upheld | Expanded `viewer/app/API.md` bullet in Spec §2. |
+| mechanics | minor | Require a combined machine-start test checking Codex `-s read-only -a never` and project-tool MCP overrides under both Codex modes. | upheld | Added combined `machine/test/service.test.js` test requirement to Spec §7. |
 
 ## Prior Work
 
@@ -256,3 +280,4 @@ Required test updates and additions:
 - 2026-12-01: Settled Q1–Q3, wrote full Spec, set `status: ready-for-review`.
 - 2026-12-01: Triaged Round 1 (19 findings, all upheld) and revised Spec for Round 2.
 - 2026-12-01: Triaged Round 2 (11 findings: 8 upheld, 3 accepted-risk including 1 rare path) and revised Spec for Round 3.
+- 2026-12-01: Triaged Round 3 clean (7 minor findings upheld and resolved, 1 rare path moved to Accepted Risks); added Spec Mermaid diagram and set `status: approved`.
