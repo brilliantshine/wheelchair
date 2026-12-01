@@ -15,6 +15,12 @@ verified-by:
   - round: 2
     lane: gpt / gpt-6.2-sol
     checks: standard / gpt-6.1-terra (T1, T2, T3, T5, R1-2), standard / claude-sonnet-5-5 (T4), standard / gpt-6-luna (R1-1)
+  - round: 3
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1, T2, T3, T5, R1-2), standard / claude-sonnet-5-5 (T4), standard / gpt-6-luna (R1-1), standard / gpt-6.2-sol (R2-1)
+  - round: 3
+    lane: gpt / gpt-6.2-sol
+    checks: standard / gpt-6.1-terra (T1, T2, T3, T5, R1-2), standard / claude-sonnet-5-5 (T4), standard / gpt-6-luna (R1-1), standard / gpt-6.2-sol (R2-1)
 ---
 
 # Completion Report — Dedicated research agent
@@ -137,3 +143,9 @@ Attempt 2 verifiers checked `91e1ccce2e00ae0bc574dfc5907063df9a0d9d93`. Both Cla
    - `docs/guide/settings.md:39`: updated `viewer/pages/settings.js:1969` → `1970` (Lessons learned hint).
    - `docs/guide/agents-and-models.md:15`: updated `viewer/pages/settings.js:3245` → `3246` (**Leave it out** button).
    - Verified across all 17 `docs/guide/*.md` files (561 citations) comparing `7b9a01e8..HEAD`: 0 out-of-bounds citations, 0 retained unshifted citations, 0 broken `docs/guide/README.md` heading links.
+
+### Remediation 3
+
+Attempt 3 verifiers checked `6fb8cbfa55e96daf61d059ff455534d5dbbe69c5`. GPT (`gpt-6.2-sol`) reported `VERDICT: PASS`; Claude (`claude-opus-5-5`) passed all Spec, R1, and R2 checks and flagged one dropped citation in `docs/guide/settings.md:21` (`CONTRIBUTING.md:52`):
+
+1. **R3-1 (`docs/guide/settings.md:21`):** Restored `viewer/pages/settings.js:1289`, `1314`, and `1331` alongside `26`–`29` and `1346`–`1350` so "Set models and role tiers under **Models**" is directly cited. Verified across all 17 `docs/guide/*.md` files (563 citations) comparing `7b9a01e8..HEAD`: 0 out-of-bounds citations, 0 retained unshifted citations, 0 broken `docs/guide/README.md` heading links.
