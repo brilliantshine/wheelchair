@@ -1,0 +1,111 @@
+---
+slug: research-agent
+date: 2026-12-01
+implemented-by: standard / gpt-6.1-terra (T1, T2, T3, T5), standard / claude-sonnet-5-5 (T4)
+verified-by: []
+---
+
+# Completion Report — Dedicated research agent
+
+Written for a hostile reviewer: every claim checkable, no claim without evidence.
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|-----------|--------|----------------------------|--------------|
+| §1 Role registration (`SESSION_ROLES`) | this run | `viewer/app/sessions.js:146` | `viewer/test/app-hub.test.js` |
+| §1 Start/stop authorization (`ALLOWED_START.lead`, `ALLOWED_START['sub-lead']`, provider/round/effort restrictions) | this run | `viewer/app/sessions.js:150-151`, `viewer/app/balancer.js:72` | `viewer/test/app-hub.test.js`, `viewer/test/app-balancer.test.js` |
+| §1 Shared worktree & `shared_tools` dispatch | this run | `viewer/app/sessions.js:467`, `viewer/app/sessions.js:924` | `viewer/test/app-hub.test.js` |
+| §1 Transcript-based `deliverReport` & live replacement routing for `researcher` only | this run | `viewer/app/sessions.js:518-566` | `viewer/test/app-hub.test.js` |
+| §1 Quiet tracking (`roles`, `reportRole`) | this run | `viewer/app/quiet.js:3-4` | `viewer/test/app-quiet.test.js` |
+| §1 Card permissions (`lesson.for` includes `researcher`; researcher cannot post cards) | this run | `viewer/app/card.js:97` | `viewer/test/app-lessons.test.js`, `viewer/test/app-hub.test.js` |
+| §2 Role constants (`ROLES`, `ROLE_CARD_FILES`, omitted from `ROLE_REALISM` / `ROLE_REPO_LAW`) | this run | `viewer/app/settings.js:14`, `viewer/app/settings.js:23`, `viewer/app/settings.js:25-26` | `viewer/test/app-settings.test.js` |
+| §2 Defaults (`other_agents.researcher: 'light'`, `provider_orders.researcher: 'worker'`, `held_back.researcher: true`) | this run | `viewer/app/settings.js:74` | `viewer/test/app-settings.test.js`, `viewer/test/app-usage.test.js` |
+| §2 Validation & `held_back` migration (`validBalancing`, `normalize`) | this run | `viewer/app/settings.js:305-308`, `viewer/app/settings.js:452-455` | `viewer/test/app-settings.test.js`, `viewer/test/app-usage.test.js` |
+| §2 Balancer (`slotFor` & `heldBack` independent of `save_for_leads`) | this run | `viewer/app/balancer.js:15-22`, `viewer/app/balancer.js:52-54` | `viewer/test/app-balancer.test.js` |
+| §2 Lessons (`lessonBlocks` keeps & `applyLesson` allowed for `lead` and `sub-lead`) | this run | `viewer/app/settings.js:210`, `viewer/app/settings.js:216` | `viewer/test/app-lessons.test.js` |
+| §2 Hub API contract (`viewer/app/API.md`) | this run | `viewer/app/API.md:55`, `viewer/app/API.md:121`, `viewer/app/API.md:123`, `viewer/app/API.md:133-134`, `viewer/app/API.md:149`, `viewer/app/API.md:157`, `viewer/app/API.md:159` | Manual contract review |
+| §3 Machine prompt assembly (`ROLE_CARDS`, omitted from `ROLE_REALISM` / `ROLE_REPO_LAW`) | this run | `machine/service.js:217-219` | `machine/test/service.test.js` |
+| §3 Machine read-only 403 guards (`git`, `screen`, `win` preserving 422 precedence) | this run | `machine/service.js:2118`, `machine/lib/screen.js:264`, `machine/lib/win.js:454` | `machine/test/service.test.js`, `machine/test/screen.test.js`, `machine/test/win.test.js` |
+| §3 Machine project tools (`TOOL_ROLES`) | this run | `machine/lib/project-mcp.js:9` | `machine/test/project-mcp.test.js`, `machine/test/service.test.js` |
+| §3 Codex read-only terminal (`-s read-only -a never`) with uniform project-tool policy across connectors | this run | `connectors/codex/machine.js:162` | `machine/test/char-lib-argv.test.js`, `machine/test/project-mcp-codex.test.js`, `machine/test/service.test.js` |
+| §3 Machine API contract (`machine/API.md`) | this run | `machine/API.md:10`, `machine/API.md:45-47` | Manual contract review |
+| §4 Settings UI (Models row `Research`, hold-back `Researchers`, behavior/lessons & `LESSON_PLURAL`) | this run | `viewer/pages/settings.js:47`, `viewer/pages/settings.js:1033`, `viewer/pages/settings.js:1685`, `viewer/pages/settings.js:2719-2720` | `viewer/test/app-settings.spec.js` |
+| §4 Agents UI (`RS` abbreviation) | this run | `viewer/pages/agents.js:58` | `viewer/test/app-agents-decks.spec.js` |
+| §4 Thread lesson plural (`LESSON_ROLE_PLURAL`) | this run | `viewer/pages/thread.js:3` | Code inspection (`viewer/pages/thread.js:1714`) |
+| §5 New role doc `protocol/app/researcher.md` | this run | `protocol/app/researcher.md:1-15` | `viewer/test/protocol-rules.test.js` |
+| §5 Protocol updates (`lead.md`, `sub-lead.md`, `cards.md`, `protocol/app/AGENTS.md`) | this run | `protocol/app/lead.md:67,75,79-80,94-95,268-271,1088,1094,1106,1218,1229`, `protocol/app/sub-lead.md:141-142,163,170,172,392`, `protocol/app/cards.md:68,141,200,247`, `protocol/app/AGENTS.md:3,18` | `viewer/test/protocol-rules.test.js` |
+| §5 User guide updates & `Source:` citations (`docs/guide/{agents-and-models,settings,projects-and-tools,README}.md`) | this run | `docs/guide/agents-and-models.md:7-11,27`, `docs/guide/settings.md:25-27,45`, `docs/guide/projects-and-tools.md:23,27-29`, `docs/guide/README.md` (verified intact) | Citation & index check script |
+
+## Deviations from plan
+
+None.
+
+## Routers
+
+- `protocol/app/AGENTS.md`: Added `researcher.md` to the `protocol/app/` file table (`protocol/app/AGENTS.md:18`) and updated the summary line (`protocol/app/AGENTS.md:3`) so it states that reviewer, verifier and researcher get neither card file. No other router named a file touched or moved ownership.
+
+## Validation evidence
+
+### 1. Targeted hub, settings, balancer, lessons, quiet & protocol rules tests
+
+```text
+$ node --test viewer/test/app-settings.test.js viewer/test/app-usage.test.js viewer/test/app-balancer.test.js viewer/test/app-lessons.test.js viewer/test/protocol-rules.test.js viewer/test/app-hub.test.js viewer/test/app-quiet.test.js
+...
+ℹ tests 333
+ℹ suites 0
+ℹ pass 333
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 63656.814181
+```
+
+### 2. Targeted machine & Codex tests
+
+```text
+$ node --test machine/test/project-mcp.test.js machine/test/char-lib-argv.test.js machine/test/project-mcp-codex.test.js machine/test/screen.test.js machine/test/win.test.js machine/test/service.test.js machine/test/name-guard.test.js
+...
+✔ researcher git and multi-repo Windows guards run before operations (84.608581ms)
+✔ Codex researcher receives project tools and read-only terminal in both modes (248.600087ms)
+...
+﹣ openbox not on PATH keeps today's window handling (27.645281ms) # openbox installed on host
+...
+ℹ tests 237
+ℹ suites 0
+ℹ pass 236
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 61418.736938
+```
+
+### 3. Targeted Playwright browser tests (Chromium + Firefox)
+
+```text
+$ npm --prefix viewer run test:browser -- test/app-settings.spec.js test/app-agents-decks.spec.js
+...
+  8 skipped
+  316 passed (1.3m)
+```
+
+### 4. User guide `Source:` citations and `docs/guide/README.md` index check
+
+```text
+docs/guide/agents-and-models.md: 46 cited lines verified
+docs/guide/settings.md: 50 cited lines verified
+docs/guide/projects-and-tools.md: 40 cited lines verified
+Index heading check complete.
+```
+
+## Known gaps / residual risks
+
+- Project tools invoked by a researcher (`.mcp.json` servers, folder tools, or keyed scripts via `/v1/agent/tools/run`) are not OS-sandboxed read-only (Accepted Risk, Round 2 — uniform project-tool trust model across tool-enabled roles, with read-only behavior governed by `protocol/app/researcher.md`, Codex `-s read-only -a never`, and machine HTTP 403 guards on `git`, `screen`, and `win`).
+- Rare path: a researcher finishes in the window after its `sub-lead` dies and before the replacement `sub-lead` starts, leaving its report queued on the dead sub-lead (Accepted Risk, Round 3 — `result` card is persisted on `thread.cards`).
+- `viewer/pages/thread.js` `LESSON_ROLE_PLURAL.researcher` has no dedicated Playwright browser spec; verified by code inspection against `viewer/pages/thread.js:3,1714`.
+
+## Remediation rounds
+
+None yet.
