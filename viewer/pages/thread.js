@@ -323,7 +323,7 @@
       titleLine.appendChild(chip);
     }
     if (t.package) titleLine.appendChild(el('span', 'badge package-badge', 'Package'));
-    if (t.package_of) { const parent = packageSummaries.find(x => x.id === t.package_of); const chip = el('a', 'lead-chip package-badge', 'Part of ' + (parent?.title || 'package')); chip.href = '/wheelchair/app/thread?id=' + encodeURIComponent(t.package_of); titleLine.appendChild(chip); }
+    if (t.package_of) { const parent = packageSummaries.find(x => x.id === t.package_of); const away = !parent || parent.handed_off; const chip = el(away ? 'span' : 'a', 'lead-chip package-badge', 'Part of ' + (parent?.title || t.package_of_info?.title || 'package') + (away ? ' · on another machine' : '')); if (!away) chip.href = '/wheelchair/app/thread?id=' + encodeURIComponent(t.package_of); titleLine.appendChild(chip); }
     block.appendChild(titleLine);
     const where = slug() ? projectName(t) + ' / ' + slug() : projectName(t);
     if (t.assistant) block.appendChild(el('div', 'meta', 'Across your projects'));
@@ -1780,7 +1780,7 @@
       roadmap = el('div', 'card package-roadmap'); const heading = el('div', 'package-roadmap-heading'); heading.append(el('h3', '', 'Roadmap'), el('span', 'dim', summary.package.items.filter(i => ['merged', 'archived'].includes(i.state)).length + ' of ' + summary.package.items.length + ' done')); roadmap.append(heading, el('div', 'dim', 'Members in roadmap order'));
       for (const [index, item] of summary.package.items.entries()) {
         const member = packageSummaries.find(x => x.id === item.thread_id);
-        const state = item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : ({not_started:'Not started', stopped:'Stopped', merged:'Merged', archived:'Archived'})[item.state] || (member?.done_card ? 'Done' : packageStages[item.thread_id] || ({building:'Building', verifying:'Verifying', verified:'Verified'})[member?.progress_stage] || 'Idea');
+        const state = item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : ({not_started:'Not started', stopped:'Stopped', merged:'Merged', archived:'Archived', away:'On another machine'})[item.state] || (member?.done_card ? 'Done' : packageStages[item.thread_id] || ({building:'Building', verifying:'Verifying', verified:'Verified'})[member?.progress_stage] || 'Idea');
         const row = el('div', 'package-roadmap-row' + (item.state === 'archived' ? ' package-roadmap-archived' : '')); const tone = state === 'Done' || state === 'Merged' ? 'good' : state.startsWith('Waiting') ? 'warn' : ['Building', 'Planning', 'Verifying'].includes(state) ? 'accent' : 'muted'; row.append(el('span', 'package-roadmap-number', String(index + 1).padStart(2, '0')), el('span', 'package-roadmap-title', item.title), el('span', 'package-roadmap-state ' + tone, state));
         if (item.thread_id) { const link = el('a', '', 'Open'); link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.thread_id); row.appendChild(link); } roadmap.appendChild(row);
       }

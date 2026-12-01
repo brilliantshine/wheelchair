@@ -115,3 +115,56 @@ test('archived coordinator group and package node navigation', async ({ page }) 
   await page.locator(`.package-item[data-thread="${member.id}"]`).dblclick();
   await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + member.id));
 });
+
+test('away packages and collapse survive reload', async ({ page }) => {
+  const parent = await ctx.make({ title: 'Travel package' });
+  const member = await ctx.make({ title: 'Away part' });
+  const orphan = await ctx.make({ title: 'Local part' });
+  await ctx.patch(member.id, t => { t.package_of = parent.id; t.package_item = 'a'; t.handed_off = { at:'2026-01-01' }; });
+  await ctx.patch(parent.id, t => { t.package = { items:[{id:'a',title:'Away part',needs:[],thread:member.id}] }; });
+  await ctx.patch(orphan.id, t => { t.package_of = 'missing'; t.package_of_info = { title:'Remote package', item_title:'Local part', scope:'scope' }; });
+  await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/threads`);
+  await expect(page.locator('.package-member .sub')).toHaveText('On another machine');
+  await expect(page.locator(`[data-id="${orphan.id}"]`)).toContainText('Part of Remote package · on another machine');
+  await page.locator('.package-toggle').click(); await page.reload();
+  await expect(page.locator('.package-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await page.screenshot({path:'/tmp/t3-sidebar.png'});
+  await page.goto(`${ctx.server.url}/app/thread?id=${parent.id}`);
+  await expect(page.locator('.package-roadmap')).toContainText('On another machine');
+  await page.goto(`${ctx.server.url}/app/thread?id=${orphan.id}`);
+  await expect(page.locator('#head .package-badge')).toHaveText('Part of Remote package · on another machine');
+  await expect(page.locator('#head .package-badge')).toHaveJSProperty('tagName', 'SPAN');
+  await page.goto(`${ctx.server.url}/app/agents?lead=${parent.id}`);
+  await expect(page.locator('.package-item')).toContainText('On another machine');
+  await ctx.patch(parent.id, t => { t.handed_off = { at:'2026-01-02' }; });
+  await page.goto(`${ctx.server.url}/app/thread?id=${member.id}`);
+  await expect(page.locator('#head .package-badge')).toHaveText('Part of Travel package · on another machine');
+  await expect(page.locator('#head .package-badge')).toHaveJSProperty('tagName', 'SPAN');
+  await page.goto(`${ctx.server.url}/app/threads`);
+  await page.locator('.package-toggle').click();
+  await expect(page.locator('.package-group')).toContainText('Away part');
+});
+
+test('archived packages are ordered and read only', async ({ page }) => {
+  const older = await ctx.make({ title:'Old package' });
+  const newer = await ctx.make({ title:'New package' });
+  const member = await ctx.make({ title:'Part' });
+  await ctx.patch(member.id, t => { t.package_of = newer.id; t.package_item = 'a'; });
+  await ctx.patch(older.id, t => { t.archived = true; t.archived_at = '2026-01-01'; t.package = {items:[]}; });
+  await ctx.patch(newer.id, t => { t.archived = true; t.archived_at = '2026-01-02'; t.package = {items:[{id:'a',title:'Part',needs:[],thread:member.id}]}; });
+  await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/agents?lead=${newer.id}`);
+  const section = page.locator('details').filter({hasText:'Archived packages (2)'});
+  await expect(section).not.toHaveAttribute('open', '');
+  await expect(page.locator('.agents-heading')).toContainText('Archived');
+  await section.locator('summary').click();
+  await expect(section.locator('.agents-entry-title')).toHaveText(['New package','Old package']);
+  await page.screenshot({path:'/tmp/t3-agents.png'});
+  await page.locator('.agents-box[data-thread]').first().click();
+  await expect(page.getByRole('button', {name:'Open terminal'})).toHaveCount(0);
+  await expect(page.locator('#agents-terminal')).toBeHidden();
+  await page.locator(`.package-item[data-thread="${member.id}"]`).dblclick();
+  await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + member.id));
+  await page.goto(`${ctx.server.url}/app/agents?lead=${newer.id}`);
+  await page.locator(`.agents-box[data-thread="${newer.id}"]`).dblclick();
+  await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + newer.id));
+});

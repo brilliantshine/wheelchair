@@ -187,3 +187,15 @@ test('agents carry the account name and the latest move, with removed accounts n
   assert.equal(by('one').switches, undefined);
   assert.equal(by('one').account, 'a2');
 });
+
+test('archived packages with leads remain in the agents payload', () => {
+  const sessions = [{ name: 'lead', role: 'lead', live: false }];
+  const result = buildAgents([
+    { id: 'package', archived: true, archived_at: '2026-01-02', package: { items: [] }, sessions },
+    { id: 'ordinary', archived: true, sessions },
+    { id: 'no-lead', archived: true, package: { items: [] }, sessions: [] },
+  ]);
+  assert.deepEqual(result.map(x => x.thread_id), ['package']);
+  assert.equal(result[0].archived, true);
+  assert.equal(result[0].archived_at, '2026-01-02');
+});
