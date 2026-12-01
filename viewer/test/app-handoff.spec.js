@@ -274,7 +274,6 @@ test('slugless coordinator exports through the Export button', async ({ page }) 
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled({ timeout: 10000 });
   await page.getByRole('button', { name: 'Export', exact: true }).click();
-  await page.screenshot({ path: '/tmp/t1-logs/slugless-coordinator.png' });
   const download = page.waitForEvent('download'); await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   const downloaded = await download; const content = JSON.parse(await require('node:fs/promises').readFile(await downloaded.path(), 'utf8'));
   expect(content.stage).toBe('package'); expect(content.thread.slug).toBeNull();

@@ -185,7 +185,7 @@ async function exportThread(hub, id) {
   const fs = require('node:fs/promises');
   const path = require('node:path');
   const { appError } = require('./state.js');
-  return hub.withThread(id, async () => {
+  const { result, stamp } = await hub.withThread(id, async () => {
     let thread = await hub.thread(id);
     if (require('./multi-repo.js').isMultiRepoThread(thread)) throw appError(422, 'Handoff is not supported for multi-repo threads yet');
     if (special(thread)) throw appError(409, exportReason(hub, thread));
@@ -248,12 +248,17 @@ async function exportThread(hub, id) {
       catch { /* Frozen even if the machine could not stop it. */ }
     }
     await hub.save(thread).catch(() => {});
-    if (thread.package_of && thread.package_of !== id && threadsById.has(thread.package_of)) await hub.withThread(thread.package_of, async () => {
-      const coordinator = await hub.thread(thread.package_of);
-      if (coordinator.package && !coordinator.package.repository) { coordinator.package.repository = status.repository; await hub.save(coordinator); }
-    });
-    return { bytes, filename: handoffFileName(thread.title) };
+    const stamp = thread.package_of && thread.package_of !== id && threadsById.has(thread.package_of) ? { coordinator: thread.package_of, repository: status.repository } : null;
+    return { result: { bytes, filename: handoffFileName(thread.title) }, stamp };
   });
+  if (stamp) void (async () => { try {
+    const { ownedHere } = require('./packages.js');
+    await hub.withThread(stamp.coordinator, async () => {
+      const coordinator = await hub.thread(stamp.coordinator);
+      if (ownedHere(coordinator) && coordinator.package && !coordinator.package.repository) { coordinator.package.repository = stamp.repository; await hub.save(coordinator); }
+    });
+  } catch { /* the handoff already finished; the stamp is best effort */ } })();
+  return result;
 }
 
 async function savedFile(hub, thread) {
