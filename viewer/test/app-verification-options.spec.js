@@ -52,7 +52,7 @@ test.describe('Projects verification defaults', () => {
   test('saves the normalized path and retains the default across reload', async ({ page }) => {
     const project = `${STARFALL}/`;
     await openProject(page, project);
-    await expect(page.locator('.proj-legend')).toContainText('Full');
+    await expect(page.locator('section[aria-labelledby="verification-heading"] .proj-legend')).toContainText('Full');
     await expect(choice(page, 'Full')).toHaveAttribute('aria-checked', 'true');
     const request = page.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith('/api/settings/project-verification'));
     await choice(page, 'Quick').click();
@@ -297,7 +297,7 @@ test.describe('screenshots against the agreed mockups', () => {
       await setDefault(PLAYGROUND, 'skip');
 
       await go(page, `projects?machine=hub&project=${encodeURIComponent(STARFALL)}&tab=settings`);
-      await expect(page.locator('.proj-verify')).toBeVisible();
+      await expect(page.locator('section[aria-labelledby="verification-heading"]')).toBeVisible();
       await shoot(page, `settings-${size}`);
 
       ctx.machine.projects = { found: [{ name: 'Starfall', path: STARFALL }] };
