@@ -49,3 +49,9 @@ Source: `viewer/pages/settings.js:2114`, `viewer/pages/settings.js:2120`, `viewe
 Yes. Use the separate **Personal assistant** and **Project leads** switches under **Assistant and project leads**. See [personal assistant and project lead](assistant-and-project-lead.md) for their scope.
 
 Source: `viewer/pages/settings.js:1357`, `viewer/pages/settings.js:1360`
+
+### Why did updating wheelchair stop with "Local uncommitted changes"?
+
+Updating from Settings refuses when files in the wheelchair folder have edits that are not committed, so it never overwrites your work. Edits to plan files under `docs/plans/` do not block it: the update keeps them. It stops only if the update itself changes one of those plan files, and then it names them so you can commit or discard those edits first.
+
+Source: `machine/update-runner.js:53`, `machine/update-runner.js:54`, `machine/update-runner.js:58`

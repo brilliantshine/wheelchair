@@ -44,13 +44,18 @@ function safety(root, channel, target) {
   if (b !== null && b !== 'main') return ['wrong_branch', `The wheelchair folder is on branch "${b}". Switch it back to main before updating.`];
   // Edits to plan files (docs/plans/, e.g. a plan picture the viewer re-laid out) do not block an update:
   // the checkout carries them over. Only an edit to a file the update itself changes still refuses.
-  const changed = run(root, ['diff', '--name-only', '--no-renames', '-z', 'HEAD']);
-  if (changed.status !== 0 || changed.error) throw new Error(scrub(changed.stderr || changed.error?.message || 'git diff failed').trim());
-  const edited = changed.stdout.split('\0').filter(Boolean);
+  // Staged (index vs HEAD) and unstaged (working copy vs index) edits, so a staged edit hidden by a restored working copy still counts.
+  const edited = [...new Set([['--cached', 'HEAD'], []].flatMap(extra => {
+    const changed = run(root, ['diff', '--name-only', '--no-renames', '-z', ...extra]);
+    if (changed.status !== 0 || changed.error) throw new Error(scrub(changed.stderr || changed.error?.message || 'git diff failed').trim());
+    return changed.stdout.split('\0').filter(Boolean);
+  }))];
   const planEdits = edited.filter(f => f.startsWith('docs/plans/'));
   if (edited.length > planEdits.length || git(root, 'ls-files', '--unmerged') || ['MERGE_HEAD', 'REBASE_HEAD', 'CHERRY_PICK_HEAD', 'rebase-merge', 'rebase-apply'].some(f => fs.existsSync(path.join(root, '.git', f)))) return ['dirty_tree', 'Local uncommitted changes in the wheelchair folder would be overwritten. Commit or stash them before updating.'];
-  const clash = planEdits.length ? git(root, 'diff', '--name-only', '--no-renames', 'HEAD', target, '--', ...planEdits.map(f => `:(literal)${f}`)) : '';
-  if (clash) return ['dirty_tree', `This update changes plan files you have edited in the wheelchair folder: ${clash.split('\n').join(', ')}. Commit or discard those edits before updating.`];
+  const clash = planEdits.length ? run(root, ['diff', '--name-only', '--no-renames', '-z', 'HEAD', target, '--', ...planEdits.map(f => `:(literal)${f}`)]) : null;
+  if (clash && (clash.status !== 0 || clash.error)) throw new Error(scrub(clash.stderr || clash.error?.message || 'git diff failed').trim());
+  const clashed = clash ? clash.stdout.split('\0').filter(Boolean) : [];
+  if (clashed.length) return ['dirty_tree', `This update changes plan files you have edited in the wheelchair folder: ${clashed.join(', ')}. Commit or discard those edits before updating.`];
   const main = channel === 'main' ? localMainSha(root) : null;
   const published = ref => !!(git(root, 'branch', '-r', '--contains', ref) || git(root, 'tag', '--points-at', ref));
   if (!published('HEAD') || (main && !published('refs/heads/main'))) return ['unpushed_commits', 'There are local commits in the wheelchair folder that are not on origin. Push or remove them before updating.'];

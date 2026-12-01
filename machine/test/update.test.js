@@ -38,8 +38,10 @@ test('update routes, checks, guards, stale recovery and detached runner', async 
     const withPlan = git(root, 'rev-parse', 'HEAD'); fs.writeFileSync(plan, '{"x":2}');
     assert.equal(require('../update-runner').safety(root, 'main', withPlan), null);
     fs.writeFileSync(path.join(root, 'tracked'), 'dirty'); assert.equal(require('../update-runner').safety(root, 'main', withPlan)[0], 'dirty_tree'); git(root, 'checkout', '--', 'tracked');
+    fs.writeFileSync(path.join(root, 'tracked'), 'staged'); git(root, 'add', 'tracked'); fs.writeFileSync(path.join(root, 'tracked'), 'one'); assert.equal(require('../update-runner').safety(root, 'main', withPlan)[0], 'dirty_tree'); git(root, 'reset', '-q', '--', 'tracked'); git(root, 'checkout', '--', 'tracked');
     fs.writeFileSync(plan, '{"x":3}'); git(root, 'commit', '-am', 'plan moved'); git(root, 'push'); const planMoved = git(root, 'rev-parse', 'HEAD'); git(root, 'checkout', '-q', withPlan); git(root, 'checkout', '-q', '-B', 'main', withPlan); fs.writeFileSync(plan, '{"x":2}');
     const clash = require('../update-runner').safety(root, 'main', planMoved); assert.equal(clash[0], 'dirty_tree'); assert.match(clash[1], /docs\/plans\/p\/graphs\/run\.json/);
+    git(root, 'checkout', '--', plan); fs.writeFileSync(plan, '{"x":3}'); git(root, 'add', plan); fs.writeFileSync(plan, '{"x":1}'); assert.equal(require('../update-runner').safety(root, 'main', planMoved)[0], 'dirty_tree'); git(root, 'reset', '-q', '--', plan);
     git(root, 'checkout', '--', plan); git(root, 'checkout', '-q', '-B', 'main', planMoved);
     fs.writeFileSync(path.join(root, 'tracked'), 'two'); git(root, 'commit', '-am', 'two'); const second = git(root, 'rev-parse', 'HEAD'); assert.equal((await apply(first))[1].error, 'unpushed_commits'); git(root, 'push');
     assert.equal((await check('main'))[1].state, 'update_available');

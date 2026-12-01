@@ -127,6 +127,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Can I change lessons and behavior templates?](settings.md#can-i-change-lessons-and-behavior-templates)
 - [Can I change the writing style and appearance?](settings.md#can-i-change-the-writing-style-and-appearance)
 - [Can I turn the assistant and project leads on or off?](settings.md#can-i-turn-the-assistant-and-project-leads-on-or-off)
+- [Why did updating wheelchair stop with "Local uncommitted changes"?](settings.md#why-did-updating-wheelchair-stop-with-local-uncommitted-changes)
 
 ## How do I approach…
 
