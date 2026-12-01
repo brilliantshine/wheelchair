@@ -1,6 +1,6 @@
 ---
 slug: packages-solid
-status: planning   # planning | ready-for-review | approved | implementing | verifying | done
+status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-11-30
 ---
 
@@ -13,14 +13,6 @@ Map: `MAP.md` and `docs/maps/package-portability-and-views.md`. Parent plan:
 `docs/plans/feature-packages/PLAN.md`.
 
 ## Open Questions
-
-### Q2: Which archived packages show on the Agents tab?
-- **Context:** The Agents tab lists unfinished leads plus those finished today
-  (`viewer/pages/agents.js:148`); simply keeping archived coordinators in the API still hides
-  older ones.
-- **Options:** (a) only those archived today, in "Finished today", like other finished
-  leads; (b) every archived package, in a folded "Archived packages" section.
-- **Recommendation:** (b), folded by default, so old packages stay out of the way.
 
 ## Watch List
 
@@ -39,6 +31,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 4 | Part of a package can be handed off on its own. Package links travel in the handoff file; whatever is not on this machine shows "On another machine"; a coordinator cannot direct a part on another machine but counts it finished once that part's pull request merges, checked on GitHub | Collin picked "Move freely, keep links" | user |
 | 5 | The handoff file becomes version 4 with optional package fields; version 3 files still import | An older app refusing a newer file is today's behaviour for any version bump | defaulted |
 | 6 | When an import advances an existing record, package links from the file fill in only what the record lacks | The local record is the fresher view of its own links | defaulted |
+| 7 | The Agents tab shows every archived package in a folded "Archived packages" section | Collin picked "All, in a folded section" | user |
+| 8 | The "Archived packages" section starts closed on each visit; its open state is kept only while the page stays open, like "Finished today" | Matches the neighbouring section | defaulted |
 
 ## Spec
 
@@ -85,8 +79,31 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ### S4. Archived packages on the Agents tab
 
-(Waits on Q2.) An archived coordinator's tree is shown read-only: no buttons that act on
-sessions; selecting and double-click navigation still work.
+- `viewer/app/agents.js` `buildAgents` keeps archived threads that are coordinators
+  (`thread.package` set) and have a lead session record; each such entry gets
+  `archived: true`. Other archived threads stay dropped, as today.
+- `viewer/pages/agents.js`: entries with `archived: true` are left out of the live and
+  "Finished today" lists and listed, newest archive first, in a `<details>` section
+  "Archived packages (N)" after "Finished today", closed by default (Decision 8). It is
+  absent when N is 0. The empty-page message counts these entries too.
+- Opening one shows its coordinator, member leads and package items as for a live package,
+  with a small "Archived" tag in the heading. It is read-only: no terminal opens, and no
+  control that starts, stops, messages or presses anything is shown. Selecting boxes,
+  details and double-click navigation to a thread page still work.
+- A `?lead=<archived coordinator id>` link opens it directly.
+
+### S5. Guide
+
+- `docs/guide/handoffs.md`: add a short entry saying a thread in a package can be handed
+  off on its own, that its package links go with it, and what "On another machine" means
+  (CONTRIBUTING.md, Editing conventions). Update `docs/guide/README.md` if it indexes
+  handoff topics.
+
+### Non-goals
+
+- Handing off several threads in one action; archived threads still cannot be exported.
+- Directing a part on another machine from its coordinator.
+- Any other change to packages, the sidebar or the Agents tab.
 
 ### Validation
 
@@ -103,6 +120,15 @@ sessions; selecting and double-click navigation still work.
 |------|--------------|-------|
 
 ## Review Rounds
+
+### Round 1 — 2026-11-30
+
+**Lanes:** see below once started.
+
+**Changed since Round 0:** n/a (first round — whole Spec in scope)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Implementation Tasks
 
