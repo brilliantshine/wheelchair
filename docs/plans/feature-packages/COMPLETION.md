@@ -156,3 +156,21 @@ Verification attempt 1 checked `5501a6dd` and found one gap: the Agents tab's le
 Lane: light gpt-6-luna (second attempt; the first attempt's test expected the fixture's lead name to be "Lead").
 
 The verifier confirmed both earlier browser failures on main at `6388cdf1` (same test, same error): `app-asides.spec.js:51` times out; `app-handoff.spec.js:21` fails intermittently on the pinned-strip gap.
+
+### Remediation 2
+
+Verification attempt 2 passed on `67ba7e7e`; the full run on that commit failed. See `REMEDIATION-2.md` for the summary. `app-asides.spec.js:51` and `app-hidden-tabs.spec.js:79` fail on main at `6388cdf1` with the same error. `machine/test/service.test.js:433` failed once and was not reproduced on main, so it was fixed here.
+
+| Failure | Fixed at (file:line) | Validated by |
+|---------|----------------------|--------------|
+| Overlapping worker-start test assumed which start reaches branch allocation first | `machine/test/service.test.js:438`–`:466` (allocation gates with 10 s deadlines); no service change | 30 of 30 loaded runs after, 28 of 30 before (worker's count); fails in about 10 s when its signal is removed |
+
+`node --test machine/test/service.test.js` at the merge:
+```
+# tests 135
+# pass 135
+# fail 0
+exit 0
+```
+
+Lanes: standard gpt-6.1-terra (cause and fix), light gpt-6-luna (deadlines).
