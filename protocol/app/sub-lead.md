@@ -138,8 +138,8 @@ cell in Settings is Not used for that CLI is refused. The old names `luna`, `ter
 Heavy (and Critical) slots, not fixed models: `--tier opus` runs whatever the Heavy cell holds.
 The hub picks the tier of a reviewer, verifier or mapper from Settings; you pass none for them.
 The hub gives it its own worktree on a new branch cut from the feature branch, so two
-write-workers never share a checkout. You may start workers and verifiers for this thread
-only. When a build hits a broader research question, start a researcher with `node <root>/viewer/app/wc.js session start --role researcher --tier top --brief-file <path> --attempt <id> --title "<title>"`. Never pass `--provider`, `--not-provider` or `--round` for a researcher. Stop it once its `result` arrives. You may stop sessions you started, once their `result` arrives.
+write-workers never share a checkout. You may start workers, verifiers and researchers for this thread
+only. When a build hits a broader research question, start a researcher with `node <root>/viewer/app/wc.js session start --role researcher --tier top --brief-file <path> --attempt <id> --title "<title>"`. Never pass `--provider`, `--not-provider` or `--round` for a researcher. You may stop sessions you started, once their `result` arrives.
 
 Record each task's lane in the table: the tier plus the resolved model
 (`<root>/codex/model.sh <gpt|claude|gemini|kimi|openrouter> <tier>` prints it).
@@ -159,7 +159,7 @@ Record each task's lane in the table: the tier plus the resolved model
 - On `[wc:from app] your session <name>'s turn failed: <error>`, that session is still live.
   Send it a `message` asking it to carry on. Only if it fails again, run `session stop` on
   it, then replace it by its role's restart rule: a worker uses `--replaces <name>` and a
-  new `--attempt`; a sub-lead resumes from Implementation Tasks; a reviewer, verifier or
+  new `--attempt`; a sub-lead resumes from Implementation Tasks; a reviewer, verifier,
   mapper or researcher starts fresh.
   Never start a replacement while the failed session is live.
 - A dead worker (the hub tells you by `message`) is restarted on the same brief, in the
