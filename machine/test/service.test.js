@@ -442,6 +442,7 @@ test('a worker start after an overlapping failed one skips the branch the other 
     const allocation = (name) => new Promise(resolve => allocated.set(name, resolve));
     const firstAllocated = allocation('wc-gap-worker-1');
     const secondAllocated = allocation('wc-gap-worker-2');
+    const within = (promise, what) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), 10000).unref())]);
     env.instance.createWorktree = (body, name) => {
       const result = createWorktree(body, name);
       allocated.get(name)?.();
@@ -459,9 +460,9 @@ test('a worker start after an overlapping failed one skips the branch the other 
     const firstStart = api(env, 'POST', '/v1/sessions', { cli: 'claude', ...input(1) }, hubHeader);
     let secondStart;
     try {
-      await firstAllocated;
+      await within(firstAllocated, 'the first branch allocation');
       secondStart = start(env, input(2));
-      await secondAllocated;
+      await within(secondAllocated, 'the second branch allocation');
     } finally { releaseFetch(); }
     const [failed, second] = await Promise.all([firstStart, secondStart]);
     assert.notEqual(failed.status, 201);
