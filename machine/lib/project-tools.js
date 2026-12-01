@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { entryReason, checkDocumentText } = require('./project-mcp');
 const folderTools = require('./folder-tools');
+const { listBuiltinTools } = require('./builtin-tools');
 const connectors = require('../../connectors');
 const projectConnectors = connectors.list().filter(m => m.capabilities.projectTools).map(m => connectors.machine(m.cli));
 const { KEY_NAME, reservedNames, isReserved, keyReferences, projectIdentity, readKeyStore, writeKeyStore, usableReason } = require('./project-keys');
@@ -185,7 +186,7 @@ function createProjectTools({ commandAsync, stateDir, wsl = () => false, id = ()
     }
     let store, notice = null;
     try { store = await readKeyStore(stateDir, projectId); } catch (e) { store = { revision: 0, keys: Object.create(null) }; notice = "the key store on this machine can't be read"; }
-    const base = { wsl: !!wsl(), windows: [], mode: 'keys-only', notice: "Tools can't be shown or edited here: pull requests need a GitHub origin", repo: null, default_branch: null, token: { project: projectId, baseline: null, key_revision: store.revision }, source: null, checks: Object.create(null), file_warnings: [], keys: keys(store), references: Object.create(null), reserved: reservedNames(), waiting: [], waiting_error: null };
+    const base = { builtin_tools: listBuiltinTools(), wsl: !!wsl(), windows: [], mode: 'keys-only', notice: "Wheelchair and custom tools (saved in .mcp.json) can't be shown or edited here: pull requests need a single matching GitHub fetch and push destination", repo: null, default_branch: null, token: { project: projectId, baseline: null, key_revision: store.revision }, source: null, checks: Object.create(null), file_warnings: [], keys: keys(store), references: Object.create(null), reserved: reservedNames(), waiting: [], waiting_error: null };
     const configured = await git(input.path, 'config', '--get-all', 'remote.origin.url');
     const urls = configured.ok ? configured.stdout.trim().split('\n') : [];
     const originRepo = urls.length === 1 ? repoName(urls[0]) : null;

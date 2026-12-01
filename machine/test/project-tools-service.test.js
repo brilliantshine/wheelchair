@@ -105,3 +105,25 @@ test('non-live entries respect grace and an unknown tmux state removes nothing',
   f.service.liveTmux = () => new Set();
   f.service.sweepAgyTools(); assert.equal(f.exists('wc-old'), false); assert.equal(f.exists('wc-young'), true);
 });
+
+test('built-in and legacy Unity routes share preparation state', async (t) => {
+  const http = require('node:http');
+  const { createUnityPrep } = require('../lib/unity-prep');
+  let lookups = 0, finish;
+  const service = new MachineService({ win: noWsl, stateDir: await makeTemp('builtin-service-') });
+  service.authorize = async () => {};
+  service.unityPrep = createUnityPrep({ detected: { kernel: true, interop: true }, winEnv: { ps: async () => { lookups++; return { code: 0, stdout: 'C:\\uvx.exe' }; }, toLinux: () => '/uvx' }, run: () => new Promise(resolve => { finish = resolve; }) });
+  const server = http.createServer((req, res) => service.handle(req, res));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const post = async (route, body) => { const r = await fetch(`http://127.0.0.1:${server.address().port}/v1/project-tools/${route}`, { method: 'POST', body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+  assert.deepEqual(await post('builtin-prep', {}), { status: 400, body: { error: 'id is required' } });
+  assert.deepEqual(await post('builtin-prep', { id: 'unknown' }), { status: 404, body: { error: 'unknown built-in tool' } });
+  const first = await post('builtin-prep', { id: 'unity', path: '/p' });
+  assert.equal(first.status, 200); assert.equal(first.body.entry.command, '/uvx'); assert.equal(first.body.fetch.state, 'running');
+  await new Promise(resolve => setImmediate(resolve)); finish(); await new Promise(resolve => setImmediate(resolve));
+  const legacy = await post('unity-prep', { path: '/p', poll: true });
+  assert.equal(legacy.status, 200); assert.equal(legacy.body.fetch.state, 'ready');
+  const poll = await post('builtin-prep', { id: 'unity', path: '/p', poll: true });
+  assert.equal(poll.body.fetch.message, 'Ready'); assert.equal(lookups, 1);
+});
