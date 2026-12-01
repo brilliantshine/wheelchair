@@ -9,6 +9,12 @@ verified-by:
   - round: 1
     lane: gpt / gpt-6.2-sol
     checks: standard / gpt-6.1-terra (T1, T2, T3, T5), standard / claude-sonnet-5-5 (T4)
+  - round: 2
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1, T2, T3, T5, R1-2), standard / claude-sonnet-5-5 (T4), standard / gpt-6-luna (R1-1)
+  - round: 2
+    lane: gpt / gpt-6.2-sol
+    checks: standard / gpt-6.1-terra (T1, T2, T3, T5, R1-2), standard / claude-sonnet-5-5 (T4), standard / gpt-6-luna (R1-1)
 ---
 
 # Completion Report — Dedicated research agent
@@ -121,3 +127,13 @@ Attempt 1 verifiers checked `becd3651ec2ce0a16b50e1412a2a81139794562b`: Claude (
 1. **Rare path (`connectors/codex/hub.js:47` empty Codex turn after earlier interrupted turn):** Judged a rare path under `realism.md` and recorded in `PLAN.md` Accepted Risks (`verification-1`).
 2. **R1-1 (`protocol/app/lead.md:1106`, `protocol/app/sub-lead.md:172`):** Scoped restart instructions so each replacement role waits for and stops only still-live researchers started by its own dead role (zero line shift). Re-ran `node --test viewer/test/protocol-rules.test.js` → 56 pass, 0 fail.
 3. **R1-2 (`docs/guide/*.md` — `CONTRIBUTING.md:43`):** Updated all branch-shifted `Source:` line references across 12 affected guide files (`asides-diagrams-mockups.md`, `assistant-and-project-lead.md`, `handoffs.md`, `multi-repo.md`, `plan-modes.md`, `pull-requests.md`, `recipes.md`, `review-and-verification.md`, `settings.md`, `stubs.md`, `sudo.md`, `threads.md`). Verified 0 out-of-bounds citations, 0 remaining branch shifts, and 0 broken `docs/guide/README.md` heading links.
+
+### Remediation 2
+
+Attempt 2 verifiers checked `91e1ccce2e00ae0bc574dfc5907063df9a0d9d93`. Both Claude (`claude-opus-5-5`) and GPT (`gpt-6.2-sol`) passed all Spec checks and R1-1, and flagged 3 remaining shifted `viewer/pages/settings.js` citations in two T5-edited guide files (`CONTRIBUTING.md:43`, `CONTRIBUTING.md:52`):
+
+1. **R2-1 (`docs/guide/settings.md`, `docs/guide/agents-and-models.md`):**
+   - `docs/guide/settings.md:21`: added `viewer/pages/settings.js:1350` (`Applies to builds started afterwards.`) alongside `1346`–`1349`.
+   - `docs/guide/settings.md:39`: updated `viewer/pages/settings.js:1969` → `1970` (Lessons learned hint).
+   - `docs/guide/agents-and-models.md:15`: updated `viewer/pages/settings.js:3245` → `3246` (**Leave it out** button).
+   - Verified across all 17 `docs/guide/*.md` files (561 citations) comparing `7b9a01e8..HEAD`: 0 out-of-bounds citations, 0 retained unshifted citations, 0 broken `docs/guide/README.md` heading links.
