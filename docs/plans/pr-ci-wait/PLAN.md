@@ -15,15 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: How should the default "Auto" mode decide whether to wait 5 minutes when GitHub reports no checks?
-- **Context:** GitHub returns an empty check list both for repos with no CI and right after a push before CI starts. We want repos without CI to finish immediately while still protecting repos with CI, with a per-project override (`Auto` / `Wait 5 min` / `No wait`).
-- **Options:**
-  - **Workflow files + auto-learn:** Wait 5 minutes if the repo has `.github/workflows/*.yml`/`.yaml` files OR if the app has ever seen a CI check on a PR for that repo; otherwise skip the wait.
-  - **Auto-learn only:** Default to no wait on every new repo; as soon as GitHub ever reports a check on a PR for that repo, remember it and wait 5 minutes on future PRs (unless overridden).
-  - **Workflow files only:** Wait 5 minutes only if `.github/workflows/` has workflow files; external CI repos must be overridden to `Wait 5 min`.
-  - **Manual only:** Default to no wait (or 5-min wait) and rely purely on the per-project override.
-- **Recommendation:** Workflow files + auto-learn — catches GitHub Actions repos from the very first PR, skips the wait on no-CI repos immediately, and still learns external CI (Vercel, Buildkite, etc.) automatically.
-
 ### Q2: How should multi-repo projects handle the CI wait setting when member repos mix CI and no-CI?
 - **Context:** Multi-repo projects are keyed as `multi:<id>` in hub settings (unlike single-repo projects keyed by path), and a thread may open PRs in multiple member repos where one has CI and another does not.
 - **Options:**
@@ -44,10 +35,15 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 |---|----------|-----------|--------|
 | 1 | Skip designer/mockups for the Projects page control | The visible change is a single segmented setting row matching the existing Verification control on `viewer/pages/projects.js` | defaulted |
 | 2 | Keep the 30-minute overall PR window, 60-second poll interval, and `pr-gate.js` / `auto-merge.js` rules unchanged; only change the 5-minute no-checks wait behavior | Directly matches IDEA.md's non-goals and isolates the change cleanly | defaulted |
+| 3 | Default "Auto" mode uses workflow files + auto-learn: wait 5 minutes when GitHub reports no checks if the repo has `.github/workflows/*.yml`/`.yaml` files OR if the app has previously seen any CI check on a PR for that repo; otherwise skip the 5-minute wait. Per-project override supports `Auto`, `Wait 5 min`, and `No wait`. | Protects GitHub Actions repos from PR #1, skips the wait on no-CI repos immediately, and learns external CI automatically. | user |
 
 ## Spec
 
-(Grows as decisions land.)
+(Draft — grows as decisions land.)
+
+- Per-project setting with three modes: `auto` (default), `wait` ("Wait 5 min"), `no-wait` ("No wait").
+- In `auto`: wait 5 minutes on an empty `statusCheckRollup` if the repo has workflow files under `.github/workflows/` (`*.yml` or `*.yaml`) OR if the hub has recorded that CI checks were previously seen on a PR for that repo; otherwise treat an empty rollup as ready without the 5-minute wait.
+- Auto-learn: whenever the hub observes a non-empty `statusCheckRollup` on a PR for a repo (e.g., in `pr-gate.js` or `auto-merge.js`), record that CI has been seen for that repo so future PRs wait in `auto` mode (unless overridden to `no-wait`).
 
 ## Accepted Risks
 
