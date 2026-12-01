@@ -12,13 +12,13 @@ Source: `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `protocol/app/le
 
 Start a thread, describe the idea, and take it into planning. Choose **Take it into planning**, confirm the goal and answer design questions; after review, decide when to start building. See [feature planning](threads.md#what-happens-when-a-feature-goes-into-planning).
 
-Source: `protocol/app/lead.md:223`, `protocol/app/cards-lead.md:15`, `protocol/app/lead.md:275`, `protocol/app/lead.md:285`, `protocol/app/lead.md:485`
+Source: `protocol/app/lead.md:223`, `protocol/app/cards-lead.md:16`, `protocol/app/lead.md:275`, `protocol/app/lead.md:285`, `protocol/app/lead.md:485`
 
 ### How do I work on two things at once in the same project?
 
 Start a separate thread for each piece of work, in the same project. Each thread gets its own worktree, a separate working copy, and branch, a separate line of changes. See [threads](threads.md#what-is-a-thread).
 
-Source: `viewer/pages/new.html:21`, `machine/service.js:771`
+Source: `viewer/pages/new.html:21`, `machine/service.js:776`
 
 ### How do I change several repositories together?
 
@@ -42,7 +42,7 @@ Source: `viewer/pages/settings.js:1354`, `viewer/pages/settings.js:1357`, `proto
 
 Give the project a tool: add a folder tool to the project, or manage project tool servers under **Projects → Settings → Project tools**. Put a project tool's key under **Keys on this machine**; each machine keeps its own keys, and a tool missing a required key is not offered. See [giving agents tools](projects-and-tools.md#how-do-i-give-agents-tools) and [API keys](projects-and-tools.md#where-do-i-put-a-tools-api-key).
 
-Source: `protocol/tools.md:3`, `viewer/pages/project-tools.js:151`, `protocol/tools.md:89`, `protocol/tools.md:93`
+Source: `protocol/tools.md:3`, `viewer/pages/project-tools.js:150`, `protocol/tools.md:89`, `protocol/tools.md:93`
 
 ### How do I use a different AI for some of the work?
 
