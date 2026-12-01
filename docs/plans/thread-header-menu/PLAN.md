@@ -16,7 +16,7 @@ Ordered by leverage; discussed one at a time. A settled question moves to the De
 Log and is deleted from here.
 
 ### Q3: Agree the mockups
-- **Context:** Phone (`390×844`) mockups showing the compact header (`mockup-phone-header-closed.html`) and open action menu (`mockup-phone-header-menu-open.html`) are posted in the thread.
+- **Context:** Designer is updating the phone (`390×844`) mockups to remove the count from the `Files` button (`Files`, no `(N)`) and add a mockup of the scrollable `Files` popup/sheet opening over the chat from any scroll position.
 - **Options:** Approve or request revisions until agreed.
 - **Recommendation:** Agree mockups before entering review.
 
@@ -33,16 +33,17 @@ Log and is deleted from here.
 | 2 | Menu open state, active confirmations, and keyboard focus survive the 2-second poll redraws. | Currently `renderHead()` rebuilds `#head` on signature changes; without state/focus preservation the menu would flicker or close mid-use. | defaulted |
 | 3 | Special threads (assistant, project lead) that have no thread actions do not render an empty menu button. | Avoids a dead control on threads without actions. | defaulted |
 | 4 | Apply the header action menu only on phones / narrow screens (`< 900px`); keep the separate inline action buttons unchanged on desktop (`>= 900px`). | Collin prefers keeping desktop's one-click inline buttons where there is room and reclaiming space specifically on narrow screens. | user |
-| 5 | On phones (`< 900px`), move all 5 action controls (`Open in terminal`, `Verification`, `Agents`, `Export`, `Archive`) into the header menu (with an amber dot on the menu button when Verification is `Quick` or `Skip`), and move the phone `Files (N)` button into the header row beside the menu button. | Reclaims both the two extra button rows and the separate Files row below the header. | user |
+| 5 | On phones (`< 900px`), move all 5 action controls (`Open in terminal`, `Verification`, `Agents`, `Export`, `Archive`) into the header menu (with an amber dot on the menu button when Verification is `Quick` or `Skip`), and move the phone `Files` button into the header row beside the menu button. | Reclaims both the two extra button rows and the separate Files row below the header. | user |
+| 6 | Phone `Files` button shows just `Files` (no count) and opens a scrollable overlay sheet/popup (similar to the assistant popup) visible at any scroll position instead of expanding inline at the top of the chat; opening `Files` closes the action menu and vice versa. | Collin doesn't need the count and wants to view files from anywhere in the thread without scrolling back to the top. | user |
 
 ## Spec
 
 ### Viewport scope
-- **Narrow screens (`max-width: 899px`)**: All 5 thread action controls (`Open in terminal`, `Verification`, `Agents`, `Export`, `Archive`) live inside a floating popover menu opened from a menu button in `#head`. When files or the phone "Your copy" panel exist, the phone `Files (N)` toggle sits in `#head` beside the menu button instead of in a separate row below `#head`.
+- **Narrow screens (`max-width: 899px`)**: All 5 thread action controls (`Open in terminal`, `Verification`, `Agents`, `Export`, `Archive`) live inside a floating popover menu opened from a menu button in `#head`. When files or the phone "Your copy" panel exist, a `Files` button (no count) sits in `#head` beside the menu button and opens a scrollable overlay sheet/popup (like the assistant popup) over the viewport at any scroll position.
 - **Desktop (`min-width: 900px`)**: Existing inline header action buttons (`Open in terminal`, `Verification`, `Agents`, `Export`, `Archive`) remain directly visible in `#head` with no menu button, and the right sidebar shows Files as before.
-- Resizing across the `900px` boundary closes any open phone menu cleanly and leaves all controls working in the active layout.
+- Resizing across the `900px` boundary closes any open phone menu or phone Files sheet cleanly and leaves all controls working in the active layout.
 
-*Remaining sections (mockups, header contents, menu anatomy, state/focus preservation, sticky offsets, tests) will be finalized once mockups are agreed.*
+*Remaining sections (mockups, header contents, menu anatomy, files sheet, state/focus preservation, sticky offsets, tests) will be finalized once mockups are agreed.*
 
 ## Accepted Risks
 
