@@ -253,6 +253,21 @@ Accepted Risk row 1.
 | mechanics | minor | Rule 7 and handoffs guide | upheld | S5 |
 | mechanics | minor | Browser spec and protocol check missing | upheld | Validation |
 
+### Round 3 — 2026-11-30
+
+**Lanes:** intent — claude; mechanics — gpt; cross-family: yes.
+
+**Changed since Round 2:** S1 "owned here" definition, outcome refresh only from owned
+members, member `package_of` fallback to `package_of_info`, slug-less coordinators
+(hub status refresh, machine `status`/`inspect`), v4-only replacement on advance, recompute
+saves `finished_at`, roadmap saves keep outcomes; S2 member chip title source and sidebar
+placement, `package open` membership check, poll every unmerged item on another machine,
+archive rule wording; S5 coordinator.md rules 6/7/8 and handoffs guide stopping points;
+Validation additions; Decision 12.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
