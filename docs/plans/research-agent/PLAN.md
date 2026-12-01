@@ -34,6 +34,7 @@ None.
 | 9 | Agents abbreviation in `viewer/pages/agents.js` is `RS` (matching the 1–2 letter style where `R` is already `reviewer`), and both `lead` and `sub-lead` can keep/save lessons for `researcher`. | `roleShort` uses 1–2 letter codes (`L`, `SL`, `W`, `M`, `D`, `V`, `R`); both callers that start `researcher` can save lessons for it. | defaulted |
 | 10 | Omit `researcher` from `ROLE_REALISM` and `ROLE_REPO_LAW` in `viewer/app/settings.js` and `machine/service.js`. | Researchers do not edit code or judge specs/PRs, and omitting extra rule files keeps prompts leaner for light models. | defaulted |
 | 11 | Supersedes Decision 2 (Agents abbreviation is `RS`, not `Res`) and Decision 5 (lesson savers for `researcher` are both `lead` and `sub-lead`). Enforce read-only boundaries on machine endpoints (`git`, `screen`, `win`) and Codex project-tool sandboxing (`readOnly` wrapper even under unrestricted `codex_mode`), and stop live researchers on lead/sub-lead restart. | Removes contradictions from earlier rows and closes machine-level write/launch bypasses identified in Round 1. | review-round-1 |
+| 12 | Supersedes the Codex project-tool `readOnly` wrapper and forced `sandboxed` override from Decision 11. Project tools (`.mcp.json`, folder tools, keyed scripts) run under the same execution policy for `researcher` as for other tool-enabled roles (`verifier`, `lead`, `sub-lead`, `worker`), while Codex's terminal remains `-s read-only -a never` and machine `git`, `screen`, and `win` endpoints return HTTP 403. | Keeps project tools uniform across all connectors (including Windows folder tools on WSL), avoids plumbing a partial wrapper across `tool-launch.js`/`tool-run.js`/`connectors/README.md`, and matches how wheelchair trusts user-configured project tools for read-only roles like `verifier`. | review-round-2 |
 
 ## Spec
 
@@ -50,13 +51,13 @@ None.
   - In `sessionRequest` (`viewer/app/sessions.js`), include `'researcher'` in the shared-worktree role list (`['mapper', 'designer', 'reviewer', 'sub-lead', 'researcher']`) so it runs in `thread.worktree` on `thread.branch` (multi-repo threads pass the same workspace root as `reviewer`/`mapper`).
   - In `startSession` (`viewer/app/sessions.js`), include `'researcher'` in the `shared_tools` allowlist (`['lead', 'sub-lead', 'worker', 'verifier', 'researcher']`).
 - **Transcript-based result delivery:**
-  - In `deliverReport` (`viewer/app/sessions.js`), include `'researcher'` alongside `'reviewer'` and `'verifier'` (`['reviewer', 'verifier', 'researcher']`). A researcher never posts `card.js` cards; when its turn ends, its last assistant message is extracted via the existing hook/transcript path, recorded as a `result` card (`task: 'researcher'`, `outcome: 'done'`, `summary: text`), and delivered to `target.started_by` as `[wc:from <name>] result: <text>`.
+  - In `deliverReport` (`viewer/app/sessions.js`), include `'researcher'` alongside `'reviewer'` and `'verifier'` (`['reviewer', 'verifier', 'researcher']`). A researcher never posts `card.js` cards; when its turn ends, its last assistant message is extracted via the existing hook/transcript path, recorded as a `result` card (`task: 'researcher'`, `outcome: 'done'`, `summary: text`), and delivered as `[wc:from <name>] result: <text>`. If `target.started_by` names a `lead` or `sub-lead` session that is no longer live, route the enqueued delivery to the current live session of that starter's role if one exists (otherwise keep `target.started_by`), so a report landing after a starter restart is not stranded on a dead queue.
   - In `viewer/app/quiet.js`, add `'researcher'` to both `roles` and `reportRole` (`['reviewer', 'verifier', 'researcher']`) so quiet reminders apply if a researcher ends a turn without a report or goes silent.
 - **Card permissions:**
   - `researcher` cannot post cards (same as `reviewer` and `verifier`).
   - In `viewer/app/card.js`, add `'researcher'` to the allowed `lesson.for` role list so leads and sub-leads can save lessons targeting researchers.
 
-### 2. Settings, defaults, migration, and lessons (`viewer/app/settings.js`, `viewer/app/balancer.js`)
+### 2. Settings, defaults, migration, lessons, and hub API (`viewer/app/settings.js`, `viewer/app/balancer.js`, `viewer/app/API.md`)
 
 - **Role constants:**
   - Add `'researcher'` to `ROLES` in `viewer/app/settings.js`.
@@ -76,6 +77,8 @@ None.
 - **Lessons:**
   - In `lessonBlocks` (`viewer/app/settings.js`), add `'researcher'` to `keeps` for both `'lead'` (`['reviewer', 'verifier', 'mapper', 'designer', 'researcher']`) and `'sub-lead'` (`['worker', 'researcher']`).
   - In `applyLesson` (`viewer/app/settings.js`), add `'researcher'` to `allowed.lead` and `allowed['sub-lead']`.
+- **Hub API contract (`viewer/app/API.md`):**
+  - Update `viewer/app/API.md` to include `researcher` in the `other_agents` tier list, the `provider_orders` standalone role count/list (nine roles), and the `held_back` keys list.
 
 ### 3. Machine startup, project tools, read-only enforcement, and API contract (`machine/service.js`, `machine/lib/project-mcp.js`, `machine/lib/screen.js`, `machine/lib/win.js`, `connectors/codex/machine.js`, `machine/API.md`)
 
@@ -86,15 +89,15 @@ None.
 - **Machine endpoint read-only guards:**
   - **Git endpoint (`machine/service.js` `git()`):** Reject requests where `session.role === 'researcher'` with HTTP 403 (`researchers cannot run git write operations`) before running any git or `gh` operation, protecting the shared worktree and remote independently of the terminal sandbox.
   - **Screen endpoint (`machine/lib/screen.js` `handle()`):** Reject `session.role === 'researcher'` with HTTP 403 (`researchers cannot use screens`), keeping the existing `'reviewers cannot use screens'` message for reviewers.
-  - **Windows bridge (`machine/lib/win.js` `handle()`):** Reject `session.role === 'researcher'` with HTTP 403 (`researchers cannot use the Windows bridge`), keeping the existing message for reviewers and mappers.
+  - **Windows bridge (`machine/lib/win.js` `handle()`):** Reject `session.role === 'researcher'` with HTTP 403 (`researchers cannot use the Windows bridge`) in the existing role guard, preserving existing check precedence (multi-repo `422` at `/v1/agent/win` and non-WSL `422` in `win.handle()` run before the role `403`, matching `reviewer` and `mapper`).
 - **Project tools (`machine/lib/project-mcp.js`, `machine/service.js`):**
   - Add `'researcher'` to `TOOL_ROLES` in `machine/lib/project-mcp.js` (`['lead', 'sub-lead', 'worker', 'verifier', 'researcher']`) so project MCP servers, folder/shared tools, and key injection work for `researcher` sessions (Decision 7).
-- **Connector sandboxing (`connectors/codex/machine.js`, `machine/service.js`, `machine/lib/folder-tools.js`):**
-  - **Codex terminal:** Force Codex `researcher` sessions into the read-only sandbox (`['reviewer', 'researcher'].includes(input.role)` → `['-s', 'read-only', '-a', 'never']`), while still passing configured project MCP overrides (`context?.tools`). Note: Codex's `-s read-only` sandbox blocks direct shell network access, so Codex researchers reach external docs through Codex's built-in web search or configured project MCP/folder tools (which have network enabled below).
-  - **Codex project-tool wrapper:** Treat `researcher` as always sandboxed on Codex (`sandboxed: session => session.project_lead || session.role === 'researcher' || session.codex_mode !== 'unrestricted'`), so folder scripts and stdio project tools for `researcher` are wrapped even when `codex_mode === 'unrestricted'`. Pass `readOnly: input.role === 'researcher'` in the `sandbox` option to `folderTools.serverEntry` / `folderTools.bridgeEntry` → `sandboxWrapTool`, and when `readOnly` is true emit `permissions.wc.filesystem={"/"="read","/tmp"="write"}` (no write permission on `worktree`) while keeping `permissions.wc.network.enabled=true`.
-  - **Other connectors (Claude, Pi, Antigravity, Kimi):** Do not restrict Pi's `--tools` to `read,grep,find,ls` for `researcher`, so researchers on non-Codex connectors retain access to configured project tools and web/CLI research; read-only behavior on non-Codex connectors is enforced by `protocol/app/researcher.md` plus the machine `git`, `screen`, and `win` 403 guards above.
+- **Connector sandboxing (`connectors/codex/machine.js`):**
+  - **Codex terminal:** Force Codex `researcher` sessions into the read-only sandbox (`['reviewer', 'researcher'].includes(input.role)` → `['-s', 'read-only', '-a', 'never']`), while still passing configured project MCP overrides (`context?.tools`). Note: Codex's `-s read-only` sandbox blocks direct shell network access, so Codex researchers reach external docs through Codex's built-in web search or configured project MCP/folder tools.
+  - **Project-tool execution (all connectors):** Do not add a researcher-only `readOnly` `sandboxWrapTool` override or force `researcher` into `sandboxed` on Codex; project tools (`.mcp.json` servers, folder tools, and keyed scripts via `/v1/agent/tools/run`) run under the same policy as other tool-enabled roles (including `verifier`), so WSL Windows folder tools follow the user's Codex mode setting normally. Read-only behavior for tool calls and non-Codex terminals is governed by `protocol/app/researcher.md` plus the machine `git`, `screen`, and `win` 403 guards (Decision 12; see Accepted Risks).
+  - **Other connectors (Claude, Pi, Antigravity, Kimi):** Do not restrict Pi's `--tools` to `read,grep,find,ls` for `researcher`, so researchers on non-Codex connectors retain access to configured project tools and web/CLI research.
 - **Machine API contract (`machine/API.md`):**
-  - Update the tool-enabled roles list and Codex read-only description in `machine/API.md` to include `researcher`.
+  - Update the `POST /v1/sessions` tool-enabled roles list and Codex read-only description, plus the `/v1/agent/git`, `/v1/agent/win`, and `/v1/agent/screen` route rows, to include `researcher` and its HTTP 403 responses.
 
 ### 4. UI: Settings, Agents, and Thread (`viewer/pages/settings.js`, `viewer/pages/agents.js`, `viewer/pages/thread.js`)
 
@@ -121,9 +124,9 @@ None.
   - Add `researcher` to: the `--tier top` configured-tier role list, the "stop once its `result` arrives" list, and the read-only thread-worktree sentence.
   - Clarify when to use `researcher` vs Scout: use Scout for quick same-provider codebase lookups; use `researcher` for heavier or broader research (cross-area digging, web/docs/project-tool research, comparing approaches) that benefits from its own lighter/faster configured provider and terminal.
   - Include `researcher` in Lessons (`lead` may save lessons for `researcher`).
-  - Include `researcher` in Restarting what died: a dead researcher is started fresh with a new `--attempt`; on lead restart (`[wc:context restart]`), run `session list` and stop any live `researcher` started by the dead lead (its report would queue to the dead session), check existing `result` cards in the thread context for any report that already landed, and start a fresh `researcher` with a new `--attempt` if research is still needed.
+  - Include `researcher` in Restarting what died: a dead researcher is started fresh with a new `--attempt`; on lead restart (`[wc:context restart]`), run `session list`, check existing `result` cards in the restart context (and any report routed to the replacement lead), stop any still-live `researcher` started by the dead lead, and start a fresh `researcher` with a new `--attempt` if research is still needed.
 - **Update `protocol/app/sub-lead.md`:**
-  - Allow starting and stopping `researcher` sessions when a build hits a broader research question (same CLI flags, stop once `result` arrives, start fresh on death; on sub-lead restart, stop any live `researcher` started by the dead sub-lead and start a fresh one if still needed), and include `researcher` in Lessons (`sub-lead` may save lessons for `researcher`).
+  - Allow starting and stopping `researcher` sessions when a build hits a broader research question (same CLI flags, stop once `result` arrives, start fresh on death; on sub-lead restart, run `session list`, stop any still-live `researcher` started by the dead sub-lead — any report finishing before stop is routed to the replacement sub-lead — and start a fresh one with a new `--attempt` if research is still needed), and include `researcher` in Lessons (`sub-lead` may save lessons for `researcher`).
 - **Update `protocol/app/cards.md`:**
   - Note that `researcher` (alongside `reviewer` and `verifier`) never runs `card.js` and delivers its report via its last assistant message; update `lesson.for` to list `researcher` for `lead` and `sub-lead`, and `message` exclusions to include `researcher`.
 - **Update `protocol/app/AGENTS.md`:**
@@ -146,22 +149,24 @@ None.
 Targeted checks covering every modified area (the pre-push full run covers the whole test suite):
 
 ```bash
-node --test viewer/test/app-settings.test.js viewer/test/app-usage.test.js viewer/test/app-balancer.test.js viewer/test/protocol-rules.test.js viewer/test/app-hub.test.js viewer/test/app-quiet.test.js
-node --test machine/test/project-mcp.test.js machine/test/char-lib-argv.test.js machine/test/project-mcp-codex.test.js machine/test/folder-tools-codex-sandbox.test.js machine/test/screen.test.js machine/test/win.test.js machine/test/service.test.js machine/test/name-guard.test.js
+node --test viewer/test/app-settings.test.js viewer/test/app-usage.test.js viewer/test/app-balancer.test.js viewer/test/app-lessons.test.js viewer/test/protocol-rules.test.js viewer/test/app-hub.test.js viewer/test/app-quiet.test.js
+node --test machine/test/project-mcp.test.js machine/test/char-lib-argv.test.js machine/test/project-mcp-codex.test.js machine/test/screen.test.js machine/test/win.test.js machine/test/service.test.js machine/test/name-guard.test.js
 npm --prefix viewer run test:browser -- test/app-settings.spec.js test/app-agents-decks.spec.js
 ```
 
 Required test updates and additions:
-- **Existing exact fixtures/assertions:** Update exact role-list and `held_back` fixtures/assertions in `viewer/test/app-settings.test.js`, `viewer/test/app-usage.test.js` (including the balancing PUT fixture), `viewer/test/protocol-rules.test.js`, and `machine/test/project-mcp.test.js`.
-- **Hub lifecycle & quiet (`viewer/test/app-hub.test.js`, `viewer/test/app-quiet.test.js`):** Test `researcher` start/stop authorization (`lead` and `sub-lead` allowed; `worker` refused), shared worktree + `shared_tools` dispatch, transcript-based `deliverReport` delivery, and quiet tracking as a report role.
-- **Settings & lessons (`viewer/test/app-settings.test.js`, `viewer/test/app-usage.test.js`):** Test `other_agents.researcher === 'light'`, `provider_orders.researcher === 'worker'`, `held_back.researcher === true`, `held_back` migration from pre-researcher and pre-designer saved settings, and `applyLesson` allowing `lead` and `sub-lead` to save lessons for `researcher`.
-- **Machine & Codex (`machine/test/project-mcp.test.js`, `machine/test/char-lib-argv.test.js`, `machine/test/project-mcp-codex.test.js`, `machine/test/folder-tools-codex-sandbox.test.js`, `machine/test/screen.test.js`, `machine/test/win.test.js`, `machine/test/service.test.js`):** Test `researcher` in `TOOL_ROLES`, Codex `-s read-only -a never` launch args, read-only Codex `sandboxWrapTool` wrapper (no worktree write, network enabled, enforced even under `unrestricted` `codex_mode`), and HTTP 403 rejection on `git`, `screen`, and `win` endpoints.
-- **Browser (`viewer/test/app-settings.spec.js`, `viewer/test/app-agents-decks.spec.js`):** Test **Research** in Settings → Models, **Researchers** in hold-back, lesson navigation via `#lessons-researchers`, and `RS` badge rendering on Agents.
+- **Existing exact fixtures/assertions:** Update exact role-list, lesson-matrix, and `held_back` fixtures/assertions in `viewer/test/app-settings.test.js`, `viewer/test/app-usage.test.js` (including the balancing PUT fixture), `viewer/test/app-lessons.test.js` (update the saver/target `pairs` matrix so `lead` and `sub-lead` include `'researcher'`), `viewer/test/protocol-rules.test.js`, and `machine/test/project-mcp.test.js`.
+- **Hub lifecycle & quiet (`viewer/test/app-hub.test.js`, `viewer/test/app-quiet.test.js`):** Test `researcher` start/stop authorization (`lead` and `sub-lead` allowed; `worker` refused), shared worktree + `shared_tools` dispatch, transcript-based `deliverReport` delivery (including routing to a live replacement `lead`/`sub-lead` when `started_by` is no longer live), and quiet tracking as a report role.
+- **Settings & lessons (`viewer/test/app-settings.test.js`, `viewer/test/app-usage.test.js`, `viewer/test/app-lessons.test.js`):** Test `other_agents.researcher === 'light'`, `provider_orders.researcher === 'worker'`, `held_back.researcher === true`, `held_back` migration from pre-researcher and pre-designer saved settings, and `applyLesson` allowing `lead` and `sub-lead` to save lessons for `researcher`.
+- **Machine & Codex (`machine/test/project-mcp.test.js`, `machine/test/char-lib-argv.test.js`, `machine/test/project-mcp-codex.test.js`, `machine/test/screen.test.js`, `machine/test/win.test.js`, `machine/test/service.test.js`):** Test `researcher` in `TOOL_ROLES`, Codex `-s read-only -a never` launch args, and HTTP 403 rejection on `git`, `screen`, and `win` (WSL single-repo, preserving multi-repo/non-WSL `422` precedence).
+- **Browser (`viewer/test/app-settings.spec.js`, `viewer/test/app-agents-decks.spec.js`):** Test **Research** in Settings → Models, **Researchers** in hold-back, lesson navigation via `#behavior/lessons/researcher`, and `RS` badge rendering on Agents.
 
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Project tools invoked by a researcher (`.mcp.json` servers, folder tools, or keyed scripts via `/v1/agent/tools/run`) are not OS-sandboxed read-only. | Decision 7 explicitly grants researchers project tools, which are user-configured and run under the same trust model as other tool-enabled roles (including `verifier`) across all connectors. Read-only behavior is governed by `protocol/app/researcher.md`, Codex `-s read-only -a never` for the terminal, and machine HTTP 403 guards on `git`, `screen`, and `win`. | 2 |
+| Rare path: Codex `sandboxWrapTool` `/tmp` write grant could overlap a worktree if the machine state-directory override places worktrees under `/tmp`. | Moot for `researcher` after dropping the researcher-only `readOnly` wrapper (Decision 12); pre-existing Codex sandbox behavior for non-default state directories. | 2 |
 
 ## Check Once Built
 
@@ -200,6 +205,8 @@ Required test updates and additions:
 
 ### Round 2 — 2026-12-01
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 1:**
 - Appended Decision 11 superseding Decision 2 (`RS`) and Decision 5 (both `lead` and `sub-lead` save lessons).
 - Spec §2: Clarified `held_back.researcher` applies independently of `save_for_leads`.
@@ -207,6 +214,28 @@ Required test updates and additions:
 - Spec §4: Fixed hold-back checkbox label to **Researchers** and added `LESSON_PLURAL` in `viewer/pages/settings.js`.
 - Spec §5: Updated `lead.md` (`--tier top`, stop-on-result, read-only worktree, restart cleanup of live researchers), `sub-lead.md` (restart cleanup), `protocol/app/AGENTS.md`, `docs/guide/agents-and-models.md` line 7 list, and `docs/guide/README.md`.
 - Spec §7: Replaced nonexistent `app-sessions.test.js` with `app-hub.test.js` and `app-quiet.test.js`; added Codex connector, folder-tools sandbox, screen, win, service, `name-guard.test.js`, targeted Playwright specs, and existing fixture updates.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Codex `readOnly` tool-wrapper hardening costs more than it gains, misses `.mcp.json`, and omits plumbing files (`tool-launch.js`, `tool-run.js`, `connectors/README.md`). | upheld | Logged Decision 12 dropping the researcher-only `readOnly` `sandboxWrapTool` override and forced `sandboxed` on Codex; project tools follow the uniform tool-role policy. |
+| intent | minor | Forcing `researcher` into `sandboxed` on Codex breaks WSL Windows folder tools with a misleading skip message. | upheld | Resolved by Decision 12 dropping the forced `sandboxed` override on Codex. |
+| mechanics | blocking | Codex `readOnly` wrapper covers folder tools only; `.mcp.json` stdio servers launch directly. | accepted-risk | Moved to Accepted Risks and logged Decision 12: project tools are user-configured and run under the same trust model as `verifier`; read-only behavior is governed by `researcher.md`, Codex `-s read-only` terminal, and machine `git`/`screen`/`win` 403 guards. |
+| mechanics | blocking | Pi/Kimi keyed scripts via `/v1/agent/tools/run` run without a filesystem sandbox. | accepted-risk | Moved to Accepted Risks and logged Decision 12 (same uniform project-tool trust model across connectors). |
+| mechanics | major | Restart cleanup can strand a late researcher report on a dead starter's queue; sub-lead restart skips recovery. | upheld | Updated Spec §1 `deliverReport` to route reports for a non-live `lead`/`sub-lead` starter to the current live session of that role, updated Spec §5 restart notes, and added a test in `viewer/test/app-hub.test.js`. |
+| mechanics | blocking | Validation omits `viewer/test/app-lessons.test.js`, whose role matrix will fail for `researcher`. | upheld | Added `viewer/test/app-lessons.test.js` and its `pairs` matrix update to Spec §7. |
+| mechanics | blocking | Rare path: `/tmp` write grant in `sandboxWrapTool` overlaps worktrees when state-dir is under `/tmp`. | accepted-risk | Rare path (and moot after Decision 12 drops the researcher-only `readOnly` wrapper); recorded in Accepted Risks. |
+| mechanics | minor | `win.handle()` guard runs after multi-repo 422 and non-WSL 422; clarify precedence. | upheld | Clarified in Spec §3 and §7 that `win.handle()` preserves existing multi-repo/non-WSL 422 precedence before role 403, matching `reviewer` and `mapper`. |
+| mechanics | minor | Browser criterion names `#lessons-researchers` instead of `#behavior/lessons/researcher`. | upheld | Fixed Spec §7 to `#behavior/lessons/researcher`. |
+| mechanics | minor | `viewer/app/API.md` and `machine/API.md` route rows omit new role/403 responses. | upheld | Added `viewer/app/API.md` to Spec §2 and expanded `machine/API.md` update in Spec §3 to cover `/v1/agent/git`, `/v1/agent/win`, and `/v1/agent/screen`. |
+| mechanics | minor | Forced Codex sandbox produces wrong thread-wide Windows folder-tool skip warning. | upheld | Resolved by Decision 12 dropping the forced `sandboxed` override on Codex. |
+
+### Round 3 — 2026-12-01
+
+**Changed since Round 2:**
+- Appended Decision 12 dropping the Codex `readOnly` `sandboxWrapTool` override and forced `sandboxed` on Codex, keeping project-tool execution uniform with other tool-enabled roles (`verifier`) and recording the project-tool trust boundary in Accepted Risks.
+- Spec §1 & §5: Added live-replacement routing in `deliverReport` when `target.started_by` is a dead `lead`/`sub-lead`, and updated `lead.md` and `sub-lead.md` restart instructions.
+- Spec §2 & §3: Added `viewer/app/API.md` updates, expanded `machine/API.md` updates to cover `/v1/agent/git`, `/v1/agent/win`, and `/v1/agent/screen` 403 responses, and clarified `win.handle()` 422-before-403 precedence.
+- Spec §7: Added `viewer/test/app-lessons.test.js` and its `pairs` matrix update, removed `folder-tools-codex-sandbox.test.js`, added `deliverReport` replacement-routing test, and corrected browser hash to `#behavior/lessons/researcher`.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -226,3 +255,4 @@ Required test updates and additions:
 - 2026-12-01: Created PLAN.md after IDEA.md confirmation and MAP.md completion.
 - 2026-12-01: Settled Q1–Q3, wrote full Spec, set `status: ready-for-review`.
 - 2026-12-01: Triaged Round 1 (19 findings, all upheld) and revised Spec for Round 2.
+- 2026-12-01: Triaged Round 2 (11 findings: 8 upheld, 3 accepted-risk including 1 rare path) and revised Spec for Round 3.
