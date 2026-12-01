@@ -36,6 +36,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 9 | Supersedes 6: advancing a record replaces its package fields with the file's | A handed-off record is frozen, so the file is always the newer state; keeping the old one loses roadmap changes made while away | review-round-1 |
 | 10 | A coordinator gets its own handoff stopping point, `package`: quiet and on its branch | Coordinators skip the plan workflow, so no ordinary stage ever fits them | review-round-1 |
 | 11 | Members on another machine never block archiving the coordinator | This hub cannot act on them; an abandoned away part would otherwise lock the package forever | review-round-1 |
+| 12 | Only a member owned by this hub sets an item's outcome; carried outcomes otherwise stay | A handed-off copy archived on the old hub says nothing about the live work elsewhere | review-round-2 |
 
 ## Spec
 
@@ -43,58 +44,75 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 "This hub" below means the wheelchair app's own thread records. Handoff moves a thread
 between hubs; importing a thread id this hub already has goes to that existing record,
-whatever machine was picked (today's behaviour, unchanged).
+whatever machine was picked (today's behaviour, unchanged). A member is **owned here** when
+this hub has its record and that record is not `handed_off`.
 
 - **File format.** Export (`viewer/app/handoff.js`) writes version 4: version 3 plus two
   optional fields and one new stage. The validator keeps reading versions 1–3 exactly as
-  today; version 4 keeps v3's scoped `lessons`.
+  today; version 4 keeps v3's scoped `lessons`. In v4, `thread.slug` may be null only when
+  `stage` is `package`.
   - Coordinator (`thread.package` set): `package`, its package record (items with ids,
-    titles, scope, needs and member thread ids; rev, confirmed_rev, stopped_at,
-    finished_at), with each item's member outcome stamped at export: `merged_url` when the
-    member here has `merge_noticed_url` (or the item already has one), `archived: true` when
-    the member here is archived.
+    titles, scope, needs, member thread ids and any carried outcome; rev, confirmed_rev,
+    stopped_at, finished_at, repository). Each item's outcome is refreshed at export from a
+    member owned here: `merged_url` from its `merge_noticed_url`, `archived: true` when it is
+    archived. For a member not owned here, the item keeps whatever outcome it already
+    carries.
   - Member (`thread.package_of` set): `package_of`: `{ id, title, item, item_title,
-    scope }`, the coordinator's id and title and this member's item id, title and scope,
-    read from the coordinator here at export (title and scope may be empty if the
-    coordinator is not here).
+    scope }`. Taken from the coordinator's record here when this hub has one (even if
+    handed off); otherwise from the member's `package_of_info`.
 - **Coordinator stopping point.** A new stage `package`: a coordinator that is not
   archived, not handed off, quiet (`quietReason` is null) and on its own branch can be
-  exported, whatever its plan documents say. `stageFor` returns `package` for it; the
+  exported, whatever plan documents it has. `stageFor` returns `package` for it; the
   export button, exporter and importer all accept it. A coordinator is never given another
   stage.
+- **Coordinators without a slug.** The hub's handoff status refresh (`viewer/app/hub.js`
+  `chat`, today gated on `thread.slug`), export, import and Undo work for a coordinator with
+  no slug: they send no `slug` to the machine. The machine's handoff `status` and `inspect`
+  actions (`machine/service.js` `handoff`) accept a missing slug and then skip reading plan
+  files (plan and idea status come back empty). Validated through the Export button in the
+  browser.
 - **Import keeps the links.** The package fields are stored in the import operation
   (`handoff_op`, `viewer/app/handoff-ops.js` `operation`) with the rest of the carried
   data, so Retry applies them and Cancel leaves an existing record as it was. Applying:
   creating a record sets `package`, `package_of`, `package_item`, and keeps the carried
   coordinator title, item title and scope as `package_of_info`. Advancing an existing
-  record replaces its `package` and `package_of*` fields with the file's (Decision 9). The
-  import also stores the file's `repository` on a coordinator as `package.repository`.
-- **Undo / import makes the package catch up.** After an import or undo that leaves a
-  coordinator here, or a member here whose coordinator is here, run the package recompute
-  (`packages.js` `recompute`) for that coordinator.
+  record from a v4 file replaces its `package` and `package_of*` fields with the file's
+  (Decision 9); advancing from a v1–v3 file leaves them as they are. The import also stores
+  the file's `repository` on a coordinator as `package.repository`.
+- **Catching up.** After an import or undo that leaves a coordinator here, or a member here
+  whose coordinator is here, run the package recompute (`packages.js` `recompute`) for that
+  coordinator. Recompute saves the coordinator whenever it changes `finished_at`, whether
+  or not a lead exists to notify.
 - **Imported member's lead.** The import context given to a member's new lead includes one
   line: "Part of package <title>; your part: <item title> — <scope>", from
   `package_of_info`.
+- **Roadmap saves keep outcomes.** `package roadmap` (`packages.js`) keeps each kept item's
+  `merged_url` and `archived` along with its thread id.
 - Ids are kept by import (MAP.md), so when both sides of a link are on this hub they
   resolve with no extra step.
 
 ### S2. Parts on another machine
 
-- A link target is **on another machine** when this hub has no record of it, or its record
-  has `handed_off` set.
+- A member is **on another machine** when it is not owned here. A coordinator is on another
+  machine when this hub has no record of it or its record is handed off.
 - **Item state.** For an item whose member is on another machine: `merged` if the item has
   `merged_url`; else `archived` if the item has `archived: true`; else the new state
   `away`, shown as "On another machine" in the roadmap, sidebar and the coordinator's
   status listing. Prerequisite checks and completion use these states.
 - **Member side.** A member whose coordinator is on another machine keeps its
-  "Part of <title>" chip, from `package_of_info`, marked "on another machine" and not
-  linked. It sends no member events. In the Threads sidebar it is listed as an ordinary
-  top-level row (with that chip), since no coordinator row is here to hold it.
-- **Coordinator actions** (`packages.js` dispatch: thread, press, restart, archive, and
-  `package open` on an item that already has a thread) on an away member are refused with
-  "that part is on another machine".
-- **Merge of an away part.** The merge poller (`viewer/app/threads.js` `pollMerged`, on the
-  hub) also checks each `away` item of each coordinator here with
+  "Part of <title>" chip, marked "on another machine" and not linked; the title comes from
+  the coordinator's record here if any, else `package_of_info`. It sends no member events.
+  In the Threads sidebar: if the coordinator's record is here (handed off), the member stays
+  in that coordinator's group as today; if there is no coordinator record here, the member is
+  listed as an ordinary top-level row with that chip.
+- **Coordinator actions** (`packages.js` dispatch: thread, press, restart, archive) on a
+  member on another machine are refused with "that part is on another machine".
+  `package open` on an item that already has a thread acts only when that thread is owned
+  here and its `package_of` is this coordinator and `package_item` is that item; otherwise
+  it is refused. A coordinator never links to itself.
+- **Merge of a part on another machine.** The merge poller (`viewer/app/threads.js`
+  `pollMerged`, on the hub) also checks every item of each coordinator here whose member is
+  on another machine and which has no `merged_url`, with
   `gh pr list --repo <repository> --head wc/<member id> --state merged --json url`, where
   `<repository>` is `package.repository`. Exporting a member also sets the coordinator's
   `package.repository` (if the coordinator is here and lacks it) from the export's
@@ -102,8 +120,8 @@ whatever machine was picked (today's behaviour, unchanged).
   store its URL as the item's `merged_url`, notify the coordinator's lead as for a local
   merge, and run recompute.
 - **Archiving a coordinator** (`viewer/app/threads.js` `archive`): a member blocks it only
-  when it is here, not handed off, not archived, not merged, and its item has no
-  `merged_url`. Members on another machine never block it.
+  when it is owned here, not archived, not merged, and its item has no `merged_url`.
+  Members on another machine never block it.
 
 ### S3. Collapsed package groups are remembered
 
@@ -131,13 +149,15 @@ whatever machine was picked (today's behaviour, unchanged).
 
 ### S5. Protocol and guide
 
-- `protocol/app/coordinator.md`: rule 3 says a part on another machine cannot be acted on;
-  rule 8 (restart) leaves `away` items alone (no open, no restart offer); a new line says
-  an imported coordinator (`[wc:context import]`, stage `package`) follows rule 8.
+- `protocol/app/coordinator.md`: rule 6 says a part on another machine cannot be acted on;
+  rule 7 says members on another machine don't block archiving; rule 8 (restart) leaves
+  `away` items alone (no open, no restart offer); a new line says an imported coordinator
+  (`[wc:context import]`, stage `package`) follows rule 8.
 - `protocol/app/lead.md`, Imported threads: add stage `package` → follow
   `coordinator.md` rule 8 (one line).
 - `docs/guide/handoffs.md`: a thread in a package can be handed off on its own; its links
-  go with it; what "On another machine" means.
+  go with it; what "On another machine" means; a package thread can be handed off whenever
+  it is quiet (add it to the stopping points and the stage-matching answer).
 - `docs/guide/threads.md`: package groups in the thread list remember being collapsed, per browser.
 - `docs/guide/agents-and-models.md` (Agents tab): the "Archived packages" section.
 - Update `docs/guide/README.md` index lines for all three where its wording no longer fits
@@ -153,9 +173,15 @@ whatever machine was picked (today's behaviour, unchanged).
 ### Validation
 
 - `node --test viewer/test/app-handoff.test.js viewer/test/app-handoff-import.test.js viewer/test/app-handoff-ops.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-packages.test.js viewer/test/app-agents.test.js`
-- `npm --prefix viewer run test:browser -- app-packages.spec.js app-threads.spec.js`
+- `npm --prefix viewer run test:browser -- app-packages.spec.js app-threads.spec.js app-handoff.spec.js`
+- `bash machine/test/run.sh` (machine handoff actions without a slug)
+- Protocol edits have no suite: read the rendered `coordinator.md` and `lead.md` changes and check the imported coordinator's context leads it to rule 8 (CONTRIBUTING.md, Validation).
 - New tests cover: v4 export of a coordinator and a member; a coordinator export and import
-  at stage `package`; v1–v3 files still import; a v4 import interrupted before apply and
+  at stage `package`, including one without a slug through the Export button; v1–v3 files
+  still import, and advancing from a v3 file keeps package links; a second-hop export keeps
+  carried title, scope and outcomes; a handed-off copy's archive is not stamped; roadmap
+  save keeps outcomes; recompute saves `finished_at` with no lead; `package open` refuses
+  a thread that isn't this item's member; a v4 import interrupted before apply and
   resumed restores the links; advancing replaces package fields; away member listed
   top-level in the sidebar; archive not blocked by an away member; recompute after import; import
   restores links; away state in roadmap and chip; merged away part counted; coordinator
@@ -211,6 +237,21 @@ Accepted Risk row 1.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | coordinator.md rule 7 not updated | upheld | S5 |
+| intent | minor | Action line belongs in rule 6, not 3 | upheld | S5 |
+| intent | minor | Member staying here has no chip title | upheld | S2 member side |
+| intent | minor | Second hop drops carried values | upheld | S1 file format |
+| mechanics | blocking | Coordinator without slug can't export | upheld | S1 "Coordinators without a slug" |
+| mechanics | blocking | `package open` by carried id without membership check | downgraded minor: only a tampered file reaches it | S2 coordinator actions |
+| mechanics | major | Advancing from v1–v3 erases links | upheld | S1 import |
+| mechanics | major | Recompute doesn't save with no lead | upheld | S1 catching up |
+| mechanics | major | Roadmap save drops outcomes | upheld | S1 roadmap saves |
+| mechanics | major | Archived-away part that later merges is never polled | upheld | S2 poll every unmerged away item |
+| mechanics | major | Archive stamp from a handed-off copy | upheld | S1 owned-here rule, Decision 12 |
+| mechanics | major | Second hop loses package_of_info | downgraded minor (dup of intent 4): worst is a missing title | S1 |
+| mechanics | minor | Handed-off coordinator's members duplicated in sidebar | upheld | S2 member side |
+| mechanics | minor | Rule 7 and handoffs guide | upheld | S5 |
+| mechanics | minor | Browser spec and protocol check missing | upheld | Validation |
 
 ## Implementation Tasks
 
