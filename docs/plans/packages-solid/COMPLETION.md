@@ -2,7 +2,13 @@
 slug: packages-solid
 date: 2026-11-30
 implemented-by: "standard / gpt-6.1-terra (T1, T2, T3, T4); light / gpt-6-luna (T1b, T3b); sub-lead claude-opus-5-5 (shared helpers ownedHere and memberLink)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: verifier / gemini-4-neon
+    checks: standard / gpt-6.1-terra, light / gpt-6-luna
+  - round: 2
+    lane: verifier / gemini-4-neon
+    checks: standard / gpt-6.1-terra, light / gpt-6-luna
 ---
 
 # Completion Report — Make feature packages solid
@@ -115,3 +121,30 @@ Re-run on `4bbf7b88`:
 `npm --prefix viewer run test:browser -- app-packages.spec.js app-threads.spec.js app-handoff.spec.js`: first run 201 passed, 1 failed — `app-handoff.spec.js:21` "export reason, confirmation and filename", `desktopLayout.gap` 12.875 > 1 (measured immediately after a viewport resize on an ordinary thread). The same assertion failed transiently in T1's run before any page change (`reports/T1.md:614`). `app-handoff.spec.js` re-run three times alone: 17 passed + 1 failed (same test), 18 passed, 18 passed. Recorded as a layout-timing flake, not touched by this branch's package code; the verifier is asked to check it against the comparison commit.
 
 Pre-existing guide references that already pointed at blank or unrelated lines at the base (e.g. `docs/guide/threads.md:53`, `docs/guide/handoffs.md:45`) were shifted with the code but not rewritten.
+
+### Verification attempt 2 and full run — 2026-11-30
+
+Verification attempt 2 (gemini-4-neon) on `6d24d6ad`: PASS, 0 gaps, 0 rare paths. It also re-ran `app-handoff.spec.js:21` 15 times at the comparison commit: 6 failed on the same `desktopLayout.gap` assertion, so that flake is already on main.
+
+Full run `bash test-support/full-run.sh` on the verified commit, `summary.txt`:
+
+```text
+commit 6d24d6ad1224a3b54ff81d5bdeca4f5b88c56963
+suite viewer-browser exit 1 seconds 596
+suite viewer-node exit 0 seconds 135
+suite machine exit 0 seconds 180
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 2
+suite codex exit 0 seconds 21
+suite install exit 0 seconds 49
+suite sudo-helper exit 0 seconds 9
+```
+
+`viewer-browser` had 8 failures, 2096 passed. All 8 are already on main. `app-accounts.spec.js`, `app-asides.spec.js` and `app-hidden-tabs.spec.js` were run at the comparison commit `5da8a1e0` (tree from `git archive`, in a scratch git repo with the same `node_modules`). There they fail on the same tests with the same errors (10 failed there, counting the Chromium and Firefox runs of `:640`).
+
+| Failing test (in this full run) | Error, same at `5da8a1e0` |
+|---|---|
+| `app-accounts.spec.js:617`, `:625`, `:632` › lead waiting line (chromium and firefox) | `toHaveText(/^Waiting for GPT to refill, about \d/)` received "…about Tue 12:49 AM" (the time crossed midnight, so the day name appears) |
+| `app-asides.spec.js:51` › archiving makes all aside controls read-only (chromium) | `locator.click` timeout; `page.unrouteAll`: target closed |
+| `app-hidden-tabs.spec.js:79` › an aside poll pauses while hidden (chromium) | `locator.click` timeout, `<nav class="col-list">` intercepts pointer events |
+
