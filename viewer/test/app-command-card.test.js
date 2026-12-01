@@ -106,7 +106,7 @@ test('16 needs you follows waiting and withdrawal', () => {
 test('7 run sends command and worktree; 8 failure leaves waiting; 9 retry repeats body', async () => fixture(async (c, t, id) => {
   const { Hub } = require('../app/hub.js'); const hub = new Hub({ stateDir: c.state });
   const calls = []; hub.client.commandStart = async (machine, body) => { calls.push({ machine, body }); throw new Error('offline'); };
-  for (let i = 0; i < 2; i++) await assert.rejects(hub.press(t.id, id, { action: 'run' }), /Couldn't start it on hub: offline\. Try again\./);
+  for (let i = 0; i < 2; i++) await assert.rejects(hub.press(t.id, id, { action: 'run' }), /Couldn't start it on hub: no answer\. Try again\./);
   assert.deepEqual(calls[0], calls[1]); assert.equal((await chat(c, t, id)).state, 'waiting');
   const saved = await hub.thread(t.id);
   assert.deepEqual(calls[0], { machine: 'hub', body: { id, thread_id: t.id, command: base.command, cwd: saved.worktree } });
@@ -144,11 +144,36 @@ test('8 press failures from throw, 500, 404, invalid answer and timeout leave wa
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const client = new MachineClient({ machine: async () => ({ address: '127.0.0.1', port: server.address().port }) }); client.commandStartTimeout = 1000;
   try {
-    for (const [response, expected] of [[null, 'offline'], [{ status: 500, body: { error: 'broken' } }, 'broken'], [{ status: 404, body: { error: 'missing' } }, 'missing'], [{ status: 200, body: {} }, 'no answer'], ['timeout', 'no answer']]) {
+    for (const [response, expected] of [[null, 'no answer'], [{ status: 500, body: { error: 'broken' } }, 'broken'], [{ status: 404, body: { error: 'missing' } }, 'missing'], [{ status: 200, body: {} }, 'no answer'], ['timeout', 'no answer']]) {
       answer = response === 'timeout' ? null : response;
       hub.client.commandStart = response === null ? async () => { throw new Error('offline'); } : client.commandStart.bind(client);
       await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 502 && e.message === `Couldn't start it on hub: ${expected}. Try again.`);
       assert.equal((await chat(c, t, id)).state, 'waiting');
     }
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+}));
+
+
+test('withdrawn command press checks archive first', async () => fixture(async (c, t, id) => {
+  const { Hub } = require('../app/hub.js'); const hub = new Hub({ stateDir: c.state });
+  let saved = await hub.thread(t.id); saved.cards.find(x => x.id === id).retracted_at = 'now'; await hub.save(saved);
+  await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 422 && e.message === 'this card was withdrawn');
+  saved = await hub.thread(t.id); saved.archived = true; await hub.save(saved);
+  await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 409 && e.message === 'thread is archived');
+}));
+test('untagged connection refusal shows no answer', async () => fixture(async (c, t, id) => {
+  const { Hub } = require('../app/hub.js'); const hub = new Hub({ stateDir: c.state });
+  hub.client.commandStart = async () => { throw new Error('connect ECONNREFUSED 127.0.0.1:1'); };
+  await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 502 && e.message === "Couldn't start it on hub: no answer. Try again.");
+}));
+test('machine HTTP error detail reaches press', async () => fixture(async (c, t, id) => {
+  const { Hub } = require('../app/hub.js'); const hub = new Hub({ stateDir: c.state });
+  hub.client.passThrough = async () => ({ status: 422, body: { error: 'cwd is not an existing directory' } });
+  await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 502 && e.message === "Couldn't start it on hub: cwd is not an existing directory. Try again.");
+}));
+test('transport failure stays untagged and press shows no answer', async () => fixture(async (c, t, id) => {
+  const { Hub } = require('../app/hub.js'); const hub = new Hub({ stateDir: c.state });
+  hub.client.passThrough = async () => { throw new Error('connection reset'); };
+  await assert.rejects(hub.client.commandStart('hub', {}), e => e.message === 'connection reset' && !e.machineAnswer);
+  await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 502 && e.message === "Couldn't start it on hub: no answer. Try again.");
 }));
