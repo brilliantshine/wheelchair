@@ -139,3 +139,20 @@ Per-task reports with mutation checks: `docs/plans/feature-packages/reports/T1.m
 - Seen during the build, outside this change: `app-asides.spec.js` "archiving makes all aside controls read-only" timed out at the merge-base with main (`6388cdf1`); `app-handoff.spec.js` "export reason, confirmation and filename" failed 2 of 3 runs on the feature branch without the pages work. Not yet confirmed by a verifier.
 
 ## Remediation rounds
+
+### Remediation 1
+
+Verification attempt 1 checked `5501a6dd` and found one gap: the Agents tab's left list showed a coordinator as an ordinary lead. See `REMEDIATION-1.md`.
+
+| Gap | Fixed at (file:line) | Validated by |
+|-----|----------------------|--------------|
+| Coordinator entry shows "Coordinator", "Package" and "Package · N members" whatever its PLAN.md status | `viewer/pages/agents.js:159` | `viewer/test/app-packages.spec.js:71` (fails with the package case switched off) |
+
+`npm --prefix viewer run test:browser -- app-packages.spec.js` at the merge:
+```
+  7 passed (10.6s)
+```
+
+Lane: light gpt-6-luna (second attempt; the first attempt's test expected the fixture's lead name to be "Lead").
+
+The verifier confirmed both earlier browser failures on main at `6388cdf1` (same test, same error): `app-asides.spec.js:51` times out; `app-handoff.spec.js:21` fails intermittently on the pinned-strip gap.
