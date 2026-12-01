@@ -18,13 +18,13 @@ Source: `viewer/app/handoff.js:98`, `viewer/app/handoff.js:107`, `viewer/app/han
 
 Import a handoff from the New thread screen. Choose **Import a handoff** there, then choose a machine, project and file. The project's GitHub origin must match the file, and the branch must contain the exported work and agree with the file's stage; for a package coordinator, the stopping point is `package` rather than a plan stage.
 
-Source: `viewer/app/handoff-ops.js:107`, `viewer/pages/new.html:49`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/app/handoff-import.js:43`
+Source: `viewer/pages/new.js:917`, `viewer/pages/new.js:923`, `viewer/pages/new.html:49`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/app/handoff-import.js:43`
 
 ### What does “On another machine” mean in a package?
 
 It means that part is not owned by this app on this machine. Its package link stays visible, but the coordinator cannot act on it here. The hub checks GitHub and counts the part as finished once its pull request merges. Parts on another machine do not prevent you from archiving the coordinator.
 
-Source: `viewer/app/packages.js:12`, `viewer/app/packages.js:31`, `viewer/app/packages.js:79`, `viewer/pages/threads.js:92`, `viewer/app/threads.js:271`, `viewer/app/threads.js:645`, `viewer/app/threads.js:653`
+Source: `viewer/app/packages.js:12`, `viewer/app/packages.js:31`, `viewer/app/packages.js:79`, `viewer/pages/threads.js:117`, `viewer/pages/threads.js:118`, `viewer/app/threads.js:271`, `viewer/app/threads.js:645`, `viewer/app/threads.js:653`
 
 ### What if I already have the thread?
 
