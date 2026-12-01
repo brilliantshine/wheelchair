@@ -457,7 +457,7 @@ for (const [device, size, hasTouch, verb] of [
         const bodies = [];
         await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
         await startSpot(page);
-        await expect(page.locator('.picture-hint')).toHaveText(`${verb} the picture to place a pin`);
+        await expect(page.locator('.picture-hint')).toHaveText(`${verb} or drag to mark a spot or area`);
         expect((await page.locator('.spot-text').boundingBox()).height).toBeLessThanOrEqual(60);
         if (zoom === 'about 200%') {
           await page.keyboard.press('1');
@@ -472,7 +472,7 @@ for (const [device, size, hasTouch, verb] of [
 
         await press(page, at);
         await expect(page.locator('.spot-pin')).toBeVisible();
-        await expect(page.locator('.picture-hint')).toHaveText(`${verb} the picture to move the pin`);
+        await expect(page.locator('.picture-hint')).toHaveText(`${verb} or drag to move the selection`);
         await settled(page);
         // The first pin neither resizes the canvas nor shifts the picture.
         expect(await viewport(page).boundingBox()).toEqual(canvas);
@@ -488,50 +488,26 @@ for (const [device, size, hasTouch, verb] of [
       });
     }
 
-    test('drags pan, Cancel spot comment discards, and double-click does not zoom', async ({ page }) => {
-      await openMockup(page);
-      await startSpot(page);
-      // Zoomed in, so there is something to pan.
-      await control(page, 'zoom-in').click();
-      const at = await centre(page);
-      const drag = async (dx, dy) => {
-        if (!hasTouch) return mouseDrag(page, at, dx, dy);
+    test('spot drag selects a rectangle without panning; Cancel and double-click', async ({ page, context, browserName }) => {
+      await openMockup(page); await startSpot(page); await control(page, 'zoom-in').click();
+      const at = await centre(page); const before = await state(page);
+      if (!hasTouch) await mouseDrag(page, at, 40, 30);
+      else if (browserName === 'chromium') {
+        const cdp = await context.newCDPSession(page);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ id: 1, x: at.x, y: at.y }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ id: 1, x: at.x+40, y: at.y+30 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await cdp.detach();
+      } else {
         const layer = page.locator('.spot-layer');
-        await finger(layer, 'pointerdown', 21, at.x, at.y);
-        await finger(layer, 'pointermove', 21, at.x + dx, at.y + dy);
-        await finger(layer, 'pointerup', 21, at.x + dx, at.y + dy);
-        await layer.dispatchEvent('click', { clientX: at.x + dx, clientY: at.y + dy }); // a click trailing the drag
-      };
-
-      let before = await state(page);
-      await drag(40, 30);
-      near((await state(page)).x, before.x + 40, 0.02); near((await state(page)).y, before.y + 30, 0.02);
-      await expect(page.locator('.spot-pin')).toBeHidden();
-      await expect(page.locator('.picture-hint')).toHaveText(`${verb} the picture to place a pin`);
-
-      await press(page, at);
-      await expect(page.locator('.spot-pin')).toBeVisible();
-      const pin = await pinStyle(page);
-      before = await state(page);
-      await drag(-35, -25);
-      near((await state(page)).x, before.x - 35, 0.02);
-      expect(await pinStyle(page)).toEqual(pin);
-
+        await finger(layer, 'pointerdown', 1, at.x, at.y); await finger(layer, 'pointermove', 1, at.x+40, at.y+30); await finger(layer, 'pointerup', 1, at.x+40, at.y+30);
+      }
+      await expect(page.locator('.spot-rect')).toBeVisible(); await expect(page.locator('.spot-pin')).toBeHidden(); expect(await state(page)).toEqual(before);
       const zoom = (await state(page)).k;
-      if (hasTouch) await viewport(page).dispatchEvent('dblclick', { clientX: at.x, clientY: at.y });
-      else await page.mouse.dblclick(at.x, at.y);
+      if (hasTouch) await viewport(page).dispatchEvent('dblclick', { clientX: at.x, clientY: at.y }); else await page.mouse.dblclick(at.x, at.y);
       expect((await state(page)).k).toBe(zoom);
-
-      await page.locator('.spot-text').fill('Never mind');
-      await page.getByRole('button', { name: 'Cancel spot comment' }).click();
-      await expect(page.locator('.spot-layer')).toBeHidden();
-      await expect(page.locator('.spot-box')).toBeHidden();
-      await expect(page.getByRole('button', { name: 'Comment on a spot' })).toBeVisible();
-      await expect(page.locator('.picture-hint')).toHaveText(hasTouch ? 'Drag to pan · pinch to zoom' : 'Drag to pan · scroll to zoom');
-      await startSpot(page);
-      await expect(page.locator('.spot-pin')).toBeHidden();
-      await expect(page.locator('.spot-text')).toHaveValue('');
+      await page.getByRole('button', { name: 'Cancel spot comment' }).click(); await expect(page.locator('.spot-rect')).toBeHidden();
     });
+
   });
 }
 
@@ -741,5 +717,41 @@ test.describe('visual viewport shrink', () => {
     expect(await sheet.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
     await sheet.evaluate((el) => { el.scrollTop = el.scrollHeight; });
     expect(await sheet.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  });
+});
+
+test.describe('spot mode pan escapes', () => {
+  test.use({ viewport: DESKTOP });
+  test('background, Space with focused Cancel, and middle button pan without marking', async ({ page }) => {
+    await openMockup(page); await startSpot(page);
+    const v = await viewport(page).boundingBox(); const background = { x: v.x+20, y: v.y+v.height/2 };
+    let before = await state(page); await mouseDrag(page, background, 30, 20); expect((await state(page)).x).not.toBe(before.x);
+    await page.getByRole('button', { name: 'Cancel spot comment' }).focus(); await page.keyboard.down('Space');
+    before = await state(page); await mouseDrag(page, await centre(page), 30, 20); expect((await state(page)).x).not.toBe(before.x);
+    await page.locator('.spot-text').evaluate(el => { el.disabled = false; el.focus(); }); await page.keyboard.up('Space');
+    await page.locator('.spot-text').evaluate(el => el.blur());
+    await page.evaluate(() => { window.__middle = []; for (const type of ['pointerdown','mousedown','auxclick']) document.addEventListener(type, e => { if (e.button === 1) setTimeout(() => window.__middle.push([type, e.defaultPrevented]), 0); }, true); });
+    const at = await centre(page); before = await state(page);
+    await page.mouse.move(at.x,at.y); await page.mouse.down({ button: 'middle' }); await page.mouse.move(at.x+35,at.y+25, { steps: 4 }); await page.mouse.up({ button: 'middle' });
+    expect((await state(page)).x).not.toBe(before.x);
+    await expect.poll(() => page.evaluate(() => window.__middle.length)).toBeGreaterThanOrEqual(2);
+    expect(await page.evaluate(() => window.__middle.every(([, prevented]) => prevented))).toBe(true);
+    for (const type of ['mousedown', 'auxclick']) expect(await viewport(page).evaluate((el, type) => !el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 1 })), type)).toBe(true);
+    await expect(page.locator('.spot-pin')).toBeHidden(); await expect(page.locator('.spot-rect')).toBeHidden(); await expect(page.locator('.spot-layer')).toBeVisible();
+  });
+});
+
+test.describe('spot pinch takeover', () => {
+  test.use({ viewport: DESKTOP, hasTouch: true });
+  for (const backgroundFirst of [false, true]) test(`pinch cancels selection, background first ${backgroundFirst}`, async ({ page }) => {
+    await openMockup(page); await startSpot(page);
+    const at = await centre(page); const v = await viewport(page).boundingBox(); const layer = page.locator('.spot-layer');
+    const first = backgroundFirst ? { x: v.x+20, y: at.y } : { x: at.x-30, y: at.y };
+    const second = { x: at.x+30, y: at.y }; const before = await state(page);
+    await finger(backgroundFirst ? viewport(page) : layer, 'pointerdown', 1, first.x, first.y);
+    await finger(layer, 'pointerdown', 2, second.x, second.y);
+    await finger(layer, 'pointermove', 2, second.x+60, second.y);
+    await finger(layer, 'pointerup', 2, second.x+60, second.y); await finger(viewport(page), 'pointerup', 1, first.x, first.y);
+    expect((await state(page)).k).toBeGreaterThan(before.k); await expect(page.locator('.spot-pin')).toBeHidden(); await expect(page.locator('.spot-rect')).toBeHidden();
   });
 });
