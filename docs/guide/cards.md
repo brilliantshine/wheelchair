@@ -6,7 +6,7 @@ A card is a panel in a thread, the conversation and work for one request. It sho
 
 Cards can ask a question, offer planning, request approval or help, show progress, or report done and check steps. **Your idea so far** collects your idea; the deferred list shows items saved for a follow-up or skipped in a proof of concept. You can also see pictures, diagrams, files, follow-up stubs, merged notices and lessons. A stub saves a starting point for another thread; a lesson is guidance saved for agents. A result passed between agents is not shown as a card.
 
-Source: `protocol/app/cards.md:134`, `protocol/app/cards-lead.md:242`, `protocol/app/cards.md:127`, `protocol/app/cards-lead.md:186`, `protocol/app/cards-lead.md:230`, `protocol/app/cards-lead.md:191`, `protocol/app/cards.md:46`, `protocol/app/cards.md:55`, `protocol/app/cards.md:68`, `protocol/app/cards-lead.md:23`, `protocol/app/cards-lead.md:41`
+Source: `protocol/app/cards.md:134`, `protocol/app/cards-lead.md:242`, `protocol/app/cards.md:127`, `protocol/app/cards-lead.md:186`, `protocol/app/cards-lead.md:230`, `protocol/app/cards-lead.md:191`, `protocol/app/cards.md:46`, `protocol/app/cards.md:55`, `protocol/app/cards.md:69`, `protocol/app/cards-lead.md:23`, `protocol/app/cards-lead.md:41`
 
 ### How do I answer a question?
 
@@ -24,19 +24,19 @@ Source: `protocol/app/cards-lead.md:75`, `protocol/app/cards-lead.md:79`, `proto
 
 **Needs you** points to work waiting for your attention, including a needs card when something is stuck or needs your decision. A lead's needs card offers **Keep going** and **Talk about it**. You can dismiss system needs cards except a permission or startup hold while its session is still held.
 
-Source: `viewer/pages/nav.js:100`, `protocol/app/cards-lead.md:88`, `protocol/app/cards-lead.md:117`, `protocol/app/cards.md:76`
+Source: `viewer/pages/nav.js:100`, `protocol/app/cards-lead.md:88`, `protocol/app/cards-lead.md:117`, `protocol/app/cards.md:77`
 
 ### What are sudo reach and permit cards?
 
 These cards ask you to decide whether to run a root command, allow a lead to talk to a lead in another project, or allow a thread to push its fix to someone else's pull request, a proposed change for review. 
 
-Source: `protocol/app/cards-lead.md:262`, `protocol/app/cards-lead.md:306`, `protocol/app/cards-lead.md:327`
+Source: `protocol/app/cards-lead.md:262`, `protocol/app/cards-lead.md:306`, `protocol/app/cards-lead.md:347`
 
 ### What does choice for you mean on the progress line?
 
 It means a choice is waiting for you. The line also shows build, plan review or verification progress. Pinned cards stay at the top until replaced by a new card of the same kind; an approval also unpins when **Start building** is accepted or the card is retracted.
 
-Source: `protocol/app/cards.md:91`, `protocol/app/cards.md:101`, `protocol/app/cards.md:70`, `protocol/app/cards.md:73`
+Source: `protocol/app/cards.md:91`, `protocol/app/cards.md:101`, `protocol/app/cards.md:70`, `protocol/app/cards.md:74`
 
 ### What do done check and merged cards tell me?
 
