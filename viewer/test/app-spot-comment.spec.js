@@ -583,7 +583,8 @@ test('inline drag clamps edges and switching selection preserves the draft', asy
   const bodies = []; await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
   await page.getByRole('button', { name: 'Comment on a spot' }).click();
   await dragInline(page, [0.5, 0.5], [-0.02, 0.3]);
-  await expect(page.locator('.spot-rect')).toBeVisible(); await page.locator('.spot-text').fill('Draft');
+  await expect(page.locator('.spot-rect')).toBeVisible();
+  expect(await page.locator('.spot-rect').evaluate(n => n.style.left)).toBe('0%'); await page.locator('.spot-text').fill('Draft');
   await tapAt(page, 0.5, 0.5); await expect(page.locator('.spot-pin')).toBeVisible(); await expect(page.locator('.spot-text')).toHaveValue('Draft');
   await dragInline(page, [0.2, 0.2], [1.02, 0.8]); await expect(page.locator('.spot-rect')).toBeVisible(); await expect(page.locator('.spot-text')).toHaveValue('Draft');
   await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
@@ -592,12 +593,14 @@ test('inline drag clamps edges and switching selection preserves the draft', asy
 
 test('threshold, release without move, and return to start', async ({ page }) => {
   const { made } = await seed(); await open(page, made); await page.getByRole('button', { name: 'Comment on a spot' }).click();
-  const point = await tapAt(page, 0.4, 0.4); await page.locator('.spot-text').fill('Threshold');
+  await tapAt(page, 0.4, 0.4); await page.locator('.spot-text').fill('Threshold');
+  const bodies = []; await page.route('**/messages', async route => { bodies.push(route.request().postDataJSON()); await route.continue(); });
   const r = await page.locator('.spot-layer').boundingBox(); const x = Math.round(r.x+r.width*0.4), y = Math.round(r.y+r.height*0.4);
   await page.mouse.move(x,y); await page.mouse.down(); await page.mouse.move(x+3,y); await page.mouse.up();
   await expect(page.locator('.spot-pin')).toBeVisible(); await expect(page.locator('.spot-rect')).toBeHidden();
   await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
-  await expect(page.locator('#chat .human').last()).toContainText('Threshold');
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0].text).toMatch(/at x=\d+, y=\d+: Threshold$/);
   await page.getByRole('button', { name: 'Comment on a spot' }).click();
   const layer = page.locator('.spot-layer');
   await layer.dispatchEvent('pointerdown', { pointerId: 42, pointerType: 'mouse', button: 0, buttons: 1, clientX: x, clientY: y });

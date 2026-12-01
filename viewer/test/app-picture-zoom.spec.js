@@ -749,6 +749,7 @@ test.describe('spot pinch takeover', () => {
     const first = backgroundFirst ? { x: v.x+20, y: at.y } : { x: at.x-30, y: at.y };
     const second = { x: at.x+30, y: at.y }; const before = await state(page);
     await finger(backgroundFirst ? viewport(page) : layer, 'pointerdown', 1, first.x, first.y);
+    if (!backgroundFirst) { await finger(layer, 'pointermove', 1, first.x-10, first.y-10); await expect(page.locator('.spot-rect')).toBeVisible(); }
     await finger(layer, 'pointerdown', 2, second.x, second.y);
     await finger(layer, 'pointermove', 2, second.x+60, second.y);
     await finger(layer, 'pointerup', 2, second.x+60, second.y); await finger(viewport(page), 'pointerup', 1, first.x, first.y);
