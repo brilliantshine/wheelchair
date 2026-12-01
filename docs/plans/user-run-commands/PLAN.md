@@ -410,7 +410,7 @@ Write these tests and run:
 | T3 | Thread page: card render, Run second tap, states, press bubble (S6, S5 bubble) — after T2 | `viewer/pages/thread.js`, its styles, `viewer/test/app-command-card.spec.js`, `viewer/test/firefox-specs.js` | standard / claude-sonnet-5-5 | wc-5c13a5f8ac5b-worker-6 | `npm --prefix viewer run test:browser -- app-command-card.spec.js` | done |
 | T4 | Role files and user guide (S8) | `protocol/app/{lead,worker,sub-lead,assistant,project-lead}.md`, `docs/guide/` | standard / gpt-6.1-terra (asked claude; hub placed it on gpt) | wc-5c13a5f8ac5b-worker-3 | `node --test viewer/test/protocol-rules.test.js`; rendered read-through | done |
 | T1b | Runner hardening found in T1's read: group signalling never throws (EPERM), bad env numbers fall back, missing start-order and 400 tests | `machine/lib/commands.js`, `machine/test/commands.test.js` | light / gpt-6-luna | wc-5c13a5f8ac5b-worker-5 | `bash machine/test/run.sh machine/test/commands.test.js` | done |
-| T5 | Guide `Source:` references into code and card docs after T1–T4 merge, Needs-you lists, sub-lead `asks: true`, assistant refusal quotes (S8) | `docs/guide/`, one line each in `protocol/app/sub-lead.md` and `protocol/app/assistant.md` | standard / gpt-6.1-terra | wc-5c13a5f8ac5b-worker-7 | `node --test viewer/test/protocol-rules.test.js`; pasted `sed -n` per reference | in progress |
+| T5 | Guide `Source:` references into code and card docs after T1–T4 merge, Needs-you lists, sub-lead `asks: true`, assistant refusal quotes (S8) | `docs/guide/`, one line each in `protocol/app/sub-lead.md` and `protocol/app/assistant.md` | standard / gpt-6.1-terra | wc-5c13a5f8ac5b-worker-7 | `node --test viewer/test/protocol-rules.test.js`; pasted `sed -n` per reference | done |
 
 ## Log
 
@@ -450,3 +450,6 @@ Build accepted: approval 0b0440f8-1d78-4e9c-9804-7b96d6dd63ac
 - 2026-12-01 — Choice: T3, viewer/pages/thread.js: any state other than waiting/running/ran/declined renders as Failed, with "no reason given" when reason is empty (not reported).
 - 2026-12-01 — Choice: T3, viewer/pages/thread.js: the output block wraps long lines and scrolls vertically (max 320px) rather than scrolling sideways (not reported; seen in the screenshot).
 - 2026-12-01 — T3 accepted (band: bigger-scout): re-run — command, sudo and needs specs 38/38 (Chromium and Firefox), app-command-card.test.js 15/15. Scout found no deviation from S6.
+- 2026-12-01 — Choice: T5, docs/guide/sudo.md and docs/guide/threads.md: added Source references beyond the four named (views.js:148 for Needs you, more thread.js / threads.js / cards-lead.md lines).
+- 2026-12-01 — Choice: T5, docs/guide/assistant-and-project-lead.md: added Run a command wording with no new Source line.
+- 2026-12-01 — T5 accepted (band: scout): first pass left several thread.js references unshifted, marked pre-existing although their base lines supported the claim; sent back by message with the list, fixed in 148be9eb. Sub-lead spot-checked 4 moved refs (base text = new text) and re-ran protocol-rules 52/52. Also added the `lib/commands.js` row to machine/AGENTS.md at my request.
