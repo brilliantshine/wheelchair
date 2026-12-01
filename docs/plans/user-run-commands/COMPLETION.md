@@ -2,7 +2,31 @@
 slug: user-run-commands
 date: 2026-12-01
 implemented-by: "standard / gpt-6.1-terra (T1, T2, T4, T5); standard / claude-sonnet-5-5 (T3); light / gpt-6-luna (T1b); sub-lead claude-opus-5-5"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude-opus-5-5 (FAIL)
+    checks: gpt-6.1-terra, gpt-6-luna, claude-sonnet-5-5
+  - round: 1
+    lane: gpt-6.2-sol (FAIL)
+    checks: gpt-6.1-terra, gpt-6-luna, claude-sonnet-5-5
+  - round: 2
+    lane: claude-opus-5-5 (FAIL)
+    checks: gpt-6.1-terra
+  - round: 2
+    lane: gpt-6.2-sol (FAIL)
+    checks: gpt-6.1-terra
+  - round: 3
+    lane: claude-opus-5-5 (PASS)
+    checks: gpt-6.1-terra
+  - round: 3
+    lane: gpt-6.2-sol (FAIL; gap deferred)
+    checks: gpt-6.1-terra
+  - round: 4
+    lane: claude-opus-5-5 (PASS)
+    checks: all lanes
+  - round: 4
+    lane: gpt-6.2-sol (PASS)
+    checks: all lanes
 ---
 
 # Completion Report — Let an agent ask Collin to run an ordinary command
@@ -135,4 +159,28 @@ Verifiers: claude-opus-5-5 (FAIL), gpt-6.2-sol (FAIL). Both confirmed Remediatio
 | 2 retract refusal text named only sudo as checked by state | names sudo and command | `protocol/app/cards-lead.md:418-419` | read |
 
 Lane: R4 standard / gpt-6.1-terra. Docs-only change; code and tests unchanged since attempt 2.
+
+### Attempts 3 and 4, and the full run
+
+Attempt 3 (`d0934d98`): claude PASS; gpt FAIL on one new gap (a press on a withdrawn command card answers 422 instead of S3's 409 or the assistant's 403). The lead deferred it (PLAN.md Deferred row 4, source verification); all-deferred re-check used. Attempt 4 (`509dcc1e`, plan-only change): claude PASS, gpt PASS.
+
+Full run on the verified commit (`bash test-support/full-run.sh`):
+
+```
+commit 509dcc1eee5871ccda8f2a35c2d1fa8ffaf3fc04
+suite viewer-browser exit 1 seconds 601
+suite viewer-node exit 0 seconds 137
+suite machine exit 0 seconds 183
+suite test-support exit 0 seconds 38
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 50
+suite sudo-helper exit 0 seconds 9
+```
+
+The two `viewer-browser` failures are already on main. Each fails alone with the same error at the comparison commit `4d190c5e` (run from a `git archive` copy): a 30 s click timeout because `<nav class="col-list" aria-label="Threads">` intercepts pointer events:
+- `test/app-asides.spec.js:51` archiving makes all aside controls read-only and hides creation controls
+- `test/app-hidden-tabs.spec.js:79` an aside poll pauses while hidden, and a closed aside is not polled on show
+
+The rest of the browser suite: 2120 passed, 43 skipped.
 
