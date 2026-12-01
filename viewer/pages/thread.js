@@ -39,8 +39,9 @@
     msgEl.style.overflowY = '';
     if (!msgEl.value) return;
     const cs = getComputedStyle(msgEl);
+    const max = parseFloat(cs.maxHeight);
+    if (!max) return;
     const min = parseFloat(cs.minHeight) || 0;
-    const max = parseFloat(cs.maxHeight) || 120;
     const border = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
     const content = msgEl.scrollHeight + border;
     const next = Math.min(max, Math.max(min, content));

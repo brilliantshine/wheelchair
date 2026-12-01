@@ -140,6 +140,13 @@ test.describe('thread page layout', () => {
     const comp = await page.locator('#composer').boundingBox();
     expect(Math.abs((comp.y + comp.height) - 844)).toBeLessThanOrEqual(1);
     await noSideScroll(page);
+
+    // At desktop width, the regular composer stays at its two-row height without auto-growing.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const d1 = await msg.boundingBox();
+    await msg.fill('line one\nline two\nline three');
+    const d2 = await msg.boundingBox();
+    expect(Math.round(d2.height)).toBe(Math.round(d1.height));
   });
 
   test('desktop: threads bar starts slightly wider and resizes within bounds with the mouse', async ({ page }) => {
