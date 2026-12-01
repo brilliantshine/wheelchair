@@ -1,6 +1,6 @@
 ---
 slug: pr-ci-wait
-status: approved
+status: implementing
 created: 2026-12-01
 ---
 
