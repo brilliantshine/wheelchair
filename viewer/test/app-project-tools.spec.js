@@ -41,7 +41,7 @@ const readBody = (over = {}) => ({
 
 // Stubs the picker and /project-tools/*; `replies` queues [status, body] for save/remove-key.
 async function stub(page, { read = readBody(), replies = [], gate = null, unity = [], unityGate = null, winStatus = null, keyStatus = null } = {}) {
-  const calls = { read: [], save: [], remove: [], unity: [], status: [], statusAt: [], keyStatus: [] };
+  const calls = { read: [], save: [], remove: [], unity: [], builtinPrep: [], legacyUnityPrep: [], status: [], statusAt: [], keyStatus: [] };
   await page.route('**/wheelchair/api/sessions', route => route.fulfill({ json: [{ machine: 'hub', hub: true, reachable: true, sessions: [] }] }));
   let latest = typeof read === 'object' ? read : readBody();
   await page.route('**/wheelchair/api/new-thread*', (route) => route.fulfill({ json: {
@@ -63,7 +63,7 @@ async function stub(page, { read = readBody(), replies = [], gate = null, unity 
       if (Array.isArray(out)) return out[1] === null ? route.abort() : route.fulfill({ status: out[0], json: out[1] });
       return route.fulfill({ json: out || { wsl: true, status } });
     }
-    if (kind === 'unity-prep' || kind === 'builtin-prep') { calls.unity.push(body); if (unityGate && !body.poll) await unityGate; const out = unity.shift() || { command: 'uvx' }; if (Array.isArray(out)) return out[1] === null ? route.abort() : route.fulfill({ status: out[0], json: out[1] }); return route.fulfill({ json: { ...out, ...(out.command ? { entry: { command: out.command, args: ['--from', 'mcpforunityserver', 'mcp-for-unity', '--transport', 'stdio'] } } : {}) } }); }
+    if (kind === 'unity-prep' || kind === 'builtin-prep') { calls.unity.push(body); (kind === 'builtin-prep' ? calls.builtinPrep : calls.legacyUnityPrep).push(body); if (unityGate && !body.poll) await unityGate; const out = unity.shift() || { command: 'uvx' }; if (Array.isArray(out)) return out[1] === null ? route.abort() : route.fulfill({ status: out[0], json: out[1] }); return route.fulfill({ json: { ...out, ...(out.command ? { entry: { command: out.command, args: ['--from', 'mcpforunityserver', 'mcp-for-unity', '--transport', 'stdio'] } } : {}) } }); }
     (kind === 'save' ? calls.save : calls.remove).push(body);
     if (gate) await gate;
     const [status, json] = replies.shift() || [200, { outcome: 'saved', key_revision: 1, keys: ['API_KEY'], warnings: [] }];
@@ -1671,13 +1671,27 @@ test('prep locks save and repeat add, and repaints without fetch', async ({ page
   let release; const unityGate = new Promise(resolve => { release = resolve; });
   try {
     const calls = await open(page, { unityGate });
-    await page.locator('#pt-browse-builtin').click();
+    await tool(page, 'db').getByRole('button', { name: 'Remove db' }).click();
+    await page.getByRole('button', { name: 'Yes, remove db' }).click();
+    await expect(page.locator('#pt-save')).toBeEnabled();
+    const browse = page.locator('#pt-browse-builtin');
+    await browse.focus();
+    await page.keyboard.press('Enter');
+    await expect(browse).toHaveAttribute('aria-expanded', 'true');
+    await expect(browse).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(browse).toHaveAttribute('aria-expanded', 'false');
+    await expect(browse).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(browse).toHaveAttribute('aria-expanded', 'true');
     await page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true }).click();
     await expect(page.locator('#pt-save')).toBeDisabled();
     await expect(page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
-    expect(calls.unity).toHaveLength(1);
+    expect(calls.builtinPrep).toHaveLength(1);
+    expect(calls.legacyUnityPrep).toHaveLength(0);
     release();
     await expect(tool(page, 'unity')).toContainText('Wheelchair');
+    await expect(page.locator('#pt-save')).toBeEnabled();
     await expect(page.locator('.pt-catalog').getByRole('button', { name: 'Added' })).toBeDisabled();
   } finally { release(); }
 });

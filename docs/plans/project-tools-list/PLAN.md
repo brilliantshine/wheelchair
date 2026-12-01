@@ -34,6 +34,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 7 | Watch List #1 settled: `machine/lib/win-prompt.js` detects Unity via `args.includes('mcp-for-unity')`; built-in MCP for Unity continues to write the exact same `args` array so launch-time Unity prompts keep working unchanged. | Verified against `machine/lib/win-prompt.js:8`. | defaulted |
 | 8 | Watch List #2 settled: update `docs/guide/projects-and-tools.md`, `docs/guide/README.md`, `viewer/AGENTS.md`, and `machine/AGENTS.md` in the same change per `CONTRIBUTING.md`. | Required by repo law when user-facing behavior or file ownership changes. | defaulted |
 | 9 | Reserve existing folder-tool names alongside `.mcp.json` keys when auto-allocating a built-in server name (`unity`, `unity-2`, ...). | Prevents adding a built-in server from silently shadowing an existing project or shared folder tool with the same name. | review-round-1 |
+| 10 | Keep `Runs on Windows` in the server card body below URL/headers rather than moving it into the card header. | Preserves the existing help line and live Windows status block underneath the checkbox cleanly. | user |
 
 ## Spec
 

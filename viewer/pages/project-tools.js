@@ -339,7 +339,11 @@
         paintWaiting();
       }
       if (editable) {
-        els.actions = h('div', { class: 'actions' });
+        els.addBtn = button('Add custom tool', () => openForm(null), { id: 'pt-add' });
+        els.browseChevron = h('span', { 'aria-hidden': 'true', text: ' ⌄' });
+        els.browseBtn = h('button', { type: 'button', id: 'pt-browse-builtin', 'aria-expanded': 'false' }, 'Browse wheelchair tools', els.browseChevron);
+        els.browseBtn.addEventListener('click', () => { catalogOpen = !catalogOpen; paintCatalog(); });
+        els.actions = h('div', { class: 'actions' }, els.addBtn, els.browseBtn);
         els.catalog = h('div', {});
         section.append(els.actions, els.catalog);
       }
@@ -408,12 +412,12 @@
       const rows = state.read.folder_tools?.rows || [];
       const cards = rows.map(row => {
         const goodScript = !row.key_missing && row.status === 'ok' && row.kind === 'script';
+        const hint = row.note ? row.note + ' · To add or change a folder tool, ask in a thread.' : 'To add or change a folder tool, ask in a thread.';
         return h('div', { class: 'pt-tool' },
           h('div', { class: 'pt-tool-head' }, h('h3', { text: row.name }), h('span', { class: 'pt-chip source', text: row.source === 'project' ? 'This project' : 'Shared' }), row.kind && h('span', { class: 'pt-chip', text: row.kind }), goodScript && h('span', { class: 'pt-chip pt-folder-good', text: 'Working' })),
           !row.key_missing && !goodScript && h('p', { class: 'pt-warn', text: row.status === 'ok' ? "server tools don't work on Kimi or Pi" : row.reason }),
-          row.note && h('p', { class: 'hint', text: row.note }),
           (row.key_lines || []).map(line => h('p', { class: row.key_missing ? 'pt-warn' : 'hint', text: line })),
-          h('p', { class: 'hint', text: 'To add or change a folder tool, ask in a thread.' }));
+          h('p', { class: 'hint', text: hint }));
       });
       const names = editableTools() ? Object.keys(state.tools) : [];
       const kids = [...(state.read.folder_tools?.notes || []).map(text => h('p', { class: 'hint', text })), ...cards, ...names.map(toolCard)];
@@ -423,7 +427,10 @@
     function paintTools() { paintActiveTools(); paintCatalog(); }
     function paintCatalog() {
       if (destroyed || !els.catalog) return;
-      els.actions.replaceChildren(button('Add custom tool', () => openForm(null), { id: 'pt-add', disabled: state.loading }), button('Browse wheelchair tools', () => { catalogOpen = !catalogOpen; paintCatalog(); }, { id: 'pt-browse-builtin', 'aria-expanded': String(catalogOpen), disabled: state.loading }));
+      els.addBtn.disabled = state.loading;
+      els.browseBtn.disabled = state.loading;
+      els.browseBtn.setAttribute('aria-expanded', String(catalogOpen));
+      els.browseChevron.textContent = catalogOpen ? ' ⌃' : ' ⌄';
       if (!catalogOpen) { els.catalog.replaceChildren(); return; }
       const items = builtins();
       const panel = h('div', { class: 'pt-catalog' }, h('div', { class: 'pt-catalog-head' }, h('h3', { text: 'Tools from wheelchair' }), h('span', { class: 'hint', text: items.length + (items.length === 1 ? ' tool' : ' tools') })));
