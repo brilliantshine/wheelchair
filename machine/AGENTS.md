@@ -51,7 +51,8 @@ agents own neither tmux nor the machine secret.
 | `lib/shared-tools.js` | Refreshes, pins and cleans shared tool copies. |
 | `templates/tools/` | Script and server tool templates. |
 | `lib/project-mcp.js` | Reads project MCP servers (including the `wheelchair.windows` marks) and exposes shared document and entry validation. |
-| `lib/project-tools.js` | Reads and saves project tools and manages stored keys through GitHub PRs. |
+| `lib/builtin-tools.js` | Built-in wheelchair tools catalog and `POST /v1/project-tools/builtin-prep` dispatch. |
+| `lib/project-tools.js` | Reads and saves project tools, returns `builtin_tools`, and manages stored keys through GitHub PRs. |
 | `lib/project-keys.js` | Shared project key references, identity, storage and launch selection. |
 | `lib/shared-keys.js` | Machine-local shared key storage. |
 | `lib/shared-keys-page.js` | Shared key listing, validation and changes. |

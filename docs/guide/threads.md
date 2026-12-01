@@ -6,7 +6,7 @@ A thread is a place to describe work and follow it through to a pull request, a 
 
 A thread has its own worktree, a separate checkout of the project, and branch, a separate line of changes. Choose a project and machine and describe your request. A project with several repositories has a checkout for each; see [multi-repo projects](multi-repo.md).
 
-Source: `machine/service.js:772`, `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:42`, `protocol/app/repo-law.md:3`
+Source: `machine/service.js:777`, `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:42`, `protocol/app/repo-law.md:3`
 
 ### How does the lead choose between a small fix and a planned feature?
 
@@ -28,7 +28,7 @@ Select text in a lead's message and choose **Ask about this**, **Say it simpler*
 
 On screens narrower than 900px, the header's **⋯** menu holds **Open in terminal**, **Verification**, **Agents**, **Export** and **Archive** when available. An amber dot marks the menu when Verification is Quick or Skip. The header's **Files** button opens a scrollable sheet. On desktop, the actions stay inline and Files stays in the right-hand sidebar.
 
-A project's **Work** tab lists features by stage; **Settings** holds its verification default and Project tools, and the project page lists machines. **Agents** lists sessions and opens their browser terminals. See [projects and tools](projects-and-tools.md) and [agents](agents-and-models.md).
+A project's **Work** tab lists features by stage; **Settings** holds its verification default and Tools, and the project page lists machines. **Agents** lists sessions and opens their browser terminals. See [projects and tools](projects-and-tools.md) and [agents](agents-and-models.md).
 
 Source: `viewer/pages/nav.js:100`, `viewer/pages/projects.js:16`, `viewer/app/views.js:147`, `viewer/app/views.js:148`, `viewer/pages/thread.js:1852`, `viewer/pages/thread.js:1793`, `viewer/pages/thread.js:376`, `viewer/pages/thread.js:381`, `viewer/pages/thread.js:441`, `viewer/pages/thread.js:448`, `viewer/pages/thread.js:451`, `viewer/pages/thread.js:462`, `viewer/pages/thread.js:474`, `viewer/pages/thread.js:603`, `viewer/pages/thread.html:72`, `viewer/pages/thread.css:256`, `viewer/pages/thread.css:258`, `viewer/pages/thread.css:281`, `viewer/pages/thread.css:320`, `viewer/pages/aside.js:63`, `viewer/pages/aside.js:68`, `viewer/pages/aside.js:84`, `viewer/pages/aside.js:96`, `viewer/pages/thread.js:806`, `viewer/pages/projects.html:36`, `viewer/pages/projects.html:43`, `viewer/pages/agents.js:160`, `viewer/pages/agents.js:178`, `viewer/pages/agents.js:272`, `viewer/pages/agents.js:34`, `viewer/pages/projects.html:87`, `viewer/pages/projects.js:275`
 
@@ -58,4 +58,4 @@ Source: `protocol/app/mapper.md:43`, `protocol/app/mapper.md:61`, `protocol/app/
 
 When the lead is no longer live and the thread is eligible, **Restart lead** starts a replacement that picks up from the plan files and thread context. **Archive** stops the thread’s sessions and removes it from active lists. For ordinary worktrees, it attempts to commit changes, including a merge in progress, then removes the worktree if clean. It keeps worktrees with a rebase in progress or where a commit, status check or removal fails. Stopping a verifier force-removes its separate checkout without committing changes. A pending session or rebase can prevent archive from finishing; retry after resolving it.
 
-Source: `viewer/pages/thread.js:954`, `viewer/pages/thread.js:947`, `protocol/app/lead.md:1109`, `viewer/pages/thread.js:474`, `viewer/app/threads.js:292`, `viewer/app/threads.js:294`, `viewer/app/threads.js:307`, `viewer/app/threads.js:320`, `viewer/app/threads.js:327`, `viewer/pages/threads.js:162`, `viewer/app/views.js:35`, `machine/service.js:1720`, `machine/service.js:1722`, `machine/service.js:1725`, `machine/service.js:1780`, `machine/service.js:1802`, `machine/service.js:1805`, `machine/service.js:1809`, `machine/service.js:1814`, `machine/service.js:1817`, `machine/service.js:1820`
+Source: `viewer/pages/thread.js:970`, `viewer/pages/thread.js:902`, `protocol/app/lead.md:1109`, `viewer/pages/thread.js:490`, `viewer/app/threads.js:292`, `viewer/app/threads.js:294`, `viewer/app/threads.js:307`, `viewer/app/threads.js:320`, `viewer/app/threads.js:327`, `viewer/pages/threads.js:162`, `viewer/app/views.js:35`, `machine/service.js:1725`, `machine/service.js:1727`, `machine/service.js:1730`, `machine/service.js:1785`, `machine/service.js:1807`, `machine/service.js:1810`, `machine/service.js:1814`, `machine/service.js:1819`, `machine/service.js:1822`, `machine/service.js:1825`

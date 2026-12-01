@@ -170,3 +170,15 @@ test('key status and shared key routes inject the chosen machine configuration w
   ctx.machine.sharedKeysReplies.read = { status: 200, raw: 'invalid' };
   assert.equal((await api(ctx, '/shared-keys/read', { method: 'POST', body: {} })).status, 504);
 });
+
+test('built-in preparation forwards to the selected machine and returns its response', async () => {
+  let args, status, body;
+  const reply = { status: 409, body: { error: 'busy' } };
+  const hub = { client: { passThrough: async (...value) => { args = value; return reply; } } };
+  const request = Readable.from([Buffer.from(JSON.stringify({ machine: 'remote', id: 'unity', path: '/project', poll: true }))]);
+  request.method = 'POST';
+  const response = { writeHead(value) { status = value; }, end(value) { body = JSON.parse(value); } };
+  await handle(hub, request, response, new URL('http://localhost/wheelchair/api/project-tools/builtin-prep'), false);
+  assert.deepEqual(args, ['remote', '/v1/project-tools/builtin-prep', 'POST', { id: 'unity', path: '/project', poll: true }, 120_000]);
+  assert.equal(status, reply.status); assert.deepEqual(body, reply.body);
+});
