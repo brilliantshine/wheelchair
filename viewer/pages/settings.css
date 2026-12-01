@@ -688,6 +688,7 @@ button.danger { color: var(--bad-text); }
 .pt-catalog p { margin: 2px 0; overflow-wrap: anywhere; }
 @media (max-width: 600px) {
   .pt-catalog-row { align-items: flex-start; flex-direction: column; }
+  .pt-tools-section > .actions { align-items: stretch; }
   .pt-tools-section > .actions button { flex: 1; min-height: 38px; }
   .pt-tool-actions { width: 100%; margin: 4px 0 0; }
   .pt-tool-actions button { min-height: 30px; }
