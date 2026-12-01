@@ -15,14 +15,6 @@ get buried as this file grows. **Map:** `MAP.md` and `docs/maps/user-command-sur
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Overlap with 4a43351700e5 (Make the Run a command card solid): Both threads change the Run a command card states, presses, machine runner, UI, protocol and guide
-- **Context:** Thread `4a43351700e5` ("Make the Run a command card solid", currently in `planning`) is adding Stop/cancel with a `cancelled` state, live output while running, waiting-card expiry, and fixing the withdrawn-press error order in `viewer/app/threads.js`. This thread adds the unconfirmed-start recovery state and archive safety across the same files (`viewer/app/{cards,threads,routes,views,handoff}.js`, `machine/lib/commands.js`, `viewer/pages/thread.js`, `protocol/app/cards-lead.md`, `docs/guide/sudo.md`).
-- **Options:**
-  - Keep the plan as it is (both threads keep their separate scopes; whichever merges second rebases on the first)
-  - Change it: leave the Run-card start-recovery changes out of this plan (keep only archive safety; start-recovery can come back later as a follow-up)
-  - Change it: leave the shared Run a command card files out of this plan (it can come back later as a follow-up)
-- **Recommendation:** Keep the plan as it is — the two scopes are complementary (normal-use features vs. lost-reply & archive safety) and do not duplicate each other.
-
 ### Q1: How should Collin get out of the unconfirmed-start state if he no longer wants to run the command?
 - **Context:** When pressing **Run** loses the machine's answer (network drop, timeout, or 5xx), the card enters an unconfirmed-start (`starting`) state so a running command cannot be silently declined. If the machine comes back later—or stays offline—Collin may want to retry or may want to give up without running it.
 - **Options:**
@@ -50,6 +42,7 @@ Log and is deleted from here.
 | 1 | Plan mode is thorough | Collin picked Thorough on the mode card | user |
 | 2 | No designer mockup: the unconfirmed-start state reuses the existing Run a command card layout and button row | Trivial visible change; matches Decision 8 in `user-run-commands` | defaulted |
 | 3 | Definitive machine refusals on start (non-5xx HTTP errors such as 400, 401, 403, 404, 422) move the card from `starting` to `failed` with the machine's error rather than leaving it stuck retrying | Only a lost reply, timeout, or 5xx is ambiguous; a clear 4xx means the machine did not start the command | defaulted |
+| 4 | Overlap with 4a43351700e5: keep lost-reply recovery and archive safety in this plan; 4a43351700e5 is not doing lost-reply recovery or archive safety (it is doing Stop/cancel, live output, waiting-card expiry, and withdrawn-press error order on the same Run a command files) (overlap card 89a28513-4d78-4fb8-8b5e-5d168bb1f6b3) | Collin picked "Keep the plan as it is"; the two scopes are complementary and whichever merges second rebases on the first | user |
 
 ## Spec
 
