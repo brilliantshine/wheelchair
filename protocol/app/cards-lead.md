@@ -319,6 +319,26 @@ What reaches you, once per card (the output follows `ran` on the next lines):
 
 The password is never in any of these.
 
+### `command`
+
+Ask the user to run an ordinary command. Only a lead posts it.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `command` | string | yes | The exact shell command; at most 4096 UTF-8 bytes, no NUL |
+| `does` | string | yes | What it does |
+| `why` | string | yes | Why it is needed |
+
+The user sees the command, what it does and why, with **Run** (requiring a second tap),
+**Decline** and **Talk about it**. The states are `waiting`, `running`, `ran` (with exit
+code and output), `declined` and `failed` (with reason and any partial output). It is not
+pinned and may be retracted while waiting. The command must not need typing, must finish
+within 10 minutes, and anything it leaves running in its own process group is killed when it ends.
+
+What reaches you is `[card <id>] ran: exit <n>` followed by output, `[card <id>] declined`,
+`[card <id>] run failed: <reason>` followed by any output, or `[card <id>] talk about: command request`.
+Output and reason are made terminal-safe before they reach you.
+
 ### `reach`
 
 Asks the user to let this thread's lead talk to the lead of a thread in another project. Only a lead posts it.
@@ -393,7 +413,7 @@ Only a lead may retract, and any lead of the thread may retract an earlier lead'
 The hub checks these refusals in order (422):
 
 1. `no such card in this thread`: missing, in another thread, or replaced.
-2. `only a question, offer, approval, needs, sudo, deferred, reach or permit card can be retracted`.
+2. `only a question, offer, approval, needs, sudo, command, deferred, reach or permit card can be retracted`.
 3. `a system needs card closes itself` (the user can dismiss it unless its live session is still held).
 4. `card is already answered`: including a previous retraction, resolution or press; sudo
    cards are checked by state instead.
