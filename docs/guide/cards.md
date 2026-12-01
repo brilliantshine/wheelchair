@@ -24,7 +24,7 @@ Source: `protocol/app/cards-lead.md:75`, `protocol/app/cards-lead.md:79`, `proto
 
 **Needs you** points to work waiting for your attention, including a needs card when something is stuck or needs your decision. A lead's needs card offers **Keep going** and **Talk about it**. You can dismiss system needs cards except a permission or startup hold while its session is still held.
 
-Source: `viewer/pages/nav.js:100`, `protocol/app/cards-lead.md:88`, `protocol/app/cards-lead.md:117`, `protocol/app/cards.md:75`
+Source: `viewer/pages/nav.js:100`, `protocol/app/cards-lead.md:88`, `protocol/app/cards-lead.md:117`, `protocol/app/cards.md:76`
 
 ### What are sudo reach and permit cards?
 
@@ -36,7 +36,7 @@ Source: `protocol/app/cards-lead.md:262`, `protocol/app/cards-lead.md:306`, `pro
 
 It means a choice is waiting for you. The line also shows build, plan review or verification progress. Pinned cards stay at the top until replaced by a new card of the same kind; an approval also unpins when **Start building** is accepted or the card is retracted.
 
-Source: `protocol/app/cards.md:91`, `protocol/app/cards.md:101`, `protocol/app/cards.md:70`, `protocol/app/cards.md:72`
+Source: `protocol/app/cards.md:91`, `protocol/app/cards.md:101`, `protocol/app/cards.md:70`, `protocol/app/cards.md:73`
 
 ### What do done check and merged cards tell me?
 

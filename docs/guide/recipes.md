@@ -30,7 +30,7 @@ Source: `viewer/pages/new.html:113`, `viewer/pages/new.js:59`, `protocol/app/rep
 
 Hand it off: export a handoff at a quiet stopping point, then choose **Import a handoff** on the other machine or account and select the machine, project and file. The project must match the GitHub origin and its branch must contain the exported work. Multi-repo threads cannot be exported. See [handoff timing](handoffs.md#when-can-i-export-a-thread) and [importing a handoff](handoffs.md#how-do-i-import-a-handoff).
 
-Source: `viewer/app/handoff.js:91`, `viewer/app/handoff.js:100`, `viewer/app/handoff.js:159`, `viewer/pages/new.html:49`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/pages/new.html:19`
+Source: `viewer/app/handoff.js:92`, `viewer/app/handoff.js:101`, `viewer/app/handoff.js:161`, `viewer/pages/new.html:49`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/pages/new.html:19`
 
 ### How do I see where things stand across projects?
 
