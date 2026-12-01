@@ -1,6 +1,6 @@
 ---
 slug: thread-header-menu
-status: ready-for-review
+status: approved
 created: 2026-12-01
 ---
 
@@ -34,6 +34,22 @@ get buried as this file grows.
 
 ## Spec
 
+```mermaid
+flowchart TD
+  A[User opens a thread on a narrow screen] --> B[Compact sticky header: Back, title, Files, menu button]
+  B --> C{Which control is tapped?}
+  C -- "Menu button" --> D[Close Files sheet if open]
+  D --> E[Show floating action popover below header]
+  E --> F{Action inside menu}
+  F -- "Verification / Archive / Export" --> G[Keep menu open for save or inline confirmation]
+  F -- "Open in terminal / Agents / Escape / outside tap" --> H[Close menu and clear pending confirmations]
+  C -- "Files button" --> I{Aside panel open?}
+  I -- "Yes" --> J[Keep aside active; do not open sheet]
+  I -- "No" --> K[Close action menu and open scrollable Files modal sheet]
+  K --> L[Trap focus and lock background scroll]
+  L -- "Close, backdrop tap, Escape, or file link" --> M[Close sheet, restore focus and chat scroll position]
+```
+
 ### Mockups
 
 - `docs/plans/thread-header-menu/artifacts/mockup-phone-header-closed-v2.html` — Phone thread header (compact, menu closed, `Files` button without count, amber verification dot on menu button), `390×844`
@@ -52,10 +68,10 @@ get buried as this file grows.
   - `.thread-head` uses `flex-wrap: nowrap; align-items: center; gap: 8px; padding: 8px 12px;` (removing the old `.head-actions { display: contents; }` / `order` wrapping rules and `.title-block { flex: 1 1 55%; }`).
   - Left: Back link (`a.back`, `‹`, `aria-label="Back to threads"`, `flex: none`).
   - Middle (`.title-block`, `flex: 1 1 0; min-width: 0;`):
-    - `.thread-title-line`: Thread `h1` (on phone, truncated to one line with `min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;`, matching `mockup-phone-header-closed-v2.html`, so long titles never wrap and inflate header height; chips/badges stay `flex: none`), live lead chip (`a.lead-chip` or `span.lead-chip`), `Package` badge, `Part of ...` package parent chip. On phones (`!wideScreen.matches`), `renderHead()` also places the `stub` badge, `archived` badge, and single-repo `Pull request #N` link (`prLink`) in `.thread-title-line` so they stay visible without opening the menu. On desktop (`wideScreen.matches`), `renderHead()` keeps those three items at the start of `.head-actions` and keeps `h1` wrapping unchanged.
+    - `.thread-title-line`: Thread `h1` (on phone, truncated to one line with `min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;`, matching `mockup-phone-header-closed-v2.html`, so long titles never wrap and inflate header height). `.thread-title-line` keeps `flex-wrap: wrap` so secondary chips (lead chip, `Package` badge, `Part of ...` chip with `max-width: 100%; overflow: hidden; text-overflow: ellipsis;`, and on phone `stub` badge, `archived` badge, and single-repo `Pull request #N` link) wrap neatly inside `.title-block` when multiple are present without pushing `.head-phone-controls` off-screen or causing horizontal overflow. On desktop (`wideScreen.matches`), `renderHead()` keeps `stub`, `archived`, and single-repo `Pull request #N` at the start of `.head-actions` and keeps `h1` wrapping unchanged.
     - `.meta`: Single swipeable mono line (`white-space: nowrap; overflow-x: auto; scrollbar-width: none;`) as today.
     - `.mr-chips`: Multi-repo chips when present, as today.
-  - Right (`.head-phone-controls`, `flex: none; display: flex; align-items: center; gap: 6px;` at `max-width: 899px`; `display: none` at `min-width: 900px`):
+  - Right (`.head-phone-controls`, `flex: none; display: flex; align-items: center; gap: 6px;` at `max-width: 899px`; `display: none` at `min-width: 900px`; intentional accessibility sizing: `#files-toggle` and `#head-menu-toggle` use `44px` minimum touch targets rather than the mockup's `36–38px` button height, with compact padding so closed `#head` stays `<= 90px`):
     - **`Files` button (`#files-toggle`)**: Persistent `<button type="button" id="files-toggle" class="btn small" aria-controls="files-sheet" aria-expanded="false">` mounted inside `.head-phone-controls` (removing the old `#head-files` wrapper row below `#head` from `viewer/pages/thread.html`).
       - Hidden (`hidden = true`) when `filesCount() === 0 && !phoneCopy` (and always hidden on `special(t)` threads via existing CSS + `mountCopy()`).
       - Visible text is always `Files` (no count).
@@ -88,7 +104,7 @@ get buried as this file grows.
   - Pressing `Escape` while `menuOpen` is true calls `setMenuOpen(false)` and returns focus to `#head-menu-toggle`.
   - Clicking a navigation link inside `#head-menu` (`Open in terminal`, `Agents`) calls `setMenuOpen(false)`.
   - Clicking `Export`, `Archive`, `Cancel`, or changing `#verification` keeps `menuOpen = true` so inline confirmations, optimistic Verification saving, and `.verify-error` remain visible in-place. If a Verification save fails on phone (`!wideScreen.matches`) after the user closed the menu, `setVerification()` reopens the menu (`setMenuOpen(true)`) so `.verify-error` (`role="alert"`) is visible.
-  - Confirming `Archive` (`doArchive()` success) sets `menuOpen = false; archiveAsk = false; sigs.head = null; renderHead();` before `await poll()`, removing confirmation markup immediately on both phone and desktop without touching `mergedArchiveAsk`. Confirming `Export` download closes `menuOpen` (`setMenuOpen(false)`).
+  - Confirming `Archive` (`doArchive()` success) sets `menuOpen = false; archiveAsk = false; exportAsk = false; sigs.head = null; renderHead();` before `await poll()`, removing confirmation markup immediately on both phone and desktop without touching `mergedArchiveAsk`. Confirming `Export` download closes `menuOpen` (`setMenuOpen(false)`).
   - `#export-reason` remains in `.chat-wrap` below `#pinned` as before (so desktop and existing handoff/multi-repo assertions hold).
 
 ### 4. Scrollable phone Files overlay sheet (`#files-sheet` / `#files-panel` at `max-width: 899px`)
@@ -122,7 +138,7 @@ get buried as this file grows.
   - Because `#files-sheet` is a full-viewport modal above `#head`, `#files-toggle` and `#head-menu-toggle` are covered while it is open; users dismiss the sheet via `#files-close`, clicking `.files-sheet-backdrop`, pressing `Escape`, or clicking a link inside `#files-panel`.
   - **Aside mutual exclusion**: `setPanel(true)` returns without opening if `#aside-panel` is currently open (`!asidePanel.hidden` or `document.body.classList.contains('aside-open')`), preventing `#files-sheet` from marking an open `#aside-panel` (inside `.shell`) `inert` while the aside covers the sheet.
   - **Closed-to-open transition only**: `setPanel(open)` checks `const wasOpen = !filesSheet.hidden;` and exits if there is no state change (`open === wasOpen`, when `open` is true and `filesPanel.children.length > 0`). On closed→open only: call `setMenuOpen(false)`, unhide `#files-sheet`, add `body.files-sheet-open`, set `filesToggle.setAttribute('aria-expanded', 'true')`, mark `#app-nav`, `.shell`, and any `.wc-asst-float` element `inert = true`, move focus to `#files-close`, and call `copyFresh()`.
-  - **Keyboard focus trap & live-redraw focus preservation**: while `#files-sheet` is open, `Tab` and `Shift+Tab` wrap within focusable elements inside `.files-sheet-dialog`. Before `fillFiles(filesPanel)` or `renderCopy()` replaces DOM nodes inside `#files-panel`, if `filesSheet.contains(document.activeElement)`, record a stable focus key (link `href` for file links, or `data-copy-action` / button text for copy buttons) and restore focus to the matching control after rebuild — falling back to `#files-close` if that control disappeared.
+  - **Keyboard focus trap & live-redraw focus preservation**: while `#files-sheet` is open, `Tab` and `Shift+Tab` wrap within focusable elements inside `.files-sheet-dialog`. Before `fillFiles(filesPanel)` or `renderCopy()` replaces DOM nodes inside `#files-panel`, if `filesSheet.contains(document.activeElement)`, record a stable focus key (link `href` for file links, or a unique `data-copy-key` attribute on copy buttons combining action and saved commit `ref` where applicable, e.g. `delete:<ref>`) and restore focus to the matching control after rebuild — falling back to `#files-close` if that control disappeared.
   - **Escape precedence**: bind the `Escape` handler on `document` (so it works even if focus moved), handling `Escape` only when `!filesSheet.hidden` and no higher overlay (`.wc-asst-panel:not([hidden])`, `#aside-panel:not([hidden])`) is open, calling `ev.stopPropagation()` and `setPanel(false)`.
   - **Closing (`setPanel(false)`)**: clears `inert` on `#app-nav`, `.shell`, and `.wc-asst-float`, removes `body.files-sheet-open`, hides `#files-sheet`, sets `filesToggle.setAttribute('aria-expanded', 'false')`, and restores focus to `#files-toggle` whenever `!wideScreen.matches && !filesToggle.hidden` (including close button, backdrop click, Escape, and download links that stay on the page; when closed due to resize to desktop or empty files, focus is not left on hidden content). Closing preserves the chat's `window.scrollY`.
   - **`mountCopy()` reconciliation**: `mountCopy()` updates `#files-toggle`'s visibility, `needs-you` class/dot, and `aria-label`, and calls `setPanel(false)` only when `filesCount() === 0 && !phoneCopy`; it never calls `setPanel(true)`, never calls `copyFresh()`, and never moves focus when the sheet is already open.
@@ -134,7 +150,7 @@ get buried as this file grows.
 - **Surviving open `<select>` and Verification saves**:
   - **Defer background poll redraw while `#verification` is focused (pointer-safe flush)**: in `render()`, if `#head`'s signature changed while `document.activeElement && document.activeElement.id === 'verification'` and `!verifySaving`, set `headDirty = true` and skip rebuilding `#head` so a background poll never destroys an open native `<select>` picker. Track `pointerDownInHead` (`true` on `headEl` `pointerdown`, cleared after `window` `pointerup`/`pointercancel` on the next tick via `setTimeout(..., 0)`): on `#verification` `blur`, flush `headDirty` immediately only when `!pointerDownInHead`; if a pointer interaction inside `#head` caused the blur (e.g. clicking `Archive`, `Export`, or a nav link), wait until `pointerup`/`pointercancel`'s post-click tick to flush `headDirty` if still dirty, so the clicked control is never destroyed between `pointerdown` and `click`.
   - **Restore focus across `setVerification()`**: before `verifySaving = true`, record `verifyRefocus = (document.activeElement && document.activeElement.id === 'verification')`. On the `verifySaving = true` redraw (where `#verification` becomes disabled and unfocusable), move focus to the temporary visible target `#head-menu` (`tabindex="-1"`, visible both inline on desktop and when `menuOpen` on phone; fallback to `#head-menu-toggle` only if `!wideScreen.matches && !menuOpen`). When `setVerification()` finishes and re-enables `#verification`, restore focus to `#verification` **only if `verifyRefocus` is true, `!select.disabled`, and `document.activeElement` is still that temporary target** (then clear `verifyRefocus`). If the user moved focus anywhere else (inside or outside `#head`), focus is not stolen.
-- **General focus restoration in `renderHead()`**: before clearing `headEl.textContent = ''`, record a stable `data-head-focus` key from `document.activeElement` if it is inside `headEl` (`menu-toggle`, `files-toggle`, `verification`, `terminal`, `agents`, `export`, `export-confirm`, `export-cancel`, `archive`, `archive-confirm`, `archive-cancel`); after rebuilding `#head`, restore focus to the matching focusable element (or fallback to `#head-menu` / `#head-menu-toggle` when `menuOpen` is true and the previous control was replaced, e.g. `Export` → `Confirm`, or `Archive` → `Confirm archive`).
+- **General focus restoration in `renderHead()`**: before clearing `headEl.textContent = ''`, record a stable `data-head-focus` key from `document.activeElement` if it is inside `headEl` (`head-menu`, `menu-toggle`, `files-toggle`, `verification`, `terminal`, `agents`, `export`, `export-confirm`, `export-cancel`, `archive`, `archive-confirm`, `archive-cancel`); after rebuilding `#head`, restore focus to the matching focusable element (or fallback to `#head-menu` / `#head-menu-toggle` when `menuOpen` is true and the previous control was replaced, e.g. `Export` → `Confirm`, or `Archive` → `Confirm archive`).
 
 ### 6. Edge cases & boundaries
 
@@ -189,6 +205,9 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js \
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Sub-second race where a background 2s poll changes `headSig` in the ~50ms window between `pointerdown`/`blur` on `#verification` and `click` on another header control. | Rare path (`realism.md`): requires a poll signature change to land inside the sub-second pointerdown-to-click window; normal deferred blur/pointerup flush handles the common case. | 3 |
+| Sub-second race where a user backs out of an aside mid-creation-request and opens `#files-sheet` before the delayed aside response returns. | Rare path (`realism.md`): requires canceling an aside mid-request and opening Files in the exact sub-second window before the local response finishes. | 3 |
+| Sub-second race where a user changes Verification, closes `#head-menu`, and opens `#files-sheet` or the assistant popup before a local `PUT /verification` failure returns. | Rare path (`realism.md`): requires three sequential actions inside the sub-second window of a failing local verification request. | 3 |
 
 ## Check Once Built
 
@@ -251,7 +270,7 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js \
 
 ### Round 3 — 2026-12-01
 
-**Lanes:** pending launch.
+**Lanes:** `claude / claude-opus-5-5` (intent); `gpt / gpt-6.2-sol` (mechanics); cross-family: yes.
 
 **Changed since Round 2:**
 - §2: Single-line ellipsis truncation on phone `.thread-head h1` matching mockup (`320px` long-title height check).
@@ -262,6 +281,14 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js \
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | `.thread-title-line` wrapping rule when PR link / `Part of ...` / `stub` / `archived` badges appear on `320–390px` wasn't spelled out. | downgraded | Worst outcome is secondary badges wrapping cleanly inside `.title-block` without horizontal overflow (existing `flex-wrap: wrap` in `thread.css:11`); clarified in §2 that `h1` truncates to one line while secondary chips wrap neatly and `Part of ...` truncates with ellipsis. |
+| intent | minor | 44px touch targets on `#files-toggle` and `#head-menu-toggle` are taller than the mockup's 36–38px buttons. | upheld | Noted in §2 as an intentional accessibility sizing difference while keeping closed `#head <= 90px`. |
+| mechanics | major | Sub-second race where a poll lands between `blur` and `click` on another header control, or `pointerup` flushes while `#verification` stays focused. | accepted-risk | Rare path (`realism.md`): sub-second poll-between-blur-and-click race recorded in Accepted Risks. |
+| mechanics | major | Files focus restoration using button text `"Delete"` can move focus to the first saved commit's Delete button when multiple saved commits exist. | downgraded | Worst outcome is focus landing on the first Delete button rather than the second during a live refresh (no work lost); tightened §4 to use unique `data-copy-key` (action + saved `ref`). |
+| mechanics | major | Backing out of an aside mid-creation-request and opening Files before the delayed aside response returns can reopen the aside inside the inert shell. | accepted-risk | Rare path (`realism.md`): sub-second race between two user actions and an in-flight request; recorded in Accepted Risks. |
+| mechanics | major | Failed Verification save reopening `#head-menu` after user closed menu and opened Files or assistant popup in the same sub-second window. | accepted-risk | Rare path (`realism.md`): three actions in a sub-second local request window; recorded in Accepted Risks. |
+| mechanics | major | Confirming Archive while Export confirmation is also open simultaneously leaves `exportAsk` set if the menu is reopened on the archived thread. | downgraded | Requires opening both confirmations simultaneously and worst outcome is a no-op prompt on an archived thread; fixed in §3 so `doArchive()` also clears `exportAsk = false`. |
+| mechanics | minor | `#head-menu` needs a `data-head-focus="head-menu"` key so a poll redraw during `verifySaving` preserves focus on `#head-menu`. | upheld | Added `head-menu` to the `data-head-focus` list in §5. |
 
 ## Prior Work
 
@@ -279,3 +306,4 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js \
 - 2026-12-01: Settled Q1 (phones/narrow screens only), Q2 (all 5 actions in menu + Files in header), Files label/scrollable overlay sheet, and Q3 (agreed v2 phone mockups + scrollable Files sheet). Stopped designer. Ran `session leads` before `ready-for-review` (no overlapping active threads). Set `status: ready-for-review`.
 - 2026-12-01: Triaged Round 1 review (intent + mechanics, 17 upheld findings) and updated Spec, Decision Log (Decision 8), and Review Rounds for Round 2.
 - 2026-12-01: Triaged Round 2 review (intent + mechanics, 11 upheld findings) and updated Spec and Review Rounds for Round 3.
+- 2026-12-01: Triaged Round 3 review (clean: 0 upheld blocking/major; 3 rare-path Accepted Risks, 3 downgraded+fixed, 2 minor fixed), added Spec Mermaid diagram, and set `status: approved`.
