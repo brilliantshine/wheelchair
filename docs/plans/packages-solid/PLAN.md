@@ -355,3 +355,4 @@ Validation additions; Decision 12.
 - 2026-11-30 — Choice: R1, app-packages.spec.js: existing away-row and Agents assertions narrowed with `hasText` filters, since the fixture now has several rows that are not on this machine.
 - 2026-11-30 — R1: worker reported "none" for choices; I listed 1 from the scout's read of the diff.
 - 2026-11-30 — R1 accepted (band: scout): no-record rows show Merged/Archived after away, matching the member branch; test fails on the old line.
+- 2026-11-30 — Verification attempt 2 (gemini-4-neon) PASS on 6d24d6ad, 0 rare paths. Full run on 6d24d6ad: all suites exit 0 except viewer-browser (8 failures, all reproduced with the same errors at the comparison commit 5da8a1e0, so they are already on main).
