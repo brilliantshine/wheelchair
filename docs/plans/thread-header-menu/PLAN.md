@@ -335,3 +335,7 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js \
 - 2026-12-01 — Choice: R2-2, `viewer/test/app-thread-header-menu.spec.js`: Used the existing chat response override for the PR URL and marked the seeded session live for the lead chip.
 - 2026-12-01 — Choice: R2-2, `viewer/test/app-thread-header-menu.spec.js`: Positioned the focused file link two pixels above the panel bottom and asserted its initial position before redraw.
 - 2026-12-01 — R2-2 accepted (band: scout): merged `wc-a5a94c94455a-w12` (`407c15c88`), independently re-verified 52/52 Chromium + Firefox tests passing in `viewer/test/app-thread-header-menu.spec.js`.
+- 2026-12-01 — Choice: R3-1, `viewer/pages/thread.css`: Kept the brief's padding values (`6px 10px`) and did not add a Package-only override for the 93px case.
+- 2026-12-01 — Choice: R3-1, `viewer/pages/thread.css`: Kept `h1` at line 264's flex rule unchanged, since the required widths were met.
+- 2026-12-01 — R3-1 accepted (band: scout): merged `wc-a5a94c94455a-w13` (`0e3307027`), verified `node --check viewer/pages/thread.js` and 92 passed / 4 skipped + Chromium/Firefox probes.
+- 2026-12-01 — R3-2 accepted (band: scout): merged `wc-a5a94c94455a-w14` (`8bdb892d4`), independently re-verified 56/56 Chromium + Firefox tests passing in `viewer/test/app-thread-header-menu.spec.js`.
