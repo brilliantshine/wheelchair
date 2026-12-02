@@ -329,11 +329,13 @@ Targeted commands covering all touched areas (whole-suite / full run is handled 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | S1: Machine runner live output while running | `machine/lib/commands.js`, `machine/test/commands.test.js` | standard / gpt-6.1-terra | wc-4a43351700e5-worker | `node --test machine/test/commands.test.js machine/test/name-guard.test.js` | done |
-| T2 | S2 + S3 backend: Hub command state machine, live output, expiry, settings API, withdrawn press ordering, chat bubble stripping | `connectors/hub-common.js`, `viewer/app/{cards,threads,settings,routes,hub}.js`, `viewer/test/app-command-card.test.js`, `viewer/test/app-settings.test.js` | standard / gpt-6.1-terra | wc-4a43351700e5-worker-2 | `node --test viewer/test/app-command-card.test.js viewer/test/app-settings.test.js` | in progress |
-| T3 | S4: Thread UI live output, scroll preservation, and Expired state | `viewer/pages/thread.js`, `viewer/test/app-command-card.spec.js` | standard | — | `npm --prefix viewer run test:browser -- app-command-card.spec.js` | not started |
-| T4 | S3.1 UI: Settings → Threads Command card expiry control & live refresh | `viewer/pages/settings.js`, `viewer/test/app-settings.spec.js` | standard | — | `npm --prefix viewer run test:browser -- app-settings.spec.js` | not started |
+| T2 | S2 + S3 backend: Hub command state machine, live output, expiry, settings API, withdrawn press ordering, chat bubble stripping | `connectors/hub-common.js`, `viewer/app/{cards,threads,settings,routes,hub}.js`, `viewer/test/app-command-card.test.js`, `viewer/test/app-settings.test.js` | standard / gpt-6.1-terra | wc-4a43351700e5-worker-2 | `node --test viewer/test/app-command-card.test.js viewer/test/app-settings.test.js` | done |
+| T3 | S4: Thread UI live output, scroll preservation, and Expired state | `viewer/pages/thread.js`, `viewer/test/app-command-card.spec.js` | standard / gpt-6.1-terra | wc-4a43351700e5-worker-3 | `npm --prefix viewer run test:browser -- app-command-card.spec.js` | in progress |
+| T4 | S3.1 UI: Settings → Threads Command card expiry control & live refresh | `viewer/pages/settings.js`, `viewer/test/app-settings.spec.js` | standard / gpt-6.1-terra | wc-4a43351700e5-worker-4 | `npm --prefix viewer run test:browser -- app-settings.spec.js` | in progress |
 | T5 | S5: Protocol, API docs, User Guide updates, and script-driven `Source:` citation remap across `docs/guide/` | `protocol/app/{cards-lead,lead,cards}.md`, `viewer/app/API.md`, `docs/guide/*.md` | standard | — | Protocol & guide review + `Source:` line check | not started |
 
 ## Log
 - 2026-12-01 — Dispatched T1 (wc-4a43351700e5-worker) and T2 (wc-4a43351700e5-worker-2).
 - 2026-12-01 — T1 accepted (band: scout): merged wc-4a43351700e5-w1 (079082413); 27/27 tests passed; no unrequested choices.
+- 2026-12-01 — T2 accepted (band: scout): merged wc-4a43351700e5-w2 (0fbd45499); 62/62 tests passed; no unrequested choices.
+- 2026-12-01 — Dispatched T3 (wc-4a43351700e5-worker-3) and T4 (wc-4a43351700e5-worker-4).
