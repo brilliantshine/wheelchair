@@ -1138,8 +1138,8 @@ test.describe('threads sidebar controls', () => {
       await signIn(other, ctx); await openList(other);
       await expect(group(other, 'proj-alpha').locator('.group-toggle')).toHaveAttribute('aria-expanded', 'true');
       await group(page, 'proj-alpha').locator('.group-toggle').click();
-      await page.locator('#list-sort').selectOption('project');
       await expect(group(other, 'proj-alpha').locator('.group-toggle')).toHaveAttribute('aria-expanded', 'false');
+      await page.locator('#list-sort').selectOption('project');
       await expect(other.locator('#list-sort')).toHaveValue('project');
     } finally { await other.close(); }
   });
