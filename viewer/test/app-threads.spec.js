@@ -1212,9 +1212,10 @@ test.describe('threads sidebar controls', () => {
 
   test('5: polling preserves search value and focus', async ({ page }) => {
     await make('project', 'Poll target'); await openList(page);
+    await expect(page.locator('#list .title', { hasText: 'Poll target' })).toBeVisible();
     const search = page.locator('#list-search'); await search.fill('Poll');
-    const response = page.waitForResponse(r => r.url().includes('/threads?view=list') && r.status() === 200, { timeout: 15000 });
-    await (await response).finished();
+    await make('project', 'Poll refreshed');
+    await expect(page.locator('#list .title', { hasText: 'Poll refreshed' })).toBeVisible({ timeout: 15000 });
     await expect(search).toHaveValue('Poll'); await expect(search).toBeFocused();
   });
 
