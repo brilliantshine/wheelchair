@@ -25,7 +25,7 @@ class CommandRequests {
     this.timeout = options.timeoutMs ?? positiveFinite(process.env.WHEELCHAIR_COMMAND_TIMEOUT_MS || 600000, 600000);
     this.grace = options.killGraceMs ?? positiveFinite(process.env.WHEELCHAIR_COMMAND_KILL_GRACE_MS || 10000, 10000);
     this.drain = options.drainWaitMs ?? 2000;
-    this.entries = {}; this.finished = []; this.lock = Promise.resolve();
+    this.entries = {}; this.finished = []; this.active = new Map(); this.lock = Promise.resolve();
   }
   async load() {
     const data = await this.readJson(this.file, {});
@@ -62,6 +62,7 @@ class CommandRequests {
       finished.push({ id, ...Object.fromEntries(['state', 'exit_code', 'reason'].filter(k => k in result).map(k => [k, result[k]])) });
       if (finished.length > 500) finished.splice(0, finished.length - 500);
     });
+    this.active.delete(id);
   }
   async start(input) {
     return this.change(async (entries, finished) => {
@@ -108,6 +109,7 @@ class CommandRequests {
     try { child = spawn('/bin/sh', ['-c', 'exec 2>&1\n' + input.command], { cwd: input.cwd, stdio: ['ignore', 'pipe', 'ignore'], detached: true, env }); }
     catch (error) { await this.finish(input.id, { state: 'failed', reason: error.message }); return; }
     let first = Buffer.alloc(0), last = Buffer.alloc(0), total = 0, timedOut = false, settled = false;
+    this.active.set(input.id, { snapshot: () => ({ output: Buffer.concat([first, last]).toString('utf8'), truncated: total > first.length + last.length, bytes: total }), lastSentBytes: 0 });
     const collect = chunk => { total += chunk.length; const take = Math.min(chunk.length, 32768 - first.length); first = Buffer.concat([first, chunk.subarray(0, take)]); last = Buffer.concat([last, chunk.subarray(take)]).subarray(-32768); };
     child.stdout.on('data', collect);
     const closed = new Promise(resolve => child.once('close', resolve));
@@ -131,7 +133,18 @@ class CommandRequests {
     this.ticking = true;
     try {
       for (const [id, entry] of Object.entries(this.entries)) {
-        if (entry.state === 'running' || entry.acked) continue;
+        if (entry.state === 'running') {
+          const active = this.active.get(id);
+          if (!active) continue;
+          const snap = active.snapshot();
+          if (snap.bytes <= active.lastSentBytes) continue;
+          try {
+            const response = await this.requestJson(`${this.service.config.hub_url.replace(/\/$/, '')}/api/machine/command-outcome`, 'POST', { 'x-wheelchair-machine-secret': await this.service.secret() }, { id, thread_id: entry.thread_id, state: 'running', output: snap.output, truncated: snap.truncated, delivery_id: `${id}:running:${snap.bytes}` });
+            if (response.status >= 200 && response.status < 300) active.lastSentBytes = snap.bytes;
+          } catch { /* retry on next tick */ }
+          continue;
+        }
+        if (entry.acked) continue;
         const result = resultOf(entry);
         const delivery_id = crypto.createHash('sha256').update(`${id}:${entry.state}`).digest('hex');
         try {

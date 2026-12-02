@@ -115,7 +115,7 @@ class Hub {
     this.asideTimer = setInterval(() => { if (this.closed) return; launch('asidePromise', () => this.allThreads().then((threads) => Promise.all([...threads.filter(require('./asides.js').needsPump).map((t) => require('./asides.js').pump(this, t.id, { fromTimer: true })), ...threads.filter((t) => t.pending_cancels?.length).map((t) => require('./asides.js').sweepCancels(this, t.id))]))); }, 2000);
     this.pollTimer = setInterval(() => { if (this.closed) return; launch('pollPromise', () => this.pollDead()); }, 10_000);
     this.queueRetryTimer = setInterval(() => { if (this.closed) return; launch('queueRetryPromise', () => this.retryQueues().then(() => require('./quiet.js').checkQuiet(this))); }, this.queueRetryInterval);
-    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.all([this.pollWaiting(), this.pollMerged(), sessions.retryWaiting(this), sessions.releaseLimits(this), autoUpdate.flushPending(this)])); }, 60_000);
+    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.all([this.pollWaiting(), this.expireCommands(), this.pollMerged(), sessions.retryWaiting(this), sessions.releaseLimits(this), autoUpdate.flushPending(this)])); }, 60_000);
     this.updateTimer = setInterval(() => { if (this.closed) return; launch('updatePromise', () => autoUpdate.periodicTick(this)); }, this.updateCheckInterval);
     this.transcriptTimer = setInterval(() => { if (this.closed) return; launch('transcriptPromise', () => this.pruneTranscripts()); }, 60_000);
     this.usageTimer = setInterval(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, this.usagePollInterval ?? 60_000);
@@ -125,6 +125,7 @@ class Hub {
     if (this.closed) return;
     launch('mergePollPromise', () => this.pollMerged());
     await this.pollWaiting();
+    await this.expireCommands();
     await sessions.retryWaiting(this);
   }
 
@@ -315,6 +316,24 @@ class Hub {
   archivedDocument(id, file) { return threads.archivedDocument(this, id, file); }
   dismiss(id, cardId) { return this.withThread(id, () => threads.dismiss(this, id, cardId)); }
   press(id, cardId, input, by) { return this.withThread(id, () => threads.press(this, id, cardId, input, by)); }
+  async expireCommands(now = Date.now()) {
+    const settings = require('./settings.js');
+    const expiry = (await settings.load(this)).command_expiry_minutes;
+    if (expiry === 0) return;
+    for (const t of await this.allThreads()) {
+      if (t.archived || handoff.frozen(this, t) || !(t.cards || []).some(card => cards.isCommandExpired(card, expiry, now))) continue;
+      await this.withThread(t.id, async () => {
+        const thread = await this.thread(t.id);
+        if (thread.archived || handoff.frozen(this, thread)) return;
+        for (const card of thread.cards || []) {
+          if (!cards.isCommandExpired(card, expiry, now)) continue;
+          const freshExpiry = (await settings.load(this)).command_expiry_minutes;
+          if (freshExpiry === 0) break;
+          if (cards.isCommandExpired(card, freshExpiry, now)) await cards.applyCommandState(this, thread, card.id, { state: 'expired' });
+        }
+      });
+    }
+  }
   pollWaiting() { return threads.pollWaiting(this); }
   pollMerged() {
     if (this.mergePolling) return Promise.resolve();

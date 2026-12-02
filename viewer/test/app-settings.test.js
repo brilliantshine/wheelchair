@@ -904,3 +904,20 @@ test('compaction limits save partially through preferences and refuse bad values
     assert.deepEqual(await read(), { ...expected, [first]: null });
   });
 });
+
+test('command expiry setting schema and preferences API', async () => {
+  assert.equal(settings.defaults().command_expiry_minutes, 60);
+  for (const value of [15, 30, 60, 240, 1440, 0]) assert.equal(settings.normalize({ command_expiry_minutes: value }).command_expiry_minutes, value);
+  for (const value of [null, '60', 1, -1]) assert.equal(settings.normalize({ command_expiry_minutes: value }).command_expiry_minutes, 60);
+  await withContext(async c => {
+    assert.equal((await api(c, '/settings')).body.command_expiry_minutes, 60);
+    for (const value of [15, 30, 60, 240, 1440, 0]) {
+      const result = await api(c, '/settings/preferences', { method: 'PUT', body: { command_expiry_minutes: value } });
+      assert.equal(result.status, 200); assert.equal(result.body.command_expiry_minutes, value);
+      assert.equal((await api(c, '/settings')).body.command_expiry_minutes, value);
+    }
+    const invalid = await api(c, '/settings/preferences', { method: 'PUT', body: { command_expiry_minutes: 2 } });
+    assert.equal(invalid.status, 400); assert.match(JSON.stringify(invalid.body), /command_expiry_minutes must be 0, 15, 30, 60, 240, or 1440/);
+    await assert.rejects(require('../app/assistant-actions.js').run({}, { action: 'setting', target: 'preferences', payload: { command_expiry_minutes: 0 } }, { source: 'assistant', allowSettings: true }), /unsupported preference key: command_expiry_minutes/);
+  });
+});

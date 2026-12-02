@@ -609,6 +609,10 @@ async function handleSettings(hub, request, response, url, bits, body) {
   if (bits[1] === 'preferences' && request.method === 'PUT') {
     let beforeAssistant, beforeProjectLeads, beforeAutoUpdate;
     const value = await settings.update(hub, async (value) => {
+      if (Object.hasOwn(body, 'command_expiry_minutes')) {
+        if (!settings.COMMAND_EXPIRY_OPTIONS.includes(body.command_expiry_minutes)) throw appError(400, 'command_expiry_minutes must be 0, 15, 30, 60, 240, or 1440');
+        value.command_expiry_minutes = body.command_expiry_minutes;
+      }
       beforeAutoUpdate = { ...value.auto_update };
       if (body.auto_update !== undefined) {
         const update = body.auto_update;
@@ -720,7 +724,7 @@ async function handleSettings(hub, request, response, url, bits, body) {
       try { await require('./assistant.js').change(hub, value.assistant === 'on'); }
       catch (error) { if (!error.assistantStart) throw error; assistantError = error.message; }
     }
-    return send(response, 200, { ...(assistantError ? { assistant_error: assistantError } : {}), auto_update: value.auto_update, assistant: value.assistant, project_leads: value.project_leads, lead_name_list: value.lead_name_list, lead_names: value.lead_names, permission_mode: value.permission_mode, codex_mode: value.codex_mode, shared_tools_repo: value.shared_tools_repo, aside_access: value.aside_access, auto_merge: value.auto_merge, auto_merge_delete_branch: value.auto_merge_delete_branch, tool_steps: value.tool_steps, compaction_limits: value.compaction_limits, review_families: value.review_families, other_agents: value.other_agents, provider_orders: value.provider_orders, lead_tier_notice_dismissed: value.lead_tier_notice_dismissed, default_project_folder: value.default_project_folder, user_name: value.user_name, escalation: value.escalation, escalation_text: settings.escalationSentences(value.escalation).join('\n') });
+    return send(response, 200, { ...(assistantError ? { assistant_error: assistantError } : {}), command_expiry_minutes: value.command_expiry_minutes, auto_update: value.auto_update, assistant: value.assistant, project_leads: value.project_leads, lead_name_list: value.lead_name_list, lead_names: value.lead_names, permission_mode: value.permission_mode, codex_mode: value.codex_mode, shared_tools_repo: value.shared_tools_repo, aside_access: value.aside_access, auto_merge: value.auto_merge, auto_merge_delete_branch: value.auto_merge_delete_branch, tool_steps: value.tool_steps, compaction_limits: value.compaction_limits, review_families: value.review_families, other_agents: value.other_agents, provider_orders: value.provider_orders, lead_tier_notice_dismissed: value.lead_tier_notice_dismissed, default_project_folder: value.default_project_folder, user_name: value.user_name, escalation: value.escalation, escalation_text: settings.escalationSentences(value.escalation).join('\n') });
   }
   if (bits[1] === 'saved-dirs' && bits.length === 2 && request.method === 'POST') {
     const result = await addSavedDir(hub, body);

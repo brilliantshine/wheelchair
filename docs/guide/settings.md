@@ -2,6 +2,12 @@
 
 Settings controls how wheelchair chooses agents and how the app looks and communicates. An agent is an AI session; the lead is the agent that talks with you and guides a thread, the conversation for one request.
 
+### How long does a Run a command card wait before expiring?
+
+By default, a waiting card expires after 1 hour. Under **Settings → Threads**, choose another interval or **Never**; changes also apply to cards already waiting.
+
+Source: `viewer/app/settings.js:86`, `viewer/pages/settings.js:1370`, `viewer/pages/settings.js:1388`, `viewer/pages/settings.js:1393`
+
 ### Can I choose the default verification level?
 
 Yes. On the **Projects** page, open your project's Settings and choose **Verification default**: Full, Quick or Skip. Full is the default, and a thread can override it. See [review and verification](review-and-verification.md).
@@ -24,7 +30,7 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the provider whose capacity is reserved for leads, and checkboxes select workers, reviewers, verifiers, mappers, designers and researchers to hold back when capacity falls below it. The separate preference to try other providers first does not itself hold anyone back; selected work can wait if no account, a provider login, has room.
 
-Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2610`, `viewer/pages/settings.js:2715`, `viewer/pages/settings.js:2716`, `viewer/pages/settings.js:2717`, `viewer/pages/settings.js:2719`, `viewer/pages/settings.js:2720`, `viewer/app/balancer.js:53`, `viewer/app/balancer.js:149`, `viewer/pages/settings.js:2607`, `viewer/pages/settings.js:2718`
+Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2632`, `viewer/pages/settings.js:2737`, `viewer/pages/settings.js:2738`, `viewer/pages/settings.js:2739`, `viewer/pages/settings.js:2741`, `viewer/pages/settings.js:2742`, `viewer/app/balancer.js:53`, `viewer/app/balancer.js:149`, `viewer/pages/settings.js:2629`, `viewer/pages/settings.js:2740`
 
 ### How often will agents draw diagrams?
 
@@ -36,13 +42,13 @@ Source: `viewer/pages/settings.js:479`, `viewer/pages/settings.js:480`, `viewer/
 
 Yes. Under **Agent behavior**, templates set role behavior and can be scoped to **All projects** or a project. **Lessons learned** are guidance saved by agents for future agents, with possible AI and project limits.
 
-Source: `viewer/pages/settings.js:17`, `viewer/pages/settings.js:1584`, `viewer/pages/settings.js:1970`, `viewer/pages/settings.js:1625`
+Source: `viewer/pages/settings.js:17`, `viewer/pages/settings.js:1606`, `viewer/pages/settings.js:1992`, `viewer/pages/settings.js:1647`
 
 ### Can I change the writing style and appearance?
 
 Yes. Under **You**, **Writing style** controls length, lists and headings, technical terms, phrases to avoid and your own instructions; only leads follow it. Theme modes are system, light and dark, with presets and custom colors. **Background Customization** lets you set a background across devices.
 
-Source: `viewer/pages/settings.js:2115`, `viewer/pages/settings.js:2121`, `viewer/pages/settings.js:2122`, `viewer/pages/settings.js:2123`, `viewer/pages/settings.js:2125`, `viewer/pages/settings.js:2129`, `viewer/app/theme.js:4`, `viewer/app/theme.js:5`, `viewer/app/theme.js:28`, `viewer/pages/settings.js:2943`, `viewer/pages/settings.js:2045`, `viewer/app/theme.js:7`
+Source: `viewer/pages/settings.js:2137`, `viewer/pages/settings.js:2143`, `viewer/pages/settings.js:2144`, `viewer/pages/settings.js:2145`, `viewer/pages/settings.js:2147`, `viewer/pages/settings.js:2151`, `viewer/app/theme.js:4`, `viewer/app/theme.js:5`, `viewer/app/theme.js:28`, `viewer/pages/settings.js:2965`, `viewer/app/theme.js:7`
 
 ### Can I turn the assistant and project leads on or off?
 

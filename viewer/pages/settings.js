@@ -251,7 +251,7 @@
       case 'escalation': return [d.escalation, d.escalation_text];
       case 'assistants': return [d.models, d.provider_orders, d.lead_order, d.worker_order, d.other_agents, d.harnesses];
       case 'conversations': return [d.assistant, d.project_leads];
-      case 'thread-view': return [d.tool_steps, d.auto_merge, d.auto_merge_delete_branch, d.default_project_folder];
+      case 'thread-view': return [d.tool_steps, d.command_expiry_minutes, d.auto_merge, d.auto_merge_delete_branch, d.default_project_folder];
       case 'permission': return [d.permission_mode, d.codex_mode, d.aside_access];
       case 'lead-names': return [d.lead_name_list, d.lead_names];
       case 'templates': return [d.projects, d.multi_repo_projects, (d.templates || []).map(stripVolatileTemplate), d.lessons, d.lesson_history, d.lesson_waiting];
@@ -1366,10 +1366,32 @@
 
   function renderThreadView() {
     const AUTO_MERGE_HINT = 'When on, a thread merges its own pull request once an agent has seen at least one Check it yourself step work and none broke. A thread where you chose to push something that failed its check, or a thread handed over from another machine, is never merged automatically. It applies to pull requests checked after it is turned on. It never merges past failing checks, conflicts or GitHub\'s rules.';
+    const expiry = h('select', { 'aria-label': 'Command card expiry' },
+      [[15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [240, '4 hours'], [1440, '24 hours'], [0, 'Never']]
+        .map(([value, text]) => h('option', { value: String(value), text })));
+    expiry.value = String(commandExpirySaving && commandExpiryPendingValue != null ? commandExpiryPendingValue : data.command_expiry_minutes); expiry.disabled = commandExpirySaving;
+    expiry.addEventListener('change', async () => {
+      if (commandExpirySaving) return;
+      const nextValue = Number(expiry.value);
+      let errMsg = '';
+      commandExpirySaving = true;
+      commandExpiryPendingValue = nextValue; expiry.disabled = true;
+      try {
+        const result = await api('/settings/preferences', { method: 'PUT', body: { command_expiry_minutes: nextValue } });
+        data.command_expiry_minutes = result.command_expiry_minutes;
+        markRendered('thread-view');
+        setNote('Saved', false);
+      } catch (error) {
+        errMsg = error.message; setNote('', false);
+      } finally { finishCommandExpirySave(expiry, errMsg); }
+    });
     const view = group('models', 'thread-view', 'Threads', rows(
       h('div', { class: 'row-line' },
         h('div', { class: 'what' }, h('span', { text: 'Tool steps' }), h('span', { class: 'hint', text: data.tool_steps === 'hide' ? 'Hidden: a thread shows only messages and cards.' : 'Commands and file reads show as folded lines between messages.' })),
-        modeGroup('thread-view', 'tool_steps', 'Tool steps', [['show', 'Show'], ['hide', 'Hide']]))),
+        modeGroup('thread-view', 'tool_steps', 'Tool steps', [['show', 'Show'], ['hide', 'Hide']])),
+      h('div', { class: 'row-line' },
+        h('div', { class: 'what' }, h('span', { text: 'Command card expiry' }), h('span', { class: 'hint', text: 'Waiting Run a command cards expire after this time and clear from Needs you. Changes also apply to cards already waiting.' })),
+        expiry)),
       rows(
       h('div', { class: 'row-line' },
         h('div', { class: 'what' }, h('span', { text: 'Merge pull requests when done' }), h('span', { class: 'hint', text: AUTO_MERGE_HINT })),
@@ -3943,4 +3965,17 @@
       document.getElementById('loading')?.remove();
     }
   })();
+
+  var commandExpirySaving = false;
+  var commandExpiryPendingValue = null;
+  function finishCommandExpirySave(expiry, errMsg) {
+    commandExpirySaving = false;
+    commandExpiryPendingValue = null;
+    const liveSelect = document.querySelector('select[aria-label="Command card expiry"]');
+    const active = liveSelect || expiry;
+    active.value = String(data.command_expiry_minutes);
+    active.disabled = false;
+    if (liveSelect && liveSelect !== expiry) { expiry.value = String(data.command_expiry_minutes); expiry.disabled = false; }
+    inlineErr(active.closest('.row-line'), errMsg || '');
+  }
 })();
