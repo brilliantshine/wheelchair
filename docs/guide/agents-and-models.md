@@ -12,7 +12,7 @@ Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/wo
 
 The app lists Claude, GPT, Antigravity, Kimi Code and OpenRouter. Antigravity provides access to Gemini. An account is a login for a provider; use **Settings → AI providers** to manage providers and accounts, including **Leave it out** to disable a provider.
 
-Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:5`, `connectors/kimi/manifest.js:7`, `connectors/pi/manifest.js:7`, `viewer/pages/settings.js:12`, `viewer/pages/settings.js:3246`, `connectors/agy/manifest.js:5`, `connectors/agy/manifest.js:6`, `viewer/app/providers.js:4`
+Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:5`, `connectors/kimi/manifest.js:7`, `connectors/pi/manifest.js:7`, `viewer/pages/settings.js:12`, `viewer/pages/settings.js:3268`, `connectors/agy/manifest.js:5`, `connectors/agy/manifest.js:6`, `viewer/app/providers.js:4`
 
 ### What happens when an account reaches its usage limit?
 
@@ -30,7 +30,7 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. A thread card also has an **Open terminal** button.
 
-Source: `viewer/pages/agents.js:159`, `viewer/pages/agents.js:271`, `viewer/pages/agents.js:34`, `viewer/pages/agents.html:22`, `viewer/pages/thread.js:1691`, `viewer/pages/agents.js:168`, `viewer/pages/agents.js:175`, `viewer/pages/agents.js:253`
+Source: `viewer/pages/agents.js:159`, `viewer/pages/agents.js:271`, `viewer/pages/agents.js:34`, `viewer/pages/agents.html:22`, `viewer/pages/thread.js:1699`, `viewer/pages/agents.js:168`, `viewer/pages/agents.js:175`, `viewer/pages/agents.js:253`
 
 ### Where can I see archived packages?
 

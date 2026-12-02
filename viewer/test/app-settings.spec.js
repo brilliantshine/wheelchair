@@ -37,6 +37,55 @@ const noSideScroll = async (page) => {
   expect(overflow).toBeLessThanOrEqual(0);
 };
 
+test.describe('command card expiry', () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
+  test('shows the default and all expiry options', async ({ page }) => {
+    await openPage(page, context, '/app/settings#threads');
+    const select = page.getByLabel('Command card expiry', { exact: true });
+    await expect(select).toHaveValue('60');
+    await expect(select.locator('option')).toHaveText(['15 minutes', '30 minutes', '1 hour', '4 hours', '24 hours', 'Never']);
+    expect(await select.locator('option').evaluateAll((options) => options.map((option) => option.value))).toEqual(['15', '30', '60', '240', '1440', '0']);
+    await expect(page.getByText('Waiting Run a command cards expire after this time and clear from Needs you. Changes also apply to cards already waiting.')).toBeVisible();
+  });
+
+  test('disables while saving and persists at phone width', async ({ page }) => {
+    await openPage(page, context, '/app/settings#threads');
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    let received;
+    const requestSeen = new Promise((resolve) => { received = resolve; });
+    await page.route('**/settings/preferences', async (route) => {
+      received(route.request());
+      await held;
+      await route.continue();
+    });
+    const select = page.getByLabel('Command card expiry', { exact: true });
+    await select.selectOption('240');
+    const request = await requestSeen;
+    expect(request.method()).toBe('PUT');
+    expect(request.postDataJSON()).toEqual({ command_expiry_minutes: 240 });
+    await expect(select).toBeDisabled();
+    release();
+    await expect(select).toBeEnabled();
+    await noSideScroll(page);
+    await page.reload();
+    await expect(select).toHaveValue('240');
+    await noSideScroll(page);
+  });
+
+  test('restores the saved value when saving fails', async ({ page }) => {
+    await openPage(page, context, '/app/settings#threads');
+    const select = page.getByLabel('Command card expiry', { exact: true });
+    await expect(select).toHaveValue('240');
+    await page.route('**/settings/preferences', (route) => route.fulfill({ status: 500, body: 'Save failed' }));
+    await select.selectOption('15');
+    await expect(select).toBeEnabled();
+    await expect(select).toHaveValue('240');
+  });
+});
+
 test.describe('desktop', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -1961,9 +2010,11 @@ test.describe('live refresh', () => {
 
     await page.locator('#sections a[data-section="threads"]').click();
     await expect(page.getByRole('radiogroup', { name: 'Tool steps' }).getByRole('radio', { name: 'Hide' })).toHaveAttribute('aria-checked', 'true');
-    await prefs(page, { tool_steps: 'show' });
+    await expect(page.getByLabel('Command card expiry', { exact: true })).toHaveValue('60');
+    await prefs(page, { tool_steps: 'show', command_expiry_minutes: 30 });
     await refreshed(page);
     await expect(page.getByRole('radiogroup', { name: 'Tool steps' }).getByRole('radio', { name: 'Show' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByLabel('Command card expiry', { exact: true })).toHaveValue('30');
 
     await page.locator('#sections a[data-section="behavior"]').click();
     await expect(page.locator('#tname')).toHaveValue('First template');

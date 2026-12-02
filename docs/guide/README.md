@@ -128,6 +128,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Settings and appearance
 
+- [How long does a Run a command card wait before expiring?](settings.md#how-long-does-a-run-a-command-card-wait-before-expiring)
 - [Can I choose the default verification level?](settings.md#can-i-choose-the-default-verification-level)
 - [Can I choose who reviews and checks work?](settings.md#can-i-choose-who-reviews-and-checks-work)
 - [Can I set model tiers and escalation?](settings.md#can-i-set-model-tiers-and-escalation)

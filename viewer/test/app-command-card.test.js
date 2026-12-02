@@ -289,3 +289,72 @@ test('safety 13 project removal reports blocked command archive', async () => fi
   assert.equal(result.status, 409); assert.match(result.body.failed[0].reason, /command is still running/);
   assert.equal((await hub.thread(t.id)).archived, false);
 }));
+
+test('live running updates save only changes and ignore late updates', async () => {
+  const c = { id: 'x', kind: 'command', state: 'waiting' }, t = { cards: [c], sessions: [] };
+  let saves = 0; const hub = { save: async () => saves++, enqueue: async () => assert.fail('unexpected message') };
+  assert.equal(await applyCommandState(hub, t, 'x', { state: 'running', output: '\x1b[31mred', truncated: false }), true);
+  assert.equal(c.output, 'red'); assert.equal(c.truncated, false);
+  assert.equal(await applyCommandState(hub, t, 'x', { state: 'running', output: 'red', truncated: false }), false);
+  assert.equal(saves, 1);
+  assert.equal(await applyCommandState(hub, t, 'x', { state: 'running', output: 'more', truncated: true }), true);
+  await applyCommandState(hub, t, 'x', { state: 'ran', exit_code: 0 });
+  assert.equal(await applyCommandState(hub, t, 'x', { state: 'running', output: 'late' }), false); assert.equal(c.output, 'more');
+});
+test('command bubbles retain only the result line', () => {
+  for (const line of ['ran: exit 0', 'sudo ran: exit 1', 'run failed: timeout']) assert.equal(cardBubble(`[card x] ${line}\noutput`), line);
+  for (const line of ['declined', 'expired']) assert.equal(cardBubble(`[card x] ${line}`), line);
+});
+test('expiry delivers once and clears Needs you', async () => {
+  const c = { id: 'x', kind: 'command', state: 'waiting' }, t = { id: 't', cards: [c], sessions: [{ role: 'lead', name: 'lead', live: true }] };
+  const messages = []; const hub = { enqueue: async (_t, _l, text) => messages.push(text), save: async () => {} };
+  assert.equal(await applyCommandState(hub, t, 'x', { state: 'expired', output: 'ignored', reason: 'ignored' }), true);
+  assert.equal(c.output, undefined); assert.equal(c.reason, undefined); const needs = []; addNeeds(needs, t); assert.deepEqual(needs, []);
+  assert.equal(await applyCommandState(hub, t, 'x', { state: 'expired' }), false); assert.deepEqual(messages, ['[card x] expired']);
+});
+test('sweep respects age, state, frozen, archive, and changing settings inside lock', async () => {
+  const { Hub } = require('../app/hub.js'); const settings = require('../app/settings.js');
+  const now = Date.now(), old = new Date(now - 90 * 60_000).toISOString();
+  const make = (id, state = 'waiting') => ({ id, kind: 'command', state, created_at: old });
+  for (const later of [0, 240]) {
+    const t = { id: 't', cards: [make('a'), make('b'), make('running', 'running')], sessions: [] };
+    const archived = { id: 'archived', archived: true, cards: [make('c')], sessions: [] };
+    const frozen = { id: 'frozen', handed_off: true, cards: [make('d')], sessions: [] };
+    let value = 60, locks = 0; const original = settings.load;
+    settings.load = async () => ({ command_expiry_minutes: value });
+    const hub = { runningHandoffOps: new Set(), allThreads: async () => [t, archived, frozen], withThread: async (_id, fn) => { locks++; await fn(); }, thread: async () => t, save: async () => { value = later; } };
+    try { await Hub.prototype.expireCommands.call(hub, now); assert.equal(locks, 1); assert.deepEqual(t.cards.map(c => c.state), ['expired', 'waiting', 'running']); assert.equal(archived.cards[0].state, 'waiting'); assert.equal(frozen.cards[0].state, 'waiting'); value = 0; await Hub.prototype.expireCommands.call(hub, now); assert.equal(locks, 1); }
+    finally { settings.load = original; }
+  }
+});
+test('press expires all actions and withdrawn ordering is preserved', async () => fixture(async (c, t, id) => {
+  const { Hub } = require('../app/hub.js'); const hub = new Hub({ stateDir: c.state });
+  for (const action of ['run', 'decline', 'talk']) {
+    let saved = await hub.thread(t.id); const target = saved.cards.find(x => x.id === id); target.created_at = new Date(Date.now() - 61 * 60_000).toISOString(); target.state = 'waiting'; await hub.save(saved);
+    await assert.rejects(hub.press(t.id, id, { action }), e => e.status === 409 && e.message === 'this command is no longer waiting');
+    assert.equal((await hub.thread(t.id)).cards.find(x => x.id === id).state, 'expired');
+  }
+  let saved = await hub.thread(t.id); let target = saved.cards.find(x => x.id === id);
+  target.state = 'waiting'; target.created_at = new Date().toISOString(); await hub.save(saved);
+  assert.equal((await card(c, t.id, t.sessions[0].name, { kind: 'retract', card: id, note: 'No longer needed' })).status, 202);
+  saved = await hub.thread(t.id); target = saved.cards.find(x => x.id === id);
+  assert.equal(target.state, 'declined'); assert.ok(target.retracted_at);
+  saved.archived = true; await hub.save(saved);
+  await assert.rejects(hub.press(t.id, id, { action: 'run' }, 'assistant'), e => e.status === 409 && e.message === 'thread is archived');
+  saved.archived = false; await hub.save(saved);
+  await assert.rejects(hub.press(t.id, id, { action: 'run' }, 'assistant'), e => e.status === 403 && e.message === 'a command to run needs you');
+  await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 409 && e.message === 'this command is no longer waiting');
+  target.state = 'waiting'; await hub.save(saved); hub.client.commandStart = async () => assert.fail('started withdrawn card');
+  await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 422 && e.message === 'this card was withdrawn');
+  saved.cards.push({ id: 'other', kind: 'question', retracted_at: 'now' }); await hub.save(saved);
+  await assert.rejects(hub.press(t.id, 'other', { action: 'run' }), e => e.status === 422 && e.message === 'this card was withdrawn');
+  assert.equal((await heard(c, t)).filter(x => x === `[card ${id}] expired`).length, 3);
+}));
+test('startup and wait timer invoke expiry', async () => fixture(async (c, t, id) => {
+  const { Hub } = require('../app/hub.js'); const hub = new Hub({ stateDir: c.state });
+  const saved = await hub.thread(t.id); saved.cards.find(x => x.id === id).created_at = new Date(Date.now() - 61 * 60_000).toISOString(); await hub.save(saved);
+  try {
+    await hub.init(); assert.equal((await hub.thread(t.id)).cards.find(x => x.id === id).state, 'expired');
+    let calls = 0; hub.expireCommands = async () => { calls++; }; hub.waitTimer._onTimeout(); await hub.waitPromise; assert.equal(calls, 1);
+  } finally { await hub.close(); }
+}));
