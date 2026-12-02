@@ -1,6 +1,6 @@
 ---
 slug: threads-sidebar
-status: ready-for-review
+status: approved
 created: 2026-12-02
 ---
 
@@ -39,11 +39,22 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ## Spec
 
+```mermaid
+flowchart TD
+  A["Threads data loads or refreshes"] --> B["Read search query, sort mode, and collapsed projects"]
+  B --> C["Group threads by project and sort groups and items"]
+  C --> D{"Search query non-empty?"}
+  D -- "yes" --> E["Filter rows, expand matching projects and packages, disable toggles"]
+  D -- "no" --> F["Show all groups; hide rows inside collapsed projects with count and attention dot"]
+  E --> G["Render #list without touching #list-controls; restore toggle focus if needed"]
+  F --> G
+```
+
 ### Mockups
 
 The agreed mockups govern **only** the new `#list-controls` toolbar (search bar and sort row) and the collapsible project group headers (`.group-header`, `.group-toggle`, chevron, count, amber attention dot), using existing theme CSS variables in `viewer/pages/app.css` so dark, light, and custom themes all work.
 
-Existing thread rows (`row()`), package rows (`packageRow()`), pinned conversation rows (`conversationRow()`), and the `.list-archived` button (including its mobile placement and sticky `Back to threads` behavior) keep their current markup, copy, and CSS unchanged.
+Existing thread rows (`row()`), pinned conversation rows (`conversationRow()`), and the `.list-archived` button (including its mobile placement and sticky `Back to threads` behavior) keep their current markup, copy, and CSS unchanged. Package rows (`packageRow()`) keep their current visual layout and markup unchanged, except for the search-time behavior specified in §5 and §6 (shared `packageItemStatus`, forced-open matching items, and disabled `.package-toggle` styling during search).
 
 | File | Screen / State | Size |
 |------|----------------|------|
@@ -156,7 +167,7 @@ Note: Compute group display labels (`where + suffix` via `sameName` disambiguati
 
 - Style `.list-controls`, `.list-search`, `.list-search-input`, `.list-search-clear`, `.list-sort-row`, `.list-sort-label`, `.list-sort`, `.group-header`, `.group-toggle`, `.group-chevron`, `.group-name`, `.group-count`, and `.group-needs` to match the agreed mockups using theme CSS variables (`--bg`, `--panel`, `--panel-2`, `--line`, `--line-2`, `--ink`, `--ink-2`, `--dim`, `--accent`, `--warn`).
 - Suppress browser-native WebKit search cancel buttons (`::-webkit-search-cancel-button { -webkit-appearance: none; }`) so only `#list-search-clear` is shown.
-- Ensure `.group-header .group-toggle` inherits `text-transform` (`uppercase` normally, `none` when `li.group-label.path`), has clean hover/focus-visible states, styles `:disabled` with `cursor: default; opacity: 1; color: inherit;`, truncates/wraps long project names without clipping the chevron or count, and has touch-friendly sizing (`min-height: 36px` on `< 900px` mobile screens).
+- Ensure `.group-header .group-toggle` inherits `text-transform` (`uppercase` normally, `none` when `li.group-label.path`), has clean hover/focus-visible states, styles both `.group-toggle:disabled` and `.package-toggle:disabled` with `cursor: default; opacity: 1; color: inherit;`, truncates/wraps long project names without clipping the chevron or count, and has touch-friendly sizing (`min-height: 36px` on `< 900px` mobile screens).
 - Ensure `#list-controls` fits cleanly at the minimum desktop sidebar width (`240px`) and on mobile (`390px`) with no horizontal overflow. Leave existing `.list-archived` rules untouched.
 
 ### 7. User Guide (`docs/guide/threads.md`, `docs/guide/handoffs.md`, `docs/guide/README.md`)
@@ -169,7 +180,7 @@ Note: Compute group display labels (`where + suffix` via `sameName` disambiguati
 Add Playwright browser tests in `viewer/test/app-threads.spec.js` covering:
 1. **Collapsible projects & persistence:** collapsing a project hides its threads and project lead row, displays the collapsed count and amber "needs you" dot when a hidden thread has an open card, preserves keyboard focus on the project toggle after activation, persists across `page.reload()`, syncs collapsed state and sort choice across two open tabs via `storage` events, and expands cleanly on second click.
 2. **Search bar filtering:** filtering by project name (shows all threads in that project), by thread title, by status (`verifying`, `reviewing` matching `Review`, `needs you`), by standalone package badge (`on another machine`), multi-word AND query (`<project> verifying`), temporary expansion of collapsed projects (with `.group-toggle` disabled during search) and restoration when cleared, `#list-search-clear` button and `Escape` key clearing, and `"No matching threads."` empty state.
-3. **Package member search:** searching a member-only status or title temporarily expands a collapsed package (with `.package-toggle` showing `'▾'`, `aria-expanded="true"`, and `disabled = true`) showing only matching members (matching effective status such as `Merged`, `Idea`, or `On another machine` without leaking overridden ordinary stages) and restores the collapsed package state when cleared.
+3. **Package member search:** searching a member-only status or title temporarily expands a collapsed package (with `.package-toggle` showing `'▾'`, `aria-expanded="true"`, and `disabled = true`) showing only matching members (matching effective status such as `Merged`, `Idea`, or `On another machine` without leaking overridden ordinary stages) and restores the collapsed package state when cleared. Also verify searching `archived` in Archived view matches an archived package whose coordinator and member titles do not contain the word `archived`, showing all its members.
 4. **Poll stability:** typing into `#list-search` and keeping focus across a poll refresh does not clear the input or lose focus.
 5. **Sorting & persistence:** default `Last user turn` order, switching to `Creation date` (verifies group and member ordering by `created_at`), switching to `Project name` (verifies A–Z group ordering with `user_at` member ordering inside), and persistence across reload.
 6. **Desktop thread page & mobile viewport:** `#list-controls` is visible on `/wheelchair/app/thread?id=...` on desktop, hidden when `#list-collapse` collapses the sidebar, and usable without horizontal overflow on mobile (`390×844`) `/wheelchair/app/threads`.
@@ -178,7 +189,7 @@ Add Playwright browser tests in `viewer/test/app-threads.spec.js` covering:
 
 - No server-side API changes (`user_at`, `created_at`, `project`, `title`, and stage/needs data are already returned by `/threads?view=list` and `/features`).
 - No changes to `#list-collapse`, `.list-head`, `.list-archived`, or how thread statuses are computed on the server.
-- No redesign of existing thread rows (`row()`), package rows (`packageRow()`), or pinned conversation rows (`conversationRow()`).
+- No redesign of existing thread rows (`row()`), pinned conversation rows (`conversationRow()`), or package row visual layout (only the §5/§6 search-time behavior touches `packageRow()`).
 - No changes to thread creation, archiving, or merging flows.
 
 ### Validation Commands
@@ -196,6 +207,7 @@ npm --prefix viewer run test:browser -- test/app-packages.spec.js test/app-proje
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | Concurrent same-millisecond project collapse clicks in two browser tabs can still race on `localStorage` read-modify-write. | Rare path: requires a user to click different project toggles in two open tabs within the same millisecond before `localStorage.setItem` completes; ordinary sequential multi-tab toggles are preserved by read-modify-write and `storage` event sync. | 2 |
+| If `localStorage.setItem` fails for a collapse toggle, a subsequent `storage` event from another tab's sort change can reload stored collapse state over the unsaved in-memory choice. | Rare path: requires `localStorage` writes to fail in one tab while another tab simultaneously succeeds in writing sort state. | 3 |
 
 ## Check Once Built
 
@@ -253,7 +265,7 @@ npm --prefix viewer run test:browser -- test/app-packages.spec.js test/app-proje
 
 ### Round 3 — 2026-12-02
 
-**Lanes:** *(filling when Round 3 starts)*
+**Lanes:** `claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes`
 
 **Changed since Round 2:**
 - `§4`: added in-memory fallback on `.group-toggle` if `localStorage.setItem` throws.
@@ -264,6 +276,10 @@ npm --prefix viewer run test:browser -- test/app-packages.spec.js test/app-proje
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | `.package-toggle:disabled` inherits global `button:disabled` dimming (`opacity: .5; cursor: not-allowed`) during search | upheld | Added `.package-toggle:disabled` alongside `.group-toggle:disabled` in Spec §6 |
+| intent | minor | `### Mockups` and `### Non-goals` said `packageRow()` stays unchanged while §5 adds search forced-open behavior | upheld | Clarified in `### Mockups` and `### Non-goals` that `packageRow()` visual layout stays unchanged outside the §5/§6 search-time behavior |
+| mechanics | minor | Rare path: after a collapse write fails, a sort `storage` event from another tab reloads both preferences | accepted-risk | Rare path recorded in `## Accepted Risks` |
+| mechanics | minor | Archived package-header `archived` search had no regression test where coordinator/member titles lack `archived` | upheld | Added regression test case to Spec §8 item 3 |
 
 ## Prior Work
 
@@ -278,3 +294,4 @@ npm --prefix viewer run test:browser -- test/app-packages.spec.js test/app-proje
 ## Log
 
 - 2026-12-02: Confirmed `IDEA.md` (thorough mode). Mapped via `docs/plans/threads-sidebar/MAP.md` and `docs/maps/app-threads-list.md`. First overlap look found `20249d3ec2f6` (Reliable thread status) and `b340ee33eef1` (Sidebar collapse buttons); both settled as "Keep the plan as it is". Agreed mockups (`sidebar-desktop-default.html`, `sidebar-desktop-search.html`, `sidebar-mobile.html`), stopped designer, finalized Spec, and moved to `ready-for-review`.
+- 2026-12-02: Completed 3 cross-family review rounds (`claude / claude-opus-5-5` intent + `gpt / gpt-6.2-sol` mechanics); Round 3 clean (0 blocking, 0 major; 3 minor fixes applied, 1 rare path accepted). Added Spec Mermaid diagram, ran Ready check (`session list` ok, `codex/preflight.sh` fresh with 37h remaining), and moved `status: approved`.
