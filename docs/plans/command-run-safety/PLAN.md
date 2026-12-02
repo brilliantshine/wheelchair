@@ -1,6 +1,6 @@
 ---
 slug: command-run-safety
-status: implementing
+status: verifying
 created: 2026-12-01
 ---
 
@@ -286,7 +286,7 @@ Write tests covering S1–S5 and run:
 | T1 | Machine decline endpoint and atomic start/archive gate (S3) | `machine/lib/commands.js`, `machine/service.js`, `machine/test/commands.test.js` | standard / gpt-6.1-terra | `wc-439ce28d7757-worker` | `bash machine/test/run.sh machine/test/commands.test.js` | done |
 | T2 | Hub command state machine, machine client, press/archive guards, views, chat, handoff (S1, S2, S4) | `viewer/app/cards.js`, `viewer/app/machine-client.js`, `viewer/app/threads.js`, `viewer/app/views.js`, `viewer/app/chat.js`, `viewer/app/handoff.js`, `viewer/test/app-command-card.test.js` | standard / gpt-6.1-terra | `wc-439ce28d7757-worker-2` | `node --test viewer/test/app-command-card.test.js viewer/test/protocol-rules.test.js` | done |
 | T3 | Thread page UI and browser tests (S5) | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/test/app-command-card.spec.js` | standard / gpt-6.1-terra | `wc-439ce28d7757-worker-3` | `npm --prefix viewer run test:browser -- app-command-card.spec.js` | done |
-| T4 | Protocol docs, user guide, and Source: reference remap (S6) | `protocol/app/cards-lead.md`, `protocol/app/lead.md`, `docs/guide/` | standard / gpt-6.1-terra | `wc-439ce28d7757-worker-4` | Read updated docs and verify `Source:` references | in_progress |
+| T4 | Protocol docs, user guide, and Source: reference remap (S6) | `protocol/app/cards-lead.md`, `protocol/app/lead.md`, `docs/guide/` | standard / gpt-6.1-terra | `wc-439ce28d7757-worker-4` | Read updated docs and verify `Source:` references | done |
 
 ## Log
 
@@ -300,3 +300,5 @@ Write tests covering S1–S5 and run:
 - 2026-12-01 — T2 accepted (band: bigger-scout): merged `wc-439ce28d7757-w2`; all 85 tests in `viewer/test/app-command-card.test.js` and `viewer/test/protocol-rules.test.js` pass. Dispatched T3 (`wc-439ce28d7757-worker-3`).
 - 2026-12-01 — Choice: T3, `viewer/test/app-command-card.spec.js`: used a local HTTP machine double returning 503 for start and a confirmed decline, leaving the real hub and browser press path intact.
 - 2026-12-01 — T3 accepted (band: scout): posted screenshot image card, merged `wc-439ce28d7757-w3`, removed an accidental 9-line `state === 'starting'` branch from `case 'sudo':` (`ff52a2133`) flagged by scout, and re-verified 26/26 Playwright tests pass in Chromium and Firefox. Dispatched T4 (`wc-439ce28d7757-worker-4`).
+- 2026-12-01 — Choice: T4, `docs/guide/handoffs.md`: included `starting` in the existing export wait list to match `viewer/app/handoff.js:134`.
+- 2026-12-01 — T4 accepted (band: scout): merged `wc-439ce28d7757-w4`; `viewer/test/protocol-rules.test.js` (56/56) passes and all 668 `Source:` citations across `docs/guide/*.md` are valid with zero missed shifts.
