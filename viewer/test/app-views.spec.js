@@ -352,12 +352,9 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await expect(page).toHaveURL(/agents\?lead=a/);
       await expect(page.locator('#unreachable')).toContainText('node-3 unreachable');
       await expect(page.locator('.agents-sidebar')).toContainText('project-a');
-      await expect(page.locator('.agents-finished summary')).toContainText('Finished today (1)');
-      if (label === 'phone') await page.getByRole('button', { name: '‹ Leads' }).click();
-      await page.locator('.agents-finished summary').click();
-      await expect(page.locator('.agents-finished')).toContainText('project-b');
-      await expect(page.locator('.agents-finished')).toContainText('Done · 1 agent');
-      if (label === 'phone') await page.locator('.agents-entry', { hasText: 'Alpha' }).click();
+      await expect(page.locator('.agents-sidebar')).not.toContainText('Finished today');
+      await expect(page.locator('.agents-sidebar')).not.toContainText('project-b');
+      await expect(page.locator('.agents-finished')).toHaveCount(0);
       await expect(page.locator('[data-session="wc-a-worker"]')).toHaveCount(0);
       await page.getByRole('button', { name: 'Show 1 finished agent' }).click();
       await expect(page.locator('[data-session="wc-a-worker"]')).toHaveCSS('border-top-style', 'dashed');

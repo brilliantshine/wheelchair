@@ -2009,11 +2009,12 @@ test.describe('live refresh', () => {
     await expect.poll(() => workerLadder.evaluateAll((items) => items.map((i) => i.dataset.provider))).toEqual([...workersBefore].reverse());
 
     await page.locator('#sections a[data-section="threads"]').click();
-    await expect(page.getByLabel('Command card expiry', { exact: true })).toHaveValue('60');
-    await prefs(page, { tool_steps: 'hide', command_expiry_minutes: 30 });
-    await refreshed(page);
-    await expect(page.getByLabel('Command card expiry', { exact: true })).toHaveValue('30');
     await expect(page.getByRole('radiogroup', { name: 'Tool steps' }).getByRole('radio', { name: 'Hide' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByLabel('Command card expiry', { exact: true })).toHaveValue('60');
+    await prefs(page, { tool_steps: 'show', command_expiry_minutes: 30 });
+    await refreshed(page);
+    await expect(page.getByRole('radiogroup', { name: 'Tool steps' }).getByRole('radio', { name: 'Show' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByLabel('Command card expiry', { exact: true })).toHaveValue('30');
 
     await page.locator('#sections a[data-section="behavior"]').click();
     await expect(page.locator('#tname')).toHaveValue('First template');
@@ -2192,7 +2193,7 @@ test.describe('live refresh', () => {
     test.slow();
     await open(page, 'you');
     const read = await holdNextRead(page);
-    await prefs(page, { tool_steps: 'hide' });
+    await prefs(page, { tool_steps: 'show' });
     await tick(page);
     await read.held();
     await userName(page).fill('Mine');

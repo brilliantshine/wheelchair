@@ -258,6 +258,9 @@ for (const [label, size] of SIZES) {
     });
 
     test('chat: bubbles, tool line, context lines, hidden worker turn', async ({ page }) => {
+      await page.evaluate(() => fetch('/wheelchair/api/settings/preferences', {
+        method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool_steps: 'show' }),
+      }));
       const made = await ctx.make({ cli: 'claude' });
       await ctx.transcript(made.id);
       await open(page, made.id);
@@ -286,6 +289,12 @@ for (const [label, size] of SIZES) {
       ];
       await fs.writeFile(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
       await ctx.patch(made.id, (t) => { t.sessions[0].transcript_path = file; t.sessions[0].cli = 'claude'; });
+      await open(page, made.id);
+      await expect(page.locator('#chat .bubble.human', { hasText: 'Check it.' })).toBeVisible();
+      await expect(page.locator('#chat details.tool')).toHaveCount(0);
+      await page.evaluate(() => fetch('/wheelchair/api/settings/preferences', {
+        method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool_steps: 'show' }),
+      }));
       await open(page, made.id);
       const tool = page.locator('#chat details.tool');
       await expect(tool.locator('summary')).toHaveText('Bash');
