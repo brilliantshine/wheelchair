@@ -1960,9 +1960,10 @@ test.describe('live refresh', () => {
     await expect.poll(() => workerLadder.evaluateAll((items) => items.map((i) => i.dataset.provider))).toEqual([...workersBefore].reverse());
 
     await page.locator('#sections a[data-section="threads"]').click();
-    await prefs(page, { tool_steps: 'hide' });
-    await refreshed(page);
     await expect(page.getByRole('radiogroup', { name: 'Tool steps' }).getByRole('radio', { name: 'Hide' })).toHaveAttribute('aria-checked', 'true');
+    await prefs(page, { tool_steps: 'show' });
+    await refreshed(page);
+    await expect(page.getByRole('radiogroup', { name: 'Tool steps' }).getByRole('radio', { name: 'Show' })).toHaveAttribute('aria-checked', 'true');
 
     await page.locator('#sections a[data-section="behavior"]').click();
     await expect(page.locator('#tname')).toHaveValue('First template');
@@ -2141,7 +2142,7 @@ test.describe('live refresh', () => {
     test.slow();
     await open(page, 'you');
     const read = await holdNextRead(page);
-    await prefs(page, { tool_steps: 'hide' });
+    await prefs(page, { tool_steps: 'show' });
     await tick(page);
     await read.held();
     await userName(page).fill('Mine');
