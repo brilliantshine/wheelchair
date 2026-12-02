@@ -290,6 +290,9 @@ npm --prefix viewer run test:browser -- test/app-packages.spec.js test/app-proje
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Implement sidebar toolbar (`#list-controls`), collapsible project groups, search filtering, sorting, persistence, and CSS styling matching mockups (§1–§6) | `viewer/pages/threads.html`, `viewer/pages/thread.html`, `viewer/pages/threads.js`, `viewer/pages/app.css` | standard (`gpt / gpt-6.1-terra`) | `wc-e082234c5c05-worker` | `node --test machine/test/name-guard.test.js`; `npm --prefix viewer run test:browser -- test/app-threads.spec.js test/app-packages.spec.js test/app-project-lead.spec.js test/app-multi-repo.spec.js test/app-ui.spec.js test/app-assistant.spec.js` | in_progress |
+| T2 | Add Playwright browser tests in `viewer/test/app-threads.spec.js` covering collapse, persistence, storage sync, search, package search, poll stability, sorting, desktop/mobile (§8) | `viewer/test/app-threads.spec.js` | standard | — | `npm --prefix viewer run test:browser -- test/app-threads.spec.js test/app-packages.spec.js test/app-project-lead.spec.js test/app-multi-repo.spec.js test/app-ui.spec.js test/app-assistant.spec.js` | pending |
+| T3 | Update user guide Q&A and script-remap shifted `Source:` line references (§7) | `docs/guide/threads.md`, `docs/guide/handoffs.md`, `docs/guide/README.md` | standard | — | verify all `Source:` line references match files | pending |
 
 ## Log
 
