@@ -357,14 +357,17 @@ dialog.mr-sheet::backdrop { background: #0009; }
 ul#list li.group-header, ul#list li.group-header:first-child { padding: 0; }
 .group-header .group-toggle { display: flex; align-items: center; width: 100%; gap: 8px; padding: 14px 10px 6px; border: 0; border-radius: 6px; background: transparent; color: inherit; text-align: left; font: inherit; letter-spacing: inherit; text-transform: inherit; }
 .group-toggle:hover:not(:disabled) { background: var(--panel); color: var(--ink); }
-.group-chevron { flex: none; width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.group-chevron { flex: none; width: 8px; height: 8px; fill: currentColor; stroke: none; }
 .group-toggle[aria-expanded="false"] .group-chevron { transform: rotate(-90deg); }
 .group-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .group-count { flex: none; letter-spacing: 0; }
 .group-needs { flex: none; }
 .group-toggle:disabled, .package-toggle:disabled { cursor: default; opacity: 1; color: inherit; }
 @media (max-width: 899px) {
+  .list-controls { padding-bottom: 10px; }
   .list-search { min-height: 42px; }
   .list-search-input, .list-sort { font-size: 13px; }
-  .list-sort, .group-header .group-toggle, .list-search-clear { min-height: 36px; }
+  .list-sort { min-height: 38px; height: 38px; }
+  .list-search-clear { min-height: 36px; }
+  .group-header .group-toggle { min-height: 41px; padding-top: 16px; }
 }
