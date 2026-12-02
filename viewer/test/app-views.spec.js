@@ -60,9 +60,9 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       leads.push({ thread_id: 'pkg', thread_title: 'Package', counts: { total: 1 }, session, package_items: [{ title: 'Verified item', state: 'open', stage: 'verified' }, { title: 'Merged item', state: 'open', stage: 'merged' }, { title: 'New item', state: 'open', stage: null }] });
       await page.route('**/api/agents', r => r.fulfill({ json: { leads, machines: [] } }));
       await openPage(page, context, '/app/agents?lead=pkg');
-      await expect(page.locator('.agents-entry').filter({ hasText: 'Lead 0' })).toContainText('Verified · 1 agent');
-      await expect(page.locator('.agents-entry').filter({ hasText: 'Lead 1' })).toContainText('Merged · 1 agent');
-      await expect(page.locator('.agents-entry').filter({ hasText: 'Lead 2' }).locator('.agents-muted')).toHaveText('1 agent');
+      await expect(page.locator('.agents-entry').filter({ hasText: 'Lead 0' })).toContainText('Verified · 1/1 agent');
+      await expect(page.locator('.agents-entry').filter({ hasText: 'Lead 1' })).toContainText('Merged · 1/1 agent');
+      await expect(page.locator('.agents-entry').filter({ hasText: 'Lead 2' }).locator('.agents-muted')).toHaveText('1/1 agent');
       for (const [title, stage] of [['Verified item', 'Verified'], ['Merged item', 'Merged'], ['New item', 'Not started']]) await expect(page.locator('.agents-box').filter({ hasText: title })).toContainText(stage);
     });
 
