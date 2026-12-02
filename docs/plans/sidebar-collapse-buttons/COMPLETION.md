@@ -2,7 +2,10 @@
 slug: sidebar-collapse-buttons
 date: 2026-12-02
 implemented-by: standard / gpt-6.1-terra (T1, T2, T3; sub-lead: gemini-4-neon)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra
 ---
 
 # Completion Report — Redesign the thread page sidebar collapse buttons
