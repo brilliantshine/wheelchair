@@ -1760,7 +1760,7 @@ class MachineService {
     const names = [...new Set((Array.isArray(keep) ? keep : []).filter(storedName))];
     if (typeof threadId !== 'string' || !threadId) throw Object.assign(new Error('thread_id required'), { status: 400 });
     threadName(threadId);
-    this.closingThreads.set(threadId, (this.closingThreads.get(threadId) || 0) + 1);
+    await this.commands.beginArchive(threadId);
     for (const request of this.uploadRequests.get(threadId) || []) request.destroy();
     try { return await this.withThreadLock(threadId, async () => {
     this.archivingThreads.add(threadId);
@@ -2899,6 +2899,10 @@ class MachineService {
       if (request.method === 'POST' && url.pathname === '/v1/commands/start') {
         await this.authorize(request, 'hub');
         return send(response, 200, await this.commands.start(await bodyOf(request)));
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/commands/decline') {
+        await this.authorize(request, 'hub');
+        return send(response, 200, await this.commands.decline(await bodyOf(request)));
       }
       if (request.method === 'POST' && pathBits[0] === 'v1' && pathBits[1] === 'sudo' && pathBits.length === 4 && pathBits[3] === 'cancel' && /^[0-9a-f]{32}$/.test(pathBits[2])) {
         await this.authorize(request, 'hub');
