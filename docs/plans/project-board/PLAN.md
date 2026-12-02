@@ -1,6 +1,6 @@
 ---
 slug: project-board
-status: verifying
+status: done
 created: 2026-12-02
 ---
 
@@ -409,3 +409,4 @@ Targeted tests covering every Spec area (whole-suite / full-run runs before push
 - 2026-12-02 — Choice: T4, `docs/guide/projects-and-tools.md`: noted that package and saving-file stubs use `Open →` matching the implemented control.
 - 2026-12-02 — T4 accepted (band: scout): updated `viewer/AGENTS.md`, `docs/guide/projects-and-tools.md`, `docs/guide/assistant-and-project-lead.md`, `docs/guide/README.md`, and script-remapped all shifted `Source:` citations across `docs/guide/*.md` (805 citations checked, 0 invalid; `protocol-rules.test.js` 56/56 pass). Set `status: verifying`, wrote `COMPLETION.md`, and starting cross-family verifier (attempt 1).
 - 2026-12-02 — R1-1 accepted (band: scout): fixed `project-lead-actions.js:91-92` `board-move` return shape to `{ ok: true, updated: [...] }` and added response assertions in `project-lead.test.js:622-633` (41/41 pass). Starting verifier attempt 2.
+- 2026-12-02 — Build verified (attempt 2, `claude-opus-5-5`) and pre-push full run passed on `f958a746a`. Sub-lead stopped; set `status: done`.
