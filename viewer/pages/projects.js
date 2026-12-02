@@ -9,6 +9,7 @@
     ['idea', 'Idea'],
     ['planning', 'Planning'],
     ['review', 'Review'],
+    ['ready', 'Ready to build'],
     ['building', 'Building'],
     ['verifying', 'Verifying'],
     ['verified', 'Verified'],

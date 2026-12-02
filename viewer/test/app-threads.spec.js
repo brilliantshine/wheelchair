@@ -468,7 +468,23 @@ for (const [label, size] of SIZES) {
       const list = pin.locator('#progress-tasks-pin');
       await expect(toggle).toHaveAttribute('aria-expanded', 'false'); await expect(list).toBeHidden();
       expect(await toggle.getAttribute('aria-controls')).toBe('progress-tasks-pin');
-      await expect(page.locator('#chat .card-progress .progress-toggle, #chat .card-progress .progress-tasks')).toHaveCount(0);
+      const chatCard = page.locator('#chat .card-progress').first();
+      const chatToggle = chatCard.locator('.progress-toggle');
+      const chatListId = await chatToggle.getAttribute('aria-controls');
+      expect(chatListId).toMatch(/^progress-tasks-chat-/);
+      const chatList = chatCard.locator(`#${chatListId}`);
+      await expect(chatToggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(chatList).toBeHidden();
+      await chatToggle.click();
+      await expect(chatToggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(chatList).toBeVisible();
+      await expect(list).toBeHidden();
+      const box = await chatToggle.boundingBox();
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize().height);
+      await chatToggle.focus(); await page.keyboard.press('Enter');
+      await expect(chatToggle).toBeFocused();
+      await expect(chatList).toBeHidden();
       if (label === 'desktop') expect((await pin.locator('.card-progress.has-tasks').boundingBox()).height).toBeLessThanOrEqual(48);
       await toggle.click(); await expect(list).toBeVisible();
       if (label === 'desktop') expect((await pin.locator('.progress-head').boundingBox()).height).toBeLessThanOrEqual(46);
@@ -1177,16 +1193,20 @@ test.describe('threads sidebar controls', () => {
     const b = await make('proj-alpha', 'Cedar task');
     const c = await make('proj-beta', 'Remote task');
     await stage(a.id, 'verifying'); await stage(b.id, 'ready-for-review');
+    const d = await make('proj-alpha', 'Birch task');
+    await stage(d.id, 'approved');
     await ctx.post(b.id, { kind: 'needs', title: 'Decision', body: 'Choose.' });
     await ctx.patch(c.id, t => { t.package_of = 'missing'; t.package_of_info = { title: 'Remote package' }; });
     await openList(page);
+    await expect(page.locator(`#list [data-id="${d.id}"] .sub`)).toContainText('Ready to build');
+    await expect(page.locator(`#list [data-id="${b.id}"] .sub`)).toContainText('Review');
     const toggle = group(page, 'proj-alpha').locator('.group-toggle');
     await toggle.click();
     const search = page.locator('#list-search');
     await search.fill('proj-alpha');
     await expect(toggle).toBeDisabled(); await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.locator(`[data-id="${a.id}"], [data-id="${b.id}"]`)).toHaveCount(2);
-    for (const [query, id] of [['Orchid', a.id], ['verifying', a.id], ['reviewing', b.id], ['needs you', b.id], ['on another machine', c.id], ['proj-alpha verifying', a.id]]) {
+    await expect(page.locator(`[data-id="${a.id}"], [data-id="${b.id}"], [data-id="${d.id}"]`)).toHaveCount(3);
+    for (const [query, id] of [['Orchid', a.id], ['verifying', a.id], ['reviewing', b.id], ['ready to build', d.id], ['needs you', b.id], ['on another machine', c.id], ['proj-alpha verifying', a.id]]) {
       await search.fill(query);
       await expect(page.locator('#list li.row:not(.lead-row)')).toHaveCount(1);
       await expect(page.locator(`#list [data-id="${id}"]`)).toBeVisible();

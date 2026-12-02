@@ -42,20 +42,42 @@ for (const [label, width] of [['phone', 390], ['laptop', 1280]]) {
       const m = await page.evaluate(() => {
         const box = document.querySelector('.card-diagram .mockup-box'); const f = box.querySelector('iframe');
         const card = document.querySelector('.card-diagram').getBoundingClientRect(); const r = box.getBoundingClientRect(); const fr = f.getBoundingClientRect();
-        return { cardLeft: card.left, cardRight: card.right, left: r.left, right: r.right, height: r.height, fh: fr.height, fw: fr.width, cw: box.clientWidth, st: getComputedStyle(f).transform, boxScroll: box.scrollTop + box.scrollLeft };
+        return { cardLeft: card.left, cardRight: card.right, cardWidth: card.width, left: r.left, right: r.right, height: r.height, fh: fr.height, fw: fr.width, cw: box.clientWidth, st: getComputedStyle(f).transform, boxScroll: box.scrollTop + box.scrollLeft };
       });
       const scale = Math.min(1, m.cw / 390);
       expect(m.left).toBeGreaterThanOrEqual(m.cardLeft - 1); expect(m.right).toBeLessThanOrEqual(m.cardRight + 1);
+      expect(Math.abs(m.cardRight - m.right)).toBeLessThanOrEqual(2);
       expect(Math.abs(m.height - 2 - 844 * scale)).toBeLessThanOrEqual(1);
       expect(Math.abs(m.fh - 844 * scale)).toBeLessThanOrEqual(1);
       expect(Math.abs(m.fw - 390 * scale)).toBeLessThanOrEqual(1);
       expect(m.fw).toBeLessThanOrEqual(390 + 1);
       expect(m.boxScroll).toBe(0);
-      if (width > 600) expect(scale).toBe(1); else expect(scale).toBeLessThan(1);
+      if (width > 600) { expect(scale).toBe(1); expect(Math.abs(m.cardWidth - 394)).toBeLessThanOrEqual(2); }
+      else expect(scale).toBeLessThan(1);
       await shot(page, 'mockup-card-' + label);
     });
   });
 }
+
+test.describe('desktop mockup width', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  test('a wide desktop mockup card still spans the available column width and scales down', async ({ page }) => {
+    const made = await seed();
+    await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'home', title: 'Desktop mockup', format: 'mockup', width: 1280, height: 800 });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.frameLocator('.card-diagram iframe').locator('#proof')).toBeVisible();
+    const m = await page.evaluate(() => {
+      const chat = document.querySelector('#chat').getBoundingClientRect();
+      const card = document.querySelector('.card-diagram').getBoundingClientRect();
+      const box = document.querySelector('.card-diagram .mockup-box');
+      const r = box.getBoundingClientRect();
+      return { chatWidth: chat.width, cardWidth: card.width, cardRight: card.right, right: r.right, cw: box.clientWidth };
+    });
+    expect(Math.abs(m.cardWidth - m.chatWidth * 0.9)).toBeLessThanOrEqual(2);
+    expect(Math.abs(m.cardRight - m.right)).toBeLessThanOrEqual(2);
+    expect(m.cw).toBeLessThan(1280);
+  });
+});
 
 test.describe('desktop pages', () => {
   test.use({ viewport: { width: 1800, height: 700 } });

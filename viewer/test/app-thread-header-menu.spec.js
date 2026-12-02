@@ -247,3 +247,30 @@ for (const overlay of ['menu', 'files']) test(`resize closes ${overlay} and move
   await page.setViewportSize({ width: 1280, height: 800 }); await expect(page.locator('#files-sheet')).toBeHidden(); await expect(toggle(page)).toBeHidden();
   await expect(menu(page).getByText('stub', { exact: true })).toBeVisible(); await expect(menu(page).locator('a[href="https://github.com/example/repo/pull/12"]')).toBeVisible(); await expect(menu(page)).not.toHaveClass(/menu-open/);
 });
+
+test('phone sticky pinned block leaves no seam under the header when scrolled', async ({ page }) => {
+  const made = await seed({ title: 'Sticky seam thread' });
+  await ctx.post(made.id, { kind: 'progress', stage: 'build', done: 1, total: 1, machines: [], choice_waiting: false });
+  const lines = Array.from({ length: 40 }, (_, i) => [i % 2 ? 'assistant' : 'human', `Message ${i} scrolling under the header.`, new Date(Date.UTC(2030, 0, 1, 0, i)).toISOString()]);
+  await ctx.timedTranscript(made.id, lines);
+  await open(page, made.id);
+  await page.locator('#pinned .pin-toggle').click();
+  await page.evaluate(() => { document.querySelector('#head').style.paddingBottom = '6.6px'; window.scrollTo(0, 400); });
+  await expect.poll(() => page.evaluate(() => {
+    const head = document.querySelector('#head').getBoundingClientRect();
+    const pinned = document.querySelector('#pinned').getBoundingClientRect();
+    return pinned.top - head.bottom;
+  })).toBeLessThanOrEqual(0);
+  const layers = await page.evaluate(() => {
+    const head = document.querySelector('#head');
+    const pinned = document.querySelector('#pinned');
+    return {
+      headZ: Number(getComputedStyle(head).zIndex),
+      pinnedZ: Number(getComputedStyle(pinned).zIndex),
+      overlap: head.getBoundingClientRect().bottom - pinned.getBoundingClientRect().top,
+    };
+  });
+  expect(layers.headZ).toBeGreaterThan(layers.pinnedZ);
+  expect(layers.overlap).toBeGreaterThanOrEqual(0);
+  expect(layers.overlap).toBeLessThanOrEqual(2);
+});

@@ -44,7 +44,7 @@
   try { showArchived = sessionStorage.getItem(ARCHIVED_KEY) === '1'; } catch (e) { /* off */ }
   const currentId = new URLSearchParams(location.search).get('id') || '';
   const STAGE = {
-    idea: 'Idea', planning: 'Planning', review: 'Review', building: 'Building', verifying: 'Verifying', done: 'Done',
+    idea: 'Idea', planning: 'Planning', review: 'Review', ready: 'Ready to build', building: 'Building', verifying: 'Verifying', done: 'Done',
   };
   const QUICK_STAGE = { building: 'Building', verifying: 'Verifying', verified: 'Verified' };
   const PROVIDER_LABEL = Object.fromEntries((window.WHEELCHAIR_TOOLS || []).map((t) => [t.provider, t.label]));
@@ -140,7 +140,7 @@
     return item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : item.state === 'stopped' ? 'Stopped' : 'Not started';
   }
   function stageSearchText(stage) {
-    const aliases = { Review: 'review reviewing', Verifying: 'verifying verify', Verified: 'verified verify', Building: 'building build', Planning: 'planning plan' };
+    const aliases = { Review: 'review reviewing', 'Ready to build': 'ready to build approved', Verifying: 'verifying verify', Verified: 'verified verify', Building: 'building build', Planning: 'planning plan' };
     return aliases[stage] || String(stage || '').toLowerCase();
   }
   function threadSearchText(t, groupText) {

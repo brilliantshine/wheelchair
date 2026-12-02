@@ -103,9 +103,9 @@ non-empty single-line string of at most 200 characters; and `status` is `pending
 `in_progress`, `done` or `blocked`. Its length must equal `total`, and the number of
 `done` items must equal `done`. If a build exceeds 100 tasks, omit `tasks`.
 
-The thread UI shows an expandable task dropdown on the pinned build progress card when
-`tasks` is present. Cards without `tasks`, chat copies, and `review` and `verify` cards
-render without a dropdown.
+The thread UI shows an expandable task dropdown on build progress cards (both pinned and
+in the thread) when `tasks` is present. Cards without `tasks`, and `review` and `verify`
+cards render without a dropdown.
 
 `done` and `total` are forbidden for `review` and `verify`; `found` and `fixed` are
 forbidden with `checking` and verify `clean`. Review `clean` carries both counts or neither.

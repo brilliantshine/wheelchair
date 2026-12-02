@@ -60,7 +60,7 @@
   let sigs = {};
   let ideaOpen = false;
   let deferredOpen = false;
-  let progressOpen = false;
+  let progressOpen = false, chatProgressOpen = {};
   // Whether the pinned strip is folded to one line. A per-viewer convenience, so it lives in
   // this browser only; storage that throws (private window, blocked site data) just means open.
   const PINS_KEY = 'wheelchair.pinsFolded';
@@ -1020,7 +1020,7 @@
     const latestDone = card.kind === 'check' ? [...data.cards].reverse().find((c) => c.kind === 'done' && !c.retracted_at) : null;
     return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [[...mergedRepos(card)], t.pr_states], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.imported && t.imported.at,
       cardErrors[card.id], declining[card.id], commandAsk[card.id], commandSending[card.id], mergedArchiveAsk[card.id], pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
-      pinned.has(card.id) && card.kind === 'progress' ? progressOpen : null,
+      card.kind === 'progress' ? Boolean(chatProgressOpen[card.id]) : null,
       card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null]);
   }
   // Brings the chat to `entries` ({key, sig, make}) without redrawing what did not change. An
@@ -1661,9 +1661,9 @@
       case 'progress': {
         box.classList.toggle('amber', Boolean(card.choice_waiting));
         const staged = card.stage === 'review' || card.stage === 'verify';
-        const hasTasks = inPinned && !staged && Array.isArray(card.tasks) && card.tasks.length > 0;
+        const hasTasks = !staged && Array.isArray(card.tasks) && card.tasks.length > 0;
         const summary = hasTasks ? el('div', 'progress-head') : box;
-        if (hasTasks) box.classList.add('has-tasks', ...(progressOpen ? ['is-open'] : []));
+        const open = inPinned ? progressOpen : Boolean(chatProgressOpen[card.id]); if (hasTasks) box.classList.add('has-tasks', ...(open ? ['is-open'] : []));
         summary.appendChild(el('span', 'dotmark blue'));
         const words = staged ? progressWords(card) : null;
         summary.appendChild(el('strong', 'progress-label', staged ? words.label : 'Building'));
@@ -1680,20 +1680,20 @@
         if (card.choice_waiting) summary.appendChild(el('span', 'ready-no choice-pill', 'choice for you'));
         if (hasTasks) {
           const toggleProgress = () => {
-            const focused = document.activeElement === pinnedEl.querySelector('.progress-toggle');
-            progressOpen = !progressOpen; render();
-            if (focused) pinnedEl.querySelector('.progress-toggle')?.focus({ preventScroll: true });
+            const find = () => inPinned ? pinnedEl.querySelector('.progress-toggle') : chatEl.querySelector('[data-key="card:' + CSS.escape(card.id) + '"] .progress-toggle');
+            const focused = document.activeElement === find();
+            if (inPinned) progressOpen = !progressOpen; else chatProgressOpen[card.id] = !chatProgressOpen[card.id];
+            render({ keepPlace: !inPinned }); if (focused) find()?.focus({ preventScroll: true });
           };
           const toggle = button('', 'progress-toggle', toggleProgress);
-          toggle.setAttribute('aria-expanded', String(progressOpen));
-          toggle.setAttribute('aria-label', progressOpen ? 'Hide build tasks' : 'Show build tasks');
-          toggle.setAttribute('aria-controls', 'progress-tasks-pin');
+          toggle.setAttribute('aria-expanded', String(open));
+          toggle.setAttribute('aria-label', open ? 'Hide build tasks' : 'Show build tasks');
+          const listId = inPinned ? 'progress-tasks-pin' : 'progress-tasks-chat-' + card.id; toggle.setAttribute('aria-controls', listId);
           toggle.appendChild(icon('M6 9l6 6 6-6', 16));
           summary.appendChild(toggle);
           summary.addEventListener('click', (e) => { if (!e.target.closest('button')) toggleProgress(); });
-          box.appendChild(summary);
-          const list = el('ul', 'progress-tasks'); list.id = 'progress-tasks-pin';
-          list.setAttribute('role', 'list'); list.hidden = !progressOpen;
+          box.appendChild(summary); const list = el('ul', 'progress-tasks'); list.id = listId;
+          list.setAttribute('role', 'list'); list.hidden = !open;
           const labels = { done: 'Done', in_progress: 'In progress', pending: 'Waiting', blocked: 'Blocked' };
           const marks = { done: '✓', in_progress: '●', pending: '○', blocked: '!' };
           for (const task of card.tasks) {
@@ -1716,23 +1716,14 @@
         }
         // A session-level card (stuck, permission) goes straight to that session's terminal.
         // One that no live session is held on (not blocking) can also be dismissed.
-        if (card.system && !card.answered && (card.session || !card.blocking)) {
+        if (card.system && !card.answered && (card.session || !card.blocking || card.auto_merge)) {
           const actions = el('div', 'actions');
           if (card.session) {
             const a = el('a', 'btn primary', 'Open terminal');
             a.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(card.session);
             actions.appendChild(a);
           }
-          if (!card.blocking) actions.appendChild(button('Dismiss', '', () => dismissCard(live(card)), thread().archived));
-          box.appendChild(actions);
-        }
-        if (card.system && card.auto_merge && !card.answered) {
-          const actions = el('div', 'actions');
-          actions.appendChild(button('Dismiss', '', async () => {
-            try { await post(T + '/cards/' + encodeURIComponent(card.id) + '/dismiss', {}); delete cardErrors[card.id]; }
-            catch (e) { cardErrors[card.id] = e.message; }
-            sigs.chat = null; sigs.pinned = null; await poll(true); render();
-          }, thread().archived));
+          if (!card.blocking || card.auto_merge) actions.appendChild(button('Dismiss', '', () => dismissCard(live(card)), thread().archived));
           box.appendChild(actions);
         }
         // A card a lead posted stays until it is settled. The user answers it with either
@@ -1876,6 +1867,10 @@
         if (thread().archived) box.appendChild(el('p', 'dim diagram-note', 'Artifact kept on branch ' + (thread().branch || '')));
         window.WCDiagram.draw(card, box, { id: id, archived: thread().archived, worktree: planRoot(thread()) }, formCache);
         if (card.format === 'mockup') {
+          if (Number.isFinite(card.width) && card.width > 0) {
+            box.classList.add('card-mockup');
+            box.style.setProperty('--mockup-w', card.width + 'px');
+          }
           const m = box.querySelector('.mockup-box');
           if (m) bar.appendChild(spotButton(m, card, card.plan, card, card.width, card.height, card.title));
         }
@@ -2155,10 +2150,10 @@
   const composerEl = $('composer');
   function syncStickyHeights() {
     const root = document.documentElement.style;
-    root.setProperty('--head-h', headEl.offsetHeight + 'px');
-    root.setProperty('--dead-h', deadEl.offsetHeight + 'px');
-    root.setProperty('--pins-h', pinnedEl.offsetHeight + 'px');
-    root.setProperty('--composer-h', composerEl.offsetHeight + 'px');
+    root.setProperty('--head-h', headEl.getBoundingClientRect().height + 'px');
+    root.setProperty('--dead-h', deadEl.getBoundingClientRect().height + 'px');
+    root.setProperty('--pins-h', pinnedEl.getBoundingClientRect().height + 'px');
+    root.setProperty('--composer-h', composerEl.getBoundingClientRect().height + 'px');
   }
   syncStickyHeights();
   if (window.ResizeObserver) {
@@ -2216,7 +2211,7 @@
     return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded]);
   }
 
-  function render() {
+  function render({ keepPlace = false } = {}) {
     if (!data) return;
     // Recorded before the banners and pins above the chat change, so the chat can be put back.
     const place = chatPlace();
@@ -2250,7 +2245,7 @@
     const leadNow = leadSession();
     // Text selected in the chat (for an aside) would vanish with a redraw, so the redraw waits
     // until the selection is gone; the selectionchange listener above calls render() then.
-    const chatSig = JSON.stringify([data.items, pending, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, cardErrors, declining, commandAsk, commandSending, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
+    const chatSig = JSON.stringify([data.items, pending, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
     // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
     // what came before the import has to leave the chat at once.
     const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
@@ -2263,7 +2258,7 @@
     placeIds();
     if (special(t)) rememberSeen();
     if (window.WCAside && !special(t)) window.WCAside.update(data, changed);
-    if (changed && nearBottom) window.scrollTo(0, document.body.scrollHeight);
+    if (changed && nearBottom && !keepPlace) window.scrollTo(0, document.body.scrollHeight);
     else restorePlace(place);
     // Spot-comment buttons follow the composer's eligibility in place (never part of a card's signature).
     const sendOk = canSendNow();
@@ -2324,7 +2319,7 @@
       }
       try {
         const featureResponse = await fetch(API + '/features');
-        if (featureResponse.ok) { const features = await featureResponse.json(); const nextStages = {}; for (const key of ['idea', 'planning', 'review', 'building', 'verifying', 'done']) for (const f of features[key] || []) nextStages[f.id] = key[0].toUpperCase() + key.slice(1); if (JSON.stringify(packageStages) !== JSON.stringify(nextStages)) sigs.pinned = null; packageStages = nextStages; }
+        if (featureResponse.ok) { const features = await featureResponse.json(); const nextStages = {}; for (const key of ['idea', 'planning', 'review', 'ready', 'building', 'verifying', 'done']) for (const f of features[key] || []) nextStages[f.id] = f.label || (key === 'ready' ? 'Ready to build' : key[0].toUpperCase() + key.slice(1)); if (JSON.stringify(packageStages) !== JSON.stringify(nextStages)) sigs.pinned = null; packageStages = nextStages; }
       } catch { /* keep the last package data; the next poll retries */ }
       }
       data = out; showError('');

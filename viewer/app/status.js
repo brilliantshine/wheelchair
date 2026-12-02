@@ -95,7 +95,8 @@ function resolveThreadStatus(thread, planStatus) {
   } else if (normalizedPlan === 'verifying' || pStage?.key === 'verifying') { key = 'verifying'; label = 'Verifying'; }
   else if (normalizedPlan === 'implementing' || pStage?.key === 'building') { key = 'building'; label = 'Building'; }
   else if (normalizedPlan === 'planning') { key = 'planning'; label = 'Planning'; }
-  else if (['approved', 'ready-for-review'].includes(normalizedPlan) || pStage?.key === 'review') { key = 'review'; label = 'Review'; }
+  else if (normalizedPlan === 'approved') { key = 'ready'; label = 'Ready to build'; }
+  else if (normalizedPlan === 'ready-for-review' || pStage?.key === 'review') { key = 'review'; label = 'Review'; }
   else if (thread.slug) { key = 'idea'; label = 'Idea'; }
   const tone = needs_you ? 'amber' : ['done', 'merged'].includes(key) ? 'green' : key ? 'blue' : '';
   return { key, label, group: key, tone, needs_you, needs_count, working, merged, done: Boolean(boundary), plan_status: normalizedPlan };

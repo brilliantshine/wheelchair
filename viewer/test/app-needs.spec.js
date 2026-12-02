@@ -56,4 +56,24 @@ test.describe('needs cards', () => {
     await expect(quiet).toHaveClass(/is-answered/);
     await expect(quiet.locator('.answered-tag')).toContainText('Dismissed');
   });
+
+  test('Not merged automatically card shows a single Dismiss button and closes cleanly', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    await ctx.patch(made.id, (t) => {
+      t.cards.push({
+        id: 'auto-merge-needs', kind: 'needs', title: 'Not merged automatically',
+        body: 'Not every change in this pull request has a recorded passing check.',
+        auto_merge: true, auto_merge_head: 'a'.repeat(40),
+        at: new Date().toISOString(), answered: false, system: true,
+      });
+    });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const card = page.locator('.card-needs', { hasText: 'Not merged automatically' });
+    await expect(card).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Dismiss' })).toHaveCount(1);
+    await card.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(card).toHaveClass(/is-answered/);
+    await expect(card.locator('.answered-tag')).toContainText('Dismissed');
+    await expect(card.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
+  });
 });
