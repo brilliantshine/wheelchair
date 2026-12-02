@@ -1,6 +1,6 @@
 ---
 slug: reliable-thread-status
-status: implementing
+status: verifying
 created: 2026-12-02
 ---
 
@@ -407,7 +407,7 @@ Test coverage assignments:
 | T3 | Wire canonical status and lock-safe/remote-safe PLAN reads into views, routes, chat, agents, and API.md | `viewer/app/views.js`, `viewer/app/routes.js`, `viewer/app/chat.js`, `viewer/app/agents.js`, `viewer/app/API.md`, `viewer/test/app-hub.test.js`, `viewer/test/app-thread-list.test.js`, `viewer/test/app-agents.test.js`, `viewer/test/assistant.test.js` | standard / gpt-6.1-terra | `wc-20249d3ec2f6-worker-3` | `node --test viewer/test/app-hub.test.js viewer/test/app-thread-list.test.js viewer/test/app-agents.test.js viewer/test/assistant.test.js` | done |
 | T4 | Wire tracked merge refresh, archive status capture, doneBoundary pollMerged, auto-merge, and packages | `viewer/app/hub.js`, `viewer/app/auto-merge.js`, `viewer/app/threads.js`, `viewer/app/packages.js`, `viewer/test/app-merged.test.js`, `viewer/test/app-auto-merge.test.js`, `viewer/test/app-packages.test.js`, `viewer/test/app-hub.test.js`, `viewer/test/app-agents.test.js` | standard / gpt-6.1-terra | `wc-20249d3ec2f6-worker-6` | `node --test viewer/test/app-merged.test.js viewer/test/app-auto-merge.test.js viewer/test/app-packages.test.js viewer/test/app-agents.test.js` | done |
 | T5 | Update client pages to consume canonical status and update browser fixtures and specs | `viewer/pages/threads.js`, `viewer/pages/thread.js`, `viewer/pages/projects.js`, `viewer/pages/agents.js`, `viewer/test/helpers/app-views-setup.js`, `viewer/test/app-threads.spec.js`, `viewer/test/app-views.spec.js` | standard / gpt-6.1-terra | `wc-20249d3ec2f6-worker-7` | `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-threads.spec.js viewer/test/app-views.spec.js --project=chromium` | done |
-| T6 | Update user guide entries and script-remap shifted Source: line references from merge-base | `docs/guide/cards.md`, `docs/guide/threads.md`, `docs/guide/pull-requests.md`, `docs/guide/README.md` | standard / gpt-6.1-terra | `wc-20249d3ec2f6-worker-8` | `node --test viewer/test/protocol-rules.test.js` | in_progress |
+| T6 | Update user guide entries and script-remap shifted Source: line references from merge-base | `docs/guide/cards.md`, `docs/guide/threads.md`, `docs/guide/pull-requests.md`, `docs/guide/README.md` | standard / gpt-6.1-terra | `wc-20249d3ec2f6-worker-8` | `node --test viewer/test/protocol-rules.test.js` | done |
 
 ## Log
 
@@ -434,3 +434,6 @@ Test coverage assignments:
 - 2026-12-02 — Choice: T5, `viewer/pages/projects.js`: preserve keyboard focus on the specific finished group toggle after redraw.
 - 2026-12-02 — Choice: T5, browser fixtures/tests: seed finished card records directly and use routed status payloads for focused client coverage, with the done transition using a matching fake PR branch and head.
 - 2026-12-02 — T5 accepted (band: scout): updated `threads.js`, `thread.js`, `projects.js`, `agents.js`, `app-views-setup.js`, `app-threads.spec.js`, and `app-views.spec.js` (all 14 targeted browser tests passing; full `app-views.spec.js` 53/53 passing; `app-threads.spec.js` 96/97 with only the pre-existing `phone › S4: a double tap` failure reproduced on `main` `1954d23b6`). Dispatched T6 (`wc-20249d3ec2f6-worker-8`).
+- 2026-12-02 — Choice: T6, `docs/guide/threads.md`: explicitly state merged notices are excluded from Needs you while retaining the planning offer explanation.
+- 2026-12-02 — Choice: T6, `docs/guide/*.md`: point moved Needs you logic citations to `viewer/app/status.js:9-10` and match other replacement lines by their unchanged claim.
+- 2026-12-02 — T6 accepted (band: scout): updated `docs/guide/cards.md`, `docs/guide/threads.md`, `docs/guide/pull-requests.md`, and script-remapped 125 shifted `Source:` citations + 10 changed-line citations across 13 guide files (56/56 `protocol-rules.test.js` passing). Moving to `status: verifying`.
