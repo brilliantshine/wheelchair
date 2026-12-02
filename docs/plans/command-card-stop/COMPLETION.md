@@ -2,7 +2,10 @@
 slug: command-card-stop
 date: 2026-12-02
 implemented-by: "T1: standard / gpt-6.1-terra; T2: standard (effort high) / gpt-6.1-terra; T3: standard / gpt-6.1-terra; T4: standard / gpt-6.1-terra"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: gpt / gpt-6.1-terra
 ---
 
 # Completion Report — Stop button for running command cards
@@ -72,6 +75,26 @@ Running 46 tests using 2 workers
 
 ### Guide `Source:` sweep (`docs/guide/*.md`)
 Scripted `difflib` remap from merge-base `1954d23b63506510e9392cb692b10ad3dae3c185` updated `agents-and-models.md`, `asides-diagrams-mockups.md`, `cards.md`, `handoffs.md`, `plan-modes.md`, `review-and-verification.md`, and `sudo.md`. Full verification listing is in `docs/plans/command-card-stop/reports/T4.md`.
+
+### Pre-push full run (`bash test-support/full-run.sh` on `8ab0ebe20b4732a570eaf8d8b46c9c47c47d5e70`)
+
+`summary.txt`:
+```text
+commit 8ab0ebe20b4732a570eaf8d8b46c9c47c47d5e70
+suite viewer-browser exit 1 seconds 695
+suite viewer-node exit 0 seconds 156
+suite machine exit 0 seconds 203
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 52
+suite sudo-helper exit 0 seconds 10
+```
+
+All 3 `viewer-browser` failures (out of 2319 tests; 2316 passed, 46 skipped) were confirmed already failing with the exact same error at comparison commit `1954d23b63506510e9392cb692b10ad3dae3c185` (`origin/main`):
+1. `[chromium] › test/app-asides.spec.js:51:1 › archiving makes all aside controls read-only and hides creation controls` — `Test timeout of 30000ms exceeded` (`<nav class="col-list" aria-label="Threads">…</nav> intercepts pointer events`, `page.unrouteAll: Target page, context or browser has been closed` at `app-asides.spec.js:87:15`). Reproduced identically on `1954d23b63506510e9392cb692b10ad3dae3c185`.
+2. `[chromium] › test/app-hidden-tabs.spec.js:79:1 › an aside poll pauses while hidden, and a closed aside is not polled on show` — `locator.click: Test timeout of 30000ms exceeded` at `app-hidden-tabs.spec.js:94:57` (`<nav class="col-list" aria-label="Threads">…</nav> intercepts pointer events` clicking `Aside 1 ·`). Reproduced identically on `1954d23b63506510e9392cb692b10ad3dae3c185`.
+3. `[chromium] › test/app-threads.spec.js:915:5 › phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error` — `expect(card.locator('.answered-tag')).toHaveText(/You picked Not quite/)` at `app-threads.spec.js:924:51` received `" Answered"`. Reproduced identically on `1954d23b63506510e9392cb692b10ad3dae3c185`.
 
 ## Known gaps / residual risks
 
