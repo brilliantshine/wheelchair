@@ -65,9 +65,10 @@
     const top = el('div', 'top');
     // A small fix has no plan and so no plan stage: its done card marks it Done, and until then
     // its pinned progress line says Building, Verifying or Verified.
-    const stage = stages[t.id] || (t.done_card ? 'Done' : QUICK_STAGE[t.progress_stage]);
-    const working = !t.archived && (t.sessions || []).some((s) => s.role === 'lead' && s.live && s.ready && s.turn_ended === false);
-    const dot = el('span', 'dotmark ' + (waiting[t.id] ? 'amber' : stage === 'Done' ? 'green' : stage ? 'blue' : '') + (working ? ' working' : ''));
+    const stage = t.status ? t.status.label : stages[t.id] || (t.done_card ? 'Done' : QUICK_STAGE[t.progress_stage]);
+    const needsYou = t.status ? t.status.needs_you : waiting[t.id];
+    const working = t.status ? t.status.working : !t.archived && (t.sessions || []).some((s) => s.role === 'lead' && s.live && s.ready && s.turn_ended === false);
+    const dot = el('span', 'dotmark ' + (t.status ? t.status.tone : needsYou ? 'amber' : stage === 'Done' ? 'green' : stage ? 'blue' : '') + (working ? ' working' : ''));
     if (working) dot.title = 'Working';
     top.appendChild(dot);
     const a = el('a', 'row-link title', nameOf(t));
@@ -94,7 +95,7 @@
     if (t.archived) top.appendChild(el('span', 'badge', 'archived'));
     li.appendChild(top);
     li.appendChild(el('div', 'sub', [
-      stage, waiting[t.id] ? 'needs you' : '', PROVIDER_LABEL[t.provider] || t.cli, t.machine, ago(t.user_at || t.created_at),
+      stage, needsYou ? 'needs you' : '', PROVIDER_LABEL[t.provider] || t.cli, t.machine, ago(t.user_at || t.created_at),
     ].filter(Boolean).join(' · ')));
     return li;
   }
@@ -114,7 +115,7 @@
       const list = el('ul', 'package-members');
       for (const item of items) {
         const member = threads.find(x => x.id === item.thread_id);
-        if (member) { const child = row(member); child.classList.add('package-member'); if (member.archived) child.classList.add('package-archived'); child.querySelector('.sub').textContent = item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : (stages[member.id] || (member.done_card ? 'Done' : QUICK_STAGE[member.progress_stage]) || 'Idea'); list.append(child); }
+        if (member) { const child = row(member); child.classList.add('package-member'); if (member.archived) child.classList.add('package-archived'); child.querySelector('.sub').textContent = item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : (member.status ? member.status.label : stages[member.id] || (member.done_card ? 'Done' : QUICK_STAGE[member.progress_stage]) || 'Idea'); list.append(child); }
         else { const child = el('li', 'row package-member'); const top = el('div', 'top'); top.append(el('span', 'dotmark package-unopened-dot'), document.createTextNode(item.title)); child.append(top, el('div', 'sub', item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : item.state === 'stopped' ? 'Stopped' : 'Not started')); list.append(child); }
       }
       li.append(list);
@@ -128,7 +129,7 @@
     const li = el('li', 'row ' + cls + (t && t.id === currentId ? ' current' : ''));
     if (t) li.dataset.id = t.id;
     const top = el('div', 'top');
-    const n = (t && waiting[t.id]) || 0;
+    const n = t ? (t.status ? t.status.needs_you : waiting[t.id]) : 0;
     const preview = t ? previewOf(t.id).text : '';
     // A project lead's dot stays grey until it has something to say.
     const colour = n ? 'amber' : cls === 'assistant-row' || preview ? 'blue' : '';
@@ -137,7 +138,7 @@
     a.href = t ? '/wheelchair/app/thread?id=' + encodeURIComponent(t.id) : '#';
     if (t && t.id === currentId) a.setAttribute('aria-current', 'page');
     top.appendChild(a);
-    if (n) top.appendChild(el('span', 'badge warn', n + ' needs you'));
+    if (n) top.appendChild(el('span', 'badge warn', (typeof n === 'number' ? n + ' ' : '') + 'needs you'));
     li.appendChild(top);
     li.appendChild(el('div', 'sub assistant-preview', preview || empty));
     return li;
@@ -305,25 +306,28 @@
     } catch (e) { /* keep the last preview */ } finally { entry.busy = false; }
   }
 
+  let pollSeq = 0;
   async function poll() {
+    const seq = ++pollSeq;
     pollOnboarding();
     try {
-      const [res, features, projectLeads, multi] = await Promise.all([
+      const [res, projectLeads, multi] = await Promise.all([
         fetch(API + '/threads?view=list'),
-        fetch(API + '/features').then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
         fetch(API + '/project-lead').then((r) => (r.ok ? r.json() : null)).catch(() => null),
         fetch(API + '/multi-repo-projects').then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
       if (!res.ok) throw new Error('http ' + res.status);
       const payload = await res.json();
+      if (seq !== pollSeq) return;
       const list = payload.threads || []; notices = payload.revoke_notices || [];
       errorEl.hidden = true;
       if (projectLeads) leadsOn = projectLeads.on === true;
       if (multi) multiProjects = multi.multi_repo_projects || [];
-      apply(list, features);
+      apply(list, {});
       for (const t of list) if (t.assistant || (leadsOn && t.project_lead)) loadPreview(t.id);
-      try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ threads: list, features, leadsOn, multiProjects })); } catch (e) { /* no cache */ }
+      try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ threads: list, leadsOn, multiProjects })); } catch (e) { /* no cache */ }
     } catch (e) {
+      if (seq !== pollSeq) return;
       errorEl.hidden = false;
       errorEl.textContent = 'Could not refresh threads.';
     }
