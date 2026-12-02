@@ -597,3 +597,29 @@ body.assistant-thread #composer textarea:focus-visible { outline: 0; }
 .package-roadmap-state.warn { color: var(--warn); }
 .package-roadmap-state.muted { color: var(--dim); }
 .package-roadmap-archived { opacity: .55; }
+
+.card-progress.has-tasks { flex-direction: column; align-items: stretch; gap: 0; }
+.progress-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; cursor: pointer; }
+.progress-toggle { position: relative; display: grid; place-items: center; width: 20px; height: 20px; padding: 0;
+  background: transparent; border: 0; color: var(--dim); cursor: pointer; }
+.progress-toggle::before { content: ''; position: absolute; width: 44px; height: 44px; }
+.progress-toggle:focus-visible { outline: 2px solid var(--accent-vis); outline-offset: 3px; }
+.progress-toggle svg { transition: transform .15s; }
+.is-open .progress-toggle svg { transform: rotate(180deg); }
+.progress-tasks { list-style: none; margin: 9px 0 0; padding: 6px 0 0; border-top: 1px solid var(--line); }
+.progress-tasks[hidden] { display: none; }
+.progress-task { display: flex; align-items: center; gap: 8px; min-height: 31px; padding: 5px 0; font-size: 12px; min-width: 0; }
+.progress-task-icon { flex: none; width: 14px; text-align: center; font-weight: 700; }
+.progress-task-id { flex: none; color: var(--dim); font-family: monospace; font-size: 11px; }
+.progress-task-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.progress-task-status { flex: none; font-size: 11px; }
+.progress-task[data-status="done"] .progress-task-icon, .progress-task[data-status="done"] .progress-task-status { color: var(--good); }
+.progress-task[data-status="in_progress"] .progress-task-icon, .progress-task[data-status="in_progress"] .progress-task-status { color: var(--accent-vis); }
+.progress-task[data-status="pending"] .progress-task-icon, .progress-task[data-status="pending"] .progress-task-status { color: var(--dim); }
+.progress-task[data-status="blocked"] .progress-task-icon, .progress-task[data-status="blocked"] .progress-task-status { color: var(--bad-text); }
+.progress-task-icon { width: 16px; height: 16px; display: inline-grid; place-items: center; border: 1px solid currentColor; border-radius: 50%; font-size: 10px; line-height: 1; }
+.card .progress-tasks { margin: 9px -14px 0; padding: 6px 14px 0; }
+@media (max-width: 599px) {
+  .card-progress.has-tasks .segs { width: 78px; flex: none; }
+  .card-progress.has-tasks .progress-text { order: 4; flex-basis: 100%; margin: -7px 0 0 16px; }
+}
