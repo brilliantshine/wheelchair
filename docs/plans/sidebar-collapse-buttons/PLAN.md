@@ -1,6 +1,6 @@
 ---
 slug: sidebar-collapse-buttons
-status: implementing
+status: verifying
 created: 2026-12-02
 ---
 
