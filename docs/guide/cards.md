@@ -40,9 +40,9 @@ Source: `protocol/app/cards.md:95`, `protocol/app/cards.md:91`, `protocol/app/ca
 
 ### Can I see which build tasks are done?
 
-During a build, click the arrow on the pinned building progress card to expand the task list and see each task's status: Done, In progress, Waiting, or Blocked. Cards without tasks, chat copies, and review or verification progress cards stay compact without a dropdown.
+During a build, click the arrow on a building progress card (pinned or in the thread) to expand the task list and see each task's status: Done, In progress, Waiting, or Blocked. Cards without tasks and review or verification progress cards stay compact without a dropdown.
 
-Source: `protocol/app/cards.md:106`, `protocol/app/cards.md:107`, `protocol/app/cards.md:108`, `viewer/pages/thread.js:1687`, `viewer/pages/thread.js:1691`, `viewer/pages/thread.js:1696`, `viewer/pages/thread.js:1697`, `viewer/pages/thread.js:1703`
+Source: `protocol/app/cards.md:106`, `protocol/app/cards.md:107`, `protocol/app/cards.md:108`, `viewer/pages/thread.js:1688`, `viewer/pages/thread.js:1692`, `viewer/pages/thread.js:1696`, `viewer/pages/thread.js:1697`, `viewer/pages/thread.js:1703`
 
 ### What do done check and merged cards tell me?
 
