@@ -598,9 +598,9 @@ body.assistant-thread #composer textarea:focus-visible { outline: 0; }
 .package-roadmap-state.muted { color: var(--dim); }
 .package-roadmap-archived { opacity: .55; }
 
-.card-progress.has-tasks { flex-direction: column; align-items: stretch; gap: 0; }
+.card-progress.has-tasks { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; }
 .progress-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; cursor: pointer; }
-.progress-toggle { position: relative; display: grid; place-items: center; width: 20px; height: 20px; padding: 0;
+.progress-toggle { position: relative; display: grid; place-items: center; width: 20px; height: 20px; min-height: 0; padding: 0;
   background: transparent; border: 0; color: var(--dim); cursor: pointer; }
 .progress-toggle::before { content: ''; position: absolute; width: 44px; height: 44px; }
 .progress-toggle:focus-visible { outline: 2px solid var(--accent-vis); outline-offset: 3px; }

@@ -469,7 +469,9 @@ for (const [label, size] of SIZES) {
       await expect(toggle).toHaveAttribute('aria-expanded', 'false'); await expect(list).toBeHidden();
       expect(await toggle.getAttribute('aria-controls')).toBe('progress-tasks-pin');
       await expect(page.locator('#chat .card-progress .progress-toggle, #chat .card-progress .progress-tasks')).toHaveCount(0);
+      if (label === 'desktop') expect((await pin.locator('.card-progress.has-tasks').boundingBox()).height).toBeLessThanOrEqual(48);
       await toggle.click(); await expect(list).toBeVisible();
+      if (label === 'desktop') expect((await pin.locator('.progress-head').boundingBox()).height).toBeLessThanOrEqual(28);
       for (let i = 0; i < 4; i++) {
         const row = list.locator('.progress-task').nth(i);
         await expect(row.locator('.progress-task-id')).toHaveText(tasks[i].id);
