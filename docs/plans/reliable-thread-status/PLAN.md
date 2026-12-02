@@ -1,0 +1,91 @@
+---
+slug: reliable-thread-status
+status: planning
+created: 2026-12-02
+---
+
+# Reliable thread status across the app
+
+**Idea:** `IDEA.md` — what this is for and why, in plain language. Read it first; it is
+the north star this plan serves. Goal and Constraints live there, not here, so they don't
+get buried as this file grows.
+
+## Open Questions
+
+### Q1: When should a thread show `Verified` vs `Done` (and what shows while PR checks run)?
+- **Context:** Today, planned builds commit `PLAN.md` `status: done` *before* pushing, opening the PR, and waiting on GitHub checks/repairs, so the thread jumps straight from `Verifying` to `Done` (green) while checks may still be running or failing, and never shows `Verified` in the sidebar.
+- **Options:**
+  - `done-card`: Show `Verified` when verification passes (for both planned builds and small fixes) and stay `Verified` through PR push/checks, flipping to `Done` only when a `done` card is accepted (`skip` mode stays `Building` until `done`).
+  - `pr-stage`: Add a separate `Checking PR` / `Finishing` stage between `Verified` and `Done`.
+  - `keep-plan-done`: Show `Verified` after verification, but still flip to `Done` as soon as `PLAN.md` is set to `done`.
+- **Recommendation:** `done-card` — keeps the stage names simple and ensures `Done` always means pushed, checked, and ready.
+
+### Q2: How should `Merged` threads display, and should the merged notice flag "needs you"?
+- **Context:** Today, standalone threads never show `Merged` in the sidebar or Projects (only `Done`), and the unanswered `merged` card counts as open `needs`, turning the thread amber (`Done · needs you`) and showing lowercase `merged · Done` on Projects.
+- **Options:**
+  - `merged-quiet`: Show `Merged` everywhere once PR(s) merge, and do not count the `merged` card as "needs you" (keep Archive / Keep it inside the thread without amber urgency).
+  - `merged-needs`: Show `Merged`, and keep flagging `needs you` (amber) until archived or kept.
+  - `done-on-projects`: Show `Merged` in the sidebar/thread header only, keep Projects grouped under `Done` without `needs you`.
+- **Recommendation:** `merged-quiet` — merged work is finished, not blocked on a decision.
+
+### Q3: What happens to the pinned progress bar, thread header, and after-done fixes once a thread reaches `Done`/`Merged`?
+- **Context:** Today, the pinned progress bar stays stuck on `Verified` (or `Building` in `skip` mode) forever after `Done`/`Merged`, the thread header has no status badge, and after-done fixes keep showing `Done` while the lead edits and re-verifies.
+- **Options:**
+  - `unpin-and-badge`: Unpin the progress bar when `done` is accepted, show a status badge in the thread header, and let after-done fixes show active `Building`/`Verifying`/`Verified` status until the new `done` card lands.
+  - `keep-bar-updated`: Keep the pinned bar after `Done` and update it to `Done`/`Merged`, with no header badge.
+  - `unpin-only`: Unpin the stale progress bar at `Done`/`Merged`, with no header badge.
+- **Recommendation:** `unpin-and-badge` — removes stale banners, makes the thread page match the sidebar, and makes after-done work visible.
+
+### Overlap with e082234c5c05 (better threads sidebar. collapsible projects, search bar…):
+- **Context:** Thread `e082234c5c05` is an active opened thread working on the threads sidebar (`viewer/pages/threads.js`), including searching/filtering by thread status (reviewing, verifying, etc.). Messaged `wc-e082234c5c05-lead` to check what files and status fields it plans to touch.
+- **Options:** Keep this plan as it is, or coordinate/leave sidebar rendering changes out.
+- **Recommendation:** Wait for `wc-e082234c5c05-lead` reply if it arrives before this question's turn; otherwise ask Collin how to coordinate.
+
+## Watch List
+
+| # | Noticed | What needs looking into | Raised to user? | Outcome |
+|---|---------|-------------------------|-----------------|---------|
+
+## Decision Log
+
+| # | Decision | Rationale | Source |
+|---|----------|-----------|--------|
+| 1 | Compute a single canonical thread status on the server and return it from `/threads?view=list`, `/features`, `/agents`, `/chat`, and package views. | Eliminates divergent status logic across server endpoints and client pages, and removes the sidebar's dependency on a second `/features` fetch for stage labels. | defaulted |
+| 2 | Add a monotonic poll-sequence guard in `viewer/pages/threads.js` and stop wiping cached stage/waiting state on a failed secondary request. | Prevents out-of-order responses or transient errors from blanking out thread statuses in the sidebar. | defaulted |
+| 3 | Use `currentDone(thread)` (excluding `retracted_at`, `replaced`, and pre-import cutoff) everywhere done state is checked (`routes.js`, `packages.js`, `auto-merge.js`, and the canonical status resolver). | Prevents retracted or pre-import done cards from falsely marking a thread Done or blocking auto-merge. | defaulted |
+| 4 | Include waiting/running `sudo` cards in `addNeeds` and add missing card-kind labels (`reach`, `permit`, `command`, `sudo`, `merged`) in `viewer/pages/projects.js`. | Waiting root commands should surface in Needs you, and Projects should never show raw lowercase kind keys. | defaulted |
+| 5 | Do not read remote thread `worktree` paths via local `fs.readFile` (`views.js`, `chat.js`); use `last_status` and trigger `remote-plan.refresh()` from `/features` as well. | Fixes remote-machine status lag and avoids spurious local `ENOENT` reads. | defaulted |
+| 6 | Bring `Agents`, `Package` roadmap, and archived threads onto the same canonical status (giving `Review` and `Verified` accent tone in the roadmap, and preserving archived threads' last status). | Fixes cross-page drift where small fixes showed `Idea` on Agents and archived planned threads lost their stage. | defaulted |
+| 7 | Refresh merge state immediately after `auto-merge.js` merges a PR and preserve already-merged sibling PR states on multi-repo after-done `done` cards. | Avoids up to 60s lag after auto-merge and avoids already-merged sibling PRs reverting to `Ready`. | defaulted |
+| 8 | Treat any live active session in a thread (lead, sub-lead, worker, verifier, reviewer, mapper, designer with active turn) as working for the sidebar pulsing indicator. | Prevents threads from looking idle while sub-leads, verifiers, reviewers, or mappers are actively running. | defaulted |
+| 9 | Skip designer mockups for this feature. | Visible changes are status labels, existing dot/badge styles, and clearing stale progress bars—no new screen layouts. | defaulted |
+
+## Spec
+
+(In progress — will be completed as Open Questions Q1–Q3 and the overlap with `e082234c5c05` are settled.)
+
+## Accepted Risks
+
+| Risk | Why accepted | Round |
+|------|--------------|-------|
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+
+## Review Rounds
+
+## Prior Work
+
+| Spec item | State | Evidence (file:line) | Confidence |
+|-----------|-------|----------------------|------------|
+
+## Implementation Tasks
+
+| # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
+|---|-----------|--------------------|------|-----------|------------|--------|
+
+## Log
+
+- 2026-12-02: Created PLAN.md after mapper completed (`4cbf50372`). Messaged `wc-e082234c5c05-lead` about sidebar/status overlap.
