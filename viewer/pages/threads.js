@@ -7,6 +7,37 @@
   const emptyEl = document.getElementById('empty');
   const errorEl = document.getElementById('list-error');
   const archivedBtn = document.getElementById('show-archived');
+  const searchEl = document.getElementById('list-search');
+  const clearEl = document.getElementById('list-search-clear');
+  const sortEl = document.getElementById('list-sort');
+  const COLLAPSED_PROJECTS_KEY = 'wheelchair.collapsedProjects';
+  const SORT_KEY = 'wheelchair.threadSort';
+  const SEARCH_KEY = 'wheelchair.threadSearch';
+  function readCollapsedProjects() {
+    try { const value = JSON.parse(localStorage.getItem(COLLAPSED_PROJECTS_KEY)); if (Array.isArray(value)) return new Set(value.filter(x => typeof x === 'string')); } catch (_) {}
+    return new Set();
+  }
+  function readSort() {
+    try { const value = localStorage.getItem(SORT_KEY); if (['user', 'created', 'project'].includes(value)) return value; } catch (_) {}
+    return 'user';
+  }
+  let collapsedProjects = readCollapsedProjects();
+  let collapseWriteFailed = false;
+  let sortMode = readSort();
+  let searchQuery = '';
+  try { searchQuery = sessionStorage.getItem(SEARCH_KEY) || ''; } catch (_) {}
+  searchEl.value = searchQuery; clearEl.hidden = !searchQuery; sortEl.value = sortMode;
+  function saveSearch() { try { sessionStorage.setItem(SEARCH_KEY, searchQuery); } catch (_) {} }
+  function clearSearch() { searchQuery = ''; searchEl.value = ''; clearEl.hidden = true; saveSearch(); render(); }
+  searchEl.addEventListener('input', () => { searchQuery = searchEl.value; clearEl.hidden = !searchQuery; saveSearch(); render(); });
+  searchEl.addEventListener('keydown', (e) => { if (e.key === 'Escape' && searchQuery) { e.preventDefault(); clearSearch(); } });
+  clearEl.addEventListener('click', () => { clearSearch(); searchEl.focus(); });
+  sortEl.addEventListener('change', () => { sortMode = sortEl.value; try { localStorage.setItem(SORT_KEY, sortMode); } catch (_) {} render(); });
+  window.addEventListener('storage', (e) => {
+    if (e.key === COLLAPSED_PROJECTS_KEY || e.key === SORT_KEY || e.key === null) {
+      collapsedProjects = readCollapsedProjects(); collapseWriteFailed = false; sortMode = readSort(); sortEl.value = sortMode; render();
+    }
+  });
   // Archived is a separate view (only archived threads), kept for this tab so opening one keeps it.
   const ARCHIVED_KEY = 'wheelchair.showArchived';
   let showArchived = false;
@@ -45,7 +76,8 @@
     return Math.floor(s / 86400) + 'd ago';
   }
   // Your last message in the thread; agent activity does not move it. Older threads fall back to creation.
-  function stamp(t) { return Date.parse(t.user_at || t.created_at) || 0; }
+  function userStamp(t) { return Date.parse(t.user_at || t.created_at) || 0; }
+  function createdStamp(t) { return Date.parse(t.created_at) || 0; }
   const isMulti = (t) => typeof t.project === 'string' && t.project.startsWith('multi:');
   const savedGroup = (t) => multiProjects.find((g) => 'multi:' + g.id === t.project) || null;
   // A folder's name, or a multi-repo project's: its saved name, else the thread's own copy.
@@ -65,9 +97,9 @@
     const top = el('div', 'top');
     // A small fix has no plan and so no plan stage: its done card marks it Done, and until then
     // its pinned progress line says Building, Verifying or Verified.
-    const stage = t.status ? t.status.label : stages[t.id] || (t.done_card ? 'Done' : QUICK_STAGE[t.progress_stage]);
-    const needsYou = t.status ? t.status.needs_you : waiting[t.id];
-    const working = t.status ? t.status.working : !t.archived && (t.sessions || []).some((s) => s.role === 'lead' && s.live && s.ready && s.turn_ended === false);
+    const stage = stageOf(t);
+    const needsYou = needsYouOf(t);
+    const working = isWorking(t);
     const dot = el('span', 'dotmark ' + (t.status ? t.status.tone : needsYou ? 'amber' : stage === 'Done' ? 'green' : stage ? 'blue' : '') + (working ? ' working' : ''));
     if (working) dot.title = 'Working';
     top.appendChild(dot);
@@ -100,23 +132,43 @@
     return li;
   }
 
-  function packageRow(t) {
+  function stageOf(t) { return t.status ? t.status.label : stages[t.id] || (t.done_card ? 'Done' : QUICK_STAGE[t.progress_stage]); }
+  function needsYouOf(t) { return t ? (t.status ? !!t.status.needs_you : waiting[t.id] > 0) : false; }
+  function isWorking(t) { return t ? (t.status ? !!t.status.working : !t.archived && (t.sessions || []).some(s => s.role === 'lead' && s.live && s.ready && s.turn_ended === false)) : false; }
+  function packageItemStatus(item, member) {
+    if (member) return item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : (member.status ? (member.status.label || 'Not started') : stages[member.id] || (member.done_card ? 'Done' : QUICK_STAGE[member.progress_stage]) || 'Idea');
+    return item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : item.state === 'stopped' ? 'Stopped' : 'Not started';
+  }
+  function stageSearchText(stage) {
+    const aliases = { Review: 'review reviewing', Verifying: 'verifying verify', Verified: 'verified verify', Building: 'building build', Planning: 'planning plan' };
+    return aliases[stage] || String(stage || '').toLowerCase();
+  }
+  function threadSearchText(t, groupText) {
+    const stage = stageOf(t) || '';
+    const stub = t.stub && !(t.sessions || []).length;
+    return [groupText, nameOf(t), stageSearchText(stage), needsYouOf(t) ? 'needs you waiting' : '', isWorking(t) ? 'working' : '',
+      stub ? 'stub' : '', stub && t.ready ? 'ready' : '', stub && !t.ready && t.depends_on_parent ? 'waiting' : '',
+      t.package_of && !threads.some(x => x.id === t.package_of) ? 'part of ' + (t.package_of_info?.title || 'package') + ' on another machine' : '',
+      t.handed_off ? 'handed off' : '', t.archived ? 'archived' : ''].join(' ').toLowerCase();
+  }
+  function packageRow(t, hasSearch, matchedItems) {
     const li = el('li', 'package-group');
     const header = el('div', 'package-header');
-    const toggle = el('button', 'package-toggle', collapsedPackages.has(t.id) ? '▸' : '▾');
+    const toggle = el('button', 'package-toggle', !hasSearch && collapsedPackages.has(t.id) ? '▸' : '▾');
     toggle.type = 'button'; toggle.setAttribute('aria-label', 'Toggle package');
-    toggle.setAttribute('aria-expanded', String(!collapsedPackages.has(t.id)));
+    toggle.setAttribute('aria-expanded', String(hasSearch || !collapsedPackages.has(t.id)));
+    toggle.disabled = hasSearch;
     toggle.onclick = () => { if (collapsedPackages.has(t.id)) collapsedPackages.delete(t.id); else collapsedPackages.add(t.id); try { localStorage.setItem('wheelchair.collapsedPackages', JSON.stringify([...collapsedPackages])); } catch (_) {} render(); };
     const link = el('a', 'row-link title', nameOf(t)); link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(t.id);
     const items = t.package.items || [];
     const info = el('div', 'package-info'); const title = el('div', 'package-title'); title.append(link, el('span', 'badge', 'Package')); info.append(title, el('span', 'package-count', items.filter(i => ['merged', 'archived'].includes(i.state)).length + ' of ' + items.length + ' done')); header.append(toggle, info);
     li.append(header);
-    if (!collapsedPackages.has(t.id)) {
+    if (hasSearch || !collapsedPackages.has(t.id)) {
       const list = el('ul', 'package-members');
-      for (const item of items) {
+      for (const item of (matchedItems || items)) {
         const member = threads.find(x => x.id === item.thread_id);
-        if (member) { const child = row(member); child.classList.add('package-member'); if (member.archived) child.classList.add('package-archived'); child.querySelector('.sub').textContent = item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : (member.status ? (member.status.label || 'Not started') : stages[member.id] || (member.done_card ? 'Done' : QUICK_STAGE[member.progress_stage]) || 'Idea'); list.append(child); }
-        else { const child = el('li', 'row package-member'); const top = el('div', 'top'); top.append(el('span', 'dotmark package-unopened-dot'), document.createTextNode(item.title)); child.append(top, el('div', 'sub', item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : item.state === 'stopped' ? 'Stopped' : 'Not started')); list.append(child); }
+        if (member) { const child = row(member); child.classList.add('package-member'); if (member.archived) child.classList.add('package-archived'); child.querySelector('.sub').textContent = packageItemStatus(item, member); list.append(child); }
+        else { const child = el('li', 'row package-member'); const top = el('div', 'top'); top.append(el('span', 'dotmark package-unopened-dot'), document.createTextNode(item.title)); child.append(top, el('div', 'sub', packageItemStatus(item, member))); list.append(child); }
       }
       li.append(list);
     }
@@ -159,17 +211,22 @@
   }
 
   function render() {
+    const focusedKey = document.activeElement?.matches('.group-toggle') && listEl.contains(document.activeElement) ? document.activeElement.closest('[data-project-key]')?.dataset.projectKey : null;
+    const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hasSearch = tokens.length > 0;
+    const matches = (text) => tokens.every(tok => text.toLowerCase().includes(tok));
     const assistant = threads.find((t) => t.assistant);
+    const showAssistant = assistant && !showArchived && (!hasSearch || matches('personal assistant' + (needsYouOf(assistant) ? ' needs you' : '')));
     const shown = threads.filter((t) => !t.assistant && !t.project_lead && (!t.package_of || !threads.some(x => x.id === t.package_of)) && !!t.archived === showArchived)
-      .sort((a, b) => stamp(b) - stamp(a));
+      .sort((a, b) => (sortMode === 'created' ? createdStamp(b) - createdStamp(a) || userStamp(b) - userStamp(a) : userStamp(b) - userStamp(a) || createdStamp(b) - createdStamp(a)) || String(a.id).localeCompare(String(b.id)));
     archivedBtn.setAttribute('aria-pressed', String(showArchived));
     archivedBtn.textContent = showArchived ? '\u2190 Back to threads' : 'Archived';
     listEl.textContent = '';
-    emptyEl.textContent = showArchived ? 'No archived threads.' : 'No threads yet.';
-    emptyEl.hidden = shown.length > 0 || (!!assistant && !showArchived);
+    emptyEl.textContent = hasSearch ? 'No matching threads.' : showArchived ? 'No archived threads.' : 'No threads yet.';
+    emptyEl.hidden = shown.length > 0 || !!showAssistant;
     if (showArchived) listEl.appendChild(el('li', 'group-label', 'Archived'));
-    if (assistant && !showArchived) listEl.appendChild(conversationRow(assistant, 'assistant-row', 'Personal assistant', 'Ask it about your threads.'));
-    if (onboarding && !showArchived) {
+    if (showAssistant) listEl.appendChild(conversationRow(assistant, 'assistant-row', 'Personal assistant', 'Ask it about your threads.'));
+    if (onboarding && !showArchived && !hasSearch) {
       const li = el('li', 'card onboarding'); li.id = 'onboarding';
       li.appendChild(el('h3', '', 'Set up an agent'));
       const steps = el('ul', 'ob-steps');
@@ -186,7 +243,7 @@
       const open = el('a', 'btn-link primary', 'Open Settings'); open.href = '/wheelchair/app/settings#providers';
       li.appendChild(open); listEl.appendChild(li);
     }
-    for (const notice of showArchived ? [] : notices) {
+    for (const notice of showArchived || hasSearch ? [] : notices) {
       const li = el('li', 'card amber'); li.appendChild(el('p', '', notice.text));
       const dismiss = el('button', 'small', 'Dismiss'); dismiss.type = 'button';
       dismiss.addEventListener('click', async () => {
@@ -219,25 +276,76 @@
       const key = projectKey(t);
       if (!leads.has(key)) leads.set(key, t);
     }
-    for (const [key, members] of groups) {
+    const ordered = [...groups].map(([key, members]) => {
       const first = members[0];
       const twins = sameName.get(projectName(first));
       const shared = twins.length > 1;
-      // A group has no path to be told apart by.
       const where = shared && !isMulti(first) ? shortHome(first.project) : projectName(first);
-      const machines = new Set(twins.map((t) => t.machine_key || t.machine));
-      const suffix = shared && machines.size > 1 ? ' \u00b7 ' + (first.machine_key || first.machine) : '';
-      // A path keeps its own case: the uppercase heading style would hide the difference.
-      listEl.appendChild(el('li', 'group-label' + (shared && !isMulti(first) ? ' path' : ''), where + suffix));
-      // The hub resolves no machine for a project on a removed one, and then it has no lead.
+      const machines = new Set(twins.map(t => t.machine_key || t.machine));
+      const suffix = shared && machines.size > 1 ? ' · ' + (first.machine_key || first.machine) : '';
+      return { key, members, first, shared, where, suffix, label: where + suffix };
+    });
+    ordered.sort((a, b) => {
+      const labelOrder = a.label.localeCompare(b.label, undefined, { sensitivity: 'base' });
+      const metric = sortMode === 'created' ? createdStamp : userStamp;
+      return (sortMode === 'project' ? 0 : Math.max(...b.members.map(metric)) - Math.max(...a.members.map(metric))) || labelOrder || a.key.localeCompare(b.key);
+    });
+    let resultCount = showAssistant ? 1 : 0;
+    for (const { key, members, first, shared, where, suffix, label } of ordered) {
       const record = leads.get(key);
-      // A deleted group can start no lead, so it only keeps one it already has.
-      if (leadsOn && !showArchived && first.machine_key && (!isMulti(first) || record || savedGroup(first))) {
+      const leadEligible = leadsOn && !showArchived && first.machine_key && (!isMulti(first) || record || savedGroup(first));
+      const groupText = [label, projectName(first), first.project || ''].join(' ').toLowerCase();
+      const showLead = leadEligible && (!hasSearch || matches([groupText, where + ' lead' + suffix, 'project lead', needsYouOf(record) ? 'needs you' : ''].join(' ')));
+      const matchesByThread = new Map();
+      for (const t of members) {
+        if (!hasSearch) { matchesByThread.set(t, null); continue; }
+        if (!t.package) { if (matches(threadSearchText(t, groupText))) matchesByThread.set(t, null); continue; }
+        const items = t.package.items || [];
+        if (matches([groupText, nameOf(t), 'package', t.archived ? 'archived' : ''].join(' '))) { matchesByThread.set(t, null); continue; }
+        const filtered = items.filter(item => {
+          const member = threads.find(x => x.id === item.thread_id);
+          return matches([groupText, member ? nameOf(member) : (item.title || ''), stageSearchText(packageItemStatus(item, member)),
+            member && !member.archived && needsYouOf(member) ? 'needs you waiting' : '', member && isWorking(member) ? 'working' : '',
+            member && member.handed_off ? 'handed off' : '', member && member.archived ? 'archived' : ''].join(' '));
+        });
+        if (filtered.length) matchesByThread.set(t, filtered);
+      }
+      if (hasSearch && !showLead && !matchesByThread.size) continue;
+      resultCount++;
+      const collapsed = !hasSearch && collapsedProjects.has(key);
+      const heading = el('li', 'group-label group-header' + (shared && !isMulti(first) ? ' path' : ''));
+      heading.dataset.projectKey = key;
+      const toggle = el('button', 'group-toggle'); toggle.type = 'button';
+      toggle.setAttribute('aria-expanded', String(!collapsed)); toggle.disabled = hasSearch;
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'group-chevron'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('viewBox', '0 0 8 8');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', 'M1 1h6L4 7z'); svg.appendChild(path);
+      toggle.append(svg, el('span', 'group-name', label));
+      if (collapsed) {
+        toggle.appendChild(el('span', 'group-count', String(members.length)));
+        const needs = members.some(t => needsYouOf(t) || (t.package && (t.package.items || []).some(i => { const m = i.thread_id && threads.find(x => x.id === i.thread_id); return m && !m.archived && needsYouOf(m); }))) || (leadEligible && needsYouOf(record));
+        if (needs) { const dot = el('span', 'dotmark amber group-needs'); dot.title = 'Needs you'; dot.setAttribute('aria-label', 'Needs you'); toggle.appendChild(dot); }
+      }
+      toggle.addEventListener('click', () => {
+        const next = collapseWriteFailed ? new Set(collapsedProjects) : readCollapsedProjects();
+        if (next.has(key)) next.delete(key); else next.add(key);
+        collapsedProjects = next;
+        try { localStorage.setItem(COLLAPSED_PROJECTS_KEY, JSON.stringify([...next])); collapseWriteFailed = false; } catch (_) { collapseWriteFailed = true; }
+        render();
+      });
+      heading.appendChild(toggle); listEl.appendChild(heading);
+      if (collapsed) continue;
+      if (showLead) {
         const li = conversationRow(record, 'lead-row', where + ' lead' + suffix, 'Ask about this project');
         if (!record) li.querySelector('a').addEventListener('click', (ev) => { ev.preventDefault(); openProjectLead(first.machine, first.project); });
         listEl.appendChild(li);
       }
-      for (const t of members) listEl.appendChild(t.package ? packageRow(t) : row(t));
+      for (const [t, items] of matchesByThread) listEl.appendChild(t.package ? packageRow(t, hasSearch, items) : row(t));
+    }
+    if (hasSearch) emptyEl.hidden = resultCount > 0;
+    if (focusedKey !== null) {
+      const replacement = [...listEl.querySelectorAll('.group-header')].find(node => node.dataset.projectKey === focusedKey)?.querySelector('.group-toggle');
+      if (replacement && !replacement.disabled) replacement.focus({ preventScroll: true });
     }
   }
 

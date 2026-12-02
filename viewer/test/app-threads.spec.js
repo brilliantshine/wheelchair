@@ -1123,3 +1123,173 @@ test.describe('working indicator', () => {
     await expect(page.locator('#working')).toBeHidden({ timeout: 10000 });
   });
 });
+
+test.describe('threads sidebar controls', () => {
+  test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  const openList = page => page.goto(`${ctx.server.url}/app/threads`);
+  const group = (page, name) => page.locator('.group-header').filter({ has: page.locator('.group-name', { hasText: name }) });
+  const make = (project, title) => ctx.make({ project: `/tmp/${project}`, title, cli: 'claude' });
+  const stage = (id, status) => ctx.patch(id, t => { t.slug = `plan-${id}`; t.last_status = status; });
+
+  test('1: project collapse preserves focus, attention and state', async ({ page }) => {
+    const { api } = require('./helpers/app');
+    expect((await api(ctx, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } })).status).toBe(200);
+    const a = await make('proj-alpha', 'Alpha one');
+    const b = await make('proj-alpha', 'Alpha two');
+    await make('proj-beta', 'Beta one');
+    await ctx.post(a.id, { kind: 'needs', title: 'Decision', body: 'Choose.' });
+    await openList(page);
+    const alpha = group(page, 'proj-alpha');
+    await expect(alpha.locator('.group-toggle')).toBeVisible();
+    await expect(page.locator('.lead-row')).toHaveCount(2);
+    await alpha.locator('.group-toggle').click();
+    await expect(alpha.locator('.group-toggle')).toBeFocused();
+    await expect(alpha.locator('.group-count')).toHaveText('2');
+    await expect(alpha.locator('.group-needs')).toHaveAttribute('aria-label', 'Needs you');
+    await expect(alpha.locator('.group-needs')).toHaveClass(/amber/);
+    await expect(page.locator(`[data-id="${a.id}"], [data-id="${b.id}"]`)).toHaveCount(0);
+    await expect(page.locator('.lead-row')).toHaveCount(1);
+    await page.reload();
+    await expect(alpha.locator('.group-toggle')).toHaveAttribute('aria-expanded', 'false');
+    await alpha.locator('.group-toggle').click();
+    await expect(page.locator(`[data-id="${a.id}"], [data-id="${b.id}"]`)).toHaveCount(2);
+    await expect(page.locator('.lead-row')).toHaveCount(2);
+    await expect(alpha.locator('.group-count, .group-needs')).toHaveCount(0);
+  });
+
+  test('2: project collapse and sort synchronize across tabs', async ({ page, context }) => {
+    await make('proj-alpha', 'Alpha');
+    await openList(page);
+    const other = await context.newPage();
+    try {
+      await signIn(other, ctx); await openList(other);
+      await expect(group(other, 'proj-alpha').locator('.group-toggle')).toHaveAttribute('aria-expanded', 'true');
+      await group(page, 'proj-alpha').locator('.group-toggle').click();
+      await expect(group(other, 'proj-alpha').locator('.group-toggle')).toHaveAttribute('aria-expanded', 'false');
+      await page.locator('#list-sort').selectOption('project');
+      await expect(other.locator('#list-sort')).toHaveValue('project');
+    } finally { await other.close(); }
+  });
+
+  test('3: search filters visible text and temporarily expands projects', async ({ page }) => {
+    const a = await make('proj-alpha', 'Orchid task');
+    const b = await make('proj-alpha', 'Cedar task');
+    const c = await make('proj-beta', 'Remote task');
+    await stage(a.id, 'verifying'); await stage(b.id, 'ready-for-review');
+    await ctx.post(b.id, { kind: 'needs', title: 'Decision', body: 'Choose.' });
+    await ctx.patch(c.id, t => { t.package_of = 'missing'; t.package_of_info = { title: 'Remote package' }; });
+    await openList(page);
+    const toggle = group(page, 'proj-alpha').locator('.group-toggle');
+    await toggle.click();
+    const search = page.locator('#list-search');
+    await search.fill('proj-alpha');
+    await expect(toggle).toBeDisabled(); await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator(`[data-id="${a.id}"], [data-id="${b.id}"]`)).toHaveCount(2);
+    for (const [query, id] of [['Orchid', a.id], ['verifying', a.id], ['reviewing', b.id], ['needs you', b.id], ['on another machine', c.id], ['proj-alpha verifying', a.id]]) {
+      await search.fill(query);
+      await expect(page.locator('#list li.row:not(.lead-row)')).toHaveCount(1);
+      await expect(page.locator(`#list [data-id="${id}"]`)).toBeVisible();
+    }
+    await search.fill('nothing matches this');
+    await expect(page.locator('#empty')).toHaveText('No matching threads.');
+    await expect(page.locator('#empty')).toBeVisible();
+    await page.locator('#list-search-clear').click();
+    await expect(search).toHaveValue(''); await expect(search).toBeFocused();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await search.fill('Orchid'); await search.press('Escape');
+    await expect(search).toHaveValue(''); await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('4: package searches use displayed member status and archived coordinator state', async ({ page }) => {
+    const parent = await make('packages', 'Coordinator');
+    const merged = await make('packages', 'Finished part');
+    const idea = await make('packages', 'New part');
+    const archivedPart = await make('packages', 'Archived part');
+    await stage(merged.id, 'verifying'); await stage(idea.id, 'idea');
+    await ctx.post(archivedPart.id, { kind: 'needs', title: 'Stale ask', body: 'Already archived.' });
+    await ctx.patch(merged.id, t => { t.package_of = parent.id; t.package_item = 'a'; t.merge_noticed_url = 'https://example.com/pr/1'; });
+    await ctx.patch(idea.id, t => { t.package_of = parent.id; t.package_item = 'b'; });
+    await ctx.patch(archivedPart.id, t => { t.package_of = parent.id; t.package_item = 'd'; t.archived = true; });
+    await ctx.patch(parent.id, t => { t.package = { items: [
+      { id: 'a', title: 'Finished part', needs: [], thread: merged.id },
+      { id: 'b', title: 'New part', needs: [], thread: idea.id },
+      { id: 'c', title: 'Far part', needs: [], thread: 'remote-id' },
+      { id: 'd', title: 'Archived part', needs: [], thread: archivedPart.id },
+    ] }; });
+    const old = await make('old', 'Past coordinator');
+    const oldMember = await make('old', 'Past member');
+    await ctx.patch(oldMember.id, t => { t.package_of = old.id; t.package_item = 'a'; t.archived = true; });
+    await ctx.patch(old.id, t => { t.archived = true; t.package = { items: [{ id: 'a', title: 'Past member', needs: [], thread: oldMember.id }, { id: 'b', title: 'Past unopened', needs: [], thread: null }] }; });
+    await openList(page);
+    await page.locator('.package-toggle').click();
+    const saved = await page.evaluate(() => localStorage.getItem('wheelchair.collapsedPackages'));
+    const search = page.locator('#list-search');
+    for (const [query, title] of [['merged', 'Finished part'], ['idea', 'New part'], ['on another machine', 'Far part']]) {
+      await search.fill(query);
+      const toggle = page.locator('.package-toggle');
+      await expect(toggle).toHaveText('▾'); await expect(toggle).toHaveAttribute('aria-expanded', 'true'); await expect(toggle).toBeDisabled();
+      await expect(page.locator('.package-member')).toHaveCount(1);
+      await expect(page.locator('.package-member')).toContainText(title);
+    }
+    await search.fill('verifying'); await expect(page.locator('.package-member')).toHaveCount(0);
+    await search.fill('needs you'); await expect(page.locator('.package-member')).toHaveCount(0);
+    await page.locator('#list-search-clear').click();
+    await expect(page.locator('.package-toggle')).toHaveAttribute('aria-expanded', 'false');
+    expect(await page.evaluate(() => localStorage.getItem('wheelchair.collapsedPackages'))).toBe(saved);
+    const projectToggle = group(page, 'packages').locator('.group-toggle');
+    await projectToggle.click();
+    await expect(group(page, 'packages').locator('.group-needs')).toHaveCount(0);
+    await projectToggle.click();
+    await page.locator('#show-archived').click(); await search.fill('archived');
+    await expect(page.locator('.package-group')).toContainText('Past coordinator');
+    await expect(page.locator('.package-member')).toHaveCount(2);
+    await expect(page.locator('.package-member')).toContainText(['Past member', 'Past unopened']);
+  });
+
+  test('5: polling preserves search value and focus', async ({ page }) => {
+    await make('project', 'Poll target'); await openList(page);
+    await expect(page.locator('#list .title', { hasText: 'Poll target' })).toBeVisible();
+    const search = page.locator('#list-search'); await search.fill('Poll');
+    await make('project', 'Poll refreshed');
+    await expect(page.locator('#list .title', { hasText: 'Poll refreshed' })).toBeVisible({ timeout: 15000 });
+    await expect(search).toHaveValue('Poll'); await expect(search).toBeFocused();
+  });
+
+  test('6: sort orders groups and members and persists', async ({ page }) => {
+    const a = await make('alpha', 'Alpha older user');
+    const b = await make('alpha', 'Alpha newer user');
+    const c = await make('Zulu', 'Zulu thread');
+    for (const [id, user, created] of [[a.id, 2, 4], [b.id, 3, 1], [c.id, 4, 2]]) {
+      await ctx.patch(id, t => { t.user_at = `2026-01-0${user}T00:00:00Z`; t.created_at = `2026-01-0${created}T00:00:00Z`; });
+    }
+    await openList(page);
+    const names = page.locator('.group-name'); const titles = page.locator('#list li.row .title');
+    await expect(page.locator('#list-sort')).toHaveValue('user');
+    await expect(names).toHaveText(['Zulu', 'alpha']);
+    await expect(titles).toHaveText(['Zulu thread', 'Alpha newer user', 'Alpha older user']);
+    await page.locator('#list-sort').selectOption('created');
+    await expect(names).toHaveText(['alpha', 'Zulu']);
+    await expect(titles).toHaveText(['Alpha older user', 'Alpha newer user', 'Zulu thread']);
+    await page.locator('#list-sort').selectOption('project');
+    await expect(names).toHaveText(['alpha', 'Zulu']);
+    await expect(titles).toHaveText(['Alpha newer user', 'Alpha older user', 'Zulu thread']);
+    await page.reload(); await expect(page.locator('#list-sort')).toHaveValue('project');
+    await expect(names).toHaveText(['alpha', 'Zulu']);
+  });
+
+  test('7: controls follow desktop sidebar collapse and fit mobile', async ({ page }) => {
+    const t = await make('project', 'Thread');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${ctx.server.url}/app/thread?id=${t.id}`);
+    await expect(page.locator('#list-controls')).toBeVisible();
+    await page.locator('.col-edge-list').hover();
+    await page.locator('#list-collapse').click(); await expect(page.locator('#list-controls')).toBeHidden();
+    await page.locator('.col-edge-list').hover();
+    await page.locator('#list-collapse').click(); await expect(page.locator('#list-controls')).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 }); await openList(page);
+    await expect(page.locator('#list-controls')).toBeVisible();
+    await page.locator('#list-search').fill('Thread'); await expect(page.locator(`#list [data-id="${t.id}"]`)).toBeVisible();
+    await noSideScroll(page);
+  });
+});
