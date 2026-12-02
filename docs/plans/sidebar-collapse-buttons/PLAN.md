@@ -262,7 +262,7 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Implement hover-only divider edge collapse tabs, `--side-track`, z-index layering, 0px collapse, and `thread.js` toggle/touch/resize behavior | `viewer/pages/thread.html`, `viewer/pages/app.css`, `viewer/pages/thread.css`, `viewer/pages/thread.js` | standard / `gpt-6.1-terra` | `wc-b340ee33eef1-worker` | `node --test machine/test/name-guard.test.js`, targeted Playwright specs (`app-asides`, `app-assistant`, `app-project-lead`, `app-assistant-popup`) | done |
 | T2 | Update and expand Playwright browser tests for edge tabs, hover handoff, resize coexistence, persistence, and special layouts | `viewer/test/app-ui.spec.js` | standard / `gpt-6.1-terra` | `wc-b340ee33eef1-worker-2` | `node --test machine/test/name-guard.test.js`, `viewer/test/app-ui.spec.js` (Chromium + Firefox) | in_progress |
-| T3 | Update user guide (`docs/guide/threads.md`, `docs/guide/README.md`) and script-remap shifted `Source:` line references across `docs/guide/*.md` | `docs/guide/` | standard / `gpt-6.1-terra` | `wc-b340ee33eef1-worker-3` | Script-verified `Source:` citations across `docs/guide/*.md` | in_progress |
+| T3 | Update user guide (`docs/guide/threads.md`, `docs/guide/README.md`) and script-remap shifted `Source:` line references across `docs/guide/*.md` | `docs/guide/` | standard / `gpt-6.1-terra` | `wc-b340ee33eef1-worker-3` | Script-verified `Source:` citations across `docs/guide/*.md` | done |
 
 ## Log
 
@@ -274,3 +274,5 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/
 - 2026-12-02: Round 3 clean (0 blocking, 0 major; 4 minor findings all upheld and resolved). Added Spec Mermaid diagram, set `status: approved`, verified Ready check (`wc.js session list` ok, `codex/preflight.sh` fresh 37h remaining), and posted approval card.
 - 2026-12-02 — Choice: T1, viewer/pages/thread.js: used a document-level pointerdown listener to clear touch reveal on outside input and coordinate the two edges.
 - 2026-12-02 — T1 accepted (band: scout): merged `wc-b340ee33eef1-w1` (hover-only edge tabs, `--side-track`, z-index layering, 0px collapse, touch reveal and resize resync); `name-guard.test.js` and 73/74 targeted Playwright tests passed, and the 1 timeout in `app-asides.spec.js:51` was confirmed pre-existing on pre-T1 baseline (`8540111c2`). Dispatched T2 and T3 in parallel.
+- 2026-12-02 — Choice: T3, docs/guide/threads.md: added explicit citations for both collapse buttons, breakpoint, edge positions, hover reveal, and click behavior to support the new desktop sidebar guidance.
+- 2026-12-02 — T3 accepted (band: scout): merged `wc-b340ee33eef1-w3` (updated `docs/guide/threads.md`, confirmed `docs/guide/README.md` unchanged, and script-remapped all 62 targeted `Source:` citations across 9 guide files with 0 mismatches).
