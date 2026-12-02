@@ -1205,13 +1205,17 @@ test.describe('threads sidebar controls', () => {
     const parent = await make('packages', 'Coordinator');
     const merged = await make('packages', 'Finished part');
     const idea = await make('packages', 'New part');
+    const archivedPart = await make('packages', 'Archived part');
     await stage(merged.id, 'verifying'); await stage(idea.id, 'idea');
+    await ctx.post(archivedPart.id, { kind: 'needs', title: 'Stale ask', body: 'Already archived.' });
     await ctx.patch(merged.id, t => { t.package_of = parent.id; t.package_item = 'a'; t.merge_noticed_url = 'https://example.com/pr/1'; });
     await ctx.patch(idea.id, t => { t.package_of = parent.id; t.package_item = 'b'; });
+    await ctx.patch(archivedPart.id, t => { t.package_of = parent.id; t.package_item = 'd'; t.archived = true; });
     await ctx.patch(parent.id, t => { t.package = { items: [
       { id: 'a', title: 'Finished part', needs: [], thread: merged.id },
       { id: 'b', title: 'New part', needs: [], thread: idea.id },
       { id: 'c', title: 'Far part', needs: [], thread: 'remote-id' },
+      { id: 'd', title: 'Archived part', needs: [], thread: archivedPart.id },
     ] }; });
     const old = await make('old', 'Past coordinator');
     const oldMember = await make('old', 'Past member');
@@ -1229,9 +1233,14 @@ test.describe('threads sidebar controls', () => {
       await expect(page.locator('.package-member')).toContainText(title);
     }
     await search.fill('verifying'); await expect(page.locator('.package-member')).toHaveCount(0);
+    await search.fill('needs you'); await expect(page.locator('.package-member')).toHaveCount(0);
     await page.locator('#list-search-clear').click();
     await expect(page.locator('.package-toggle')).toHaveAttribute('aria-expanded', 'false');
     expect(await page.evaluate(() => localStorage.getItem('wheelchair.collapsedPackages'))).toBe(saved);
+    const projectToggle = group(page, 'packages').locator('.group-toggle');
+    await projectToggle.click();
+    await expect(group(page, 'packages').locator('.group-needs')).toHaveCount(0);
+    await projectToggle.click();
     await page.locator('#show-archived').click(); await search.fill('archived');
     await expect(page.locator('.package-group')).toContainText('Past coordinator');
     await expect(page.locator('.package-member')).toHaveCount(2);
