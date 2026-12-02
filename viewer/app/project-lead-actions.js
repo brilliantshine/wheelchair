@@ -71,7 +71,40 @@ async function dispatch(hub, input) {
     start: { project: source.project, machine: source.machine },
 
   };
-  if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh'].includes(input.action)) throw appError(400, 'unsupported project lead action');
+  if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea'].includes(input.action)) throw appError(400, 'unsupported project lead action');
+  if (['board', 'board-group', 'board-move', 'save-idea'].includes(input.action)) {
+    const boards = require('./boards.js');
+    const scope = { machine: source.machine, project: source.project };
+    const cleanGroups = groups => groups.map(g => ({ id: g.id, name: clean(g.name) ?? '[redacted]' }));
+    const cleanItems = items => items.map(item => ({ ...clean(item), title: clean(item.title) ?? '[redacted]', package_of: item.package_of && allowed.has(item.package_of) ? item.package_of : null }));
+    if (input.action === 'board') {
+      const result = await boards.getBoard(hub, scope);
+      return { ok: true, ...result, groups: cleanGroups(result.groups), items: cleanItems(result.items) };
+    }
+    if (input.action === 'board-group') {
+      const methods = { create: boards.createGroup, rename: boards.renameGroup, delete: boards.deleteGroup };
+      if (!Object.hasOwn(methods, input.op)) throw appError(400, 'invalid group operation');
+      const result = await methods[input.op](hub, { ...scope, groupRef: input.group, name: input.name });
+      return { ok: true, ...result, groups: cleanGroups(result.groups), ...(result.group ? { group: cleanGroups([result.group])[0] } : {}) };
+    }
+    if (input.action === 'board-move') {
+      const updated = await boards.moveItems(hub, { ...scope, moves: input.moves, allowedIds: allowed });
+      return { ok: true, updated };
+    }
+    if (typeof input.message !== 'string' || !input.message.trim()) throw appError(400, 'message is required');
+    const lane = input.lane === undefined ? 'backlog' : input.lane;
+    if (!boards.LANES.includes(lane)) throw appError(400, 'invalid lane');
+    let group = null;
+    if (input.group != null && input.group !== '' && input.group !== 'none') {
+      group = boards.resolveGroup(await boards.getBoard(hub, scope), input.group)?.id;
+      if (!group) throw appError(404, 'group not found');
+    }
+    const thread = await hub.createThread({ ...scope, stub: true, message: input.message.trim(), ...(input.title ? { title: input.title } : {}) });
+    const url = `/wheelchair/app/thread?id=${thread.id}`;
+    try { await boards.moveItems(hub, { ...scope, moves: [{ thread: thread.id, lane, group }] }); }
+    catch (err) { return { ok: false, error: err.message, thread: thread.id, url }; }
+    return { ok: true, thread: thread.id, url, lane, group };
+  }
   if (input.action === 'refresh') {
     try {
       const multi = require('./multi-repo.js');

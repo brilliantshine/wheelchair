@@ -116,7 +116,7 @@ function sessionRequest(operation, tail) {
 }
 
 function assistantRequest(operation, tail, projectLead = false) {
-  if (!(projectLead ? ['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh'] : ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting']).includes(operation)) throw new Error('unsupported assistant action');
+  if (!(projectLead ? ['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea'] : ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting']).includes(operation)) throw new Error('unsupported assistant action');
   const args = tail.filter((x) => x !== '--archived' && x !== '--include-history');
   const parsed = flags(args);
   const body = { action: operation };
@@ -135,6 +135,26 @@ function assistantRequest(operation, tail, projectLead = false) {
     if ((!projectLead && (!parsed.project || !parsed.machine)) || !parsed['message-file']) throw new Error('start requires --project --machine --message-file');
     Object.assign(body, { project: parsed.project, machine: parsed.machine, message: fs.readFileSync(parsed['message-file'], 'utf8') });
     if (parsed.title !== undefined) body.title = parsed.title;
+  }
+  if (operation === 'board-group') {
+    const [op, group] = parsed._;
+    if (!['create', 'rename', 'delete'].includes(op) || (op !== 'create' && !group) || (op !== 'delete' && !parsed.name)) throw new Error('board-group requires create --name, rename <group> --name, or delete <group>');
+    Object.assign(body, { op }, ...(op !== 'create' ? [{ group }] : []), ...(op !== 'delete' ? [{ name: parsed.name }] : []));
+  }
+  if (operation === 'board-move') {
+    if (parsed.file) {
+      const payload = JSON.parse(fs.readFileSync(parsed.file, 'utf8'));
+      if (!payload || !Array.isArray(payload.moves)) throw new Error('board-move --file must contain a moves array');
+      body.moves = payload.moves;
+    } else {
+      if (!parsed._[0]) throw new Error('board-move requires a thread');
+      if (parsed.lane === undefined && parsed.group === undefined) throw new Error('board-move requires --lane or --group');
+      body.moves = [{ thread: parsed._[0], ...(parsed.lane !== undefined ? { lane: parsed.lane } : {}), ...(parsed.group !== undefined ? { group: parsed.group === 'none' ? null : parsed.group } : {}) }];
+    }
+  }
+  if (operation === 'save-idea') {
+    if (!parsed['message-file']) throw new Error('save-idea requires --message-file');
+    Object.assign(body, { message: fs.readFileSync(parsed['message-file'], 'utf8') }, ...['title', 'lane', 'group'].filter(key => parsed[key] !== undefined).map(key => ({ [key]: parsed[key] })));
   }
   if (operation === 'message') { if (!parsed['text-file']) throw new Error('message requires --text-file'); body.text = fs.readFileSync(parsed['text-file'], 'utf8'); }
   if (operation === 'press') { if (!parsed._[1] || !parsed.action) throw new Error('press requires a card and --action'); Object.assign(body, { card: parsed._[1], press_action: parsed.action, value: parsed.value }); }
@@ -250,7 +270,7 @@ async function main(argv) {
           ? winRequest(operation, tail)
       : null;
   if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead|package|session <start|stop|list|leads [--all-projects]>|screen|win …');
-  const result = (group === 'session' || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings'].includes(operation)))
+  const result = (group === 'session' || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board'] : [])].includes(operation)))
     ? await postSessionWithRetry(`${base}${input.path}`, token, input.body)
     : await request(`${base}${input.path}`, token, input.body);
   if (['assistant', 'project-lead', 'package'].includes(group) && (result.status < 200 || result.status >= 300)) {
