@@ -33,6 +33,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 6 | Agreed v2 mockups (`docs/plans/progress-task-dropdown/artifacts/mockup-desktop-v2.html` and `docs/plans/progress-task-dropdown/artifacts/mockup-phone-v2.html`): arrow-only chevron toggle with an invisible 44×44 px hit area (no bordered button chrome), clicking around the arrow or summary header expands/collapses. | Matches Collin's feedback on v1 ("no need for a actual button literally just the small arrow is fine and clicking around there will expand. everything else looks fine"). | user |
 | 7 | Supersedes Decision 2: use one shared page-level boolean (`progressOpen`, default `false`) for both the pinned card and the live chat copy, matching `ideaOpen` and `deferredOpen`. | `viewer/app/chat.js:169` filters out replaced singleton cards, so `#chat` only holds the live copy; a card-id map would snap the chat copy shut on every progress update. | review-round-1 |
 | 8 | Hub-side progress preservation in `viewer/app/cards.js`: when a lead posts a build `progress` card without `tasks` while the current pinned `progress` card is a build card with `tasks`, preserve the pin's `done`, `total`, `machines`, and `tasks` (taking only `choice_waiting` from the lead); when a sub-lead posts a build `progress` card with `choice_waiting: false` while an unanswered `question` card with `passes_on` or open `question` card exists and the previous build pin had `choice_waiting: true`, preserve `choice_waiting: true`. | Prevents lead `choice_waiting` reposts from rolling back sub-lead task statuses and prevents sub-lead task posts from clearing an active `choice_waiting` indicator. | review-round-1 |
+| 9 | Supersedes Decision 8: narrow hub-side preservation in `viewer/app/cards.js` to the lead carry-forward rule only, and require a live `sub-lead` in `thread.sessions`. Drop the sub-lead `choice_waiting` preservation rule. | Requiring a live `sub-lead` prevents a later small fix (such as after a `skip`-verification build) from being overwritten by old sub-lead tasks; sub-lead `choice_waiting` behavior is pre-existing and out of scope for `IDEA.md`. | review-round-2 |
 
 ## Spec
 
@@ -60,13 +61,12 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
      - Require `card.tasks.length === card.total`.
      - Require `card.tasks.filter((t) => t.status === 'done').length === card.done`.
      - If either fails, return `{ ok: false, reason: 'progress counts are invalid' }`.
-4. Hub storage and dual-writer preservation (`viewer/app/cards.js`, `viewer/app/chat.js`):
+4. Hub storage and lead carry-forward (`viewer/app/cards.js`, `viewer/app/chat.js`):
    - `tasks` is stored on the card record and returned verbatim on both `data.cards` and `data.pinned`.
    - Cards without `tasks` remain valid and unchanged.
-   - In `addCard(thread, card, meta)` (`viewer/app/cards.js`), when `card.kind === 'progress'` is a build card (`card.stage === undefined || card.stage === 'build'`) and the existing unreplaced `progress` pin (`old`) is also a build card (`old.stage === undefined || old.stage === 'build'`):
-     - Identify the poster's role from `meta.role` (or by looking up `meta.session` in `thread.sessions`).
-     - If the poster is a `lead` and `card.tasks === undefined` while `Array.isArray(old.tasks)`: carry forward `old.done`, `old.total`, `old.machines`, and `old.tasks` onto `record`, keeping `card.choice_waiting` from the lead's post. (This ensures toggling `choice_waiting` never rolls back newer sub-lead counts or task statuses.)
-     - If the poster is a `sub-lead` and `card.choice_waiting === false` while `old.choice_waiting === true` and `thread.cards` still has an unanswered, unretracted `question` card: preserve `record.choice_waiting = true`.
+   - In `addCard(thread, card, meta)` (`viewer/app/cards.js`), when `card.kind === 'progress'` is a build card (`card.stage === undefined || card.stage === 'build'`), the existing unreplaced `progress` pin (`old`) is also a build card with `Array.isArray(old.tasks)`, the poster is a `lead` (from `meta.role` or looking up `meta.session` in `thread.sessions`), `card.tasks === undefined`, and `thread.sessions` has a live `sub-lead` (`s.role === 'sub-lead' && s.live`):
+     - Carry forward `old.done`, `old.total`, `old.machines`, and `old.tasks` onto `record`, keeping `card.choice_waiting` from the lead's post.
+     - When no `sub-lead` is live (for example, after a `skip`-verification build finishes), do not carry forward `old.tasks`; the lead's post replaces the pin normally.
 
 **Validation:**
 ```bash
@@ -83,13 +83,14 @@ node --test viewer/test/app-hub.test.js
 2. **State, signatures, focus, and scroll (`viewer/pages/thread.js`):**
    - Add one shared page-memory flag beside `ideaOpen` and `deferredOpen`:
      - `let progressOpen = false;` — controls the open/closed state of the live build `progress` card in both `#pinned` and `#chat` (matching `ideaOpen` and `deferredOpen`). Because it is not keyed by card id, replacing the singleton `progress` card during a build preserves the expanded/collapsed state across polls.
-   - Pass `{ inPinned = false }` from `renderPinned()` (`renderCard(live, { inPinned: true })`) only so the pinned copy and the live chat copy assign distinct, non-colliding `id` attributes to their `<ul class="progress-tasks">` elements (`progress-tasks-pin` in `#pinned`, `progress-tasks-chat-${card.id}` in `#chat`, never `data-chat-id`).
+   - Pass `{ inPinned = false }` from `renderPinned()` (`renderCard(live, { inPinned: true })`) so the pinned copy and the live chat copy assign distinct, non-colliding `id` attributes to their `<ul class="progress-tasks">` elements (`progress-tasks-pin` in `#pinned`, `progress-tasks-chat-${card.id}` in `#chat`).
+   - In `cardsBefore` (`viewer/pages/thread.js:1093`), skip `.progress-tasks` nodes when moving pinned chat-copy `id` attributes to `data-chat-id`, so `progress-tasks-chat-${card.id}` stays live while both copies are mounted and each `.progress-toggle`'s `aria-controls` resolves to its own list.
    - Include `progressOpen` in `sync('pinned', ...)` dependencies, in `cardSig(card, pinned)` (`card.kind === 'progress' ? progressOpen : null`), and in `chatSig`.
    - **Scroll preservation:**
      - In `renderPinned()`, save `const prevList = pinnedEl.querySelector('.pin-list'); const prevScrollTop = prevList ? prevList.scrollTop : 0;` before clearing `pinnedEl`, and restore `list.scrollTop = prevScrollTop;` after appending the new `.pin-list`.
-     - When toggling `progressOpen`, avoid forcing a jump to the bottom of `#chat`: only auto-scroll to `document.body.scrollHeight` in `render()` when chat content changed from poll/message updates rather than a local `progressOpen` toggle (e.g. track a `skipAutoScroll` flag during a `progressOpen` toggle so `restorePlace(place)` keeps the user's viewport position).
+     - When toggling `progressOpen` from the chat copy (`.progress-toggle` or `.progress-head` inside `#chat`), record the chat card's `getBoundingClientRect().top` before `render()`, suppress the near-bottom `scrollTo(0, document.body.scrollHeight)` jump during that toggle's `render()`, and after `render()` adjust `window.scrollBy(0, afterTop - beforeTop)` using the re-rendered chat card's top so expanding/collapsing the shared pinned copy does not shift the clicked chat card out of view.
    - **Focus preservation:**
-     - When a user activates `.progress-toggle` via keyboard (or when `.progress-toggle` was `document.activeElement`), remember whether the toggle was inside `#pinned` or `#chat` and re-focus the re-rendered `.progress-toggle` in that same container right after `render()`.
+     - When `.progress-toggle` is `document.activeElement` when activated, remember whether it was inside `#pinned` or `#chat` and call `.focus({ preventScroll: true })` on the re-rendered `.progress-toggle` in that same container right after `render()`.
 3. **DOM structure and styling (`viewer/pages/thread.js`, `viewer/pages/thread.css`):**
    - Match the agreed v2 mockups (`mockup-desktop-v2.html` and `mockup-phone-v2.html`), with one deliberate addition agreed in Q2 (Decision 5): each task row includes a compact monospace `.progress-task-id` prefix before the task title.
    - Inside `.card-progress`:
@@ -113,19 +114,20 @@ npm --prefix viewer run test:browser -- app-threads.spec.js
 
 ### S3. Protocol and user guide updates
 
-**Files:** `protocol/app/cards.md`, `protocol/app/sub-lead.md`, `protocol/app/lead.md`, `docs/guide/cards.md`, `docs/guide/README.md` (verify index)
+**Files:** `protocol/app/cards.md`, `protocol/app/sub-lead.md`, `protocol/app/lead.md`, `docs/guide/cards.md`, `docs/guide/README.md`, and any `docs/guide/*.md` with shifted `Source:` lines
 
 1. `protocol/app/cards.md` (under `### progress`):
    - Add `tasks` row to the field table: `array of {id, title, status}`, optional, `build` stage only (forbidden for `review` and `verify`). Document item constraints (`id` <= 40 chars unique, `title` <= 200 chars single-line, `status` in `pending | in_progress | done | blocked`, 1–100 items; omit `tasks` if a build ever exceeds 100 tasks) and count consistency (`tasks.length === total` and `done` tasks equal `done`).
    - Note that the thread UI shows an expandable task dropdown on build progress cards when `tasks` is present.
 2. `protocol/app/sub-lead.md`:
    - Under "While workers run" and "A finished worker is a claim": when posting a `build` `progress` card on dispatch or acceptance, include `tasks` reflecting every row of `PLAN.md`'s Implementation Tasks (`id` such as `T1`, short single-line `title`, and current `status`: `pending`, `in_progress`, `done`, or `blocked`), deriving `done` and `total` from that snapshot. (Keep existing dispatch and acceptance triggers; no new posting trigger is added.)
-   - Under step 3 ("Resuming"): after reconciling `Implementation Tasks`, `Prior Work`, and live sessions from `wc.js session list`, retain completed task rows (keeping their ids and `status: 'done'`) alongside active (`in_progress`) and remaining (`pending`) tasks, derive `done` and `total` from that reconciled snapshot, and post a refreshed `build` `progress` card so the pin reflects the recovered build state immediately.
+   - Under step 3 ("Resuming") and "Decomposing and briefing": when reconciling after a dead sub-lead, keep genuinely completed rows in `Implementation Tasks` with status `done` (in addition to recording them in `Prior Work` so they are not re-dispatched), and assign new task IDs to newly decomposed remaining rows appended to `Implementation Tasks`. Right after reconciling `Implementation Tasks` and live sessions from `wc.js session list`, post a refreshed `build` `progress` card derived from all `Implementation Tasks` rows so completed rows stay in `tasks` and `done`/`total` remain consistent across recovery and subsequent dispatches.
 3. `protocol/app/lead.md`:
-   - In step 7 (item 3), note that when re-posting `progress` with `choice_waiting: true`/`false` during a sub-lead build, the lead omits `tasks` (the hub carries forward the sub-lead's latest counts, machines, and `tasks`).
-4. `docs/guide/cards.md` and `docs/guide/README.md`:
-   - Under `### What does choice for you mean on the progress line?` (keeping the heading and anchor unchanged so `docs/guide/README.md` remains accurate; update `docs/guide/README.md` only if any heading changes), add one concise sentence explaining that during a build you can expand the progress card to see the task list and which tasks are done, in progress, waiting, or blocked.
-   - Refresh every `Source:` line reference in `docs/guide/cards.md` (including the first "Cards and decisions" answer and the progress answer) and any other `docs/guide/` file that cites line numbers in `protocol/app/cards.md` shifted by the `tasks` documentation.
+   - In step 7 (item 3), note that when re-posting `progress` with `choice_waiting: true`/`false` during a sub-lead build, the lead omits `tasks` (while a sub-lead is live, the hub carries forward the sub-lead's latest counts, machines, and `tasks`).
+4. `docs/guide/cards.md`, `docs/guide/README.md`, and `Source:` maintenance across `docs/guide/`:
+   - Add a concise Q&A section in `docs/guide/cards.md` (`### Can I see which build tasks are done?`) explaining that during a build you can click the arrow on the building progress card to expand the task list and see each task's status (Done, In progress, Waiting, or Blocked), with `Source:` pointing to the updated `protocol/app/cards.md` lines.
+   - Add that entry to `docs/guide/README.md` under Cards and decisions.
+   - Audit and update every `Source:` line across `docs/guide/*.md` that points to lines in any file edited by this change (`protocol/app/cards.md`, `protocol/app/lead.md`, `protocol/app/sub-lead.md`, `viewer/pages/thread.js`, `viewer/app/cards.js`) so no reference drifts.
 
 ### S4. Unit and browser tests
 
@@ -135,17 +137,16 @@ npm --prefix viewer run test:browser -- app-threads.spec.js
    - Accept a valid `build` `progress` card with `tasks` covering all four statuses (`done`, `in_progress`, `pending`, `blocked`) and verify `tasks` persists in hub card storage and chat/pinned responses.
    - Accept a `build` `progress` card without `tasks`.
    - Reject: `tasks` on `review` or `verify` stage; empty `tasks: []`; invalid task `status`; duplicate task `id`; multiline `title`; unknown key on a task item; `tasks.length !== total`; count of `done` tasks `!== done`.
-   - Dual-writer preservation:
-     - Sub-lead posts build `progress` with `tasks` (`1 of 2 done`); lead posts build `progress` with `choice_waiting: true` and no `tasks` (even with stale counts `0 of 2`) → stored pin retains sub-lead's `1 of 2` and `tasks` with `choice_waiting: true`.
-     - Sub-lead posts updated build `progress` (`2 of 2 done`, `choice_waiting: false`) while an open `question` card exists → stored pin updates `tasks` and `done: 2` while preserving `choice_waiting: true`.
-     - Once the question is answered, lead posts `choice_waiting: false` without `tasks` → stored pin keeps `2 of 2` and `tasks` with `choice_waiting: false`.
+   - Lead carry-forward:
+     - With a live `sub-lead` session, sub-lead posts build `progress` with `tasks` (`1 of 2 done`); lead posts build `progress` with `choice_waiting: true` and no `tasks` (even with stale counts `0 of 2`) → stored pin retains sub-lead's `1 of 2` and `tasks` with `choice_waiting: true`; lead later posts `choice_waiting: false` without `tasks` → stored pin keeps `1 of 2` and `tasks` with `choice_waiting: false`.
+     - With no live `sub-lead` session (stopped/absent), lead posts build `progress` (`0 of 1`) without `tasks` → stored pin replaces the old pin normally with `0 of 1` and no `tasks`.
 2. `viewer/test/app-threads.spec.js` (runs in both Chromium and Firefox via `viewer/test/firefox-specs.js`):
    - Render a build `progress` card with `tasks`: verify it starts collapsed (`aria-expanded="false"`, `.progress-tasks` hidden), expands when clicking the arrow toggle or summary row, displays each task's id, title, and status label (`Done`, `In progress`, `Waiting`, `Blocked`), and collapses again.
-   - Verify keyboard activation (Enter/Space on `.progress-toggle`) toggles the dropdown and keeps focus on `.progress-toggle`, and that pinned and chat copies have distinct `aria-controls` / list `id` values.
+   - Verify keyboard activation (Enter/Space on `.progress-toggle`) toggles the dropdown and keeps focus on `.progress-toggle`, and with both pinned and chat copies mounted simultaneously, each `.progress-toggle`'s `aria-controls` resolves to its own `.progress-tasks` element (`progress-tasks-pin` vs `progress-tasks-chat-<id>`).
    - Post a replacement build `progress` card (new id, updated task statuses and `done` count) while the dropdown is open: verify the pinned card updates its task statuses, stays expanded, and preserves `.pin-list` `scrollTop` when scrolled.
-   - Verify toggling the chat copy does not force-scroll the window away from the card.
+   - Verify toggling the chat copy near the bottom of the page preserves the chat card's viewport position instead of jumping away.
    - Verify build `progress` cards without `tasks` and `review`/`verify` cards render without a `.progress-toggle` button.
-   - On a phone viewport (`390×844`) and in both dark and light themes (`data-theme="light"`), verify the expanded building progress card has no horizontal overflow (`scrollWidth <= clientWidth`) and renders visibly with readable computed colors.
+   - On a phone viewport (`390×844`) and in both dark and light themes (switching to light theme via the app's real theme setting/bootstrap path as in `viewer/test/theme-rendering.spec.js` and asserting `document.documentElement.getAttribute('data-theme-mode') === 'light'`), verify the expanded building progress card has no horizontal overflow (`scrollWidth <= clientWidth`) and renders visibly with distinct, non-transparent computed colors.
 
 **Validation:**
 ```bash
@@ -194,14 +195,35 @@ npm --prefix viewer run test:browser -- app-threads.spec.js
 
 ### Round 2 — 2026-12-01
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 1:**
 - Replaced per-card `progressChatOpen` with one shared `progressOpen` boolean (Decision 7, S2, S4).
 - Added hub-side dual-writer preservation in `viewer/app/cards.js` for `tasks`/counts on lead `choice_waiting` reposts and `choice_waiting` on sub-lead posts while a question is open (Decision 8, S1.4, S3.3, S4.1).
 - Added sub-lead resuming reconciliation rule for `tasks` snapshots in `protocol/app/sub-lead.md` and removed the extra blocked-task posting trigger (S3.2).
 - Added `.pin-list` scroll preservation, chat toggle scroll guard, keyboard focus preservation, persistent `hidden` task list for `aria-controls`, and distinct pinned/chat list IDs (S2.2, S2.3, S4.2).
 - Clarified `.progress-task-id` as an intentional addition over v2 mockups (S2.3).
-- Added light-theme browser test (S4.2), fixed Playwright validation command to `npm --prefix viewer run test:browser -- app-threads.spec.js` (S2, S4), and expanded guide `Source:` refresh and `docs/guide/README.md` verification (S3.4).
+- Added light-theme browser test (S4.2), fixed Playwright command (S2, S4), and expanded guide `Source:` refresh and `docs/guide/README.md` verification (S3.4).
 - Recorded >100-task cap as a rare-path Accepted Risk (`review-round-1`) with omit-`tasks` note in `cards.md`.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | S1.4 lead carry-forward did not check for a live `sub-lead`; after a `skip`-verification build, a later small fix from the lead would be overwritten by old sub-lead tasks. | upheld | Added live `sub-lead` session check (`s.role === 'sub-lead' && s.live`) to S1.4 and Decision 9, plus stopped/absent sub-lead test in S4.1. |
+| intent | minor | S1.4's sub-lead `choice_waiting` preservation rule is pre-existing behavior outside IDEA's scope. | upheld | Dropped the sub-lead `choice_waiting` preservation rule (Decision 9, S1.4, S4.1). |
+| intent | minor | Decision 8 and S1.4 described the open-question condition differently (`passes_on`). | upheld | Resolved by Decision 9 dropping the sub-lead `choice_waiting` rule. |
+| mechanics | major | S3.2 resuming rule kept completed tasks in the first snapshot, while `sub-lead.md:59-74` moves them to Prior Work and decomposes only remaining work, risking dropping them on subsequent dispatches. | upheld | Clarified S3.2: retain completed rows as `done` in `Implementation Tasks` (as well as recording them in `Prior Work`), append new IDs for remaining work, and derive every post from `Implementation Tasks`. |
+| mechanics | minor | `viewer/pages/thread.js:1093` strips descendant `id`s on pinned chat copies into `data-chat-id`. | upheld | Exempted `.progress-tasks` from the `data-chat-id` strip in S2.2 and added simultaneous mounted-copy `aria-controls` assertion in S4.2. |
+| mechanics | minor | `chatPlace()`/`restorePlace()` returns early near the bottom, and opening the chat copy also grows the pinned copy above it; focus restore needs `preventScroll`. | upheld | Specified viewport-top delta restoration (`window.scrollBy`) on chat-copy toggle and `.focus({ preventScroll: true })` in S2.2, plus near-bottom test in S4.2. |
+| mechanics | minor | S4.2 named `data-theme="light"`, whereas `theme.js` uses `data-theme-mode="light"` via the theme bootstrap. | upheld | Updated S4.2 to switch themes through the real theme path and assert `data-theme-mode === 'light'`. |
+| mechanics | minor | S3.4 left `docs/guide/README.md` unchanged and limited `Source:` refreshes to `cards.md`, missing other shifted citations across `docs/guide/`. | upheld | Updated S3.4 to add a new Q&A in `docs/guide/cards.md`, link it in `docs/guide/README.md`, and audit/refresh all `Source:` lines across `docs/guide/*.md` for all modified files. |
+
+### Round 3 — 2026-12-01
+
+**Changed since Round 2:**
+- Narrowed S1.4 hub preservation to lead carry-forward only when a `sub-lead` is live, dropping the out-of-scope sub-lead `choice_waiting` rule (Decision 9, S1.4, S3.3, S4.1).
+- Clarified S3.2 resuming rule so completed rows stay in `Implementation Tasks` (`done`) alongside `Prior Work` and subsequent dispatches keep them in `tasks`.
+- Exempted `.progress-tasks` from `data-chat-id` stripping in `thread.js:1093`, specified viewport-top delta restoration and `focus({ preventScroll: true })` for chat-copy toggles, and updated S4.2 tests for both + `data-theme-mode === 'light'` via the real theme path.
+- Expanded S3.4 to add a dedicated Q&A entry in `docs/guide/cards.md`, link it in `docs/guide/README.md`, and refresh all shifted `Source:` lines across `docs/guide/*.md`.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -221,3 +243,4 @@ npm --prefix viewer run test:browser -- app-threads.spec.js
 - 2026-12-01: `IDEA.md` confirmed (`mode: thorough`). `session leads` checked; no active overlapping threads. Designer started (`design-1`).
 - 2026-12-01: Q1 (`Sent in the progress card`), Q2 (`Task name + full status`), and Q3 (`mockup-desktop-v2.html` and `mockup-phone-v2.html`) settled. Designer stopped. Pre-review `session leads` checked; no overlaps. Spec written and moved to `ready-for-review`.
 - 2026-12-01: Round 1 review completed (10 counted findings resolved, 1 rare-path Accepted Risk). Starting Round 2 review.
+- 2026-12-01: Round 2 review completed (8 counted findings resolved). Starting Round 3 review.
