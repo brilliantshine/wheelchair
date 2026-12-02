@@ -1,6 +1,6 @@
 ---
 slug: reliable-thread-status
-status: verifying
+status: done
 created: 2026-12-02
 ---
 
