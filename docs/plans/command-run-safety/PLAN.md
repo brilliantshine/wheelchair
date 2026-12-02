@@ -283,7 +283,7 @@ Write tests covering S1–S5 and run:
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Machine decline endpoint and atomic start/archive gate (S3) | `machine/lib/commands.js`, `machine/service.js`, `machine/test/commands.test.js` | standard / gpt-6.1-terra | `wc-439ce28d7757-worker` | `bash machine/test/run.sh machine/test/commands.test.js` | in_progress |
+| T1 | Machine decline endpoint and atomic start/archive gate (S3) | `machine/lib/commands.js`, `machine/service.js`, `machine/test/commands.test.js` | standard / gpt-6.1-terra | `wc-439ce28d7757-worker` | `bash machine/test/run.sh machine/test/commands.test.js` | done |
 | T2 | Hub command state machine, machine client, press/archive guards, views, chat, handoff (S1, S2, S4) | `viewer/app/cards.js`, `viewer/app/machine-client.js`, `viewer/app/threads.js`, `viewer/app/views.js`, `viewer/app/chat.js`, `viewer/app/handoff.js`, `viewer/test/app-command-card.test.js` | standard / gpt-6.1-terra | `wc-439ce28d7757-worker-2` | `node --test viewer/test/app-command-card.test.js viewer/test/protocol-rules.test.js` | in_progress |
 | T3 | Thread page UI and browser tests (S5) | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/test/app-command-card.spec.js` | standard | — | `npm --prefix viewer run test:browser -- app-command-card.spec.js` | pending |
 | T4 | Protocol docs, user guide, and Source: reference remap (S6) | `protocol/app/cards-lead.md`, `protocol/app/lead.md`, `docs/guide/` | standard | — | Read updated docs and verify `Source:` references | pending |
@@ -294,3 +294,5 @@ Write tests covering S1–S5 and run:
 - 2026-12-01 — All Open Questions settled (Decisions 4–6). Look (b) via `session leads` found no new overlaps. Spec written and status set to `ready-for-review`.
 - 2026-12-01 — Round 1 triaged (14 counted findings resolved, 2 rare paths recorded in Accepted Risks). Spec updated for Round 2.
 - 2026-12-01 — Round 2 clean (0 upheld blocking/major; 7 counted minor/downgraded findings resolved, 1 rare path recorded in Accepted Risks). Added Spec Mermaid diagrams and set status to `approved`.
+- 2026-12-01 — Choice: T1, `machine/test/commands.test.js`: used a non-Git checkout retained after `git status` fails to exercise a completed archive with a retained checkout (a rebase keeps the archive open in the existing service).
+- 2026-12-01 — T1 accepted (band: scout): merged `wc-439ce28d7757-w1`; all 27 tests in `machine/test/commands.test.js` pass.
