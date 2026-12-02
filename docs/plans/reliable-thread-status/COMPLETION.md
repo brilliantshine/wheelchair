@@ -8,6 +8,11 @@ verified-by:
     checks: standard / gpt-6.1-terra
     commit: 9a070026dd6bcfaecb79d9b1abf4cbdb7e646120
     verdict: FAIL (1 gap — conversationRow needs count)
+  - round: 2
+    lane: claude / claude-opus-5-5
+    checks: gpt / gpt-6.1-terra + gpt-6.2-sol
+    commit: 93360a7cfe6eb2e4e6a1dfacb92aff9de5f64df1
+    verdict: PASS (full-run found 7 non-baseline failures -> Remediation 2)
 ---
 
 # Completion Report — Reliable thread status across the app
@@ -88,3 +93,24 @@ exit 0
   - `node --test viewer/test/app-status.test.js viewer/test/app-thread-list.test.js viewer/test/app-hub.test.js viewer/test/assistant.test.js` — 170/170 passed, exit 0.
   - `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-assistant.spec.js viewer/test/app-project-lead.spec.js --project=chromium` — 24/24 passed, exit 0.
   - `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-threads.spec.js -g "canonical status" --project=chromium` — 2/2 passed, exit 0.
+
+## Remediation 2 (full-run failures on `93360a7cf`)
+
+- **Failures found by `full-run.sh` on `93360a7cf` (`machine`, `test-support`, `sensitivity`, `codex`, `install`, `sudo-helper` all exited 0; `viewer-node` and `viewer-browser` exited 1):**
+  - `viewer/app/remote-plan.js:9`: `isRemote` threw `hub.state.machines is not a function` on minimal fake `hub` objects in `app-chat.test.js` (4 tests) and `app-openrouter-hub.test.js` (1 test).
+  - `viewer/app/threads.js:689-731`: `mergedPr` dropped fallback to `handoff.donePr` for imported PRs without `stage: 'done'` and blank `pr_url` done cards (`app-handoff-restart.test.js`, 2 tests).
+  - `viewer/test/app-features.test.js:77`: expected `result.done` instead of `result.building` for `PLAN.md status: done` without an accepted `done` card.
+  - `viewer/test/fixtures/thread-list-before.json` (`app-snapshot.test.js:76`): golden fixture lacked canonical `status`.
+  - `viewer/test/app-packages.spec.js:87`: expected `'Idea · 1 agent'` instead of `'1 agent'` for slugless `Ordinary lead`.
+  - `viewer/test/app-ui.spec.js:373` (Chromium + Firefox): expected `'5'` instead of `'6'` after `app-views-setup.js` added the `verified` fixture thread.
+  - `viewer/test/background-rendering.spec.js:291` (Chromium + Firefox, 1280px & 390px): expected `6` `.v-group` panels instead of `8` (`verified` and `merged` groups added).
+  - *(Baseline failures confirmed identical on comparison commit `1954d23b63506510e9392cb692b10ad3dae3c185`: `app-threads.spec.js:943`, `app-asides.spec.js:51`, `app-hidden-tabs.spec.js:79`; `background-network.spec.js:218` passed 10/10 on standalone rerun.)*
+- **Plan:** `docs/plans/reliable-thread-status/REMEDIATION-2.md` (`c1bb6b448`).
+- **Fix (`fe2764cd0`, `wc-20249d3ec2f6-worker-10`, `gpt / gpt-6.2-sol`):**
+  - `viewer/app/remote-plan.js:8`: guarded `!hub?.state?.machines`.
+  - `viewer/app/threads.js:690-691,704,732`: fell back to `handoff.donePr` in `mergedPr` and guarded optional `done?.prs` / `latest?.prs`.
+  - Updated `app-features.test.js:77`, `fixtures/thread-list-before.json`, `app-packages.spec.js:87`, `app-ui.spec.js:373`, and `background-rendering.spec.js:291`.
+- **Validation (`fe2764cd0`):**
+  - Targeted Node (7 files): 89/89 passed, exit 0; standalone `app-snapshot.test.js`: 9/9 passed, exit 0.
+  - Chromium (`app-packages.spec.js`, `app-ui.spec.js`, `background-rendering.spec.js`): 39/39 passed, exit 0.
+  - Firefox (`app-ui.spec.js`, `background-rendering.spec.js`): 29/29 passed, exit 0.
