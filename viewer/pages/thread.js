@@ -1894,15 +1894,6 @@
           actions.appendChild(button(pending ? 'Declining…' : 'Decline', 'danger', () => sudoPress(live(card), 'decline'), pending || thread().archived));
           actions.appendChild(button('Talk about it', '', () => sudoPress(live(card), 'talk', 'sudo request'), pending || thread().archived));
           box.appendChild(actions);
-        } else if (state === 'starting') {
-          box.appendChild(el('p', 'sudo-outcome', !cardErrors[card.id] && card.starting_fresh ? 'Starting…' : "Couldn't confirm it started"));
-          const actions = el('div', 'actions');
-          const sending = commandSending[card.id];
-          const closed = Boolean(sending) || thread().archived;
-          actions.appendChild(button(sending === 'run' ? 'Checking…' : 'Try again', 'primary', () => commandPress(live(card), 'run'), closed));
-          actions.appendChild(button(sending === 'decline' ? 'Declining…' : 'Decline', 'danger', () => commandPress(live(card), 'decline'), closed));
-          actions.appendChild(button('Talk about it', '', () => commandPress(live(card), 'talk'), closed));
-          box.appendChild(actions);
         } else if (state === 'running') {
           box.appendChild(el('p', 'sudo-outcome', 'Running…'));
         } else {
