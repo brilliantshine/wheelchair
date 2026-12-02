@@ -432,7 +432,22 @@ async function pressSudo(hub, thread, card, input) {
 }
 
 async function pressCommand(hub, thread, card, input) {
-  if (!['run', 'decline', 'talk'].includes(input.action)) throw appError(400, 'unknown card press');
+  if (!['run', 'decline', 'talk', 'stop'].includes(input.action)) throw appError(400, 'unknown card press');
+  if (input.action === 'stop') {
+    if (card.state !== 'running') throw appError(409, 'this command is not running');
+    const { applyCommandState, validCommandStatus } = require('./cards.js');
+    let status;
+    try {
+      status = await hub.client.commandCancel(thread.machine, { id: card.id, thread_id: thread.id });
+      if (!validCommandStatus(status, { allowDeclined: true })) throw new Error('invalid response');
+    } catch (error) {
+      if (error.machineAnswer && error.status === 409) throw appError(409, error.message || 'this command is already finishing');
+      const detail = error.machineAnswer ? error.message : 'no answer';
+      throw appError(502, `Couldn't reach ${thread.machine} to stop the command: ${detail}. Try again.`);
+    }
+    await applyCommandState(hub, thread, card.id, status);
+    return { queued: false, state: card.state, ...(card.cancelling ? { cancelling: true } : {}) };
+  }
   if (card.state === 'waiting') {
     const expiry = (await require('./settings.js').load(hub)).command_expiry_minutes;
     if (require('./cards.js').isCommandExpired(card, expiry)) {
