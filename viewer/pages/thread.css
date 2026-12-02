@@ -599,7 +599,7 @@ body.assistant-thread #composer textarea:focus-visible { outline: 0; }
 .package-roadmap-archived { opacity: .55; }
 
 .card-progress.has-tasks { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; }
-.progress-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; cursor: pointer; }
+.progress-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 26px; cursor: pointer; }
 .progress-toggle { position: relative; display: grid; place-items: center; width: 20px; height: 20px; min-height: 0; padding: 0;
   background: transparent; border: 0; color: var(--dim); cursor: pointer; }
 .progress-toggle::before { content: ''; position: absolute; width: 44px; height: 44px; }
@@ -610,9 +610,9 @@ body.assistant-thread #composer textarea:focus-visible { outline: 0; }
 .progress-tasks[hidden] { display: none; }
 .progress-task { display: flex; align-items: center; gap: 8px; min-height: 31px; padding: 5px 0; font-size: 12px; min-width: 0; }
 .progress-task-icon { flex: none; width: 14px; text-align: center; font-weight: 700; }
-.progress-task-id { flex: none; color: var(--dim); font-family: monospace; font-size: 11px; }
-.progress-task-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.progress-task-status { flex: none; font-size: 11px; }
+.progress-task-id { flex: 0 1 auto; min-width: 0; max-width: 30%; color: var(--dim); font-family: monospace; font-size: 11px; overflow-wrap: anywhere; }
+.progress-task-title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.progress-task-status { flex: none; font-size: 11px; white-space: nowrap; }
 .progress-task[data-status="done"] .progress-task-icon, .progress-task[data-status="done"] .progress-task-status { color: var(--good); }
 .progress-task[data-status="in_progress"] .progress-task-icon, .progress-task[data-status="in_progress"] .progress-task-status { color: var(--accent-vis); }
 .progress-task[data-status="pending"] .progress-task-icon, .progress-task[data-status="pending"] .progress-task-status { color: var(--dim); }
