@@ -1,6 +1,6 @@
 ---
 slug: command-card-stop
-status: ready-for-review
+status: approved
 created: 2026-12-02
 ---
 
@@ -36,6 +36,22 @@ get buried as this file grows.
 | 11 | Send only one `SIGTERM` per live Stop or timeout by passing `{ signalFirst: false }` to `cleanup()` in `finalize()` when `stopReason !== null`; independently deliver `cancelling: true` on `tick()` even when output bytes have not grown or during `recover()`. | Avoids delivering a second `SIGTERM` to a child shutting down after the shell exits, and keeps other tabs/reloaded pages showing `Stopping…` if the Stop HTTP reply was lost on a silent command. | review-round-1 |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A[User taps Stop on a running command card] --> B[Hub checks thread open, not assistant, card running]
+  B -- invalid --> C[403 or 409 back to page]
+  B -- valid --> D[Hub asks machine to cancel command]
+  D -- unreachable or error --> E[502 back to page; Stop stays enabled for retry]
+  D -- timeout or exit already won --> F[409 already finishing; page polls and clears error once settled]
+  D -- stop accepted --> G[Machine persists cancelling and sends SIGTERM to process group]
+  G --> H[Card shows Stopping with disabled button while live output continues]
+  H --> I{Process group exits within 10 s grace?}
+  I -- yes --> J[Machine records Cancelled with partial output]
+  I -- no --> K[Machine sends SIGKILL to process group]
+  K --> J
+  J --> L[Hub marks card Cancelled, strips output from chat bubble, notifies lead]
+```
 
 ### Non-goals
 - No Stop button on root `sudo` cards.
@@ -113,10 +129,10 @@ get buried as this file grows.
      - If `active`:
        - Compute `snap = active.snapshot()`.
        - Send a running tick when `snap.bytes > active.lastSentBytes || needsCancelling`, with payload `{ id, thread_id: entry.thread_id, state: 'running', output: snap.output, truncated: snap.truncated, ...(entry.cancelling ? { cancelling: true } : {}), delivery_id: \`${id}:running:${snap.bytes}${entry.cancelling ? ':cancelling' : ''}\` }`.
-       - On 2xx: update `active.lastSentBytes = snap.bytes` and if `entry.cancelling`, `this.cancellingSent.add(id)`.
+       - On 2xx: if `this.active.get(id) === active`, update `active.lastSentBytes = snap.bytes`; and if `entry.cancelling && this.entries[id]?.state === 'running' && this.entries[id]?.cancelling`, add `this.cancellingSent.add(id)`.
      - Else if `needsCancelling` (during `recover()` cleanup when `!active`):
        - Send `{ id, thread_id: entry.thread_id, state: 'running', cancelling: true, delivery_id: \`${id}:running:cancelling\` }` (omitting `output`/`truncated`).
-       - On 2xx: `this.cancellingSent.add(id)`.
+       - On 2xx: if `this.entries[id]?.state === 'running' && this.entries[id]?.cancelling`, add `this.cancellingSent.add(id)`.
 
 7. **Service route (`machine/service.js`)**:
    - Add `POST /v1/commands/cancel` next to `/v1/commands/start` and `/v1/commands/decline`, authorized with `await this.authorize(request, 'hub')`, returning `send(response, 200, await this.commands.cancel(await bodyOf(request)))`.
@@ -166,29 +182,32 @@ get buried as this file grows.
 
 ### 3. Thread page UI (`viewer/pages/thread.js`)
 
-1. **Running state rendering (`viewer/pages/thread.js`)**:
+1. **Running state rendering and focus preservation (`viewer/pages/thread.js`)**:
    - In `case 'command'`, `else if (state === 'running')`:
-     - Compute `const sending = commandSending[card.id];`, `const stopping = Boolean(card.cancelling) || sending === 'stop';`, and `const closed = stopping || Boolean(sending) || thread().archived;`.
+     - Compute `const sending = commandSending[card.id];`, `const stopping = Boolean(card.cancelling) || sending === 'stop' || sending === 'refreshing-stop';`, and `const closed = stopping || Boolean(sending) || thread().archived;`.
      - Render `<p class="sudo-outcome">` with text `stopping ? 'Stopping…' : 'Running…'`.
      - Render `<div class="actions">` directly below the status line containing one danger button:
        `button(stopping ? 'Stopping…' : 'Stop', 'danger', () => commandPress(live(card), 'stop'), closed)`.
        (One tap — no second confirmation prompt.)
      - Render existing live output `<pre class="sudo-output">` and `<p class="dim sudo-cut">Output cut</p>` below `.actions`.
+   - In `reconcile()` (`viewer/pages/thread.js:1015-1038`): when replacing a `command` card node whose `.actions button` currently has keyboard focus (`document.activeElement`), restore focus to the replacement `.actions button` if it is still present and enabled (`!btn.disabled`), so live-output redraws do not drop keyboard focus from the **Stop** button.
 2. **Terminal `cancelled` rendering (`viewer/pages/thread.js`)**:
    - In the terminal `else` branch of `case 'command'`:
      - Add `else if (state === 'cancelled') { result.appendChild(el('p', 'sudo-outcome', 'Cancelled')); }`.
      - Existing lines render `card.output` and `card.truncated` for any terminal state other than `declined` and `expired`, so `cancelled` shows any partial output and `Output cut` when truncated.
-3. **Press error and retry handling (`commandPress` in `viewer/pages/thread.js`)**:
-   - In the `catch` block of `commandPress`:
-     - Include `'stop'` in the refresh poll: `if (action === 'run' || action === 'decline' || action === 'stop') refreshed = await poll(true);`.
-     - For `action === 'stop'`:
-       - If `refreshed` and the refreshed card (`live(card)`) is no longer `'running'` (e.g., it already settled to `ran`, `failed`, or `cancelled`), clear `delete cardErrors[card.id]` so a stale error does not remain on the terminal card.
-       - Always clear `delete commandSending[card.id]` after a failed `stop` press (never leave `commandSending[card.id] = 'refreshing'`), so **Stop** stays re-enabled for retry even if the follow-up poll also failed.
+3. **Press error, refresh, and retry handling (`commandPress` and `poll` in `viewer/pages/thread.js`)**:
+   - In `commandPress`:
+     - On a successful `stop` press where the follow-up `poll(true)` fails (`!refreshed`), set `commandSending[card.id] = 'refreshing-stop'` (not `'refreshing'`) so the card stays in `Stopping…` with a disabled button until a later poll reconciles it.
+     - In the `catch` block, include `'stop'` in the refresh poll: `if (action === 'run' || action === 'decline' || action === 'stop') refreshed = await poll(true);`.
+     - For a failed `stop` press, always clear `delete commandSending[card.id]` (even if `poll(true)` also failed), so **Stop** stays re-enabled for retry.
+   - In `poll()` (`viewer/pages/thread.js:2298`):
+     - Clear `commandSending[k]` when its value is `'refreshing'` or `'refreshing-stop'`.
+     - For every `command` card in `out.cards` whose state is terminal (`!['waiting', 'starting', 'running'].includes(c.state)`), delete `cardErrors[c.id]` so a 409 error from kill grace never lingers once a subsequent poll observes `Ran`, `Failed`, or `Cancelled`.
 
 4. **Targeted validation**:
    - `npm --prefix viewer run test:browser -- test/app-command-card.spec.js`
 
-### 4. Protocol rules, API docs, and user guide (`protocol/app/cards-lead.md`, `protocol/app/lead.md`, `protocol/app/cards.md`, `viewer/app/API.md`, `docs/guide/*.md`)
+### 4. Protocol rules, API docs, and user guide (`protocol/app/cards-lead.md`, `protocol/app/lead.md`, `protocol/app/cards.md`, `viewer/app/API.md`, `machine/API.md`, `docs/guide/*.md`)
 
 1. **`protocol/app/cards-lead.md`**:
    - Under `### command`: add `cancelled` (with any partial output) to the states list, note that a running card shows a one-tap **Stop** button (sending `SIGTERM`, then `SIGKILL` after a grace period, to the command's process group), and add `[card <id>] cancelled` followed by any output to the outcomes that reach the lead.
@@ -197,8 +216,9 @@ get buried as this file grows.
    - Under `## Asking the user to run an ordinary command` (`protocol/app/lead.md:1014`): add `[card <id>] cancelled` (with any partial output) to the outcomes the lead acts on, and state that it means the user stopped the command (do not treat it as a crash or immediately re-post the same command without checking with the user).
 3. **`protocol/app/cards.md`**:
    - In the press forms list for `command` cards (`protocol/app/cards.md:251`): add `[card <id>] cancelled` (followed by any output).
-4. **`viewer/app/API.md`**:
+4. **`viewer/app/API.md` and `machine/API.md`**:
    - Update the `POST /threads/:id/cards/:cardId/press` row (`viewer/app/API.md:23`) to document `stop` on `command` cards checking `running` (409 `this command is not running`; 409 `this command is already finishing` if the machine already entered timeout/exit cleanup) alongside `run`/`decline`/`talk` checking `waiting` or `starting`.
+   - Document `POST /v1/commands/cancel` in `machine/API.md` (hub caller): request fields `{ id, thread_id }`, running acknowledgement (`200 { state: 'running', cancelling: true }`), idempotent terminal reconciliation (`200` with the recorded terminal state), `400` on invalid body, and `409` responses (`command belongs to another thread`, `this command is already finishing`, `unknown command request`).
 5. **`docs/guide/sudo.md`, `docs/guide/README.md`, and `docs/guide/*.md` `Source:` sweep**:
    - Update `### What can I do with a Run a command card?` in `docs/guide/sudo.md` to explain the one-tap **Stop** button on running cards and the **Cancelled** state with any partial output.
    - No new index entry is needed in `docs/guide/README.md` because the existing "What can I do with a Run a command card?" entry already covers it.
@@ -225,7 +245,7 @@ get buried as this file grows.
 3. **`viewer/test/app-command-card.spec.js`** (runs in both Chromium and Firefox via `viewer/test/firefox-specs.js`):
    - Update the existing assertion at `viewer/test/app-command-card.spec.js:293` so the `running` card expects 1 button (`Stop`) while terminal cards (`ran`, `declined`, `expired`, `failed`, `cancelled`) still expect 0 buttons.
    - Running card shows one-tap **Stop** button above live output (no second confirmation), transitions to `Stopping…` with disabled button across live-poll redraws while keeping live output visible and scrollable, and settles to `Cancelled` with partial output (and `Output cut` when truncated).
-   - Failed Stop request shows the error on the card and re-enables **Stop** for retry (even if refresh fails); a 409 Stop whose refresh shows a terminal state clears the stale error.
+   - Failed Stop request shows the error on the card and re-enables **Stop** for retry (even if refresh fails); a 409 Stop whose immediate refresh still reports `running` clears the stale error when a subsequent poll observes a terminal state (`ran`/`failed`/`cancelled`); a successful Stop whose immediate refresh fails keeps `Stopping…` until a later poll reconciles it; live-output redraws preserve keyboard focus on the enabled **Stop** button.
 
 ## Accepted Risks
 
@@ -271,6 +291,8 @@ get buried as this file grows.
 
 ### Round 2 — 2026-12-02
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 1:**
 - Defined `-pgid` process-group boundary explicitly in Non-goals, §1.2, D8, and Accepted Risks.
 - Added `connectors/hub-common.js` `cardBubble` update (§2.2, D9) and test (§5.2) to strip partial output from chat bubbles for `cancelled`.
@@ -283,6 +305,15 @@ get buried as this file grows.
 - Updated §5.3 to explicitly update the existing `viewer/test/app-command-card.spec.js:293` button count assertion.
 - Expanded §4 to update `protocol/app/cards-lead.md:439-441`, `protocol/app/lead.md:1014` (lead guidance on `cancelled`), `viewer/app/API.md:23`, `docs/guide/README.md` clarification, and a full `docs/guide/*.md` `Source:` line-reference sweep.
 - Recorded three rare-path findings from Round 1 in Accepted Risks.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | 409 `"this command is already finishing"` error can linger on the terminal card when the immediate refresh still reports `running` and a later poll settles it. | upheld | Specified clearing `cardErrors[c.id]` in `poll()` whenever a command card is observed in a terminal state (§3.3, §5.3). |
+| mechanics | minor | Same two-poll stale-error case after 409 during kill grace. | upheld | Resolved with intent finding above in §3.3 and added two-poll browser test in §5.3. |
+| mechanics | minor | Successful Stop followed by failed refresh sets `commandSending` to `'refreshing'`, showing `Running…` with a disabled `Stop` button. | upheld | Used `'refreshing-stop'` on failed refresh after successful `stop`, included it in `stopping` and `poll()` cleanup (§3.1, §3.3, §5.3). |
+| mechanics | minor | In-flight cancelling tick can reinsert an ID into `cancellingSent` after `finish()` or `recover()` clears it. | upheld | Guarded `cancellingSent.add(id)` on `this.entries[id]?.state === 'running' && this.entries[id]?.cancelling` (and `active.lastSentBytes` on `this.active.get(id) === active`) in §1.6. |
+| mechanics | minor | Live-output redraw in `reconcile()` drops keyboard focus from the enabled Stop button. | upheld | Specified restoring focus to the replacement enabled `.actions button` on `command` card redraws in §3.1 and test in §5.3. |
+| mechanics | minor | New authenticated `POST /v1/commands/cancel` route omitted from `machine/API.md`. | upheld | Added `machine/API.md` contract update in §4.4. |
 
 ## Prior Work
 
@@ -298,3 +329,4 @@ get buried as this file grows.
 
 - 2026-12-02: IDEA.md confirmed in `thorough` mode; PLAN.md created with no open questions or overlapping active threads; moving to silent review (Round 1).
 - 2026-12-02: Triaged Round 1 (14 counted findings resolved, 3 rare-path findings moved to Accepted Risks); starting Round 2.
+- 2026-12-02: Triaged Round 2 — clean (6 minor findings upheld and resolved); added Spec Mermaid diagram and set `status: approved`.
