@@ -83,7 +83,8 @@ in `cards-lead.md`.
 
 ### `progress`
 
-The one pinned progress line.
+The one pinned progress line. It is unpinned automatically when a `done` or `merged`
+card is accepted. A lead can retract it when abandoning an after-done fix.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
