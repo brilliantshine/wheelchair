@@ -55,12 +55,14 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What can the personal assistant do?](assistant-and-project-lead.md#what-can-the-personal-assistant-do)
 - [What can the personal assistant not do?](assistant-and-project-lead.md#what-can-the-personal-assistant-not-do)
 - [What can a project lead do?](assistant-and-project-lead.md#what-can-a-project-lead-do)
+- [Can a project lead manage the Board?](assistant-and-project-lead.md#can-a-project-lead-manage-the-board)
 - [What can a project lead not do?](assistant-and-project-lead.md#what-can-a-project-lead-not-do)
 
 ## Projects and tools
 
 - [What is a project?](projects-and-tools.md#what-is-a-project)
 - [What can I see on the Projects page?](projects-and-tools.md#what-can-i-see-on-the-projects-page)
+- [How do I use the Projects Board?](projects-and-tools.md#how-do-i-use-the-projects-board)
 - [How do I give agents tools?](projects-and-tools.md#how-do-i-give-agents-tools)
 - [How do I add tools that come with wheelchair?](projects-and-tools.md#how-do-i-add-tools-that-come-with-wheelchair)
 - [Which agents get project tools?](projects-and-tools.md#which-agents-get-project-tools)
