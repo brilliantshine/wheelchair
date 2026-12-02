@@ -110,7 +110,8 @@ label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 4px; 
 
 /* ---- the Threads shell: thread list | main | side, used by the Threads and thread pages ---- */
 .shell { --list-track: clamp(240px, var(--list-w, 310px), 400px);
-  display: grid; grid-template-columns: var(--list-track) minmax(0, 1fr) minmax(250px, 320px);
+  --side-track: clamp(250px, var(--side-w, 320px), 400px);
+  display: grid; grid-template-columns: var(--list-track) minmax(0, 1fr) var(--side-track);
   min-height: calc(100dvh - var(--nav-h)); align-items: start; }
 .col-list, .col-side { position: sticky; top: var(--nav-h); height: calc(100dvh - var(--nav-h)); overflow: auto; }
 .col-list { border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }
@@ -120,7 +121,7 @@ label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 4px; 
 .shell.no-side { grid-template-columns: var(--list-track) minmax(0, 1fr); }
 .col-list-resize { display: none; }
 @media (min-width: 900px) {
-  .col-list { z-index: 10; }
+  .col-list, .col-side { z-index: 11; }
   .col-list-resize { display: block; position: fixed; top: var(--nav-h); bottom: 0;
     left: calc(var(--list-track) - 4px); width: 8px; cursor: col-resize; z-index: 15; }
   .col-list-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px;
@@ -203,7 +204,8 @@ ul#list li.row.current .title { font-weight: 600; }
 }
 @media (min-width: 900px) and (max-width: 1099px) {
   .shell { --list-track: clamp(240px, var(--list-w, 250px), 320px);
-    grid-template-columns: var(--list-track) minmax(0, 1fr) 250px; }
+    --side-track: clamp(250px, var(--side-w, 250px), 320px);
+    grid-template-columns: var(--list-track) minmax(0, 1fr) var(--side-track); }
   .shell.no-side { --list-track: clamp(240px, var(--list-w, 310px), 400px);
     grid-template-columns: var(--list-track) minmax(0, 1fr); }
 }
