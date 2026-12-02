@@ -24,6 +24,16 @@
       <a id="new-toggle" href="/wheelchair/app/new">+ New thread</a>
       <button type="button" id="list-collapse" class="col-toggle" aria-controls="list" aria-expanded="true" aria-label="Hide the thread list" title="Hide the thread list">&laquo;</button>
     </div>
+    <div class="list-controls" id="list-controls">
+      <div class="list-search">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg>
+        <input type="search" id="list-search" class="list-search-input" placeholder="Search projects, threads, status…" aria-label="Search threads" autocomplete="off" spellcheck="false">
+        <button type="button" id="list-search-clear" class="list-search-clear" aria-label="Clear search" hidden>&times;</button>
+      </div>
+      <div class="list-sort-row"><label for="list-sort" class="list-sort-label">Sort by</label>
+        <select id="list-sort" class="list-sort" aria-label="Sort by"><option value="user">Last user turn</option><option value="created">Creation date</option><option value="project">Project name</option></select>
+      </div>
+    </div>
     <div id="list-error" class="error-banner" hidden></div>
     <ul id="list"></ul>
     <p id="empty" class="dim" hidden>No threads yet.</p>
