@@ -2,7 +2,12 @@
 slug: reliable-thread-status
 date: 2026-12-02
 implemented-by: standard / gpt-6.1-terra (T1–T6)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra
+    commit: 9a070026dd6bcfaecb79d9b1abf4cbdb7e646120
+    verdict: FAIL (1 gap — conversationRow needs count)
 ---
 
 # Completion Report — Reliable thread status across the app
@@ -70,6 +75,16 @@ exit 0
   3. Hub crash in the milliseconds between committing `merge_noticed_url` and completing `packages.js` `memberEvent('merged')` (same crash window as existing `pollMerged`).
 - **Pre-existing test failure on `main` (`1954d23b6`):** `phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error` in `viewer/test/app-threads.spec.js` fails identically on `main` `1954d23b6` (`Received string: " Answered"` instead of `/You picked Not quite/`). Untouched by this feature.
 
-## Remediation rounds
+## Remediation 1
 
-(None yet.)
+- **Gap from verification round 1 (`9a070026d`):** `viewer/pages/threads.js` `conversationRow` rendered `'needs you'` instead of `'<count> needs you'` for assistant and project-lead rows after removing the `/features` poll and reading boolean `t.status.needs_you`, breaking `viewer/test/app-assistant.spec.js:134` and `viewer/test/app-project-lead.spec.js:47` (phone + desktop).
+- **Plan:** `docs/plans/reliable-thread-status/REMEDIATION-1.md` (`eccf838a1`).
+- **Fix (`3ecaab0e9`, `wc-20249d3ec2f6-worker-9`, `gpt / gpt-6.2-sol`):**
+  - `viewer/app/status.js:77-81,101`: exposed integer `needs_count` alongside boolean `needs_you` on both return paths of `resolveThreadStatus`.
+  - `viewer/pages/threads.js:132`: read numeric `t.status.needs_count` in `conversationRow` (falling back to boolean `t.status.needs_you` when `needs_count` is omitted, and `waiting[t.id]` when `t.status` is absent).
+  - `viewer/app/API.md:178`: documented `needs_count` on canonical `status`.
+  - `viewer/test/app-status.test.js:77-83,123-125`: added unit tests for `needs_count` across ordinary and special threads (0, merged-only, 1, 2 open needs).
+- **Merged validation (`3ecaab0e9`):**
+  - `node --test viewer/test/app-status.test.js viewer/test/app-thread-list.test.js viewer/test/app-hub.test.js viewer/test/assistant.test.js` — 170/170 passed, exit 0.
+  - `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-assistant.spec.js viewer/test/app-project-lead.spec.js --project=chromium` — 24/24 passed, exit 0.
+  - `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-threads.spec.js -g "canonical status" --project=chromium` — 2/2 passed, exit 0.
