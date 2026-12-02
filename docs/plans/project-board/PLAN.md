@@ -296,6 +296,7 @@ Targeted tests covering every Spec area (whole-suite / full-run runs before push
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | Hub crash in the sub-second window between saving a thread/stub transition (`openStub`, `restartLead`, `createStub`, `start`, or `save-idea`) and writing `boards.json` can leave a thread in its prior/default lane until moved. | Rare path (`realism.md`): requires a process crash inside a millisecond window between two consecutive local writes; user or project lead can move the card in one click, and browser-created stubs without an explicit board item automatically default to `active` once opened. | Round 1 |
+| A 60-character unbroken topic group name (no spaces) overflows the `.board-lane-head` row on a 390 px phone viewport and clips the lane count. | Rare path (`realism.md`): ordinary multi-word topic group names wrap normally; a 60-character unbroken token without spaces does not occur in normal use. | Repair verify 1 |
 
 ## Check Once Built
 
