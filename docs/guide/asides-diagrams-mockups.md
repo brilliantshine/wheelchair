@@ -26,10 +26,10 @@ The thread's right column lists pictures by title under Project documents and `a
 
 ![The viewer: an explanation panel above a flow](../viewer.png)
 
-Source: `viewer/pages/thread.js:806`, `viewer/pages/thread.js:807`, `viewer/pages/thread.js:796`, `viewer/pages/thread.js:761`, `viewer/pages/thread.js:1850`, `viewer/pages/picture.js:13`, `protocol/artifacts.md:16`, `protocol/artifacts.md:101`, `protocol/artifacts.md:102`, `viewer/pages/picture-viewport.js:105`, `viewer/pages/picture-viewport.js:109`, `viewer/pages/picture-viewport.js:110`, `viewer/pages/picture-viewport.js:125`, `viewer/pages/picture-viewport.js:160`, `viewer/pages/picture-viewport.js:180`, `viewer/pages/picture-viewport.js:197`, `viewer/pages/picture-viewport.js:226`
+Source: `viewer/pages/thread.js:817`, `viewer/pages/thread.js:818`, `viewer/pages/thread.js:807`, `viewer/pages/thread.js:772`, `viewer/pages/thread.js:1861`, `viewer/pages/picture.js:13`, `protocol/artifacts.md:16`, `protocol/artifacts.md:101`, `protocol/artifacts.md:102`, `viewer/pages/picture-viewport.js:105`, `viewer/pages/picture-viewport.js:109`, `viewer/pages/picture-viewport.js:110`, `viewer/pages/picture-viewport.js:125`, `viewer/pages/picture-viewport.js:160`, `viewer/pages/picture-viewport.js:180`, `viewer/pages/picture-viewport.js:197`, `viewer/pages/picture-viewport.js:226`
 
 ### Can I see a screen before it is built?
 
 Yes. For a feature that changes something visible, a designer, an agent making proposed screen pictures called mockups, normally makes them during planning. Choose **Comment on a spot**, then click or tap a spot or drag a rectangle around an area and send your feedback. On a phone, open the mockup full size to drag an area; inline cards remain scrollable. Planning stays open until you agree. A trivial visible part may be skipped.
 
-Source: `protocol/app/lead.md:1057`, `protocol/app/lead.md:1058`, `protocol/app/lead.md:1065`, `protocol/app/lead.md:1070`, `protocol/app/lead.md:1071`, `viewer/pages/diagram.js:110`, `viewer/pages/diagram.js:118`, `viewer/pages/diagram.js:175`, `viewer/pages/diagram.js:199`, `viewer/pages/picture.js:98`, `viewer/pages/thread.css:548`
+Source: `protocol/app/lead.md:1057`, `protocol/app/lead.md:1058`, `protocol/app/lead.md:1065`, `protocol/app/lead.md:1070`, `protocol/app/lead.md:1071`, `viewer/pages/diagram.js:110`, `viewer/pages/diagram.js:118`, `viewer/pages/diagram.js:175`, `viewer/pages/diagram.js:199`, `viewer/pages/picture.js:98`, `viewer/pages/thread.css:558`
