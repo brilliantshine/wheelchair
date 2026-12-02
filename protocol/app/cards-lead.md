@@ -437,7 +437,7 @@ The target is marked answered with `retracted_at`, `retracted_by` and `retracted
 it stays in the conversation, dimmed with "Withdrawn · <note>", stops waiting on the user,
 and leaves the pin if pinned. Any later press is refused with `this card was withdrawn`.
 For a `command` card, a press first checks whether the thread is archived (409), whether
-the assistant is pressing it (403), and whether the command is still waiting (409
+the assistant is pressing it (403), and whether the command is still `waiting` or `starting` (409
 `this command is no longer waiting`); only then does the withdrawn 422 check apply.
 Post a fresh card when it is needed again.
 

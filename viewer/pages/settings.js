@@ -1369,21 +1369,21 @@
     const expiry = h('select', { 'aria-label': 'Command card expiry' },
       [[15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [240, '4 hours'], [1440, '24 hours'], [0, 'Never']]
         .map(([value, text]) => h('option', { value: String(value), text })));
-    expiry.value = String(data.command_expiry_minutes);
+    expiry.value = String(commandExpirySaving && commandExpiryPendingValue != null ? commandExpiryPendingValue : data.command_expiry_minutes); expiry.disabled = commandExpirySaving;
     expiry.addEventListener('change', async () => {
-      expiry.disabled = true;
+      if (commandExpirySaving) return;
+      const nextValue = Number(expiry.value);
+      commandExpirySaving = true; commandExpiryPendingValue = nextValue; expiry.disabled = true;
       const row = expiry.closest('.row-line');
       try {
-        const result = await api('/settings/preferences', { method: 'PUT', body: { command_expiry_minutes: Number(expiry.value) } });
+        const result = await api('/settings/preferences', { method: 'PUT', body: { command_expiry_minutes: nextValue } });
         data.command_expiry_minutes = result.command_expiry_minutes;
         markRendered('thread-view');
         inlineErr(row, '');
         setNote('Saved', false);
       } catch (error) {
-        expiry.value = String(data.command_expiry_minutes);
-        inlineErr(row, error.message);
-        setNote('', false);
-      } finally { expiry.disabled = false; }
+        inlineErr(row, error.message); setNote('', false);
+      } finally { finishCommandExpirySave(expiry); }
     });
     const view = group('models', 'thread-view', 'Threads', rows(
       h('div', { class: 'row-line' },
@@ -3965,4 +3965,15 @@
       document.getElementById('loading')?.remove();
     }
   })();
+
+  var commandExpirySaving = false;
+  var commandExpiryPendingValue = null;
+  function finishCommandExpirySave(expiry) {
+    commandExpirySaving = false;
+    commandExpiryPendingValue = null;
+    const liveSelect = document.querySelector('select[aria-label="Command card expiry"]');
+    if (liveSelect) { liveSelect.value = String(data.command_expiry_minutes); liveSelect.disabled = false; }
+    expiry.value = String(data.command_expiry_minutes);
+    expiry.disabled = false;
+  }
 })();
