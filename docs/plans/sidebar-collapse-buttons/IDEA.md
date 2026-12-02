@@ -1,6 +1,6 @@
 ---
 slug: sidebar-collapse-buttons
-status: draft
+status: confirmed
 mode: thorough
 created: 2026-12-02
 ---
