@@ -45,7 +45,9 @@ test('settings defaults, templates, prompt composition, counts, and validation',
     assert.deepEqual(settings.normalize({ held_back: { worker: false, reviewer: false, verifier: true, mapper: false, designer: false } }).held_back, { worker: false, reviewer: false, verifier: true, mapper: false, designer: false, researcher: true });
     assert.equal(initial.body.permission_mode, 'auto');
     assert.equal(initial.body.codex_mode, 'sandboxed');
-    assert.equal(initial.body.tool_steps, 'show');
+    assert.equal(initial.body.tool_steps, 'hide');
+    assert.equal(settings.normalize({}).tool_steps, 'hide');
+    assert.equal(settings.normalize({ tool_steps: 'show' }).tool_steps, 'show');
     assert.equal((await api(context, '/settings/preferences', { method: 'PUT', body: { codex_mode: 'yolo' } })).status, 400);
     const unrestricted = await api(context, '/settings/preferences', { method: 'PUT', body: { codex_mode: 'unrestricted' } });
     assert.equal(unrestricted.body.codex_mode, 'unrestricted');
