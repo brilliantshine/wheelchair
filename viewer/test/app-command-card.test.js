@@ -358,3 +358,103 @@ test('startup and wait timer invoke expiry', async () => fixture(async (c, t, id
     let calls = 0; hub.expireCommands = async () => { calls++; }; hub.waitTimer._onTimeout(); await hub.waitPromise; assert.equal(calls, 1);
   } finally { await hub.close(); }
 }));
+
+async function setCommandState(hub, t, id, state, extra = {}) {
+  const saved = await hub.thread(t.id);
+  Object.assign(saved.cards.find(x => x.id === id), { state }, extra);
+  await hub.save(saved);
+}
+
+test('stop 1 and 2 real client relays stop and running ticks retain cancelling', async () => fixture(async (c, t, id) => {
+  const http = require('node:http'); const { MachineClient } = require('../app/machine-client.js');
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    const chunks = []; req.on('data', chunk => chunks.push(chunk)); req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8'); const body = raw ? JSON.parse(raw) : null;
+      requests.push({ path: req.url, method: req.method, body });
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ state: 'running', cancelling: true }));
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const hub = new Hub({ stateDir: c.state }); const client = new MachineClient({ machine: async () => ({ port: server.address().port }) });
+    hub.client.commandCancel = client.commandCancel.bind(client); await setCommandState(hub, t, id, 'running');
+    assert.deepEqual(await hub.press(t.id, id, { action: 'stop' }), { queued: false, state: 'running', cancelling: true });
+    assert.deepEqual(requests, [{ path: '/v1/commands/cancel', method: 'POST', body: { id, thread_id: t.id } }]);
+    await assert.rejects(hub.archive(t.id), /still running/);
+    for (const extra of [{}, { cancelling: false }]) {
+      assert.equal((await outcome(c, t, id, { state: 'running', ...extra })).status, 200);
+      assert.equal((await chat(c, t, id)).cancelling, true);
+    }
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+}));
+
+test('stop 3 machine conflict and failures leave stop retryable', async () => fixture(async (c, t, id) => {
+  const hub = new Hub({ stateDir: c.state }); await setCommandState(hub, t, id, 'running');
+  for (const [response, code, detail] of [
+    [{ status: 409, body: { error: 'this command is already finishing' } }, 409, 'this command is already finishing'],
+    [{ status: 500, body: { error: 'broken' } }, 502, "Couldn't reach hub to stop the command: broken. Try again."],
+    [{ status: 200, body: {} }, 502, "Couldn't reach hub to stop the command: no answer. Try again."],
+    [null, 502, "Couldn't reach hub to stop the command: no answer. Try again."],
+  ]) {
+    hub.client.passThrough = async () => { if (!response) throw new Error('offline'); return response; };
+    await assert.rejects(hub.press(t.id, id, { action: 'stop' }), e => e.status === code && e.message === detail);
+    const saved = (await hub.thread(t.id)).cards.find(x => x.id === id);
+    assert.equal(saved.state, 'running'); assert.equal(saved.cancelling, undefined);
+  }
+  hub.client.passThrough = async () => ({ status: 200, body: { state: 'running', cancelling: true } });
+  assert.equal((await hub.press(t.id, id, { action: 'stop' })).cancelling, true);
+}));
+
+test('stop 4 rejects non-running, assistant and archived presses', async () => fixture(async (c, t, id) => {
+  const hub = new Hub({ stateDir: c.state });
+  for (const state of ['waiting', 'starting', 'ran', 'cancelled']) {
+    await setCommandState(hub, t, id, state);
+    await assert.rejects(hub.press(t.id, id, { action: 'stop' }), e => e.status === 409 && e.message === 'this command is not running');
+  }
+  await setCommandState(hub, t, id, 'running');
+  await assert.rejects(hub.press(t.id, id, { action: 'stop' }, 'assistant'), e => e.status === 403);
+  const saved = await hub.thread(t.id); saved.archived = true; await hub.save(saved);
+  await assert.rejects(hub.press(t.id, id, { action: 'stop' }), e => e.status === 409 && e.message === 'thread is archived');
+}));
+
+test('stop 5 cancelled sanitizes output, notifies once and allows archive', async () => {
+  for (const output of ['\x1b[31mpartial\x1b[0m\x07', '']) await fixture(async (c, t, id) => {
+    const hub = new Hub({ stateDir: c.state }); await setCommandState(hub, t, id, 'running', { cancelling: true });
+    assert.equal((await outcome(c, t, id, { state: 'cancelled', output, truncated: true })).body.changed, true);
+    const saved = (await hub.thread(t.id)).cards.find(x => x.id === id); const safe = terminalSafe(output);
+    assert.equal(saved.state, 'cancelled'); assert.equal(saved.cancelling, undefined); assert.equal(saved.output, safe); assert.equal(saved.truncated, true);
+    assert.deepEqual(await heard(c, t), [`[card ${id}] cancelled${safe ? `\n${safe}` : ''}`]);
+    for (const status of [{ state: 'cancelled', output: 'again' }, { state: 'ran', exit_code: 0 }, { state: 'failed' }]) {
+      assert.equal((await outcome(c, t, id, status)).body.changed, false);
+    }
+    assert.equal((await heard(c, t)).length, 1);
+    hub.call = async () => ({ kept: [], uploads_removed: true, aside_turns_stopped: [] });
+    await hub.archive(t.id); assert.equal((await hub.thread(t.id)).archived, true);
+  });
+});
+
+test('stop 6 recovery preserves live output and truncation', async () => fixture(async (c, t, id) => {
+  const hub = new Hub({ stateDir: c.state }); await setCommandState(hub, t, id, 'running', { cancelling: true, output: 'live', truncated: true });
+  assert.equal((await outcome(c, t, id, { state: 'cancelled' })).body.changed, true);
+  const saved = (await hub.thread(t.id)).cards.find(x => x.id === id);
+  assert.equal(saved.output, 'live'); assert.equal(saved.truncated, true); assert.equal(saved.cancelling, undefined);
+  assert.deepEqual(await heard(c, t), [`[card ${id}] cancelled\nlive`]);
+}));
+
+test('stop 7 cancelled bubbles hide partial output', () => {
+  assert.equal(cardBubble('[card x] cancelled\npartial\nmore'), 'cancelled');
+  assert.equal(cardBubble('[card x] cancelled'), 'cancelled');
+  assert.equal(cardBubble('[card x] cancelled elsewhere\nmore'), 'cancelled elsewhere\nmore');
+});
+
+test('stop 8 terminal cancel replies reconcile immediately', async () => {
+  for (const state of ['ran', 'failed', 'cancelled']) await fixture(async (c, t, id) => {
+    const hub = new Hub({ stateDir: c.state }); await setCommandState(hub, t, id, 'running', { cancelling: true });
+    hub.client.commandCancel = async () => ({ state, output: 'partial', ...(state === 'ran' ? { exit_code: 0 } : {}), ...(state === 'failed' ? { reason: 'bad' } : {}) });
+    assert.deepEqual(await hub.press(t.id, id, { action: 'stop' }), { queued: false, state });
+    const saved = (await hub.thread(t.id)).cards.find(x => x.id === id); assert.equal(saved.cancelling, undefined);
+    const line = { ran: 'ran: exit 0\npartial', failed: 'run failed: bad\npartial', cancelled: 'cancelled\npartial' }[state];
+    assert.deepEqual(await heard(c, t), [`[card ${id}] ${line}`]);
+  });
+});

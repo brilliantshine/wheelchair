@@ -66,18 +66,27 @@
   const PINS_KEY = 'wheelchair.pinsFolded';
   let pinsFolded = false;
   try { pinsFolded = localStorage.getItem(PINS_KEY) === '1'; } catch (e) { /* stays open */ }
-  // The thread list (left) and files panel (right) fold to a thin rail on wide screens. Like the
+  // The thread list (left) and files panel (right) collapse on wide screens. Like the
   // pinned strip, a per-viewer convenience kept in this browser only.
   const shellEl = document.querySelector('.shell');
-  for (const [btnId, cls, key, label, openGlyph, shutGlyph] of [
-    ['list-collapse', 'list-collapsed', 'wheelchair.listCollapsed', 'the thread list', '\u00ab', '\u00bb'],
-    ['side-collapse', 'side-collapsed', 'wheelchair.sideCollapsed', 'the files panel', '\u00bb', '\u00ab'],
+  const edges = document.querySelectorAll('.col-edge');
+  const clearEdgeReveal = () => edges.forEach(edge => edge.classList.remove('touch-reveal'));
+  document.addEventListener('pointerdown', (e) => {
+    const edge = e.target.closest('.col-edge');
+    if (!edge) clearEdgeReveal();
+    else if (e.pointerType === 'touch' && !e.target.closest('.col-toggle')) {
+      clearEdgeReveal();
+      edge.classList.add('touch-reveal');
+    }
+  });
+  for (const [btnId, cls, key, label] of [
+    ['list-collapse', 'list-collapsed', 'wheelchair.listCollapsed', 'the thread list'],
+    ['side-collapse', 'side-collapsed', 'wheelchair.sideCollapsed', 'the files panel'],
   ]) {
     const btn = $(btnId);
     const apply = (shut) => {
       shellEl.classList.toggle(cls, shut);
       btn.setAttribute('aria-expanded', String(!shut));
-      btn.textContent = shut ? shutGlyph : openGlyph;
       btn.title = (shut ? 'Show ' : 'Hide ') + label; btn.setAttribute('aria-label', btn.title);
     };
     let shut = false; try { shut = localStorage.getItem(key) === '1'; } catch (e) { /* stays open */ }
@@ -85,6 +94,8 @@
     btn.addEventListener('click', () => {
       const next = !shellEl.classList.contains(cls); apply(next);
       try { localStorage.setItem(key, next ? '1' : '0'); } catch (e) { /* this page only */ }
+      clearEdgeReveal();
+      if (!next) window.dispatchEvent(new Event('resize'));
     });
   }
   let archiveAsk = false;
@@ -1021,10 +1032,13 @@
     let changed = false;
     const kept = new Map();
     const outputScroll = new Map();
+    const actionFocus = new Set();
     for (const node of [...chatEl.children]) {
       const e = want.get(node.dataset.key);
       if (e && node._sig === e.sig && !kept.has(e.key)) kept.set(e.key, node);
       else {
+        const focused = node.dataset.kind === 'command' && node.querySelector('.actions button');
+        if (e && focused && focused.contains(document.activeElement)) actionFocus.add(e.key);
         const output = node.dataset.kind === 'command' && node.querySelector('.sudo-output');
         if (e && output) outputScroll.set(e.key, { bottom: output.scrollHeight - output.scrollTop - output.clientHeight <= 8, top: output.scrollTop });
         node.remove(); changed = true;
@@ -1039,6 +1053,8 @@
         const saved = outputScroll.get(e.key);
         const output = saved && node.dataset.kind === 'command' && node.querySelector('.sudo-output');
         if (output) output.scrollTop = saved.bottom ? output.scrollHeight : saved.top;
+        const btn = actionFocus.has(e.key) && node.querySelector('.actions button');
+        if (btn && !btn.disabled) btn.focus();
       } else if (node !== (prev ? prev.nextSibling : chatEl.firstChild) && !node.querySelector('iframe')) {
         chatEl.insertBefore(node, prev ? prev.nextSibling : chatEl.firstChild);
       }
@@ -1283,14 +1299,17 @@
     delete commandAsk[card.id]; delete cardErrors[card.id];
     sigs.chat = null; render();
     let refreshed = true;
+    let failed = false;
     try {
       await post(T + '/cards/' + encodeURIComponent(card.id) + '/press', { action });
       refreshed = await poll(true);
     } catch (e) {
+      failed = true;
       cardErrors[card.id] = e.message;
-      if (action === 'run' || action === 'decline') refreshed = await poll(true);
+      if (action === 'run' || action === 'decline' || action === 'stop') refreshed = await poll(true);
     }
-    if (refreshed) delete commandSending[card.id]; else commandSending[card.id] = 'refreshing';
+    if (refreshed || (failed && action === 'stop')) delete commandSending[card.id];
+    else commandSending[card.id] = action === 'stop' ? 'refreshing-stop' : 'refreshing';
     sigs.chat = null; render();
   }
   // Run takes a second tap; this only shows or hides the question.
@@ -1950,6 +1969,8 @@
             result.appendChild(el('p', 'sudo-outcome', 'Declined'));
           } else if (state === 'expired') {
             result.appendChild(el('p', 'sudo-outcome', 'Expired'));
+          } else if (state === 'cancelled') {
+            result.appendChild(el('p', 'sudo-outcome', 'Cancelled'));
           } else {
             result.appendChild(el('p', 'sudo-outcome bad', 'Failed: ' + (card.reason || 'no reason given')));
           }
@@ -1994,7 +2015,13 @@
           actions.appendChild(button('Talk about it', '', () => commandPress(live(card), 'talk'), closed));
           box.appendChild(actions);
         } else if (state === 'running') {
-          box.appendChild(el('p', 'sudo-outcome', 'Running…'));
+          const sending = commandSending[card.id];
+          const stopping = Boolean(card.cancelling) || sending === 'stop' || sending === 'refreshing-stop';
+          const closed = stopping || Boolean(sending) || thread().archived;
+          box.appendChild(el('p', 'sudo-outcome', stopping ? 'Stopping…' : 'Running…'));
+          const actions = el('div', 'actions');
+          actions.appendChild(button(stopping ? 'Stopping…' : 'Stop', 'danger', () => commandPress(live(card), 'stop'), closed));
+          box.appendChild(actions);
           if (card.output) box.appendChild(el('pre', 'sudo-output', card.output));
           if (card.truncated) box.appendChild(el('p', 'dim sudo-cut', 'Output cut'));
         } else {
@@ -2005,6 +2032,8 @@
             result.appendChild(el('p', 'sudo-outcome', 'Declined'));
           } else if (state === 'expired') {
             result.appendChild(el('p', 'sudo-outcome', 'Expired'));
+          } else if (state === 'cancelled') {
+            result.appendChild(el('p', 'sudo-outcome', 'Cancelled'));
           } else {
             result.appendChild(el('p', 'sudo-outcome bad', 'Failed: ' + (card.reason || 'no reason given')));
           }
@@ -2299,7 +2328,8 @@
       } catch { /* keep the last package data; the next poll retries */ }
       }
       data = out; showError('');
-      for (const k of Object.keys(commandSending)) if (commandSending[k] === 'refreshing') delete commandSending[k];
+      for (const k of Object.keys(commandSending)) if (commandSending[k] === 'refreshing' || commandSending[k] === 'refreshing-stop') delete commandSending[k];
+      for (const c of out.cards) if (c.kind === 'command' && !['waiting', 'starting', 'running'].includes(c.state)) delete cardErrors[c.id];
       const key = out.thread.handed_off && JSON.stringify(out.thread.handed_off);
       if (key && key !== handoffKey) {
         try { const response = await fetch(T + '/handoff'); const state = await response.json(); if (!response.ok) throw new Error(state.detail || state.error || 'http ' + response.status); handoffState = state; handoffKey = key; } catch (e) { handoffState = { state: 'inspect-failed', at: out.thread.handed_off.at }; handoffKey = key; }
@@ -2394,6 +2424,110 @@
   $('jump-bottom').addEventListener('click', () => { window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); });
   window.addEventListener('scroll', syncJump, { passive: true });
   window.addEventListener('resize', syncJump);
+
+  // Desktop mouse drag-to-resize for the files sidebar, bounded so it stays comfortable.
+  const colSideEl = shellEl && shellEl.querySelector('.col-side');
+  if (shellEl && colSideEl) {
+    const WIDTH_KEY = 'wheelchair.sideWidth';
+    const MIN_W = 250;
+    const MAX_W = 400;
+    const MID_MAX_W = 320;
+    const maxForViewport = () => (window.innerWidth < 1100 ? MID_MAX_W : MAX_W);
+    const clampW = (w) => Math.min(maxForViewport(), Math.max(MIN_W, Math.round(w)));
+    const handle = el('div', 'col-side-resize');
+    handle.setAttribute('role', 'separator');
+    handle.setAttribute('aria-orientation', 'vertical');
+    handle.setAttribute('aria-label', 'Resize files panel');
+    handle.setAttribute('aria-valuemin', String(MIN_W));
+    handle.setAttribute('aria-valuemax', String(MAX_W));
+    handle.tabIndex = 0;
+    handle.title = 'Drag to resize files panel (double-click to reset)';
+    colSideEl.appendChild(handle);
+
+    const defaultW = () => (window.innerWidth < 1100 ? 250 : 320);
+    const syncAria = (w) => {
+      handle.setAttribute('aria-valuemax', String(maxForViewport()));
+      let cur = w;
+      if (!cur) {
+        const collapsed = shellEl.classList.contains('side-collapsed') && !document.body.classList.contains('aside-open');
+        if (collapsed) {
+          const inlineW = parseFloat(shellEl.style.getPropertyValue('--side-w'));
+          cur = clampW(Number.isFinite(inlineW) ? inlineW : defaultW());
+        } else {
+          cur = clampW(colSideEl.getBoundingClientRect().width || defaultW());
+        }
+      }
+      handle.setAttribute('aria-valuenow', String(Math.round(cur)));
+    };
+    const applyWidth = (w, persist) => {
+      const clamped = clampW(w);
+      shellEl.style.setProperty('--side-w', clamped + 'px');
+      syncAria(clamped);
+      if (persist) {
+        try { localStorage.setItem(WIDTH_KEY, String(clamped)); } catch (e) { /* this page only */ }
+      }
+      return clamped;
+    };
+    const resetWidth = () => {
+      shellEl.style.removeProperty('--side-w');
+      try { localStorage.removeItem(WIDTH_KEY); } catch (e) { /* this page only */ }
+      syncAria();
+    };
+
+    try {
+      const saved = Number(localStorage.getItem(WIDTH_KEY));
+      if (Number.isFinite(saved) && saved >= MIN_W && saved <= MAX_W) {
+        shellEl.style.setProperty('--side-w', Math.round(saved) + 'px');
+      }
+    } catch (e) { /* default width */ }
+    syncAria();
+
+    let drag = null;
+    const endDrag = () => {
+      if (!drag) return;
+      const finalW = drag.last;
+      const pid = drag.pointerId;
+      drag = null;
+      handle.classList.remove('dragging');
+      document.body.classList.remove('col-resizing');
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', endDrag);
+      window.removeEventListener('pointercancel', endDrag);
+      try { if (handle.hasPointerCapture(pid)) handle.releasePointerCapture(pid); } catch (err) { /* ignore */ }
+      if (finalW !== null) {
+        try { localStorage.setItem(WIDTH_KEY, String(finalW)); } catch (err) { /* this page only */ }
+      }
+    };
+    const onMove = (e) => {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      drag.last = applyWidth(drag.startW + (drag.startX - e.clientX), false);
+    };
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || (e.pointerType && e.pointerType !== 'mouse')) return;
+      e.preventDefault();
+      drag = { pointerId: e.pointerId, startX: e.clientX, startW: colSideEl.getBoundingClientRect().width, last: null };
+      handle.classList.add('dragging');
+      document.body.classList.add('col-resizing');
+      try { handle.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', endDrag);
+      window.addEventListener('pointercancel', endDrag);
+    });
+    handle.addEventListener('dblclick', resetWidth);
+    handle.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        const cur = colSideEl.getBoundingClientRect().width;
+        applyWidth(cur + (e.key === 'ArrowLeft' ? 16 : -16), true);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        resetWidth();
+      }
+    });
+    const sideCollapseBtn = $('side-collapse');
+    if (sideCollapseBtn) sideCollapseBtn.addEventListener('click', () => syncAria());
+    window.addEventListener('resize', () => syncAria());
+  }
 
   poll();
   loadAccountNames();

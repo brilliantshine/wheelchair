@@ -331,8 +331,9 @@ Ask the user to run an ordinary command. Only a lead posts it.
 
 The user sees the command, what it does and why, with **Run** (requiring a second tap),
 **Decline** and **Talk about it**. The states are `waiting`, `starting`, `running`, `ran`
-(with exit code and output), `declined`, `expired` and `failed` (with reason and any partial output).
-The card shows live output while running. A waiting card expires after the interval set in
+(with exit code and output), `declined`, `expired`, `cancelled` (with any partial output) and `failed` (with reason and any partial output).
+A running card shows live output and a one-tap **Stop** button. Stop sends `SIGTERM`, then
+`SIGKILL` after a grace period, to the command's process group. A waiting card expires after the interval set in
 Settings → Threads (default 1 hour). It is not
 pinned and may be retracted while waiting. The command must not need typing, must finish
 within 10 minutes, and anything it leaves running in its own process group is killed when it ends.
@@ -344,7 +345,8 @@ machine refusal on start moves `starting` to `failed`. Archiving is refused whil
 is running or freshly starting (within 11 minutes of its latest Run dispatch).
 
 What reaches you is `[card <id>] ran: exit <n>` followed by output, `[card <id>] declined`,
-`[card <id>] expired`, `[card <id>] run failed: <reason>` followed by any output, or `[card <id>] talk about: command request`.
+`[card <id>] expired`, `[card <id>] cancelled` followed by any output,
+`[card <id>] run failed: <reason>` followed by any output, or `[card <id>] talk about: command request`.
 Output and reason are made terminal-safe before they reach you.
 
 ### `reach`
@@ -437,8 +439,9 @@ The target is marked answered with `retracted_at`, `retracted_by` and `retracted
 it stays in the conversation, dimmed with "Withdrawn · <note>", stops waiting on the user,
 and leaves the pin if pinned. Any later press is refused with `this card was withdrawn`.
 For a `command` card, a press first checks whether the thread is archived (409), whether
-the assistant is pressing it (403), and whether the command is still `waiting` or `starting` (409
-`this command is no longer waiting`); only then does the withdrawn 422 check apply.
+the assistant is pressing it (403), and the action's state: `run`, `decline` and `talk` require
+`waiting` or `starting` (409 `this command is no longer waiting`), while `stop` requires
+`running` (409 `this command is not running`); only then does the withdrawn 422 check apply.
 Post a fresh card when it is needed again.
 
 ### `title`

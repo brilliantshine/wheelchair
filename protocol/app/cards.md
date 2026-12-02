@@ -249,7 +249,7 @@ The press forms, in full:
 - `[card <id>] keep going` and `[card <id>] talk about: <needs card title>`, on your `needs` card
 - `[card <id>] picked: allow`, `picked: don't allow` and `allow failed: <reason>`, on your `reach` card
 - `[card <id>] picked: allow`, `picked: don't allow` and `allow failed: <reason>`, on your `permit` card
-- `[card <id>] talk about: command request`, `[card <id>] ran: exit <n>` (then the output), `[card <id>] declined`, `[card <id>] expired` and `[card <id>] run failed: <reason>`, on your `command` card
+- `[card <id>] talk about: command request`, `[card <id>] ran: exit <n>` (then the output), `[card <id>] declined`, `[card <id>] expired`, `[card <id>] cancelled` (followed by any output) and `[card <id>] run failed: <reason>`, on your `command` card
 - `[card <id>] sudo ran: exit <n>`, `declined`, `sudo expired`, `sudo failed: <reason>` and `talk about: sudo request`, on your `sudo` card
 
 Two consequences for a lead. Nothing you write in the reply to a `[wc:from ...]` message
