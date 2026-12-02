@@ -284,3 +284,34 @@ test('successful merge triggers a refresh and ignores retracted or replaced unve
     assert.equal(triggers, 1);
   } finally { f.restore(); }
 });
+
+test('pre-import unverified done cards are ignored by auto-merge', async () => {
+  {
+    const f = await fixture();
+    try {
+      const t = await f.hub.thread('one');
+      t.imported = { at: '2026-01-02T00:00:00Z' };
+      t.cards[0] = { ...done, verified: false, created_at: '2026-01-01T00:00:00Z' };
+      await f.hub.save(t);
+      const result = await f.run();
+      assert.equal(result.auto_merge_attempts, undefined);
+      assert.equal(result.cards.some(c => c.auto_merge), false);
+      assert.deepEqual(await f.calls(), []);
+    } finally { f.restore(); }
+  }
+  {
+    const f = await fixture();
+    try {
+      const t = await f.hub.thread('one');
+      t.imported = { at: '2026-01-02T00:00:00Z' };
+      t.cards.unshift({ ...done, verified: false, created_at: '2026-01-01T00:00:00Z' });
+      t.cards[1] = { ...done, verified: true, created_at: '2026-01-03T00:00:00Z' };
+      await f.hub.save(t);
+      const result = await f.run();
+      assert.equal(result.auto_merge_attempts[head].outcome, 'held');
+      assert.match(result.auto_merge_attempts[head].reason, /handed over from another machine/);
+      assert.doesNotMatch(result.auto_merge_attempts[head].reason, /recorded passing check/);
+      assert.deepEqual(await f.calls(), []);
+    } finally { f.restore(); }
+  }
+});
