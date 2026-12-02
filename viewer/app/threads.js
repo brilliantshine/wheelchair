@@ -91,7 +91,7 @@ async function createThread(hub, input) {
   // `title` names a thread whose first message comes later (the New thread screen sends it
   // after uploading attachments, which need the thread's id first).
   if (isStub) Object.assign(thread, { stub: true, context: message, parent: null, depends_on_parent: false, commits: [], ...(files >= 1 ? { saving_files: true } : {}) });
-  const named = isStub ? (message || input.title) : input._assistant_title !== undefined ? input._assistant_title : typeof input.message === 'string' ? input.message : input.title;
+  const named = isStub ? (input.title || message) : input._assistant_title !== undefined ? input._assistant_title : typeof input.message === 'string' ? input.message : input.title;
   if (typeof named === 'string') {
     const title = truncateTitle(named.split(/\r?\n/, 1)[0], 60);
     if (title) thread.title = title;
@@ -99,6 +99,7 @@ async function createThread(hub, input) {
   await require('./settings.js').withProject(hub, thread.machine, thread.project, async () => {
     await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
     await hub.save(thread);
+    if (input._initial_lane) await require('./boards.js').setThreadLane(hub, thread, input._initial_lane);
     await hub.state.addProject(thread.project);
   });
   if (isStub) return thread;
@@ -143,6 +144,7 @@ async function createStub(hub, parent, card) {
     await require('./settings.js').projectAdmission(hub, child.machine, child.project);
     card.thread_id = child.id;
     await hub.withThread(child.id, () => hub.save(child));
+    await require('./boards.js').setThreadLane(hub, child, 'up_next');
   });
   return child;
 }
@@ -162,12 +164,14 @@ function stubCommits(thread) {
 async function openStub(hub, id, input = {}) {
   const thread = await hub.thread(id);
   require('./handoff.js').refuseFrozen(hub, thread);
+  if (thread.archived) throw appError(409, 'this thread is archived');
   if (!thread.stub || thread.sessions.length) return thread;
   if (thread.depends_on_parent && !thread.ready && !input.start_now) {
     thread.waiting_on_parent = true;
     await hub.save(thread);
     return { waiting: true, thread };
   }
+  await require('./boards.js').setThreadLane(hub, thread, input._lane || 'active');
   delete thread.saving_files;
   const lead = await startSession(hub, thread, { role: 'lead', cli: thread.cli, brief: '', tier: 'top' });
   const commits = stubCommits(thread);
@@ -212,6 +216,7 @@ async function restartLead(hub, id, by) {
   const firstImport = thread.imported && !thread.sessions.some((session) => session.role === 'lead' && Object.hasOwn(session, 'first_message') && Date.parse(session.created_at) > Date.parse(thread.imported.at));
   const packageContext = firstImport && thread.package_of && thread.package_of_info ? `\nPart of package ${thread.package_of_info.title}; your part: ${thread.package_of_info.item_title} — ${thread.package_of_info.scope}` : '';
   const context = `[wc:context ${firstImport ? 'import' : 'restart'}] Thread state:\n${JSON.stringify(state)}${packageContext}`;
+  if (!special(thread) && thread.stub && !thread.sessions.length) await require('./boards.js').setThreadLane(hub, thread, (thread.package_of || by === 'assistant') ? 'up_next' : 'active');
   if (thread.imported) {
     const running = await hub.client.handoff(thread.machine, { action: 'running', thread_id: thread.id });
     const prefix = `wc-${thread.id}-lead`;

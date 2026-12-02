@@ -10,9 +10,19 @@ Source: `machine/service.js:2357`, `machine/lib/projects.js:414`, `machine/lib/p
 
 ### What can I see on the Projects page?
 
-You can see a project's work and settings. Work groups features by stage; Settings holds Tools and Verification default, the default checking level for new threads, which you can override per thread. It also holds **PR checks wait**, with **Auto**, **Wait 5 min**, and **No wait** choices.
+You can see a project's **Work**, **Board**, and **Settings** tabs. Work groups features by stage; Settings holds Tools and Verification default, the default checking level for new threads, which you can override per thread. It also holds **PR checks wait**, with **Auto**, **Wait 5 min**, and **No wait** choices.
 
-Source: `viewer/pages/projects.html:43`, `viewer/pages/projects.html:73`, `viewer/pages/projects.html:87`, `viewer/pages/projects.html:88`, `viewer/pages/projects.html:89`, `viewer/pages/projects.html:122`, `viewer/pages/projects.html:101`, `viewer/pages/projects.html:108`, `viewer/pages/projects.html:109`, `viewer/pages/projects.html:110`
+Source: `viewer/pages/projects.html:44`, `viewer/pages/projects.html:45`, `viewer/pages/projects.html:46`, `viewer/pages/projects.html:75`, `viewer/pages/projects.html:90`, `viewer/pages/projects.html:91`, `viewer/pages/projects.html:92`, `viewer/pages/projects.html:125`, `viewer/pages/projects.html:104`, `viewer/pages/projects.html:111`, `viewer/pages/projects.html:112`, `viewer/pages/projects.html:113`
+
+### How do I use the Projects Board?
+
+Open a project and choose **Board**. **By priority** shows Active, Up next, Backlog and Someday lanes with plain counts. **By topic** shows columns for your groups and Ungrouped. Use the group chips in the priority view or lane chips in the topic view to filter items.
+
+Create a group with **New group**; **Manage groups** lets you rename or delete one. Deleting a group leaves its items Ungrouped. Use each item's **Move** and **Group** controls to change its lane or group. On a phone, use the chevron to expand or collapse a lane or column.
+
+**Open →** opens an existing thread; **Start →** starts an unopened stub. Some stubs show Open instead, including package and saving-file stubs. Threads started by the personal assistant or project lead land in Up next. Multi-repo projects have their own boards too.
+
+Source: `viewer/pages/project-board.js:3`, `viewer/pages/project-board.js:31`, `viewer/pages/project-board.js:34`, `viewer/pages/project-board.js:37`, `viewer/pages/project-board.js:42`, `viewer/pages/project-board.js:43`, `viewer/pages/project-board.js:44`, `viewer/pages/project-board.js:49`, `viewer/pages/project-board.js:50`, `viewer/pages/project-board.js:60`, `viewer/pages/project-board.js:67`, `viewer/pages/project-board.js:68`, `viewer/pages/project-board.js:76`, `viewer/pages/project-board.js:77`, `viewer/pages/project-board.js:78`, `viewer/pages/project-board.js:82`, `viewer/pages/views.css:433`, `viewer/pages/views.css:437`, `viewer/app/boards.js:93`, `viewer/app/boards.js:29`, `viewer/app/assistant-actions.js:70`, `protocol/app/project-lead.md:76`
 
 ### How do I give agents tools?
 
@@ -38,7 +48,7 @@ Source: `machine/lib/project-mcp.js:9`, `protocol/tools.md:127`, `connectors/kim
 
 Put a tool's API key in the key settings for its machine. Set a project tool's secret key under Projects, the project's Settings tab, Tools, **Keys on this machine**. A shared tool is offered to other projects from a selected shared tools project; set its key under Settings, Shared tools, **Shared keys on this machine**. Each machine has its own keys; a folder tool declares the key names it needs, and a tool missing a key is not offered. Do not put secrets in committed tool files. See the [key details](../../protocol/tools.md#keys).
 
-Source: `viewer/pages/projects.html:36`, `viewer/pages/project-tools.js:1157`, `viewer/pages/settings.js:3454`, `protocol/tools.md:101`, `protocol/tools.md:72`, `protocol/tools.md:89`, `protocol/tools.md:93`, `protocol/tools.md:95`
+Source: `viewer/pages/projects.html:37`, `viewer/pages/project-tools.js:1157`, `viewer/pages/settings.js:3454`, `protocol/tools.md:101`, `protocol/tools.md:72`, `protocol/tools.md:89`, `protocol/tools.md:93`, `protocol/tools.md:95`
 
 ### Can I share tools across projects?
 

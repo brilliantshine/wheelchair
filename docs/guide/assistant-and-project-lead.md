@@ -24,10 +24,16 @@ Source: `protocol/app/assistant.md:5`, `protocol/app/assistant.md:11`, `protocol
 
 It can report on its project's threads, answer questions from a read-only copy of the project, and, when asked, start or manage threads in that project. It can refresh its copy for recent work.
 
-Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:75`, `protocol/app/project-lead.md:23`, `protocol/app/project-lead.md:27`, `protocol/app/project-lead.md:73`, `protocol/app/project-lead.md:80`
+Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:76`, `protocol/app/project-lead.md:23`, `protocol/app/project-lead.md:27`, `protocol/app/project-lead.md:74`, `protocol/app/project-lead.md:88`
+
+### Can a project lead manage the Board?
+
+Yes, when asked. It can inspect the project's Board with `wc.js project-lead board`, save an idea as an unopened stub with `save-idea` (in `backlog` by default, or with `--lane` and `--group`), move items with `board-move`, and create, rename or delete groups with `board-group create|rename|delete`. Threads it starts land in `up_next`.
+
+Source: `protocol/app/project-lead.md:44`, `protocol/app/project-lead.md:57`, `protocol/app/project-lead.md:76`, `protocol/app/project-lead.md:77`, `protocol/app/project-lead.md:78`, `protocol/app/project-lead.md:79`, `protocol/app/project-lead.md:80`, `protocol/app/project-lead.md:81`, `protocol/app/project-lead.md:83`
 
 ### What can a project lead not do?
 
 It cannot edit project files, make git changes, change live Settings or act in another project. Ask the personal assistant about cross-project actions or live settings. Sudo, reach and permit cards, which request root commands or permissions to contact another project's lead or push to someone else's proposed change, and Run a command cards need you to act.
 
-Source: `protocol/app/project-lead.md:14`, `protocol/app/project-lead.md:36`, `protocol/app/project-lead.md:51`
+Source: `protocol/app/project-lead.md:14`, `protocol/app/project-lead.md:36`, `protocol/app/project-lead.md:52`

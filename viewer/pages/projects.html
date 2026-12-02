@@ -13,6 +13,7 @@
 <script src="/wheelchair/assets/pages/nav.js" defer></script>
 <script src="/wheelchair/assets/pages/project-tools.js" defer></script>
 <script src="/wheelchair/assets/pages/new.js" defer></script>
+<script src="/wheelchair/assets/pages/project-board.js" defer></script>
 <script src="/wheelchair/assets/pages/projects.js" defer></script>
 <header id="app-nav" data-current="projects"></header>
 <div class="home">
@@ -41,6 +42,7 @@
       <p class="proj-path"><span id="project-path"></span> · <span id="project-machine" class="proj-machine"></span></p>
       <div class="proj-tabs" role="tablist" aria-label="Project views">
         <button type="button" role="tab" id="tab-work" aria-controls="panel-work" data-tab="work">Work</button>
+        <button type="button" role="tab" id="tab-board" aria-controls="panel-board" data-tab="board">Board</button>
         <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" data-tab="settings">Settings</button>
       </div>
     </div>
@@ -75,6 +77,7 @@
         <p id="empty" class="v-empty" hidden>No features yet. Start a thread to begin one.</p>
       </section>
     </div>
+    <div id="panel-board" class="proj-board" role="tabpanel" aria-labelledby="tab-board" hidden></div>
     <div id="panel-settings" class="proj-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
       <section class="proj-verify" aria-labelledby="verification-heading">
         <h2 id="verification-heading">Verification default</h2>
