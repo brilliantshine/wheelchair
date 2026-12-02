@@ -370,7 +370,7 @@ test.describe('Projects and Agents at desktop width', () => {
 
   test('Projects: projects and machines in the sidebar, Done collapsed to a few', async ({ page }) => {
     await openPage(page, context, '/app/projects');
-    await expect(page.locator('#side-projects .side-row', { hasText: 'All projects' })).toContainText('5');
+    await expect(page.locator('#side-projects .side-row', { hasText: 'All projects' })).toContainText('6');
     await expect(page.locator('#side-projects .side-row', { hasText: 'proj-alpha' })).toHaveCount(2);
     await expect(page.locator('#side-machines .side-row', { hasText: 'hub' })).toBeVisible();
     await expect(page.locator('#side-machines .side-row.down', { hasText: 'node-3' })).toBeVisible();

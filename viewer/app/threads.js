@@ -687,7 +687,8 @@ async function dismiss(hub, id, cardId) {
 }
 
 function mergedPr(thread) {
-  return require('./status.js').doneBoundary(thread)?.pr_url;
+  return require('./status.js').doneBoundary(thread)?.pr_url
+    || require('./handoff.js').donePr(thread, { valid: (url) => typeof url === 'string' && Boolean(url.trim()) });
 }
 
 async function pollMerged(hub) {
@@ -700,7 +701,7 @@ async function pollMerged(hub) {
       const { thread, url } = eligible[next++];
       try {
         const done = require('./status.js').doneBoundary(thread);
-        const urls = done.prs?.length ? done.prs.map(pr => pr.pr_url).filter(Boolean) : [url];
+        const urls = done?.prs?.length ? done.prs.map(pr => pr.pr_url).filter(Boolean) : [url];
         if (!urls.length) continue;
         const responses = await Promise.allSettled(urls.map(u => execFileAsync('gh', ['pr', 'view', u, '--json', 'state,statusCheckRollup'], { timeout: 15000 }).then(r => JSON.parse(r.stdout))));
         const seenPaths = responses.flatMap((response, i) => {
@@ -728,7 +729,7 @@ async function pollMerged(hub) {
           current.merge_noticed_url = url;
           current.merge_noticed_at = new Date().toISOString();
           for (const card of current.cards) if (card.kind === 'needs' && card.auto_merge === true && !card.answered) require('./cards.js').resolveCard(card, 'app', 'Merged');
-          require('./cards.js').addCard(current, { kind: 'merged', title: 'Pull request merged', pr_url: url, ...(multi.isMultiRepoThread(current) ? { prs: latest.prs } : {}) }, { system: true });
+          require('./cards.js').addCard(current, { kind: 'merged', title: 'Pull request merged', pr_url: url, ...(multi.isMultiRepoThread(current) && latest?.prs ? { prs: latest.prs } : {}) }, { system: true });
           await hub.save(current);
           return true;
         });

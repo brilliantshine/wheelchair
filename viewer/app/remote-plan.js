@@ -5,7 +5,7 @@ const documents = require('./documents.js');
 const caches = new WeakMap();
 function state(hub) { if (!caches.has(hub)) caches.set(hub, { files: new Map(), attempts: new Map(), flight: new Set() }); return caches.get(hub); }
 async function isRemote(hub, thread) {
-  if (!thread.machine || thread.machine === 'hub') return false;
+  if (!thread.machine || thread.machine === 'hub' || !hub?.state?.machines) return false;
   const registry = await hub.state.machines();
   const remote = await hub.state.resolveMachine(registry, thread.machine);
   const local = await hub.state.resolveMachine(registry, 'hub');

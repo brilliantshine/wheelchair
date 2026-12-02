@@ -288,7 +288,7 @@ for (const width of [1280, 390]) {
     await page.route('**/api/new-thread*', route => route.fulfill({ json: {
       machine: 'hub', machines: ['hub'], default_folder: '/tmp', saved: [], found: [{ name: 'quiet', path: '/tmp/quiet' }], previous: [],
     } }));
-    const open = async () => { await page.goto(`${ctx.server.url}/app/projects`); await active(page); await expect(page.locator('.v-group')).toHaveCount(6); };
+    const open = async () => { await page.goto(`${ctx.server.url}/app/projects`); await active(page); await expect(page.locator('.v-group')).toHaveCount(8); };
     await open();
     await expect(page.locator('#needs')).toBeHidden();
     await ctx.post(thread.id, { kind: 'question', fits: 'Planning', question: 'Which layout?', leaning: 'a', why: 'Less noise.',
