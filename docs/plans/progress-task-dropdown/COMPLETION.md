@@ -2,7 +2,10 @@
 slug: progress-task-dropdown
 date: 2026-12-01
 implemented-by: "standard / gpt-6.1-terra (T1, T2, T3, T4); sub-lead: gemini-4-neon"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: "claude / claude-opus-5-5"
+    checks: "standard / gpt-6.1-terra"
 ---
 
 # Completion Report — Expandable task list in the building progress card
@@ -80,4 +83,7 @@ Existing citations: equal source lines retained, except one corrected pre-existi
 
 ## Remediation rounds
 
-(None yet.)
+### Remediation 1
+- **Verifier 1 (`claude / claude-opus-5-5`, commit `a46e07114c2bf38f5e2e070e9d23e80b461a6319`):** `VERDICT: FAIL` — 1 gap: desktop collapsed `#pinned .card-progress.has-tasks` measured 82.8px (`.progress-head` 62.8px) vs ~39–45px mockup. (Pre-existing Chromium phone `S4: a double tap sends one press` failure was independently confirmed at comparison commit `29c4c34ea6bfde2d3600f033b6ba9333596d5fe4`.)
+- **Fix (`R1`, `standard / gpt-6.1-terra`, commit `d7d11e6b6`):** Added `flex-wrap: nowrap` on `.card-progress.has-tasks` and `min-height: 0` on `.progress-toggle` in `viewer/pages/thread.css`, and added desktop collapsed (`<= 48px`) and expanded head (`<= 28px`) bounding-box assertions in `viewer/test/app-threads.spec.js`. Measured desktop collapsed card: **40px** (head 20px), phone collapsed: 58.39px, toggle 20×20px with 44×44px `::before` hit area.
+- **Validation:** `npm --prefix viewer run test:browser -- app-threads.spec.js --grep "pinned build tasks|progress without eligible|phone task list fits"` — exit 0, 12/12 passed in Chromium and Firefox (19.9s).
