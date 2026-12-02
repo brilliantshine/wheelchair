@@ -254,6 +254,7 @@ test('safety 11 and 12 archive guards current dispatch and settles stale startin
   saved = await hub.thread(t.id); assert.equal(saved.asides[0].status, 'open'); assert.equal(saved.package.stopped_at, undefined);
   time += 80; hub.call = async () => { const e = new Error('machine running'); e.status = 409; throw e; };
   await assert.rejects(hub.archive(t.id), /machine running/);
+  saved = await hub.thread(t.id); assert.equal(saved.asides[0].status, 'open'); assert.equal(saved.package.stopped_at, undefined);
   hub.call = async () => ({ kept: [], uploads_removed: true }); await hub.archive(t.id);
   saved = await hub.thread(t.id); assert.equal(saved.archived, true); assert.equal(saved.cards.find(x => x.id === id).state, 'declined'); assert.deepEqual(await heard(c, t), []);
 }));
