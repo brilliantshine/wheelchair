@@ -37,9 +37,9 @@ get buried as this file grows.
 - **Recommendation:** `unpin-and-badge` — removes stale banners, makes the thread page match the sidebar, and makes after-done work visible.
 
 ### Overlap with e082234c5c05 (better threads sidebar. collapsible projects, search bar…):
-- **Context:** Thread `e082234c5c05` is an active opened thread working on the threads sidebar (`viewer/pages/threads.js`), including searching/filtering by thread status (reviewing, verifying, etc.). Messaged `wc-e082234c5c05-lead` to check what files and status fields it plans to touch.
-- **Options:** Keep this plan as it is, or coordinate/leave sidebar rendering changes out.
-- **Recommendation:** Wait for `wc-e082234c5c05-lead` reply if it arrives before this question's turn; otherwise ask Collin how to coordinate.
+- **Context:** Thread `e082234c5c05` is an active opened thread working on the threads sidebar (`viewer/pages/threads.js`, `threads.html`, CSS), status filtering, and sorting (possibly reading/adding timestamps in `viewer/app/views.js`). Its lead replied that it has not started planning or mapping yet (waiting on Collin's planning offer) and has made no design or edits yet.
+- **Options:** Keep this plan as it is (we unify the server-side status and wire `threads.js` to read it, which gives `e082234c5c05` a cleaner single status field to filter on), or leave `viewer/pages/threads.js` changes out of this plan for a follow-up.
+- **Recommendation:** Keep the plan as it is — `e082234c5c05` hasn't started yet, and shipping a single canonical status field first makes its status-filter work simpler.
 
 ## Watch List
 
