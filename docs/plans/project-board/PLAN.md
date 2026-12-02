@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q3: Active-thread soft limit cue
-- **Context:** Collin noted that working on more than ~6 active threads at once feels overwhelming. We want a visual cue (not a hard lock) on the Active lane.
-- **Options:**
-  1. Configurable per-project soft limit, defaulting to **6**, editable right on the Active lane header (turns amber when Active count exceeds the limit).
-  2. Fixed soft limit of **6** (no setting needed; turns amber above 6).
-  3. Just show the Active count badge with no threshold highlight.
-- **Recommendation:** Configurable per-project soft limit defaulting to 6 — zero setup needed out of the box, easy to tweak per project if a project needs a smaller or larger cap.
-
 ### Q4: Project lead board capabilities
 - **Context:** Project lead currently supports `threads`, `thread`, `start`, `message`, `press`, `restart`, `archive`, and `refresh`. We are adding board organization actions for it.
 - **Options:**
@@ -53,11 +45,13 @@ Log and is deleted from here.
 | D7 | Each thread belongs to at most one topic group (or Ungrouped). | Keeps board grouping, card badges, and project-lead move commands simple and unambiguous. | defaulted |
 | D8 | Fixed 4 priority lanes: `active` (Active), `up_next` (Up next), `backlog` (Backlog), and `someday` (Someday). Started non-archived threads default to `active`, unopened saved-for-later stubs default to `backlog`, and any thread can be moved between lanes by the user or project lead. | Gives a predictable structure for both human triage and project-lead actions while separating near-term queue, backlog, and parked ideas. | user |
 | D9 | Board defaults to **By priority** (4 priority columns with topic badges on cards and a topic filter strip at the top), with a **By topic** view toggle that switches columns to topic groups + Ungrouped (with priority badges on cards). | Stays compact on desktop and phone even with many topic groups while allowing topic-first scanning in one tap. | user |
+| D10 | Show a plain thread count badge on every lane header (including Active) with no soft limit, no threshold highlight, and no per-project limit setting. | Ideal active concurrency varies by user, machine, and AI accounts; keeping a plain count avoids guessing limits. | user |
 
 ## Spec
 
 ### Priority lanes
 - Fixed ordered lanes: `active` ("Active"), `up_next` ("Up next"), `backlog` ("Backlog"), `someday` ("Someday").
+- Every lane header displays its plain thread count badge (no soft limit or amber threshold warning).
 - Default placement for unassigned threads: unopened stubs (`stub` with no sessions) land in `backlog`; started threads land in `active`.
 - Moving a thread between lanes persists its explicit lane assignment. Opening an unopened stub automatically moves it to `active` while preserving its topic group.
 
