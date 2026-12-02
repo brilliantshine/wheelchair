@@ -324,6 +324,10 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Machine runner cancel, first-wins stopReason, restart recovery, tick cancelling delivery, service route, and machine tests | `machine/lib/commands.js`, `machine/service.js`, `machine/test/commands.test.js` | standard / gpt-6.1-terra | `wc-9d65e94f0d28-worker` | `node --test machine/test/commands.test.js` | in_progress |
+| T2 | Hub command cancel state machine, transcript bubble, machine client, press route, and hub tests | `viewer/app/cards.js`, `connectors/hub-common.js`, `viewer/app/machine-client.js`, `viewer/app/threads.js`, `viewer/test/app-command-card.test.js` | standard / gpt-6.1-terra | `wc-9d65e94f0d28-worker-2` | `node --test viewer/test/app-command-card.test.js` | in_progress |
+| T3 | Thread page Stop button, Cancelled state, error/focus handling, and Chromium/Firefox browser tests | `viewer/pages/thread.js`, `viewer/test/app-command-card.spec.js` | standard | — | `npm --prefix viewer run test:browser -- test/app-command-card.spec.js` | pending |
+| T4 | Protocol rules, API docs, user guide, and script-driven `docs/guide/*.md` `Source:` line-number sweep | `protocol/app/cards-lead.md`, `protocol/app/lead.md`, `protocol/app/cards.md`, `viewer/app/API.md`, `machine/API.md`, `docs/guide/` | standard | — | `docs/guide/*.md` Source line verification script | pending |
 
 ## Log
 
