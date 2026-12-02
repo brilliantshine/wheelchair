@@ -12,14 +12,6 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q1: When should a thread show `Verified` vs `Done` (and what shows while PR checks run)?
-- **Context:** Today, planned builds commit `PLAN.md` `status: done` *before* pushing, opening the PR, and waiting on GitHub checks/repairs, so the thread jumps straight from `Verifying` to `Done` (green) while checks may still be running or failing, and never shows `Verified` in the sidebar.
-- **Options:**
-  - `done-card`: Show `Verified` when verification passes (for both planned builds and small fixes) and stay `Verified` through PR push/checks, flipping to `Done` only when a `done` card is accepted (`skip` mode stays `Building` until `done`).
-  - `pr-stage`: Add a separate `Checking PR` / `Finishing` stage between `Verified` and `Done`.
-  - `keep-plan-done`: Show `Verified` after verification, but still flip to `Done` as soon as `PLAN.md` is set to `done`.
-- **Recommendation:** `done-card` — keeps the stage names simple and ensures `Done` always means pushed, checked, and ready.
-
 ### Q2: How should `Merged` threads display, and should the merged notice flag "needs you"?
 - **Context:** Today, standalone threads never show `Merged` in the sidebar or Projects (only `Done`), and the unanswered `merged` card counts as open `needs`, turning the thread amber (`Done · needs you`) and showing lowercase `merged · Done` on Projects.
 - **Options:**
@@ -59,10 +51,15 @@ get buried as this file grows.
 | 7 | Refresh merge state immediately after `auto-merge.js` merges a PR and preserve already-merged sibling PR states on multi-repo after-done `done` cards. | Avoids up to 60s lag after auto-merge and avoids already-merged sibling PRs reverting to `Ready`. | defaulted |
 | 8 | Treat any live active session in a thread (lead, sub-lead, worker, verifier, reviewer, mapper, designer with active turn) as working for the sidebar pulsing indicator. | Prevents threads from looking idle while sub-leads, verifiers, reviewers, or mappers are actively running. | defaulted |
 | 9 | Skip designer mockups for this feature. | Visible changes are status labels, existing dot/badge styles, and clearing stale progress bars—no new screen layouts. | defaulted |
+| 10 | Switch to `Done` only when a current `done` card is accepted; show `Verified` once verification passes (for both planned builds and small fixes) and keep showing `Verified` while the PR is pushed and checked (`skip` mode stays `Building` until `done`). | Prevents planned threads from turning green `Done` before PR checks pass, and gives planned builds parity with small fixes for `Verified`. `PLAN.md` still commits `status: done` before push for the PR and state-machine contract. | user |
 
 ## Spec
 
-(In progress — will be completed as Open Questions Q1–Q3 and the overlap with `e082234c5c05` are settled.)
+### Status lifecycle (partial — Q2, Q3, and overlap pending)
+- `Done` requires a current (non-replaced, non-retracted, post-import-cutoff) `done` card via `currentDone(thread)`. A planned thread whose `PLAN.md` has `status: done` but no current `done` card yet is **not** `Done`:
+  - If verification passed (`progress` card at `stage: 'verify', phase: 'clean'`), its status is `Verified`.
+  - If verification was skipped (`skip` verification level, or no verify progress card), its status stays `Building` until the `done` card is accepted.
+- Both planned builds and small fixes show `Verified` as soon as verification passes (`progress` `stage: 'verify', phase: 'clean'`) and remain `Verified` through push, PR creation, and PR readiness/repair until the `done` card is accepted.
 
 ## Accepted Risks
 
