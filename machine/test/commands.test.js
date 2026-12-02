@@ -38,6 +38,62 @@ test('11 delivery retries 500 and completes on 200 or 409', async () => { const 
 test('12 tracking file has mode 600', async () => { const x = await setup(); await x.start('12', 'true'); await x.done('12'); assert.equal((await fs.stat(path.join(x.dir, 'command-requests.json'))).mode & 0o777, 0o600); });
 test('13 records a non-zero shell exit', async () => { const x = await setup(); await x.start('13', 'exit 3'); const r = await x.done('13'); assert.equal(r.state, 'ran'); assert.equal(r.exit_code, 3); });
 test('14 records a signal exit as 128 plus the signal number', async () => { const x = await setup(); await x.start('14', 'kill -TERM $$'); const r = await x.done('14'); assert.equal(r.state, 'ran'); assert.equal(r.exit_code, 143); });
+
+test('live output advances only after delivery and terminal output cleans up', async () => {
+  const x = await setup(); const calls = [];
+  x.service.config.hub_url = 'http://hub/';
+  x.runner.requestJson = async (...args) => { calls.push(args); return { status: 200 }; };
+  await x.start('live', 'printf first; while [ ! -f next ]; do sleep 0.02; done; printf second; while [ ! -f finish ]; do sleep 0.02; done');
+  try {
+    const active = x.runner.active.get('live');
+    await until(() => active.snapshot().bytes === 5);
+    await x.runner.tick(); await x.runner.tick();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0], 'http://hub/api/machine/command-outcome');
+    assert.equal(calls[0][2]['x-wheelchair-machine-secret'], 'secret');
+    assert.deepEqual(calls[0][3], { id: 'live', thread_id: 'thread', state: 'running', output: 'first', truncated: false, delivery_id: 'live:running:5' });
+    assert.equal(active.lastSentBytes, 5); assert.ok(x.runner.entries.live);
+    assert.equal(JSON.parse(await fs.readFile(path.join(x.dir, 'command-requests.json'))).entries.live.output, undefined);
+    await fs.writeFile(path.join(x.dir, 'next'), '');
+    await until(() => active.snapshot().bytes === 11);
+    await x.runner.tick();
+    assert.equal(calls[1][3].output, 'firstsecond'); assert.equal(calls[1][3].delivery_id, 'live:running:11');
+    await fs.writeFile(path.join(x.dir, 'finish'), ''); await x.done('live');
+    assert.equal(x.runner.active.has('live'), false);
+    await x.runner.tick();
+    assert.equal(calls[2][3].state, 'ran');
+    assert.equal(calls[2][3].delivery_id, require('node:crypto').createHash('sha256').update('live:ran').digest('hex'));
+    assert.equal(x.runner.entries.live, undefined);
+  } finally { await fs.writeFile(path.join(x.dir, 'next'), ''); await fs.writeFile(path.join(x.dir, 'finish'), ''); }
+});
+
+test('live output retains only the first and last 32 KiB', async () => {
+  const x = await setup(); const calls = [];
+  x.service.config.hub_url = 'http://hub'; x.runner.requestJson = async (...args) => { calls.push(args[3]); return { status: 200 }; };
+  await x.start('cap', "head -c 32768 /dev/zero | tr '\\0' A; head -c 100 /dev/zero | tr '\\0' B; head -c 32768 /dev/zero | tr '\\0' C; while [ ! -f finish ]; do sleep 0.02; done");
+  try {
+    await until(() => x.runner.active.get('cap').snapshot().bytes === 65636);
+    await x.runner.tick();
+    assert.equal(calls[0].output, 'A'.repeat(32768) + 'C'.repeat(32768));
+    assert.equal(calls[0].truncated, true); assert.equal(calls[0].delivery_id, 'cap:running:65636');
+  } finally { await fs.writeFile(path.join(x.dir, 'finish'), ''); await x.done('cap'); }
+});
+
+test('live output retries errors and 409 with the latest snapshot', async () => {
+  const x = await setup(); const calls = []; let response = 500;
+  x.service.config.hub_url = 'http://hub';
+  x.runner.requestJson = async (...args) => { calls.push(args[3]); if (response === 'network') throw new Error('offline'); return { status: response }; };
+  await x.start('retry-live', 'printf one; while [ ! -f next ]; do sleep 0.02; done; printf two; while [ ! -f finish ]; do sleep 0.02; done');
+  try {
+    const active = x.runner.active.get('retry-live'); await until(() => active.snapshot().bytes === 3);
+    await x.runner.tick(); response = 'network'; await x.runner.tick(); response = 409; await x.runner.tick();
+    assert.ok(x.runner.entries['retry-live']); assert.equal(active.lastSentBytes, 0);
+    await fs.writeFile(path.join(x.dir, 'next'), ''); await until(() => active.snapshot().bytes === 6);
+    response = 200; await x.runner.tick();
+    assert.equal(calls.length, 4); assert.equal(calls[3].output, 'onetwo'); assert.equal(calls[3].delivery_id, 'retry-live:running:6');
+    assert.equal(active.lastSentBytes, 6); assert.ok(x.runner.entries['retry-live']);
+  } finally { await fs.writeFile(path.join(x.dir, 'next'), ''); await fs.writeFile(path.join(x.dir, 'finish'), ''); await x.done('retry-live'); }
+});
 test('service route uses hub authorization and reports validation', async () => { const dir = await makeTemp('commands-service-'); const secretFile = path.join(dir, 'secret'); await fs.writeFile(secretFile, 'secret'); const service = new MachineService({ stateDir: path.join(dir, 'state'), host: '127.0.0.1', port: 0, secretFile, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } }); service.tmux = () => ({ ok: true, stdout: '', stderr: '' }); await service.listen(); try { const url = `http://127.0.0.1:${service.server.address().port}/v1/commands/start`; const post = headers => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ id: 'a', thread_id: 't', command: 'true', cwd: dir }) }); assert.equal((await post({})).status, 401); assert.equal((await post({ 'x-wheelchair-machine-secret': 'secret' })).status, 200); await until(() => service.commands.entries.a?.state === 'ran'); } finally { await new Promise(resolve => service.server.close(resolve)); } });
 
 test('interrupted response rejects and the next command delivery succeeds', async () => {
