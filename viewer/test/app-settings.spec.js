@@ -395,6 +395,7 @@ test.describe('phone', () => {
     await openPage(page, context, '/app/projects');
     const link = page.locator('#app-nav .seg a[href="/wheelchair/app/settings"]');
     await expect(link.locator('.gear')).toBeVisible();
+    await expect(link.locator('.gear svg path')).toHaveAttribute('d', /z$/);
     await expect(link.locator('.lbl')).toBeHidden();
     const box = await link.boundingBox();
     expect(box.width).toBeGreaterThanOrEqual(24);
