@@ -2,7 +2,10 @@
 slug: command-run-safety
 date: 2026-12-01
 implemented-by: "standard / gpt-6.1-terra (T1, T2, T3, T4)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: "claude / claude-opus-5-5"
+    checks: "standard / gpt-6.1-terra (T1, T2, T3, T4)"
 ---
 
 # Completion Report — Safe recovery and archive handling for Run a command
@@ -70,6 +73,30 @@ None — this change moved no ownership between directories and no router (`AGEN
 ℹ fail 0
 Checked 668 Source: citations across docs/guide/*.md; invalid: 0
 ```
+
+### 5. Pre-push full run (`bash test-support/full-run.sh`) on verified commit `06a25638df807c5cd1cff81d4ed100299f2f6c29`
+
+`summary.txt`:
+
+```text
+commit 06a25638df807c5cd1cff81d4ed100299f2f6c29
+suite viewer-browser exit 1 seconds 733
+suite viewer-node exit 0 seconds 158
+suite machine exit 0 seconds 208
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 6
+suite codex exit 0 seconds 25
+suite install exit 0 seconds 73
+suite sudo-helper exit 0 seconds 9
+```
+
+#### Baseline failures confirmed already on `main` (comparison commit `b021cdadb7587913c86f2ce205912b65e6835949`)
+
+`viewer-browser` passed 2278 / 2281 tests (46 skipped) and failed 3 Chromium tests; all 3 were re-run against a clean archive of comparison commit `b021cdadb7587913c86f2ce205912b65e6835949` and reproduced identically with the exact same errors:
+
+1. `[chromium] › test/app-asides.spec.js:51:1 › archiving makes all aside controls read-only and hides creation controls` — 30000ms timeout (`page.unrouteAll: Target page, context or browser has been closed` at `app-asides.spec.js:87:15`).
+2. `[chromium] › test/app-hidden-tabs.spec.js:79:1 › an aside poll pauses while hidden, and a closed aside is not polled on show` — 30000ms timeout (`<nav class="col-list" aria-label="Threads">…</nav> intercepts pointer events` on `getByRole('button', { name: /Aside 1 ·/ }).click()` at `app-hidden-tabs.spec.js:94:57`).
+3. `[chromium] › test/app-threads.spec.js:840:5 › phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error` — `expect(locator).toHaveText(/You picked Not quite/)` received `" Answered"` at `app-threads.spec.js:849:51`.
 
 ## Known gaps / residual risks
 
