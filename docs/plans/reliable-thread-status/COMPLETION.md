@@ -13,6 +13,11 @@ verified-by:
     checks: gpt / gpt-6.1-terra + gpt-6.2-sol
     commit: 93360a7cfe6eb2e4e6a1dfacb92aff9de5f64df1
     verdict: PASS (full-run found 7 non-baseline failures -> Remediation 2)
+  - round: 3
+    lane: claude / claude-opus-5-5
+    checks: gpt / gpt-6.1-terra + gpt-6.2-sol
+    commit: f02610ae6eeeedad2b6dad2cffd5405db4437dc3
+    verdict: FAIL (1 gap — docs/guide/handoffs.md:27 threads.js citations)
 ---
 
 # Completion Report — Reliable thread status across the app
@@ -114,3 +119,12 @@ exit 0
   - Targeted Node (7 files): 89/89 passed, exit 0; standalone `app-snapshot.test.js`: 9/9 passed, exit 0.
   - Chromium (`app-packages.spec.js`, `app-ui.spec.js`, `background-rendering.spec.js`): 39/39 passed, exit 0.
   - Firefox (`app-ui.spec.js`, `background-rendering.spec.js`): 29/29 passed, exit 0.
+
+## Remediation 3
+
+- **Gap from verification round 3 (`f02610ae6`):** Repo law `CONTRIBUTING.md:52` — adding a line to `mergedPr` in `viewer/app/threads.js:688-691` shifted lines below it down by 1; `docs/guide/handoffs.md:27` still cited `viewer/app/threads.js:748` and `viewer/app/threads.js:756` instead of `:749` (`gh pr list ... --state merged`) and `:757` (`currentItem.merged_url = url`).
+- **Plan:** `docs/plans/reliable-thread-status/REMEDIATION-3.md` (`5fa3927ea`).
+- **Fix (`7eae52106`, `wc-20249d3ec2f6-worker-11`, `gpt / gpt-6.2-sol`):**
+  - `docs/guide/handoffs.md:27`: updated `viewer/app/threads.js:748` -> `viewer/app/threads.js:749` and `viewer/app/threads.js:756` -> `viewer/app/threads.js:757`.
+- **Validation (`7eae52106`):**
+  - Confirmed `viewer/app/threads.js:749` and `:757` match the cited statements, `grep -n 'viewer/app/threads.js:' docs/guide/*.md` shows no other citations past line 688, `git diff --check` passed, worktree clean.
