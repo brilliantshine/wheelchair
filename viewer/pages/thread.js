@@ -2155,10 +2155,10 @@
   const composerEl = $('composer');
   function syncStickyHeights() {
     const root = document.documentElement.style;
-    root.setProperty('--head-h', headEl.offsetHeight + 'px');
-    root.setProperty('--dead-h', deadEl.offsetHeight + 'px');
-    root.setProperty('--pins-h', pinnedEl.offsetHeight + 'px');
-    root.setProperty('--composer-h', composerEl.offsetHeight + 'px');
+    root.setProperty('--head-h', headEl.getBoundingClientRect().height + 'px');
+    root.setProperty('--dead-h', deadEl.getBoundingClientRect().height + 'px');
+    root.setProperty('--pins-h', pinnedEl.getBoundingClientRect().height + 'px');
+    root.setProperty('--composer-h', composerEl.getBoundingClientRect().height + 'px');
   }
   syncStickyHeights();
   if (window.ResizeObserver) {

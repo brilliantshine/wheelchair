@@ -112,7 +112,7 @@
   host.appendChild(needs);
 
   function syncHeight() {
-    document.documentElement.style.setProperty('--nav-h', host.offsetHeight + 'px');
+    document.documentElement.style.setProperty('--nav-h', host.getBoundingClientRect().height + 'px');
   }
   syncHeight();
   if (window.ResizeObserver) new ResizeObserver(syncHeight).observe(host);
