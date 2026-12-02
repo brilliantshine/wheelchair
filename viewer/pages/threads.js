@@ -133,7 +133,7 @@
   }
 
   function stageOf(t) { return t.status ? t.status.label : stages[t.id] || (t.done_card ? 'Done' : QUICK_STAGE[t.progress_stage]); }
-  function needsYouOf(t) { return t && !t.archived ? (t.status ? !!t.status.needs_you : waiting[t.id] > 0) : false; }
+  function needsYouOf(t) { return t ? (t.status ? !!t.status.needs_you : waiting[t.id] > 0) : false; }
   function isWorking(t) { return t ? (t.status ? !!t.status.working : !t.archived && (t.sessions || []).some(s => s.role === 'lead' && s.live && s.ready && s.turn_ended === false)) : false; }
   function packageItemStatus(item, member) {
     if (member) return item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : (member.status ? (member.status.label || 'Not started') : stages[member.id] || (member.done_card ? 'Done' : QUICK_STAGE[member.progress_stage]) || 'Idea');
@@ -305,7 +305,7 @@
         const filtered = items.filter(item => {
           const member = threads.find(x => x.id === item.thread_id);
           return matches([groupText, member ? nameOf(member) : (item.title || ''), stageSearchText(packageItemStatus(item, member)),
-            needsYouOf(member) ? 'needs you waiting' : '', member && isWorking(member) ? 'working' : '',
+            member && !member.archived && needsYouOf(member) ? 'needs you waiting' : '', member && isWorking(member) ? 'working' : '',
             member && member.handed_off ? 'handed off' : '', member && member.archived ? 'archived' : ''].join(' '));
         });
         if (filtered.length) matchesByThread.set(t, filtered);
@@ -323,7 +323,7 @@
       toggle.append(svg, el('span', 'group-name', label));
       if (collapsed) {
         toggle.appendChild(el('span', 'group-count', String(members.length)));
-        const needs = members.some(t => needsYouOf(t) || (t.package && (t.package.items || []).some(i => i.thread_id && needsYouOf(threads.find(x => x.id === i.thread_id))))) || (leadEligible && needsYouOf(record));
+        const needs = members.some(t => needsYouOf(t) || (t.package && (t.package.items || []).some(i => { const m = i.thread_id && threads.find(x => x.id === i.thread_id); return m && !m.archived && needsYouOf(m); }))) || (leadEligible && needsYouOf(record));
         if (needs) { const dot = el('span', 'dotmark amber group-needs'); dot.title = 'Needs you'; dot.setAttribute('aria-label', 'Needs you'); toggle.appendChild(dot); }
       }
       toggle.addEventListener('click', () => {
