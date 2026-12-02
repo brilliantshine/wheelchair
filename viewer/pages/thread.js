@@ -1014,10 +1014,15 @@
     const want = new Map(entries.map((e) => [e.key, e]));
     let changed = false;
     const kept = new Map();
+    const outputScroll = new Map();
     for (const node of [...chatEl.children]) {
       const e = want.get(node.dataset.key);
       if (e && node._sig === e.sig && !kept.has(e.key)) kept.set(e.key, node);
-      else { node.remove(); changed = true; }
+      else {
+        const output = node.dataset.kind === 'command' && node.querySelector('.sudo-output');
+        if (e && output) outputScroll.set(e.key, { bottom: output.scrollHeight - output.scrollTop - output.clientHeight <= 8, top: output.scrollTop });
+        node.remove(); changed = true;
+      }
     }
     let prev = null;
     for (const e of entries) {
@@ -1025,6 +1030,9 @@
       if (!node) {
         node = e.make(); node.dataset.key = e.key; node._sig = e.sig; changed = true;
         chatEl.insertBefore(node, prev ? prev.nextSibling : chatEl.firstChild);
+        const saved = outputScroll.get(e.key);
+        const output = saved && node.dataset.kind === 'command' && node.querySelector('.sudo-output');
+        if (output) output.scrollTop = saved.bottom ? output.scrollHeight : saved.top;
       } else if (node !== (prev ? prev.nextSibling : chatEl.firstChild) && !node.querySelector('iframe')) {
         chatEl.insertBefore(node, prev ? prev.nextSibling : chatEl.firstChild);
       }
@@ -1941,17 +1949,21 @@
           box.appendChild(actions);
         } else if (state === 'running') {
           box.appendChild(el('p', 'sudo-outcome', 'Running…'));
+          if (card.output) box.appendChild(el('pre', 'sudo-output', card.output));
+          if (card.truncated) box.appendChild(el('p', 'dim sudo-cut', 'Output cut'));
         } else {
           const result = el('div', 'sudo-result');
           if (state === 'ran') {
             result.appendChild(el('p', 'sudo-outcome' + (card.exit_code === 0 ? '' : ' bad'), 'Ran: exit ' + card.exit_code));
           } else if (state === 'declined') {
             result.appendChild(el('p', 'sudo-outcome', 'Declined'));
+          } else if (state === 'expired') {
+            result.appendChild(el('p', 'sudo-outcome', 'Expired'));
           } else {
             result.appendChild(el('p', 'sudo-outcome bad', 'Failed: ' + (card.reason || 'no reason given')));
           }
-          if (state !== 'declined' && card.output) result.appendChild(el('pre', 'sudo-output', card.output));
-          if (state !== 'declined' && card.truncated) result.appendChild(el('p', 'dim sudo-cut', 'Output cut'));
+          if (state !== 'declined' && state !== 'expired' && card.output) result.appendChild(el('pre', 'sudo-output', card.output));
+          if (state !== 'declined' && state !== 'expired' && card.truncated) result.appendChild(el('p', 'dim sudo-cut', 'Output cut'));
           box.appendChild(result);
         }
         break;
