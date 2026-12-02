@@ -1,6 +1,6 @@
 ---
 slug: command-card-solid
-status: verifying
+status: done
 created: 2026-12-01
 ---
 
