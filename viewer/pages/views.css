@@ -391,3 +391,57 @@ html[data-theme-mode="light"] .activity-trail { stroke-opacity: .75; }
 }
 
 @media (max-width: 899px) { .agents-layout.package-item-selected .agents-side { display: block; } }
+
+/* Project board */
+.proj-board { min-width: 0; }
+.board-toolbar { padding: 20px 0 18px; }
+.board-toolbar-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.board-toggle { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; }
+.view .board-toggle button { border: 0; min-height: 30px; padding: 6px 14px; border-radius: 6px; }
+.view .board-toggle button.on { background: var(--line); color: var(--ink); font-weight: 600; }
+.view .board-add, .view .board-chip { min-height: 28px; padding: 5px 9px; border-radius: 16px; font-size: 12px; }
+.board-add-short { display: none; }
+.board-filters { display: flex; gap: 6px; align-items: center; overflow-x: auto; margin-top: 14px; white-space: nowrap; }
+.view .board-chip { flex: none; border-color: var(--line-2); }
+.view .board-chip.on { color: var(--accent-hi); background: var(--accent-chip); border-color: var(--accent-line); }
+.view .board-manage { flex: none; border: 0; padding: 5px; font-size: 12px; color: var(--dim); }
+.board-create, .board-rename { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.board-create input, .board-rename input { min-width: 0; }
+.board-lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.board-lanes.by-topic { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.board-lane { min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-3); }
+.board-lane-head { display: flex; align-items: center; gap: 7px; margin: 0 2px 10px; font-size: 13px; }
+.board-count { margin-left: auto; color: var(--dim); font-size: 12px; }
+.view .board-chevron { display: none; }
+.board-card { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 11px; margin-bottom: 8px; }
+.board-title { font-size: 13px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.board-meta { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 9px; }
+.board-pill { font-size: 11px; border: 1px solid var(--line-2); border-radius: 20px; color: var(--ink-2); padding: 2px 7px; }
+.board-pill.blue { color: var(--accent-hi); border-color: var(--accent-line); background: var(--accent-chip); }
+.board-pill.warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); }
+.board-foot { display: flex; align-items: center; gap: 3px; margin-top: 11px; }
+.board-foot a, .view .board-foot .board-start { margin-right: auto; color: var(--accent-text); font-size: 12px; white-space: nowrap; text-decoration: none; }
+.view .board-foot .board-start { border: 0; padding: 0; min-height: 0; }
+.view .board-foot select { flex: none; width: auto; max-width: none; min-height: 0; padding: 3px 1px; border: 0; background: transparent; color: var(--dim); font-size: 11px; }
+.board-empty, .board-empty-project { color: var(--dim); font-size: 12px; }
+.board-error { color: var(--bad-text); }
+@media (max-width: 600px) {
+  .board-toolbar { padding: 18px 0 15px; }
+  .board-add-long { display: none; } .board-add-short { display: inline; }
+  .board-filters { padding-bottom: 5px; }
+  .view .board-chip { min-height: 36px; }
+  .board-lanes, .board-lanes.by-topic { display: flex; flex-direction: column; gap: 8px; }
+  .board-lane { padding: 12px; }
+  .board-lane-head { margin: 0; min-height: 25px; font-size: 14px; }
+  .view .board-chevron { display: inline-flex; border: 0; padding: 0; min-height: 25px; font-size: 18px; }
+  .board-lane-content { display: none; } .board-lane-content.expanded { display: block; padding-top: 10px; }
+  .view .board-foot select { border: 1px solid var(--line-2); border-radius: 6px; padding: 7px 4px; min-height: 36px; font-size: 12px; }
+}
+.view .board-foot select { appearance: none; width: 42px; }
+.view .board-foot select:last-child { width: 47px; }
+@media (max-width: 600px) {
+  .view .board-foot select { width: 59px; }
+  .view .board-foot select:last-child { width: 65px; }
+}
+.proj-board { margin-top: -17px; }
+@media (max-width: 600px) { .proj-board { margin-top: -20px; } }

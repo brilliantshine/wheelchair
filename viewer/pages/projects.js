@@ -58,7 +58,7 @@
   const wanted = { machine: params.get('machine') || '', path: normPath(params.get('project') || '') };
   // null is All projects.
   let selection = wanted.machine && wanted.path ? { ...wanted } : null;
-  let tab = params.get('tab') === 'settings' ? 'settings' : 'work';
+  let tab = ['work', 'board', 'settings'].includes(params.get('tab')) ? params.get('tab') : 'work';
   // A link naming a machine other than 'hub' may use the hub's hostname; wait for /sessions
   // before mounting Project tools under it.
   let aliasPending = Boolean(selection && selection.machine !== 'hub');
@@ -393,6 +393,9 @@
     $('moved-notice').hidden = !movedNotice;
     const work = $('panel-work');
     const settingsPanel = $('panel-settings');
+    $('panel-board').hidden = !selection || tab !== 'board';
+    if (selection && tab === 'board') window.WCProjectBoard.mount($('panel-board'), { machine: selection.machine, project: selection.path });
+    else window.WCProjectBoard.unmount();
     work.hidden = Boolean(selection) && tab !== 'work';
     settingsPanel.hidden = !selection || tab !== 'settings';
     if (selection) {
@@ -962,6 +965,7 @@
   }
 
   function tick() {
+    if (selection && tab === 'board') window.WCProjectBoard.refresh();
     loadFeatures();
     loadThreads();
     loadSessions();
