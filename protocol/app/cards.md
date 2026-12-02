@@ -89,11 +89,22 @@ The one pinned progress line.
 |---|---|---|---|
 | `stage` | `build` \| `review` \| `verify` | no | Absent means `build` |
 | `done`, `total` | integer | `build` only | Tasks finished and tasks in the build; `0 <= done <= total` |
+| `tasks` | array of `{id, title, status}` | no, `build` only | Task snapshot; forbidden for `review` and `verify` |
 | `machines` | array of strings | yes, every stage | Machines in use; may be empty for `review` |
 | `choice_waiting` | boolean | yes, every stage | True turns the line amber with "choice for you" |
 | `pass` | integer >= 1 | `review`, `verify` | Review round or verification attempt number (`REMEDIATION-N.md`'s N + 1 for a re-verify); forbidden for `build` |
 | `phase` | `checking` \| `fixing` \| `clean` | `review`, `verify` | Checking is running reviewers or verifiers; fixing is triage and Spec fixes or remediation; clean means the review round met lead.md's clean test or verification passed. Forbidden for `build` |
 | `found`, `fixed` | integer | `fixing`; optional together for review `clean` | This pass only: `0 <= fixed <= found`; fixing requires `found >= 1`; clean requires `fixed == found`. Forbidden otherwise |
+
+When present, `tasks` has 1–100 items, each with only `id`, `title` and `status`: `id`
+is a non-empty string of at most 40 characters, unique across the array; `title` is a
+non-empty single-line string of at most 200 characters; and `status` is `pending`,
+`in_progress`, `done` or `blocked`. Its length must equal `total`, and the number of
+`done` items must equal `done`. If a build exceeds 100 tasks, omit `tasks`.
+
+The thread UI shows an expandable task dropdown on the pinned build progress card when
+`tasks` is present. Cards without `tasks`, chat copies, and `review` and `verify` cards
+render without a dropdown.
 
 `done` and `total` are forbidden for `review` and `verify`; `found` and `fixed` are
 forbidden with `checking` and verify `clean`. Review `clean` carries both counts or neither.
