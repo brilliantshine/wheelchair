@@ -108,7 +108,7 @@ Note: Compute group display labels (`where + suffix` via `sameName` disambiguati
   - **Only when collapsed** (not expanded and not forced open by search):
     - `<span class="group-count">` showing `String(members.length)` (the number of threads/packages in the group, excluding the pinned project lead row).
     - If any member in `members` OR the group's shown project lead row (or any live member thread inside a package in `members`) has `waiting[id] > 0`, append `<span class="dotmark amber group-needs" title="Needs you" aria-label="Needs you"></span>`.
-- Clicking `.group-toggle` when search is empty re-reads the latest saved set via `readCollapsedProjects()`, toggles `key` on that set, saves `wheelchair.collapsedProjects` to `localStorage`, updates `collapsedProjects`, and calls `render()` (so two open tabs do not erase each other's collapsed choices).
+- Clicking `.group-toggle` when search is empty re-reads the latest saved set via `readCollapsedProjects()` (unless a previous `localStorage.setItem` threw, in which case it toggles the in-memory `collapsedProjects` set directly so collapsing still works in-page), toggles `key`, saves `wheelchair.collapsedProjects` to `localStorage`, updates `collapsedProjects`, and calls `render()` (so two open tabs do not erase each other's collapsed choices).
 - While search is active (`hasSearch`), `.group-toggle` is rendered with `disabled = true` and `aria-expanded="true"` so it does not act as a non-functional button.
 - When a project group is collapsed and search is empty, do not render its project lead row or its member thread/package rows (even if `currentId` is inside that project; the open thread stays visible in the main pane).
 
@@ -135,9 +135,10 @@ Note: Compute group display labels (`where + suffix` via `sameName` disambiguati
   - **Project context** (`groupText`): `[where + suffix, projectName(first), first.project || ''].join(' ').toLowerCase()`.
   - **Ordinary thread row** (`threadSearchText(t, groupText)`): combines `groupText`, `nameOf(t)`, `stageSearchText(stage)` (where `stage = stages[t.id] || (t.done_card ? 'Done' : QUICK_STAGE[t.progress_stage]) || ''`), `waiting[t.id] ? 'needs you waiting' : ''`, `working ? 'working' : ''`, stub status badges (`t.stub && !(t.sessions || []).length`: `'stub'`, plus `'ready'` if `t.ready` or `'waiting'` if `t.depends_on_parent`, omitting parent thread titles), standalone package badge (`t.package_of && !threads.some(x => x.id === t.package_of)`: `'part of ' + (t.package_of_info?.title || 'package') + ' on another machine'`), `t.handed_off ? 'handed off' : ''`, and `t.archived ? 'archived' : ''`.
   - **Package group**:
-    - Package header haystack: `groupText`, `nameOf(t)`, `'package'`.
+    - Package header haystack: `groupText`, `nameOf(t)`, `'package'`, `t.archived ? 'archived' : ''`.
     - Each package item haystack: `groupText`, `member ? nameOf(member) : (item.title || '')`, `stageSearchText(packageItemStatus(item, member))`, and when `member` exists, active-member badges (`waiting[member.id] ? 'needs you waiting' : ''`, `working ? 'working' : ''`, `member.handed_off ? 'handed off' : ''`, `member.archived ? 'archived' : ''`). Do not index `member`'s ordinary stage when `packageItemStatus` overrides it (e.g., `Merged`, `Archived`, or `On another machine`).
-    - If the package header matches all tokens, render the package group with all its items (expanded during search). Otherwise, if one or more items match all tokens, render the package group expanded during search showing only the matching items. Do not mutate `collapsedPackages` during search.
+    - If the package header matches all tokens, render the package group with all its items (forced open during search). Otherwise, if one or more items match all tokens, render the package group forced open during search showing only the matching items.
+    - When `hasSearch` is true, `packageRow()` renders the forced-open package with `'▾'`, `aria-expanded="true"`, `toggle.disabled = true`, and no `collapsedPackages` mutation (matching `.group-toggle` behavior during search).
   - **Project lead row** (when `leadsOn && !showArchived` and eligible for the group):
     - Haystack: `groupText`, `where + ' lead' + suffix`, `'project lead'`, `(record && waiting[record.id]) ? 'needs you' : ''`.
     - Shown during search if its haystack matches all tokens (note: because `groupText` is included, searching a project name automatically includes its project lead row).
@@ -149,7 +150,7 @@ Note: Compute group display labels (`where + suffix` via `sameName` disambiguati
   - Clearing search restores the exact `collapsedProjects` and `collapsedPackages` state.
   - When search is active and neither the assistant row nor any project group matches, `#empty` is shown with `textContent = 'No matching threads.'`.
   - Onboarding card and revoke notices remain shown only when `!showArchived && !hasSearch` so search results stay focused.
-  - Note on Archived view: archived threads are absent from `/features`, so live workflow stages are empty in Archived view; search there matches project name, thread name, and `archived`/`done`.
+  - Note on Archived view: archived planned threads are absent from `/features`, so search in Archived view matches project name, thread/package title, `archived`, and whatever displayed status/badge is shown on the row (such as `Done` or a small-fix progress stage).
 
 ### 6. Styling (`viewer/pages/app.css`)
 
@@ -160,15 +161,15 @@ Note: Compute group display labels (`where + suffix` via `sameName` disambiguati
 
 ### 7. User Guide (`docs/guide/threads.md`, `docs/guide/handoffs.md`, `docs/guide/README.md`)
 
-- Add a Q&A entry to `docs/guide/threads.md` (and link it under `## Threads` in `docs/guide/README.md`): **"How do I collapse projects, search, or sort the thread list?"** explaining collapsible project groups (remembered per browser, showing the count of top-level threads/packages and an amber attention dot when collapsed), searching by project name, thread name, or status (including `reviewing`, `verifying`, `needs you`; noting that Archived view matches project name, thread name, and `archived`/`done` rather than live stages), and sorting by last user turn (default), creation date, or project name.
-- Update any `Source:` line numbers in `docs/guide/threads.md` (under `Does the thread list remember collapsed packages?` and `What if the lead stops or I am finished with a thread?`) and `docs/guide/handoffs.md` (under `What does “On another machine” mean in a package?`, currently pointing to `viewer/pages/threads.js:117-118`) that shifted due to edits in `viewer/pages/threads.js`.
+- Add a Q&A entry to `docs/guide/threads.md` (and link it under `## Threads` in `docs/guide/README.md`): **"How do I collapse projects, search, or sort the thread list?"** explaining collapsible project groups (remembered per browser, showing the count of top-level threads/packages and an amber attention dot when collapsed), searching by project name, thread name, or status (including `reviewing`, `verifying`, `needs you`; noting that Archived view matches project name, thread/package title, `archived`, and any displayed row status rather than live plan stages), and sorting by last user turn (default), creation date, or project name.
+- Update any `Source:` line numbers in `docs/guide/threads.md` (under `How do I find my way around the app?` for `viewer/pages/thread.html`, `Does the thread list remember collapsed packages?`, and `What if the lead stops or I am finished with a thread?`) and `docs/guide/handoffs.md` (under `What does “On another machine” mean in a package?`, currently pointing to `viewer/pages/threads.js:117-118`) that shifted due to edits in `viewer/pages/threads.html`, `viewer/pages/thread.html`, and `viewer/pages/threads.js`.
 
 ### 8. Tests (`viewer/test/app-threads.spec.js`)
 
 Add Playwright browser tests in `viewer/test/app-threads.spec.js` covering:
-1. **Collapsible projects & persistence:** collapsing a project hides its threads and project lead row, displays the collapsed count and amber "needs you" dot when a hidden thread has an open card, preserves keyboard focus on the project toggle after activation, persists across `page.reload()`, and expands cleanly on second click.
-2. **Search bar filtering:** filtering by project name (shows all threads in that project), by thread title, by status (`verifying`, `reviewing` matching `Review`, `needs you`), multi-word AND query (`<project> verifying`), temporary expansion of collapsed projects (with `.group-toggle` disabled during search) and restoration when cleared, `#list-search-clear` button and `Escape` key clearing, and `"No matching threads."` empty state.
-3. **Package member search:** searching a member-only status or title temporarily expands a collapsed package showing only matching members (matching effective status such as `Merged`, `Idea`, or `On another machine` without leaking overridden ordinary stages) and restores the collapsed package state when cleared.
+1. **Collapsible projects & persistence:** collapsing a project hides its threads and project lead row, displays the collapsed count and amber "needs you" dot when a hidden thread has an open card, preserves keyboard focus on the project toggle after activation, persists across `page.reload()`, syncs collapsed state and sort choice across two open tabs via `storage` events, and expands cleanly on second click.
+2. **Search bar filtering:** filtering by project name (shows all threads in that project), by thread title, by status (`verifying`, `reviewing` matching `Review`, `needs you`), by standalone package badge (`on another machine`), multi-word AND query (`<project> verifying`), temporary expansion of collapsed projects (with `.group-toggle` disabled during search) and restoration when cleared, `#list-search-clear` button and `Escape` key clearing, and `"No matching threads."` empty state.
+3. **Package member search:** searching a member-only status or title temporarily expands a collapsed package (with `.package-toggle` showing `'▾'`, `aria-expanded="true"`, and `disabled = true`) showing only matching members (matching effective status such as `Merged`, `Idea`, or `On another machine` without leaking overridden ordinary stages) and restores the collapsed package state when cleared.
 4. **Poll stability:** typing into `#list-search` and keeping focus across a poll refresh does not clear the input or lose focus.
 5. **Sorting & persistence:** default `Last user turn` order, switching to `Creation date` (verifies group and member ordering by `created_at`), switching to `Project name` (verifies A–Z group ordering with `user_at` member ordering inside), and persistence across reload.
 6. **Desktop thread page & mobile viewport:** `#list-controls` is visible on `/wheelchair/app/thread?id=...` on desktop, hidden when `#list-collapse` collapses the sidebar, and usable without horizontal overflow on mobile (`390×844`) `/wheelchair/app/threads`.
@@ -194,6 +195,7 @@ npm --prefix viewer run test:browser -- test/app-packages.spec.js test/app-proje
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Concurrent same-millisecond project collapse clicks in two browser tabs can still race on `localStorage` read-modify-write. | Rare path: requires a user to click different project toggles in two open tabs within the same millisecond before `localStorage.setItem` completes; ordinary sequential multi-tab toggles are preserved by read-modify-write and `storage` event sync. | 2 |
 
 ## Check Once Built
 
@@ -228,7 +230,7 @@ npm --prefix viewer run test:browser -- test/app-packages.spec.js test/app-proje
 
 ### Round 2 — 2026-12-02
 
-**Lanes:** *(filling when Round 2 starts)*
+**Lanes:** `claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes`
 
 **Changed since Round 1:**
 - `### Mockups` & `### Non-goals`: explicitly scoped mockups to `#list-controls` and project group headers; kept `row()`, `packageRow()`, `conversationRow()`, and `.list-archived` unchanged.
@@ -238,6 +240,27 @@ npm --prefix viewer run test:browser -- test/app-packages.spec.js test/app-proje
 - `§6`: added `.group-toggle:disabled` styling and preserved `.list-archived`.
 - `§7`: clarified collapsed count and Archived search in `docs/guide/threads.md`, and added `docs/guide/handoffs.md` `Source:` line updates.
 - `§8` & `### Validation Commands`: added package member-only search and focus-preservation test cases, `node --test machine/test/name-guard.test.js`, and `test/app-packages.spec.js`.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | — | No findings | — | — |
+| mechanics | major | Forced-open package during search left `.package-toggle` enabled with stale chevron/`aria-expanded` or `collapsedPackages` mutation | upheld | Specified in Spec §5 that `packageRow()` renders forced-open packages during search with `'▾'`, `aria-expanded="true"`, `toggle.disabled = true`, and no `collapsedPackages` mutation |
+| mechanics | minor | If `localStorage.setItem` throws, re-reading storage on next click discards prior in-page toggle | upheld | Added in-memory fallback in Spec §4 when `localStorage.setItem` throws |
+| mechanics | major | Rare path: two tabs toggling within the exact same millisecond before either writes can still race on `localStorage` | accepted-risk | Rare path recorded in `## Accepted Risks` |
+| mechanics | minor | Archived guidance conflicted with small-fix stage fallback and archived package header omitted `'archived'` | upheld | Added `t.archived ? 'archived' : ''` to package header haystack in Spec §5 and aligned Archived search wording in §5 and §7 |
+| mechanics | minor | Inserting `#list-controls` in `thread.html` shifts `viewer/pages/thread.html:72` cited in `docs/guide/threads.md:33` | upheld | Added `How do I find my way around the app?` (`viewer/pages/thread.html`) to Spec §7 |
+| mechanics | minor | Tests did not exercise two-tab `storage` sync or standalone `on another machine` badge search | upheld | Added two-tab `storage` sync and standalone package badge search assertions to Spec §8 |
+
+### Round 3 — 2026-12-02
+
+**Lanes:** *(filling when Round 3 starts)*
+
+**Changed since Round 2:**
+- `§4`: added in-memory fallback on `.group-toggle` if `localStorage.setItem` throws.
+- `§5`: specified forced-open package toggle state during search (`'▾'`, `aria-expanded="true"`, `toggle.disabled = true`, no `collapsedPackages` mutation), added `t.archived ? 'archived' : ''` to package header haystack, and aligned Archived view note with small-fix fallback stages.
+- `§7`: aligned Archived search guide text and added `docs/guide/threads.md` (`How do I find my way around the app?` / `viewer/pages/thread.html`) to `Source:` line updates.
+- `§8`: added two-tab `storage` sync, standalone package badge search, and forced-open `.package-toggle` assertions.
+- `## Accepted Risks`: recorded same-millisecond multi-tab `localStorage` toggle race as rare path.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
