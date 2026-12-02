@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: Priority lanes on the Board
-- **Context:** The Board organizes both active threads and unopened saved-for-later (stub) threads into priority lanes. We need to decide which lanes exist and whether they are fixed or customizable per project.
-- **Options:**
-  1. Fixed 4 lanes: **Active**, **Up next**, **Backlog**, **Someday** (started threads default to Active; saved-for-later threads default to Backlog; any thread can be moved between lanes).
-  2. Fixed 3 lanes: **Active**, **Up next**, **Backlog** (fewer columns, simpler on phone).
-  3. Custom lanes per project (starting from Active / Up next / Backlog, with ability to add/rename/delete lanes).
-- **Recommendation:** Fixed 4 lanes (Active, Up next, Backlog, Someday) — gives a clean split between "ready soon", "real backlog", and "maybe someday" without lane-management overhead, and gives the project lead a predictable vocabulary.
-
 ### Q2: How topic groups combine with priority lanes in the Board UI
 - **Context:** Every thread has a priority lane and optionally a topic group (e.g., Auth, UI polish, Bugs). We need to decide how both dimensions are shown on desktop and phone.
 - **Options:**
@@ -67,10 +59,16 @@ Log and is deleted from here.
 | D5 | Board shows only non-archived, non-special threads (active threads + unopened stubs) belonging to the selected project. Archiving a thread removes it from the board; opening an unopened stub automatically moves it to Active while keeping its topic group. | Matches how threads behave across the app and keeps active work accurate without manual cleanup. | defaulted |
 | D6 | Switching projects in the Projects sidebar still opens the **Work** tab by default; `?tab=board` in the URL preserves the Board tab on reload or deep link. | Consistent with existing Projects navigation (`viewer/pages/projects.js:115`). | defaulted |
 | D7 | Each thread belongs to at most one topic group (or Ungrouped). | Keeps board grouping, card badges, and project-lead move commands simple and unambiguous. | defaulted |
+| D8 | Fixed 4 priority lanes: `active` (Active), `up_next` (Up next), `backlog` (Backlog), and `someday` (Someday). Started non-archived threads default to `active`, unopened saved-for-later stubs default to `backlog`, and any thread can be moved between lanes by the user or project lead. | Gives a predictable structure for both human triage and project-lead actions while separating near-term queue, backlog, and parked ideas. | user |
 
 ## Spec
 
-*(In progress — will be filled in as Open Questions settle.)*
+### Priority lanes
+- Fixed ordered lanes: `active` ("Active"), `up_next` ("Up next"), `backlog` ("Backlog"), `someday` ("Someday").
+- Default placement for unassigned threads: unopened stubs (`stub` with no sessions) land in `backlog`; started threads land in `active`.
+- Moving a thread between lanes persists its explicit lane assignment. Opening an unopened stub automatically moves it to `active` while preserving its topic group.
+
+*(Remaining Spec sections will be filled in as Open Questions settle.)*
 
 ## Accepted Risks
 
