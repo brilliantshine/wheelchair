@@ -271,12 +271,15 @@ test.describe('thread page layout', () => {
     await page.mouse.up();
     expect(Math.round((await side.boundingBox()).width)).toBe(250);
 
-    // Collapse hides the handle; expanding restores the saved width.
+    // Collapse hides the handle; reloading while collapsed and expanding restores both width and ARIA.
     await side.locator('#side-collapse').click();
+    await expect(handle).toBeHidden();
+    await page.reload();
     await expect(handle).toBeHidden();
     await side.locator('#side-collapse').click();
     await expect(handle).toBeVisible();
     expect(Math.round((await side.boundingBox()).width)).toBe(250);
+    await expect(handle).toHaveAttribute('aria-valuenow', '250');
 
     // Double-click resets to the default width.
     await handle.dblclick();

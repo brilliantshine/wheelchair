@@ -2410,9 +2410,20 @@
     handle.title = 'Drag to resize files panel (double-click to reset)';
     colSideEl.appendChild(handle);
 
+    const defaultW = () => (window.innerWidth < 1100 ? 250 : 320);
     const syncAria = (w) => {
       handle.setAttribute('aria-valuemax', String(maxForViewport()));
-      handle.setAttribute('aria-valuenow', String(Math.round(w || colSideEl.getBoundingClientRect().width)));
+      let cur = w;
+      if (!cur) {
+        const collapsed = shellEl.classList.contains('side-collapsed') && !document.body.classList.contains('aside-open');
+        if (collapsed) {
+          const inlineW = parseFloat(shellEl.style.getPropertyValue('--side-w'));
+          cur = clampW(Number.isFinite(inlineW) ? inlineW : defaultW());
+        } else {
+          cur = clampW(colSideEl.getBoundingClientRect().width || defaultW());
+        }
+      }
+      handle.setAttribute('aria-valuenow', String(Math.round(cur)));
     };
     const applyWidth = (w, persist) => {
       const clamped = clampW(w);
@@ -2479,6 +2490,8 @@
         resetWidth();
       }
     });
+    const sideCollapseBtn = $('side-collapse');
+    if (sideCollapseBtn) sideCollapseBtn.addEventListener('click', () => syncAria());
     window.addEventListener('resize', () => syncAria());
   }
 
