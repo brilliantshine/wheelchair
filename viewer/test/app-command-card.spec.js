@@ -172,6 +172,46 @@ test.describe('run a command cards', () => {
     for (const name of Object.keys(ids)) await expect(card(name).locator('button')).toHaveCount(0);
   });
 
+  test('live running output updates on poll and shows the cut notice', async ({ page }) => {
+    const { made, id, card } = await waiting(page);
+    const update = async (fields) => ctx.patch(made.id, (x) => Object.assign(x.cards.find((c) => c.id === id), fields));
+    await update({ state: 'running', output: 'partial', truncated: true });
+    await expect(card.locator('p.sudo-outcome')).toHaveText('Running…');
+    await expect(card.locator('pre.sudo-output')).toHaveText('partial');
+    await expect(card.locator('p.dim.sudo-cut')).toHaveText('Output cut');
+    await update({ output: 'partial\nmore' });
+    await expect(card.locator('pre.sudo-output')).toHaveText('partial\nmore');
+  });
+
+  test('running output preserves bottom and earlier scroll positions on poll', async ({ page }) => {
+    const { made, id, card } = await waiting(page);
+    const lines = (n) => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n');
+    const update = async (output) => ctx.patch(made.id, (x) => Object.assign(x.cards.find((c) => c.id === id), { state: 'running', output }));
+    await update(lines(100));
+    const output = card.locator('pre.sudo-output');
+    await expect(output).toHaveText(lines(100));
+    await output.evaluate((n) => { n.scrollTop = n.scrollHeight; });
+    await update(lines(120));
+    await expect(output).toHaveText(lines(120));
+    expect(await output.evaluate((n) => n.scrollHeight - n.scrollTop - n.clientHeight)).toBeLessThanOrEqual(1);
+    await output.evaluate((n) => { n.scrollTop = 100; });
+    expect(await output.evaluate((n) => n.scrollTop)).toBe(100);
+    await update(lines(140));
+    await expect(output).toHaveText(lines(140));
+    expect(await output.evaluate((n) => n.scrollTop)).toBe(100);
+  });
+
+  test('expired command has no output or action buttons', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    const posted = await ctx.post(made.id, command());
+    await ctx.patch(made.id, (x) => Object.assign(x.cards.find((c) => c.id === posted.id),
+      { state: 'expired', output: 'stale output', truncated: true }));
+    await open(page, made.id);
+    const card = page.locator(`#card-${posted.id}`);
+    await expect(card.locator('p.sudo-outcome')).toHaveText('Expired');
+    await expect(card.locator('.sudo-output, .sudo-cut, button')).toHaveCount(0);
+  });
+
   test('7 a withdrawn card shows the withdrawn tag and no state or buttons', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });
     const posted = await ctx.post(made.id, command());
