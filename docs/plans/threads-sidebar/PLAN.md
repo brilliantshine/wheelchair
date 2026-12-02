@@ -35,18 +35,21 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 8 | Overlap with b340ee33eef1: Keep desktop thread-page sidebar controls in this plan (leaving `#list-collapse` and `.list-head` untouched, placing the search/sort toolbar below `.list-head`, and hiding it under `.list-collapsed`), while `b340ee33eef1` (Sidebar collapse buttons) was replacing `#list-collapse` and `#side-collapse` on `thread.html`. (overlap card ad12aaa8-17f3-476d-82e0-32ce177a0cdb) | Collin chose to keep the plan as it is; the two changes touch separate regions of `.col-list`. | user |
 | 9 | Keep threads grouped under collapsible project headers in all three sort modes: **Last user turn** (default) sorts projects and threads inside them by `user_at \|\| created_at` descending; **Creation date** sorts projects and threads inside them by `created_at` descending; **Project name** sorts projects A–Z (case-insensitive) and threads inside each project by `user_at \|\| created_at` descending. | Collin chose to keep project groups in all sorts so collapsible projects work consistently regardless of sort mode. | user |
 | 10 | Agreed to the three sidebar mockups: `docs/plans/threads-sidebar/artifacts/sidebar-desktop-default.html` (1200×760), `docs/plans/threads-sidebar/artifacts/sidebar-desktop-search.html` (1200×760), and `docs/plans/threads-sidebar/artifacts/sidebar-mobile.html` (390×844). | Collin approved the layout for desktop (default and active search) and mobile. | user |
+| 11 | Supersedes Decision 4 on search haystack scope: search matches project display name/path, thread or package title, and displayed status/badges (plus natural stage aliases and project lead/assistant names), omitting provider, machine-only fields, slug, lead name, and parent-stub titles. | Aligns search strictly with `IDEA.md` ("project name, thread name, or status") and prevents searching a thread title from pulling up unrelated waiting stubs. | defaulted |
 
 ## Spec
 
 ### Mockups
 
-Implement the visual layout, spacing, and control presentation to match these agreed mockups (using existing theme CSS variables in `viewer/pages/app.css` so dark, light, and custom themes all work):
+The agreed mockups govern **only** the new `#list-controls` toolbar (search bar and sort row) and the collapsible project group headers (`.group-header`, `.group-toggle`, chevron, count, amber attention dot), using existing theme CSS variables in `viewer/pages/app.css` so dark, light, and custom themes all work.
+
+Existing thread rows (`row()`), package rows (`packageRow()`), pinned conversation rows (`conversationRow()`), and the `.list-archived` button (including its mobile placement and sticky `Back to threads` behavior) keep their current markup, copy, and CSS unchanged.
 
 | File | Screen / State | Size |
 |------|----------------|------|
 | `docs/plans/threads-sidebar/artifacts/sidebar-desktop-default.html` | Desktop thread page — default sidebar with search bar, sort control, expanded and collapsed project groups | `1200×760` |
 | `docs/plans/threads-sidebar/artifacts/sidebar-desktop-search.html` | Desktop thread page — active status search (`verifying`) with clear button and temporary expansion of matching projects | `1200×760` |
-| `docs/plans/threads-sidebar/artifacts/sidebar-mobile.html` | Mobile standalone Threads page — search bar, sort control, collapsible project groups, Archived button | `390×844` |
+| `docs/plans/threads-sidebar/artifacts/sidebar-mobile.html` | Mobile standalone Threads page — search bar, sort control, collapsible project groups | `390×844` |
 
 ### 1. Sidebar toolbar markup (`viewer/pages/threads.html`, `viewer/pages/thread.html`)
 
@@ -60,8 +63,8 @@ Inside `#list-controls`:
   - `<input type="search" id="list-search" class="list-search-input" placeholder="Search projects, threads, status…" aria-label="Search threads" autocomplete="off" spellcheck="false">`
   - `<button type="button" id="list-search-clear" class="list-search-clear" aria-label="Clear search" hidden>&times;</button>`
 - **Sort row (`.list-sort-row`):**
-  - `<label for="list-sort" class="list-sort-label">Sort</label>`
-  - `<select id="list-sort" class="list-sort" aria-label="Sort threads">` with options:
+  - `<label for="list-sort" class="list-sort-label">Sort by</label>`
+  - `<select id="list-sort" class="list-sort" aria-label="Sort by">` with options:
     - `<option value="user">Last user turn</option>` (default)
     - `<option value="created">Creation date</option>`
     - `<option value="project">Project name</option>`
@@ -69,10 +72,11 @@ Inside `#list-controls`:
 ### 2. Persistence and refresh stability (`viewer/pages/threads.js`)
 
 All storage reads and writes must be wrapped in `try { ... } catch (_) {}` (matching existing `threads.js` patterns):
-- `COLLAPSED_PROJECTS_KEY = 'wheelchair.collapsedProjects'` (`localStorage`): JSON array of `projectKey(t)` strings. On load, parse into a `Set` keeping only strings.
-- `SORT_KEY = 'wheelchair.threadSort'` (`localStorage`): `'user' | 'created' | 'project'`. Default to `'user'` if missing or not one of the three valid values. Sync `#list-sort.value` on init.
+- `COLLAPSED_PROJECTS_KEY = 'wheelchair.collapsedProjects'` (`localStorage`): JSON array of `projectKey(t)` strings. Provide a `readCollapsedProjects()` helper that parses the current stored value into a fresh `Set` keeping only strings.
+- `SORT_KEY = 'wheelchair.threadSort'` (`localStorage`): `'user' | 'created' | 'project'`. Provide a `readSort()` helper defaulting to `'user'` if missing or not one of the three valid values. Sync `#list-sort.value` on init.
 - `SEARCH_KEY = 'wheelchair.threadSearch'` (`sessionStorage`): raw query string. Restore into `#list-search.value` on init and sync `#list-search-clear.hidden = !query`.
-- `render()` only clears and rebuilds `#list` (`listEl.textContent = ''`). It must never replace or blur `#list-controls`, `#list-search`, or `#list-sort`, so 5-second polls, onboarding updates, and preview updates preserve input focus, cursor position, and open select menus.
+- **Cross-tab sync:** Listen for `window` `'storage'` events; when `e.key === COLLAPSED_PROJECTS_KEY`, `e.key === SORT_KEY`, or `e.key === null`, re-read `collapsedProjects` and `sortMode` via `readCollapsedProjects()` / `readSort()`, sync `#list-sort.value`, and call `render()`.
+- **Refresh and focus stability:** `render()` only clears and rebuilds `#list` (`listEl.textContent = ''`). It must never replace or blur `#list-controls`, `#list-search`, or `#list-sort`, so 5-second polls, onboarding updates, and preview updates preserve input focus, cursor position, and open select menus. If `document.activeElement` is a `.group-toggle` inside `#list` before clearing, capture its `closest('[data-project-key]')?.dataset.projectKey` and, after rebuilding `#list`, restore focus with `focus({ preventScroll: true })` to the replacement `.group-toggle` for that project key if it is still rendered and enabled.
 
 ### 3. Sorting (`viewer/pages/threads.js`)
 
@@ -104,8 +108,9 @@ Note: Compute group display labels (`where + suffix` via `sameName` disambiguati
   - **Only when collapsed** (not expanded and not forced open by search):
     - `<span class="group-count">` showing `String(members.length)` (the number of threads/packages in the group, excluding the pinned project lead row).
     - If any member in `members` OR the group's shown project lead row (or any live member thread inside a package in `members`) has `waiting[id] > 0`, append `<span class="dotmark amber group-needs" title="Needs you" aria-label="Needs you"></span>`.
-- Clicking `.group-toggle` when search is empty toggles `key` in `collapsedProjects`, saves `wheelchair.collapsedProjects` to `localStorage`, and calls `render()`.
-- When a project group is collapsed and search is empty, do not render its project lead row or its member thread/package rows.
+- Clicking `.group-toggle` when search is empty re-reads the latest saved set via `readCollapsedProjects()`, toggles `key` on that set, saves `wheelchair.collapsedProjects` to `localStorage`, updates `collapsedProjects`, and calls `render()` (so two open tabs do not erase each other's collapsed choices).
+- While search is active (`hasSearch`), `.group-toggle` is rendered with `disabled = true` and `aria-expanded="true"` so it does not act as a non-functional button.
+- When a project group is collapsed and search is empty, do not render its project lead row or its member thread/package rows (even if `currentId` is inside that project; the open thread stays visible in the main pane).
 
 ### 5. Search bar and filtering (`viewer/pages/threads.js`)
 
@@ -115,19 +120,23 @@ Note: Compute group display labels (`where + suffix` via `sameName` disambiguati
 - Clicking `#list-search-clear`: clears `#list-search.value`, sets `searchQuery = ''`, saves to `sessionStorage`, hides clear button, calls `render()`, and focuses `#list-search`.
 - Tokenization: `const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean)`. Filtering is active iff `tokens.length > 0`.
 - Matching rule: case-insensitive AND across all tokens — an item matches iff every token is a substring of its combined searchable text (`tokens.every((tok) => haystack.includes(tok))`).
-- Stage alias helper `stageSearchText(stage)`: returns `stage` plus natural aliases so searching conversational status words works:
-  - `'Review'` → `'review reviewing'`
-  - `'Verifying'` → `'verifying verify'`
-  - `'Verified'` → `'verified verify'`
-  - `'Building'` → `'building build'`
-  - `'Planning'` → `'planning plan'`
-  - Any other non-empty stage string → `stage.toLowerCase()`
+- Shared helpers:
+  - `stageSearchText(stage)`: returns `stage` plus natural aliases so searching conversational status words works:
+    - `'Review'` → `'review reviewing'`
+    - `'Verifying'` → `'verifying verify'`
+    - `'Verified'` → `'verified verify'`
+    - `'Building'` → `'building build'`
+    - `'Planning'` → `'planning plan'`
+    - Any other non-empty string → `stage.toLowerCase()` (covers `'Idea'`, `'Done'`, `'Merged'`, `'Archived'`, `'On another machine'`, `'Waiting on #N'`, `'Stopped'`, `'Not started'`).
+  - `packageItemStatus(item, member)`: shared by both `packageRow()` (for the member's `.sub` text) and package-item search:
+    - When `member` exists in `threads`: `item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : (stages[member.id] || (member.done_card ? 'Done' : QUICK_STAGE[member.progress_stage]) || 'Idea')`.
+    - When `member` is absent: `item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : item.state === 'stopped' ? 'Stopped' : 'Not started'`.
 - Searchable haystacks:
-  - **Project context** (`groupText`): `[where + suffix, projectName(first), first.project || '', first.machine_key || first.machine || ''].join(' ').toLowerCase()`.
-  - **Ordinary thread row** (`threadSearchText(t, groupText)`): combines `groupText`, `nameOf(t)`, `t.slug || ''`, `t.lead_name || ''`, `t.machine || ''`, `PROVIDER_LABEL[t.provider] || t.cli || ''`, `stageSearchText(stage)` (where `stage = stages[t.id] || (t.done_card ? 'Done' : QUICK_STAGE[t.progress_stage]) || ''`), `waiting[t.id] ? 'needs you waiting' : ''`, `working ? 'working' : ''`, stub badges (`t.stub && !(t.sessions || []).length`: `'stub'`, plus `'ready'` if `t.ready`, or `'waiting for ' + (titles[t.parent] || t.parent_title || t.parent)` if `t.depends_on_parent`), `t.handed_off ? 'handed off' : ''`, and `t.archived ? 'archived' : ''`.
+  - **Project context** (`groupText`): `[where + suffix, projectName(first), first.project || ''].join(' ').toLowerCase()`.
+  - **Ordinary thread row** (`threadSearchText(t, groupText)`): combines `groupText`, `nameOf(t)`, `stageSearchText(stage)` (where `stage = stages[t.id] || (t.done_card ? 'Done' : QUICK_STAGE[t.progress_stage]) || ''`), `waiting[t.id] ? 'needs you waiting' : ''`, `working ? 'working' : ''`, stub status badges (`t.stub && !(t.sessions || []).length`: `'stub'`, plus `'ready'` if `t.ready` or `'waiting'` if `t.depends_on_parent`, omitting parent thread titles), standalone package badge (`t.package_of && !threads.some(x => x.id === t.package_of)`: `'part of ' + (t.package_of_info?.title || 'package') + ' on another machine'`), `t.handed_off ? 'handed off' : ''`, and `t.archived ? 'archived' : ''`.
   - **Package group**:
-    - Package header haystack: `groupText`, `nameOf(t)`, `'package'`, `t.slug || ''`, `t.lead_name || ''`, `t.machine || ''`.
-    - Each package item haystack: `groupText`, `item.title || ''`, displayed member state text (`On another machine`, `Merged`, `Archived`, `Waiting on #N`, `Stopped`, `Not started`, or `stageSearchText(memberStage)`), and if the member thread record exists in `threads`, `threadSearchText(member, groupText)`.
+    - Package header haystack: `groupText`, `nameOf(t)`, `'package'`.
+    - Each package item haystack: `groupText`, `member ? nameOf(member) : (item.title || '')`, `stageSearchText(packageItemStatus(item, member))`, and when `member` exists, active-member badges (`waiting[member.id] ? 'needs you waiting' : ''`, `working ? 'working' : ''`, `member.handed_off ? 'handed off' : ''`, `member.archived ? 'archived' : ''`). Do not index `member`'s ordinary stage when `packageItemStatus` overrides it (e.g., `Merged`, `Archived`, or `On another machine`).
     - If the package header matches all tokens, render the package group with all its items (expanded during search). Otherwise, if one or more items match all tokens, render the package group expanded during search showing only the matching items. Do not mutate `collapsedPackages` during search.
   - **Project lead row** (when `leadsOn && !showArchived` and eligible for the group):
     - Haystack: `groupText`, `where + ' lead' + suffix`, `'project lead'`, `(record && waiting[record.id]) ? 'needs you' : ''`.
@@ -136,45 +145,49 @@ Note: Compute group display labels (`where + suffix` via `sameName` disambiguati
     - Shown when search is empty; during search, shown only if `'personal assistant' + (waiting[assistant.id] ? ' needs you' : '')` matches all tokens.
 - **Behavior during active search:**
   - Groups with zero matching items (no matching members and no matching project lead row) are omitted.
-  - Groups with at least one match render **expanded** (`aria-expanded="true"`), regardless of `collapsedProjects`, without modifying `collapsedProjects`. While search is active, clicking `.group-toggle` does not mutate `collapsedProjects`.
+  - Groups with at least one match render **expanded** (`aria-expanded="true"`, `disabled = true`), regardless of `collapsedProjects`, without modifying `collapsedProjects`.
   - Clearing search restores the exact `collapsedProjects` and `collapsedPackages` state.
   - When search is active and neither the assistant row nor any project group matches, `#empty` is shown with `textContent = 'No matching threads.'`.
   - Onboarding card and revoke notices remain shown only when `!showArchived && !hasSearch` so search results stay focused.
+  - Note on Archived view: archived threads are absent from `/features`, so live workflow stages are empty in Archived view; search there matches project name, thread name, and `archived`/`done`.
 
 ### 6. Styling (`viewer/pages/app.css`)
 
 - Style `.list-controls`, `.list-search`, `.list-search-input`, `.list-search-clear`, `.list-sort-row`, `.list-sort-label`, `.list-sort`, `.group-header`, `.group-toggle`, `.group-chevron`, `.group-name`, `.group-count`, and `.group-needs` to match the agreed mockups using theme CSS variables (`--bg`, `--panel`, `--panel-2`, `--line`, `--line-2`, `--ink`, `--ink-2`, `--dim`, `--accent`, `--warn`).
 - Suppress browser-native WebKit search cancel buttons (`::-webkit-search-cancel-button { -webkit-appearance: none; }`) so only `#list-search-clear` is shown.
-- Ensure `.group-header .group-toggle` inherits `text-transform` (`uppercase` normally, `none` when `li.group-label.path`), has clean hover/focus-visible states, truncates/wraps long project names without clipping the chevron or count, and has touch-friendly sizing (`min-height: 36px` on `< 900px` mobile screens).
-- Ensure `#list-controls` fits cleanly at the minimum desktop sidebar width (`240px`) and on mobile (`390px`) with no horizontal overflow.
+- Ensure `.group-header .group-toggle` inherits `text-transform` (`uppercase` normally, `none` when `li.group-label.path`), has clean hover/focus-visible states, styles `:disabled` with `cursor: default; opacity: 1; color: inherit;`, truncates/wraps long project names without clipping the chevron or count, and has touch-friendly sizing (`min-height: 36px` on `< 900px` mobile screens).
+- Ensure `#list-controls` fits cleanly at the minimum desktop sidebar width (`240px`) and on mobile (`390px`) with no horizontal overflow. Leave existing `.list-archived` rules untouched.
 
-### 7. User Guide (`docs/guide/threads.md`, `docs/guide/README.md`)
+### 7. User Guide (`docs/guide/threads.md`, `docs/guide/handoffs.md`, `docs/guide/README.md`)
 
-- Add a Q&A entry to `docs/guide/threads.md` (and link it under `## Threads` in `docs/guide/README.md`): **"How do I collapse projects, search, or sort the thread list?"** explaining collapsible project groups (remembered per browser, with count and amber attention dot when collapsed), searching by project name, thread name, or status (including `reviewing`, `verifying`, `needs you`), and sorting by last user turn (default), creation date, or project name.
-- Update any `Source:` line numbers in `docs/guide/threads.md` that shifted due to edits in `viewer/pages/threads.js` (specifically under `Does the thread list remember collapsed packages?` and `What if the lead stops or I am finished with a thread?`).
+- Add a Q&A entry to `docs/guide/threads.md` (and link it under `## Threads` in `docs/guide/README.md`): **"How do I collapse projects, search, or sort the thread list?"** explaining collapsible project groups (remembered per browser, showing the count of top-level threads/packages and an amber attention dot when collapsed), searching by project name, thread name, or status (including `reviewing`, `verifying`, `needs you`; noting that Archived view matches project name, thread name, and `archived`/`done` rather than live stages), and sorting by last user turn (default), creation date, or project name.
+- Update any `Source:` line numbers in `docs/guide/threads.md` (under `Does the thread list remember collapsed packages?` and `What if the lead stops or I am finished with a thread?`) and `docs/guide/handoffs.md` (under `What does “On another machine” mean in a package?`, currently pointing to `viewer/pages/threads.js:117-118`) that shifted due to edits in `viewer/pages/threads.js`.
 
 ### 8. Tests (`viewer/test/app-threads.spec.js`)
 
 Add Playwright browser tests in `viewer/test/app-threads.spec.js` covering:
-1. **Collapsible projects & persistence:** collapsing a project hides its threads and project lead row, displays the collapsed count and amber "needs you" dot when a hidden thread has an open card, persists across `page.reload()`, and expands cleanly on second click.
-2. **Search bar filtering:** filtering by project name (shows all threads in that project), by thread title, by status (`verifying`, `reviewing` matching `Review`, `needs you`), multi-word AND query (`<project> verifying`), temporary expansion of collapsed projects with restoration when cleared, `#list-search-clear` button and `Escape` key clearing, and `"No matching threads."` empty state.
-3. **Poll stability:** typing into `#list-search` and keeping focus across a poll refresh does not clear the input or lose focus.
-4. **Sorting & persistence:** default `Last user turn` order, switching to `Creation date` (verifies group and member ordering by `created_at`), switching to `Project name` (verifies A–Z group ordering with `user_at` member ordering inside), and persistence across reload.
-5. **Desktop thread page & mobile viewport:** `#list-controls` is visible on `/wheelchair/app/thread?id=...` on desktop, hidden when `#list-collapse` collapses the sidebar, and usable without horizontal overflow on mobile (`390×844`) `/wheelchair/app/threads`.
+1. **Collapsible projects & persistence:** collapsing a project hides its threads and project lead row, displays the collapsed count and amber "needs you" dot when a hidden thread has an open card, preserves keyboard focus on the project toggle after activation, persists across `page.reload()`, and expands cleanly on second click.
+2. **Search bar filtering:** filtering by project name (shows all threads in that project), by thread title, by status (`verifying`, `reviewing` matching `Review`, `needs you`), multi-word AND query (`<project> verifying`), temporary expansion of collapsed projects (with `.group-toggle` disabled during search) and restoration when cleared, `#list-search-clear` button and `Escape` key clearing, and `"No matching threads."` empty state.
+3. **Package member search:** searching a member-only status or title temporarily expands a collapsed package showing only matching members (matching effective status such as `Merged`, `Idea`, or `On another machine` without leaking overridden ordinary stages) and restores the collapsed package state when cleared.
+4. **Poll stability:** typing into `#list-search` and keeping focus across a poll refresh does not clear the input or lose focus.
+5. **Sorting & persistence:** default `Last user turn` order, switching to `Creation date` (verifies group and member ordering by `created_at`), switching to `Project name` (verifies A–Z group ordering with `user_at` member ordering inside), and persistence across reload.
+6. **Desktop thread page & mobile viewport:** `#list-controls` is visible on `/wheelchair/app/thread?id=...` on desktop, hidden when `#list-collapse` collapses the sidebar, and usable without horizontal overflow on mobile (`390×844`) `/wheelchair/app/threads`.
 
 ### Non-goals
 
 - No server-side API changes (`user_at`, `created_at`, `project`, `title`, and stage/needs data are already returned by `/threads?view=list` and `/features`).
-- No changes to `#list-collapse`, `.list-head`, or how thread statuses are computed on the server.
+- No changes to `#list-collapse`, `.list-head`, `.list-archived`, or how thread statuses are computed on the server.
+- No redesign of existing thread rows (`row()`), package rows (`packageRow()`), or pinned conversation rows (`conversationRow()`).
 - No changes to thread creation, archiving, or merging flows.
 
 ### Validation Commands
 
-Targeted browser tests covering this change:
+Targeted tests covering this change:
 
 ```bash
+node --test machine/test/name-guard.test.js
 npm --prefix viewer run test:browser -- test/app-threads.spec.js
-npm --prefix viewer run test:browser -- test/app-project-lead.spec.js test/app-multi-repo.spec.js test/app-ui.spec.js test/app-assistant.spec.js
+npm --prefix viewer run test:browser -- test/app-packages.spec.js test/app-project-lead.spec.js test/app-multi-repo.spec.js test/app-ui.spec.js test/app-assistant.spec.js
 ```
 
 ## Accepted Risks
@@ -191,9 +204,40 @@ npm --prefix viewer run test:browser -- test/app-project-lead.spec.js test/app-m
 
 ### Round 1 — 2026-12-02
 
-**Lanes:** *(filling when Round 1 starts)*
+**Lanes:** `claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes`
 
 **Changed since Round 0:** n/a (first round — whole Spec in scope)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | Agreed mockups restyle thread rows (`row()`, `conversationRow()`), while Spec doesn't say rows stay unchanged | upheld | Scoped `### Mockups` and `### Non-goals` to `#list-controls` and project group headers; existing row renderers stay unchanged |
+| intent | major | Mockups use `Sort by` / `aria-label="Sort by"`, while Spec §1 used `Sort` / `aria-label="Sort threads"` | upheld | Aligned Spec §1 to `Sort by` and `aria-label="Sort by"` to match mockups |
+| intent | minor | Search haystack included provider, machine, slug, lead name, and stub parent title, exceeding IDEA scope | upheld | Tightened Spec §5 haystacks (and logged Decision 11) to project, title, and displayed status/badges |
+| intent | minor | `.group-toggle` stayed clickable while doing nothing during active search | upheld | Disabled `.group-toggle` during active search in Spec §4, §5, and §6 |
+| intent | minor | Opening a thread whose project is collapsed hides its row on desktop sidebar | upheld | Clarified in Spec §4 that collapsing hides all rows including `currentId` (which stays open in the main pane) |
+| intent | minor | Guide text in §7 did not clarify what the collapsed count counts | upheld | Clarified in §7 that the count is top-level threads and packages |
+| intent | minor | Archived view has no `/features` stages so status search like `verifying` won't match there | upheld | Documented Archived view search behavior in Spec §5 and §7 |
+| mechanics | blocking | Package-member search indexed ordinary stage alongside `Merged` and omitted renderer's `'Idea'` fallback | upheld | Added shared `packageItemStatus(item, member)` helper in Spec §5 used by both renderer and search without leaking overridden stages |
+| mechanics | major | Saving in-memory `collapsedProjects` snapshot can erase another tab's collapse choice | upheld | Added read-modify-write via `readCollapsedProjects()` on toggle and `window` `'storage'` sync in Spec §2 and §4 |
+| mechanics | minor | Ordinary row search omitted `Part of <package> · on another machine` badge | upheld | Added standalone package badge text under the same condition in Spec §5 |
+| mechanics | minor | Rebuilding `#list` in `render()` drops keyboard focus from `.group-toggle` | upheld | Added focus preservation by `data-project-key` in Spec §2 |
+| mechanics | minor | Mobile mockup placed `Archived` at viewport foot while current CSS keeps it after rows / sticky when pressed | upheld | Scoped `### Mockups` and `### Non-goals` so `.list-archived` keeps its existing CSS and sticky behavior |
+| mechanics | minor | Guide update missed `docs/guide/handoffs.md:27` citing `viewer/pages/threads.js:117-118` | upheld | Added `docs/guide/handoffs.md` to Spec §7 |
+| mechanics | minor | Validation commands omitted `node --test machine/test/name-guard.test.js` | upheld | Added `node --test machine/test/name-guard.test.js` to `### Validation Commands` |
+| mechanics | minor | Validation commands omitted `test/app-packages.spec.js` and member-only search test | upheld | Added `test/app-packages.spec.js` to `### Validation Commands` and package member search test to Spec §8 |
+
+### Round 2 — 2026-12-02
+
+**Lanes:** *(filling when Round 2 starts)*
+
+**Changed since Round 1:**
+- `### Mockups` & `### Non-goals`: explicitly scoped mockups to `#list-controls` and project group headers; kept `row()`, `packageRow()`, `conversationRow()`, and `.list-archived` unchanged.
+- `§1`: aligned sort label and `aria-label` to `Sort by` to match mockups.
+- `§2` & `§4`: added `readCollapsedProjects()` read-modify-write on toggle, `window` `'storage'` cross-tab sync, keyboard focus preservation on `.group-toggle`, disabled `.group-toggle` during active search, and clarified `currentId` behavior when collapsed.
+- `§5` & Decision 11: tightened search haystacks to project/title/status, added shared `packageItemStatus(item, member)` helper (fixing `Merged`/`Idea` leakage/omission), included standalone `Part of <package> · on another machine` badge, and noted Archived view stage behavior.
+- `§6`: added `.group-toggle:disabled` styling and preserved `.list-archived`.
+- `§7`: clarified collapsed count and Archived search in `docs/guide/threads.md`, and added `docs/guide/handoffs.md` `Source:` line updates.
+- `§8` & `### Validation Commands`: added package member-only search and focus-preservation test cases, `node --test machine/test/name-guard.test.js`, and `test/app-packages.spec.js`.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
