@@ -605,7 +605,7 @@ body.assistant-thread #composer textarea:focus-visible { outline: 0; }
 .progress-toggle:focus-visible { outline: 2px solid var(--accent-vis); outline-offset: -4px; }
 .progress-toggle svg { transition: transform .15s; }
 .is-open .progress-toggle svg { transform: rotate(180deg); }
-.progress-tasks { list-style: none; margin: 0; padding: 4px 14px 7px; border-top: 1px solid var(--line); }
+.card-progress .progress-tasks { list-style: none; margin: 0; padding: 4px 14px 7px; border-top: 1px solid var(--line); }
 .progress-tasks[hidden] { display: none; }
 .progress-task { display: flex; align-items: center; gap: 8px; min-height: 31px; padding: 4px 0; font-size: 12px; min-width: 0; }
 .progress-task-icon { flex: none; width: 14px; text-align: center; font-weight: 700; }
