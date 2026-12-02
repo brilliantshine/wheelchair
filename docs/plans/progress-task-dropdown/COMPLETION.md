@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: "claude / claude-opus-5-5"
     checks: "standard / gpt-6.1-terra"
+  - round: 2
+    lane: "claude / claude-opus-5-5"
+    checks: "standard / gpt-6.1-terra"
 ---
 
 # Completion Report — Expandable task list in the building progress card
@@ -87,3 +90,22 @@ Existing citations: equal source lines retained, except one corrected pre-existi
 - **Verifier 1 (`claude / claude-opus-5-5`, commit `a46e07114c2bf38f5e2e070e9d23e80b461a6319`):** `VERDICT: FAIL` — 1 gap: desktop collapsed `#pinned .card-progress.has-tasks` measured 82.8px (`.progress-head` 62.8px) vs ~39–45px mockup. (Pre-existing Chromium phone `S4: a double tap sends one press` failure was independently confirmed at comparison commit `29c4c34ea6bfde2d3600f033b6ba9333596d5fe4`.)
 - **Fix (`R1`, `standard / gpt-6.1-terra`, commit `d7d11e6b6`):** Added `flex-wrap: nowrap` on `.card-progress.has-tasks` and `min-height: 0` on `.progress-toggle` in `viewer/pages/thread.css`, and added desktop collapsed (`<= 48px`) and expanded head (`<= 28px`) bounding-box assertions in `viewer/test/app-threads.spec.js`. Measured desktop collapsed card: **40px** (head 20px), phone collapsed: 58.39px, toggle 20×20px with 44×44px `::before` hit area.
 - **Validation:** `npm --prefix viewer run test:browser -- app-threads.spec.js --grep "pinned build tasks|progress without eligible|phone task list fits"` — exit 0, 12/12 passed in Chromium and Firefox (19.9s).
+
+### Verification Attempt 2 & Pre-Push Full Run
+- **Verifier 2 (`claude / claude-opus-5-5`, commit `90d886b3f5c849f754bbdc8634914c739d6a87e3`):** `VERDICT: PASS` — 0 gaps. Desktop collapsed card measured **40px** (expanded **211px**), phone collapsed **58px** (expanded **229px**), matching both v2 mockups (plus agreed `T<n>` id prefix from Decision 5).
+- **Pre-push full run (`bash test-support/full-run.sh /tmp/wc-full-run-progress-task-dropdown`):**
+```text
+commit 90d886b3f5c849f754bbdc8634914c739d6a87e3
+suite viewer-browser exit 1 seconds 655
+suite viewer-node exit 0 seconds 145
+suite machine exit 0 seconds 180
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 49
+suite sudo-helper exit 0 seconds 10
+```
+- **Failures confirmed already on `main` at comparison commit `29c4c34ea6bfde2d3600f033b6ba9333596d5fe4` (all 3 `viewer-browser` failures; 2292 passed, 46 skipped, 3 failed):**
+  1. `[chromium] › test/app-asides.spec.js:51:1 › archiving makes all aside controls read-only and hides creation controls` — `Test timeout of 30000ms exceeded. Error: page.unrouteAll: Target page, context or browser has been closed` (reproduced identically in a detached clone of `29c4c34ea6bfde2d3600f033b6ba9333596d5fe4`).
+  2. `[chromium] › test/app-hidden-tabs.spec.js:79:1 › an aside poll pauses while hidden, and a closed aside is not polled on show` — `Test timeout of 30000ms exceeded. Error: locator.click: <nav class="col-list" aria-label="Threads">…</nav> intercepts pointer events` (reproduced identically in a detached clone of `29c4c34ea6bfde2d3600f033b6ba9333596d5fe4`).
+  3. `[chromium] › test/app-threads.spec.js:915:5 › phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error` — `Expected pattern: /You picked Not quite/, Received string: " Answered"` (reproduced identically at `29c4c34ea6bfde2d3600f033b6ba9333596d5fe4` by Verifier 1 and Verifier 2).
