@@ -74,6 +74,14 @@ test('7: needs selection, titles and amber tone', () => {
   assert.deepEqual([status.resolveThreadStatus({ cards }).needs_you, status.resolveThreadStatus({ cards }).tone], [true, 'amber']);
 });
 
+test('canonical status counts open needs cards', () => {
+  assert.equal(status.resolveThreadStatus({}).needs_count, 0);
+  assert.equal(status.resolveThreadStatus({ cards: [{ kind: 'merged' }] }).needs_count, 0);
+  const cards = [{ kind: 'needs' }, { kind: 'question' }];
+  assert.equal(status.resolveThreadStatus({ cards: cards.slice(0, 1) }).needs_count, 1);
+  assert.equal(status.resolveThreadStatus({ cards }).needs_count, 2);
+});
+
 test('8: after-done progress and retraction', () => {
   for (const [stage, phase, expected] of [['build', null, 'building'], ['verify', 'checking', 'verifying'], ['verify', 'clean', 'verified']]) {
     const p = progress(stage, phase); const thread = { cards: [done(), p], pinned: { progress: p } };
@@ -112,7 +120,8 @@ test('10: card foundations and handoff ignore retracted done', () => {
 
 test('special threads suppress stages but retain needs and working', () => {
   for (const marker of [{ assistant: true }, { project_lead: true }, { package: {} }, { stub: {} }]) {
-    const result = status.resolveThreadStatus({ ...marker, cards: [{ kind: 'needs' }, done()] }, 'done');
+    const result = status.resolveThreadStatus({ ...marker, cards: [{ kind: 'needs' }, { kind: 'question' }, done()] }, 'done');
     assert.deepEqual([result.key, result.tone, result.done, result.plan_status], [null, 'amber', false, null]);
+    assert.equal(result.needs_count, 2);
   }
 });

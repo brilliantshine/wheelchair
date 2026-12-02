@@ -175,7 +175,7 @@ are accepted; invalid keys, values, and non-object inputs receive 400.
 
 
 The list view's thread summaries and the chat response's `thread` include canonical
-`status: {key, label, group, tone, needs_you, working, merged, done, plan_status}`.
+`status: {key, label, group, tone, needs_you, needs_count, working, merged, done, plan_status}`.
 `key`, `label`, `group`, and `plan_status` may be null; `tone` is an empty string or
 `blue`, `amber`, or `green`. The list retains `done_card` and the legacy small-fix-only
 `progress_stage`. Feature rows include `status`, `label`, and `plan_status`.

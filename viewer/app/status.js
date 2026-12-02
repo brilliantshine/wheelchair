@@ -74,10 +74,11 @@ function progressStage(progress) {
 
 function resolveThreadStatus(thread, planStatus) {
   const normalizedPlan = planStatus || null;
-  const needs_you = collectNeeds(thread).length > 0;
+  const needs_count = collectNeeds(thread).length;
+  const needs_you = needs_count > 0;
   const working = isWorking(thread);
   if (special(thread) || thread.package || (thread.stub && !(thread.sessions || []).length)) {
-    return { key: null, label: null, group: null, tone: needs_you ? 'amber' : '', needs_you, working, merged: false, done: false, plan_status: null };
+    return { key: null, label: null, group: null, tone: needs_you ? 'amber' : '', needs_you, needs_count, working, merged: false, done: false, plan_status: null };
   }
   const boundary = doneBoundary(thread);
   const merged = isMerged(thread, boundary);
@@ -97,7 +98,7 @@ function resolveThreadStatus(thread, planStatus) {
   else if (['approved', 'ready-for-review'].includes(normalizedPlan) || pStage?.key === 'review') { key = 'review'; label = 'Review'; }
   else if (thread.slug) { key = 'idea'; label = 'Idea'; }
   const tone = needs_you ? 'amber' : ['done', 'merged'].includes(key) ? 'green' : key ? 'blue' : '';
-  return { key, label, group: key, tone, needs_you, working, merged, done: Boolean(boundary), plan_status: normalizedPlan };
+  return { key, label, group: key, tone, needs_you, needs_count, working, merged, done: Boolean(boundary), plan_status: normalizedPlan };
 }
 
 module.exports = { collectNeeds, isWorking, doneBoundary, isMerged, activeProgress, progressStage, resolveThreadStatus };

@@ -129,7 +129,7 @@
     const li = el('li', 'row ' + cls + (t && t.id === currentId ? ' current' : ''));
     if (t) li.dataset.id = t.id;
     const top = el('div', 'top');
-    const n = t ? (t.status ? t.status.needs_you : waiting[t.id]) : 0;
+    const n = t ? (t.status ? (typeof t.status.needs_count === 'number' ? t.status.needs_count : t.status.needs_you) : waiting[t.id]) : 0;
     const preview = t ? previewOf(t.id).text : '';
     // A project lead's dot stays grey until it has something to say.
     const colour = n ? 'amber' : cls === 'assistant-row' || preview ? 'blue' : '';
