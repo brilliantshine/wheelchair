@@ -6,7 +6,7 @@ A card is a panel in a thread, the conversation and work for one request. It sho
 
 Cards can ask a question, offer planning, request approval or help, show progress, or report done and check steps. **Your idea so far** collects your idea; the deferred list shows items saved for a follow-up or skipped in a proof of concept. You can also see pictures, diagrams, files, follow-up stubs, merged notices and lessons. A stub saves a starting point for another thread; a lesson is guidance saved for agents. A result passed between agents is not shown as a card.
 
-Source: `protocol/app/cards.md:46`, `protocol/app/cards.md:55`, `protocol/app/cards.md:65`, `protocol/app/cards.md:70`, `protocol/app/cards.md:128`, `protocol/app/cards.md:147`, `protocol/app/cards-lead.md:32`, `protocol/app/cards-lead.md:50`, `protocol/app/cards-lead.md:205`, `protocol/app/cards-lead.md:211`, `protocol/app/cards-lead.md:255`, `protocol/app/cards-lead.md:267`
+Source: `protocol/app/cards.md:46`, `protocol/app/cards.md:55`, `protocol/app/cards.md:65`, `protocol/app/cards.md:70`, `protocol/app/cards.md:129`, `protocol/app/cards.md:148`, `protocol/app/cards-lead.md:32`, `protocol/app/cards-lead.md:50`, `protocol/app/cards-lead.md:205`, `protocol/app/cards-lead.md:211`, `protocol/app/cards-lead.md:255`, `protocol/app/cards-lead.md:267`
 
 ### How do I answer a question?
 
@@ -34,15 +34,15 @@ Source: `protocol/app/cards-lead.md:287`, `protocol/app/cards-lead.md:352`, `pro
 
 ### What does choice for you mean on the progress line?
 
-It means a choice is waiting for you. The line also shows build, plan review or verification progress. Pinned cards stay at the top until replaced by a new card of the same kind; an approval also unpins when **Start building** is accepted or the card is retracted.
+It means a choice is waiting for you. The line also shows build, plan review or verification progress. Pinned cards stay at the top until replaced by a new card of the same kind; an approval also unpins when **Start building** is accepted or the card is retracted. Progress unpins automatically when **Done** or **Merged** lands; the lead can also retract it when abandoning an after-done fix.
 
-Source: `protocol/app/cards.md:94`, `protocol/app/cards.md:90`, `protocol/app/cards.md:72`, `protocol/app/cards.md:74`
+Source: `protocol/app/cards.md:95`, `protocol/app/cards.md:91`, `protocol/app/cards.md:72`, `protocol/app/cards.md:74`, `protocol/app/cards.md:86`, `protocol/app/cards.md:87`
 
 ### Can I see which build tasks are done?
 
 During a build, click the arrow on the pinned building progress card to expand the task list and see each task's status: Done, In progress, Waiting, or Blocked. Cards without tasks, chat copies, and review or verification progress cards stay compact without a dropdown.
 
-Source: `protocol/app/cards.md:105`, `protocol/app/cards.md:106`, `protocol/app/cards.md:107`, `viewer/pages/thread.js:1683`, `viewer/pages/thread.js:1687`, `viewer/pages/thread.js:1692`, `viewer/pages/thread.js:1693`, `viewer/pages/thread.js:1699`
+Source: `protocol/app/cards.md:106`, `protocol/app/cards.md:107`, `protocol/app/cards.md:108`, `viewer/pages/thread.js:1687`, `viewer/pages/thread.js:1691`, `viewer/pages/thread.js:1696`, `viewer/pages/thread.js:1697`, `viewer/pages/thread.js:1703`
 
 ### What do done check and merged cards tell me?
 

@@ -97,9 +97,10 @@
     const top = el('div', 'top');
     // A small fix has no plan and so no plan stage: its done card marks it Done, and until then
     // its pinned progress line says Building, Verifying or Verified.
-    const stage = stages[t.id] || (t.done_card ? 'Done' : QUICK_STAGE[t.progress_stage]);
-    const working = !t.archived && (t.sessions || []).some((s) => s.role === 'lead' && s.live && s.ready && s.turn_ended === false);
-    const dot = el('span', 'dotmark ' + (waiting[t.id] ? 'amber' : stage === 'Done' ? 'green' : stage ? 'blue' : '') + (working ? ' working' : ''));
+    const stage = stageOf(t);
+    const needsYou = needsYouOf(t);
+    const working = isWorking(t);
+    const dot = el('span', 'dotmark ' + (t.status ? t.status.tone : needsYou ? 'amber' : stage === 'Done' ? 'green' : stage ? 'blue' : '') + (working ? ' working' : ''));
     if (working) dot.title = 'Working';
     top.appendChild(dot);
     const a = el('a', 'row-link title', nameOf(t));
@@ -126,24 +127,26 @@
     if (t.archived) top.appendChild(el('span', 'badge', 'archived'));
     li.appendChild(top);
     li.appendChild(el('div', 'sub', [
-      stage, waiting[t.id] ? 'needs you' : '', PROVIDER_LABEL[t.provider] || t.cli, t.machine, ago(t.user_at || t.created_at),
+      stage, needsYou ? 'needs you' : '', PROVIDER_LABEL[t.provider] || t.cli, t.machine, ago(t.user_at || t.created_at),
     ].filter(Boolean).join(' · ')));
     return li;
   }
 
+  function stageOf(t) { return t.status ? t.status.label : stages[t.id] || (t.done_card ? 'Done' : QUICK_STAGE[t.progress_stage]); }
+  function needsYouOf(t) { return t ? (t.status ? !!t.status.needs_you : waiting[t.id] > 0) : false; }
+  function isWorking(t) { return t ? (t.status ? !!t.status.working : !t.archived && (t.sessions || []).some(s => s.role === 'lead' && s.live && s.ready && s.turn_ended === false)) : false; }
   function packageItemStatus(item, member) {
-    if (member) return item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : (stages[member.id] || (member.done_card ? 'Done' : QUICK_STAGE[member.progress_stage]) || 'Idea');
+    if (member) return item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : (member.status ? (member.status.label || 'Not started') : stages[member.id] || (member.done_card ? 'Done' : QUICK_STAGE[member.progress_stage]) || 'Idea');
     return item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : item.state === 'stopped' ? 'Stopped' : 'Not started';
   }
   function stageSearchText(stage) {
     const aliases = { Review: 'review reviewing', Verifying: 'verifying verify', Verified: 'verified verify', Building: 'building build', Planning: 'planning plan' };
     return aliases[stage] || String(stage || '').toLowerCase();
   }
-  function isWorking(t) { return !t.archived && (t.sessions || []).some(s => s.role === 'lead' && s.live && s.ready && s.turn_ended === false); }
   function threadSearchText(t, groupText) {
-    const stage = stages[t.id] || (t.done_card ? 'Done' : QUICK_STAGE[t.progress_stage]) || '';
+    const stage = stageOf(t) || '';
     const stub = t.stub && !(t.sessions || []).length;
-    return [groupText, nameOf(t), stageSearchText(stage), waiting[t.id] ? 'needs you waiting' : '', isWorking(t) ? 'working' : '',
+    return [groupText, nameOf(t), stageSearchText(stage), needsYouOf(t) ? 'needs you waiting' : '', isWorking(t) ? 'working' : '',
       stub ? 'stub' : '', stub && t.ready ? 'ready' : '', stub && !t.ready && t.depends_on_parent ? 'waiting' : '',
       t.package_of && !threads.some(x => x.id === t.package_of) ? 'part of ' + (t.package_of_info?.title || 'package') + ' on another machine' : '',
       t.handed_off ? 'handed off' : '', t.archived ? 'archived' : ''].join(' ').toLowerCase();
@@ -178,7 +181,7 @@
     const li = el('li', 'row ' + cls + (t && t.id === currentId ? ' current' : ''));
     if (t) li.dataset.id = t.id;
     const top = el('div', 'top');
-    const n = (t && waiting[t.id]) || 0;
+    const n = t ? (t.status ? (typeof t.status.needs_count === 'number' ? t.status.needs_count : t.status.needs_you) : waiting[t.id]) : 0;
     const preview = t ? previewOf(t.id).text : '';
     // A project lead's dot stays grey until it has something to say.
     const colour = n ? 'amber' : cls === 'assistant-row' || preview ? 'blue' : '';
@@ -187,7 +190,7 @@
     a.href = t ? '/wheelchair/app/thread?id=' + encodeURIComponent(t.id) : '#';
     if (t && t.id === currentId) a.setAttribute('aria-current', 'page');
     top.appendChild(a);
-    if (n) top.appendChild(el('span', 'badge warn', n + ' needs you'));
+    if (n) top.appendChild(el('span', 'badge warn', (typeof n === 'number' ? n + ' ' : '') + 'needs you'));
     li.appendChild(top);
     li.appendChild(el('div', 'sub assistant-preview', preview || empty));
     return li;
@@ -213,7 +216,7 @@
     const hasSearch = tokens.length > 0;
     const matches = (text) => tokens.every(tok => text.toLowerCase().includes(tok));
     const assistant = threads.find((t) => t.assistant);
-    const showAssistant = assistant && !showArchived && (!hasSearch || matches('personal assistant' + (waiting[assistant.id] ? ' needs you' : '')));
+    const showAssistant = assistant && !showArchived && (!hasSearch || matches('personal assistant' + (needsYouOf(assistant) ? ' needs you' : '')));
     const shown = threads.filter((t) => !t.assistant && !t.project_lead && (!t.package_of || !threads.some(x => x.id === t.package_of)) && !!t.archived === showArchived)
       .sort((a, b) => (sortMode === 'created' ? createdStamp(b) - createdStamp(a) || userStamp(b) - userStamp(a) : userStamp(b) - userStamp(a) || createdStamp(b) - createdStamp(a)) || String(a.id).localeCompare(String(b.id)));
     archivedBtn.setAttribute('aria-pressed', String(showArchived));
@@ -292,7 +295,7 @@
       const record = leads.get(key);
       const leadEligible = leadsOn && !showArchived && first.machine_key && (!isMulti(first) || record || savedGroup(first));
       const groupText = [label, projectName(first), first.project || ''].join(' ').toLowerCase();
-      const showLead = leadEligible && (!hasSearch || matches([groupText, where + ' lead' + suffix, 'project lead', record && waiting[record.id] ? 'needs you' : ''].join(' ')));
+      const showLead = leadEligible && (!hasSearch || matches([groupText, where + ' lead' + suffix, 'project lead', needsYouOf(record) ? 'needs you' : ''].join(' ')));
       const matchesByThread = new Map();
       for (const t of members) {
         if (!hasSearch) { matchesByThread.set(t, null); continue; }
@@ -302,7 +305,7 @@
         const filtered = items.filter(item => {
           const member = threads.find(x => x.id === item.thread_id);
           return matches([groupText, member ? nameOf(member) : (item.title || ''), stageSearchText(packageItemStatus(item, member)),
-            member && waiting[member.id] ? 'needs you waiting' : '', member && isWorking(member) ? 'working' : '',
+            needsYouOf(member) ? 'needs you waiting' : '', member && isWorking(member) ? 'working' : '',
             member && member.handed_off ? 'handed off' : '', member && member.archived ? 'archived' : ''].join(' '));
         });
         if (filtered.length) matchesByThread.set(t, filtered);
@@ -320,7 +323,7 @@
       toggle.append(svg, el('span', 'group-name', label));
       if (collapsed) {
         toggle.appendChild(el('span', 'group-count', String(members.length)));
-        const needs = members.some(t => waiting[t.id] > 0 || (t.package && (t.package.items || []).some(i => i.thread_id && waiting[i.thread_id] > 0 && threads.some(x => x.id === i.thread_id)))) || (leadEligible && record && waiting[record.id] > 0);
+        const needs = members.some(t => needsYouOf(t) || (t.package && (t.package.items || []).some(i => i.thread_id && needsYouOf(threads.find(x => x.id === i.thread_id))))) || (leadEligible && needsYouOf(record));
         if (needs) { const dot = el('span', 'dotmark amber group-needs'); dot.title = 'Needs you'; dot.setAttribute('aria-label', 'Needs you'); toggle.appendChild(dot); }
       }
       toggle.addEventListener('click', () => {
@@ -411,25 +414,28 @@
     } catch (e) { /* keep the last preview */ } finally { entry.busy = false; }
   }
 
+  let pollSeq = 0;
   async function poll() {
+    const seq = ++pollSeq;
     pollOnboarding();
     try {
-      const [res, features, projectLeads, multi] = await Promise.all([
+      const [res, projectLeads, multi] = await Promise.all([
         fetch(API + '/threads?view=list'),
-        fetch(API + '/features').then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
         fetch(API + '/project-lead').then((r) => (r.ok ? r.json() : null)).catch(() => null),
         fetch(API + '/multi-repo-projects').then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
       if (!res.ok) throw new Error('http ' + res.status);
       const payload = await res.json();
+      if (seq !== pollSeq) return;
       const list = payload.threads || []; notices = payload.revoke_notices || [];
       errorEl.hidden = true;
       if (projectLeads) leadsOn = projectLeads.on === true;
       if (multi) multiProjects = multi.multi_repo_projects || [];
-      apply(list, features);
+      apply(list, {});
       for (const t of list) if (t.assistant || (leadsOn && t.project_lead)) loadPreview(t.id);
-      try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ threads: list, features, leadsOn, multiProjects })); } catch (e) { /* no cache */ }
+      try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ threads: list, leadsOn, multiProjects })); } catch (e) { /* no cache */ }
     } catch (e) {
+      if (seq !== pollSeq) return;
       errorEl.hidden = false;
       errorEl.textContent = 'Could not refresh threads.';
     }

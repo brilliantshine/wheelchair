@@ -82,6 +82,7 @@ function lastAssistantText(cli, raw, turnId, entryId) {
 function shownPins(thread) {
   const built = thread.cards.some((card) => card.kind === 'approval' && card.answered_action === 'start-building');
   return Object.values(thread.pinned).filter((card) => {
+    if (card.kind === 'progress') { const { activeProgress, doneBoundary, isMerged } = require('./status.js'); const boundary = doneBoundary(thread); if (!activeProgress(thread, boundary) || isMerged(thread, boundary)) return false; }
     if (card.kind === 'offer') return !thread.cards.find((item) => item.id === card.id)?.answered;
     if (card.kind === 'idea') return !built;
     return true;
@@ -148,12 +149,14 @@ async function chat(hub, id) {
   const cards = thread.cards.map((card) =>
     !card.replaced && card.kind === 'command' && card.state === 'starting' ? { ...card, starting_fresh: typeof card.starting_at === 'number' && (hub.now ? hub.now() : Date.now()) - card.starting_at < 10_000 } :
     !card.replaced && card.kind === 'needs' && card.system && require('./card.js').blockingNeeds(thread, card.id) ? { ...card, blocking: true } : card);
+  const planStatus = await views.readStatusLocked(hub, thread);
   const publicThread = {
     ...thread,
+    status: require('./status.js').resolveThreadStatus(thread, planStatus),
     verification: thread.verification || null,
     project_verification: settingsStore.projectVerificationFor(settings, thread.project),
     effective_verification: settingsStore.effectiveVerification(thread, settings),
-    verification_locked: Boolean(require('./assistant.js').special(thread) || thread.archived || require('./handoff.js').frozen(hub, thread) || await views.readStatus(thread) === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier')),
+    verification_locked: Boolean(require('./assistant.js').special(thread) || thread.archived || require('./handoff.js').frozen(hub, thread) || planStatus === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier')),
     sessions: thread.sessions.map(publicSession),
     cards,
     pr_url: prOf(thread),

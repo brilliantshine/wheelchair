@@ -310,8 +310,8 @@ function resolvable(thread, cardId, mode) {
 function retractable(thread, cardId) {
   const target = (thread.cards || []).find((item) => item.id === cardId && !item.replaced);
   if (!target) return { ok: false, reason: 'no such card in this thread' };
-  if (!['question', 'offer', 'approval', 'needs', 'sudo', 'command', 'deferred', 'reach', 'permit'].includes(target.kind)) {
-    return { ok: false, reason: 'only a question, offer, approval, needs, sudo, command, deferred, reach or permit card can be retracted' };
+  if (!['question', 'offer', 'approval', 'needs', 'sudo', 'command', 'deferred', 'reach', 'permit', 'progress'].includes(target.kind)) {
+    return { ok: false, reason: 'only a question, offer, approval, needs, sudo, command, deferred, reach, permit or progress card can be retracted' };
   }
   if (target.kind === 'needs' && target.system) return { ok: false, reason: 'a system needs card closes itself' };
   if (!['sudo', 'command'].includes(target.kind) && target.answered) return { ok: false, reason: 'card is already answered' };

@@ -95,6 +95,12 @@ function addCard(thread, card, meta = {}) {
     if (old) old.replaced = true;
     thread.pinned.approval = record;
   }
+  if (card.kind === 'done' || card.kind === 'merged') delete thread.pinned.progress;
+  if (card.kind === 'done' && Array.isArray(card.prs)) {
+    const states = thread.pr_states || {};
+    thread.pr_states = Object.fromEntries(card.prs.filter((pr) => states[pr.pr_url] === 'MERGED').map((pr) => [pr.pr_url, 'MERGED']));
+    if (card.head) thread.pr_states_head = card.head;
+  }
   thread.cards.push(record);
   return record;
 }
@@ -114,7 +120,7 @@ function retractCard(card, by, note) {
 }
 
 function currentDone(thread) {
-  return [...(thread.cards || [])].reverse().find((card) => card.kind === 'done' && !card.retracted_at
+  return [...(thread.cards || [])].reverse().find((card) => card.kind === 'done' && !card.retracted_at && !card.replaced
     && (!thread.imported?.at || Date.parse(card.created_at || card.at) > Date.parse(thread.imported.at)));
 }
 

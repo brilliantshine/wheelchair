@@ -137,6 +137,7 @@ class Hub {
     }
     await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, this.pollPromise, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.transcriptPromise, this.waitPromise, this.queueRetryPromise, this.handoffSweepPromise, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
     await require('./auto-merge.js').settled(this);
+    if (this.mergePolling) await Promise.allSettled([this.mergePolling]);
     require('./documents.js').clearCache();
   }
 
@@ -337,7 +338,16 @@ class Hub {
   pollWaiting() { return threads.pollWaiting(this); }
   pollMerged() {
     if (this.mergePolling) return Promise.resolve();
-    this.mergePolling = threads.pollMerged(this).finally(() => { this.mergePolling = null; });
+    return this._runMergePoll();
+  }
+  triggerMergePoll() {
+    if (this.mergePolling) { this.mergePollRerun = true; return this.mergePolling; }
+    return this._runMergePoll();
+  }
+  _runMergePoll() {
+    this.mergePolling = (async () => {
+      do { this.mergePollRerun = false; await threads.pollMerged(this); } while (this.mergePollRerun);
+    })().finally(() => { this.mergePolling = null; });
     return this.mergePolling;
   }
   runHandoffOperation(id, options) { return require('./handoff-ops.js').runOperation(this, id, options); }

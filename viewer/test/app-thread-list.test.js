@@ -61,7 +61,9 @@ test('the list view gives a quick fix its stage from the pinned progress line', 
     for (const [fields, expected] of steps) {
       const posted = await card(context, made.id, lead.name, { kind: 'progress', machines: [], choice_waiting: false, ...fields });
       assert.equal(posted.status, 202, JSON.stringify(posted.body));
-      assert.equal((await lean()).progress_stage, expected);
+      const listed = await lean();
+      assert.equal(listed.progress_stage, expected);
+      assert.equal(listed.status.key, expected);
     }
   } finally { await close(context); }
 });
@@ -79,5 +81,22 @@ test('the list view leaves a planned thread to its plan, even with a progress li
     const listed = (await api(context, '/threads?view=list')).body.threads.find((t) => t.id === made.id);
     assert.equal(listed.slug, 'some-plan');
     assert.equal(listed.progress_stage, null);
+    assert.equal(listed.status.key, 'verified');
+  } finally { await close(context); }
+});
+
+test('list refreshes changed plan status from a frozen snapshot without locking twice', async () => {
+  const context = await setup();
+  try {
+    const made = await thread(context);
+    const worktree = await makeTemp('list-plan-');
+    await fs.mkdir(path.join(worktree, 'docs/plans/example'), { recursive: true });
+    await fs.writeFile(path.join(worktree, 'docs/plans/example/PLAN.md'), 'status: verifying\n');
+    const file = path.join(context.state, 'threads', `${made.id}.json`);
+    const data = JSON.parse(await fs.readFile(file)); Object.assign(data, { worktree, slug: 'example', last_status: 'planning' });
+    await fs.writeFile(file, JSON.stringify(data));
+    const listed = (await api(context, '/threads?view=list')).body.threads.find(t => t.id === made.id);
+    assert.equal(listed.status.key, 'verifying');
+    assert.equal(JSON.parse(await fs.readFile(file)).last_status, 'verifying');
   } finally { await close(context); }
 });

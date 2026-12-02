@@ -426,6 +426,10 @@
     const block = el('div', 'title-block');
     const titleLine = el('div', 'thread-title-line');
     titleLine.appendChild(el('h1', '', titleOf(t)));
+    if (!special(t) && !t.package && t.status?.label != null) {
+      const tone = t.status.needs_you ? 'warn' : ['done', 'merged'].includes(t.status.key) ? 'good' : 'accent';
+      titleLine.appendChild(el('span', 'badge status-badge ' + tone, t.status.label));
+    }
     if (t.lead_name && !special(t)) {
       const newest = leads().reduce((a, b) => !a || (b.created_at || '') > (a.created_at || '') ? b : a, null);
       const chip = el(newest && newest.live ? 'a' : 'span', 'lead-chip', t.lead_name);
@@ -2119,8 +2123,8 @@
       roadmap = el('div', 'card package-roadmap'); const heading = el('div', 'package-roadmap-heading'); heading.append(el('h3', '', 'Roadmap'), el('span', 'dim', summary.package.items.filter(i => ['merged', 'archived'].includes(i.state)).length + ' of ' + summary.package.items.length + ' done')); roadmap.append(heading, el('div', 'dim', 'Members in roadmap order'));
       for (const [index, item] of summary.package.items.entries()) {
         const member = packageSummaries.find(x => x.id === item.thread_id);
-        const state = item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : ({not_started:'Not started', stopped:'Stopped', merged:'Merged', archived:'Archived', away:'On another machine'})[item.state] || (member?.done_card ? 'Done' : packageStages[item.thread_id] || ({building:'Building', verifying:'Verifying', verified:'Verified'})[member?.progress_stage] || 'Idea');
-        const row = el('div', 'package-roadmap-row' + (item.state === 'archived' ? ' package-roadmap-archived' : '')); const tone = state === 'Done' || state === 'Merged' ? 'good' : state.startsWith('Waiting') ? 'warn' : ['Building', 'Planning', 'Verifying'].includes(state) ? 'accent' : 'muted'; row.append(el('span', 'package-roadmap-number', String(index + 1).padStart(2, '0')), el('span', 'package-roadmap-title', item.title), el('span', 'package-roadmap-state ' + tone, state));
+        const state = item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : ({not_started:'Not started', stopped:'Stopped', merged:'Merged', archived:'Archived', away:'On another machine'})[item.state] || (member?.status ? (member.status.label || 'Not started') : member?.done_card ? 'Done' : packageStages[item.thread_id] || ({building:'Building', verifying:'Verifying', verified:'Verified'})[member?.progress_stage] || 'Idea');
+        const row = el('div', 'package-roadmap-row' + (item.state === 'archived' ? ' package-roadmap-archived' : '')); const tone = state === 'Done' || state === 'Merged' ? 'good' : (state || '').startsWith('Waiting') ? 'warn' : ['Building', 'Planning', 'Review', 'Verifying', 'Verified'].includes(state) ? 'accent' : 'muted'; row.append(el('span', 'package-roadmap-number', String(index + 1).padStart(2, '0')), el('span', 'package-roadmap-title', item.title), el('span', 'package-roadmap-state ' + tone, state));
         if (item.thread_id) { const link = el('a', '', 'Open'); link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.thread_id); row.appendChild(link); } roadmap.appendChild(row);
       }
     }
@@ -2209,7 +2213,7 @@
 
   function headSignature() {
     const t = thread();
-    return JSON.stringify([t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded]);
+    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded]);
   }
 
   function render() {

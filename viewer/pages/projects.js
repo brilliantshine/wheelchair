@@ -11,9 +11,11 @@
     ['review', 'Review'],
     ['building', 'Building'],
     ['verifying', 'Verifying'],
+    ['verified', 'Verified'],
     ['done', 'Done'],
+    ['merged', 'Merged'],
   ];
-  const KIND = { question: 'Question', needs: 'Needs you', approval: 'Plan approved' };
+  const KIND = { question: 'Question', needs: 'Needs you', approval: 'Plan approved', reach: 'Cross-project', permit: 'Pull request', command: 'Run command', sudo: 'Run as root', merged: 'Merged' };
   const DONE_SHOWN = 3;
   const DISCOVERY_EVERY = 60000;
   const DISCOVERY_RETRY = 30000;
@@ -60,7 +62,7 @@
   // A link naming a machine other than 'hub' may use the hub's hostname; wait for /sessions
   // before mounting Project tools under it.
   let aliasPending = Boolean(selection && selection.machine !== 'hub');
-  let doneOpen = false;
+  let doneOpen = { done: false, merged: false };
   let busy = false;         // a Project tools save is in flight: no project switching
   let mounted = null;       // { key, handle }
   let movedNotice = !selection && params.get('from') === 'tools';
@@ -174,7 +176,7 @@
 
     let active = 0;
     for (const [stage] of STAGES) {
-      if (stage === 'done') continue;
+      if (stage === 'done' || stage === 'merged') continue;
       for (const f of features?.[stage] || []) {
         active += 1;
         const entry = entries.get(threadKey(byId.get(f.id)));
@@ -326,7 +328,7 @@
         title: info.get(f.id)?.title || f.slug,
         meta: selected ? f.slug : `${folderName(f.project)} / ${f.slug}`,
         waiting: waiting.has(f.id),
-        status: f.status || key,
+        status: f.label || f.status || (waiting.has(f.id) ? 'Waiting on you' : key),
       })),
     }));
 
@@ -358,25 +360,25 @@
         head.append(el('h3', '', stage.title), el('span', 'stage-count', String(items.length)));
         group.append(head);
         const list = el('ul', 'v-list');
-        const collapsed = key === 'done' && !doneOpen && items.length > DONE_SHOWN;
+        const collapsed = ['done', 'merged'].includes(key) && !doneOpen[key] && items.length > DONE_SHOWN;
         for (const item of collapsed ? items.slice(0, DONE_SHOWN) : items) {
           const row = el('li', 'v-card feature');
           const link = el('a', 'v-link');
           link.href = item.href;
           link.append(el('span', 'feature-title', item.title),
-            item.waiting ? el('span', 'feature-state warn', 'Waiting on you') : el('span', 'feature-state', item.status),
+            el('span', 'feature-state' + (item.waiting ? ' warn' : ''), item.status),
             el('span', 'feature-meta', item.meta));
           row.append(link);
           list.append(row);
         }
         group.append(list);
-        if (key === 'done' && items.length > DONE_SHOWN) {
-          const more = el('button', 'link show-all', doneOpen ? 'Show fewer' : `Show all ${items.length}`);
+        if (['done', 'merged'].includes(key) && items.length > DONE_SHOWN) {
+          const more = el('button', 'link show-all', doneOpen[key] ? 'Show fewer' : `Show all ${items.length}`);
           more.type = 'button';
           more.addEventListener('click', () => {
-            doneOpen = !doneOpen;
+            doneOpen = { ...doneOpen, [key]: !doneOpen[key] };
             refreshView();
-            root.querySelector('.show-all')?.focus();
+            root.querySelector(`[data-stage="${key}"] .show-all`)?.focus();
           });
           group.append(more);
         }

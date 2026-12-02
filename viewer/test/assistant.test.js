@@ -356,7 +356,7 @@ test('assistant reads refresh local plan status like features', async () => {
     assert.equal((await call({ action: 'threads' })).body.threads.find((v) => v.id === t.id).last_status, 'implementing');
     await editThread(c, t.id, (v) => { v.last_status = 'planning'; });
     assert.equal((await call({ action: 'thread', thread: t.id })).body.last_status, 'implementing');
-    assert.equal((await api(c, '/features')).body.building.find((v) => v.id === t.id).status, 'implementing');
+    assert.equal((await api(c, '/features')).body.building.find((v) => v.id === t.id).status, 'building');
   } finally { await close(c); }
 });
 

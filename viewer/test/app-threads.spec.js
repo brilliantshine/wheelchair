@@ -21,7 +21,7 @@ async function noSideScroll(page) {
 let ctx; let bin;
 test.beforeAll(async () => {
   bin = await makeTemp('browser-done-gh-');
-  await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\nprintf '%s' '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefOid":"${'a'.repeat(40)}"}'\n`, { mode: 0o755 });
+  await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\nprintf '%s' '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefName":"t5-branch","baseRefName":"main","headRefOid":"${'a'.repeat(40)}"}'\n`, { mode: 0o755 });
   const oldPath = process.env.PATH; process.env.PATH = `${bin}:${oldPath}`;
   try { ctx = await startWorld({ allowReset: true }); } finally { process.env.PATH = oldPath; }
 });
@@ -555,6 +555,38 @@ for (const [label, size] of SIZES) {
       await expect(progress).toContainText('2 gaps, 1 fixed');
     });
 
+
+    test('sidebar uses canonical status without a features poll', async ({ page }) => {
+      let featureRequests = 0;
+      await page.route('**/api/features', async r => { featureRequests++; await r.continue(); });
+      await page.route('**/api/threads?view=list', r => r.fulfill({ json: { threads: [
+        { id: 'planned', title: 'Archived plan', project: '/p', machine: 'hub', archived: true, sessions: [], status: { label: 'Planning', tone: 'blue', needs_you: false, working: false } },
+        { id: 'merged', title: 'Merged thread', project: '/p', machine: 'hub', sessions: [], status: { label: 'Merged', tone: 'green', needs_you: false, working: true } },
+        { id: 'assistant', assistant: true, sessions: [], status: { label: null, tone: 'amber', needs_you: true, working: false } },
+      ] } }));
+      await page.goto(`${ctx.server.url}/app/threads`);
+      await expect(page.locator('[data-id="merged"] .dotmark')).toHaveClass(/green.*working/);
+      await expect(page.locator('[data-id="merged"]')).toContainText('Merged');
+      await expect(page.locator('[data-id="assistant"]')).toContainText('needs you');
+      expect(featureRequests).toBeLessThanOrEqual(1);
+      featureRequests = 0;
+      await page.locator('#show-archived').click();
+      await expect(page.locator('[data-id="planned"]')).toContainText('Planning');
+      await expect(page.locator('[data-id="planned"] .dotmark')).toHaveClass(/blue/);
+      expect(featureRequests).toBe(0);
+    });
+
+    test('done removes pinned progress and updates the header status', async ({ page }) => {
+      const made = await ctx.make({ cli: 'claude' });
+      await ctx.post(made.id, { kind: 'progress', done: 1, total: 1, machines: [], choice_waiting: false });
+      await open(page, made.id);
+      await expect(page.locator('#pinned .card-progress')).toHaveCount(1);
+      await ctx.patch(made.id, t => { t.branch = 't5-branch'; t.default_branch = 'main'; });
+      await ctx.post(made.id, { kind: 'done', head: 'a'.repeat(40), title: 'Built', can_do: ['Use it'], left_as_is: [], pr_url: 'https://github.com/o/r/pull/1' });
+      await expect(page.locator('#pinned .card-progress')).toHaveCount(0);
+      await expect(page.locator('.thread-title-line .status-badge')).toHaveText('Done');
+    });
+
     test('cards: every kind renders and presses call the press route', async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       const id = made.id;
@@ -583,11 +615,7 @@ for (const [label, size] of SIZES) {
 
       // offer, pinned at the top
       await expect(page.locator('#pinned .card-offer')).toContainText('You want dark mode.');
-      // progress amber
-      const prog = page.locator('#pinned .card-progress');
-      await expect(prog).toContainText('2 of 5');
-      await expect(prog).toContainText('choice for you');
-      await expect(prog).toHaveClass(/amber/);
+      await expect(page.locator('#pinned .card-progress')).toHaveCount(0);
       // question with the leaning option marked
       const qc = page.locator('.card-question');
       await expect(qc).toContainText('Which palette?');

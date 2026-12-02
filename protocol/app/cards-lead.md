@@ -423,7 +423,7 @@ Only a lead may retract, and any lead of the thread may retract an earlier lead'
 The hub checks these refusals in order (422):
 
 1. `no such card in this thread`: missing, in another thread, or replaced.
-2. `only a question, offer, approval, needs, sudo, command, deferred, reach or permit card can be retracted`.
+2. `only a question, offer, approval, needs, sudo, command, deferred, reach, permit or progress card can be retracted`.
 3. `a system needs card closes itself` (the user can dismiss it unless its live session is still held).
 4. `card is already answered`: including a previous retraction, resolution or press; sudo and
    command cards are checked by state instead.

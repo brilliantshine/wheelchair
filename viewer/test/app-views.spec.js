@@ -29,7 +29,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await openPage(page, context, '/app/projects');
       const expected = {
         idea: 'idea-one', planning: 'plan-one', review: 'review-one',
-        building: 'build-one', verifying: 'verify-one', done: 'done-one',
+        building: 'build-one', verifying: 'verify-one', verified: 'verified-one', done: 'done-one', merged: 'merged-one',
       };
       for (const [stage, slug] of Object.entries(expected)) {
         const group = page.locator(`section[data-stage="${stage}"]`);
@@ -40,6 +40,30 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
         await expect(link).toHaveAttribute('href', `/wheelchair/app/thread?id=${id}`);
       }
       await noSideScroll(page);
+    });
+
+
+    test('projects show canonical finished groups and readable needs', async ({ page }) => {
+      await page.route('**/api/threads?view=list', r => r.fulfill({ json: { threads: [{ id: 'm', project: '/p', machine: 'hub', slug: 'merged' }, { id: 'v', project: '/p', machine: 'hub', slug: 'verified' }] } }));
+      const needs = ['reach', 'permit', 'command', 'sudo'].map((kind, i) => ({ thread_id: 'v', card_id: String(i), kind, title: kind }));
+      await page.route('**/api/features', r => r.fulfill({ json: { idea: [], verified: [{ id: 'v', project: '/p', slug: 'verified', label: 'Verified' }], merged: [{ id: 'm', project: '/p', slug: 'merged', label: 'Merged' }], needs } }));
+      await openPage(page, context, '/app/projects');
+      await expect(page.locator('[data-stage="verified"] .feature-state')).toHaveText('Verified');
+      await expect(page.locator('[data-stage="merged"] .feature-state')).toHaveText('Merged');
+      await expect(page.locator('.side-count').filter({ hasText: '1 · 4 need you' }).first()).toHaveText('1 · 4 need you');
+      for (const label of ['Cross-project', 'Pull request', 'Run command', 'Run as root']) await expect(page.locator('#needs')).toContainText(label);
+    });
+
+    test('agents show canonical lead and package stages', async ({ page }) => {
+      const session = { name: 'lead', role: 'lead', state: 'idle', children: [] };
+      const leads = ['verified', 'merged', null].map((stage, i) => ({ thread_id: String(i), thread_title: 'Lead ' + i, lead_name: 'Lead', stage, counts: { total: 1 }, session }));
+      leads.push({ thread_id: 'pkg', thread_title: 'Package', counts: { total: 1 }, session, package_items: [{ title: 'Verified item', state: 'open', stage: 'verified' }, { title: 'Merged item', state: 'open', stage: 'merged' }, { title: 'New item', state: 'open', stage: null }] });
+      await page.route('**/api/agents', r => r.fulfill({ json: { leads, machines: [] } }));
+      await openPage(page, context, '/app/agents?lead=pkg');
+      await expect(page.locator('.agents-entry').filter({ hasText: 'Lead 0' })).toContainText('Verified · 1/1 agent');
+      await expect(page.locator('.agents-entry').filter({ hasText: 'Lead 1' })).toContainText('Merged · 1/1 agent');
+      await expect(page.locator('.agents-entry').filter({ hasText: 'Lead 2' }).locator('.agents-muted')).toHaveText('1/1 agent');
+      for (const [title, stage] of [['Verified item', 'Verified'], ['Merged item', 'Merged'], ['New item', 'Not started']]) await expect(page.locator('.agents-box').filter({ hasText: title })).toContainText(stage);
     });
 
     test('the Needs you strip lists open cards with links to them', async ({ page }) => {

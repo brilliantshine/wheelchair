@@ -434,7 +434,7 @@ test('S10 coordinator agent payload lists roadmap items and member state', () =>
   const result = buildAgents([coordinator, member], { m: 'building' }).find(x => x.thread_id === 'c');
   assert.deepEqual(result.package_items, [
     { item_id: 'a', title: 'First', state: 'archived', waiting_on: null, thread_id: 'm', lead_name: 'Ada', stage: 'building', archived: true },
-    { item_id: 'b', title: 'Second', state: 'waiting', waiting_on: 1, thread_id: null, lead_name: null, stage: 'idea', archived: false },
+    { item_id: 'b', title: 'Second', state: 'waiting', waiting_on: 1, thread_id: null, lead_name: null, stage: null, archived: false },
   ]);
 });
 
@@ -529,4 +529,38 @@ test('imported member lead receives package context', async () => {
     const text = [...current.sessions.flatMap(s => s.queue || []).map(q => q.text), ...ctx.machine.calls.filter(c => c.path.includes('/input')).map(c => JSON.stringify(c.body))].join('\n');
     assert.match(text, /Part of package Big; your part: Small — Build it/);
   } finally { await close(ctx); }
+});
+
+test('multi-repo merge completes a previously noticed package only after all PRs merge', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  const ctx = await setup(), oldPath = process.env.PATH;
+  try {
+    const h = await editor(ctx), c = await coordinator(ctx, h), m = await thread(ctx);
+    const bin = path.join(ctx.state, 'merge-bin'), flag = path.join(ctx.state, 'all-merged'); await fs.mkdir(bin);
+    await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\nif [ "$3" = 'https://github.com/o/b/pull/2' ] && [ ! -f '${flag}' ]; then printf '{"state":"OPEN"}'; else printf '{"state":"MERGED"}'; fi\n`, { mode: 0o755 });
+    process.env.PATH = `${bin}:${oldPath}`;
+    const prs = [{ repo: 'a', pr_url: 'https://github.com/o/a/pull/1' }, { repo: 'b', pr_url: 'https://github.com/o/b/pull/2' }];
+    await edit(h, m.id, t => { t.package_of = c.id; t.package_item = 'a'; t.package_noticed = { merged: '2020-01-01' }; t.multi_repo = { primary: 'a', repos: [{ alias: 'a', path: '/a' }, { alias: 'b', path: '/b' }] }; t.cards.push({ kind: 'done', head: 'abc', prs }); });
+    await edit(h, c.id, t => { t.package.items = [part('a', [], m.id)]; t.sessions[0].live = false; t.sessions[0].queue = []; });
+    await h.pollMerged();
+    assert.equal((await h.thread(m.id)).package_noticed.merged, '2020-01-01');
+    assert.equal((await h.thread(c.id)).package.finished_at, null);
+    await fs.writeFile(flag, ''); await h.pollMerged();
+    assert.notEqual((await h.thread(m.id)).package_noticed.merged, '2020-01-01');
+    const saved = await h.thread(c.id); assert.ok(saved.package.finished_at);
+    assert.equal(saved.sessions[0].queue.filter(q => q.text.endsWith(' merged')).length, 1);
+  } finally { process.env.PATH = oldPath; await close(ctx); }
+});
+
+test('package status uses accepted done boundaries and canonical stages', async () => {
+  const { c, records, hub } = fakeRoadmap([part('a', [], 'm')]);
+  const m = { id: 'm', sessions: [], cards: [{ kind: 'done', retracted_at: '2026-01-01' }], pinned: {} }; records.set('m', m);
+  const status = async () => (await dispatch(hub, { calling_session: 'lead', action: 'status' })).items[0].stage;
+  assert.equal(await status(), null);
+  m.cards = [{ kind: 'done', created_at: '2020-01-01', pr_url: 'https://example.com' }]; m.imported = { at: '2021-01-01' };
+  assert.equal(await status(), null);
+  m.imported = null; m.cards = []; m.pinned.progress = { kind: 'progress', stage: 'verify', phase: 'clean' };
+  assert.equal(await status(), 'verified');
+  m.cards = [{ kind: 'done', pr_url: 'https://example.com' }]; m.merge_noticed_url = 'https://example.com';
+  assert.equal(await status(), 'merged');
 });

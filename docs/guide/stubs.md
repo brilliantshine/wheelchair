@@ -6,13 +6,13 @@ A stub is a saved starting point for another thread. It waits until you open it.
 
 A follow-up becomes a stub when it needs its own thread, such as a new idea during a build, a split-off feature or a later problem. Its summary carries the request, what the original thread learned, and links to relevant plans and pull requests, proposals to merge changes. No agent session starts just because the stub was created.
 
-Source: `protocol/app/lead.md:1026`, `protocol/app/lead.md:1029`, `protocol/app/lead.md:1033`, `viewer/app/threads.js:104`
+Source: `protocol/app/lead.md:1043`, `protocol/app/lead.md:1046`, `protocol/app/lead.md:1050`, `viewer/app/threads.js:104`
 
 ### How do I start a thread about something left out?
 
 Press **Start a thread about it** on an item in the done card, the box reporting finished work, then open the resulting stub when you want to start. A follow-up needing its parent thread's unmerged work can wait for the parent, or you can choose to start it now.
 
-Source: `protocol/app/lead.md:576`, `protocol/app/lead.md:1031`, `viewer/app/threads.js:166`, `viewer/pages/thread.js:131`
+Source: `protocol/app/lead.md:576`, `protocol/app/lead.md:1048`, `viewer/app/threads.js:166`, `viewer/pages/thread.js:131`
 
 ### Can I save an idea without starting work?
 
