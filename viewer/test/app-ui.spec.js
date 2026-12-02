@@ -363,6 +363,93 @@ test.describe('thread page layout', () => {
     }
   });
 
+  test('desktop: files sidebar resizes within bounds with the mouse', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const made = await ctx.make({ cli: 'claude' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const side = page.locator('.col-side');
+    const handle = page.locator('.col-side-resize');
+    await expect(side).toBeVisible();
+    await expect(handle).toBeVisible();
+    const initial = await side.boundingBox();
+    expect(Math.round(initial.width)).toBe(320);
+
+    // Drag wider (left) from near the top (beside the sticky header) and near the bottom (beside the composer).
+    const box = await handle.boundingBox();
+    const headBox = await page.locator('#head').boundingBox();
+    const compBox = await page.locator('#composer').boundingBox();
+    const topY = headBox.y + headBox.height / 2;
+    await page.mouse.move(box.x + box.width / 2, topY);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 - 50, topY, { steps: 4 });
+    await page.mouse.up();
+    expect(Math.round((await side.boundingBox()).width)).toBe(370);
+
+    const boxMid = await handle.boundingBox();
+    const botY = compBox.y + compBox.height / 2;
+    await page.mouse.move(boxMid.x + boxMid.width / 2, botY);
+    await page.mouse.down();
+    await page.mouse.move(500, botY, { steps: 6 });
+    await page.mouse.up();
+    expect(Math.round((await side.boundingBox()).width)).toBe(400);
+
+    // Width persists across reload, and narrowing the viewport clamps both width and ARIA values.
+    await page.reload();
+    await expect(side).toBeVisible();
+    expect(Math.round((await side.boundingBox()).width)).toBe(400);
+    await page.setViewportSize({ width: 1099, height: 800 });
+    expect(Math.round((await side.boundingBox()).width)).toBe(320);
+    await expect(handle).toHaveAttribute('aria-valuenow', '320');
+    await expect(handle).toHaveAttribute('aria-valuemax', '320');
+    await page.setViewportSize({ width: 1100, height: 800 });
+    expect(Math.round((await side.boundingBox()).width)).toBe(400);
+    await expect(handle).toHaveAttribute('aria-valuenow', '400');
+    await expect(handle).toHaveAttribute('aria-valuemax', '400');
+
+    // Even with both sidebars at max width on a 1100px window, the thread header controls stay clear of the right sidebar.
+    await page.evaluate(() => { localStorage.setItem('wheelchair.listWidth', '400'); });
+    await page.reload();
+    await expect(side).toBeVisible();
+    expect(Math.round((await page.locator('.col-list').boundingBox()).width)).toBe(400);
+    expect(Math.round((await side.boundingBox()).width)).toBe(400);
+    const sideBoxAt1100 = await side.boundingBox();
+    const verifyBox = await page.locator('#head select').boundingBox();
+    expect(verifyBox.x + verifyBox.width).toBeLessThanOrEqual(sideBoxAt1100.x + 1);
+    await page.evaluate(() => { localStorage.removeItem('wheelchair.listWidth'); });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.reload();
+    await expect(side).toBeVisible();
+
+    // Drag narrower (right) past the min clamp (250px).
+    const box2 = await handle.boundingBox();
+    await page.mouse.move(box2.x + box2.width / 2, box2.y + box2.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(1220, box2.y + box2.height / 2, { steps: 6 });
+    await page.mouse.up();
+    expect(Math.round((await side.boundingBox()).width)).toBe(250);
+
+    // Collapse hides the handle; reloading while collapsed and expanding restores both width and ARIA.
+    await handle.hover();
+    await page.locator('#side-collapse').click();
+    await expect(handle).toBeHidden();
+    await page.reload();
+    await expect(handle).toBeHidden();
+    await page.locator('.col-edge-side').hover();
+    await page.locator('#side-collapse').click();
+    await expect(handle).toBeVisible();
+    expect(Math.round((await side.boundingBox()).width)).toBe(250);
+    await expect(handle).toHaveAttribute('aria-valuenow', '250');
+
+    // Double-click resets to the default width.
+    await handle.dblclick();
+    expect(Math.round((await side.boundingBox()).width)).toBe(320);
+    await noSideScroll(page);
+
+    // Phone viewport hides the resize handle.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.col-side-resize')).toBeHidden();
+    await noSideScroll(page);
+  });
   test('the thread header stays put with Archive in reach after a long chat', async ({ page }) => {
     for (const [width, height] of [[1280, 800], [390, 844]]) {
       await page.setViewportSize({ width, height });

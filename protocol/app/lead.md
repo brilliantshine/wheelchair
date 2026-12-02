@@ -1011,7 +1011,7 @@ Post a `command` card only when an agent cannot run the command itself because i
 
 Write the actual command with full paths; do not write a new script just for the card. When it runs project files an agent can change, such as with `npm run` or `make`, say so in `does`. When an agent was blocked, say in `why` what blocked it, so the user knows an agent's own limits stopped it.
 
-Act on the outcome (`[card <id>] ran: exit <n>` with output, `[card <id>] declined`, `[card <id>] expired`, or `[card <id>] run failed: <reason>`). Retract a waiting card that is no longer needed.
+Act on the outcome (`[card <id>] ran: exit <n>` with output, `[card <id>] declined`, `[card <id>] expired`, `[card <id>] cancelled` with any partial output, or `[card <id>] run failed: <reason>`). Cancelled means the user stopped the command; do not treat it as a crash or immediately re-post the same command without checking with the user. Retract a waiting card that is no longer needed.
 
 ## In a package
 

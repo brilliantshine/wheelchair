@@ -2906,6 +2906,10 @@ class MachineService {
         await this.authorize(request, 'hub');
         return send(response, 200, await this.commands.start(await bodyOf(request)));
       }
+      if (request.method === 'POST' && url.pathname === '/v1/commands/cancel') {
+        await this.authorize(request, 'hub');
+        return send(response, 200, await this.commands.cancel(await bodyOf(request)));
+      }
       if (request.method === 'POST' && url.pathname === '/v1/commands/decline') {
         await this.authorize(request, 'hub');
         return send(response, 200, await this.commands.decline(await bodyOf(request)));

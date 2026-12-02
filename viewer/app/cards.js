@@ -445,8 +445,8 @@ async function sudoOutcome(hub, body) {
   });
 }
 
-const COMMAND_RANK = { waiting: 0, starting: 1, running: 2, ran: 3, declined: 3, failed: 3, expired: 3 };
-const COMMAND_TERMINAL_STATES = new Set(['ran', 'declined', 'failed', 'expired']);
+const COMMAND_RANK = { waiting: 0, starting: 1, running: 2, ran: 3, declined: 3, failed: 3, expired: 3, cancelled: 3 };
+const COMMAND_TERMINAL_STATES = new Set(['ran', 'declined', 'failed', 'expired', 'cancelled']);
 
 function isCommandExpired(card, expiryMinutes, now = Date.now()) {
   const createdMs = Date.parse(card.created_at);
@@ -470,6 +470,7 @@ async function applyCommandState(hub, thread, cardId, status) {
     if (currentRank > COMMAND_RANK.running) return false;
     let changed = currentRank < COMMAND_RANK.running;
     if (changed) card.state = 'running';
+    if (status.cancelling === true && !card.cancelling) { card.cancelling = true; changed = true; }
     if (typeof status.output === 'string') {
       const output = terminalSafe(status.output);
       if (card.output !== output) { card.output = output; changed = true; }
@@ -480,6 +481,7 @@ async function applyCommandState(hub, thread, cardId, status) {
   }
   if (!COMMAND_TERMINAL_STATES.has(status?.state) || currentRank >= COMMAND_RANK[status.state]) return false;
   card.state = status.state;
+  delete card.cancelling;
   if (Number.isInteger(status.exit_code)) card.exit_code = status.exit_code;
   if (typeof status.truncated === 'boolean') card.truncated = status.truncated;
   if (!['declined', 'expired'].includes(status.state)) {
@@ -489,7 +491,7 @@ async function applyCommandState(hub, thread, cardId, status) {
   const leads = thread.sessions.filter((item) => item.role === 'lead');
   const lead = [...leads].reverse().find((item) => item.live) || leads.find((item) => item.name === card.session) || leads[leads.length - 1];
   if (lead && !thread.archived) {
-    const line = { ran: `ran: exit ${card.exit_code}\n${card.output || ''}`, declined: 'declined', failed: `run failed: ${card.reason || 'no reason given'}${card.output ? `\n${card.output}` : ''}`, expired: 'expired' }[card.state];
+    const line = { ran: `ran: exit ${card.exit_code}\n${card.output || ''}`, declined: 'declined', failed: `run failed: ${card.reason || 'no reason given'}${card.output ? `\n${card.output}` : ''}`, expired: 'expired', cancelled: `cancelled${card.output ? `\n${card.output}` : ''}` }[card.state];
     await hub.enqueue(thread, lead.name, `[card ${card.id}] ${line}`, 'card');
     return true;
   }
@@ -500,9 +502,9 @@ async function applyCommandState(hub, thread, cardId, status) {
 function validCommandStatus(body, { allowDeclined = false } = {}) {
   const optional = (value, check) => value === undefined || check(value);
   return Boolean(body && typeof body === 'object' && !Array.isArray(body)
-    && (allowDeclined ? ['running', 'ran', 'failed', 'declined'] : ['running', 'ran', 'failed']).includes(body.state)
+    && (allowDeclined ? ['running', 'ran', 'failed', 'cancelled', 'declined'] : ['running', 'ran', 'failed', 'cancelled']).includes(body.state)
     && optional(body.exit_code, Number.isInteger) && optional(body.output, (v) => typeof v === 'string')
-    && optional(body.truncated, (v) => typeof v === 'boolean') && optional(body.reason, (v) => typeof v === 'string')
+    && optional(body.cancelling, (v) => typeof v === 'boolean') && optional(body.truncated, (v) => typeof v === 'boolean') && optional(body.reason, (v) => typeof v === 'string')
     && (body.state !== 'ran' || Number.isInteger(body.exit_code)));
 }
 
