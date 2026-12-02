@@ -110,7 +110,7 @@ label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 4px; 
 
 /* ---- the Threads shell: thread list | main | side, used by the Threads and thread pages ---- */
 .shell { --list-track: clamp(240px, var(--list-w, 310px), 400px);
-  --side-track: clamp(250px, var(--side-w, 320px), 520px);
+  --side-track: clamp(250px, var(--side-w, 320px), 400px);
   display: grid; grid-template-columns: var(--list-track) minmax(0, 1fr) var(--side-track);
   min-height: calc(100dvh - var(--nav-h)); align-items: start; }
 .col-list, .col-side { position: sticky; top: var(--nav-h); height: calc(100dvh - var(--nav-h)); overflow: auto; }

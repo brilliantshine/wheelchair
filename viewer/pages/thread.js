@@ -2396,7 +2396,7 @@
   if (shellEl && colSideEl) {
     const WIDTH_KEY = 'wheelchair.sideWidth';
     const MIN_W = 250;
-    const MAX_W = 520;
+    const MAX_W = 400;
     const MID_MAX_W = 320;
     const maxForViewport = () => (window.innerWidth < 1100 ? MID_MAX_W : MAX_W);
     const clampW = (w) => Math.min(maxForViewport(), Math.max(MIN_W, Math.round(w)));

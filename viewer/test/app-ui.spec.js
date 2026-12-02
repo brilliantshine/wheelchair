@@ -248,20 +248,34 @@ test.describe('thread page layout', () => {
     await page.mouse.down();
     await page.mouse.move(500, botY, { steps: 6 });
     await page.mouse.up();
-    expect(Math.round((await side.boundingBox()).width)).toBe(520);
+    expect(Math.round((await side.boundingBox()).width)).toBe(400);
 
     // Width persists across reload, and narrowing the viewport clamps both width and ARIA values.
     await page.reload();
     await expect(side).toBeVisible();
-    expect(Math.round((await side.boundingBox()).width)).toBe(520);
+    expect(Math.round((await side.boundingBox()).width)).toBe(400);
     await page.setViewportSize({ width: 1099, height: 800 });
     expect(Math.round((await side.boundingBox()).width)).toBe(320);
     await expect(handle).toHaveAttribute('aria-valuenow', '320');
     await expect(handle).toHaveAttribute('aria-valuemax', '320');
+    await page.setViewportSize({ width: 1100, height: 800 });
+    expect(Math.round((await side.boundingBox()).width)).toBe(400);
+    await expect(handle).toHaveAttribute('aria-valuenow', '400');
+    await expect(handle).toHaveAttribute('aria-valuemax', '400');
+
+    // Even with both sidebars at max width on a 1100px window, the thread header controls stay clear of the right sidebar.
+    await page.evaluate(() => { localStorage.setItem('wheelchair.listWidth', '400'); });
+    await page.reload();
+    await expect(side).toBeVisible();
+    expect(Math.round((await page.locator('.col-list').boundingBox()).width)).toBe(400);
+    expect(Math.round((await side.boundingBox()).width)).toBe(400);
+    const sideBoxAt1100 = await side.boundingBox();
+    const verifyBox = await page.locator('#head select').boundingBox();
+    expect(verifyBox.x + verifyBox.width).toBeLessThanOrEqual(sideBoxAt1100.x + 1);
+    await page.evaluate(() => { localStorage.removeItem('wheelchair.listWidth'); });
     await page.setViewportSize({ width: 1280, height: 800 });
-    expect(Math.round((await side.boundingBox()).width)).toBe(520);
-    await expect(handle).toHaveAttribute('aria-valuenow', '520');
-    await expect(handle).toHaveAttribute('aria-valuemax', '520');
+    await page.reload();
+    await expect(side).toBeVisible();
 
     // Drag narrower (right) past the min clamp (250px).
     const box2 = await handle.boundingBox();
