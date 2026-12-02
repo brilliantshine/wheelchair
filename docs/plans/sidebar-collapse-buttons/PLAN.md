@@ -17,11 +17,6 @@ get buried as this file grows.
 - **Options:** Pick one of the mockup options (or iterate on it) and agree on the final mockup files.
 - **Recommendation:** Waiting for designer mockups and Collin's feedback.
 
-### Q2: Overlap with 593edb26ba91 (Resizable right sidebar on desktop): Both threads touch `.col-side` and the desktop right-sidebar grid tracks on the thread page; that thread is currently verifying a small fix to make the right sidebar resizable.
-- **Context:** Messaged `wc-593edb26ba91-lead` to learn what files, CSS variables, and resize-handle elements it touches so our right-sidebar collapse design works cleanly with it.
-- **Options:** Keep the plan as it is; or leave the right files panel collapse button out of this plan.
-- **Recommendation:** Keep the plan as it is — we will make sure the chosen collapse design preserves the right sidebar's resize handle and saved width.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -32,6 +27,7 @@ get buried as this file grows.
 | # | Decision | Rationale | Source |
 |---|----------|-----------|--------|
 | 1 | Overlap with e082234c5c05: Keep both left and right sidebar collapse buttons in this plan (shared work: left thread list `.col-list` on the thread page; e082234c5c05 is adding search/sort below `.list-head` and not changing `#list-collapse`). (overlap card b55497a5-b7db-4467-9f72-75fc38a6b20b) | Their toolbar sits below `.list-head` and leaves the collapse button untouched, so both changes fit together. | user |
+| 2 | Overlap with 593edb26ba91: Keep both left and right sidebar collapse buttons in this plan (shared work: right files panel `.col-side` on the thread page; 593edb26ba91 is adding desktop right-sidebar resizing via `--side-track`, `.col-side-resize`, and a `#side-collapse` click listener for `syncAria()`, and is not redesigning `#side-collapse`). (overlap card f545615d-cad7-4848-b7b8-cb5cf46c6e44) | Both collapse controls should match, and we can keep the collapse design compatible with the right-sidebar resize handle and `--side-track`. | user |
 
 ## Spec
 
@@ -64,3 +60,4 @@ get buried as this file grows.
 ## Log
 
 - 2026-12-02: Confirmed IDEA.md (mode: thorough), created PLAN.md, started designer for three sidebar collapse options, messaged `wc-593edb26ba91-lead` about right-sidebar overlap, and asked Collin about overlap with `e082234c5c05`.
+- 2026-12-02: `wc-593edb26ba91-lead` replied that its fix is verified and running its pre-push full suite; it adds `--side-track` on `.shell`, `.col-side-resize` inside `.col-side` (hidden by `.side-collapsed`), and hooks `#side-collapse` click for `syncAria()`. Ensure our Spec stays compatible with `--side-track`, `.col-side-resize`, and `#side-collapse`.
