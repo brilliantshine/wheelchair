@@ -42,6 +42,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/remote-plan.js` | Remote document reads and background discovery cache. |
 | `app/zip.js`, `app/html-download.js` | Stored ZIP creation and inert HTML download transformation. |
 | `app/assistant.js` | Assistant setting visibility, thread lifecycle and page status, and the shared `special` check for conversation threads. |
+| `app/boards.js` | Per-project kanban board store, groups, lane and group placement, and lifecycle hooks. |
 | `app/project-lead.js` | Project lead lifecycle, status, project identity and stopping sessions when switched off. |
 | `app/packages.js` | Package roadmap, member actions, notices and finishing. |
 | `app/project-lead-actions.js` | Project lead action authorization, project-scoped reads and writes. |
@@ -60,6 +61,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `pages/picture-viewport.js` | The picture page's zoom, pan and center controller for mockups and screenshots (`window.WCPictureViewport.attach`): toolbar, wheel, drag, pinch and keyboard input, and the click suppression spot comments check |
 | `pages/picture-export.js` | The picture page's PNG export: a graph cloned from the graph viewer's SVG (pan/zoom removed, bbox plus 24 px margin, computed styles inlined) and form drawers on a canvas, 2x capped at 8192 px, saved via a blob URL |
 | `pages/file.html`, `file.js`, `file.css` | The sent-file preview page at `/wheelchair/app/file?thread=&file=`: Markdown through `renderMarkdown` (external links only), other text in a `<pre>`, "Too big to preview" past 2 MiB; `file.js` also exposes `window.WCFilePreview.previewable(name, size)` and `.href(thread, stored)` for the thread page |
+| `pages/project-board.js` | Projects page Board tab: priority and topic views, group filters and management, lane and group controls, and stub opening. |
 | `pages/project-tools.js` | The Projects page's Settings tab: machine and project picker, unified active list of folder tools and `.mcp.json` servers, browseable built-in wheelchair tools catalog, custom tool form, keys list, save and remove-key calls, the Runs on Windows switch and its status line. |
 | `pages/aside.js` | Thread-page aside selection, panel, marks and list. |
 | `pages/assistant-popup.js`, `assistant-popup.css` | The conversation pop-up: floating button, sheet / side panel, chat items and cards for the assistant and, on a project thread's page, that project's lead (a switch when both are offered; opening the lead side creates its record), unread dot per conversation (`wc-seen:<thread id>`, also written by the thread page); `nav.js` decides what a page offers from `GET /assistant` and `GET /project-lead` and never offers the conversation whose own thread page it is |
