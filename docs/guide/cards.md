@@ -30,7 +30,7 @@ Source: `viewer/pages/nav.js:100`, `protocol/app/cards-lead.md:98`, `protocol/ap
 
 These cards ask you to decide whether to run a root command, allow a lead to talk to a lead in another project, or allow a thread to push its fix to someone else's pull request, a proposed change for review. 
 
-Source: `protocol/app/cards-lead.md:287`, `protocol/app/cards-lead.md:350`, `protocol/app/cards-lead.md:371`
+Source: `protocol/app/cards-lead.md:287`, `protocol/app/cards-lead.md:352`, `protocol/app/cards-lead.md:373`
 
 ### What does choice for you mean on the progress line?
 
@@ -42,7 +42,7 @@ Source: `protocol/app/cards.md:94`, `protocol/app/cards.md:90`, `protocol/app/ca
 
 During a build, click the arrow on the pinned building progress card to expand the task list and see each task's status: Done, In progress, Waiting, or Blocked. Cards without tasks, chat copies, and review or verification progress cards stay compact without a dropdown.
 
-Source: `protocol/app/cards.md:105`, `protocol/app/cards.md:106`, `protocol/app/cards.md:107`, `viewer/pages/thread.js:1664`, `viewer/pages/thread.js:1668`, `viewer/pages/thread.js:1673`, `viewer/pages/thread.js:1674`, `viewer/pages/thread.js:1680`
+Source: `protocol/app/cards.md:105`, `protocol/app/cards.md:106`, `protocol/app/cards.md:107`, `viewer/pages/thread.js:1672`, `viewer/pages/thread.js:1676`, `viewer/pages/thread.js:1681`, `viewer/pages/thread.js:1682`, `viewer/pages/thread.js:1688`
 
 ### What do done check and merged cards tell me?
 
