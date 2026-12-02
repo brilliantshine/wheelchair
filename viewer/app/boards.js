@@ -1,0 +1,129 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const path = require('node:path');
+const { appError, atomicWrite, readJson, normalizeProjectPath } = require('./state.js');
+const settings = require('./settings.js');
+const multi = require('./multi-repo.js');
+const peers = require('./peers.js');
+const projectLead = require('./project-lead.js');
+const { special } = require('./assistant.js');
+const views = require('./views.js');
+const remotePlan = require('./remote-plan.js');
+const statusMod = require('./status.js');
+
+const LANES = ['active', 'up_next', 'backlog', 'someday'];
+const fileOf = hub => path.join(hub.state.dir, 'boards.json');
+const load = hub => readJson(fileOf(hub), { version: 1, projects: {} });
+const boardOf = (data, key) => data.projects[key] || { groups: [], items: {} };
+const validGroup = (board, id) => board.groups.some(g => g.id === id) ? id : null;
+const isStub = t => Boolean(t.stub && (!Array.isArray(t.sessions) || !t.sessions.length));
+const defaultLane = t => isStub(t) ? 'backlog' : 'active';
+const write = (hub, data) => atomicWrite(fileOf(hub), `${JSON.stringify(data, null, 2)}\n`);
+
+async function resolveProject(hub, machine, project) {
+  if (typeof project !== 'string' || !project.trim()) throw appError(400, 'project is required');
+  machine ||= 'hub';
+  const registry = await hub.machines();
+  if (multi.isMultiRepoKey(project)) {
+    const group = await settings.getMultiRepoProject(hub, multi.multiRepoId(project));
+    if (!group) throw appError(404, 'project not found');
+    if (!await peers.sameMachine(hub, registry, machine, group.machine)) throw appError(400, 'project belongs to another machine');
+  }
+  const identityKey = await projectLead.identity(hub, registry, machine, project);
+  if (!identityKey) throw appError(404, 'machine not found');
+  return { identityKey, registry, machine, project: multi.isMultiRepoKey(project) ? project : normalizeProjectPath(project) };
+}
+function resolveGroup(board, ref) {
+  if (typeof ref !== 'string') return null;
+  return board.groups.find(g => g.id === ref) || board.groups.find(g => g.name.toLowerCase() === ref.trim().toLowerCase()) || null;
+}
+function groupName(name) {
+  if (typeof name !== 'string' || /[\x00-\x1f\x7f]/.test(name) || !name.trim() || name.trim().length > 60) throw appError(400, 'invalid group name');
+  name = name.trim();
+  if (['none', 'ungrouped'].includes(name.toLowerCase())) throw appError(400, 'group name is reserved');
+  return name;
+}
+function uniqueName(board, name, except) {
+  if (board.groups.some(g => g.id !== except && g.name.toLowerCase() === name.toLowerCase())) throw appError(409, 'a group with that name already exists');
+}
+async function getBoard(hub, { machine, project }) {
+  const resolved = await resolveProject(hub, machine, project);
+  const board = boardOf(await load(hub), resolved.identityKey);
+  const items = [];
+  for (const t of await hub.allThreads()) {
+    if (t.archived || special(t) || await projectLead.identity(hub, resolved.registry, t.machine, t.project) !== resolved.identityKey) continue;
+    const stub = isStub(t), stored = board.items[t.id];
+    const status = statusMod.resolveThreadStatus(t, await views.readStatus(t, { isRemote: await remotePlan.isRemote(hub, t) }));
+    items.push({ id: t.id, title: t.title || t.slug || t.id, lane: LANES.includes(stored?.lane) ? stored.lane : defaultLane(t), group: validGroup(board, stored?.group), is_stub: stub, package_of: t.package_of || null, saving_files: Boolean(t.saving_files), stage: stub ? 'Saved for later' : status.needs_you ? 'Needs you' : (status.label || 'Active'), needs_you: Boolean(status.needs_you), waiting_on_parent: Boolean(t.waiting_on_parent), depends_on_parent: Boolean(t.depends_on_parent), ready: Boolean(t.ready), updated_at: t.updated_at || t.created_at || '', created_at: t.created_at || '' });
+  }
+  items.sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id));
+  return { machine: resolved.machine, project: resolved.project, lanes: LANES, groups: board.groups, items };
+}
+async function change(hub, key, fn) {
+  return hub.state.queued(fileOf(hub), async () => {
+    const data = await load(hub), board = boardOf(data, key);
+    const result = fn(board);
+    data.projects[key] = board;
+    await write(hub, data);
+    return result;
+  });
+}
+async function createGroup(hub, { machine, project, name }) {
+  const { identityKey } = await resolveProject(hub, machine, project); name = groupName(name);
+  return change(hub, identityKey, board => {
+    if (board.groups.length >= 50) throw appError(422, 'at most 50 groups per project');
+    uniqueName(board, name);
+    let id; do { id = crypto.randomBytes(4).toString('hex'); } while (board.groups.some(g => g.id === id));
+    const group = { id, name }; board.groups.push(group); return { group, groups: board.groups };
+  });
+}
+async function renameGroup(hub, { machine, project, groupRef, name }) {
+  const { identityKey } = await resolveProject(hub, machine, project); name = groupName(name);
+  return change(hub, identityKey, board => {
+    const group = resolveGroup(board, groupRef); if (!group) throw appError(404, 'group not found');
+    uniqueName(board, name, group.id); group.name = name; return { group, groups: board.groups };
+  });
+}
+async function deleteGroup(hub, { machine, project, groupRef }) {
+  const { identityKey } = await resolveProject(hub, machine, project);
+  return change(hub, identityKey, board => {
+    const group = resolveGroup(board, groupRef); if (!group) throw appError(404, 'group not found');
+    board.groups = board.groups.filter(g => g.id !== group.id);
+    for (const item of Object.values(board.items)) if (item.group === group.id) item.group = null;
+    return { ok: true, deleted: group.id, groups: board.groups };
+  });
+}
+async function moveItems(hub, { machine, project, moves, allowedIds }) {
+  const resolved = await resolveProject(hub, machine, project);
+  if (!Array.isArray(moves) || !moves.length || moves.length > 100 || moves.some(m => !m || typeof m.thread !== 'string' || !m.thread.trim() || (!Object.hasOwn(m, 'lane') && !Object.hasOwn(m, 'group')) || (Object.hasOwn(m, 'lane') && !LANES.includes(m.lane)))) throw appError(400, 'invalid moves');
+  const threads = [];
+  for (const m of moves) {
+    if (allowedIds && !allowedIds.has(m.thread)) throw appError(403, 'that thread is in another project; ask your assistant');
+    const t = await hub.threadSnapshot(m.thread); if (!t) throw appError(404, 'thread not found');
+    if (t.archived || special(t)) throw appError(422, 'archived or special threads cannot be placed on the board');
+    if (await projectLead.identity(hub, resolved.registry, t.machine, t.project) !== resolved.identityKey) throw appError(allowedIds ? 403 : 422, allowedIds ? 'that thread is in another project; ask your assistant' : 'thread does not belong to this project');
+    threads.push(t);
+  }
+  return change(hub, resolved.identityKey, board => {
+    const groups = moves.map(m => {
+      if (!Object.hasOwn(m, 'group')) return undefined;
+      if (m.group === null || m.group === '' || m.group === 'none') return null;
+      const group = resolveGroup(board, m.group); if (!group) throw appError(404, 'group not found'); return group.id;
+    });
+    const updated = moves.map((m, i) => {
+      const existing = board.items[m.thread];
+      const item = { lane: m.lane ?? (LANES.includes(existing?.lane) ? existing.lane : defaultLane(threads[i])), group: groups[i] === undefined ? validGroup(board, existing?.group) : groups[i] };
+      board.items[m.thread] = item; return { thread_id: m.thread, ...item };
+    });
+    return { updated };
+  });
+}
+async function setThreadLane(hub, thread, lane) {
+  try {
+    if (!LANES.includes(lane)) throw appError(400, 'invalid lane');
+    const { identityKey } = await resolveProject(hub, thread.machine, thread.project);
+    await change(hub, identityKey, board => { board.items[thread.id] = { lane, group: validGroup(board, board.items[thread.id]?.group) }; });
+  } catch (error) { console.error('board lane:', error.message); }
+}
+module.exports = { LANES, resolveProject, resolveGroup, getBoard, createGroup, renameGroup, deleteGroup, moveItems, setThreadLane };

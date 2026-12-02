@@ -67,7 +67,7 @@ async function run(hub, input, policy) {
     if (policy.start) input = { ...input, ...policy.start };
     if (typeof input.message !== 'string' || !input.message.trim() || !input.machine || !input.project) throw appError(400, 'project, machine and message are required');
     try {
-      const thread = await hub.createThread({ project: input.project, machine: input.machine, message: `[wc:assistant] ${input.message}`, _assistant_title: input.title ?? input.message });
+      const thread = await hub.createThread({ project: input.project, machine: input.machine, message: `[wc:assistant] ${input.message}`, _assistant_title: input.title ?? input.message, _initial_lane: 'up_next' });
       return { ok: true, thread: thread.id, url: `/wheelchair/app/thread?id=${thread.id}` };
     } catch (error) {
       if (!error.savedThread) throw error;

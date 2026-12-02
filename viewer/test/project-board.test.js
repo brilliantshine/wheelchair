@@ -1,0 +1,127 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { api, close, setup } = require('./helpers/app.js');
+const { Hub } = require('../app/hub.js');
+const { emptyThread } = require('../app/threads.js');
+const boards = require('../app/boards.js');
+const project = '/tmp/project';
+const query = '?project=' + encodeURIComponent(project);
+async function seed(c, fields = {}) {
+  const record = { ...emptyThread({ machine: 'hub', project }), ...fields };
+  await fs.mkdir(path.join(c.state, 'threads'), { recursive: true });
+  await fs.writeFile(path.join(c.state, 'threads', record.id + '.json'), JSON.stringify(record));
+  return record;
+}
+async function hubFor(c) { const hub = new Hub({ stateDir: c.state }); await hub.init(); return hub; }
+const update = (c, id, body) => api(c, '/boards/items/' + id, { method: 'PUT', body: { project, ...body } });
+
+test('board reads defaults, exact schema, ordering and status without writes', async t => {
+  const c = await setup(); t.after(() => close(c));
+  const a = await seed(c, { id: 'a', updated_at: '2020', stub: true, sessions: [], package_of: 'parent', saving_files: true });
+  await seed(c, { id: 'b', updated_at: '2021' });
+  await seed(c, { id: 'e', updated_at: '2021' });
+  await seed(c, { id: 'c', updated_at: '2021', archived: true });
+  await seed(c, { id: 'd', updated_at: '2021', assistant: true });
+  const result = await api(c, '/boards' + query);
+  assert.equal(result.status, 200); assert.deepEqual(result.body.items.map(i => i.id), ['b', 'e', 'a']);
+  assert.deepEqual(Object.keys(result.body.items[0]).sort(), ['id','title','lane','group','is_stub','package_of','saving_files','stage','needs_you','waiting_on_parent','depends_on_parent','ready','updated_at','created_at'].sort());
+  assert.equal(result.body.items[0].lane, 'active');
+  assert.deepEqual([result.body.items[2].lane, result.body.items[2].stage, result.body.items[2].package_of, result.body.items[2].saving_files], ['backlog', 'Saved for later', 'parent', true]);
+  await assert.rejects(fs.stat(path.join(c.state, 'boards.json')), { code: 'ENOENT' });
+  assert.equal(JSON.parse(await fs.readFile(path.join(c.state, 'threads', a.id + '.json'))).updated_at, '2020');
+});
+
+test('group CRUD and atomic board moves through HTTP and store', async t => {
+  const c = await setup(); t.after(() => close(c)); const hub = await hubFor(c);
+  const a = await seed(c), b = await seed(c), outsider = await seed(c, { project: '/elsewhere' });
+  const post = name => api(c, '/boards/groups', { method: 'POST', body: { project, name } });
+  const created = await post(' Topic '); assert.equal(created.status, 201); const id = created.body.group.id;
+  assert.match(id, /^[0-9a-f]{8}$/); assert.equal((await post('topic')).status, 409);
+  for (const name of ['none', 'Ungrouped', '', 'a\nb', 'x'.repeat(61)]) assert.equal((await post(name)).status, 400);
+  assert.equal((await api(c, '/boards/groups/' + id, { method: 'PUT', body: { project, name: 'Renamed' } })).status, 200);
+  assert.equal((await update(c, a.id, { lane: 'someday', group: 'renamed' })).body.group, id);
+  assert.equal((await update(c, a.id, { lane: 'active' })).body.group, id);
+  const before = await fs.readFile(path.join(c.state, 'boards.json'), 'utf8');
+  await assert.rejects(boards.moveItems(hub, { project, moves: [{ thread: a.id, lane: 'backlog' }, { thread: b.id, group: 'missing' }] }), { status: 404 });
+  assert.equal(await fs.readFile(path.join(c.state, 'boards.json'), 'utf8'), before);
+  await assert.rejects(boards.moveItems(hub, { project, moves: [{ thread: outsider.id, lane: 'active' }] }), { status: 422 });
+  await assert.rejects(boards.moveItems(hub, { project, moves: [{ thread: outsider.id, lane: 'active' }], allowedIds: new Set() }), { status: 403 });
+  for (const value of [null, '', 'none']) { await update(c, a.id, { group: id }); assert.equal((await update(c, a.id, { group: value })).body.group, null); }
+  await update(c, a.id, { group: id });
+  assert.equal((await api(c, '/boards/groups/' + id + query, { method: 'DELETE' })).status, 200);
+  assert.equal((await api(c, '/boards' + query)).body.items.find(i => i.id === a.id).group, null);
+  const another = await post('another'); assert.equal((await api(c, '/boards/groups/' + another.body.group.id, { method: 'DELETE', body: { project } })).status, 200);
+  for (let i = 0; i < 50; i++) await boards.createGroup(hub, { project, name: 'group ' + i });
+  await assert.rejects(boards.createGroup(hub, { project, name: 'overflow' }), { status: 422 });
+});
+
+test('browser stub lane is protected, opening preserves group and archive hides placement', async t => {
+  const c = await setup(); t.after(() => close(c));
+  const made = await api(c, '/threads', { method: 'POST', body: { project, stub: true, message: 'idea', title: 'Title', _initial_lane: 'up_next' } });
+  assert.equal(made.status, 201); assert.equal(made.body.title, 'Title'); const id = made.body.id;
+  let board = (await api(c, '/boards' + query)).body; assert.equal(board.items.find(i => i.id === id).lane, 'backlog');
+  const group = (await api(c, '/boards/groups', { method: 'POST', body: { project, name: 'Topic' } })).body.group.id;
+  await update(c, id, { lane: 'someday', group });
+  const opened = await api(c, '/threads/' + id + '/open', { method: 'POST', body: { _lane: 'up_next', lane: 'backlog' } });
+  assert.equal(opened.status, 200, JSON.stringify(opened.body));
+  board = (await api(c, '/boards' + query)).body; assert.deepEqual([board.items.find(i => i.id === id).lane, board.items.find(i => i.id === id).group], ['active', group]);
+  const file = path.join(c.state, 'threads', id + '.json'); const record = JSON.parse(await fs.readFile(file)); record.archived = true; await fs.writeFile(file, JSON.stringify(record));
+  assert.equal((await api(c, '/boards' + query)).body.items.some(i => i.id === id), false);
+  record.archived = false; await fs.writeFile(file, JSON.stringify(record));
+  assert.equal((await api(c, '/boards' + query)).body.items.find(i => i.id === id).group, group);
+});
+
+test('project identities, invalid targets and status are resolved without migration writes', async t => {
+  const c = await setup(); t.after(() => close(c)); const hub = await hubFor(c);
+  const settings = require('../app/settings.js');
+  await settings.createMultiRepoProject(hub, { id: 'abcd', name: 'Multi', machine: 'hub', repos: [] });
+  assert.equal((await boards.resolveProject(hub, undefined, 'multi:abcd')).project, 'multi:abcd');
+  await assert.rejects(boards.resolveProject(hub, 'hub', 'multi:missing'), { status: 404 });
+  await assert.rejects(boards.resolveProject(hub, 'missing', project), { status: 404 });
+  await assert.rejects(boards.resolveProject(hub, 'hub', ''), { status: 400 });
+  const active = await seed(c, { cards: [{ kind: 'question', id: 'q' }], updated_at: '2019' });
+  const archived = await seed(c, { archived: true }); const special = await seed(c, { project_lead: true });
+  const item = (await boards.getBoard(hub, { project })).items.find(i => i.id === active.id);
+  assert.equal(item.needs_you, true); assert.equal(item.stage, 'Needs you');
+  for (const record of [archived, special]) await assert.rejects(boards.moveItems(hub, { project, moves: [{ thread: record.id, lane: 'active' }] }), { status: 422 });
+  await boards.moveItems(hub, { project, moves: [{ thread: active.id, lane: 'up_next' }] });
+  assert.equal(JSON.parse(await fs.readFile(path.join(c.state, 'threads', active.id + '.json'))).updated_at, '2019');
+});
+
+test('created stubs and restart paths receive their intended lanes', async t => {
+  const c = await setup(); t.after(() => close(c)); const hub = await hubFor(c);
+  const threads = require('../app/threads.js');
+  const parent = await seed(c);
+  const child = await threads.createStub(hub, parent, { title: 'Child', summary: 'Work', depends_on_parent: false });
+  const lane = async id => (await boards.getBoard(hub, { project })).items.find(i => i.id === id).lane;
+  assert.equal(await lane(child.id), 'up_next');
+  for (const [by, packageOf, expected] of [['assistant', null, 'up_next'], ['user', null, 'active'], ['user', parent.id, 'up_next']]) {
+    const stub = await seed(c, { stub: true, sessions: [], package_of: packageOf, context: 'work' });
+    await boards.moveItems(hub, { project, moves: [{ thread: stub.id, lane: 'someday' }] });
+    await hub.withThread(stub.id, () => threads.restartLead(hub, stub.id, by));
+    assert.equal(await lane(stub.id), expected);
+  }
+  const archived = await seed(c, { stub: true, sessions: [], archived: true });
+  assert.equal((await api(c, '/threads/' + archived.id + '/open', { method: 'POST', body: {} })).status, 409);
+});
+
+test('agent start and failed launch retain up next; failed stub launch moves to active', async t => {
+  const c = await setup(); t.after(() => close(c)); const hub = await hubFor(c);
+  const run = require('../app/assistant-actions.js').run;
+  const policy = { source: {}, target: async () => {}, include: () => true };
+  const lane = async id => (await boards.getBoard(hub, { project })).items.find(i => i.id === id).lane;
+  const success = await run(hub, { action: 'start', project, machine: 'hub', message: 'work' }, policy);
+  assert.equal(success.ok, true); assert.equal(await lane(success.thread), 'up_next');
+  c.machine.startOk = false;
+  const failed = await run(hub, { action: 'start', project, machine: 'hub', message: 'more work' }, policy);
+  assert.equal(failed.ok, false); assert.equal(await lane(failed.thread), 'up_next');
+  const stub = await seed(c, { stub: true, sessions: [], context: 'idea' });
+  const group = (await boards.createGroup(hub, { project, name: 'Topic' })).group.id;
+  await boards.moveItems(hub, { project, moves: [{ thread: stub.id, lane: 'someday', group }] });
+  await assert.rejects(hub.withThread(stub.id, () => require('../app/threads.js').openStub(hub, stub.id)));
+  const item = (await boards.getBoard(hub, { project })).items.find(i => i.id === stub.id);
+  assert.deepEqual([item.lane, item.group], ['active', group]);
+});
