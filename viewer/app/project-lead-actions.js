@@ -88,7 +88,7 @@ async function dispatch(hub, input) {
       return { ok: true, ...result, groups: cleanGroups(result.groups), ...(result.group ? { group: cleanGroups([result.group])[0] } : {}) };
     }
     if (input.action === 'board-move') {
-      const updated = await boards.moveItems(hub, { ...scope, moves: input.moves, allowedIds: allowed });
+      const { updated } = await boards.moveItems(hub, { ...scope, moves: input.moves, allowedIds: allowed });
       return { ok: true, updated };
     }
     if (typeof input.message !== 'string' || !input.message.trim()) throw appError(400, 'message is required');

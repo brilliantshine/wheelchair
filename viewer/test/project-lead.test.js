@@ -619,9 +619,18 @@ test('board actions isolate names, items, groups and moves', async () => {
   assert.equal(Object.keys(item).length, 14); assert.equal(item.title, '[redacted]'); assert.equal(item.package_of, null);
   assert.equal((await call('board-group', { op: 'rename', group: id, name: 'Topic' })).group.name, 'Topic');
   assert.equal((await call('board-group', { op: 'rename', group: 'Topic', name: outside.pr_url })).group.name, '[redacted]');
-  await call('board-move', { moves: [{ thread: local.id, lane: 'someday', group: id }] });
+  let moved = await call('board-move', { moves: [{ thread: local.id, lane: 'someday', group: id }] });
+  assert.equal(moved.ok, true);
+  assert.ok(Array.isArray(moved.updated));
+  assert.deepEqual(moved.updated, [{ thread_id: local.id, lane: 'someday', group: id }]);
   board = await call('board'); assert.equal(board.items.find(i => i.id === local.id).group, id);
-  await call('board-move', { moves: [{ thread: local.id, lane: 'up_next', group: null }, { thread: local.id, group: 'none' }] });
+  moved = await call('board-move', { moves: [{ thread: local.id, lane: 'up_next', group: null }, { thread: local.id, group: 'none' }] });
+  assert.equal(moved.ok, true);
+  assert.ok(Array.isArray(moved.updated));
+  assert.deepEqual(moved.updated, [
+    { thread_id: local.id, lane: 'up_next', group: null },
+    { thread_id: local.id, lane: 'up_next', group: null },
+  ]);
   board = await call('board'); assert.equal(board.items.find(i => i.id === local.id).group, null); assert.equal(board.items.find(i => i.id === local.id).lane, 'up_next');
   await assert.rejects(call('board-move', { moves: [{ thread: outside.id, lane: 'active' }] }), e => e.status === 403);
   assert.equal((await call('board-group', { op: 'delete', group: id })).deleted, id);
