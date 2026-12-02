@@ -1245,7 +1245,9 @@ test.describe('threads sidebar controls', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${ctx.server.url}/app/thread?id=${t.id}`);
     await expect(page.locator('#list-controls')).toBeVisible();
+    await page.locator('.col-edge-list').hover();
     await page.locator('#list-collapse').click(); await expect(page.locator('#list-controls')).toBeHidden();
+    await page.locator('.col-edge-list').hover();
     await page.locator('#list-collapse').click(); await expect(page.locator('#list-controls')).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 }); await openList(page);
     await expect(page.locator('#list-controls')).toBeVisible();

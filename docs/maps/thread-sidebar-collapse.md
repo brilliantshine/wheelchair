@@ -1,0 +1,21 @@
+# Map: thread sidebar collapse
+
+Checked against: `1954d23b63506510e9392cb692b10ad3dae3c185` (origin/main and worktree HEAD). Files covered: `viewer/pages/thread.html`, `viewer/pages/thread.css`, `viewer/pages/thread.js`, `viewer/pages/threads.js`, `viewer/pages/app.css`, `viewer/pages/aside.js`, `viewer/pages/assistant-popup.css`, `viewer/test/app-ui.spec.js`, `viewer/test/app-asides.spec.js`, `viewer/test/app-assistant.spec.js`, `viewer/test/app-project-lead.spec.js`, `viewer/test/app-assistant-popup.spec.js`, `viewer/test/firefox-specs.js`.
+
+```text
+thread page -> restore two browser preferences -> apply shell classes and button state
+            -> click button -> change class and accessible label -> save preference
+            -> CSS lays out rails, aside, special thread or narrow page
+```
+
+The shell contains the left navigation, main header/chat/composer, and right aside/files; the two buttons are inside their respective sidebars, with `aria-controls` pointing at `list` and `files` (`viewer/pages/thread.html:21`, `viewer/pages/thread.html:32`, `viewer/pages/thread.html:65`). On load and click, `thread.js` toggles `list-collapsed` / `side-collapsed`, arrow glyphs, `aria-expanded`, title and accessible label; localStorage keys `wheelchair.listCollapsed` and `wheelchair.sideCollapsed` store `1` or `0`, defaulting open if storage fails (`viewer/pages/thread.js:69`).
+
+At 900px and up the normal shell has three sticky columns; collapse makes the corresponding grid track 44px and hides its contents except the button (`viewer/pages/app.css:111`, `viewer/pages/thread.css:525`). The list resize separator is a child of the list and is hidden when collapsed; its separate `wheelchair.listWidth` preference survives expanding, with mouse and keyboard resizing (`viewer/pages/threads.js:338`, `viewer/pages/threads.js:362`, `viewer/pages/threads.js:409`, `viewer/pages/thread.css:535`). At 900–1099px the default files track is 250px and list width clamps to 320px, instead of up to 400px on wider screens (`viewer/pages/app.css:204`, `viewer/pages/threads.js:343`, `viewer/pages/thread.css:542`).
+
+Opening an aside hides files and adds `body.aside-open`; the desktop side-collapse rules are suspended and its button hidden, preserving its stored class until the aside closes. Under 900px the aside becomes a full-screen fixed panel (`viewer/pages/aside.js:17`, `viewer/pages/aside.js:30`, `viewer/pages/thread.css:400`, `viewer/pages/thread.css:531`). Assistant and project-lead threads both set `body.assistant-thread`, hide the right column and use two desktop tracks, including the collapsed-list case (`viewer/pages/thread.js:260`, `viewer/pages/thread.js:2199`, `viewer/pages/thread.css:567`). The floating assistant button moves to 96px from the bottom on desktop when the right side is collapsed, an aside is open, or a special thread is displayed; on narrow screens it sits at 92px (`viewer/pages/assistant-popup.css:3`, `viewer/pages/assistant-popup.css:67`).
+
+Below 900px both thread sidebars are hidden, the list is reached through Threads, and the header's Files control opens a separate sheet; that sheet refuses to open over an aside (`viewer/pages/app.css:173`, `viewer/pages/thread.css:255`, `viewer/pages/thread.js:144`, `viewer/pages/thread.js:866`). Files and the copy panel are rendered into desktop and phone destinations (`viewer/pages/thread.js:618`, `viewer/pages/thread.js:846`).
+
+The layout browser test checks desktop columns, list collapse/expand, resize persistence and 1099px clamping, and phone visibility; it is also selected for Firefox (`viewer/test/app-ui.spec.js:43`, `viewer/test/app-ui.spec.js:78`, `viewer/test/app-ui.spec.js:152`, `viewer/test/firefox-specs.js:25`). Other tests check the full-screen phone aside and hidden right column in assistant/project-lead threads (`viewer/test/app-asides.spec.js:47`, `viewer/test/app-assistant.spec.js:77`, `viewer/test/app-project-lead.spec.js:132`); the popup suite exercises the floating control (`viewer/test/app-assistant-popup.spec.js:44`). A search of browser specs found no direct `#side-collapse`, `wheelchair.listCollapsed`, or `wheelchair.sideCollapsed` assertions.
+
+Not checked: server-side thread data and file discovery, other pages' layout, and browser test execution.
