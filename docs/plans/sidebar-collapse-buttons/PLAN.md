@@ -260,9 +260,9 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Implement hover-only divider edge collapse tabs, `--side-track`, z-index layering, 0px collapse, and `thread.js` toggle/touch/resize behavior | `viewer/pages/thread.html`, `viewer/pages/app.css`, `viewer/pages/thread.css`, `viewer/pages/thread.js` | standard / `gpt-6.1-terra` | `wc-b340ee33eef1-worker` | `node --test machine/test/name-guard.test.js`, targeted Playwright specs (`app-asides`, `app-assistant`, `app-project-lead`, `app-assistant-popup`) | in_progress |
-| T2 | Update and expand Playwright browser tests for edge tabs, hover handoff, resize coexistence, persistence, and special layouts | `viewer/test/app-ui.spec.js` | standard | — | `node --test machine/test/name-guard.test.js`, full Spec §6 Playwright command | pending |
-| T3 | Update user guide (`docs/guide/threads.md`, `docs/guide/README.md`) and script-remap shifted `Source:` line references across `docs/guide/*.md` | `docs/guide/` | standard | — | Script-verified `Source:` citations across `docs/guide/*.md` | pending |
+| T1 | Implement hover-only divider edge collapse tabs, `--side-track`, z-index layering, 0px collapse, and `thread.js` toggle/touch/resize behavior | `viewer/pages/thread.html`, `viewer/pages/app.css`, `viewer/pages/thread.css`, `viewer/pages/thread.js` | standard / `gpt-6.1-terra` | `wc-b340ee33eef1-worker` | `node --test machine/test/name-guard.test.js`, targeted Playwright specs (`app-asides`, `app-assistant`, `app-project-lead`, `app-assistant-popup`) | done |
+| T2 | Update and expand Playwright browser tests for edge tabs, hover handoff, resize coexistence, persistence, and special layouts | `viewer/test/app-ui.spec.js` | standard / `gpt-6.1-terra` | `wc-b340ee33eef1-worker-2` | `node --test machine/test/name-guard.test.js`, `viewer/test/app-ui.spec.js` (Chromium + Firefox) | in_progress |
+| T3 | Update user guide (`docs/guide/threads.md`, `docs/guide/README.md`) and script-remap shifted `Source:` line references across `docs/guide/*.md` | `docs/guide/` | standard / `gpt-6.1-terra` | `wc-b340ee33eef1-worker-3` | Script-verified `Source:` citations across `docs/guide/*.md` | in_progress |
 
 ## Log
 
@@ -272,3 +272,5 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/
 - 2026-12-02: Triaged Round 1 (14 findings across intent & mechanics; all 14 upheld and fixed in Spec), updated PLAN.md, and launched Round 2 reviewers.
 - 2026-12-02: Triaged Round 2 (5 findings across intent & mechanics; all 5 upheld and fixed in Spec: z-index stacking context fix, gap-free divider-to-tab hover handoff, mockup `top: 105px` + Decision Log #6 offset note, hover-before-click test migration, full guide `Source:` upkeep), updated PLAN.md, and launched Round 3 reviewers.
 - 2026-12-02: Round 3 clean (0 blocking, 0 major; 4 minor findings all upheld and resolved). Added Spec Mermaid diagram, set `status: approved`, verified Ready check (`wc.js session list` ok, `codex/preflight.sh` fresh 37h remaining), and posted approval card.
+- 2026-12-02 — Choice: T1, viewer/pages/thread.js: used a document-level pointerdown listener to clear touch reveal on outside input and coordinate the two edges.
+- 2026-12-02 — T1 accepted (band: scout): merged `wc-b340ee33eef1-w1` (hover-only edge tabs, `--side-track`, z-index layering, 0px collapse, touch reveal and resize resync); `name-guard.test.js` and 73/74 targeted Playwright tests passed, and the 1 timeout in `app-asides.spec.js:51` was confirmed pre-existing on pre-T1 baseline (`8540111c2`). Dispatched T2 and T3 in parallel.
