@@ -70,6 +70,7 @@ class CommandRequests {
       const remembered = finished.find(item => item.id === id);
       if (remembered) { const { id: ignored, ...result } = remembered; return result; }
       if (!['id', 'thread_id', 'command', 'cwd'].every(k => typeof input?.[k] === 'string' && input[k].length > 0) || Buffer.byteLength(input.command) > 4096 || input.command.includes('\0')) throw Object.assign(new Error('invalid command request'), { status: 400 });
+      if (this.service.closingThreads?.has(input.thread_id) || this.service.archivingThreads?.has(input.thread_id) || this.service.archivedThreads?.has(input.thread_id)) throw Object.assign(new Error('thread is archived'), { status: 409 });
       try { if (!(await fs.stat(input.cwd)).isDirectory()) throw new Error(); } catch { throw Object.assign(new Error('cwd is not an existing directory'), { status: 422 }); }
       entries[id] = { thread_id: input.thread_id, pgid: null, state: 'running', acked: false };
       return null;
@@ -79,6 +80,27 @@ class CommandRequests {
       await this.lock;
       return resultOf(this.entries[input.id]);
     });
+  }
+  decline(input) {
+    return this.change(async (entries, finished) => {
+      if (typeof input?.id !== 'string' || !input.id.length || typeof input?.thread_id !== 'string' || !input.thread_id.length) throw Object.assign(new Error('invalid command decline request'), { status: 400 });
+      if (Object.hasOwn(entries, input.id)) return resultOf(entries[input.id]);
+      const remembered = finished.find(item => item.id === input.id);
+      if (remembered) { const { id: ignored, ...result } = remembered; return result; }
+      finished.push({ id: input.id, state: 'declined' });
+      if (finished.length > 500) finished.splice(0, finished.length - 500);
+      return { state: 'declined' };
+    });
+  }
+  beginArchive(threadId) {
+    const operation = this.lock.then(() => {
+      for (const entry of Object.values(this.entries)) {
+        if (entry.thread_id === threadId && entry.state === 'running') throw Object.assign(new Error('a command is still running in this thread'), { status: 409 });
+      }
+      this.service.closingThreads.set(threadId, (this.service.closingThreads.get(threadId) || 0) + 1);
+    });
+    this.lock = operation.catch(() => {});
+    return operation;
   }
   async run(input) {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('WHEELCHAIR_'))); env.TERM = 'dumb';
