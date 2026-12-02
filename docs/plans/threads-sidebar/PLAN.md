@@ -15,11 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: Overlap with b340ee33eef1 (Sidebar collapse buttons): left sidebar header in `viewer/pages/thread.html` and `viewer/pages/app.css`
-- **Context:** Active thread `b340ee33eef1` ("Sidebar collapse buttons") is replacing `#list-collapse` and `#side-collapse` on the thread page (`viewer/pages/thread.html`, `thread.css`, `thread.js`). Depending on mockups, `#list-collapse` may move out of `.list-head` and `.shell.on-thread.list-collapsed` may change from a 44px rail to 0px; they do not plan to touch the list items, a toolbar below `.list-head`, or `viewer/pages/threads.html`. Our feature adds a search/sort toolbar below `.list-head` in `threads.html` and `thread.html` (hidden when `.list-collapsed` is active).
-- **Options:** Keep the plan as it is (leave `#list-collapse` and `.list-head` untouched, place our search/sort toolbar below `.list-head`, and hide it cleanly under `.list-collapsed`), or leave desktop thread-page sidebar changes out for a follow-up.
-- **Recommendation:** Keep the plan as it is — keeping our toolbar below `.list-head` and out of `#list-collapse` avoids conflicts regardless of which collapse-button design Collin picks.
-
 ### Q3: Should all three sort options keep threads grouped by project?
 - **Context:** Today threads are grouped by project, with groups ordered by their most recently used thread (`user_at || created_at`). With the new Sort control (`Last user turn`, `Creation date`, `Project name`), keeping project groups in all three modes means collapsible projects always work. Alternatively, `Last user turn` or `Creation date` could flatten the list into one ungrouped list.
 - **Options:** Keep project groups in all three sort modes (groups ordered by their top thread's timestamp or A–Z by project name, and threads inside sorted to match), or flatten into an ungrouped list for timestamp sorts.
@@ -48,6 +43,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 5 | Personal Assistant stays pinned at top when search is empty and is filtered like other rows during search; Project Lead rows live inside their project group so they collapse with the project and appear when the project or `lead` matches search. Package groups match if the package header or any member title/state matches and temporarily expand during search. | Keeps special rows predictable with collapsible groups and search. | defaulted |
 | 6 | Collapsed project headers show a chevron (`▸`/`▾`), thread count, and an amber indicator dot when any hidden thread inside has open "needs you" items. | Matches existing package toggle convention and ensures collapsed projects never silently hide items waiting on Collin. | defaulted |
 | 7 | Overlap with 20249d3ec2f6: Keep status search in this plan (matching displayed status labels in `viewer/pages/threads.js` plus natural aliases like `reviewing`), while `20249d3ec2f6` (Reliable thread status) was unifying server-side status computation and sidebar status display. (overlap card 88467b1d-a6fe-4df3-a979-00023845aa9c) | Collin chose to keep the plan as it is; filtering on displayed status strings stays independent of how statuses are computed. | user |
+| 8 | Overlap with b340ee33eef1: Keep desktop thread-page sidebar controls in this plan (leaving `#list-collapse` and `.list-head` untouched, placing the search/sort toolbar below `.list-head`, and hiding it under `.list-collapsed`), while `b340ee33eef1` (Sidebar collapse buttons) was replacing `#list-collapse` and `#side-collapse` on `thread.html`. (overlap card ad12aaa8-17f3-476d-82e0-32ce177a0cdb) | Collin chose to keep the plan as it is; the two changes touch separate regions of `.col-list`. | user |
 
 ## Spec
 
