@@ -112,3 +112,30 @@ test('assistant settings reads retry and setting writes do not', async () => {
     }
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
+
+test('project lead board CLI parses requests and retries only reads', async () => {
+  const dir = makeTempSync('wc board '), message = path.join(dir, 'message'), file = path.join(dir, 'moves.json');
+  fs.writeFileSync(message, 'idea\n'); fs.writeFileSync(file, JSON.stringify({ moves: [{ thread: 'a', lane: 'backlog' }] }));
+  const received = []; let fail = false;
+  const server = http.createServer(async (req, res) => { let text = ''; for await (const chunk of req) text += chunk; received.push(JSON.parse(text)); res.statusCode = fail && received.length === 1 ? 503 : 200; res.end(JSON.stringify({ ok: res.statusCode === 200 })); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const run = args => new Promise((resolve, reject) => { const child = spawn(process.execPath, [cli, 'project-lead', ...args], { env: { ...process.env, WHEELCHAIR_MACHINE_URL: `http://127.0.0.1:${server.address().port}`, WHEELCHAIR_SESSION_TOKEN: 'test' } }); let out = ''; child.stdout.on('data', c => out += c); child.on('error', reject); child.on('close', () => resolve(JSON.parse(out))); });
+  try {
+    const cases = [
+      [['board'], { action: 'board' }],
+      [['board-group', 'create', '--name', 'X'], { action: 'board-group', op: 'create', name: 'X' }],
+      [['board-group', 'rename', 'X', '--name', 'Y'], { action: 'board-group', op: 'rename', group: 'X', name: 'Y' }],
+      [['board-group', 'delete', 'Y'], { action: 'board-group', op: 'delete', group: 'Y' }],
+      [['board-move', 'a', '--lane', 'active', '--group', 'none'], { action: 'board-move', moves: [{ thread: 'a', lane: 'active', group: null }] }],
+      [['board-move', '--file', file], { action: 'board-move', moves: [{ thread: 'a', lane: 'backlog' }] }],
+      [['save-idea', '--message-file', message, '--title', 'T', '--lane', 'someday', '--group', 'X'], { action: 'save-idea', message: 'idea\n', title: 'T', lane: 'someday', group: 'X' }],
+    ];
+    for (const [args, body] of cases) { received.length = 0; await run(args); assert.deepEqual(received, [body]); }
+    received.length = 0; assert.match((await run(['board-move', 'a'])).error, /--lane or --group/); assert.equal(received.length, 0);
+    fs.writeFileSync(file, '{}'); assert.match((await run(['board-move', '--file', file])).error, /moves array/);
+    fail = true;
+    for (const args of [['board'], ['board-group', 'delete', 'X'], ['board-move', 'a', '--lane', 'active'], ['save-idea', '--message-file', message]]) {
+      received.length = 0; await run(args); assert.equal(received.length, args[0] === 'board' ? 2 : 1);
+    }
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});

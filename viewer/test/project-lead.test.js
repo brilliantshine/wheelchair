@@ -604,3 +604,69 @@ test('project lead CLI retries thread reads and does not retry writes', async ()
     for (const args of [['message', 'target', '--text-file', file], ['restart', 'target'], ['archive', 'target']]) { calls = 0; assert.match((await run(...args)).error, /hub unavailable/); assert.equal(calls, 1); }
   } finally { await new Promise((resolve) => server.close(resolve)); }
 });
+
+test('board actions isolate names, items, groups and moves', async () => {
+  const { hub, local, outside, otherLead, call } = await actionFixture();
+  outside.pr_url = 'https://example.com/outside/123'; await hub.save(outside);
+  local.title = otherLead.project; local.package_of = outside.id; await hub.save(local);
+  const created = await call('board-group', { op: 'create', name: otherLead.project });
+  assert.equal(created.group.name, '[redacted]');
+  const id = created.group.id;
+  let board = await call('board');
+  assert.deepEqual(board.lanes, ['active', 'up_next', 'backlog', 'someday']);
+  assert.deepEqual(board.groups, [{ id, name: '[redacted]' }]);
+  const item = board.items.find(i => i.id === local.id);
+  assert.equal(Object.keys(item).length, 14); assert.equal(item.title, '[redacted]'); assert.equal(item.package_of, null);
+  assert.equal((await call('board-group', { op: 'rename', group: id, name: 'Topic' })).group.name, 'Topic');
+  assert.equal((await call('board-group', { op: 'rename', group: 'Topic', name: outside.pr_url })).group.name, '[redacted]');
+  await call('board-move', { moves: [{ thread: local.id, lane: 'someday', group: id }] });
+  board = await call('board'); assert.equal(board.items.find(i => i.id === local.id).group, id);
+  await call('board-move', { moves: [{ thread: local.id, lane: 'up_next', group: null }, { thread: local.id, group: 'none' }] });
+  board = await call('board'); assert.equal(board.items.find(i => i.id === local.id).group, null); assert.equal(board.items.find(i => i.id === local.id).lane, 'up_next');
+  await assert.rejects(call('board-move', { moves: [{ thread: outside.id, lane: 'active' }] }), e => e.status === 403);
+  assert.equal((await call('board-group', { op: 'delete', group: id })).deleted, id);
+  await assert.rejects(call('board-group', { op: 'bad' }), e => e.status === 400);
+});
+
+test('save-idea validates before saving and reports placement failures', async () => {
+  const { hub, call } = await actionFixture();
+  hub.call = async () => ({ checked: { ok: true, path: project } });
+  const createThread = hub.createThread.bind(hub);
+  let count = 0;
+  hub.createThread = async input => { count++; return createThread(input); };
+  for (const [extra, status] of [[{ message: ' ' }, 400], [{ message: 'x', lane: 'bad' }, 400], [{ message: 'x', group: 'missing' }, 404]]) {
+    await assert.rejects(call('save-idea', extra), e => e.status === status);
+  }
+  assert.equal(count, 0);
+  const saved = await call('save-idea', { message: ' idea ', title: 'A title' });
+  let record = await hub.threadSnapshot(saved.thread); assert.equal(record.title, 'A title'); assert.equal(record.stub, true); assert.equal(record.sessions.length, 0);
+  assert.equal(saved.lane, 'backlog'); assert.equal(saved.group, null);
+  const group = (await call('board-group', { op: 'create', name: 'Ideas' })).group;
+  const placed = await call('save-idea', { message: 'later', lane: 'someday', group: 'Ideas' });
+  assert.equal(placed.group, group.id); assert.equal(placed.lane, 'someday');
+  assert.equal((await call('board')).items.find(i => i.id === placed.thread).group, group.id);
+  const boards = require('../app/boards.js'), move = boards.moveItems;
+  boards.moveItems = async () => { throw new Error('placement failed'); };
+  try { const failed = await call('save-idea', { message: 'saved' }); assert.equal(failed.ok, false); assert.equal(failed.error, 'placement failed'); assert.equal(failed.url, `/wheelchair/app/thread?id=${failed.thread}`); assert.ok(await hub.threadSnapshot(failed.thread)); }
+  finally { boards.moveItems = move; }
+});
+
+test('new board actions require an enabled live project lead', async () => {
+  const { hub, source, call } = await actionFixture();
+  const actions = ['board', 'board-group', 'board-move', 'save-idea'];
+  await settings.update(hub, value => { value.project_leads = 'off'; });
+  for (const action of actions) await assert.rejects(call(action), e => e.status === 403);
+  await settings.update(hub, value => { value.project_leads = 'on'; });
+  source.sessions[0].live = false; await hub.save(source);
+  for (const action of actions) await assert.rejects(call(action), e => e.status === 403);
+  source.sessions[0].live = true; source.project_lead = false; await hub.save(source);
+  for (const action of actions) await assert.rejects(call(action), e => e.status === 403);
+});
+
+test('project lead start places its new thread in up_next', async () => {
+  const { hub, call } = await actionFixture();
+  hub.call = async (machine, route) => { if (route.startsWith('/v1/projects?')) return { checked: { ok: true, path: project } }; throw new Error('launch unavailable'); };
+  const result = await call('start', { message: 'start work' });
+  assert.ok(result.thread);
+  assert.equal((await call('board')).items.find(i => i.id === result.thread).lane, 'up_next');
+});
