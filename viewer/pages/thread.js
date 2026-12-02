@@ -1274,6 +1274,7 @@
       await poll(true);
     } catch (e) {
       cardErrors[card.id] = e.message;
+      if (action === 'run' || action === 'decline') await poll(true);
     }
     delete commandSending[card.id];
     sigs.chat = null; render();
@@ -1893,6 +1894,15 @@
           actions.appendChild(button(pending ? 'Declining…' : 'Decline', 'danger', () => sudoPress(live(card), 'decline'), pending || thread().archived));
           actions.appendChild(button('Talk about it', '', () => sudoPress(live(card), 'talk', 'sudo request'), pending || thread().archived));
           box.appendChild(actions);
+        } else if (state === 'starting') {
+          box.appendChild(el('p', 'sudo-outcome', !cardErrors[card.id] && card.starting_fresh ? 'Starting…' : "Couldn't confirm it started"));
+          const actions = el('div', 'actions');
+          const sending = commandSending[card.id];
+          const closed = Boolean(sending) || thread().archived;
+          actions.appendChild(button(sending === 'run' ? 'Checking…' : 'Try again', 'primary', () => commandPress(live(card), 'run'), closed));
+          actions.appendChild(button(sending === 'decline' ? 'Declining…' : 'Decline', 'danger', () => commandPress(live(card), 'decline'), closed));
+          actions.appendChild(button('Talk about it', '', () => commandPress(live(card), 'talk'), closed));
+          box.appendChild(actions);
         } else if (state === 'running') {
           box.appendChild(el('p', 'sudo-outcome', 'Running…'));
         } else {
@@ -1915,7 +1925,7 @@
       case 'command': {
         const state = card.state || 'waiting';
         box.dataset.state = state;
-        head(box, 'Run a command', state === 'waiting' ? 'warn' : '');
+        head(box, 'Run a command', state === 'waiting' || state === 'starting' ? 'warn' : '');
         box.appendChild(el('pre', 'sudo-command', card.command));
         const facts = el('div', 'sudo-facts');
         facts.appendChild(el('div', 'eyebrow', 'What it does'));
@@ -1938,6 +1948,15 @@
             actions.appendChild(button(sending === 'decline' ? 'Declining…' : 'Decline', 'danger', () => commandPress(live(card), 'decline'), closed));
             actions.appendChild(button('Talk about it', '', () => commandPress(live(card), 'talk'), closed));
           }
+          box.appendChild(actions);
+        } else if (state === 'starting') {
+          box.appendChild(el('p', 'sudo-outcome', !cardErrors[card.id] && card.starting_fresh ? 'Starting…' : "Couldn't confirm it started"));
+          const actions = el('div', 'actions');
+          const sending = commandSending[card.id];
+          const closed = Boolean(sending) || thread().archived;
+          actions.appendChild(button(sending === 'run' ? 'Checking…' : 'Try again', 'primary', () => commandPress(live(card), 'run'), closed));
+          actions.appendChild(button(sending === 'decline' ? 'Declining…' : 'Decline', 'danger', () => commandPress(live(card), 'decline'), closed));
+          actions.appendChild(button('Talk about it', '', () => commandPress(live(card), 'talk'), closed));
           box.appendChild(actions);
         } else if (state === 'running') {
           box.appendChild(el('p', 'sudo-outcome', 'Running…'));
@@ -2200,9 +2219,17 @@
     } catch (e) { /* storage blocked */ }
   }
 
-  let busy = false;
-  async function poll() {
-    if (busy) return; busy = true;
+  let pollInFlight = null;
+  async function poll(force = false) {
+    if (pollInFlight) {
+      if (!force) return;
+      await pollInFlight;
+      return poll(true);
+    }
+    pollInFlight = fetchChat();
+    try { await pollInFlight; } finally { pollInFlight = null; }
+  }
+  async function fetchChat() {
     const seq = verifySeq;
     try {
       const res = await fetch(T + '/chat');
@@ -2236,7 +2263,6 @@
       } else if (!key) { handoffState = null; handoffKey = null; }
       render();
     } catch (e) { showError('Could not load the thread: ' + e.message); }
-    finally { busy = false; }
   }
 
   const fileInput = $('attachment-input');
