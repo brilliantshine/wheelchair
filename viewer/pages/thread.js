@@ -66,18 +66,27 @@
   const PINS_KEY = 'wheelchair.pinsFolded';
   let pinsFolded = false;
   try { pinsFolded = localStorage.getItem(PINS_KEY) === '1'; } catch (e) { /* stays open */ }
-  // The thread list (left) and files panel (right) fold to a thin rail on wide screens. Like the
+  // The thread list (left) and files panel (right) collapse on wide screens. Like the
   // pinned strip, a per-viewer convenience kept in this browser only.
   const shellEl = document.querySelector('.shell');
-  for (const [btnId, cls, key, label, openGlyph, shutGlyph] of [
-    ['list-collapse', 'list-collapsed', 'wheelchair.listCollapsed', 'the thread list', '\u00ab', '\u00bb'],
-    ['side-collapse', 'side-collapsed', 'wheelchair.sideCollapsed', 'the files panel', '\u00bb', '\u00ab'],
+  const edges = document.querySelectorAll('.col-edge');
+  const clearEdgeReveal = () => edges.forEach(edge => edge.classList.remove('touch-reveal'));
+  document.addEventListener('pointerdown', (e) => {
+    const edge = e.target.closest('.col-edge');
+    if (!edge) clearEdgeReveal();
+    else if (e.pointerType === 'touch' && !e.target.closest('.col-toggle')) {
+      clearEdgeReveal();
+      edge.classList.add('touch-reveal');
+    }
+  });
+  for (const [btnId, cls, key, label] of [
+    ['list-collapse', 'list-collapsed', 'wheelchair.listCollapsed', 'the thread list'],
+    ['side-collapse', 'side-collapsed', 'wheelchair.sideCollapsed', 'the files panel'],
   ]) {
     const btn = $(btnId);
     const apply = (shut) => {
       shellEl.classList.toggle(cls, shut);
       btn.setAttribute('aria-expanded', String(!shut));
-      btn.textContent = shut ? shutGlyph : openGlyph;
       btn.title = (shut ? 'Show ' : 'Hide ') + label; btn.setAttribute('aria-label', btn.title);
     };
     let shut = false; try { shut = localStorage.getItem(key) === '1'; } catch (e) { /* stays open */ }
@@ -85,6 +94,8 @@
     btn.addEventListener('click', () => {
       const next = !shellEl.classList.contains(cls); apply(next);
       try { localStorage.setItem(key, next ? '1' : '0'); } catch (e) { /* this page only */ }
+      clearEdgeReveal();
+      if (!next) window.dispatchEvent(new Event('resize'));
     });
   }
   let archiveAsk = false;
