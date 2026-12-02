@@ -35,7 +35,7 @@ get buried as this file grows.
 | D10 | Show a plain thread count badge on every lane header (including Active) with no soft limit, no threshold highlight, and no per-project limit setting. | Ideal active concurrency varies by user, machine, and AI accounts; keeping a plain count avoids guessing limits. | user |
 | D11 | Project lead can read the project's board, create/rename/delete topic groups, move threads between priority lanes and topic groups (including bulk moves), and save new "later" stub ideas directly into a chosen lane and topic group — all only when asked, scoped strictly to its own project. | Lets Collin dump ideas or ask for backlog cleanup directly in the project lead thread. | user |
 | D12 | Agreed mockups: `docs/plans/project-board/artifacts/board-desktop.html` (1280×800) and `docs/plans/project-board/artifacts/board-phone.html` (390×844), version at commit `e33e0bb2c` (plain lane counts, no soft limit). | Visual contract for desktop and phone Board tab layouts. | user |
-| D13 | Any new thread spun up by an agent — personal assistant or project lead `start`, a lead's `stub` card (`createStub`), or a package coordinator starting a member thread (`packages.js`) — always starts in `up_next` (Up next), leaving it to the user or project lead to move it as needed. | Prevents agent-created work from silently piling into Active without user or project-lead triage. | user |
+| D13 | Any new thread spun up by an agent — personal assistant or project lead `start`, a lead's `stub` card (`createStub`), or a package coordinator starting a member thread (`packages.js`), as well as an agent opening an unopened stub via `restart` — always starts in `up_next` (Up next), leaving it to the user or project lead to move it as needed. | Prevents agent-created work from silently piling into Active without user or project-lead triage. | user |
 
 ## Spec
 
@@ -96,6 +96,7 @@ Create `viewer/app/boards.js` as the single hub module owning board persistence,
     "group": "<groupId> | null",
     "is_stub": true,
     "package_of": "<coordinatorThreadId> | null",
+    "saving_files": false,
     "stage": "<string>",
     "needs_you": false,
     "waiting_on_parent": false,
@@ -116,6 +117,7 @@ Create `viewer/app/boards.js` as the single hub module owning board persistence,
        - `title`: `t.title || t.slug || t.id`
        - `is_stub`: `Boolean(t.stub && (!Array.isArray(t.sessions) || t.sessions.length === 0))`
        - `package_of`: `t.package_of || null`
+       - `saving_files`: `Boolean(t.saving_files)`
        - `stored = projectBoard.items[t.id]`
        - `lane`: valid `stored?.lane` if in `LANES`, else `(is_stub ? 'backlog' : 'active')`
        - `group`: `stored?.group` if it matches an existing group id in `projectBoard.groups`, else `null`
@@ -135,18 +137,21 @@ Create `viewer/app/boards.js` as the single hub module owning board persistence,
     - Resolves project. Validates `moves` is a non-empty array (1–100 entries) and each entry has non-empty `thread`, at least one of `lane` or `group`, and valid `lane` if present (`400`).
     - Outside `boardsPath` queue: checks `allowedIds` if provided (`403 'that thread is in another project; ask your assistant'`), loads each referenced thread record (`404` if missing), verifies `!t.archived && !special(t)` (`422 'archived or special threads cannot be placed on the board'`), and verifies `projectLead.identity(hub, registry, t.machine, t.project) === identityKey` (`403` / `422 'thread does not belong to this project'`).
     - Inside a single `hub.state.queued(boardsPath, ...)` callback: reads current `boards.json`, validates/resolves every non-null `group` reference against the live `projectBoard.groups` (`null`, `''`, or `'none'` clears group to `null`; else `resolveGroup` or `404 'group not found'`) BEFORE mutating any item, applies all moves atomically (preserving existing `lane` or default lane when `lane` is omitted, and preserving existing valid `group` when `group` is omitted), writes `boards.json`, and returns `{ updated: [{ thread_id, lane, group }, ...] }`.
-  - `setThreadLane(hub, thread, lane)`: best-effort helper used by lifecycle hooks (`openStub`, `restartLead`, agent thread creation). Validates `lane` is in `LANES`, resolves `identityKey` for `(thread.machine, thread.project)`, and inside `hub.state.queued(boardsPath, ...)` sets `items[thread.id] = { lane, group: existingValidGroupOrNull }`. Swallows errors (logging to stderr) so thread creation or opening never fails due to board metadata.
+  - `setThreadLane(hub, thread, lane)`: best-effort helper used by lifecycle hooks (`createThread`, `createStub`, `openStub`, `restartLead`). Validates `lane` is in `LANES`, resolves `identityKey` for `(thread.machine, thread.project)`, and inside `hub.state.queued(boardsPath, ...)` sets `items[thread.id] = { lane, group: existingValidGroupOrNull }`. Swallows errors (logging to stderr) so thread creation or opening never fails due to board metadata.
   - Note: archiving a thread does NOT write to `boards.json` (`getBoard` already filters `!t.archived`), so unarchiving or claiming a handoff preserves prior lane and group placement.
 
-### 2. Thread Lifecycle & Agent-Creation Integration (`viewer/app/threads.js`, `viewer/app/assistant-actions.js`, `viewer/app/packages.js`)
+### 2. Thread Lifecycle & Agent-Creation Integration (`viewer/app/threads.js`, `viewer/app/assistant-actions.js`, `viewer/app/packages.js`, `viewer/app/routes.js`)
 
-- **Opening an unopened stub (`viewer/app/threads.js`):**
-  - In `openStub(hub, id, input = {})`: after `startSession` succeeds (not on the `{ waiting: true }` early return), call `await require('./boards.js').setThreadLane(hub, thread, input.lane || 'active')`. This moves user-opened stubs to `active` while retaining their topic group, and lets package coordinators pass `{ lane: 'up_next' }`.
-  - In `restartLead(hub, id, by)`: record `const wasUnopenedStub = Boolean(thread.stub && !thread.sessions.length)` before `startSession`; if `wasUnopenedStub` and `!special(thread)`, after `startSession` succeeds call `await require('./boards.js').setThreadLane(hub, thread, 'active')`.
-- **Agent-created threads always start in `up_next` (D13):**
-  - **Personal assistant & Project lead `start` (`viewer/app/assistant-actions.js`):** after `hub.createThread(...)` returns a thread, call `await require('./boards.js').setThreadLane(hub, thread, 'up_next')`.
-  - **Lead `stub` card (`viewer/app/threads.js:createStub`):** after `child` is saved, call `await require('./boards.js').setThreadLane(hub, child, 'up_next')`.
-  - **Package coordinator member thread (`viewer/app/packages.js`):** pass `{ lane: 'up_next' }` to `threads.openStub(hub, member.id, { lane: 'up_next' })` so a coordinator-started member thread lands in `up_next` instead of `active`.
+- **Assigning `up_next` when agent threads are first saved (D13, survives launch failures):**
+  - **`viewer/app/threads.js` (`createThread`):** accept internal option `input._initial_lane` (stripped from browser `POST /threads` in `viewer/app/routes.js:887` alongside `_assistant_title`). Immediately after `hub.save(thread)` succeeds and BEFORE `startSession`, if `input._initial_lane` is set, call `await require('./boards.js').setThreadLane(hub, thread, input._initial_lane)`.
+  - **`viewer/app/assistant-actions.js` (`action === 'start'`):** pass `_initial_lane: 'up_next'` to `hub.createThread(...)` (covers both personal assistant and project lead `start`, including when `startSession` subsequently fails and returns `{ ok: false, thread: error.savedThread, url }`).
+  - **`viewer/app/threads.js` (`createStub`):** immediately after `hub.save(child)` succeeds, call `await require('./boards.js').setThreadLane(hub, child, 'up_next')`. This places both lead `stub` cards and newly created package member stubs (`packages.js:129`) in `up_next` before any launch attempt.
+- **Opening an unopened stub (`viewer/app/threads.js`, `viewer/app/packages.js`):**
+  - In `openStub(hub, id, input = {})` (runs under `hub.withThread`):
+    1. Right after `refuseFrozen(hub, thread)`, add `if (thread.archived) throw appError(409, 'this thread is archived');` so a stale Board card cannot start an already-archived stub.
+    2. After the `!thread.stub || thread.sessions.length` and `depends_on_parent` (`{ waiting: true }`) guards, and BEFORE `startSession`, call `await require('./boards.js').setThreadLane(hub, thread, input.lane || 'active')`. Running this before `startSession` guarantees that a stub moved to `someday` transitions to `active` (preserving its topic group) even if the first launch fails and is later recovered via `restartLead`.
+  - In `viewer/app/packages.js`: pass `{ lane: 'up_next' }` to `threads.openStub(hub, member.id, { lane: 'up_next' })` so a coordinator-opened package member stays in `up_next`.
+  - In `restartLead(hub, id, by)` (`viewer/app/threads.js`): if `!special(thread) && thread.stub && !thread.sessions.length`, BEFORE `startSession`, call `await require('./boards.js').setThreadLane(hub, thread, (thread.package_of || by === 'assistant') ? 'up_next' : 'active')`.
 - **Explicit stub title (`viewer/app/threads.js:createThread`):**
   - When `isStub === true` and `input.title` is explicitly passed alongside `input.message`, prefer `input.title` over `message` when computing `thread.title` (`const named = isStub ? (input.title || message) : ...`), so `save-idea --title "..." --message-file ...` keeps the explicit title while existing browser New thread calls (which omit `title` when `message` is present) behave identically.
 
@@ -176,7 +181,7 @@ Document all 5 endpoints in `viewer/app/API.md`.
 - **`viewer/pages/projects.js`:**
   - URL tab parsing: accept `'work'`, `'board'`, `'settings'` (anything else defaults to `'work'`).
   - `choose(entry)`: switching to a different project still resets `tab = 'work'` (D6).
-  - `renderHead(catalog)`: toggle `#panel-board` visibility (`!selection || tab !== 'board'`) alongside `#panel-work` and `#panel-settings`, and mount/update `window.WCProjectBoard` when `selection && tab === 'board'` (and unmount/pause when hidden or selection becomes null).
+  - `renderHead(catalog)`: toggle `#panel-board` visibility (`!selection || tab !== 'board'`) alongside `#panel-work` and `#panel-settings`, and mount/update `window.WCProjectBoard` when `selection && tab === 'board'` (and unmount/pause when hidden or selection becomes null). Deleted multi-repo projects continue to use the existing `dropDeletedGroup()` fallback to All projects uniformly across Work, Board, and Settings.
   - Polling: when `selection && tab === 'board'`, refresh the board on the existing `wcPoller` cycle via `window.WCProjectBoard.refresh()` (guarded by request sequence number so stale replies from a previous project/tab are ignored).
 - **`viewer/pages/project-board.js`:**
   - Exposes `window.WCProjectBoard` with `{ mount(container, { machine, project }), refresh(), unmount() }`.
@@ -198,19 +203,18 @@ Document all 5 endpoints in `viewer/app/API.md`.
       - Cross-dimension pill: topic group name (or `Ungrouped`) in `By priority` view; priority lane label in `By topic` view.
     - Footer:
       - Primary link/action on the left:
-        - Started thread OR package member stub (`!item.is_stub || item.package_of`): `<a href="/wheelchair/app/thread?id=...">Open →</a>`.
-        - Non-package unopened stub (`item.is_stub && !item.package_of`): `<button type="button" class="board-start">Start →</button>` that calls `POST /wheelchair/api/threads/:id/open`; navigates to `/wheelchair/app/thread?id=...` on success (including `{ waiting: true }`), or shows inline error on failure.
+        - Started thread, package member stub, OR stub still uploading attachments (`!item.is_stub || item.package_of || item.saving_files`): `<a href="/wheelchair/app/thread?id=...">Open →</a>` (preserves New thread uploads in progress and keeps thread-page recovery for interrupted uploads).
+        - Ordinary unopened stub (`item.is_stub && !item.package_of && !item.saving_files`): `<button type="button" class="board-start">Start →</button>` that calls `POST /wheelchair/api/threads/:id/open`; navigates to `/wheelchair/app/thread?id=...` on success (including `{ waiting: true }`), or shows inline error on failure.
       - Move & Group controls on the right (matching mockups' `Move ▾` and `Group ▾`): accessible `<select>` controls styled as compact button-like dropdowns (`aria-label="Move <title> to lane"` and `aria-label="Set group for <title>"`) calling `PUT /wheelchair/api/boards/items/:threadId` and refreshing immediately on success, or showing an inline error banner on failure.
-  - **Empty, deleted-project & scroll containment states:**
+  - **Empty & scroll containment states:**
     - Empty lane shows a subtle muted placeholder (`No threads`).
     - Empty project (zero non-archived threads) shows `No threads in this project yet.`
-    - Deleted multi-repo project (`GET /wheelchair/api/boards` returns `404`) shows `This project is no longer available.`
     - Zero horizontal document overflow (`document.documentElement.scrollWidth <= window.innerWidth`) at both desktop (`1280×800`) and phone (`390×844`); filter strip scrolls horizontally inside itself on phone (`overflow-x: auto`).
   - **Preserving drafts across polls:** while the inline `+ New group` or `Manage groups` rename input is focused or has unsaved text, skip replacing that form DOM during background polls.
 - **`viewer/pages/views.css`:**
   - Add `.proj-board` styles using existing theme CSS variables from `app.css`/`views.css` so both dark and light themes render with proper contrast, matching the agreed mockups' layout and spacing.
 
-### 5. Project Lead Actions & CLI (`viewer/app/wc.js`, `viewer/app/project-lead-actions.js`, `protocol/app/project-lead.md`)
+### 5. Project Lead & Assistant Actions, CLI & Protocols (`viewer/app/wc.js`, `viewer/app/project-lead-actions.js`, `protocol/app/project-lead.md`, `protocol/app/assistant.md`)
 
 - **Allowlist & CLI (`viewer/app/wc.js`):**
   - Add `'board'`, `'board-group'`, `'board-move'`, `'save-idea'` to the `projectLead` allowlist in `assistantRequest`.
@@ -225,8 +229,10 @@ Document all 5 endpoints in `viewer/app/API.md`.
     - `wc.js project-lead save-idea --message-file <f> [--title <t>] [--lane <lane>] [--group <group>]` -> `{ action: 'save-idea', message, ...(title !== undefined ? { title } : {}), ...(lane !== undefined ? { lane } : {}), ...(group !== undefined ? { group } : {}) }`
 - **Hub dispatch (`viewer/app/project-lead-actions.js`):**
   - Authorization stays identical: live lead of an enabled project-lead thread, multi-repo not deleted, scoped strictly to `source.machine` + `source.project` (`key` and `allowed`).
-  - **Isolation helper (`cleanGroups`):** apply `clean` to every returned group's `name` (in `board` and `board-group` responses). If `clean(group.name) === undefined` (e.g., a user-authored group name mentions another project's path or PR URL), return `{ id: group.id, name: '[redacted]' }` so the group stays addressable by `id` without leaking outside project references. Also run `clean` on `items`.
-  - `board`: calls `boards.getBoard(hub, { machine: source.machine, project: source.project })`, applies `cleanGroups` to `groups` and `clean` to `items`, returns `{ ok: true, ...result }`.
+  - **Isolation helpers (`cleanGroups`, `cleanItems`):**
+    - `cleanGroups`: maps each group to `{ id: g.id, name: clean(g.name) ?? '[redacted]' }` so user-authored group names containing outside project paths/URLs never leak while remaining addressable by `id`.
+    - `cleanItems`: maps each board item through `clean` and restores `title: clean(item.title) ?? '[redacted]'` so every item preserves the exact declared schema even if a title mentions an outside path/URL.
+  - `board`: calls `boards.getBoard(hub, { machine: source.machine, project: source.project })`, applies `cleanGroups` to `groups` and `cleanItems` to `items`, returns `{ ok: true, ...result }`.
   - `board-group`: dispatches `create`, `rename`, or `delete` on `boards.js` using `{ machine: source.machine, project: source.project }`, applies `cleanGroups` to returned `group`/`groups`, returns `{ ok: true, ...result }`.
   - `board-move`: calls `boards.moveItems(hub, { machine: source.machine, project: source.project, moves: input.moves, allowedIds: allowed })`, returns `{ ok: true, updated }`.
   - `save-idea`:
@@ -235,9 +241,9 @@ Document all 5 endpoints in `viewer/app/API.md`.
     3. Creates the unopened stub via `hub.createThread({ project: source.project, machine: source.machine, stub: true, message: input.message.trim(), ...(input.title ? { title: input.title } : {}) })`.
     4. Persists its board placement via `boards.moveItems(hub, { machine: source.machine, project: source.project, moves: [{ thread: thread.id, lane, group: resolvedGroupId }] })`. If `moveItems` fails after `createThread` succeeded (e.g., the group was deleted concurrently), return `{ ok: false, error: err.message, thread: thread.id, url: '/wheelchair/app/thread?id=' + thread.id }` (matching `assistant-actions.js:73-74`) so the project lead knows the stub was saved and does not duplicate it.
     5. Returns `{ ok: true, thread: thread.id, url: '/wheelchair/app/thread?id=' + thread.id, lane, group: resolvedGroupId }`.
-- **Protocol (`protocol/app/project-lead.md`):**
-  - Add `board`, `board-group`, `board-move`, and `save-idea` to the Actions table with exact syntax and return shapes.
-  - Note in **Talking and acting** that the project lead may inspect and organize its project's board and save "later" ideas when asked, and must never reorganize unprompted or touch another project. Also note that `start` places newly started threads in `up_next`.
+- **Protocols (`protocol/app/project-lead.md`, `protocol/app/assistant.md`):**
+  - `protocol/app/project-lead.md`: add `board`, `board-group`, `board-move`, and `save-idea` to the Actions table with exact syntax and return shapes. Note in **Talking and acting** that the project lead may inspect and organize its project's board and save "later" ideas when asked, must never reorganize unprompted or touch another project, and note on `start` that newly started threads land in `up_next`.
+  - `protocol/app/assistant.md`: note on the `start` Actions row that newly started threads land in `up_next` on the project's Board.
 
 ### 6. Routers & User Guide
 
@@ -245,7 +251,7 @@ Document all 5 endpoints in `viewer/app/API.md`.
 - Update `docs/guide/projects-and-tools.md` ("What can I see on the Projects page?" — mention the **Board** tab with priority lanes, topic groups, and agent-created threads starting in Up next, plus update `Source:` lines).
 - Update `docs/guide/assistant-and-project-lead.md` ("What can a project lead do?" — mention organizing the project's Board and saving "later" ideas when asked, plus update `Source:` lines).
 - Update `docs/guide/README.md` to reflect the new Board and project-lead organization capabilities (`CONTRIBUTING.md`).
-- Update `Source:` line numbers in `docs/guide/settings.md` (and any other guide file whose `projects.html` / `projects.js` line citations shift).
+- Update shifted `Source:` line numbers across the guide (`docs/guide/settings.md`, `docs/guide/stubs.md`, `docs/guide/threads.md`, and any other guide file whose cited lines move due to edits in `projects.html`, `projects.js`, or `threads.js`).
 - Add `'app-project-board.spec.js'` to `viewer/test/firefox-specs.js` (covers phone layout and horizontal scroll containment).
 
 ### Non-Goals
@@ -261,15 +267,15 @@ Document all 5 endpoints in `viewer/app/API.md`.
 
 Targeted tests covering every Spec area (whole-suite / full-run runs before push):
 
-1. Board store, HTTP API, lifecycle & agent-creation hooks (`up_next`), project-lead board actions, CLI parsing, protocol rules, and name guard:
+1. Board store, HTTP API, lifecycle & agent-creation hooks (`up_next`), package opening/recovery, project-lead board actions, CLI parsing, protocol rules, and name guard:
    ```bash
-   node --test viewer/test/project-board.test.js viewer/test/project-lead.test.js viewer/test/wc-cli.test.js viewer/test/protocol-rules.test.js machine/test/name-guard.test.js
+   node --test viewer/test/project-board.test.js viewer/test/project-lead.test.js viewer/test/app-packages.test.js viewer/test/wc-cli.test.js viewer/test/protocol-rules.test.js machine/test/name-guard.test.js
    ```
-2. Browser specs (Chromium + Firefox via `viewer/playwright.config.js`: Board tab desktop & phone layout, horizontal scroll containment, Needs you badge, lane/group CRUD, By priority / By topic views, opening stubs, package-part stubs, Projects Work/Settings regression, project-lead UI):
+2. Browser specs (Chromium + Firefox via `viewer/playwright.config.js`: Board tab desktop & phone layout, horizontal scroll containment, Needs you badge, lane/group CRUD, By priority / By topic views, opening stubs, package-part & `saving_files` stubs, Projects Work/Settings regression, project-lead UI):
    ```bash
    npm --prefix viewer run test:browser -- app-project-board.spec.js app-views.spec.js app-project-lead.spec.js
    ```
-3. Rendered protocol check (`CONTRIBUTING.md`): inspect the updated `protocol/app/project-lead.md` table formatting and wording cleanly before finishing.
+3. Rendered protocol check (`CONTRIBUTING.md`): inspect the updated `protocol/app/project-lead.md` and `protocol/app/assistant.md` table formatting and wording cleanly before finishing.
 
 ## Accepted Risks
 
@@ -314,7 +320,7 @@ Targeted tests covering every Spec area (whole-suite / full-run runs before push
 
 ### Round 2 — 2026-12-02
 
-**Lanes:** *(pending start)*
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes
 
 **Changed since Round 1:**
 - Added D13 (`user`): agent-created threads (assistant/project-lead `start`, lead `stub` cards via `createStub`, and package coordinator member threads via `packages.js`) always start in `up_next`, via `boards.setThreadLane` and `openStub(..., { lane: 'up_next' })`.
@@ -323,6 +329,31 @@ Targeted tests covering every Spec area (whole-suite / full-run runs before push
 - Added `resolveProject` `multi:<id>` existence (`404`) and owning-machine (`400`) validation, plus UI `404` state and `Open →` for package member stubs.
 - Cut `onThreadArchived` completely; moved `moveItems` group validation inside `boardsPath` queue with explicit lock order (`withThread` before `boardsPath`); handled `restartLead` on unopened stubs; added `cleanGroups` (`[redacted]`) for project-lead isolation and `save-idea` saved-stub error response.
 - Fixed browser validation command (`npm --prefix viewer run test:browser -- ...`), added `machine/test/name-guard.test.js`, rendered `protocol/app/project-lead.md` check, and `docs/guide/README.md` + `docs/guide/settings.md` `Source:` updates.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | `assistant-actions.js` `start` catch branch (`error.savedThread`) skipped `setThreadLane(..., 'up_next')`. | upheld | Moved `setThreadLane` into `createThread` right after `hub.save(thread)` via internal `_initial_lane` (stripped from browser `POST /threads`). |
+| intent | minor | `restartLead(hub, id, 'assistant')` on an unopened stub landed in `active` instead of `up_next`. | upheld | Updated `restartLead` in Spec §2 to use `(thread.package_of || by === 'assistant') ? 'up_next' : 'active'`. |
+| intent | minor | `protocol/app/assistant.md` `start` row was not updated to note `up_next`. | upheld | Added `protocol/app/assistant.md` update to Spec §5 and rendered check #3. |
+| mechanics | blocking | D13 `up_next` hooks ran only after `startSession`, so failed `start` or package member launch left thread in `active`. | upheld | Moved `setThreadLane(..., 'up_next')` to run immediately after `hub.save` (before `startSession`) in `createThread` (via `_initial_lane`) and `createStub` (covers package members too). |
+| mechanics | major | Ordinary stub moved to `someday` stayed there if first `openStub` failed after recording a session and user then restarted. | upheld | Moved `setThreadLane` in `openStub` (and `restartLead`) to run after guard checks and BEFORE `startSession`. |
+| mechanics | major | `openStub` did not reject `thread.archived`, allowing a stale Board card to start an archived stub. | upheld | Added `if (thread.archived) throw appError(409, 'this thread is archived')` inside locked `openStub` in Spec §2. |
+| mechanics | major | Board offered `Start →` on stubs still uploading attachments (`saving_files === true`). | upheld | Added `saving_files` to board item schema; UI renders `Open →` instead of `Start →` when `saving_files` is true. |
+| mechanics | minor | Custom deleted multi-repo UI message conflicted with `projects.js:483` `dropDeletedGroup()` fallback to All projects. | upheld | Removed custom deleted-project UI state in Spec §4; kept uniform `dropDeletedGroup()` fallback while preserving `404` on the API. |
+| mechanics | minor | `clean` on project-lead board items dropped `title` if it matched an outside project path/URL. | upheld | Added `cleanItems` helper in Spec §5 with `title: clean(item.title) ?? '[redacted]'`. |
+| mechanics | minor | Validation omitted `viewer/test/app-packages.test.js` (mapped to `packages.js` in `test-map.json:2`). | upheld | Added `viewer/test/app-packages.test.js` to validation command #1. |
+| mechanics | minor | `threads.js` edits shift `Source:` citations in `docs/guide/stubs.md` and `docs/guide/threads.md`. | upheld | Added `docs/guide/stubs.md` and `docs/guide/threads.md` (and any other shifted guide citations) to Spec §6. |
+
+### Round 3 — 2026-12-02
+
+**Lanes:** *(pending start)*
+
+**Changed since Round 2:**
+- Moved `setThreadLane` to run immediately after `hub.save` (before `startSession`) in `createThread` (via internal `_initial_lane`, stripped from browser `POST /threads`), `createStub`, `openStub` (after guards), and `restartLead` (for unopened stubs, using `up_next` when `package_of` or `by === 'assistant'`).
+- Added `if (thread.archived) throw appError(409, 'this thread is archived')` in locked `openStub`.
+- Added `saving_files` to board item schema and rendered `Open →` instead of `Start →` when `item.saving_files` is true.
+- Removed custom deleted multi-repo Board UI state (relying on `projects.js` `dropDeletedGroup()` fallback to All projects).
+- Added `cleanItems` `'[redacted]'` title fallback for project-lead `board`, updated `protocol/app/assistant.md` (`start` row), added `viewer/test/app-packages.test.js` to command #1, and added `docs/guide/stubs.md` / `docs/guide/threads.md` `Source:` updates.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -342,3 +373,4 @@ Targeted tests covering every Spec area (whole-suite / full-run runs before push
 - 2026-12-02: IDEA.md confirmed. Checked `session leads`: zero active overlapping threads. Started designer session (`design-1`) alongside Q1.
 - 2026-12-02: All design decisions (D8–D12) and mockups agreed. Designer stopped. Checked `session leads` before review: zero active overlapping threads. Wrote full Spec and set `status: ready-for-review`.
 - 2026-12-02: Round 1 review completed (19 findings: 18 upheld, 1 declined). Added D13 (`user`: agent-created threads start in `up_next`). Updated Spec and committed for Round 2.
+- 2026-12-02: Round 2 review completed (11 findings: all 11 upheld). Updated Spec and committed for Round 3.
