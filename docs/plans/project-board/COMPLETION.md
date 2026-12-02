@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: "claude / claude-opus-5-5"
     checks: "standard / gpt-6.1-terra"
+  - round: 2
+    lane: "claude / claude-opus-5-5"
+    checks: "standard / gpt-6.1-terra, light / gpt-6-luna"
 ---
 
 # Completion Report — Project Board & Project-Lead Organization
@@ -77,6 +80,27 @@ $ node --test viewer/test/protocol-rules.test.js
 $ python3 <guide citation check against merge-base 02988e838d5ac8bb10b103b41a3d89c188ef1254>
 base=02988e838d5ac8bb10b103b41a3d89c188ef1254 total=805 bad=0
 ```
+
+### 5. Pre-push full test run (`bash test-support/full-run.sh` on verified commit `f958a746a708776606e9ccd3a57fc4a13efdbdda`)
+
+`summary.txt`:
+```text
+commit f958a746a708776606e9ccd3a57fc4a13efdbdda
+suite viewer-browser exit 1 seconds 699
+suite viewer-node exit 0 seconds 143
+suite machine exit 0 seconds 183
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 17
+suite install exit 0 seconds 46
+suite sudo-helper exit 0 seconds 10
+```
+
+All 7 non-browser suites exited `0`. In `viewer-browser`, 2,376 tests passed (46 skipped) and 3 Chromium tests failed; all 3 were re-run in a clean detached scratch clone at comparison commit `02988e838d5ac8bb10b103b41a3d89c188ef1254` and confirmed already failing on `main` with the exact same errors:
+
+1. `[chromium] › test/app-asides.spec.js:51:1 › archiving makes all aside controls read-only and hides creation controls` — `Test timeout of 30000ms exceeded. Error: page.unrouteAll: Target page, context or browser has been closed` (confirmed identical at `02988e838`).
+2. `[chromium] › test/app-hidden-tabs.spec.js:79:1 › an aside poll pauses while hidden, and a closed aside is not polled on show` — `Test timeout of 30000ms exceeded` on line 94 (`<span class="group-name">project</span> from <nav class="col-list" aria-label="Threads">…</nav> subtree intercepts pointer events`, confirmed identical at `02988e838`).
+3. `[chromium] › test/app-threads.spec.js:943:5 › phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error` — `Expected pattern: /You picked Not quite/, Received string: " Answered"` at line 952 (confirmed identical at `02988e838`).
 
 ## Known gaps / residual risks
 
