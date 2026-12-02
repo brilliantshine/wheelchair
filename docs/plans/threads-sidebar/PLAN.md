@@ -15,11 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: Overlap with 20249d3ec2f6 (Reliable thread status): status display and filtering in `viewer/pages/threads.js`
-- **Context:** Active thread `20249d3ec2f6` ("Reliable thread status", currently in review) is unifying how thread status (Idea/Planning/Review/Building/Verifying/Verified/Done/Merged) is computed on the server and displayed in `viewer/pages/threads.js` and other pages. Our sidebar feature adds status filtering in `viewer/pages/threads.js`.
-- **Options:** Keep the plan as it is (filter against whatever status label each row displays, plus aliases like `reviewing`), or leave status search out of this plan for a follow-up after Reliable thread status lands.
-- **Recommendation:** Keep the plan as it is — we do not change how statuses are computed, and filtering on the displayed status string stays compatible with unified statuses.
-
 ### Q2: Overlap with b340ee33eef1 (Sidebar collapse buttons): left sidebar header in `viewer/pages/thread.html` and `viewer/pages/app.css`
 - **Context:** Active thread `b340ee33eef1` ("Sidebar collapse buttons") is replacing `#list-collapse` and `#side-collapse` on the thread page (`viewer/pages/thread.html`, `thread.css`, `thread.js`). Depending on mockups, `#list-collapse` may move out of `.list-head` and `.shell.on-thread.list-collapsed` may change from a 44px rail to 0px; they do not plan to touch the list items, a toolbar below `.list-head`, or `viewer/pages/threads.html`. Our feature adds a search/sort toolbar below `.list-head` in `threads.html` and `thread.html` (hidden when `.list-collapsed` is active).
 - **Options:** Keep the plan as it is (leave `#list-collapse` and `.list-head` untouched, place our search/sort toolbar below `.list-head`, and hide it cleanly under `.list-collapsed`), or leave desktop thread-page sidebar changes out for a follow-up.
@@ -52,6 +47,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 4 | Search matches case-insensitively with space-separated AND terms across project display name (including path/machine disambiguator), thread title, lead name, and displayed status/badges (plus natural aliases such as `reviewing` → `Review`, `needs you`, `stub`, `ready`, `waiting`, `package`, `archived`, `handed off`). Matching a project name shows all threads in that project. | Covers Collin's request to search by projects, threads, and statuses like reviewing/verifying without requiring exact capitalization or exact internal badge text. | defaulted |
 | 5 | Personal Assistant stays pinned at top when search is empty and is filtered like other rows during search; Project Lead rows live inside their project group so they collapse with the project and appear when the project or `lead` matches search. Package groups match if the package header or any member title/state matches and temporarily expand during search. | Keeps special rows predictable with collapsible groups and search. | defaulted |
 | 6 | Collapsed project headers show a chevron (`▸`/`▾`), thread count, and an amber indicator dot when any hidden thread inside has open "needs you" items. | Matches existing package toggle convention and ensures collapsed projects never silently hide items waiting on Collin. | defaulted |
+| 7 | Overlap with 20249d3ec2f6: Keep status search in this plan (matching displayed status labels in `viewer/pages/threads.js` plus natural aliases like `reviewing`), while `20249d3ec2f6` (Reliable thread status) was unifying server-side status computation and sidebar status display. (overlap card 88467b1d-a6fe-4df3-a979-00023845aa9c) | Collin chose to keep the plan as it is; filtering on displayed status strings stays independent of how statuses are computed. | user |
 
 ## Spec
 
