@@ -31,6 +31,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 4 | Carry the task list directly in an optional `tasks` array on `stage: build` (or absent `stage`) `progress` cards, posted by the sub-lead on each build progress update (and optional for small fixes). | Keeps progress cards self-contained across local, remote, archived, and small-fix threads without Markdown parsing of `PLAN.md`; cards without `tasks` render unchanged. | user |
 | 5 | Each task row displays its task id, short title, and full status (`done`, `in_progress`, `pending` shown as Waiting, or `blocked`). | Gives clear visibility into finished, active, waiting, and blocked tasks on one compact row per task. | user |
 | 6 | Agreed v2 mockups (`docs/plans/progress-task-dropdown/artifacts/mockup-desktop-v2.html` and `docs/plans/progress-task-dropdown/artifacts/mockup-phone-v2.html`): arrow-only chevron toggle with an invisible 44×44 px hit area (no bordered button chrome), clicking around the arrow or summary header expands/collapses. | Matches Collin's feedback on v1 ("no need for a actual button literally just the small arrow is fine and clicking around there will expand. everything else looks fine"). | user |
+| 7 | Supersedes Decision 2: use one shared page-level boolean (`progressOpen`, default `false`) for both the pinned card and the live chat copy, matching `ideaOpen` and `deferredOpen`. | `viewer/app/chat.js:169` filters out replaced singleton cards, so `#chat` only holds the live copy; a card-id map would snap the chat copy shut on every progress update. | review-round-1 |
+| 8 | Hub-side progress preservation in `viewer/app/cards.js`: when a lead posts a build `progress` card without `tasks` while the current pinned `progress` card is a build card with `tasks`, preserve the pin's `done`, `total`, `machines`, and `tasks` (taking only `choice_waiting` from the lead); when a sub-lead posts a build `progress` card with `choice_waiting: false` while an unanswered `question` card with `passes_on` or open `question` card exists and the previous build pin had `choice_waiting: true`, preserve `choice_waiting: true`. | Prevents lead `choice_waiting` reposts from rolling back sub-lead task statuses and prevents sub-lead task posts from clearing an active `choice_waiting` indicator. | review-round-1 |
 
 ## Spec
 
@@ -39,9 +41,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - `docs/plans/progress-task-dropdown/artifacts/mockup-desktop-v2.html` — Desktop (`1280×800`), building progress card in collapsed and expanded states with arrow-only chevron toggle and full task status rows.
 - `docs/plans/progress-task-dropdown/artifacts/mockup-phone-v2.html` — Phone (`390×844`), building progress card in collapsed and expanded states with arrow-only chevron toggle, wrapping summary, and full task status rows.
 
-### S1. `progress` card schema and validation
+### S1. `progress` card schema, validation, and hub preservation
 
-**Files:** `viewer/app/card.js`, `viewer/app/cards.js` (verify pass-through)
+**Files:** `viewer/app/card.js`, `viewer/app/cards.js`
 
 1. Extend `fields.progress` in `viewer/app/card.js` with an optional `tasks` field:
    - `tasks` may be `undefined`.
@@ -58,9 +60,13 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
      - Require `card.tasks.length === card.total`.
      - Require `card.tasks.filter((t) => t.status === 'done').length === card.done`.
      - If either fails, return `{ ok: false, reason: 'progress counts are invalid' }`.
-4. Hub storage and delivery (`viewer/app/cards.js`, `viewer/app/chat.js`):
+4. Hub storage and dual-writer preservation (`viewer/app/cards.js`, `viewer/app/chat.js`):
    - `tasks` is stored on the card record and returned verbatim on both `data.cards` and `data.pinned`.
    - Cards without `tasks` remain valid and unchanged.
+   - In `addCard(thread, card, meta)` (`viewer/app/cards.js`), when `card.kind === 'progress'` is a build card (`card.stage === undefined || card.stage === 'build'`) and the existing unreplaced `progress` pin (`old`) is also a build card (`old.stage === undefined || old.stage === 'build'`):
+     - Identify the poster's role from `meta.role` (or by looking up `meta.session` in `thread.sessions`).
+     - If the poster is a `lead` and `card.tasks === undefined` while `Array.isArray(old.tasks)`: carry forward `old.done`, `old.total`, `old.machines`, and `old.tasks` onto `record`, keeping `card.choice_waiting` from the lead's post. (This ensures toggling `choice_waiting` never rolls back newer sub-lead counts or task statuses.)
+     - If the poster is a `sub-lead` and `card.choice_waiting === false` while `old.choice_waiting === true` and `thread.cards` still has an unanswered, unretracted `question` card: preserve `record.choice_waiting = true`.
 
 **Validation:**
 ```bash
@@ -74,49 +80,52 @@ node --test viewer/test/app-hub.test.js
 1. **Eligibility:**
    - Only build-stage `progress` cards (`card.stage !== 'review' && card.stage !== 'verify'`) with `Array.isArray(card.tasks) && card.tasks.length > 0` render the dropdown toggle and task list.
    - Cards without `tasks` (older cards, small fixes without `tasks`, and all `review`/`verify` cards) render identically to today with no toggle button and no task list container.
-2. **State and signatures (`viewer/pages/thread.js`):**
-   - Add page-memory state beside `ideaOpen` and `deferredOpen`:
-     - `let progressPinOpen = false;` — open/closed state for the pinned building progress card. Because it is not keyed by card id, replacing the pinned `progress` card with a newer card during a build preserves the user's open/closed state across polls.
-     - `const progressChatOpen = {};` — per-card-id open/closed map for historical `progress` cards rendered in `#chat`, independent of `progressPinOpen`.
-   - Update `renderCard(card, opts)` to accept an optional `{ inPinned = false }` second argument; `renderPinned()` calls `renderCard(live, { inPinned: true })`, while chat rendering calls `renderCard(card)` (`inPinned: false`).
-   - Include `progressPinOpen` in `sync('pinned', ...)` dependencies.
-   - Include `card.kind === 'progress' ? Boolean(progressChatOpen[card.id]) : null` in `cardSig(card, pinned)` and `progressChatOpen` in `chatSig` so toggling a chat copy redraws only that card without resetting selection or scrolling.
-   - When toggling `progressPinOpen`, set `sigs.pinned = null; render();`. When toggling `progressChatOpen[card.id]`, call `render();` (which updates `chatSig` and reconciles only that card).
-3. **DOM structure and interaction (`viewer/pages/thread.js`, `viewer/pages/thread.css`):**
-   - Match the agreed v2 mockups (`mockup-desktop-v2.html` and `mockup-phone-v2.html`).
+2. **State, signatures, focus, and scroll (`viewer/pages/thread.js`):**
+   - Add one shared page-memory flag beside `ideaOpen` and `deferredOpen`:
+     - `let progressOpen = false;` — controls the open/closed state of the live build `progress` card in both `#pinned` and `#chat` (matching `ideaOpen` and `deferredOpen`). Because it is not keyed by card id, replacing the singleton `progress` card during a build preserves the expanded/collapsed state across polls.
+   - Pass `{ inPinned = false }` from `renderPinned()` (`renderCard(live, { inPinned: true })`) only so the pinned copy and the live chat copy assign distinct, non-colliding `id` attributes to their `<ul class="progress-tasks">` elements (`progress-tasks-pin` in `#pinned`, `progress-tasks-chat-${card.id}` in `#chat`, never `data-chat-id`).
+   - Include `progressOpen` in `sync('pinned', ...)` dependencies, in `cardSig(card, pinned)` (`card.kind === 'progress' ? progressOpen : null`), and in `chatSig`.
+   - **Scroll preservation:**
+     - In `renderPinned()`, save `const prevList = pinnedEl.querySelector('.pin-list'); const prevScrollTop = prevList ? prevList.scrollTop : 0;` before clearing `pinnedEl`, and restore `list.scrollTop = prevScrollTop;` after appending the new `.pin-list`.
+     - When toggling `progressOpen`, avoid forcing a jump to the bottom of `#chat`: only auto-scroll to `document.body.scrollHeight` in `render()` when chat content changed from poll/message updates rather than a local `progressOpen` toggle (e.g. track a `skipAutoScroll` flag during a `progressOpen` toggle so `restorePlace(place)` keeps the user's viewport position).
+   - **Focus preservation:**
+     - When a user activates `.progress-toggle` via keyboard (or when `.progress-toggle` was `document.activeElement`), remember whether the toggle was inside `#pinned` or `#chat` and re-focus the re-rendered `.progress-toggle` in that same container right after `render()`.
+3. **DOM structure and styling (`viewer/pages/thread.js`, `viewer/pages/thread.css`):**
+   - Match the agreed v2 mockups (`mockup-desktop-v2.html` and `mockup-phone-v2.html`), with one deliberate addition agreed in Q2 (Decision 5): each task row includes a compact monospace `.progress-task-id` prefix before the task title.
    - Inside `.card-progress`:
-     - When `hasTasks` is true, add class `.has-tasks` (and `.is-open` when expanded) on `.card-progress`, switching `.card-progress` to a vertical flex column (`flex-direction: column; align-items: stretch; gap: 0;`) with `.progress-head` holding the summary row (`display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;`) so cards without tasks keep their exact existing flat flex layout.
-     - `.progress-head` contains the existing summary elements (`.dotmark.blue`, `.progress-label`, `.segs` when `total <= 24`, `.progress-text`, `.grow`, optional `.choice-pill`) plus an arrow-only toggle `<button type="button" class="progress-toggle">` containing an inline chevron SVG.
-     - `.progress-toggle` has no visible border or button fill (`background: transparent; border: 0;`), a `44×44px` invisible hit area (using negative margin or compact alignment so the collapsed bar height stays compact as in v2 mockups), a clear `:focus-visible` outline, `aria-expanded="true|false"`, `aria-label` (`'Hide build tasks'` when open, `'Show build tasks'` when closed), and `aria-controls` pointing to the task list element's id (using `data-chat-id` or scoped id so pinned and chat copies never collide on DOM `id`).
-     - Clicking `.progress-toggle` toggles the dropdown. Clicking elsewhere on `.progress-head` (outside interactive controls) also toggles the dropdown so tapping around the arrow expands/collapses comfortably on mobile without double-toggling.
-     - When open, render `<ul class="progress-tasks" role="list">` below `.progress-head` separated by `1px solid var(--line)`. Each task is an `<li class="progress-task" data-task-id="..." data-status="...">` with:
+     - When `hasTasks` is true, add class `.has-tasks` (and `.is-open` when `progressOpen` is true) on `.card-progress`, switching `.card-progress` to a vertical flex column (`flex-direction: column; align-items: stretch; gap: 0;`) with `.progress-head` holding the summary row (`display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;`) so cards without tasks keep their exact existing flat flex layout.
+     - `.progress-head` contains the existing summary elements (`.dotmark.blue`, `.progress-label`, `.segs` when `total <= 24`, `.progress-text`, `.grow`, optional `.choice-pill`) plus an arrow-only toggle `<button type="button" class="progress-toggle">` containing an inline chevron SVG that rotates when expanded.
+     - `.progress-toggle` has no visible border or button fill (`background: transparent; border: 0;`), an invisible `44×44px` hit area (keeping the collapsed bar height compact as in the v2 mockups), a clear `:focus-visible` outline, `aria-expanded="true|false"`, `aria-label` (`'Hide build tasks'` when open, `'Show build tasks'` when closed), and `aria-controls` pointing to that copy's persistent `<ul class="progress-tasks">` id (`progress-tasks-pin` or `progress-tasks-chat-${card.id}`).
+     - Clicking `.progress-toggle` toggles `progressOpen`. Clicking elsewhere on `.progress-head` (when `!e.target.closest('button')`) also toggles `progressOpen`, so clicking around the arrow expands/collapses comfortably without double-toggling.
+     - Always render `<ul class="progress-tasks" id="..." role="list">` inside `.card-progress.has-tasks`, with `hidden = !progressOpen` (and CSS `.progress-tasks[hidden] { display: none; }`) so `aria-controls` always points to a live DOM element.
+     - When visible, `.progress-tasks` is separated from `.progress-head` by `1px solid var(--line)`. Each task is an `<li class="progress-task" data-task-id="..." data-status="...">` with:
        - Status indicator icon/dot (`.progress-task-icon`, `aria-hidden="true"`): checkmark for `done` (`--good`), filled dot for `in_progress` (`--accent-vis`), hollow ring/dot for `pending` (`--dim`), warning/alert mark for `blocked` (`--warn` or `--bad-text`).
        - Monospace task id (`.progress-task-id`, `textContent = task.id`).
        - Task title (`.progress-task-title`, `textContent = task.title`, wrapping cleanly with `overflow-wrap: anywhere` and no horizontal overflow).
        - Status label (`.progress-task-status`): `'Done'` (`done`), `'In progress'` (`in_progress`), `'Waiting'` (`pending`), `'Blocked'` (`blocked`), styled per status tone using theme CSS variables so both dark and light themes maintain readable contrast.
-     - When collapsed, `.progress-tasks` is omitted (or `hidden`), keeping the collapsed bar height compact.
    - Folded pin strip (`pinLabel(card)`): unchanged (`Building D of T` plus `: choice for you` when `choice_waiting`).
-   - `.pin-list` already caps height at `calc(40dvh - var(--dead-h, 0px))` with `overflow: auto;`, so long expanded task lists scroll cleanly inside the pinned strip without covering the chat.
+   - `.pin-list` keeps its `max-height: calc(40dvh - var(--dead-h, 0px)); overflow: auto;` cap so long expanded task lists scroll cleanly inside the pinned strip.
 
 **Validation:**
 ```bash
-npx --prefix viewer playwright test viewer/test/app-threads.spec.js
+npm --prefix viewer run test:browser -- app-threads.spec.js
 ```
 
 ### S3. Protocol and user guide updates
 
-**Files:** `protocol/app/cards.md`, `protocol/app/sub-lead.md`, `protocol/app/lead.md`, `docs/guide/cards.md`
+**Files:** `protocol/app/cards.md`, `protocol/app/sub-lead.md`, `protocol/app/lead.md`, `docs/guide/cards.md`, `docs/guide/README.md` (verify index)
 
 1. `protocol/app/cards.md` (under `### progress`):
-   - Add `tasks` row to the field table: `array of {id, title, status}`, optional, `build` stage only (forbidden for `review` and `verify`). Document item constraints (`id` <= 40 chars unique, `title` <= 200 chars single-line, `status` in `pending | in_progress | done | blocked`, 1–100 items) and count consistency (`tasks.length === total` and `done` tasks equal `done`).
+   - Add `tasks` row to the field table: `array of {id, title, status}`, optional, `build` stage only (forbidden for `review` and `verify`). Document item constraints (`id` <= 40 chars unique, `title` <= 200 chars single-line, `status` in `pending | in_progress | done | blocked`, 1–100 items; omit `tasks` if a build ever exceeds 100 tasks) and count consistency (`tasks.length === total` and `done` tasks equal `done`).
    - Note that the thread UI shows an expandable task dropdown on build progress cards when `tasks` is present.
 2. `protocol/app/sub-lead.md`:
-   - Update the `progress` posting instructions (under "While workers run" and "A finished worker is a claim") so that whenever the sub-lead posts a `build` `progress` card (on dispatch, acceptance, or when a task becomes blocked), it includes `tasks` reflecting every row of `PLAN.md`'s Implementation Tasks (`id` such as `T1`, short single-line `title`, and current `status`: `pending`, `in_progress`, `done`, or `blocked`).
+   - Under "While workers run" and "A finished worker is a claim": when posting a `build` `progress` card on dispatch or acceptance, include `tasks` reflecting every row of `PLAN.md`'s Implementation Tasks (`id` such as `T1`, short single-line `title`, and current `status`: `pending`, `in_progress`, `done`, or `blocked`), deriving `done` and `total` from that snapshot. (Keep existing dispatch and acceptance triggers; no new posting trigger is added.)
+   - Under step 3 ("Resuming"): after reconciling `Implementation Tasks`, `Prior Work`, and live sessions from `wc.js session list`, retain completed task rows (keeping their ids and `status: 'done'`) alongside active (`in_progress`) and remaining (`pending`) tasks, derive `done` and `total` from that reconciled snapshot, and post a refreshed `build` `progress` card so the pin reflects the recovered build state immediately.
 3. `protocol/app/lead.md`:
-   - In step 7 (item 3), clarify that re-posting the sub-lead's last `progress` card with `choice_waiting: true`/`false` keeps its `tasks` array intact.
-4. `docs/guide/cards.md`:
-   - Under `### What does choice for you mean on the progress line?`, add one concise sentence explaining that during a build you can expand the progress card to see the task list and which tasks are done, in progress, waiting, or blocked.
-   - Update the `Source:` line references below that section so they point at the exact lines in `protocol/app/cards.md` after editing.
+   - In step 7 (item 3), note that when re-posting `progress` with `choice_waiting: true`/`false` during a sub-lead build, the lead omits `tasks` (the hub carries forward the sub-lead's latest counts, machines, and `tasks`).
+4. `docs/guide/cards.md` and `docs/guide/README.md`:
+   - Under `### What does choice for you mean on the progress line?` (keeping the heading and anchor unchanged so `docs/guide/README.md` remains accurate; update `docs/guide/README.md` only if any heading changes), add one concise sentence explaining that during a build you can expand the progress card to see the task list and which tasks are done, in progress, waiting, or blocked.
+   - Refresh every `Source:` line reference in `docs/guide/cards.md` (including the first "Cards and decisions" answer and the progress answer) and any other `docs/guide/` file that cites line numbers in `protocol/app/cards.md` shifted by the `tasks` documentation.
 
 ### S4. Unit and browser tests
 
@@ -126,17 +135,22 @@ npx --prefix viewer playwright test viewer/test/app-threads.spec.js
    - Accept a valid `build` `progress` card with `tasks` covering all four statuses (`done`, `in_progress`, `pending`, `blocked`) and verify `tasks` persists in hub card storage and chat/pinned responses.
    - Accept a `build` `progress` card without `tasks`.
    - Reject: `tasks` on `review` or `verify` stage; empty `tasks: []`; invalid task `status`; duplicate task `id`; multiline `title`; unknown key on a task item; `tasks.length !== total`; count of `done` tasks `!== done`.
+   - Dual-writer preservation:
+     - Sub-lead posts build `progress` with `tasks` (`1 of 2 done`); lead posts build `progress` with `choice_waiting: true` and no `tasks` (even with stale counts `0 of 2`) → stored pin retains sub-lead's `1 of 2` and `tasks` with `choice_waiting: true`.
+     - Sub-lead posts updated build `progress` (`2 of 2 done`, `choice_waiting: false`) while an open `question` card exists → stored pin updates `tasks` and `done: 2` while preserving `choice_waiting: true`.
+     - Once the question is answered, lead posts `choice_waiting: false` without `tasks` → stored pin keeps `2 of 2` and `tasks` with `choice_waiting: false`.
 2. `viewer/test/app-threads.spec.js` (runs in both Chromium and Firefox via `viewer/test/firefox-specs.js`):
-   - Render a build `progress` card with `tasks`: verify it starts collapsed (`aria-expanded="false"`), expands when clicking the arrow toggle or summary row, displays each task's id, title, and status label (`Done`, `In progress`, `Waiting`, `Blocked`), and collapses again.
-   - Post a replacement build `progress` card (new id, updated task statuses and `done` count) while the pinned dropdown is open: verify the pinned card updates its task statuses and stays expanded.
-   - Verify a historical build `progress` card in `#chat` expands/collapses independently of the pinned card.
+   - Render a build `progress` card with `tasks`: verify it starts collapsed (`aria-expanded="false"`, `.progress-tasks` hidden), expands when clicking the arrow toggle or summary row, displays each task's id, title, and status label (`Done`, `In progress`, `Waiting`, `Blocked`), and collapses again.
+   - Verify keyboard activation (Enter/Space on `.progress-toggle`) toggles the dropdown and keeps focus on `.progress-toggle`, and that pinned and chat copies have distinct `aria-controls` / list `id` values.
+   - Post a replacement build `progress` card (new id, updated task statuses and `done` count) while the dropdown is open: verify the pinned card updates its task statuses, stays expanded, and preserves `.pin-list` `scrollTop` when scrolled.
+   - Verify toggling the chat copy does not force-scroll the window away from the card.
    - Verify build `progress` cards without `tasks` and `review`/`verify` cards render without a `.progress-toggle` button.
-   - On a phone viewport (`390×844`), verify the expanded building progress card has no horizontal overflow (`scrollWidth <= clientWidth`).
+   - On a phone viewport (`390×844`) and in both dark and light themes (`data-theme="light"`), verify the expanded building progress card has no horizontal overflow (`scrollWidth <= clientWidth`) and renders visibly with readable computed colors.
 
 **Validation:**
 ```bash
 node --test viewer/test/app-hub.test.js
-npx --prefix viewer playwright test viewer/test/app-threads.spec.js
+npm --prefix viewer run test:browser -- app-threads.spec.js
 ```
 
 ### Non-goals
@@ -149,6 +163,7 @@ npx --prefix viewer playwright test viewer/test/app-threads.spec.js
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| A build exceeding 100 tasks cannot carry `tasks` in `progress` (capped at 100 items in `card.js`). | Rare path (`realism.md`): normal builds have 2–12 tasks, not >100; `protocol/app/cards.md` notes omitting `tasks` if a build ever exceeds 100 so counts still publish cleanly. | review-round-1 |
 
 ## Check Once Built
 
@@ -159,7 +174,34 @@ npx --prefix viewer playwright test viewer/test/app-threads.spec.js
 
 ### Round 1 — 2026-12-01
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round N-1:** n/a (first round — whole Spec in scope)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | Replaced `progress` cards are filtered out by `viewer/app/chat.js:169`; `progressChatOpen` keyed by card id would snap the live chat copy shut on every update, and the "historical card" test cannot be set up. | upheld | Superseded Decision 2 with Decision 7: one shared `progressOpen` boolean matching `ideaOpen`/`deferredOpen`; updated S2 and S4. |
+| intent | minor | Task row `.progress-task-id` is not shown in v2 mockups; Spec should explicitly state it is an intentional addition per Q2. | upheld | Clarified in S2.3 that `.progress-task-id` is an intentional addition over the v2 mockups per Decision 5 (Q2). |
+| intent | minor | S3.2 added a new sub-lead posting trigger ("or when a task becomes blocked") beyond dispatch and acceptance. | upheld | Removed the extra posting trigger in S3.2; kept existing dispatch and acceptance triggers. |
+| intent | minor | No test checks light theme despite IDEA's dark/light theme constraint. | upheld | Added light-theme visibility/overflow check to S4.2. |
+| mechanics | major | Two writers (`lead` and `sub-lead`) share the `progress` pin; lead `choice_waiting` reposts can roll back `tasks`/counts and sub-lead posts can clear `choice_waiting`. | upheld | Added Decision 8 and S1.4 hub-side preservation in `viewer/app/cards.js`, updated S3.3 (`lead.md`) and S4.1 unit tests. |
+| mechanics | major | S3 lacked a sub-lead restart/resuming rule (`sub-lead.md:59`) to retain completed rows and republish a reconciled `tasks` snapshot. | upheld | Added resuming reconciliation and `progress` republish rule in S3.2. |
+| mechanics | minor | Toggling chat copy via `render()` can trigger near-bottom auto-scroll (`thread.js:2186`), and `renderPinned()` recreates `.pin-list` resetting `scrollTop`. | upheld | Added `.pin-list` `scrollTop` preservation and local-toggle auto-scroll guard in S2.2, plus tests in S4.2. |
+| mechanics | minor | Redraw drops keyboard focus from `.progress-toggle`; omitting collapsed list breaks `aria-controls`; `data-chat-id` can collide between copies. | upheld | Always render `<ul class="progress-tasks">` with `hidden`, use distinct ids (`progress-tasks-pin` / `progress-tasks-chat-${card.id}`), and restore focus on `.progress-toggle` in S2.2/S2.3; added test in S4.2. |
+| mechanics | minor | Playwright command `npx --prefix viewer playwright test viewer/test/app-threads.spec.js` misses `viewer/playwright.config.js`. | upheld | Switched S2 and S4 validation commands to `npm --prefix viewer run test:browser -- app-threads.spec.js`. |
+| mechanics | minor | S3 omitted `docs/guide/README.md` check and refreshing all shifted `Source:` lines in `docs/guide/cards.md`. | upheld | Updated S3.4 to verify `docs/guide/README.md` and refresh all shifted `Source:` references in `docs/guide/cards.md` and any other guide file citing `protocol/app/cards.md`. |
+| mechanics | minor | Rare path: builds with >100 tasks exceed S1's 100-item cap while truncation fails `tasks.length === total`. | accepted-risk | Recorded in Accepted Risks (`review-round-1`) and noted in S3.1 (`cards.md`) to omit `tasks` if a build ever exceeds 100 tasks. |
+
+### Round 2 — 2026-12-01
+
+**Changed since Round 1:**
+- Replaced per-card `progressChatOpen` with one shared `progressOpen` boolean (Decision 7, S2, S4).
+- Added hub-side dual-writer preservation in `viewer/app/cards.js` for `tasks`/counts on lead `choice_waiting` reposts and `choice_waiting` on sub-lead posts while a question is open (Decision 8, S1.4, S3.3, S4.1).
+- Added sub-lead resuming reconciliation rule for `tasks` snapshots in `protocol/app/sub-lead.md` and removed the extra blocked-task posting trigger (S3.2).
+- Added `.pin-list` scroll preservation, chat toggle scroll guard, keyboard focus preservation, persistent `hidden` task list for `aria-controls`, and distinct pinned/chat list IDs (S2.2, S2.3, S4.2).
+- Clarified `.progress-task-id` as an intentional addition over v2 mockups (S2.3).
+- Added light-theme browser test (S4.2), fixed Playwright validation command to `npm --prefix viewer run test:browser -- app-threads.spec.js` (S2, S4), and expanded guide `Source:` refresh and `docs/guide/README.md` verification (S3.4).
+- Recorded >100-task cap as a rare-path Accepted Risk (`review-round-1`) with omit-`tasks` note in `cards.md`.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -178,3 +220,4 @@ npx --prefix viewer playwright test viewer/test/app-threads.spec.js
 
 - 2026-12-01: `IDEA.md` confirmed (`mode: thorough`). `session leads` checked; no active overlapping threads. Designer started (`design-1`).
 - 2026-12-01: Q1 (`Sent in the progress card`), Q2 (`Task name + full status`), and Q3 (`mockup-desktop-v2.html` and `mockup-phone-v2.html`) settled. Designer stopped. Pre-review `session leads` checked; no overlaps. Spec written and moved to `ready-for-review`.
+- 2026-12-01: Round 1 review completed (10 counted findings resolved, 1 rare-path Accepted Risk). Starting Round 2 review.
