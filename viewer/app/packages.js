@@ -133,7 +133,7 @@ async function dispatch(hub, input) {
       member = await hub.thread(member.id);
       if (member.archived) throw appError(409, 'this thread is archived');
       if (member.sessions.length) throw appError(422, 'already open');
-      await require('./threads.js').openStub(hub, member.id);
+      await require('./threads.js').openStub(hub, member.id, { _lane: 'up_next' });
     });
     return { thread: member.id };
   });

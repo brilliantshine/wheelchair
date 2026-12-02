@@ -83,6 +83,19 @@ async function handle(hub, request, response, url, machineAuthenticated) {
   }
   const write = ['POST', 'PUT', 'DELETE'].includes(request.method);
   const body = write ? await readBody(request) : {};
+  if (bits[0] === 'boards') {
+    const boards = require('./boards.js');
+    if (bits.length === 1 && request.method === 'GET') return send(response, 200, await boards.getBoard(hub, { machine: url.searchParams.get('machine'), project: url.searchParams.get('project') }));
+    if (bits[1] === 'groups' && bits.length === 2 && request.method === 'POST') return send(response, 201, await boards.createGroup(hub, body));
+    if (bits[1] === 'groups' && bits.length === 3 && request.method === 'PUT') return send(response, 200, await boards.renameGroup(hub, { ...body, groupRef: decodeURIComponent(bits[2]) }));
+    if (bits[1] === 'groups' && bits.length === 3 && request.method === 'DELETE') return send(response, 200, await boards.deleteGroup(hub, { machine: url.searchParams.get('machine') || body?.machine, project: url.searchParams.get('project') || body?.project, groupRef: decodeURIComponent(bits[2]) }));
+    if (bits[1] === 'items' && bits.length === 3 && request.method === 'PUT') {
+      const { machine, project, lane, group } = body;
+      const move = { thread: decodeURIComponent(bits[2]), ...(Object.hasOwn(body, 'lane') ? { lane } : {}), ...(Object.hasOwn(body, 'group') ? { group } : {}) };
+      const result = await boards.moveItems(hub, { machine, project, moves: [move] });
+      return send(response, 200, result.updated[0]);
+    }
+  }
   if (request.method === 'POST' && bits.length === 2 && bits[0] === 'project-tools' &&
       ['read', 'save', 'remove-key', 'key-status', 'unity-prep', 'builtin-prep', 'windows-status'].includes(bits[1])) {
     if (!body || typeof body.path !== 'string') return send(response, 400, { error: 'path is required' });
@@ -884,7 +897,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, { threads, revoke_notices });
   }
   if (bits.length === 1 && request.method === 'POST') {
-    const { _assistant_title, ...browserInput } = body;
+    const { _assistant_title, _initial_lane, ...browserInput } = body;
     const thread = await hub.createThread(browserInput);
     return send(response, 201, { ...thread, sessions: thread.sessions.map(publicSession) });
   }
@@ -1088,7 +1101,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (request.method === 'POST' && bits[2] === 'open') {
     if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
-    const result = await hub.openStub(id, body);
+    const result = await hub.openStub(id, { start_now: body?.start_now });
     const clean = (thread) => ({ ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), sessions: thread.sessions.map(publicSession) });
     return send(response, 200, result.waiting ? { ...result, thread: clean(result.thread) } : clean(result));
   }
