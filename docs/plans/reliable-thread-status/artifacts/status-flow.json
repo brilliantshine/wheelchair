@@ -1,0 +1,26 @@
+{
+  "form": "before-after",
+  "explanation": "How thread status moves through Verified, Done, and Merged across the sidebar, thread page, Projects, and Agents before and after this change.",
+  "before": {
+    "title": "Before",
+    "items": [
+      "Planned builds jump from Verifying straight to Done as soon as PLAN.md is set to done—before push or PR checks finish.",
+      "Planned builds never show Verified in the sidebar (only small fixes do).",
+      "Pinned progress bar stays stuck on Verified or Building forever after Done and Merged.",
+      "Merged standalone threads stay on Done and turn amber as 'Done · needs you' until the merged card is dismissed.",
+      "Fixes after Done stay stuck on Done while editing and re-verifying.",
+      "Sidebar fetches /features separately and blanks out planned stages on a failed refresh; thread header has no status badge."
+    ]
+  },
+  "after": {
+    "title": "After",
+    "items": [
+      "One server-side status resolver drives the sidebar, thread header, Projects, Agents, and package roadmap.",
+      "Both planned builds and small fixes show Verified once checks pass and stay Verified through PR checks until the Done card lands (skip mode stays Building until Done).",
+      "The pinned progress bar clears automatically when Done or Merged lands, and the thread header shows the live status badge.",
+      "Merged threads show Merged (green) everywhere and never flag as 'needs you'.",
+      "After-done fixes on an open PR show Building, Verifying, and Verified again until the new Done card lands.",
+      "Sidebar reads status directly from the thread list with an out-of-order guard, preserving archived stages and pulsing while any agent is active."
+    ]
+  }
+}
