@@ -60,8 +60,7 @@
   let sigs = {};
   let ideaOpen = false;
   let deferredOpen = false;
-  let progressOpen = false;
-  const chatProgressOpen = {};
+  let progressOpen = false, chatProgressOpen = {};
   // Whether the pinned strip is folded to one line. A per-viewer convenience, so it lives in
   // this browser only; storage that throws (private window, blocked site data) just means open.
   const PINS_KEY = 'wheelchair.pinsFolded';
@@ -1663,10 +1662,8 @@
         box.classList.toggle('amber', Boolean(card.choice_waiting));
         const staged = card.stage === 'review' || card.stage === 'verify';
         const hasTasks = !staged && Array.isArray(card.tasks) && card.tasks.length > 0;
-        const open = inPinned ? progressOpen : Boolean(chatProgressOpen[card.id]);
-        const listId = inPinned ? 'progress-tasks-pin' : 'progress-tasks-chat-' + card.id;
         const summary = hasTasks ? el('div', 'progress-head') : box;
-        if (hasTasks) box.classList.add('has-tasks', ...(open ? ['is-open'] : []));
+        const open = inPinned ? progressOpen : Boolean(chatProgressOpen[card.id]); if (hasTasks) box.classList.add('has-tasks', ...(open ? ['is-open'] : []));
         summary.appendChild(el('span', 'dotmark blue'));
         const words = staged ? progressWords(card) : null;
         summary.appendChild(el('strong', 'progress-label', staged ? words.label : 'Building'));
@@ -1683,24 +1680,19 @@
         if (card.choice_waiting) summary.appendChild(el('span', 'ready-no choice-pill', 'choice for you'));
         if (hasTasks) {
           const toggleProgress = () => {
-            const findToggle = () => inPinned
-              ? pinnedEl.querySelector('.progress-toggle')
-              : chatEl.querySelector('[data-key="card:' + CSS.escape(card.id) + '"] .progress-toggle');
-            const focused = document.activeElement === findToggle();
-            if (inPinned) progressOpen = !progressOpen;
-            else chatProgressOpen[card.id] = !chatProgressOpen[card.id];
-            render();
-            if (focused) findToggle()?.focus({ preventScroll: true });
+            const find = () => inPinned ? pinnedEl.querySelector('.progress-toggle') : chatEl.querySelector('[data-key="card:' + CSS.escape(card.id) + '"] .progress-toggle');
+            const focused = document.activeElement === find();
+            if (inPinned) progressOpen = !progressOpen; else chatProgressOpen[card.id] = !chatProgressOpen[card.id];
+            render({ keepPlace: !inPinned }); if (focused) find()?.focus({ preventScroll: true });
           };
           const toggle = button('', 'progress-toggle', toggleProgress);
           toggle.setAttribute('aria-expanded', String(open));
           toggle.setAttribute('aria-label', open ? 'Hide build tasks' : 'Show build tasks');
-          toggle.setAttribute('aria-controls', listId);
+          const listId = inPinned ? 'progress-tasks-pin' : 'progress-tasks-chat-' + card.id; toggle.setAttribute('aria-controls', listId);
           toggle.appendChild(icon('M6 9l6 6 6-6', 16));
           summary.appendChild(toggle);
           summary.addEventListener('click', (e) => { if (!e.target.closest('button')) toggleProgress(); });
-          box.appendChild(summary);
-          const list = el('ul', 'progress-tasks'); list.id = listId;
+          box.appendChild(summary); const list = el('ul', 'progress-tasks'); list.id = listId;
           list.setAttribute('role', 'list'); list.hidden = !open;
           const labels = { done: 'Done', in_progress: 'In progress', pending: 'Waiting', blocked: 'Blocked' };
           const marks = { done: '✓', in_progress: '●', pending: '○', blocked: '!' };
@@ -2228,7 +2220,7 @@
     return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded]);
   }
 
-  function render() {
+  function render({ keepPlace = false } = {}) {
     if (!data) return;
     // Recorded before the banners and pins above the chat change, so the chat can be put back.
     const place = chatPlace();
@@ -2275,7 +2267,7 @@
     placeIds();
     if (special(t)) rememberSeen();
     if (window.WCAside && !special(t)) window.WCAside.update(data, changed);
-    if (changed && nearBottom) window.scrollTo(0, document.body.scrollHeight);
+    if (changed && nearBottom && !keepPlace) window.scrollTo(0, document.body.scrollHeight);
     else restorePlace(place);
     // Spot-comment buttons follow the composer's eligibility in place (never part of a card's signature).
     const sendOk = canSendNow();

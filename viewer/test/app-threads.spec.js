@@ -479,6 +479,9 @@ for (const [label, size] of SIZES) {
       await expect(chatToggle).toHaveAttribute('aria-expanded', 'true');
       await expect(chatList).toBeVisible();
       await expect(list).toBeHidden();
+      const box = await chatToggle.boundingBox();
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize().height);
       await chatToggle.focus(); await page.keyboard.press('Enter');
       await expect(chatToggle).toBeFocused();
       await expect(chatList).toBeHidden();
