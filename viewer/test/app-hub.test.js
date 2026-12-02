@@ -2208,8 +2208,9 @@ test('retract validates targets, removes pins and refuses stale presses', async 
   const { retractable } = require('../app/card.js');
   assert.equal(validate('retract', { card: 'x', note: 'one\ntwo' }, 'lead').ok, false);
   assert.equal(validate('retract', { card: 'x', note: 'No longer needed' }, 'worker').ok, false);
+  assert.equal(retractable({ cards: [{ id: 'p', kind: 'progress' }] }, 'p').ok, true);
   const targets = { cards: [{ id: 'x', kind: 'idea' }, { id: 's', kind: 'needs', system: true }, { id: 'a', kind: 'question', answered: true }, { id: 'r', kind: 'offer', replaced: true }] };
-  for (const [id, reason] of [['x', 'only a question, offer, approval, needs, sudo, command, deferred, reach or permit card can be retracted'], ['s', 'a system needs card closes itself'], ['a', 'card is already answered'], ['r', 'no such card in this thread']]) assert.equal(retractable(targets, id).reason, reason);
+  for (const [id, reason] of [['x', 'only a question, offer, approval, needs, sudo, command, deferred, reach, permit or progress card can be retracted'], ['s', 'a system needs card closes itself'], ['a', 'card is already answered'], ['r', 'no such card in this thread']]) assert.equal(retractable(targets, id).reason, reason);
   await withContext(async (context) => {
     const made = await thread(context); const other = await thread(context); const lead = made.sessions[0].name;
     const foreign = await openNeed(context, other);
@@ -2468,4 +2469,72 @@ test('only researcher reports route to a live replacement starter', async () => 
       assert.ok(recipient.queue.some(q => q.text === `[wc:from ${target.name}] result: Routed findings.`));
     });
   }
+});
+
+test('status reads cache archived branches and never read remote worktrees', async () => {
+  const views = require('../app/views.js');
+  const dir = await makeTemp('status-branch-');
+  execFileSync('git', ['init', '-q', dir]);
+  execFileSync('git', ['-C', dir, 'config', 'user.email', 'test@example.com']);
+  execFileSync('git', ['-C', dir, 'config', 'user.name', 'Test']);
+  await fs.mkdir(path.join(dir, 'docs/plans/example'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'docs/plans/example/PLAN.md'), 'status: verifying\n');
+  execFileSync('git', ['-C', dir, 'add', '.']);
+  execFileSync('git', ['-C', dir, 'commit', '-qm', 'plan']);
+  const base = { id: 'a', archived: true, branch: 'HEAD', slug: 'example', project: dir };
+  assert.equal(await views.readStatus(base), 'verifying');
+  assert.equal(await views.readStatus({ ...base, multi_repo: { primary: 'one', repos: [{ alias: 'one', path: dir }, { alias: 'two', path: '/missing' }] } }), 'verifying');
+  let record = { ...base, slug: 'missing' }, saves = 0;
+  const hub = { withThread: async (id, fn) => fn(), thread: async () => record, save: async () => { saves++; } };
+  assert.equal(await views.currentStatus(hub, Object.freeze({ ...record })), null);
+  assert.equal(record.last_status, '');
+  assert.equal(await views.currentStatus(hub, Object.freeze({ ...record })), null);
+  assert.equal(saves, 1);
+  assert.equal(await views.readStatus({ ...base, worktree: '/missing', last_status: 'planning' }, { isRemote: true }), 'planning');
+});
+
+test('locked status reads update a mutable record from a frozen snapshot', async () => {
+  const views = require('../app/views.js');
+  const dir = await makeTemp('status-lock-');
+  await fs.mkdir(path.join(dir, 'docs/plans/example'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'docs/plans/example/PLAN.md'), 'status: verifying\n');
+  const record = { id: 'a', slug: 'example', worktree: dir, last_status: 'planning' };
+  let saves = 0;
+  const hub = { thread: async () => record, save: async () => { saves++; } };
+  assert.equal(await views.readStatusLocked(hub, Object.freeze({ ...record })), 'verifying');
+  assert.equal(record.last_status, 'verifying'); assert.equal(saves, 1);
+});
+
+test('chat refreshes changed status and hides progress superseded by done', async () => {
+  await withContext(async context => {
+    const made = await thread(context);
+    const worktree = await makeTemp('chat-plan-');
+    await fs.mkdir(path.join(worktree, 'docs/plans/example'), { recursive: true });
+    await fs.writeFile(path.join(worktree, 'docs/plans/example/PLAN.md'), 'status: verifying\n');
+    const file = path.join(context.state, 'threads', `${made.id}.json`);
+    const data = JSON.parse(await fs.readFile(file));
+    const progress = { id: 'old-progress', kind: 'progress', created_at: '2020-01-01T00:00:00Z' };
+    data.slug = 'example'; data.worktree = worktree; data.last_status = 'planning';
+    data.cards.push(progress, { id: 'done', kind: 'done', created_at: '2021-01-01T00:00:00Z' });
+    data.pinned.progress = progress;
+    await fs.writeFile(file, JSON.stringify(data));
+    const chat = (await api(context, `/threads/${made.id}/chat`)).body;
+    assert.equal(chat.thread.status.key, 'done');
+    assert.equal(chat.thread.status.plan_status, 'verifying');
+    assert.equal(chat.pinned.some(c => c.kind === 'progress'), false);
+    assert.equal(JSON.parse(await fs.readFile(file)).last_status, 'verifying');
+  });
+});
+
+test('remote status reads use cached status without touching the local worktree', async () => {
+  const views = require('../app/views.js');
+  const thread = Object.freeze({ id: 'remote', machine: 'other', slug: 'example', worktree: '/not-local', last_status: 'verifying' });
+  const hub = { state: { machines: async () => ({}), resolveMachine: async () => null }, withThread: () => { throw new Error('remote status should not lock'); } };
+  const original = fs.readFile;
+  fs.readFile = async () => { throw new Error('local read'); };
+  try {
+    assert.equal(await views.readStatus(thread, { isRemote: true }), 'verifying');
+    assert.equal(await views.currentStatus(hub, thread), 'verifying');
+    assert.equal(await views.readStatusLocked(hub, thread), 'verifying');
+  } finally { fs.readFile = original; }
 });
