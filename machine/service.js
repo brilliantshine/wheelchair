@@ -1784,7 +1784,7 @@ class MachineService {
     }
     if (pending.length) {
       const bridge = this.win.archiveCheck(threadId);
-      return { pending: true, pending_sessions: [...new Set([...pending.map(session => session.name), ...bridge.pending])], stopped, committed: [], removed: [], kept: pending.map(session => ({ worktree: session.worktree, reason: session.end_reason })), aside_turns_stopped };
+      return { pending: true, pending_sessions: [...new Set([...pending.map(session => session.name), ...bridge.pending])], stopped, committed: [], removed: [], kept: pending.map(session => ({ worktree: session.worktree, reason: session.end_reason })), ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}) };
     }
     for (const session of sessions) {
       if (session.archived_pending || session.end_reason) continue;
@@ -1792,7 +1792,7 @@ class MachineService {
       stopped.push(session.name);
     }
     const bridge = this.win.archiveCheck(threadId);
-    if (bridge.pending.length) return { pending: true, pending_sessions: [...new Set(bridge.pending)], stopped, committed: [], removed: [], kept: [], aside_turns_stopped };
+    if (bridge.pending.length) return { pending: true, pending_sessions: [...new Set(bridge.pending)], stopped, committed: [], removed: [], kept: [], ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}) };
     const candidates = sessions.flatMap(session => session.repos
       ? Object.values(session.repos).map(member => ({ session, worktree: member.worktree, detached: session.role === 'verifier' }))
       : session.created_worktree && session.role !== 'verifier' ? [{ session, worktree: session.worktree, detached: false }] : []);
@@ -1871,7 +1871,7 @@ class MachineService {
     }
     const kept_uploads = [];
     for (const name of names) { try { if ((await fsp.lstat(path.join(this.stateDir, 'kept', threadId, name))).isFile()) kept_uploads.push(name); } catch (error) { if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error; } }
-    return { stopped, committed, removed, kept, kept_uploads, uploads_removed, aside_turns_stopped, ...(uploads_error ? { uploads_error } : {}) };
+    return { stopped, committed, removed, kept, kept_uploads, uploads_removed, ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}), ...(uploads_error ? { uploads_error } : {}) };
     } finally {
       this.archivingThreads.delete(threadId);
       await this.persistArchiveMarkers();

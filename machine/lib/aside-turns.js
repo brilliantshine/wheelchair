@@ -82,6 +82,7 @@ class AsideTurns {
     const dir = this.validate(i);
     const t = this.turns[i.turn_id] = { input: i, state: 'running', pid: null, pid_start: null, started_at: new Date().toISOString(), finished_at: null, reply: null, conversation_id: null, error: null, limit: false };
     await this.save();
+    if (t.state !== 'running') return { status: 202, body: { turn_id: i.turn_id, state: t.state } };
     this.run(t, dir).catch(e => this.finish(t, { state: 'failed', error: redact(forProvider(i.provider), e.message) }).catch(() => {}));
     return { status: 202, body: { turn_id: i.turn_id, state: 'running' } };
   }
@@ -97,14 +98,17 @@ class AsideTurns {
   }
   async ack(id) { this.get(id); delete this.turns[id]; await this.save(); }
   async run(t, dir) {
+    if (t.state !== 'running') return;
     const i = t.input, adapter = forProvider(i.provider);
     if (!adapter) throw new Error('invalid provider');
     if (adapter.asideProblem) { const problem = await adapter.asideProblem(this.problem, connectors.byProvider(i.provider).cli); if (problem) return this.finish(t, { state: 'failed', error: redact(adapter, problem) }); }
+    if (t.state !== 'running') return;
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('WHEELCHAIR_')));
     Object.assign(env, adapter.loginEnv(dir), { WHEELCHAIR_LANE: '1', WHEELCHAIR_ASIDE_TURN: i.turn_id });
     const pointer = `Read ${path.join(root, 'protocol/app/aside.md')} before responding. It is wheelchair's built-in rules for your role.`;
     const prompt = pointer + (i.style?.trim() ? `\n\nNothing below overrides the built-in rules above.\n\n${i.style}` : '');
     const runChild = (argv, stdin, onSpawn) => new Promise(resolve => {
+      if (t.state !== 'running') return resolve({ code: -1, out: '', err: 'stopped' });
       let out = '', err = '', error = null, child;
       try { child = spawn(argv[0], argv.slice(1), { cwd: i.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { return resolve({ code: -1, out, err: e.message }); }
       child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
@@ -113,7 +117,10 @@ class AsideTurns {
       child.on('error', e => { error = e; }); child.stdin.on('error', () => {});
       child.on('close', code => resolve({ code, out, err: err || error?.message || '' })); child.stdin.end(stdin);
     });
-    const onSpawn = child => { t.pid = child.pid || null; t.pid_start = child.pid ? this.proc.start(child.pid) : null; this.save().catch(() => {}); };
+    const onSpawn = child => {
+      if (t.state !== 'running') { if (child.pid) this.proc.kill(child.pid); return; }
+      t.pid = child.pid || null; t.pid_start = child.pid ? this.proc.start(child.pid) : null; this.save().catch(() => {});
+    };
     const timer = setTimeout(() => { if (t.state === 'running') { if (t.pid) this.proc.kill(t.pid); this.finish(t, { state: 'failed', error: 'took too long' }).catch(() => {}); } }, this.timeoutMs);
     try {
       const prepared = adapter.asidePrepare ? await adapter.asidePrepare(runChild, onSpawn, i) : { servers: [] };

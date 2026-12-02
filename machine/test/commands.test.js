@@ -215,3 +215,29 @@ test('archive stops aside turns only after command check passes and before touch
     assert.equal(x.service.asideTurns.turns[turnId].error, 'stopped');
   } finally { await x.close(); }
 });
+
+test('aside turn stopped while initial save is pending does not launch run', async () => {
+  const x = await commandService(); try {
+    const worktree = path.join(x.dir, 'checkout'); await fs.mkdir(worktree);
+    const turnId = require('node:crypto').randomUUID();
+    let releaseSave, saveEntered;
+    const saved = new Promise(resolve => { releaseSave = resolve; });
+    const entered = new Promise(resolve => { saveEntered = resolve; });
+    const realWrite = x.service.asideTurns.atomicWrite;
+    let blocked = false;
+    x.service.asideTurns.atomicWrite = async (...args) => {
+      if (!blocked) { blocked = true; saveEntered(); await saved; }
+      return realWrite(...args);
+    };
+    let ran = false;
+    x.service.asideTurns.run = async () => { ran = true; };
+    const starting = x.service.asideTurns.start({ turn_id: turnId, provider: 'gpt', mode: 'resume', from: 'parent', model: 'gpt-5.4', cwd: worktree, prompt: 'hello' });
+    await entered;
+    const stopping = x.service.asideTurns.stop(turnId);
+    releaseSave();
+    const [started] = await Promise.all([starting, stopping]);
+    assert.equal(started.body.state, 'failed');
+    assert.equal(ran, false);
+    assert.equal(x.service.asideTurns.turns[turnId].error, 'stopped');
+  } finally { await x.close(); }
+});
