@@ -2,7 +2,12 @@
 slug: threads-sidebar
 date: 2026-12-02
 implemented-by: standard (gpt / gpt-6.1-terra: T1, T2, T3)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard (gpt / gpt-6.1-terra)
+    verdict: PASS
+    commit: 59e300a7564a939d56f0b84f7c582edaf3314013
 ---
 
 # Completion Report — Better threads sidebar
@@ -74,6 +79,26 @@ In full `app-threads.spec.js` runs, `[chromium] › test/app-threads.spec.js:915
 
 Verified every `viewer/pages/(threads.html|thread.html|threads.js|app.css)` citation in `docs/guide/threads.md` and `docs/guide/handoffs.md`, plus `viewer/app/views.js:35` and `docs/guide/README.md` anchor `#how-do-i-collapse-projects-search-or-sort-the-thread-list` (exit 0; full output in `docs/plans/threads-sidebar/reports/T3.md`).
 
+### 6. Pre-push full run (`bash test-support/full-run.sh` on verified commit `59e300a7564a939d56f0b84f7c582edaf3314013`)
+
+```text
+commit 59e300a7564a939d56f0b84f7c582edaf3314013
+suite viewer-browser exit 1 seconds 714
+suite viewer-node exit 0 seconds 183
+suite machine exit 0 seconds 184
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 51
+suite sudo-helper exit 0 seconds 10
+```
+
+`viewer-browser` passed 2318 tests (46 skipped) and failed 3 tests, every one confirmed already failing with the same error on the comparison commit `1954d23b63506510e9392cb692b10ad3dae3c185`:
+
+1. `[chromium] › test/app-asides.spec.js:51:1 › archiving makes all aside controls read-only and hides creation controls` — `Test timeout of 30000ms exceeded` / `Error: page.unrouteAll: Target page, context or browser has been closed` (confirmed identical failure on `1954d23b63506510e9392cb692b10ad3dae3c185`: `.col-list` at `z-index: 10` intercepts clicks on `.aside-list-item` inside `.thread-head` at `z-index: 9`).
+2. `[chromium] › test/app-hidden-tabs.spec.js:79:1 › an aside poll pauses while hidden, and a closed aside is not polled on show` — `Test timeout of 30000ms exceeded` with `.col-list` intercepting pointer events on `getByRole('button', { name: /Aside 1 ·/ })` (confirmed identical failure on `1954d23b63506510e9392cb692b10ad3dae3c185`).
+3. `[chromium] › test/app-threads.spec.js:915:5 › phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error` — `Expected pattern: /You picked Not quite/`, `Received string: " Answered"` (confirmed identical failure on `1954d23b63506510e9392cb692b10ad3dae3c185` by verifier attempt 1).
+
 ## Known gaps / residual risks
 
 - Accepted Risks recorded in `PLAN.md` (same-millisecond multi-tab `localStorage` toggle race; unsaved collapse state overwritten by another tab's sort `storage` event if `localStorage.setItem` failed).
@@ -81,4 +106,4 @@ Verified every `viewer/pages/(threads.html|thread.html|threads.js|app.css)` cita
 
 ## Remediation rounds
 
-*(None yet.)*
+None — Verification Attempt 1 (`claude / claude-opus-5-5`) returned `VERDICT: PASS` with 0 gaps and 0 rare paths accepted.
