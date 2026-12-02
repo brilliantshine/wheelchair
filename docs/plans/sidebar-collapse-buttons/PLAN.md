@@ -260,6 +260,9 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Implement hover-only divider edge collapse tabs, `--side-track`, z-index layering, 0px collapse, and `thread.js` toggle/touch/resize behavior | `viewer/pages/thread.html`, `viewer/pages/app.css`, `viewer/pages/thread.css`, `viewer/pages/thread.js` | standard / `gpt-6.1-terra` | `wc-b340ee33eef1-worker` | `node --test machine/test/name-guard.test.js`, targeted Playwright specs (`app-asides`, `app-assistant`, `app-project-lead`, `app-assistant-popup`) | in_progress |
+| T2 | Update and expand Playwright browser tests for edge tabs, hover handoff, resize coexistence, persistence, and special layouts | `viewer/test/app-ui.spec.js` | standard | — | `node --test machine/test/name-guard.test.js`, full Spec §6 Playwright command | pending |
+| T3 | Update user guide (`docs/guide/threads.md`, `docs/guide/README.md`) and script-remap shifted `Source:` line references across `docs/guide/*.md` | `docs/guide/` | standard | — | Script-verified `Source:` citations across `docs/guide/*.md` | pending |
 
 ## Log
 
