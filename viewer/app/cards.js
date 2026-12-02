@@ -436,7 +436,13 @@ async function sudoOutcome(hub, body) {
   });
 }
 
-const COMMAND_RANK = { waiting: 0, running: 1, ran: 2, declined: 2, failed: 2 };
+const COMMAND_RANK = { waiting: 0, running: 2, ran: 3, declined: 3, failed: 3, expired: 3 };
+const COMMAND_TERMINAL_STATES = new Set(['ran', 'declined', 'failed', 'expired']);
+
+function isCommandExpired(card, expiryMinutes, now = Date.now()) {
+  const createdMs = Date.parse(card.created_at);
+  return expiryMinutes > 0 && card.kind === 'command' && card.state === 'waiting' && !card.replaced && !card.retracted_at && Number.isFinite(createdMs) && now - createdMs >= expiryMinutes * 60_000;
+}
 
 function terminalSafe(text) {
   return text.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, '')
@@ -450,20 +456,33 @@ function terminalSafe(text) {
 async function applyCommandState(hub, thread, cardId, status) {
   const card = thread.cards.find((item) => item.id === cardId && item.kind === 'command');
   if (!card) throw appError(409, 'unknown command card');
-  const next = status && COMMAND_RANK[status.state];
-  if (!next || next <= (COMMAND_RANK[card.state] ?? 0)) return false;
+  const currentRank = COMMAND_RANK[card.state] ?? 0;
+  if (status?.state === 'running') {
+    if (currentRank > COMMAND_RANK.running) return false;
+    let changed = currentRank < COMMAND_RANK.running;
+    if (changed) card.state = 'running';
+    if (typeof status.output === 'string') {
+      const output = terminalSafe(status.output);
+      if (card.output !== output) { card.output = output; changed = true; }
+    }
+    if (typeof status.truncated === 'boolean' && card.truncated !== status.truncated) { card.truncated = status.truncated; changed = true; }
+    if (changed) await hub.save(thread);
+    return changed;
+  }
+  if (!COMMAND_TERMINAL_STATES.has(status?.state) || currentRank >= COMMAND_RANK[status.state]) return false;
   card.state = status.state;
-  if (next === 2) {
-    for (const key of ['exit_code', 'output', 'truncated', 'reason']) {
-      if (status[key] !== undefined && status[key] !== null) card[key] = typeof status[key] === 'string' ? terminalSafe(status[key]) : status[key];
-    }
-    const leads = thread.sessions.filter((item) => item.role === 'lead');
-    const lead = [...leads].reverse().find((item) => item.live) || leads.find((item) => item.name === card.session) || leads[leads.length - 1];
-    if (lead && !thread.archived) {
-      const line = { ran: `ran: exit ${card.exit_code}\n${card.output || ''}`, declined: 'declined', failed: `run failed: ${card.reason || 'no reason given'}${card.output ? `\n${card.output}` : ''}` }[card.state];
-      await hub.enqueue(thread, lead.name, `[card ${card.id}] ${line}`, 'card');
-      return true;
-    }
+  if (Number.isInteger(status.exit_code)) card.exit_code = status.exit_code;
+  if (typeof status.truncated === 'boolean') card.truncated = status.truncated;
+  if (!['declined', 'expired'].includes(status.state)) {
+    if (typeof status.output === 'string') card.output = terminalSafe(status.output);
+    if (typeof status.reason === 'string') card.reason = terminalSafe(status.reason);
+  }
+  const leads = thread.sessions.filter((item) => item.role === 'lead');
+  const lead = [...leads].reverse().find((item) => item.live) || leads.find((item) => item.name === card.session) || leads[leads.length - 1];
+  if (lead && !thread.archived) {
+    const line = { ran: `ran: exit ${card.exit_code}\n${card.output || ''}`, declined: 'declined', failed: `run failed: ${card.reason || 'no reason given'}${card.output ? `\n${card.output}` : ''}`, expired: 'expired' }[card.state];
+    await hub.enqueue(thread, lead.name, `[card ${card.id}] ${line}`, 'card');
+    return true;
   }
   await hub.save(thread);
   return true;
@@ -490,4 +509,4 @@ async function commandOutcome(hub, body) {
   });
 }
 
-module.exports = { permitConflict, permitContext, REPLAY, currentDone, SINGLETONS, addCard, acceptCard, applyCommandState, commandOutcome, terminalSafe, validCommandStatus, applySudoState, resolveCard, retractCard, sudoOutcome, validSudoStatus };
+module.exports = { permitConflict, permitContext, REPLAY, currentDone, SINGLETONS, addCard, acceptCard, isCommandExpired, applyCommandState, commandOutcome, terminalSafe, validCommandStatus, applySudoState, resolveCard, retractCard, sudoOutcome, validSudoStatus };
