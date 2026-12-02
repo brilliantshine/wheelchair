@@ -21,6 +21,12 @@ and pick it up later. The lead's full rules are in `protocol/app/lead.md`.
 
 See [the guide](docs/guide/README.md) for what wheelchair can do and how to approach things.
 
+## Where's the code?
+
+Nowhere in the app, on purpose. wheelchair assumes that a software developer working with coding agents does not gain information by looking at the code itself. You work above the code and contribute the design decisions, while the agents read, write, and check the source.
+
+You can still go into depth on architecture or how something should be built at a low level, but that is optional. There are no plans to add a code viewer or editor to wheelchair.
+
 ## Using the app
 
 ### First time
