@@ -146,6 +146,7 @@ async function chat(hub, id) {
   const prOf = (item) => item ? require('./handoff.js').donePr(item, { includeReplaced: true }) : null;
   const parent = thread.parent ? await hub.readSnapshot(thread.parent).catch(() => null) : null;
   const cards = thread.cards.map((card) =>
+    !card.replaced && card.kind === 'command' && card.state === 'starting' ? { ...card, starting_fresh: typeof card.starting_at === 'number' && (hub.now ? hub.now() : Date.now()) - card.starting_at < 10_000 } :
     !card.replaced && card.kind === 'needs' && card.system && require('./card.js').blockingNeeds(thread, card.id) ? { ...card, blocking: true } : card);
   const publicThread = {
     ...thread,

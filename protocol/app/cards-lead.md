@@ -330,12 +330,18 @@ Ask the user to run an ordinary command. Only a lead posts it.
 | `why` | string | yes | Why it is needed |
 
 The user sees the command, what it does and why, with **Run** (requiring a second tap),
-**Decline** and **Talk about it**. The states are `waiting`, `running`, `ran` (with exit
-code and output), `declined`, `expired` and `failed` (with reason and any partial output).
+**Decline** and **Talk about it**. The states are `waiting`, `starting`, `running`, `ran`
+(with exit code and output), `declined`, `expired` and `failed` (with reason and any partial output).
 The card shows live output while running. A waiting card expires after the interval set in
 Settings → Threads (default 1 hour). It is not
 pinned and may be retracted while waiting. The command must not need typing, must finish
 within 10 minutes, and anything it leaves running in its own process group is killed when it ends.
+
+A lost start reply (transport error, timeout, 5xx or unreadable reply) leaves the card in
+`starting`, where it cannot be retracted. The user can choose **Try again**, decline safely
+via the machine or locally after 11 minutes, or choose **Talk about it**. A definitive
+machine refusal on start moves `starting` to `failed`. Archiving is refused while a command
+is running or freshly starting (within 11 minutes of its latest Run dispatch).
 
 What reaches you is `[card <id>] ran: exit <n>` followed by output, `[card <id>] declined`,
 `[card <id>] expired`, `[card <id>] run failed: <reason>` followed by any output, or `[card <id>] talk about: command request`.

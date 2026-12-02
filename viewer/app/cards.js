@@ -436,7 +436,7 @@ async function sudoOutcome(hub, body) {
   });
 }
 
-const COMMAND_RANK = { waiting: 0, running: 2, ran: 3, declined: 3, failed: 3, expired: 3 };
+const COMMAND_RANK = { waiting: 0, starting: 1, running: 2, ran: 3, declined: 3, failed: 3, expired: 3 };
 const COMMAND_TERMINAL_STATES = new Set(['ran', 'declined', 'failed', 'expired']);
 
 function isCommandExpired(card, expiryMinutes, now = Date.now()) {
@@ -488,10 +488,10 @@ async function applyCommandState(hub, thread, cardId, status) {
   return true;
 }
 
-function validCommandStatus(body) {
+function validCommandStatus(body, { allowDeclined = false } = {}) {
   const optional = (value, check) => value === undefined || check(value);
   return Boolean(body && typeof body === 'object' && !Array.isArray(body)
-    && ['running', 'ran', 'failed'].includes(body.state)
+    && (allowDeclined ? ['running', 'ran', 'failed', 'declined'] : ['running', 'ran', 'failed']).includes(body.state)
     && optional(body.exit_code, Number.isInteger) && optional(body.output, (v) => typeof v === 'string')
     && optional(body.truncated, (v) => typeof v === 'boolean') && optional(body.reason, (v) => typeof v === 'string')
     && (body.state !== 'ran' || Number.isInteger(body.exit_code)));
@@ -504,8 +504,8 @@ async function commandOutcome(hub, body) {
   if (!owner) throw appError(409, 'unknown command card');
   return hub.withThread(owner.id, async () => {
     const thread = await hub.thread(owner.id);
-    await applyCommandState(hub, thread, body.id, body);
-    return { ok: true, state: thread.cards.find((item) => item.id === body.id).state };
+    const changed = await applyCommandState(hub, thread, body.id, body);
+    return { ok: true, changed, state: thread.cards.find((item) => item.id === body.id).state };
   });
 }
 

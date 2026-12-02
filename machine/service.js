@@ -1756,17 +1756,23 @@ class MachineService {
     const head = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
     return head.ok ? { ok: true, commit: head.stdout.trim() } : { ok: false, reason: head.stderr.trim() || 'git rev-parse failed' };
   }
-  async archive(threadId, keep = []) {
+  async archive(threadId, keep = [], asideTurnIds = []) {
     const names = [...new Set((Array.isArray(keep) ? keep : []).filter(storedName))];
+    const turnIds = [...new Set((Array.isArray(asideTurnIds) ? asideTurnIds : []).filter(id => typeof id === 'string' && id))];
     if (typeof threadId !== 'string' || !threadId) throw Object.assign(new Error('thread_id required'), { status: 400 });
     threadName(threadId);
-    this.closingThreads.set(threadId, (this.closingThreads.get(threadId) || 0) + 1);
+    await this.commands.beginArchive(threadId);
     for (const request of this.uploadRequests.get(threadId) || []) request.destroy();
     try { return await this.withThreadLock(threadId, async () => {
     this.archivingThreads.add(threadId);
     try {
     await this.persistArchiveMarkers();
     this.screens.killThread(threadId);
+    const aside_turns_stopped = [];
+    for (const turnId of turnIds) {
+      try { await this.asideTurns.stop(turnId); aside_turns_stopped.push(turnId); }
+      catch (error) { if (error.status !== 400) throw error; }
+    }
     const sessions = Object.values(this.sessions).filter(session => !session.name.startsWith('wc-login-') && session.thread_id === threadId);
     const stopped = []; const pending = [];
     // Confirm fatal stops before touching any other session or worktree. A retry can
@@ -1778,7 +1784,7 @@ class MachineService {
     }
     if (pending.length) {
       const bridge = this.win.archiveCheck(threadId);
-      return { pending: true, pending_sessions: [...new Set([...pending.map(session => session.name), ...bridge.pending])], stopped, committed: [], removed: [], kept: pending.map(session => ({ worktree: session.worktree, reason: session.end_reason })) };
+      return { pending: true, pending_sessions: [...new Set([...pending.map(session => session.name), ...bridge.pending])], stopped, committed: [], removed: [], kept: pending.map(session => ({ worktree: session.worktree, reason: session.end_reason })), ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}) };
     }
     for (const session of sessions) {
       if (session.archived_pending || session.end_reason) continue;
@@ -1786,7 +1792,7 @@ class MachineService {
       stopped.push(session.name);
     }
     const bridge = this.win.archiveCheck(threadId);
-    if (bridge.pending.length) return { pending: true, pending_sessions: [...new Set(bridge.pending)], stopped, committed: [], removed: [], kept: [] };
+    if (bridge.pending.length) return { pending: true, pending_sessions: [...new Set(bridge.pending)], stopped, committed: [], removed: [], kept: [], ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}) };
     const candidates = sessions.flatMap(session => session.repos
       ? Object.values(session.repos).map(member => ({ session, worktree: member.worktree, detached: session.role === 'verifier' }))
       : session.created_worktree && session.role !== 'verifier' ? [{ session, worktree: session.worktree, detached: false }] : []);
@@ -1865,7 +1871,7 @@ class MachineService {
     }
     const kept_uploads = [];
     for (const name of names) { try { if ((await fsp.lstat(path.join(this.stateDir, 'kept', threadId, name))).isFile()) kept_uploads.push(name); } catch (error) { if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error; } }
-    return { stopped, committed, removed, kept, kept_uploads, uploads_removed, ...(uploads_error ? { uploads_error } : {}) };
+    return { stopped, committed, removed, kept, kept_uploads, uploads_removed, ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}), ...(uploads_error ? { uploads_error } : {}) };
     } finally {
       this.archivingThreads.delete(threadId);
       await this.persistArchiveMarkers();
@@ -2877,7 +2883,7 @@ class MachineService {
         return send(response, 200, await this.handoff(input));
       }
       if (request.method === 'POST' && url.pathname === '/v1/plan-files') { await this.authorize(request, 'hub'); return send(response, 200, await planFiles(await bodyOf(request))); }
-      if (request.method === 'POST' && url.pathname === '/v1/archive') { await this.authorize(request, 'hub'); const input = await bodyOf(request); return send(response, 200, await this.archive(input.thread_id, input.keep)); }
+      if (request.method === 'POST' && url.pathname === '/v1/archive') { await this.authorize(request, 'hub'); const input = await bodyOf(request); return send(response, 200, await this.archive(input.thread_id, input.keep, input.aside_turn_ids)); }
       if (pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits[2]) {
         const name = decodeURIComponent(pathBits[2]); await this.authorize(request, 'hub');
         if (request.method === 'DELETE' && pathBits.length === 3) { const result = await this.stop(name); return send(response, result?.pending ? 202 : 200, result || { ok: true }); }
@@ -2899,6 +2905,10 @@ class MachineService {
       if (request.method === 'POST' && url.pathname === '/v1/commands/start') {
         await this.authorize(request, 'hub');
         return send(response, 200, await this.commands.start(await bodyOf(request)));
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/commands/decline') {
+        await this.authorize(request, 'hub');
+        return send(response, 200, await this.commands.decline(await bodyOf(request)));
       }
       if (request.method === 'POST' && pathBits[0] === 'v1' && pathBits[1] === 'sudo' && pathBits.length === 4 && pathBits[3] === 'cancel' && /^[0-9a-f]{32}$/.test(pathBits[2])) {
         await this.authorize(request, 'hub');

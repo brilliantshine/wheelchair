@@ -174,3 +174,126 @@ test('a dropped response releases tick for a later delivery', async () => {
     assert.equal(x.runner.entries.retry, undefined);
   } finally { await new Promise(resolve => hub.close(resolve)); }
 });
+
+async function commandService() {
+  const dir = await makeTemp('command-gate-'); const secretFile = path.join(dir, 'secret');
+  await fs.writeFile(secretFile, 'secret');
+  const service = new MachineService({ stateDir: path.join(dir, 'state'), host: '127.0.0.1', port: 0, secretFile, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } });
+  service.tmux = () => ({ ok: true, stdout: '', stderr: '' }); await service.listen();
+  const post = async (route, body, secret = 'secret') => { const response = await fetch(`http://127.0.0.1:${service.server.address().port}${route}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': secret }, body: JSON.stringify(body) }); return { status: response.status, body: await response.json() }; };
+  return { dir, service, post, close: () => new Promise(resolve => service.server.close(resolve)) };
+}
+
+test('decline persists an unseen id and prevents a later start', async () => {
+  const x = await commandService(); try {
+    const input = { id: 'declined', thread_id: 'thread' };
+    assert.equal((await x.post('/v1/commands/decline', input, 'wrong')).status, 401);
+    assert.deepEqual(await x.post('/v1/commands/decline', input), { status: 200, body: { state: 'declined' } });
+    const saved = JSON.parse(await fs.readFile(path.join(x.service.stateDir, 'command-requests.json'), 'utf8'));
+    assert.deepEqual(saved.finished, [{ id: 'declined', state: 'declined' }]);
+    assert.deepEqual(await x.post('/v1/commands/start', { ...input, command: 'touch marker', cwd: x.dir }), { status: 200, body: { state: 'declined' } });
+    await assert.rejects(fs.stat(path.join(x.dir, 'marker')), { code: 'ENOENT' });
+  } finally { await x.close(); }
+});
+
+test('decline preserves running and finished results', async () => {
+  const x = await commandService(); try {
+    const input = { id: 'running', thread_id: 'thread' };
+    await x.post('/v1/commands/start', { ...input, command: 'sleep 0.3; exit 7', cwd: x.dir });
+    assert.deepEqual(await x.post('/v1/commands/decline', input), { status: 200, body: { state: 'running' } });
+    await until(() => x.service.commands.entries.running?.state === 'ran');
+    const result = await x.post('/v1/commands/decline', input);
+    assert.equal(result.status, 200); assert.equal(result.body.state, 'ran'); assert.equal(result.body.exit_code, 7);
+    assert.equal(x.service.commands.entries.running.state, 'ran');
+    delete x.service.commands.entries.running;
+    assert.deepEqual((await x.post('/v1/commands/decline', input)).body, { state: 'ran', exit_code: 7 });
+  } finally { await x.close(); }
+});
+
+test('decline validates id and thread id', async () => {
+  const x = await commandService(); try {
+    for (const input of [{}, { id: '', thread_id: 't' }, { id: 'a' }, { id: 'a', thread_id: '' }]) assert.equal((await x.post('/v1/commands/decline', input)).status, 400);
+  } finally { await x.close(); }
+});
+
+test('archive refuses a running command without mutation, then succeeds without a command write', async () => {
+  const x = await commandService(); try {
+    const thread = 'thread'; const worktree = path.join(x.dir, 'checkout'); await fs.mkdir(worktree);
+    const marker = path.join(worktree, 'marker'); await fs.writeFile(marker, 'untouched');
+    let destroyed = false; const upload = { destroy() { destroyed = true; } }; const uploads = new Set([upload]); x.service.uploadRequests.set(thread, uploads);
+    await x.post('/v1/commands/start', { id: 'archive-running', thread_id: thread, command: 'sleep 0.4', cwd: worktree });
+    const beforeSessions = structuredClone(x.service.sessions);
+    const refused = await x.post('/v1/archive', { thread_id: thread });
+    assert.equal(refused.status, 409); assert.match(JSON.stringify(refused.body), /a command is still running in this thread/);
+    assert.equal(x.service.closingThreads.has(thread), false); assert.equal(x.service.uploadRequests.get(thread), uploads); assert.equal(destroyed, false);
+    assert.equal(x.service.archivingThreads.has(thread), false); assert.equal(x.service.archivedThreads.has(thread), false);
+    assert.deepEqual(x.service.sessions, beforeSessions); assert.equal(await fs.readFile(marker, 'utf8'), 'untouched');
+    await until(() => x.service.commands.entries['archive-running']?.state === 'ran');
+    let writes = 0; const write = x.service.commands.atomicWrite; x.service.commands.atomicWrite = async (...args) => { writes++; return write(...args); };
+    const archived = await x.post('/v1/archive', { thread_id: thread }); assert.equal(archived.status, 200); assert.equal(writes, 0); assert.equal(destroyed, true);
+  } finally { await x.close(); }
+});
+
+test('completed archive with a retained checkout refuses a later start', async () => {
+  const x = await commandService(); try {
+    const thread = 'retained'; const worktree = path.join(x.dir, 'checkout'); await fs.mkdir(worktree);
+    x.service.sessions['wc-retained-worker'] = { name: 'wc-retained-worker', thread_id: thread, worktree, created_worktree: true, role: 'worker' };
+    x.service.stop = async () => ({});
+    const archived = await x.post('/v1/archive', { thread_id: thread });
+    assert.equal(archived.status, 200); assert.equal(archived.body.kept[0].worktree, worktree); assert.equal(x.service.archivedThreads.has(thread), true);
+    const started = await x.post('/v1/commands/start', { id: 'late', thread_id: thread, command: 'touch marker', cwd: worktree });
+    assert.equal(started.status, 409); assert.match(JSON.stringify(started.body), /thread is archived/);
+    await assert.rejects(fs.stat(path.join(worktree, 'marker')), { code: 'ENOENT' });
+  } finally { await x.close(); }
+});
+
+test('archive stops aside turns only after command check passes and before touching sessions', async () => {
+  const x = await commandService(); try {
+    const thread = 'aside-order'; const worktree = path.join(x.dir, 'checkout'); await fs.mkdir(worktree);
+    const turnId = require('node:crypto').randomUUID();
+    const order = [];
+    x.service.asideTurns.turns[turnId] = { input: { cwd: worktree }, state: 'running', pid: null, pid_start: null, started_at: new Date().toISOString(), finished_at: null, reply: null, conversation_id: null, error: null, limit: false };
+    const realStopAside = x.service.asideTurns.stop.bind(x.service.asideTurns);
+    x.service.asideTurns.stop = async (id) => { order.push(`aside:${id}`); return realStopAside(id); };
+    x.service.sessions['wc-aside-order-lead'] = { name: 'wc-aside-order-lead', thread_id: thread, worktree, created_worktree: false, role: 'lead' };
+    x.service.stop = async (name) => { order.push(`session:${name}`); return {}; };
+    await x.post('/v1/commands/start', { id: 'running-cmd', thread_id: thread, command: 'sleep 0.4', cwd: worktree });
+    const refused = await x.post('/v1/archive', { thread_id: thread, aside_turn_ids: [turnId] });
+    assert.equal(refused.status, 409);
+    assert.deepEqual(order, []);
+    assert.equal(x.service.asideTurns.turns[turnId].state, 'running');
+    await until(() => x.service.commands.entries['running-cmd']?.state === 'ran');
+    const archived = await x.post('/v1/archive', { thread_id: thread, aside_turn_ids: [turnId] });
+    assert.equal(archived.status, 200);
+    assert.deepEqual(archived.body.aside_turns_stopped, [turnId]);
+    assert.deepEqual(order, [`aside:${turnId}`, 'session:wc-aside-order-lead']);
+    assert.equal(x.service.asideTurns.turns[turnId].state, 'failed');
+    assert.equal(x.service.asideTurns.turns[turnId].error, 'stopped');
+  } finally { await x.close(); }
+});
+
+test('aside turn stopped while initial save is pending does not launch run', async () => {
+  const x = await commandService(); try {
+    const worktree = path.join(x.dir, 'checkout'); await fs.mkdir(worktree);
+    const turnId = require('node:crypto').randomUUID();
+    let releaseSave, saveEntered;
+    const saved = new Promise(resolve => { releaseSave = resolve; });
+    const entered = new Promise(resolve => { saveEntered = resolve; });
+    const realWrite = x.service.asideTurns.atomicWrite;
+    let blocked = false;
+    x.service.asideTurns.atomicWrite = async (...args) => {
+      if (!blocked) { blocked = true; saveEntered(); await saved; }
+      return realWrite(...args);
+    };
+    let ran = false;
+    x.service.asideTurns.run = async () => { ran = true; };
+    const starting = x.service.asideTurns.start({ turn_id: turnId, provider: 'gpt', mode: 'resume', from: 'parent', model: 'gpt-5.4', cwd: worktree, prompt: 'hello' });
+    await entered;
+    const stopping = x.service.asideTurns.stop(turnId);
+    releaseSave();
+    const [started] = await Promise.all([starting, stopping]);
+    assert.equal(started.body.state, 'failed');
+    assert.equal(ran, false);
+    assert.equal(x.service.asideTurns.turns[turnId].error, 'stopped');
+  } finally { await x.close(); }
+});

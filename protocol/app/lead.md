@@ -1248,4 +1248,6 @@ Save a `lesson` card (see `cards.md`) for the lead, reviewers, verifiers, mapper
 
 Any thread can be archived by the user from its page. The app does it: it stops every
 session, commits what is uncommitted as `WIP: archived` locally, and removes the other
-worktrees. Nothing here is yours to do beyond not fighting it.
+worktrees. Archiving is refused while a `command` card is running or freshly starting
+(within 11 minutes of its latest Run dispatch). Nothing here is yours to do beyond not
+fighting it.
