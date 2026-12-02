@@ -61,6 +61,7 @@
   let ideaOpen = false;
   let deferredOpen = false;
   let progressOpen = false;
+  const chatProgressOpen = {};
   // Whether the pinned strip is folded to one line. A per-viewer convenience, so it lives in
   // this browser only; storage that throws (private window, blocked site data) just means open.
   const PINS_KEY = 'wheelchair.pinsFolded';
@@ -1020,7 +1021,7 @@
     const latestDone = card.kind === 'check' ? [...data.cards].reverse().find((c) => c.kind === 'done' && !c.retracted_at) : null;
     return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [[...mergedRepos(card)], t.pr_states], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.imported && t.imported.at,
       cardErrors[card.id], declining[card.id], commandAsk[card.id], commandSending[card.id], mergedArchiveAsk[card.id], pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
-      pinned.has(card.id) && card.kind === 'progress' ? progressOpen : null,
+      card.kind === 'progress' ? Boolean(chatProgressOpen[card.id]) : null,
       card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null]);
   }
   // Brings the chat to `entries` ({key, sig, make}) without redrawing what did not change. An
@@ -1661,9 +1662,11 @@
       case 'progress': {
         box.classList.toggle('amber', Boolean(card.choice_waiting));
         const staged = card.stage === 'review' || card.stage === 'verify';
-        const hasTasks = inPinned && !staged && Array.isArray(card.tasks) && card.tasks.length > 0;
+        const hasTasks = !staged && Array.isArray(card.tasks) && card.tasks.length > 0;
+        const open = inPinned ? progressOpen : Boolean(chatProgressOpen[card.id]);
+        const listId = inPinned ? 'progress-tasks-pin' : 'progress-tasks-chat-' + card.id;
         const summary = hasTasks ? el('div', 'progress-head') : box;
-        if (hasTasks) box.classList.add('has-tasks', ...(progressOpen ? ['is-open'] : []));
+        if (hasTasks) box.classList.add('has-tasks', ...(open ? ['is-open'] : []));
         summary.appendChild(el('span', 'dotmark blue'));
         const words = staged ? progressWords(card) : null;
         summary.appendChild(el('strong', 'progress-label', staged ? words.label : 'Building'));
@@ -1680,20 +1683,25 @@
         if (card.choice_waiting) summary.appendChild(el('span', 'ready-no choice-pill', 'choice for you'));
         if (hasTasks) {
           const toggleProgress = () => {
-            const focused = document.activeElement === pinnedEl.querySelector('.progress-toggle');
-            progressOpen = !progressOpen; render();
-            if (focused) pinnedEl.querySelector('.progress-toggle')?.focus({ preventScroll: true });
+            const findToggle = () => inPinned
+              ? pinnedEl.querySelector('.progress-toggle')
+              : chatEl.querySelector('[data-key="card:' + CSS.escape(card.id) + '"] .progress-toggle');
+            const focused = document.activeElement === findToggle();
+            if (inPinned) progressOpen = !progressOpen;
+            else chatProgressOpen[card.id] = !chatProgressOpen[card.id];
+            render();
+            if (focused) findToggle()?.focus({ preventScroll: true });
           };
           const toggle = button('', 'progress-toggle', toggleProgress);
-          toggle.setAttribute('aria-expanded', String(progressOpen));
-          toggle.setAttribute('aria-label', progressOpen ? 'Hide build tasks' : 'Show build tasks');
-          toggle.setAttribute('aria-controls', 'progress-tasks-pin');
+          toggle.setAttribute('aria-expanded', String(open));
+          toggle.setAttribute('aria-label', open ? 'Hide build tasks' : 'Show build tasks');
+          toggle.setAttribute('aria-controls', listId);
           toggle.appendChild(icon('M6 9l6 6 6-6', 16));
           summary.appendChild(toggle);
           summary.addEventListener('click', (e) => { if (!e.target.closest('button')) toggleProgress(); });
           box.appendChild(summary);
-          const list = el('ul', 'progress-tasks'); list.id = 'progress-tasks-pin';
-          list.setAttribute('role', 'list'); list.hidden = !progressOpen;
+          const list = el('ul', 'progress-tasks'); list.id = listId;
+          list.setAttribute('role', 'list'); list.hidden = !open;
           const labels = { done: 'Done', in_progress: 'In progress', pending: 'Waiting', blocked: 'Blocked' };
           const marks = { done: '✓', in_progress: '●', pending: '○', blocked: '!' };
           for (const task of card.tasks) {
@@ -2254,7 +2262,7 @@
     const leadNow = leadSession();
     // Text selected in the chat (for an aside) would vanish with a redraw, so the redraw waits
     // until the selection is gone; the selectionchange listener above calls render() then.
-    const chatSig = JSON.stringify([data.items, pending, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, cardErrors, declining, commandAsk, commandSending, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
+    const chatSig = JSON.stringify([data.items, pending, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
     // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
     // what came before the import has to leave the chat at once.
     const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
