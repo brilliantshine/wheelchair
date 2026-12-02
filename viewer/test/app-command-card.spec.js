@@ -129,6 +129,127 @@ test.describe('run a command cards', () => {
     expect(above.y + above.height).toBeLessThanOrEqual(below.y + 1);
   });
 
+  test('failed refresh after 502 keeps waiting controls disabled until chat recovers', async ({ page }) => {
+    const { made, card } = await waiting(page);
+    await presses(page, async (route) => {
+      await ctx.patch(made.id, (x) => {
+        const c = x.cards.find((item) => item.kind === 'command');
+        c.state = 'starting';
+        c.starting_at = Date.now() - 11000;
+      });
+      await json(route, 502, { error: "Couldn't confirm it started on hub: no answer. Try again." });
+    });
+    let failChat = true;
+    await page.route('**/chat', async (route) => {
+      if (failChat) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'chat unavailable' }) });
+      await route.continue();
+    });
+    await card.getByRole('button', { name: 'Run', exact: true }).click();
+    await card.getByRole('button', { name: 'Yes, run it' }).click();
+    await expect(card.locator('.card-error')).toContainText("Couldn't confirm it started");
+    await expect(card).toHaveAttribute('data-state', 'waiting');
+    for (const b of await buttons(card).all()) await expect(b).toBeDisabled();
+    failChat = false;
+    await expect(card).toHaveAttribute('data-state', 'starting');
+    await expect(buttons(card)).toHaveText(['Try again', 'Decline', 'Talk about it']);
+    for (const b of await buttons(card).all()) await expect(b).toBeEnabled();
+  });
+
+  test('persisted starting survives a stale poll, reload, retry and decline', async ({ page }, testInfo) => {
+    const { made, card } = await waiting(page);
+    // A machine service that loses starts but confirms decline, behind the real hub.
+    const server = require('node:http').createServer((req, res) => {
+      res.writeHead(req.url === '/v1/commands/decline' ? 200 : 503, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(req.url === '/v1/commands/decline' ? { state: 'declined' } : { error: 'machine unavailable' }));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const fs = require('node:fs/promises');
+    const path = require('node:path');
+    const machineFile = path.join(ctx.state, 'machines.json');
+    const machines = JSON.parse(await fs.readFile(machineFile, 'utf8'));
+    machines.hub.port = server.address().port;
+    await fs.writeFile(machineFile, JSON.stringify(machines));
+    try {
+      let staleReady, releaseStale, freshReady, releaseFresh;
+      const staleSeen = new Promise((r) => { staleReady = r; });
+      const staleHeld = new Promise((r) => { releaseStale = r; });
+      const freshSeen = new Promise((r) => { freshReady = r; });
+      const freshHeld = new Promise((r) => { releaseFresh = r; });
+      let reads = 0;
+      await page.route('**/chat', async (route) => {
+        const response = await route.fetch();
+        if (++reads === 1) { staleReady(); await staleHeld; }
+        else if (reads === 2) { freshReady(); await freshHeld; }
+        await route.fulfill({ response });
+      });
+      await staleSeen;
+      await card.getByRole('button', { name: 'Run', exact: true }).click();
+      const failedPress = page.waitForResponse((r) => r.url().includes('/press') && r.status() === 502);
+      await card.getByRole('button', { name: 'Yes, run it' }).click();
+      await expect(buttons(card)).toHaveText(['Starting…', 'Decline', 'Talk about it']);
+      // Wait for the real press response before releasing the old waiting snapshot.
+      await failedPress;
+      await page.evaluate((id) => {
+        window.waitingFlash = false;
+        const check = () => {
+          const card = document.getElementById('card-' + id);
+          if (card?.dataset.state === 'waiting' && [...card.querySelectorAll('.actions button')].some((b) => !b.disabled)) window.waitingFlash = true;
+        };
+        window.flashObserver = new MutationObserver(check);
+        window.flashObserver.observe(document.body, { childList: true, subtree: true, attributes: true });
+      }, await card.getAttribute('id').then((id) => id.slice(5)));
+      releaseStale();
+      await freshSeen;
+      for (const b of await buttons(card).all()) await expect(b).toBeDisabled();
+      releaseFresh();
+      await expect(card).toHaveAttribute('data-state', 'starting');
+      expect(await page.evaluate(() => { window.flashObserver.disconnect(); return window.waitingFlash; })).toBe(false);
+      await expect(card.locator('.eyebrow').first()).toHaveClass(/warn/);
+      await expect(card.locator('.sudo-outcome')).toHaveText("Couldn't confirm it started");
+      await expect(card.locator('.card-error')).toBeVisible();
+      expect(await card.locator('.card-error').evaluate((n) => n.nextElementSibling.classList.contains('actions'))).toBe(true);
+      await expect(buttons(card)).toHaveText(['Try again', 'Decline', 'Talk about it']);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath('starting.png') });
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      // Age the persisted state so reload tests the settled copy without a local error.
+      await ctx.patch(made.id, (x) => { x.cards.find((c) => c.kind === 'command').starting_at = Date.now() - 11000; });
+      await page.reload();
+      await expect(card).toHaveAttribute('data-state', 'starting');
+      await expect(card.locator('.sudo-outcome')).toHaveText("Couldn't confirm it started");
+      await expect(buttons(card)).toHaveText(['Try again', 'Decline', 'Talk about it']);
+      let release;
+      const held = new Promise((r) => { release = r; });
+      const sent = [];
+      await page.route('**/cards/*/press', async (route) => { sent.push(route.request().postDataJSON()); await held; await route.continue(); });
+      await card.getByRole('button', { name: 'Try again' }).click();
+      await expect(buttons(card)).toHaveText(['Checking…', 'Decline', 'Talk about it']);
+      for (const b of await buttons(card).all()) await expect(b).toBeDisabled();
+      expect(sent).toEqual([{ action: 'run' }]);
+      release();
+      await expect(card.getByRole('button', { name: 'Decline' })).toBeEnabled();
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      let releaseDecline;
+      const declineHeld = new Promise((r) => { releaseDecline = r; });
+      await page.route('**/cards/*/press', async (route) => { sent.push(route.request().postDataJSON()); await declineHeld; await route.continue(); });
+      await card.getByRole('button', { name: 'Decline' }).click();
+      await expect(buttons(card)).toHaveText(['Try again', 'Declining…', 'Talk about it']);
+      for (const b of await buttons(card).all()) await expect(b).toBeDisabled();
+      releaseDecline();
+      await expect(card).toHaveAttribute('data-state', 'declined');
+      expect(sent).toEqual([{ action: 'run' }, { action: 'decline' }]);
+    } finally { await new Promise((resolve) => server.close(resolve)); }
+  });
+
+  test('starting freshness redraws on a later poll', async ({ page }) => {
+    const { made, card } = await waiting(page);
+    await ctx.patch(made.id, (x) => Object.assign(x.cards.find((c) => c.kind === 'command'), { state: 'starting', starting_at: Date.now() }));
+    await expect(card).toHaveAttribute('data-state', 'starting');
+    await expect(card.locator('.sudo-outcome')).toHaveText('Starting…');
+    await ctx.patch(made.id, (x) => { x.cards.find((c) => c.kind === 'command').starting_at = Date.now() - 11000; });
+    await expect(card.locator('.sudo-outcome')).toHaveText("Couldn't confirm it started");
+  });
+
   test('an archived thread disables the buttons', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });
     const posted = await ctx.post(made.id, command());

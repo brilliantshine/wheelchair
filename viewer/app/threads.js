@@ -1,4 +1,5 @@
 'use strict';
+const COMMAND_STARTING_CUTOFF_MS = 11 * 60 * 1000;
 
 // Spec "Branches and checkouts", "Stub threads", and worktree archiving.
 const { execFile } = require('node:child_process');
@@ -270,15 +271,31 @@ async function archive(hub, id, by) {
     const members = (await hub.allThreads()).filter(t => t.package_of === thread.id);
     if (members.some(t => require('./packages.js').ownedHere(t) && !t.archived && !t.merge_noticed_url && !thread.package.items.find(i => i.thread === t.id)?.merged_url)) throw appError(409, 'parts are still running: archive or merge them first');
     if (thread.package.finished_at && !require('./packages.js').hasClosing(thread)) throw appError(409, "the coordinator hasn't posted its closing summary yet");
-    if (!thread.package.finished_at) thread.package.stopped_at ||= new Date().toISOString();
   }
+  const commands = (thread.cards || []).filter(card => card.kind === 'command' && !card.replaced);
+  if (commands.some(card => card.state === 'running')) throw appError(409, 'A command is still running. Wait for it to finish before archiving.');
+  const now = hub.now ? hub.now() : Date.now();
+  if (commands.some(card => card.state === 'starting' && typeof card.starting_at === 'number' && now - card.starting_at < (hub.commandStartingCutoffMs ?? COMMAND_STARTING_CUTOFF_MS))) throw appError(409, 'A command may still be starting. Wait for it to finish or confirm its state before archiving.');
+  const leads = new Set((thread.sessions || []).filter((s) => ['lead', 'sub-lead'].includes(s.role)).map((s) => s.name));
+  const keep = [...new Set((thread.cards || []).filter((c) => ['file', 'image'].includes(c.kind) && !c.retracted_at && leads.has(c.session) && typeof c.file === 'string').map((c) => c.file))];
+  const asideTurnIds = [...new Set([
+    ...(thread.pending_cancels || []),
+    ...(thread.asides || []).map((aside) => aside.turn?.id).filter((turnId) => typeof turnId === 'string' && turnId),
+  ])];
+  const archiveBody = { thread_id: thread.id, keep, ...(asideTurnIds.length ? { aside_turn_ids: asideTurnIds } : {}) };
+  const result = await hub.call(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
+  const stoppedTurns = new Set(Array.isArray(result?.aside_turns_stopped) ? result.aside_turns_stopped : []);
+  if (thread.package && !thread.package.finished_at) thread.package.stopped_at ||= new Date().toISOString();
   for (const aside of thread.asides || []) {
     if (aside.status === 'open') require('./asides.js').close(aside);
-    if (aside.turn) {
+    if (aside.turn && !stoppedTurns.has(aside.turn.id)) {
       const pending = thread.pending_cancels ||= [];
       if (!pending.includes(aside.turn.id)) pending.push(aside.turn.id);
     }
     aside.turn = null;
+  }
+  if (thread.pending_cancels?.length && stoppedTurns.size) {
+    thread.pending_cancels = thread.pending_cancels.filter((turnId) => !stoppedTurns.has(turnId));
   }
   await hub.save(thread);
   for (const turnId of [...(thread.pending_cancels || [])]) {
@@ -287,9 +304,6 @@ async function archive(hub, id, by) {
     thread.pending_cancels = thread.pending_cancels.filter((id) => id !== turnId);
   }
   await hub.save(thread);
-  const leads = new Set((thread.sessions || []).filter((s) => ['lead', 'sub-lead'].includes(s.role)).map((s) => s.name));
-  const keep = [...new Set((thread.cards || []).filter((c) => ['file', 'image'].includes(c.kind) && !c.retracted_at && leads.has(c.session) && typeof c.file === 'string').map((c) => c.file))];
-  const result = await hub.call(thread.machine, '/v1/archive', 'POST', { thread_id: thread.id, keep }, 30000);
   thread.archive = result;
   if (result.pending === true) {
     const names = result.pending_sessions?.join(', ') || 'a session';
@@ -317,6 +331,7 @@ async function archive(hub, id, by) {
     await hub.save(thread);
     return result;
   }
+  for (const card of commands) if (card.state === 'starting') card.state = 'declined';
   thread.archived = true;
   thread.archived_at = new Date().toISOString();
   if (by === 'assistant') thread.archived_by = by; else delete thread.archived_by;
@@ -418,24 +433,49 @@ async function pressSudo(hub, thread, card, input) {
 
 async function pressCommand(hub, thread, card, input) {
   if (!['run', 'decline', 'talk'].includes(input.action)) throw appError(400, 'unknown card press');
-  if (card.state !== 'waiting') throw appError(409, 'this command is no longer waiting');
+  if (!['waiting', 'starting'].includes(card.state)) throw appError(409, 'this command is no longer waiting');
   if (input.action === 'talk') {
     const lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
     if (!lead) throw appError(409, 'no live lead');
     await hub.enqueue(thread, lead.name, `[card ${card.id}] talk about: command request`, 'card');
     return { queued: true, text: 'talk about: command request' };
   }
+  const { applyCommandState, validCommandStatus } = require('./cards.js');
+  const now = () => hub.now ? hub.now() : Date.now();
   let status = { state: 'declined' };
   if (input.action === 'run') {
+    const firstDispatch = card.state === 'waiting';
+    card.state = 'starting';
+    card.starting_at = now();
+    await hub.save(thread);
     try {
       status = await hub.client.commandStart(thread.machine, { id: card.id, thread_id: thread.id, command: card.command, cwd: thread.worktree });
-      if (!require('./cards.js').validCommandStatus(status)) throw new Error('no answer');
+      if (!validCommandStatus(status, { allowDeclined: true })) throw new Error('invalid response');
     } catch (error) {
+      if (error.machineAnswer && (firstDispatch ? error.status >= 400 && error.status < 500 : [400, 409, 422].includes(error.status))) {
+        await applyCommandState(hub, thread, card.id, { state: 'failed', reason: error.message || `machine refused start (HTTP ${error.status})` });
+        return { queued: false, state: card.state };
+      }
       const detail = error.machineAnswer ? error.message : 'no answer';
-      throw appError(502, `Couldn't start it on ${thread.machine}: ${detail}. Try again.`);
+      throw appError(502, `Couldn't confirm it started on ${thread.machine}: ${detail}. Try again.`);
+    }
+  } else if (card.state === 'starting') {
+    try {
+      status = await hub.client.commandDecline(thread.machine, { id: card.id, thread_id: thread.id });
+      if (!validCommandStatus(status, { allowDeclined: true })) throw new Error('invalid response');
+    } catch (error) {
+      const cutoff = hub.commandStartingCutoffMs ?? COMMAND_STARTING_CUTOFF_MS;
+      const elapsed = now() - (card.starting_at || 0);
+      if (elapsed >= cutoff) {
+        await applyCommandState(hub, thread, card.id, { state: 'declined' });
+        return { queued: false, state: 'declined' };
+      }
+      const mins = Math.max(1, Math.ceil((cutoff - elapsed) / 60_000));
+      const detail = error.machineAnswer ? error.message : 'no answer';
+      throw appError(502, `Couldn't confirm with ${thread.machine} whether it started (${detail}). Try again, or wait about ${mins} min to decline locally.`);
     }
   }
-  await require('./cards.js').applyCommandState(hub, thread, card.id, status);
+  await applyCommandState(hub, thread, card.id, status);
   return { queued: false, state: card.state };
 }
 

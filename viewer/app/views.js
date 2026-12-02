@@ -145,7 +145,7 @@ async function currentStatus(hub, snapshot) {
 function addNeeds(needs, thread) {
   for (const card of thread.cards) {
     const open = !card.replaced && !card.answered && ['question', 'needs', 'approval', 'merged', 'reach', 'permit'].includes(card.kind);
-    if (!open && !(card.kind === 'command' && card.state === 'waiting' && !card.answered && !card.replaced && !card.retracted_at)) continue;
+    if (!open && !(card.kind === 'command' && ['waiting', 'starting'].includes(card.state) && !card.answered && !card.replaced && !card.retracted_at)) continue;
     needs.push({
       thread_id: thread.id,
       card_id: card.id,

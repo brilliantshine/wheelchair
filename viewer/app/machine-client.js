@@ -135,6 +135,27 @@ class MachineClient {
             const detail = result.body?.error;
             const error = new Error(typeof detail === 'string' && detail ? detail : 'no answer');
             error.machineAnswer = true;
+            error.status = result.status;
+            throw error;
+          }
+          return result.body;
+        }),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('machine timeout')), limit); }),
+      ]);
+    } finally { clearTimeout(timer); }
+  }
+
+  async commandDecline(machineName, body) {
+    const limit = this.commandStartTimeout || 10_000;
+    let timer;
+    try {
+      return await Promise.race([
+        this.passThrough(machineName, '/v1/commands/decline', 'POST', body, limit).then((result) => {
+          if (result.status !== 200) {
+            const detail = result.body?.error;
+            const error = new Error(typeof detail === 'string' && detail ? detail : 'no answer');
+            error.machineAnswer = true;
+            error.status = result.status;
             throw error;
           }
           return result.body;

@@ -1266,16 +1266,17 @@
   async function commandPress(card, action) {
     if (commandSending[card.id]) return;
     commandSending[card.id] = action;
-    delete commandAsk[card.id];
-    delete cardErrors[card.id];
+    delete commandAsk[card.id]; delete cardErrors[card.id];
     sigs.chat = null; render();
+    let refreshed = true;
     try {
       await post(T + '/cards/' + encodeURIComponent(card.id) + '/press', { action });
-      await poll(true);
+      refreshed = await poll(true);
     } catch (e) {
       cardErrors[card.id] = e.message;
+      if (action === 'run' || action === 'decline') refreshed = await poll(true);
     }
-    delete commandSending[card.id];
+    if (refreshed) delete commandSending[card.id]; else commandSending[card.id] = 'refreshing';
     sigs.chat = null; render();
   }
   // Run takes a second tap; this only shows or hides the question.
@@ -1915,7 +1916,7 @@
       case 'command': {
         const state = card.state || 'waiting';
         box.dataset.state = state;
-        head(box, 'Run a command', state === 'waiting' ? 'warn' : '');
+        head(box, 'Run a command', state === 'waiting' || state === 'starting' ? 'warn' : '');
         box.appendChild(el('pre', 'sudo-command', card.command));
         const facts = el('div', 'sudo-facts');
         facts.appendChild(el('div', 'eyebrow', 'What it does'));
@@ -1938,6 +1939,15 @@
             actions.appendChild(button(sending === 'decline' ? 'Declining…' : 'Decline', 'danger', () => commandPress(live(card), 'decline'), closed));
             actions.appendChild(button('Talk about it', '', () => commandPress(live(card), 'talk'), closed));
           }
+          box.appendChild(actions);
+        } else if (state === 'starting') {
+          box.appendChild(el('p', 'sudo-outcome', !cardErrors[card.id] && card.starting_fresh ? 'Starting…' : "Couldn't confirm it started"));
+          const actions = el('div', 'actions');
+          const sending = commandSending[card.id];
+          const closed = Boolean(sending) || thread().archived;
+          actions.appendChild(button(sending === 'run' ? 'Checking…' : 'Try again', 'primary', () => commandPress(live(card), 'run'), closed));
+          actions.appendChild(button(sending === 'decline' ? 'Declining…' : 'Decline', 'danger', () => commandPress(live(card), 'decline'), closed));
+          actions.appendChild(button('Talk about it', '', () => commandPress(live(card), 'talk'), closed));
           box.appendChild(actions);
         } else if (state === 'running') {
           box.appendChild(el('p', 'sudo-outcome', 'Running…'));
@@ -2200,16 +2210,24 @@
     } catch (e) { /* storage blocked */ }
   }
 
-  let busy = false;
-  async function poll() {
-    if (busy) return; busy = true;
+  let pollInFlight = null;
+  async function poll(force = false) {
+    if (pollInFlight) {
+      if (!force) return false;
+      await pollInFlight;
+      return poll(true);
+    }
+    pollInFlight = fetchChat();
+    try { return await pollInFlight; } finally { pollInFlight = null; }
+  }
+  async function fetchChat() {
     const seq = verifySeq;
     try {
       const res = await fetch(T + '/chat');
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
       // Read before or during a verification change: the next poll has the newer value.
-      if (data && (verifySaving || seq !== verifySeq)) return;
+      if (data && (verifySaving || seq !== verifySeq)) return false;
       if (out.thread.package || out.thread.package_of) {
       if (!packageSummariesLoading) {
       packageSummariesLoading = true;
@@ -2230,13 +2248,14 @@
       } catch { /* keep the last package data; the next poll retries */ }
       }
       data = out; showError('');
+      for (const k of Object.keys(commandSending)) if (commandSending[k] === 'refreshing') delete commandSending[k];
       const key = out.thread.handed_off && JSON.stringify(out.thread.handed_off);
       if (key && key !== handoffKey) {
         try { const response = await fetch(T + '/handoff'); const state = await response.json(); if (!response.ok) throw new Error(state.detail || state.error || 'http ' + response.status); handoffState = state; handoffKey = key; } catch (e) { handoffState = { state: 'inspect-failed', at: out.thread.handed_off.at }; handoffKey = key; }
       } else if (!key) { handoffState = null; handoffKey = null; }
       render();
-    } catch (e) { showError('Could not load the thread: ' + e.message); }
-    finally { busy = false; }
+      return true;
+    } catch (e) { showError('Could not load the thread: ' + e.message); return false; }
   }
 
   const fileInput = $('attachment-input');
