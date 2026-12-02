@@ -1876,6 +1876,10 @@
         if (thread().archived) box.appendChild(el('p', 'dim diagram-note', 'Artifact kept on branch ' + (thread().branch || '')));
         window.WCDiagram.draw(card, box, { id: id, archived: thread().archived, worktree: planRoot(thread()) }, formCache);
         if (card.format === 'mockup') {
+          if (Number.isFinite(card.width) && card.width > 0) {
+            box.classList.add('card-mockup');
+            box.style.setProperty('--mockup-w', card.width + 'px');
+          }
           const m = box.querySelector('.mockup-box');
           if (m) bar.appendChild(spotButton(m, card, card.plan, card, card.width, card.height, card.title));
         }
