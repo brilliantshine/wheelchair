@@ -352,6 +352,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await expect(page).toHaveURL(/agents\?lead=a/);
       await expect(page.locator('#unreachable')).toContainText('node-3 unreachable');
       await expect(page.locator('.agents-sidebar')).toContainText('project-a');
+      await expect(page.locator('.agents-sidebar .agents-entry .agents-muted')).toHaveText('Building · 3/4 agents');
       await expect(page.locator('.agents-sidebar')).not.toContainText('Finished today');
       await expect(page.locator('.agents-sidebar')).not.toContainText('project-b');
       await expect(page.locator('.agents-finished')).toHaveCount(0);
