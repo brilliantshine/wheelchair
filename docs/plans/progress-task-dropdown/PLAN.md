@@ -264,6 +264,10 @@ npm --prefix viewer run test:browser -- app-threads.spec.js
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Add `progress.tasks` schema, validation, hub lead carry-forward, and unit tests (S1, S4.1) | `viewer/app/card.js`, `viewer/app/cards.js`, `viewer/test/app-hub.test.js` | standard | — | `node --test viewer/test/app-hub.test.js` | pending |
+| T2 | Update protocol docs for `progress.tasks`, sub-lead dispatch/resuming, and lead `choice_waiting` omission (S3.1–S3.3) | `protocol/app/cards.md`, `protocol/app/sub-lead.md`, `protocol/app/lead.md` | standard | — | Rendered Markdown & contract review (`CONTRIBUTING.md:97-99`) | pending |
+| T3 | Implement pinned building progress task dropdown UI and Chromium/Firefox browser tests (S2, S4.2) | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/test/app-threads.spec.js` | standard | — | `npm --prefix viewer run test:browser -- app-threads.spec.js` | pending |
+| T4 | Add user guide Q&A and remap shifted `Source:` lines across `docs/guide/*.md` from merge-base (S3.4) | `docs/guide/` | standard | — | `Source:` line verification & rendered Markdown review | pending |
 
 ## Log
 
