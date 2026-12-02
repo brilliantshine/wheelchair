@@ -2,7 +2,10 @@
 slug: command-card-solid
 date: 2026-12-01
 implemented-by: standard / gpt-6.1-terra (T1–T5)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra
 ---
 
 # Completion Report — Make the Run a command card solid
@@ -79,10 +82,31 @@ Checked 307 citations across docs/guide/*.md into the 12 modified files; bad=0
 ```
 Confirmed `[card <id>] expired` matches verbatim between `viewer/app/cards.js:483-484` and `protocol/app/{cards-lead,lead,cards}.md`.
 
+### 5. Pre-push full test run (`test-support/full-run.sh` on `7a5c24c17ebcb7154203430989ba906c6367d998`)
+```text
+commit 7a5c24c17ebcb7154203430989ba906c6367d998
+suite viewer-browser exit 1 seconds 709
+suite viewer-node exit 0 seconds 181
+suite machine exit 0 seconds 192
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 50
+suite sudo-helper exit 0 seconds 9
+```
+
+#### Failures confirmed already on `main` (`b021cdadb7587913c86f2ce205912b65e6835949`)
+Re-ran the failing browser spec files against an isolated checkout of comparison commit `b021cdadb7587913c86f2ce205912b65e6835949`; all three deterministic failures reproduced with the exact same test name and error:
+1. `[chromium] › test/app-asides.spec.js:51:1 › archiving makes all aside controls read-only and hides creation controls` — `Test timeout of 30000ms exceeded.` / `Error: page.unrouteAll: Target page, context or browser has been closed` at `app-asides.spec.js:87`.
+2. `[chromium] › test/app-hidden-tabs.spec.js:79:1 › an aside poll pauses while hidden, and a closed aside is not polled on show` — `Test timeout of 30000ms exceeded.` (`<nav class="col-list" aria-label="Threads">…</nav> intercepts pointer events`) at `app-hidden-tabs.spec.js:94`.
+3. `[chromium] › test/app-threads.spec.js:840:5 › phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error` — `Expected pattern: /You picked Not quite/`, `Received string: " Answered"` at `app-threads.spec.js:849`.
+
+One transient poll-timing flake (`[chromium] › test/app-packages.spec.js:49:1 › ordinary thread polling does not fetch package summaries`, `Expected: 1, Received: 2`) passed in the earlier full run on `7a5c24c17ebcb7154203430989ba906c6367d998` and passed standalone (`10 passed (22.0s)`).
+
 ## Known gaps / residual risks
 
-- None known. Pre-push full test run (`bash test-support/full-run.sh`) will run after independent verification passes.
+- None. Independent cross-family verification (`claude / claude-opus-5-5`) passed with 0 gaps and 0 rare paths accepted.
 
 ## Remediation rounds
 
-None yet.
+None.
