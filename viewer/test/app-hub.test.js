@@ -2538,3 +2538,33 @@ test('remote status reads use cached status without touching the local worktree'
     assert.equal(await views.readStatusLocked(hub, thread), 'verifying');
   } finally { fs.readFile = original; }
 });
+
+test('verification on remote thread uses cached status instead of local plan', async () => {
+  await withContext(async context => {
+    const made = await thread(context), file = path.join(context.state, 'threads', `${made.id}.json`);
+    const t = JSON.parse(await fs.readFile(file, 'utf8'));
+    const worktree = path.join(context.state, 'remote-worktree');
+    await fs.mkdir(path.join(worktree, 'docs/plans/feature'), { recursive: true });
+    await fs.writeFile(path.join(worktree, 'docs/plans/feature/PLAN.md'), 'status: verifying\n');
+    Object.assign(t, { machine: 'remote', slug: 'feature', worktree, last_status: 'planning' });
+    await fs.writeFile(file, JSON.stringify(t));
+    const result = await api(context, `/threads/${made.id}/verification`, { method: 'PUT', body: { verification: 'quick' } });
+    assert.equal(result.status, 200);
+  });
+});
+
+test('shownPins hides stale progress on merged threads and merged card unpins it', async () => {
+  await withContext(async context => {
+    const made = await thread(context), file = path.join(context.state, 'threads', `${made.id}.json`);
+    const t = JSON.parse(await fs.readFile(file, 'utf8'));
+    const progress = { kind: 'progress', id: 'p', stage: 'build', created_at: '2026-01-03' };
+    const url = 'https://github.com/o/r/pull/1';
+    t.cards.push({ kind: 'done', pr_url: url, created_at: '2026-01-01' }, progress, { kind: 'merged', pr_url: url, created_at: '2026-01-02' });
+    t.pinned.progress = progress; await fs.writeFile(file, JSON.stringify(t));
+    const chat = await api(context, `/threads/${made.id}/chat`);
+    assert.ok(!chat.body.pinned.some(c => c.kind === 'progress'));
+    const { addCard } = require('../app/cards.js');
+    addCard(t, { kind: 'merged', title: 'Merged', pr_url: url }, { system: true });
+    assert.equal(t.pinned.progress, undefined);
+  });
+});

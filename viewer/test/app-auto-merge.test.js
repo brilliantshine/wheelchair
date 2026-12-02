@@ -69,6 +69,7 @@ test('GitHub outcomes and exact merge arguments', async () => {
     ['CLEAN', 'OPEN', `printf '{"message":"Required review missing"}'; exit 1`, 'failed', 'Required review missing'],
   ]) {
     const f = await fixture(script(status, state, api)); try {
+      f.hub.triggerMergePoll = () => Promise.resolve();
       if (status === 'UNKNOWN') { merge.timing.retryMs = 50; merge.timing.waitMs = 1500; }
       const result = await f.run(); assert.equal(result.auto_merge_attempts[head].outcome, outcome);
       const calls = await f.calls();
@@ -269,4 +270,17 @@ test('quick and skip done cards stop auto-merge silently', async () => {
       assert.deepEqual(await f.calls(), []);
     } finally { f.restore(); }
   }
+});
+
+test('successful merge triggers a refresh and ignores retracted or replaced unverified done cards', async () => {
+  const f = await fixture(script());
+  try {
+    let triggers = 0; f.hub.triggerMergePoll = () => { triggers++; return Promise.resolve(); };
+    const t = await f.hub.thread('one');
+    t.cards.unshift({ ...done, verified: false, retracted_at: '2026-01-02' }, { ...done, verified: false, replaced: true });
+    await f.hub.save(t);
+    const result = await f.run();
+    assert.equal(result.auto_merge_attempts[head].outcome, 'merged');
+    assert.equal(triggers, 1);
+  } finally { f.restore(); }
 });
