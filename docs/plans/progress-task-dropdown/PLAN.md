@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: What should each task row in the dropdown show?
-- **Context:** A build task moves through waiting, in progress, done, or blocked. Showing only done vs. not done is simpler, while showing active/blocked states makes it obvious what workers are doing right now.
-- **Options:**
-  1. Task id, short title, and status (`Done`, `In progress`, `Waiting`, `Blocked`).
-  2. Simple checklist: task id, short title, and only `Done` vs. `Not done`.
-  3. Task id, short title, status, and which machine is running active tasks.
-- **Recommendation:** Option 1 — status (`Done`, `In progress`, `Waiting`, `Blocked`) with task id and short title keeps each row to one clean line on a phone while showing what is actively running.
-
 ### Q3: Agree the mockups
 - **Context:** Adding the expandable dropdown changes the visible pinned building progress card on both phone and desktop.
 - **Options:** Agree the designer's mockups or request changes.
@@ -47,6 +39,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 2 | Historical `progress` cards in the chat stream that carry tasks can also expand/collapse independently (keyed by card id), while cards without tasks (older cards, review/verify cards, or small-fix cards without tasks) render with no dropdown toggle. | Preserves backward compatibility with existing cards and keeps review/verify cards unchanged as stated in `IDEA.md`. | defaulted |
 | 3 | Update any matching `docs/guide/` entry (and `docs/guide/README.md` if needed) if the user guide describes the building progress card. | Required by `CONTRIBUTING.md`. | defaulted |
 | 4 | Carry the task list directly in an optional `tasks` array on `stage: build` (or absent `stage`) `progress` cards, posted by the sub-lead on each build progress update (and optional for small fixes). | Keeps progress cards self-contained across local, remote, archived, and small-fix threads without Markdown parsing of `PLAN.md`; cards without `tasks` render unchanged. | user |
+| 5 | Each task row displays its task id, short title, and full status (`done`, `in_progress`, `pending` shown as Waiting, or `blocked`). | Gives clear visibility into finished, active, waiting, and blocked tasks on one compact row per task. | user |
 
 ## Spec
 
