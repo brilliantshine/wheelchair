@@ -35,7 +35,7 @@ async function attempt(hub, threadId, checkCardId) {
     // Gates 5–7: retain a reason for a held attempt and notify in the same save.
     let reason;
     if (thread.imported) reason = "this thread was handed over from another machine, so its earlier checks can't be confirmed";
-    else if (thread.cards.some(c => c.kind === 'done' && c.verified !== true)) reason = 'not every change in this pull request has a recorded passing check';
+    else if (thread.cards.some(c => c.kind === 'done' && !c.retracted_at && !c.replaced && (!thread.imported?.at || (Date.parse(c.created_at || c.at) || 0) >= Date.parse(thread.imported.at)) && c.verified !== true)) reason = 'not every change in this pull request has a recorded passing check';
     else if (!check.steps.some(s => s.agent === 'matched')) reason = 'no agent could try any of the Check it yourself steps';
     thread.auto_merge_attempts ||= {};
     const at = new Date().toISOString();
@@ -108,6 +108,7 @@ async function attempt(hub, threadId, checkCardId) {
     if (['not-ready', 'failed', 'unknown'].includes(outcome) && !fresh.cards.some(c => c.kind === 'merged' && c.pr_url === url) && (!latest || latest.head === head)) record.card = notice(fresh, head, reason, outcome).id;
     await hub.save(fresh);
   });
+  if (outcome === 'merged') hub.triggerMergePoll().catch(() => {});
 }
 
 function queueMulti(hub, id, work) {
@@ -133,6 +134,7 @@ async function recordMulti(hub, id, head, changes, noticeText) {
     if (noticeText) record.card = multiNotice(thread, head, noticeText).id;
     await hub.save(thread);
   });
+  if (changes.outcome === 'merged') hub.triggerMergePoll().catch(() => {});
 }
 const mergedText = merged => merged.length ? `Confirmed merged: ${merged.join(', ')}. ` : '';
 async function attemptMulti(hub, id, { thread, done, head }) {

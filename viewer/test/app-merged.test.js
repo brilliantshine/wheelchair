@@ -114,7 +114,7 @@ test('archived and invalid URLs are not checked; newest unreplaced done URL wins
     await f.hub.save(archived);
     await f.hub.save(record('invalid', [done('https://example.com/pull/2')]));
     const newest = 'https://github.com/owner/repo/pull/3';
-    await f.hub.save(record('newest', [done(url), done(newest), { ...done('https://github.com/owner/repo/pull/4'), replaced: true }]));
+    await f.hub.save(record('newest', [done(url), done(newest), { ...done('https://github.com/owner/repo/pull/4'), replaced: true }, { ...done('https://github.com/owner/repo/pull/5'), retracted_at: '2026-01-01' }]));
     await f.hub.pollMerged();
     assert.deepEqual(await calls(f), [newest]);
     assert.equal((await f.hub.thread('newest')).merge_noticed_url, newest);
@@ -127,7 +127,7 @@ test('merged needs attention until keep resolves without a live lead', async () 
     await f.hub.save(record('one'));
     await f.hub.pollMerged();
     const card = (await f.hub.thread('one')).cards.find((c) => c.kind === 'merged');
-    assert.equal((await f.hub.features()).needs[0].title, 'Pull request merged');
+    assert.equal((await f.hub.features()).needs.length, 0);
     await assert.rejects(f.hub.press('one', card.id, { action: 'other' }), { status: 400, message: 'a merged card takes keep' });
     assert.deepEqual(await f.hub.press('one', card.id, { action: 'keep' }), { queued: false });
     const t = await f.hub.thread('one');
@@ -159,4 +159,40 @@ test('card.js refuses merged from a session', async () => {
   const result = spawnSync(process.execPath, [path.join(__dirname, '../app/card.js'), 'merged', file], { encoding: 'utf8', env: { ...process.env, WHEELCHAIR_SESSION_TOKEN: 'test' } });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /unknown card kind/);
+});
+
+test('trigger queues one follow-up and close waits for both sweeps', async () => {
+  const f = await fixture('');
+  const threads = require('../app/threads'); const original = threads.pollMerged;
+  let releases = [], count = 0, active = 0, maxActive = 0;
+  threads.pollMerged = async () => { count++; active++; maxActive = Math.max(maxActive, active); await new Promise(resolve => releases.push(resolve)); active--; };
+  try {
+    const first = f.hub.pollMerged();
+    const second = f.hub.triggerMergePoll(); assert.equal(f.hub.triggerMergePoll(), second);
+    let closed = false; const closing = f.hub.close().then(() => { closed = true; });
+    releases.shift()();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(count, 2); assert.equal(maxActive, 1); assert.equal(closed, false);
+    releases.shift()(); await Promise.all([first, second, closing]);
+    assert.equal(closed, true); assert.equal(count, 2);
+  } finally { threads.pollMerged = original; for (const release of releases) release(); f.restore(); }
+});
+
+test('archive reads local and remote plan status before removing worktrees', async () => {
+  const f = await fixture('');
+  try {
+    const worktree = path.join(f.dir, 'work');
+    await fs.mkdir(path.join(worktree, 'docs/plans/feature'), { recursive: true });
+    await fs.writeFile(path.join(worktree, 'docs/plans/feature/PLAN.md'), 'status: verifying\n');
+    const local = { ...record('local'), slug: 'feature', worktree, last_status: 'planning' };
+    const remote = { ...record('remote'), machine: 'other', slug: 'feature', last_status: 'planning' };
+    await f.hub.save(local); await f.hub.save(remote);
+    f.hub.client.call = async (_machine, route) => { assert.equal(route, '/v1/plan-files'); return { content: 'status: implementing\n' }; };
+    f.hub.call = async (_machine, route, _method, body) => {
+      assert.equal(route, '/v1/archive');
+      assert.equal((await f.hub.thread(body.thread_id)).last_status, body.thread_id === 'local' ? 'verifying' : 'implementing');
+      return { kept: [], uploads_removed: true };
+    };
+    await f.hub.archive('local'); await f.hub.archive('remote');
+  } finally { f.restore(); }
 });

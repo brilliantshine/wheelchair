@@ -205,3 +205,12 @@ test('merged cards do not make the lead need the user', () => {
   assert.equal(tree([lead()], { cards: [{ kind: 'merged' }] }).session.state, 'idle');
   assert.equal(tree([lead()], { cards: [{ kind: 'sudo', state: 'waiting' }] }).session.state, 'needs-you');
 });
+
+test('agents expose verified and merged stages and null for unopened package items', () => {
+  const coordinator = { id: 'c', sessions: [lead()], cards: [], package: { items: [{ id: 'a', title: 'A', needs: [], thread: 'v' }, { id: 'b', title: 'B', needs: [], thread: 'm' }, { id: 'u', title: 'U', needs: [], thread: null }] } };
+  const members = ['v', 'm'].map(id => ({ id, sessions: [lead({ name: id })], cards: [] }));
+  const result = buildAgents([coordinator, ...members], { v: 'verified', m: 'merged' });
+  assert.equal(result.find(t => t.thread_id === 'v').stage, 'verified');
+  assert.equal(result.find(t => t.thread_id === 'm').stage, 'merged');
+  assert.deepEqual(result.find(t => t.thread_id === 'c').package_items.map(i => i.stage), ['verified', 'merged', null]);
+});
