@@ -64,27 +64,30 @@ This feature hardens the lead-only **Run a command** card (`kind: "command"`) in
 #### S1.2 `cancel(id)` method and `POST /v1/commands/cancel`
 - Add `POST /v1/commands/cancel` in `machine/service.js`, authorized with `await this.authorize(request, 'hub')` (same hub-only secret check as `/v1/commands/start`).
 - Request body: `{ id }` where `id` is a non-empty string; otherwise return HTTP `400` (`'invalid command cancel'`).
-- `CommandRequests.cancel(id)` runs under `change()` (or synchronizes with `this.lock`):
-  - If `Object.hasOwn(this.entries, id)`:
-    - If `this.entries[id].state !== 'running'`, return `resultOf(this.entries[id])` (idempotent: already terminal, e.g., `ran`, `failed`, or `cancelled`).
+- `CommandRequests.cancel(id)` runs under `change()`:
+  - If `Object.hasOwn(entries, id)`:
+    - If `entries[id].state !== 'running'`, return `resultOf(entries[id])` (idempotent: already terminal, e.g., `ran`, `failed`, or `cancelled`).
     - Otherwise (`state === 'running'`):
+      - Persist `entries[id].cancelling = true` in `command-requests.json` (and include `cancelling` in `resultOf(entry)` when `entry.state === 'running' && entry.cancelling` so `start()` / `cancel()` dedupe reports it and a machine-service restart during the kill grace period preserves the user's Stop decision).
       - Ensure an active record exists for `id` (even if `spawn()` has not yet populated `child.pid`).
       - **First-wins stop reason:** if `active.stopReason === null`, set `active.stopReason = 'cancelled'` and immediately `clearTimeout(active.timeoutTimer)` so the 10-minute timeout cannot fire during the SIGTERM grace period. (Conversely, when the 10-minute timeout fires first, it checks `if (active.stopReason !== null) return;` and sets `active.stopReason = 'timeout'`.)
       - If `active.pgid` is already known and `!active.signaled`: set `active.signaled = true`, send `SIGTERM` to `-active.pgid` (`signalGroup(active.pgid, 'SIGTERM')`), record `killAt = Date.now() + this.grace`, and schedule `SIGKILL` after `this.grace` (unref'd timer, cleared on `finalize`).
       - Return `{ state: 'running', cancelling: true }`.
-  - Else if `id` is in `this.finished`:
+  - Else if `id` is in `finished`:
     - Return the remembered summary (`{ state, exit_code?, reason? }` without `id`, matching `start()` dedupe).
   - Else:
     - Throw `404` (`'unknown command'`).
+- Machine-service restart recovery (`load()` / `recover(id, entry)`):
+  - When recovering a `running` entry after a machine-service restart, run `await this.cleanup(entry.pgid)` as today, then if `entry.cancelling` is true, finish with `{ state: 'cancelled' }` (deleting `cancelling` in `finish()`); otherwise finish with `{ state: 'failed', reason: 'the machine service restarted while it ran' }` as today.
 - Race with `spawn()`: right after `spawn()` in `run(input)`, before/as `pgid` is stored, check if `active.stopReason === 'cancelled'` and `!active.signaled`. If so, immediately set `active.signaled = true`, clear `active.timeoutTimer`, send `SIGTERM` to `-child.pid`, set `killAt = Date.now() + this.grace`, and schedule `SIGKILL` after `this.grace`.
 - Race with `exit` / `timeout` in `finalize(code, signal, error)`:
   - Clear both `active.timeoutTimer` and `active.killTimer`.
   - If `active.stopReason === 'timeout'`: finish as today with `{ state: 'failed', reason: 'timed out after 10 minutes', output, truncated }`.
   - Else if `active.stopReason === 'cancelled'`: finish with `{ state: 'cancelled', output, truncated }` (no `exit_code`, no `reason`), regardless of whether the child exited with code 0, non-zero, or a signal after receiving `SIGTERM`/`SIGKILL`.
   - Else: keep existing `ran` / `failed` behavior.
-  - `finish(id, result)` records `{ id, state: 'cancelled' }` in `finished` (trimmed to 500) and removes `id` from `this.active`.
+  - `finish(id, result)` deletes `entries[id].cancelling`, records `{ id, state: 'cancelled' }` in `finished` (trimmed to 500), and removes `id` from `this.active`.
   - Calling `cancel(id)` a second time while shutting down is idempotent: returns `{ state: 'running', cancelling: true }` without scheduling a duplicate `SIGKILL` timer.
-  - Unit tests must cover both orders: cancel before timeout (even if timeout would have elapsed during grace) → `cancelled`; timeout before cancel (cancel arrives during timeout grace) → `failed` (timeout).
+  - Unit tests must cover both orders (cancel before timeout → `cancelled`; timeout before cancel → `failed` timeout) and a machine-service restart during the cancel grace period (`recover` with `cancelling: true` → `cancelled`).
 
 #### S1.3 Live output delivery in `tick()`
 - In `CommandRequests.tick()` (`machine/lib/commands.js`), in addition to delivering unacked terminal entries (`entry.state !== 'running' && !entry.acked`), iterate active `running` entries:
@@ -148,8 +151,8 @@ This feature hardens the lead-only **Run a command** card (`kind: "command"`) in
     - On error or invalid status, throw `502 \`Couldn't stop it on ${thread.machine}: ${detail}. Try again.\`` (`detail = error.machineAnswer ? error.message : 'no answer'`).
     - Call `await applyCommandState(hub, thread, card.id, status)` and return `{ queued: false, state: card.state, cancelling: Boolean(card.cancelling) }`.
   - If `input.action` is `'run'`, `'decline'`, or `'talk'`:
-    - If `card.state === 'waiting'` and `isCommandExpired(card, expiryMinutes)` (see S3.2), expire it in place (`await applyCommandState(hub, thread, card.id, { state: 'expired' })`) and throw `409 'this command is no longer waiting'`.
-    - If `card.state !== 'waiting'` (including withdrawn cards, whose `state` is `'declined'`), throw `409 'this command is no longer waiting'`.
+    - Only when `card.state === 'waiting'`: check `isCommandExpired(card, expiryMinutes)` (see S3.2); if expired, expire it in place (`await applyCommandState(hub, thread, card.id, { state: 'expired' })`) and throw `409 'this command is no longer waiting'`. Never expire non-`waiting` states (including any pre-running `starting` state if merged with companion thread `439ce28d7757`).
+    - Keep the existing pre-running state gate (on this branch, `if (card.state !== 'waiting') throw appError(409, 'this command is no longer waiting')`, which also catches withdrawn cards whose `state` is `'declined'`; if merged after companion thread `439ce28d7757`, preserve its allowed recovery actions on `starting` cards).
     - Otherwise proceed with existing `run` / `decline` / `talk` logic.
 
 ---
@@ -170,7 +173,7 @@ This feature hardens the lead-only **Run a command** card (`kind: "command"`) in
   - In `renderThreadView` (category `threads`, block `thread-view`), add a row **Command card expiry**:
     - Label: `Command card expiry`
     - Description: `Waiting Run a command cards expire after this time and clear from Needs you. Changes also apply to cards already waiting.`
-    - Control: `<select>` with options: `15 minutes` (`15`), `30 minutes` (`30`), `1 hour` (`60`), `4 hours` (`240`), `24 hours` (`1440`), `Never` (`0`), selected from `state.command_expiry_minutes`.
+    - Control: `<select>` with options: `15 minutes` (`15`), `30 minutes` (`30`), `1 hour` (`60`), `4 hours` (`240`), `24 hours` (`1440`), `Never` (`0`), selected from `data.command_expiry_minutes`.
     - On `change`, immediately `PUT /wheelchair/api/settings/preferences` with `{ command_expiry_minutes: Number(select.value) }`, following the same error/save handling as the other `thread-view` controls.
 
 #### S3.2 Hub-side expiry enforcement (`viewer/app/cards.js`, `viewer/app/hub.js`)
@@ -180,14 +183,11 @@ This feature hardens the lead-only **Run a command** card (`kind: "command"`) in
   - Add `expireCommands(now = Date.now())` on `Hub`:
     - Load `expiryMinutes = (await settings.load(this)).command_expiry_minutes`. If `expiryMinutes === 0`, return immediately.
     - Scan all non-archived, non-frozen threads; for each thread that has at least one card matching `isCommandExpired(card, expiryMinutes, now)`, acquire `this.withThread(t.id, async () => { ... })`.
-    - **Inside the lock**: re-load `const thread = await this.thread(t.id)`, re-check `!thread.archived` and not frozen (`handoff.isFrozen` / `refuseFrozen`), and re-read `const freshExpiry = (await settings.load(this)).command_expiry_minutes` (so a concurrent save to `Never` or a longer duration is respected). For each card matching `isCommandExpired(card, freshExpiry, now)`, call `await applyCommandState(this, thread, card.id, { state: 'expired' })`.
+    - **Inside the lock**: re-load `const thread = await this.thread(t.id)` and re-check `!thread.archived` and not frozen (`handoff.isFrozen` / `refuseFrozen`). Iterate candidate cards, and **before expiring each card** re-read `const freshExpiry = (await settings.load(this)).command_expiry_minutes` (breaking if `freshExpiry === 0`, so a concurrent save to `Never` or a longer duration during an earlier card's lead delivery is respected). If `isCommandExpired(card, freshExpiry, now)`, call `await applyCommandState(this, thread, card.id, { state: 'expired' })`.
   - Run `expireCommands()` on `waitTimer` (60s) and once during `Hub.init()` (non-blocking or awaited safely so cards that aged out while the hub was stopped expire promptly on restart). Do **not** add an extra timer or config option — tests invoke `hub.expireCommands(futureTimestamp)` directly.
-- **Just-in-time checks**:
-  - `pressCommand` (`viewer/app/threads.js`): before handling `run`, `decline`, or `talk` on a `waiting` command card, load `expiryMinutes` from `settings.load(hub)`; if `isCommandExpired(card, expiryMinutes)`, call `await applyCommandState(hub, thread, card.id, { state: 'expired' })` and throw `409 'this command is no longer waiting'`.
-  - `retract` (`viewer/app/cards.js`, `acceptCard`): **avoid deadlocking `hub.updateThread`**. Inside the `hub.updateThread` callback (`acceptCard`, `retract` branch), when `target.kind === 'command'` and `target.state === 'waiting'`:
-    - Load `expiryMinutes = (await require('./settings.js').load(hub)).command_expiry_minutes`.
-    - If `isCommandExpired(target, expiryMinutes)`: mutate `target.state = 'expired'` in place, resolve the target lead name (latest live lead, fallback `target.session`, then last lead), and return `{ expiredCommand: { cardId: target.id, leadName: lead?.name || null, archived: Boolean(thread.archived) } }` so `hub.updateThread` commits the expired state and releases the thread write queue cleanly.
-    - Immediately after `hub.updateThread` resolves in `acceptCard`, if `result.expiredCommand` is set: if `leadName && !archived`, call `await hub.enqueue(await hub.thread(payload.thread_id), leadName, \`[card ${cardId}] expired\`, 'card')`, and then `throw appError(422, 'the command is already expired')`.
+- **Just-in-time check on press (`viewer/app/threads.js`)**:
+  - In `pressCommand`, before handling `run`, `decline`, or `talk` on a `waiting` command card, load `expiryMinutes` from `settings.load(hub)`; if `isCommandExpired(card, expiryMinutes)`, call `await applyCommandState(hub, thread, card.id, { state: 'expired' })` and throw `409 'this command is no longer waiting'`.
+  - Retract (`viewer/app/cards.js`) stays unchanged: retracting an unswept waiting command card marks it `declined` + `retracted_at` as today, clearing it from Needs you without extra lock choreography.
 - **Needs you (`viewer/app/views.js`)**:
   - Already checks `card.state === 'waiting'`, so transitioning to `'expired'` automatically removes the card from Needs you.
 
@@ -234,7 +234,7 @@ This feature hardens the lead-only **Run a command** card (`kind: "command"`) in
   - Update `docs/guide/sudo.md` ("What can I do with a Run a command card?") to explain one-tap Stop while running, live output on the card, waiting card expiry (default 1 hour, configurable in Settings → Threads), and the `Cancelled` and `Expired` outcomes; keep `Source:` line references accurate.
   - Add a question-form entry `### How long does a Run a command card wait before expiring?` to `docs/guide/settings.md` (mentioning the default 1 hour, the `Never` option, and that changing the setting also applies to cards already waiting) with accurate `Source:` line references.
   - Add the matching index link for that heading to `docs/guide/README.md` under Settings.
-  - Check and update any `Source:` line references in other `docs/guide/` pages (such as `docs/guide/cards.md` and `docs/guide/projects-and-tools.md`) shifted by edits to `protocol/app/cards-lead.md` or `viewer/pages/settings.js`.
+  - Check and update every `Source:` line reference across all of `docs/guide/` that points into any source file modified by this change (not only `protocol/app/cards-lead.md` and `viewer/pages/settings.js`, but also `viewer/app/{cards,threads,settings,routes,hub}.js`, `viewer/pages/thread.js`, `machine/{lib/commands,service}.js`, `connectors/hub-common.js`, and `protocol/app/{lead,cards}.md`), per `CONTRIBUTING.md:43`.
 
 ---
 
@@ -242,11 +242,11 @@ This feature hardens the lead-only **Run a command** card (`kind: "command"`) in
 
 Targeted commands covering all touched areas (whole-suite / full run is handled by the pusher before push):
 
-1. Machine command runner & name-guard tests (cancel, live output, timeout-vs-cancel ordering, process-group cleanup, auth):
+1. Machine command runner & name-guard tests (cancel, live output, timeout-vs-cancel ordering, restart recovery during cancel grace, process-group cleanup, auth):
    ```bash
    node --test machine/test/commands.test.js machine/test/name-guard.test.js
    ```
-2. Hub command card & settings tests (stop press, live output updates, expiry sweep + re-check under lock + just-in-time expiry on press and retract without deadlock, setting validation & `describe()`, withdrawn press ordering 409/403, chat bubble stripping):
+2. Hub command card & settings tests (stop press, live output updates, expiry sweep + per-card setting re-check under lock + just-in-time expiry on press, setting validation & `describe()`, withdrawn press ordering 409/403, chat bubble stripping):
    ```bash
    node --test viewer/test/app-command-card.test.js viewer/test/app-settings.test.js
    ```
@@ -254,7 +254,7 @@ Targeted commands covering all touched areas (whole-suite / full run is handled 
    ```bash
    npm --prefix viewer run test:browser -- app-command-card.spec.js app-settings.spec.js
    ```
-4. Protocol & guide review check (`CONTRIBUTING.md:43,97`): review the rendered markdown of edited `protocol/app/{cards-lead,lead,cards}.md` and `docs/guide/{sudo,settings,README}.md`, confirm `[card <id>] cancelled` and `[card <id>] expired` match between `viewer/app/cards.js` and the protocol rules, and verify all `Source:` line citations in edited guide pages resolve to the right lines.
+4. Protocol & guide review check (`CONTRIBUTING.md:43,97`): review the rendered markdown of edited `protocol/app/{cards-lead,lead,cards}.md` and `docs/guide/{sudo,settings,README}.md`, confirm `[card <id>] cancelled` and `[card <id>] expired` match between `viewer/app/cards.js` and the protocol rules, and verify all `Source:` line citations across all of `docs/guide/` pointing into any file modified by this change resolve to the right lines.
 
 ## Accepted Risks
 
@@ -295,6 +295,8 @@ Targeted commands covering all touched areas (whole-suite / full run is handled 
 
 ### Round 2 — 2026-12-01
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 1:**
 - S1.1–S1.2: Added first-wins `stopReason` (`'cancelled' | 'timeout'`) and cleared `timeoutTimer` on cancel (and vice versa), with tests for both orders.
 - S2.1: Updated `COMMAND_RANK` to leave rank 1 open (`waiting: 0, running: 2, terminal: 3`) for clean composition with companion thread `439ce28d7757`'s pre-running state.
@@ -302,6 +304,26 @@ Targeted commands covering all touched areas (whole-suite / full run is handled 
 - S3.2: Fixed retract-time expiry deadlock by mutating `target.state = 'expired'` inside `updateThread` and enqueuing `[card <id>] expired` outside `updateThread` before throwing 422; re-read `settings.load` and archived/frozen guards inside `hub.withThread` in `expireCommands`; dropped the extra `commandExpiryTimer` / option and fixed `Hub.start()` to `Hub.init()`.
 - S4: Specified preserving `.sudo-output` scroll position (auto-scroll if at bottom, else keep `scrollTop`) and Stop button focus across live-output redraws.
 - S5 & Validation Commands: Named question-form heading in `docs/guide/settings.md`, made `docs/guide/README.md` update unconditional, required checking shifted `Source:` citations across `docs/guide/`, fixed Playwright command to `npm --prefix viewer run test:browser -- ...`, added `machine/test/name-guard.test.js`, and added protocol/guide validation check.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | S5 and Validation Command 4 only checked `Source:` shifts from `cards-lead.md` and `settings.js`, missing other edited files cited across `docs/guide/` | upheld | Updated S5 and Validation Command 4 to require checking and updating `Source:` citations across all of `docs/guide/` for every file edited by this change |
+| intent | minor | Retract-time expiry check in `acceptCard` adds lock/enqueue complexity that IDEA.md does not ask for; letting retract mark `declined` is simpler | upheld | Removed retract-time expiry check from S3.2 (and Validation Command 2); retract keeps existing `declined` behavior |
+| mechanics | major | S1 keeps Stop decision only in memory; a machine-service restart during kill grace records `failed` instead of `cancelled` | upheld | Updated S1.2 to persist `entries[id].cancelling = true` in `command-requests.json`, include it in `resultOf`, and finish as `cancelled` on `recover()` when `entry.cancelling` is true, with a unit test |
+| mechanics | major | S2.3 rejects Run/Decline/Talk unless `waiting`, which would break companion thread `439ce28d7757`'s `starting` recovery actions if merged after it | upheld | Scoped S2.3 expiry strictly to `card.state === 'waiting'` and noted preserving companion `starting` recovery actions on merge |
+| mechanics | major | `expireCommands` reads `freshExpiry` once per thread before awaiting `applyCommandState` / lead delivery, so saving `Never` mid-delivery could still expire remaining cards in that thread | upheld | Updated S3.2 to re-read `settings.load(this)` before expiring each matching card inside the thread lock (breaking if `0`) |
+| mechanics | minor | Rare path: hub restart between retract-time expiry save and separate enqueue could skip lead notification | declined | Moot: retract-time expiry check was removed per Round 2 intent finding #2; retract keeps existing `declined` path |
+| mechanics | minor | S3.1 named `state.command_expiry_minutes` instead of `data.command_expiry_minutes` in `renderThreadView` | upheld | Fixed S3.1 to read `data.command_expiry_minutes` |
+| mechanics | minor | S5 cross-guide citation check only named `cards-lead.md` and `settings.js`, missing other edited source files cited in `docs/guide/` | upheld | Resolved by the same S5 and Validation Command 4 update requiring `Source:` citation checks across all of `docs/guide/` for every edited file |
+
+### Round 3 — 2026-12-01
+
+**Changed since Round 2:**
+- S1.2 & Validation Command 1: Persisted `entries[id].cancelling = true` in `command-requests.json` (and `resultOf` while running) so `recover()` after a machine-service restart during cancel grace finishes with `cancelled` instead of `failed`, plus a unit test.
+- S2.3: Scoped press-time expiry strictly to `card.state === 'waiting'` and specified preserving companion thread `439ce28d7757`'s `starting` recovery actions when merged.
+- S3.1: Fixed `renderThreadView` binding name from `state.command_expiry_minutes` to `data.command_expiry_minutes`.
+- S3.2 & Validation Command 2: Removed the retract-time expiry check in `acceptCard` (retract keeps existing `declined` behavior); updated `expireCommands` to re-read `settings.load(this)` before expiring each matching card inside the thread lock.
+- S5 & Validation Command 4: Required checking and updating `Source:` line citations across all of `docs/guide/` for every source file modified by this change.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
