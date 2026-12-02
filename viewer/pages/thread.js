@@ -60,6 +60,7 @@
   let sigs = {};
   let ideaOpen = false;
   let deferredOpen = false;
+  let progressOpen = false;
   // Whether the pinned strip is folded to one line. A per-viewer convenience, so it lives in
   // this browser only; storage that throws (private window, blocked site data) just means open.
   const PINS_KEY = 'wheelchair.pinsFolded';
@@ -1004,6 +1005,7 @@
     const latestDone = card.kind === 'check' ? [...data.cards].reverse().find((c) => c.kind === 'done' && !c.retracted_at) : null;
     return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [[...mergedRepos(card)], t.pr_states], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.imported && t.imported.at,
       cardErrors[card.id], declining[card.id], commandAsk[card.id], commandSending[card.id], mergedArchiveAsk[card.id], pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
+      pinned.has(card.id) && card.kind === 'progress' ? progressOpen : null,
       card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null]);
   }
   // Brings the chat to `entries` ({key, sig, make}) without redrawing what did not change. An
@@ -1449,7 +1451,7 @@
 
   // A kept card's node outlives the card object it was drawn from, so a press reads the current one.
   const live = (c) => data.cards.find((x) => x.id === c.id) || c;
-  function renderCard(card) {
+  function renderCard(card, { inPinned = false } = {}) {
     const box = el('div', 'card card-' + card.kind);
     box.id = 'card-' + card.id; box.dataset.card = card.id; box.dataset.kind = card.kind;
     const off = card.answered || card.retracted_at || thread().archived || frozen();
@@ -1627,21 +1629,51 @@
       }
       case 'progress': {
         box.classList.toggle('amber', Boolean(card.choice_waiting));
-        box.appendChild(el('span', 'dotmark blue'));
         const staged = card.stage === 'review' || card.stage === 'verify';
+        const hasTasks = inPinned && !staged && Array.isArray(card.tasks) && card.tasks.length > 0;
+        const summary = hasTasks ? el('div', 'progress-head') : box;
+        if (hasTasks) box.classList.add('has-tasks', ...(progressOpen ? ['is-open'] : []));
+        summary.appendChild(el('span', 'dotmark blue'));
         const words = staged ? progressWords(card) : null;
-        box.appendChild(el('strong', 'progress-label', staged ? words.label : 'Building'));
+        summary.appendChild(el('strong', 'progress-label', staged ? words.label : 'Building'));
         const total = Math.max(0, Number(card.total) || 0);
         const done = Math.max(0, Math.min(total, Number(card.done) || 0));
         if (!staged && total && total <= 24) {
           const bar = el('div', 'segs');
           for (let i = 0; i < total; i += 1) bar.appendChild(el('span', i < done ? 'on' : ''));
-          box.appendChild(bar);
+          summary.appendChild(bar);
         }
-        box.appendChild(el('span', 'progress-text', staged ? words.text : card.done + ' of ' + card.total + ' tasks done'
+        summary.appendChild(el('span', 'progress-text', staged ? words.text : card.done + ' of ' + card.total + ' tasks done'
           + ((card.machines || []).length ? ' · ' + card.machines.join(', ') : '')));
-        box.appendChild(el('span', 'grow'));
-        if (card.choice_waiting) box.appendChild(el('span', 'ready-no choice-pill', 'choice for you'));
+        summary.appendChild(el('span', 'grow'));
+        if (card.choice_waiting) summary.appendChild(el('span', 'ready-no choice-pill', 'choice for you'));
+        if (hasTasks) {
+          const toggleProgress = () => {
+            const focused = document.activeElement === pinnedEl.querySelector('.progress-toggle');
+            progressOpen = !progressOpen; render();
+            if (focused) pinnedEl.querySelector('.progress-toggle')?.focus({ preventScroll: true });
+          };
+          const toggle = button('', 'progress-toggle', toggleProgress);
+          toggle.setAttribute('aria-expanded', String(progressOpen));
+          toggle.setAttribute('aria-label', progressOpen ? 'Hide build tasks' : 'Show build tasks');
+          toggle.setAttribute('aria-controls', 'progress-tasks-pin');
+          toggle.appendChild(icon('M6 9l6 6 6-6', 16));
+          summary.appendChild(toggle);
+          summary.addEventListener('click', (e) => { if (!e.target.closest('button')) toggleProgress(); });
+          box.appendChild(summary);
+          const list = el('ul', 'progress-tasks'); list.id = 'progress-tasks-pin';
+          list.setAttribute('role', 'list'); list.hidden = !progressOpen;
+          const labels = { done: 'Done', in_progress: 'In progress', pending: 'Waiting', blocked: 'Blocked' };
+          const marks = { done: '✓', in_progress: '●', pending: '○', blocked: '!' };
+          for (const task of card.tasks) {
+            const row = el('li', 'progress-task'); row.dataset.taskId = task.id; row.dataset.status = task.status;
+            const mark = el('span', 'progress-task-icon', marks[task.status]); mark.setAttribute('aria-hidden', 'true');
+            row.append(mark, el('span', 'progress-task-id', task.id), el('span', 'progress-task-title', task.title),
+              el('span', 'progress-task-status', labels[task.status]));
+            list.appendChild(row);
+          }
+          box.appendChild(list);
+        }
         break;
       }
       case 'needs': {
@@ -2033,6 +2065,8 @@
   }
 
   function renderPinned() {
+    const prevList = pinnedEl.querySelector('.pin-list');
+    const prevScrollTop = prevList ? prevList.scrollTop : 0;
     pinnedEl.textContent = '';
     const order = Object.fromEntries(PINNED_KINDS.map((kind, i) => [kind, i]));
     const pins = data.pinned.map((p) => data.cards.find((c) => c.id === p.id) || p)
@@ -2065,8 +2099,9 @@
     if (pinsFolded) return;
     if (roadmap) pinnedEl.appendChild(roadmap);
     const list = el('div', 'pin-list');
-    for (const live of pins) { const n = renderCard(live); if (n) list.appendChild(n); }
+    for (const live of pins) { const n = renderCard(live, { inPinned: true }); if (n) list.appendChild(n); }
     pinnedEl.appendChild(list);
+    list.scrollTop = prevScrollTop;
   }
 
   // The pinned strip sticks just under the thread header, whose height changes as it wraps;
@@ -2164,7 +2199,7 @@
     sync('stub', [t.stub, t.sessions.length, t.depends_on_parent, t.ready, t.context, t.parent_pr_url], renderStub);
     sync('wait', [waitingLine(), accountNames], renderWait);
     sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, t.imported, startError], renderDead);
-    sync('pinned', [data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
+    sync('pinned', [data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
     const nearBottom = place.near;
     let changed = false;
     const leadNow = leadSession();
