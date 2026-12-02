@@ -315,8 +315,8 @@
       const toggle = el('button', 'group-toggle'); toggle.type = 'button';
       toggle.setAttribute('aria-expanded', String(!collapsed)); toggle.disabled = hasSearch;
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('class', 'group-chevron'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('viewBox', '0 0 24 24');
-      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', 'm6 9 6 6 6-6'); svg.appendChild(path);
+      svg.setAttribute('class', 'group-chevron'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('viewBox', '0 0 8 8');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', 'M1 2.25h6L4 6.25z'); svg.appendChild(path);
       toggle.append(svg, el('span', 'group-name', label));
       if (collapsed) {
         toggle.appendChild(el('span', 'group-count', String(members.length)));
