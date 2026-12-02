@@ -18,6 +18,11 @@ verified-by:
     checks: gpt / gpt-6.1-terra + gpt-6.2-sol
     commit: f02610ae6eeeedad2b6dad2cffd5405db4437dc3
     verdict: FAIL (1 gap — docs/guide/handoffs.md:27 threads.js citations)
+  - round: 4
+    lane: claude / claude-opus-5-5
+    checks: gpt / gpt-6.1-terra + gpt-6.2-sol
+    commit: 0d88ef5a0a5e6a147e553b2b4b31336b4deaa5b9
+    verdict: PASS
 ---
 
 # Completion Report — Reliable thread status across the app
@@ -76,6 +81,25 @@ exit 0
 - `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-views.spec.js --project=chromium` — 53 passed, 14 skipped, 0 failed (`docs/plans/reliable-thread-status/reports/T5.md`).
 - Targeted T5 browser tests re-run: `sidebar uses canonical status without a features poll` (phone/desktop), `done removes pinned progress and updates the header status` (phone/desktop), `cards: every kind renders and presses call the press route` (phone/desktop), `features are grouped by status` (phone/desktop), `projects show canonical finished groups and readable needs` (phone/desktop), `agents show canonical lead and package stages` (phone/desktop), `the Needs you strip lists open cards with links to them` (phone/desktop) — 14/14 passed.
 - Full `viewer/test/app-threads.spec.js --project=chromium` — 96 passed, 1 failed (`phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error`, pre-existing failure reproduced identically on `main` `1954d23b6`).
+
+### Pre-push full run (`0d88ef5a0a5e6a147e553b2b4b31336b4deaa5b9`)
+
+```text
+commit 0d88ef5a0a5e6a147e553b2b4b31336b4deaa5b9
+suite viewer-browser exit 1 seconds 674
+suite viewer-node exit 0 seconds 154
+suite machine exit 0 seconds 182
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 49
+suite sudo-helper exit 0 seconds 10
+```
+
+`viewer-browser` result: `2320 passed`, `46 skipped`, `3 failed` — all 3 failures confirmed already on `main` (`1954d23b63506510e9392cb692b10ad3dae3c185`, same test, same error):
+1. `[chromium] › test/app-asides.spec.js:51:1 › archiving makes all aside controls read-only and hides creation controls` — 30s timeout at line 87 (`page.unrouteAll: Target page, context or browser has been closed`).
+2. `[chromium] › test/app-hidden-tabs.spec.js:79:1 › an aside poll pauses while hidden, and a closed aside is not polled on show` — 30s timeout at line 94 (`<nav class="col-list" aria-label="Threads">…</nav> intercepts pointer events`).
+3. `[chromium] › test/app-threads.spec.js:943:5 › phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error` — `Expected pattern: /You picked Not quite/` / `Received string: " Answered"` at line 952 (line 915 on `main`).
 
 ## Known gaps / residual risks
 
