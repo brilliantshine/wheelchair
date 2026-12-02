@@ -55,15 +55,18 @@ Export:
   - Returns `true` if any session in `thread.sessions || []` has `s.live && s.ready && s.turn_ended === false` (not restricted to `role === 'lead'`).
 - `doneBoundary(thread)`:
   - Returns the thread's active finished boundary, or `null` if not finished:
-    1. If `doneCard = currentDone(thread)` exists (post-import, non-retracted, non-replaced `done` card): returns `{ card: doneCard, at: Date.parse(doneCard.created_at || doneCard.at) || 0, pr_url: require('./handoff.js').donePr(thread, { valid: (u) => typeof u === 'string' && Boolean(u.trim()) }) || doneCard.pr_url || null, prs: Array.isArray(doneCard.prs) ? doneCard.prs : null, head: doneCard.head || null, imported: false }`.
-    2. Else if `thread.imported?.stage === 'done'`: returns `{ card: null, at: Date.parse(thread.imported.at) || 0, pr_url: thread.imported.pr_url || null, prs: null, head: null, imported: true }`.
+    1. If `doneCard = currentDone(thread)` exists (post-import, non-retracted, non-replaced `done` card):
+       - For multi-repo (`Array.isArray(doneCard.prs)` and `doneCard.prs.length > 0`): select valid URLs from `doneCard.prs` (`typeof p.pr_url === 'string' && p.pr_url.trim()`), picking the entry matching `thread.multi_repo?.primary` as `pr_url` (falling back to the first valid `pr_url` in `doneCard.prs`).
+       - For single-repo: `pr_url = typeof doneCard.pr_url === 'string' && doneCard.pr_url.trim() ? doneCard.pr_url : null`.
+       - Returns `{ card: doneCard, at: Date.parse(doneCard.created_at || doneCard.at) || 0, pr_url, prs: Array.isArray(doneCard.prs) ? doneCard.prs : null, head: doneCard.head || null, imported: false }`.
+    2. Else if `thread.imported?.stage === 'done'`: returns `{ card: null, at: Date.parse(thread.imported.at) || 0, pr_url: typeof thread.imported.pr_url === 'string' && thread.imported.pr_url.trim() ? thread.imported.pr_url : null, prs: null, head: null, imported: true }`.
     3. Else `null`.
 - `isMerged(thread, boundary = doneBoundary(thread))`:
   - Returns `false` if `!boundary`.
   - Computes `importAt = thread.imported?.at ? Date.parse(thread.imported.at) : 0`, `cutoff = Math.max(boundary.at, importAt)`.
-  - Checks for a post-boundary non-retracted `merged` card: `(thread.cards || []).some((c) => c.kind === 'merged' && !c.retracted_at && !c.replaced && (Date.parse(c.created_at || c.at) || 0) >= cutoff)`.
+  - Checks for a post-boundary non-retracted `merged` card matching the boundary's PR(s): `(thread.cards || []).some((c) => c.kind === 'merged' && !c.retracted_at && !c.replaced && (Date.parse(c.created_at || c.at) || 0) >= cutoff && (!boundary.pr_url || !c.pr_url || c.pr_url === boundary.pr_url))`.
   - For multi-repo (`boundary.prs && boundary.prs.length > 0`):
-    - Returns `true` if that `merged` card exists, OR if `(boundary.pr_url && thread.merge_noticed_url === boundary.pr_url && (Date.parse(thread.merge_noticed_at) || 0) >= boundary.at)`, OR if `(boundary.head && thread.pr_states_head === boundary.head && boundary.prs.every((pr) => thread.pr_states?.[pr.pr_url] === 'MERGED'))`.
+    - Returns `true` if that `merged` card exists (and if `c.prs` is present, covers every valid URL in `boundary.prs`), OR if `(boundary.pr_url && thread.merge_noticed_url === boundary.pr_url && (Date.parse(thread.merge_noticed_at) || 0) >= boundary.at)`, OR if `(boundary.head && thread.pr_states_head === boundary.head && boundary.prs.every((pr) => thread.pr_states?.[pr.pr_url] === 'MERGED'))`.
   - For single-repo (including imported `done` threads):
     - Returns `true` if that `merged` card exists, OR if `(boundary.pr_url && thread.merge_noticed_url === boundary.pr_url)`.
 - `activeProgress(thread, boundary = doneBoundary(thread))`:
@@ -92,8 +95,8 @@ Export:
          - Else (e.g. `skip` verification mode before `done` card lands, or no verify progress yet): `{ key: 'building', label: 'Building', group: 'building' }`.
        - Else if `planStatus === 'verifying' || pStage?.key === 'verifying'`: `{ key: 'verifying', label: 'Verifying', group: 'verifying' }`.
        - Else if `planStatus === 'implementing' || pStage?.key === 'building'`: `{ key: 'building', label: 'Building', group: 'building' }`.
+       - Else if `planStatus === 'planning'`: `{ key: 'planning', label: 'Planning', group: 'planning' }` (takes precedence over a stale `review` progress card when planning is reopened).
        - Else if `planStatus === 'approved' || planStatus === 'ready-for-review' || pStage?.key === 'review'`: `{ key: 'review', label: 'Review', group: 'review' }`.
-       - Else if `planStatus === 'planning'`: `{ key: 'planning', label: 'Planning', group: 'planning' }`.
        - Else if `thread.slug`: `{ key: 'idea', label: 'Idea', group: 'idea' }`.
        - Else: `{ key: null, label: null, group: null }` (small fix before work begins).
   - Tone:
@@ -117,17 +120,24 @@ Export:
   - Add a tracked `hub.triggerMergePoll()` helper in `viewer/app/hub.js` that shares the hub's merge-poll guard and shutdown tracking (`inFlight`): if no merge poll is currently running, it starts one tracked in the hub's pending work; if one is already running, it sets a `rerun` flag so exactly one follow-up sweep runs right after the in-flight sweep completes (preventing overlapping sweeps and ensuring a merge that finished mid-sweep is not missed).
   - After `auto-merge.js` records `outcome: 'merged'` (single-repo or multi-repo), call `hub.triggerMergePoll()` so the `merged` card, `merge_noticed_url`, and package member event update promptly without waiting up to 60 seconds.
   - In `auto-merge.js`'s check for unverified done cards (`thread.cards.some(c => c.kind === 'done' && ...)`), filter `!c.retracted_at && !c.replaced` and respect `thread.imported?.at`.
-- **`viewer/app/threads.js`**:
+- **`viewer/app/handoff.js`**:
+  - Update `donePr` and `multiDone` to exclude retracted `done` cards (`!card.retracted_at`) alongside `!card.replaced` and the `imported.at` cutoff so `donePr`, `donePrs`, `currentDone`, and `doneBoundary` always select from the same accepted `done` card.
+- **`viewer/app/threads.js` & `viewer/app/packages.js`**:
+  - In `archive` (`viewer/app/threads.js`): before calling `/v1/archive` (while the worktree still exists), refresh `thread.last_status` from `PLAN.md` via remote-safe `readStatus` when `thread.slug` is set, so archiving never loses the latest stage.
   - In `pollMerged`:
-    - Return `true` from the `hub.withThread` callback **only** when all PRs merged and the `merged` card was committed (return `false` on partial multi-repo merge or no-op), and call `memberEvent(hub, thread.id, 'merged')` only when that callback returned `true`.
+    - Select the candidate PR URL and PR set from `doneBoundary(thread)` (the same accepted `done` card or `imported.stage === 'done'` boundary used by the resolver, never a retracted `done` card).
+    - Return `true` from the `hub.withThread` callback **only** when all PRs merged and the `merged` card + `merge_noticed_url` were newly committed (return `false` on partial multi-repo merge or no-op), and call `memberEvent(hub, thread.id, 'merged', { force: true })` only when that callback returned `true`.
     - When marking a thread merged, also `delete current.pinned.progress`.
+  - In `packages.js` (`memberEvent`): accept optional `{ force = false } = {}`. When `event === 'merged' && force`, proceed even if `member.package_noticed?.merged` was previously stamped by a pre-upgrade partial merge sweep, updating the timestamp and running `notify` + `recompute` so existing multi-repo package members complete properly once their final sibling PR merges.
 
 ### 3. Server endpoints and remote-safe plan reads (`viewer/app/views.js`, `viewer/app/routes.js`, `viewer/app/chat.js`, `viewer/app/agents.js`, `viewer/app/packages.js`, `viewer/app/API.md`)
 
-- **Lock-safe & remote-safe `PLAN.md` reads (`viewer/app/views.js`, `viewer/app/chat.js`, `viewer/app/routes.js`)**:
-  - Update `readStatus(thread, { isRemote = false } = {})` in `viewer/app/views.js` to return `thread.last_status` immediately when `isRemote` is true (never calling local `fs.readFile` on a remote thread's `worktree` path).
-  - Add `readStatusLocked(hub, thread)` in `viewer/app/views.js` for callers that **already hold `hub.withThread`** (`Hub.chat`, `listThreads`, `PUT /threads/:id/verification`): checks `isRemote(hub, thread)`, calls `readStatus(thread, { isRemote })`, and if local status changed from `thread.last_status`, updates `thread.last_status` in-place (and persists when appropriate) **without** re-entering `hub.withThread` (avoiding deadlock).
-  - Keep `currentStatus(hub, snapshot)` for lock-free snapshot callers (`views.features`, `agents.js`, `packages.js`), checking `isRemote(hub, snapshot)` first so remote threads never hit local `fs.readFile`.
+- **Lock-safe, immutable-safe & remote-safe `PLAN.md` reads (`viewer/app/views.js`, `viewer/app/chat.js`, `viewer/app/routes.js`)**:
+  - Update `readStatus(thread, { isRemote = false } = {})` in `viewer/app/views.js`:
+    - When `isRemote` is true, return `thread.last_status` immediately (never calling local `fs.readFile` on a remote thread's `worktree` path).
+    - When `!isRemote && thread.archived && thread.slug && !thread.last_status && thread.branch && !multi.isMultiRepoThread(thread)` (an existing local archived thread with no cached `last_status`), fall back to reading `${thread.branch}:docs/plans/${thread.slug}/PLAN.md` via `git -C <thread.project> show` (matching `archivedDocument` in `threads.js`) to extract `status:`.
+  - Add `readStatusLocked(hub, thread)` in `viewer/app/views.js` for callers that **already hold `hub.withThread`** (`Hub.chat`, `listThreads`, `PUT /threads/:id/verification`): checks `isRemote(hub, thread)`, calls `readStatus(thread, { isRemote })`, and if `!isRemote && status !== thread.last_status`, loads the **mutable** record via `const record = await hub.thread(thread.id)` (never mutating a frozen snapshot), re-reads `fresh = await readStatus({ ...record, slug: record.slug || thread.slug }, { isRemote: false })`, and if `fresh !== record.last_status`, sets `record.last_status = fresh` and calls `await hub.save(record)` **without** re-entering `hub.withThread` (avoiding both deadlock and frozen-snapshot errors). Returns the resolved status.
+  - Keep `currentStatus(hub, snapshot)` for lock-free snapshot callers (`views.features`, `agents.js`, `packages.js`), checking `isRemote(hub, snapshot)` first so remote threads never hit local `fs.readFile`, and allowing the archived-branch fallback to cache `last_status` on first read under `hub.withThread`.
   - `views.features(hub)` also calls `require('./remote-plan.js').refresh(hub, thread)` for remote threads (matching `listThreads`).
   - Both `chat.js` (`verification_locked`) and `routes.js` (`PUT /threads/:id/verification`) use the same remote-safe `readStatus` check so picker and server never disagree on remote threads.
 - **Keep `views.addNeeds` as a delegating wrapper**:
@@ -144,7 +154,7 @@ Export:
   - Use `readStatusLocked` (no re-entrant `withThread`) to get `planStatus`, and include `status: resolveThreadStatus(thread, planStatus)` on the response's `thread` object.
   - In `shownPins(thread)`, omit `pinned.progress` whenever `!activeProgress(thread, doneBoundary(thread))` or `isMerged(thread, doneBoundary(thread))`. This immediately hides stale pinned progress bars on already-finished threads after upgrade with no data migration.
 - **`GET /wheelchair/api/agents` (`viewer/app/agents.js`)**:
-  - Compute `stages[thread.id]` using `resolveThreadStatus(thread, planStatus).key || 'idea'` (using remote-safe `currentStatus` when `thread.slug` is set).
+  - Compute `stages[thread.id]` using `resolveThreadStatus(thread, planStatus).key` (preserving `null` for slugless threads with no stage — remove the `|| 'idea'` fallbacks in `agents()` and `buildAgents()`, including package items; use remote-safe `currentStatus` when `thread.slug` is set).
   - Use `collectNeeds(thread)` for `'needs-you'` session state so unanswered `merged` cards no longer mark a live lead `'needs-you'`.
 - **`viewer/app/packages.js`**:
   - Use `doneBoundary(t)` / `currentDone(t)` (not raw `!c.replaced`) and `resolveThreadStatus` when computing package member status so retracted/pre-import done cards do not mark members Done and `Verified`/`Merged` match the rest of the app.
@@ -169,7 +179,7 @@ Export:
   - Update `KIND` to `{ question: 'Question', needs: 'Needs you', approval: 'Plan approved', reach: 'Cross-project', permit: 'Pull request', command: 'Run command', sudo: 'Run as root', merged: 'Merged' }`.
   - Display human-readable `item.label || item.status` on feature cards (falling back to `Waiting on you` when in `features.needs`).
 - **Agents page (`viewer/pages/agents.js`)**:
-  - Support `verified` (`Verified`) and `merged` (`Merged`) in stage labels so Agents matches the sidebar and Projects.
+  - Support `verified` (`Verified`) and `merged` (`Merged`) in stage labels, and when `l.stage` is null/empty omit the stage prefix (showing just the agent count instead of falling back to `'Idea'`), so Agents matches the sidebar for slugless threads as well as planned ones.
 
 ### 5. Protocol & guide updates (`protocol/app/lead.md`, `protocol/app/cards.md`, `protocol/app/cards-lead.md`, `docs/guide/`)
 
@@ -179,10 +189,16 @@ Export:
   - Note that the pinned progress card is unpinned automatically when a `done` or `merged` card is accepted (and can be retracted by a lead when abandoning an after-done fix).
 - **`protocol/app/lead.md`**:
   - Step 9 (`After done`, `OPEN` fix path): instruct the lead to post `progress` cards (`stage: build`, `done: 0`, `total: 1` when starting; `stage: verify`, `pass: <attempt>`, `phase: checking` when its verifier starts; `phase: clean` once verified) and to **retract** the active `progress` card if the fix is dropped/reverted, handed off to a stub, or ends without a new `done` card. Update the line "The step-1 small-fix verifier and step-9 after-done verifier post no progress line (for a small fix the lead posts it, step 1)" to include step-9 after-done fixes.
-  - "Making the pull request mergeable" steps 6 and 7: when starting a repair or non-fast-forward merge re-verification, instruct the lead to post `progress` (`stage: 'verify', pass: <attempt>, phase: 'checking'`) when starting the repair verifier and `phase: 'clean'` once it passes (and retract it if step 4's missed-merge stub ends the wait without `done`).
+  - "Making the pull request mergeable" (single-PR steps 6–7, multi-repo line 763, and restart recovery lines 767 & 856–865):
+    - **Starting a repair** (conflicts, behind, failed check, or non-fast-forward head change in steps 6, 7, or multi-repo): post `progress` (`stage: 'build', done: 0, total: 1`) immediately when beginning the repair so status drops from `Verified` (or `Done`) to `Building` (and stays `Building` in `skip` mode until `done` is accepted).
+    - **Verification transitions during repair** (`full` or `quick`, single-PR and multi-repo): post `progress` (`stage: 'verify', pass: <attempt>, phase: 'checking'`) when starting the repair verifier, and post `phase: 'clean'` only after both the verifier AND any required post-verifier full run pass (never before the full run finishes, and never in `skip` mode).
+    - **Terminal no-`done` paths**: if an **after-done** fix (a prior accepted `done` card exists) ends in step 4's missed-merge stub or step 5's closed PR without a new `done` card, retract the newer `progress` card so status returns to `Done`. On a **pre-done** planned build (no accepted `done` card yet), do **not** retract `progress` on a missed-merge stub so status does not regress from `Verified` to `Building`.
+    - **Restart recovery** (single-repo step 9.3 and multi-repo line 767): when recovery finds nothing remains to do because an accepted `done` card already covers the local tip (or PRs are `CLOSED` after an accepted `done`), also retract any open `progress` card newer than that `done` card so an interrupted after-done fix returns to `Done`.
+  - "Mockups" (reopening planning during review or after approval, line 1074): alongside retracting any open approval card and setting `status: planning`, also retract any open `review` `progress` card so the stale review bar is cleared.
 - **`docs/guide/`** (required by `CONTRIBUTING.md`):
   - `docs/guide/cards.md`: update the pinned-cards description (around line 37) to state that `progress` unpins automatically when `Done` or `Merged` lands.
   - `docs/guide/threads.md`: update the "Needs you" section (around line 25) to remove merged pull request notices from Needs you and include waiting root (`sudo`) commands.
+  - `docs/guide/pull-requests.md`: update line 25 ("any done card anywhere in the thread lacks a recorded passing check") to reflect that retracted, replaced, and pre-import done cards are excluded.
   - `docs/guide/README.md`: update any affected index text or `Source:` line references if shifted.
 
 ### 6. Non-goals
@@ -200,6 +216,7 @@ Targeted tests per area (whole-suite / full run is run by the pusher before push
 - `node --test viewer/test/app-thread-list.test.js`
 - `node --test viewer/test/app-hub.test.js`
 - `node --test viewer/test/app-done-gate.test.js`
+- `node --test viewer/test/app-merged.test.js`
 - `node --test viewer/test/app-auto-merge.test.js`
 - `node --test viewer/test/app-packages.test.js`
 - `node --test viewer/test/app-agents.test.js`
@@ -210,21 +227,24 @@ Test coverage assignments:
 1. **`viewer/test/app-status.test.js`** (new unit test file for `viewer/app/status.js`):
    - Planned build with `PLAN.md` `status: done` + `progress` `verify/clean`, no `done` card → `Verified` (not `Done`).
    - Planned build in `skip` mode with `PLAN.md` `status: done` + `progress` `build`, no `done` card → `Building` (not `Done`).
-   - Accepted `done` card → `Done` (`green`); retracted, replaced, or pre-import `done` card → ignored.
+   - Reopened planning (`planStatus: 'planning'`) with stale `review` `progress` card → `Planning` (not `Review`).
+   - Accepted `done` card → `Done` (`green`); retracted, replaced, or pre-import `done` card → ignored (and a `merged` card for a retracted `done` PR does not mark an earlier accepted `done` PR merged).
    - Imported handoff with `imported.stage === 'done'` and `imported.pr_url` → `Done`, then `Merged` on `merge_noticed_url` or post-import `merged` card, and active after-done progress overrides to `Building`/`Verifying`/`Verified`.
-   - Merged single-repo and multi-repo (using primary-repo PR selection) → `Merged` (`green`), `needs_you: false` even with unanswered `merged` card.
+   - Merged single-repo and multi-repo (using primary-repo PR selection from the accepted `done` card) → `Merged` (`green`), `needs_you: false` even with unanswered `merged` card.
    - Waiting `sudo` card → `needs_you: true` (`amber`).
    - After-done fix posting newer `progress` (`build` / `verify/checking` / `verify/clean`) → `Building` / `Verifying` / `Verified`, and retracting that `progress` card returns to `Done`.
    - `isWorking` returns `true` when any live non-lead session (sub-lead/verifier/reviewer/mapper) has `turn_ended === false`.
 2. **`viewer/test/app-hub.test.js` & `viewer/test/app-thread-list.test.js`**:
    - `done` and `merged` cards unpin `progress`, `shownPins` hides stale `pinned.progress` on already-finished threads, and `retract` accepts `progress`.
-   - `Hub.chat` calling `readStatusLocked` when `PLAN.md` changed does not deadlock; remote `readStatus`/`currentStatus`/`PUT /threads/:id/verification` do not read local disk.
+   - `Hub.chat` and `listThreads` calling `readStatusLocked` on frozen snapshots when `PLAN.md` changed neither deadlock nor throw; remote `readStatus`/`currentStatus`/`PUT /threads/:id/verification` do not read local disk.
+   - `archive` captures latest `PLAN.md` `status:` into `last_status` before worktree removal, and existing local archives without `last_status` recover it from the archived branch.
    - Multi-repo after-done `done` card preserves already-merged sibling `pr_states`.
    - `/threads?view=list` returns canonical `status` while keeping legacy `progress_stage` backwards-compatible.
-3. **`viewer/test/app-auto-merge.test.js` & `viewer/test/app-packages.test.js` & `viewer/test/app-agents.test.js`**:
-   - `auto-merge.js` calls tracked `hub.triggerMergePoll()` on `outcome: 'merged'` and ignores retracted/pre-import unverified `done` cards.
-   - Multi-repo `pollMerged` does not fire `memberEvent('merged')` on partial merge, and fires it once all PRs merge.
-   - `agents.js` uses canonical status for small fixes and excludes `merged` cards from `'needs-you'`.
+3. **`viewer/test/app-merged.test.js`, `viewer/test/app-auto-merge.test.js`, `viewer/test/app-packages.test.js`, & `viewer/test/app-agents.test.js`**:
+   - `app-merged.test.js`: update unanswered-`merged` assertion to verify it does **not** enter `features().needs` (while `keep` still resolves it); verify `hub.triggerMergePoll()` queues a single follow-up sweep when called during an in-flight sweep; verify `pollMerged` ignores retracted `done` cards.
+   - `app-auto-merge.test.js`: `auto-merge.js` calls tracked `hub.triggerMergePoll()` on `outcome: 'merged'` and ignores retracted/pre-import unverified `done` cards.
+   - `app-packages.test.js`: multi-repo `pollMerged` does not fire `memberEvent('merged')` on partial merge, fires it once all PRs merge, and completes existing package members whose `package_noticed.merged` was previously stamped by a partial merge.
+   - `app-agents.test.js`: `agents.js` uses canonical status (returning `stage: null` for slugless threads with no stage instead of `'idea'`) and excludes `merged` cards from `'needs-you'`.
 4. **Browser tests (`viewer/test/helpers/app-views-setup.js`, `viewer/test/app-threads.spec.js`, `viewer/test/app-views.spec.js`)**:
    - Update `app-views-setup.js` so the `Done` fixture has a `done` card (matching the new rule) and add `Verified` and `Merged` fixtures.
    - Verify sidebar reads `t.status` from `/threads?view=list` without `/features`, preserves archived planned thread stage, and does not turn merged threads amber.
@@ -277,7 +297,7 @@ Test coverage assignments:
 
 ### Round 2 — 2026-12-02
 
-**Lanes:** pending start.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 1:**
 - Spec §1: Added `doneBoundary(thread)` (handles `imported.stage === 'done'` and `imported.pr_url`, reuses `handoff.donePr(thread)` for multi-repo primary PR selection).
@@ -287,6 +307,32 @@ Test coverage assignments:
 - Spec §5: Added `progress` retract rules in `cards-lead.md` and `lead.md` step 9 / missed-merge stub; added repair progress transitions in `lead.md` steps 6–7; made `docs/guide/cards.md`, `docs/guide/threads.md`, and `docs/guide/README.md` definite Spec items.
 - Spec §6 & Accepted Risks: Documented archived standalone thread post-archive merge boundary and Projects planned-features scope.
 - Spec §7: Fixed Playwright command with `--config viewer/playwright.config.js`; added `viewer/test/app-status.test.js` and explicit test/fixture assignments.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Retracting `progress` on a pre-done missed-merge stub drops `Verified` back to `Building` via `planStatus === 'done'`. | upheld | Scoped missed-merge stub / closed-PR progress retraction in Spec §5 to after-done fixes (when a prior accepted `done` card exists); pre-done builds keep their progress state. |
+| intent | minor | Agents still shows `Idea` for slugless threads with `key: null` due to `|| 'idea'` / `|| 'Idea'` fallbacks. | upheld | Removed `|| 'idea'` / `|| 'Idea'` fallbacks in Spec §3 (`agents.js`) and Spec §4 (`pages/agents.js`) so slugless threads omit stage on Agents just like the sidebar. |
+| mechanics | blocking | `readStatusLocked` mutates frozen snapshots passed by `Hub.chat` and `listThreads`. | upheld | Specified `readStatusLocked` in Spec §3 to load the mutable record via `hub.thread(thread.id)` only when local status changed, then save without re-entering `withThread`. |
+| mechanics | blocking | `handoff.donePr` can select a newer retracted `done` card while `currentDone` selects an earlier one, letting `pollMerged` and `isMerged` match a retracted PR. | upheld | Updated `handoff.js` (`donePr`/`multiDone`) to exclude `!card.retracted_at`, derived PR URL/set directly from `currentDone` in both `doneBoundary` and `pollMerged`, and matched `merged` card PR URLs in `isMerged` (Spec §1 & §2). |
+| mechanics | blocking | Stale `review` progress card overrides `PLAN.md` returning to `planning` when design changes reopen planning. | upheld | Moved `planStatus === 'planning'` ahead of `pStage?.key === 'review'` in Spec §1 and instructed `lead.md` Mockups section (Spec §5) to retract open `review` progress when reopening planning. |
+| mechanics | major | Repair transition starts too late (`Verified` lingers while editing) and posts `Verified` too early (before required full run); missed multi-repo & `skip` mode. | upheld | Updated Spec §5 (`lead.md` single-PR & multi-repo repair): post `stage: build` immediately when repair starts, `verify/checking` on verifier start, and `verify/clean` only after both verifier and any required full run pass (never in `skip` mode). |
+| mechanics | major | Restart recovery for after-done fix can see prior accepted `done` covers `HEAD` and exit while newer `progress` keeps thread at `Building`. | upheld | Updated Spec §5 (`lead.md` single-repo step 9.3 & multi-repo restart recovery) to retract any open `progress` card newer than the covering `done` card. |
+| mechanics | major | Archive removes worktree before `last_status` is refreshed, and existing archives may have no `last_status`. | upheld | Updated Spec §2 (`threads.js` `archive`) to refresh `last_status` before `/v1/archive`, and Spec §3 (`views.js` `readStatus`) to lazily read `PLAN.md` from the archived local git branch when `last_status` is absent. |
+| mechanics | major | Existing package members with `package_noticed.merged` written by a pre-upgrade partial merge skip completion on final merge. | upheld | Added `{ force: true }` to `packages.js` `memberEvent(..., 'merged')` in Spec §2, called by `pollMerged` only on the one-time full-merge commit. |
+| mechanics | minor | `viewer/test/app-merged.test.js` asserts unanswered `merged` enters Needs you and tests merge-poll overlap, but was missing from Spec §7. | upheld | Added `node --test viewer/test/app-merged.test.js` to Spec §7 with updated assertion and `triggerMergePoll` follow-up test. |
+| mechanics | minor | `docs/guide/pull-requests.md:25` says any `done` card anywhere blocks auto-merge, conflicting with Spec §2. | upheld | Added `docs/guide/pull-requests.md` update to Spec §5. |
+
+### Round 3 — 2026-12-02
+
+**Lanes:** pending start.
+
+**Changed since Round 2:**
+- Spec §1: Derived `doneBoundary` PR URL/set directly from `currentDone(thread)` (and verified `merged` card PR URL match in `isMerged`); moved `planStatus === 'planning'` ahead of `pStage?.key === 'review'`.
+- Spec §2: Updated `handoff.js` (`donePr`/`multiDone`) to exclude retracted `done` cards; aligned `pollMerged` with `doneBoundary`; refreshed `last_status` in `threads.js` `archive` before worktree removal; added `{ force: true }` to `packages.js` `memberEvent('merged')` for full-merge commits.
+- Spec §3: Made `readStatusLocked` load mutable `hub.thread(id)` on change (never mutating frozen snapshots); added local archived-branch `git show` fallback in `views.js` `readStatus` when `last_status` is absent; removed `|| 'idea'` fallback in `agents.js`.
+- Spec §4: Removed `|| 'Idea'` fallback in `viewer/pages/agents.js` so slugless threads omit stage on Agents.
+- Spec §5: Scoped missed-merge stub / closed-PR progress retraction to after-done fixes; added `stage: build` at repair start, post-full-run `verify/clean` timing, multi-repo & `skip` repair coverage, restart-recovery progress retraction, and Mockups review-progress retraction in `lead.md`; added `docs/guide/pull-requests.md` update.
+- Spec §7: Added `viewer/test/app-merged.test.js` to validation commands and test coverage assignments, plus new cases for Round 2 fixes.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -306,3 +352,4 @@ Test coverage assignments:
 - 2026-12-02: Created PLAN.md after mapper completed (`4cbf50372`). Messaged `wc-e082234c5c05-lead` about sidebar/status overlap.
 - 2026-12-02: Settled Q1–Q3 and overlap with `e082234c5c05`. Completed final Spec and moved status to `ready-for-review`.
 - 2026-12-02: Triaged Round 1 (22 findings: 19 upheld, 1 downgraded, 2 accepted-risk). Updated Spec and launched Round 2.
+- 2026-12-02: Triaged Round 2 (11 findings: 11 upheld). Updated Spec and launched Round 3.
