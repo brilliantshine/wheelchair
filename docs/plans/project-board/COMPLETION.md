@@ -2,7 +2,10 @@
 slug: project-board
 date: 2026-12-02
 implemented-by: "standard / gpt-6.1-terra (sub-lead: gemini-4-neon)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: "claude / claude-opus-5-5"
+    checks: "standard / gpt-6.1-terra"
 ---
 
 # Completion Report — Project Board & Project-Lead Organization
@@ -84,4 +87,15 @@ base=02988e838d5ac8bb10b103b41a3d89c188ef1254 total=805 bad=0
 
 ## Remediation rounds
 
-(None yet.)
+### Remediation 1 — 2026-12-02
+
+- **Verifier attempt 1** (`claude / claude-opus-5-5`, commit `567b17287b00a31a46784ec642d834a31e5f8ee3`) reported 1 gap:
+  - `§5 board-move return shape`: `viewer/app/project-lead-actions.js:91-92` double-wrapped `boards.moveItems(...)` as `{ ok: true, updated: { updated: [...] } }`.
+- **Fix (`R1-1`, `light / gpt-6-luna`, commit `b89e3539c`):** Destructured `{ updated }` from `boards.moveItems(...)` in `viewer/app/project-lead-actions.js:91-92` and added explicit response assertions (`ok`, `Array.isArray(updated)`, exact `{ thread_id, lane, group }` entries) in `viewer/test/project-lead.test.js:622-633`.
+- **Validation:**
+```text
+$ node --test viewer/test/project-lead.test.js viewer/test/project-board.test.js
+ℹ tests 41
+ℹ pass 41
+ℹ fail 0
+```
