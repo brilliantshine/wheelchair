@@ -855,7 +855,8 @@ async function listThreads(hub, lean = true) {
         current = await hub.thread(thread.id);
         await findSlug(hub, current);
       }
-      return { ...thread, ...current };
+      const planStatus = current.slug ? await require('./views.js').readStatusLocked(hub, current) : null;
+      return { ...thread, ...current, _planStatus: planStatus };
     })));
     for (const thread of all) require('./remote-plan.js').refresh(hub, thread);
     // `?view=list` is what the pages poll: each thread's summary without its history
@@ -864,18 +865,15 @@ async function listThreads(hub, lean = true) {
     const byId = new Map(all.map(t => [t.id, t]));
     return all.map((record) => {
       const thread = { ...record, ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
+      const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
+      delete thread._planStatus;
       if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: require('./packages.js').itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, ...summary } = thread;
-      // A small fix writes no plan, so it has no stage; its done card is what says it finished.
-      const doneCard = (cards || []).some((card) => card.kind === 'done' && !card.replaced);
-      // Before that, its pinned progress line says where it is: building, verifying or verified.
-      // A planned thread (it has a slug) takes its stage from PLAN.md, even archived.
-      const progress = !summary.slug && pinned && pinned.progress;
-      const progressStage = !progress ? null
-        : (progress.stage || 'build') === 'build' ? 'building'
-          : progress.stage === 'verify' ? (progress.phase === 'clean' ? 'verified' : 'verifying') : null;
-      return { ...summary, handed_off: thread.handed_off || null, done_card: doneCard, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
+      const { activeProgress, doneBoundary, progressStage: stageOf } = require('./status.js');
+      const pStage = stageOf(activeProgress(thread, doneBoundary(thread)));
+      const progressStage = !summary.slug && pStage && ['building', 'verifying', 'verified'].includes(pStage.key) ? pStage.key : null;
+      return { ...summary, status, handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
     });
 }
 
@@ -899,7 +897,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       const thread = await hub.thread(id);
       const handoff = require('./handoff.js');
       if (special(thread) || thread.archived || handoff.frozen(hub, thread)) throw appError(422, 'verification cannot be changed for this thread');
-      if (await require('./views.js').readStatus(thread) === 'verifying' || (thread.sessions || []).some(s => s.role === 'verifier' && s.live === true)) throw appError(422, "can't change verification while verification is running");
+      if (await require('./views.js').readStatusLocked(hub, thread, { mutable: true }) === 'verifying' || (thread.sessions || []).some(s => s.role === 'verifier' && s.live === true)) throw appError(422, "can't change verification while verification is running");
       const config = await settings.load(hub);
       const before = settings.effectiveVerification(thread, config);
       thread.verification = verification || null;

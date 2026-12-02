@@ -1,7 +1,8 @@
 'use strict';
 
 const path = require('node:path');
-const { readStatus, STATUS_GROUP, addNeeds } = require('./views.js');
+const { currentStatus } = require('./views.js');
+const { collectNeeds, resolveThreadStatus } = require('./status.js');
 const { publicSession } = require('./sessions.js');
 
 function displayTitle(session, thread) {
@@ -81,7 +82,7 @@ function buildAgents(threads, stages = {}, accounts = []) {
         review[card.pass] = { found: card.found ?? 0, ...(card.phase === 'clean' ? { clean: true } : {}) };
       }
     }
-    const needs = []; addNeeds(needs, { ...thread, cards });
+    const needs = collectNeeds({ ...thread, cards });
     const nodes = new Map(visible.map((s) => [s.name, { ...publicSession(s), ...accountLabels(s, accounts), context: s.context || null, activity: activity(s), children: [], has_brief: typeof s.brief === 'string' && !!s.brief }]));
     const root = nodes.get(lead.name);
     const question_paths = cards.filter(c => c.kind === 'question' && c.passes_on && !c.answered && !c.retracted_at).map(c => questionChain(c, cards).map(h => h.session));
@@ -132,13 +133,13 @@ function buildAgents(threads, stages = {}, accounts = []) {
     }
     const finished = !sessions.some((s) => s.live === true);
     const finishedAt = sessions.map((s) => s.ended_at).filter(Boolean).sort().pop();
-    return [{ ...(thread.package ? { package_items: require('./packages.js').itemStates(thread, byId).map(item => { const member = byId.get(item.thread_id); return { item_id: item.item_id, title: item.title, state: item.state, waiting_on: item.waiting_on, thread_id: item.thread_id, lead_name: member?.lead_name || null, stage: stages[item.thread_id] || 'idea', archived: !!member?.archived }; }) } : {}), ...(thread.archived ? { archived: true, archived_at: thread.archived_at || null, updated_at: thread.updated_at || null } : {}), thread_id: thread.id, thread_title: thread.title, lead_name: thread.lead_name, machine: thread.machine, project: thread.multi_repo?.name || path.basename(thread.project || ''), stage: stages[thread.id] || 'idea', finished, ...(finished && finishedAt ? { finished_at: finishedAt } : {}), question_paths, rounds: { review }, asides: (thread.asides || []).filter((a) => a.status === 'open').map((a) => ({ kind: 'aside', id: a.id, number: a.number, display_title: `Side conversation ${a.number}`, state: a.turn || a.pending?.length ? 'working' : 'idle' })), counts, session: root, children: root.children }];
+    return [{ ...(thread.package ? { package_items: require('./packages.js').itemStates(thread, byId).map(item => { const member = byId.get(item.thread_id); return { item_id: item.item_id, title: item.title, state: item.state, waiting_on: item.waiting_on, thread_id: item.thread_id, lead_name: member?.lead_name || null, stage: stages[item.thread_id] ?? null, archived: !!member?.archived }; }) } : {}), ...(thread.archived ? { archived: true, archived_at: thread.archived_at || null, updated_at: thread.updated_at || null } : {}), thread_id: thread.id, thread_title: thread.title, lead_name: thread.lead_name, machine: thread.machine, project: thread.multi_repo?.name || path.basename(thread.project || ''), stage: stages[thread.id] ?? null, finished, ...(finished && finishedAt ? { finished_at: finishedAt } : {}), question_paths, rounds: { review }, asides: (thread.asides || []).filter((a) => a.status === 'open').map((a) => ({ kind: 'aside', id: a.id, number: a.number, display_title: `Side conversation ${a.number}`, state: a.turn || a.pending?.length ? 'working' : 'idle' })), counts, session: root, children: root.children }];
   });
 }
 
 async function agents(hub) {
   const threads = await require('./assistant.js').visible(hub, await hub.allThreads());
-  const stages = Object.fromEntries(await Promise.all(threads.map(async (thread) => [thread.id, !thread.slug ? 'idea' : STATUS_GROUP[thread.worktree ? await readStatus(thread) : thread.last_status] || 'idea'])));
+  const stages = Object.fromEntries(await Promise.all(threads.map(async (thread) => [thread.id, resolveThreadStatus(thread, thread.slug ? await currentStatus(hub, thread) : null).key])));
   const leads = buildAgents(threads, stages, typeof hub.state?.settings === 'function' ? (await require('./settings.js').load(hub)).accounts || [] : []);
   const registry = await hub.machines();
   const hubEntry = await hub.state.resolveMachine(registry, 'hub');
