@@ -597,3 +597,30 @@ body.assistant-thread #composer textarea:focus-visible { outline: 0; }
 .package-roadmap-state.warn { color: var(--warn); }
 .package-roadmap-state.muted { color: var(--dim); }
 .package-roadmap-archived { opacity: .55; }
+
+.card-progress.has-tasks { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; padding: 0; }
+.progress-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 44px; padding: 0 4px 0 14px; cursor: pointer; }
+.progress-toggle { position: relative; display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; flex: none;
+  background: transparent; border: 0; color: var(--dim); cursor: pointer; }
+.progress-toggle:focus-visible { outline: 2px solid var(--accent-vis); outline-offset: -4px; }
+.progress-toggle svg { transition: transform .15s; }
+.is-open .progress-toggle svg { transform: rotate(180deg); }
+.card-progress .progress-tasks { list-style: none; margin: 0; padding: 4px 14px 7px; border-top: 1px solid var(--line); }
+.progress-tasks[hidden] { display: none; }
+.progress-task { display: flex; align-items: center; gap: 8px; min-height: 31px; padding: 4px 0; font-size: 12px; min-width: 0; }
+.progress-task-icon { flex: none; width: 14px; text-align: center; font-weight: 700; }
+.progress-task-id { flex: 0 1 auto; min-width: 0; max-width: 30%; color: var(--dim); font-family: monospace; font-size: 11px; overflow-wrap: anywhere; }
+.progress-task-title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.progress-task-status { flex: none; font-size: 11px; white-space: nowrap; }
+.progress-task[data-status="done"] .progress-task-icon, .progress-task[data-status="done"] .progress-task-status { color: var(--good-text); }
+.progress-task[data-status="in_progress"] .progress-task-icon, .progress-task[data-status="in_progress"] .progress-task-status { color: var(--accent-text); }
+.progress-task[data-status="pending"] .progress-task-icon, .progress-task[data-status="pending"] .progress-task-status { color: var(--dim); }
+.progress-task[data-status="blocked"] .progress-task-icon, .progress-task[data-status="blocked"] .progress-task-status { color: var(--bad-text); }
+.progress-task-icon { width: 16px; height: 16px; display: inline-grid; place-items: center; border: 1px solid currentColor; border-radius: 50%; font-size: 10px; line-height: 1; }
+@media (max-width: 599px) {
+  .card-progress.has-tasks .progress-head { gap: 8px; padding: 0 4px 0 12px; }
+  .card-progress.has-tasks .segs { width: 78px; flex: none; }
+  .card-progress.has-tasks .progress-text { order: 4; flex-basis: 100%; margin: -7px 0 8px 16px; }
+  .card-progress.has-tasks .progress-tasks { padding: 3px 12px 6px; }
+  .card-progress.has-tasks .progress-task { min-height: 33px; }
+}

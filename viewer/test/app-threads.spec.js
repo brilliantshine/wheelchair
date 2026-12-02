@@ -458,6 +458,72 @@ for (const [label, size] of SIZES) {
       expect(order).toEqual(['A one', 'B two', 'C three']);
     });
 
+    test('pinned build tasks expand, retain focus and survive replacement', async ({ page }) => {
+      const made = await ctx.make({ cli: 'claude' });
+      const statuses = ['done', 'in_progress', 'pending', 'blocked'];
+      const tasks = Array.from({ length: 20 }, (_, i) => ({ id: `T${i + 1}`, title: `Task ${i + 1} ${'longword'.repeat(8)}`, status: statuses[i % 4] }));
+      const base = { kind: 'progress', done: 5, total: 20, machines: [], choice_waiting: false, tasks };
+      await ctx.post(made.id, base); await open(page, made.id);
+      const pin = page.locator('#pinned'); const toggle = pin.locator('.progress-toggle');
+      const list = pin.locator('#progress-tasks-pin');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false'); await expect(list).toBeHidden();
+      expect(await toggle.getAttribute('aria-controls')).toBe('progress-tasks-pin');
+      await expect(page.locator('#chat .card-progress .progress-toggle, #chat .card-progress .progress-tasks')).toHaveCount(0);
+      if (label === 'desktop') expect((await pin.locator('.card-progress.has-tasks').boundingBox()).height).toBeLessThanOrEqual(48);
+      await toggle.click(); await expect(list).toBeVisible();
+      if (label === 'desktop') expect((await pin.locator('.progress-head').boundingBox()).height).toBeLessThanOrEqual(46);
+      for (let i = 0; i < 4; i++) {
+        const row = list.locator('.progress-task').nth(i);
+        await expect(row.locator('.progress-task-id')).toHaveText(tasks[i].id);
+        await expect(row.locator('.progress-task-title')).toHaveText(tasks[i].title);
+        await expect(row.locator('.progress-task-status')).toHaveText(['Done', 'In progress', 'Waiting', 'Blocked'][i]);
+      }
+      await pin.locator('.progress-head .progress-label').click(); await expect(list).toBeHidden();
+      await toggle.focus(); await page.keyboard.press('Enter'); await expect(toggle).toBeFocused();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await page.keyboard.press('Space'); await expect(toggle).toBeFocused(); await expect(list).toBeHidden();
+      await page.keyboard.press('Space'); await expect(list).toBeVisible();
+      const scroll = pin.locator('.pin-list');
+      await scroll.evaluate((el) => { el.scrollTop = 100; });
+      const before = await scroll.evaluate((el) => el.scrollTop); expect(before).toBeGreaterThan(0);
+      const updated = tasks.map((t, i) => i === 1 ? { ...t, status: 'done' } : t);
+      await ctx.post(made.id, { ...base, done: 6, tasks: updated });
+      await expect(pin.locator('[data-task-id="T2"] .progress-task-status')).toHaveText('Done');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      expect(await scroll.evaluate((el) => el.scrollTop)).toBe(before);
+    });
+
+    test('progress without eligible build tasks has no dropdown', async ({ page }) => {
+      const made = await ctx.make({ cli: 'claude' });
+      const base = { kind: 'progress', machines: [], choice_waiting: false };
+      await ctx.post(made.id, { ...base, done: 0, total: 1 }); await open(page, made.id);
+      for (const card of [null, { ...base, stage: 'review', pass: 1, phase: 'checking' }, { ...base, stage: 'verify', pass: 1, phase: 'checking' }]) {
+        if (card) { await ctx.post(made.id, card); await expect(page.locator('#pinned .card-progress')).toContainText(card.stage === 'review' ? 'Reviewing' : 'Verifying'); }
+        await expect(page.locator('.card-progress .progress-toggle, .card-progress .progress-tasks')).toHaveCount(0);
+      }
+    });
+
+    test('phone task list fits in dark and saved light themes', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const made = await ctx.make({ cli: 'claude' });
+      const tasks = ['done', 'in_progress', 'pending', 'blocked'].map((status, i) => ({ id: `T${i + 1}`, title: 'A long task title ' + 'unbroken'.repeat(12), status }));
+      await ctx.post(made.id, { kind: 'progress', done: 1, total: 4, machines: [], choice_waiting: false, tasks });
+      await open(page, made.id); await page.locator('#pinned .progress-toggle').click();
+      for (const mode of ['dark', 'light']) {
+        await page.evaluate(async (mode) => {
+          const url = '/wheelchair/api/settings/theme'; const now = await (await fetch(url)).json();
+          const response = await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ preset: 'default', mode, accent: null, revision: now.revision }) });
+          if (!response.ok) throw new Error(await response.text());
+        }, mode);
+        await page.reload(); await expect(page.locator('html')).toHaveAttribute('data-theme-mode', mode);
+        await page.locator('#pinned .progress-toggle').click();
+        const card = page.locator('#pinned .card-progress'); await expect(card.locator('.progress-tasks')).toBeVisible();
+        expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true); await noSideScroll(page);
+        const colors = await card.locator('.progress-task-status').evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
+        expect(new Set(colors).size).toBeGreaterThan(1); expect(colors.every((c) => c !== 'rgba(0, 0, 0, 0)')).toBe(true);
+      }
+    });
+
     test('progress stages render and remain pinned through remediation', async ({ page }) => {
       await page.setViewportSize({ width: 360, height: 800 });
       const made = await ctx.make({ cli: 'claude' });

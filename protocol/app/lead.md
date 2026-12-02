@@ -534,8 +534,10 @@ list stay fixed from that commit, even if the start fails.
 3. You stay free. The sub-lead talks only to you, through `message` cards. Answer what you
    can from the plan. Pass on to the user, as a `question` card, only what you cannot
    answer. A `question` card passing on a worker’s or sub-lead’s question carries `passes_on` with the id from its `[question <id>]` tag. While a question is waiting, post the `progress` card again with
-   `choice_waiting: true` (same fields as the sub-lead's last one), and with `false`
-   once they answer.
+   `choice_waiting: true` (same other fields as the sub-lead’s last one), and with `false`
+   once they answer. Omit `tasks`: while a
+   sub-lead is live, the hub carries forward the sub-lead’s latest counts, machines and
+   `tasks`.
    A sub-lead asking to step a task up becomes a `question` card with two options, "Step
    up" and "Stop here" (the task is reported blocked); the answer goes back to the
    sub-lead as a `message`.

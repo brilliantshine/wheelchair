@@ -77,6 +77,15 @@ function addCard(thread, card, meta = {}) {
   };
   if (SINGLETONS.has(card.kind)) {
     const old = [...thread.cards].reverse().find((item) => item.kind === card.kind && !item.replaced && !item.retracted_at);
+    if (card.kind === 'progress' && (card.stage === undefined || card.stage === 'build')
+        && old && (old.stage === undefined || old.stage === 'build') && Array.isArray(old.tasks)
+        && (meta.role === 'lead' || (thread.sessions || []).some((session) => session.name === meta.session && session.role === 'lead'))
+        && card.tasks === undefined && (thread.sessions || []).some((session) => session.role === 'sub-lead' && session.live)) {
+      record.done = old.done;
+      record.total = old.total;
+      record.machines = [...old.machines];
+      record.tasks = old.tasks.map((task) => ({ ...task }));
+    }
     // An answered offer is history: a second offer leaves it in the conversation.
     if (old && !(card.kind === 'offer' && old.answered)) old.replaced = true;
     thread.pinned[card.kind] = record;
@@ -319,7 +328,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline) {
       if (latest && normalized(latest) === normalized(checked.card)) return { replay: { id: latest.id, kind: 'done', head: latest.head } };
     }
     const stored = ['image', 'file'].includes(checked.card.kind) ? { ...checked.card, file: path.basename(checked.card.path) } : checked.card;
-    const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, deliveryId: payload.delivery_id });
+    const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, role: session.role, deliveryId: payload.delivery_id });
     if (crossThread) require('./peer-log.js').append(thread, { at: card.at, thread: crossThread, title: checked.peerTitle, session: card.to, direction: 'sent', text: card.text, ...(card.asks === true ? { question: card.id } : {}) });
     if (card.kind === 'done') {
       for (const needs of thread.cards) if (needs.kind === 'needs' && needs.auto_merge === true && !needs.answered && needs.auto_merge_head !== card.head) resolveCard(needs, 'app', 'Replaced by a newer version');
