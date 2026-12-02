@@ -1,6 +1,6 @@
 ---
 slug: command-card-solid
-status: ready-for-review
+status: approved
 created: 2026-12-01
 ---
 
@@ -45,10 +45,25 @@ This feature hardens the lead-only **Run a command** card (`kind: "command"`) in
 4. **Protocol, API docs, and user guide updates** matching all visible behavior changes.
 
 **Non-goals (explicitly out of scope):**
-- Stopping a running command from the card (split into its own follow-up thread: "Stop a running command from the card").
+- Stopping a running command from the card (split into its own follow-up thread: "Stop a running command from the card"; ignore the earlier `Stop:` bullet in `MAP.md`).
 - Dropped connections when pressing Run (`starting` in-between state) and archiving a thread while a command runs (handled by thread `439ce28d7757`).
 - Interactive stdin, commands longer than 10 minutes, or background processes outliving the command.
 - Changes to `sudo` cards.
+
+```mermaid
+flowchart TD
+  A["Waiting command card"] --> B{"User taps Run, Decline, or Talk?"}
+  B -- "no, time passes" --> C{"Past expiry setting?"}
+  C -- "yes (sweep or startup)" --> D["Mark expired, clear Needs you, tell lead"]
+  B -- "yes" --> E{"Archived or assistant?"}
+  E -- "yes" --> F["Refuse: 409 archived or 403 needs you"]
+  E -- "no" --> G{"Still waiting and not expired?"}
+  G -- "no (expired or already withdrawn)" --> H["Mark expired if needed, refuse 409"]
+  G -- "yes, Run" --> I["Start command on machine"]
+  I --> J["Machine sends bounded live output on 2s tick"]
+  J --> K["Hub saves output, UI updates and keeps scroll"]
+  K --> L["Command finishes: mark ran or failed, tell lead"]
+```
 
 ---
 
@@ -109,7 +124,8 @@ This feature hardens the lead-only **Run a command** card (`kind: "command"`) in
 - In `pressCommand(hub, thread, card, input)`:
   - Allowed actions remain `['run', 'decline', 'talk']`; any other action throws `400 'unknown card press'`.
   - Only when `card.state === 'waiting'`: check `isCommandExpired(card, expiryMinutes)` (see S3.2); if expired, expire it in place (`await applyCommandState(hub, thread, card.id, { state: 'expired' })`) and throw `409 'this command is no longer waiting'`. Never expire non-`waiting` states (including any pre-running `starting` state if merged with companion thread `439ce28d7757`).
-  - Keep the existing pre-running state gate (on this branch, `if (card.state !== 'waiting') throw appError(409, 'this command is no longer waiting')`, which also catches withdrawn cards whose `state` is `'declined'`; if merged after companion thread `439ce28d7757`, preserve its allowed recovery actions on `starting` cards).
+  - Keep the existing pre-running state gate (on this branch, `if (card.state !== 'waiting') throw appError(409, 'this command is no longer waiting')`, which catches normally retracted command cards because retract sets `state = 'declined'`; if merged after companion thread `439ce28d7757`, preserve its allowed recovery actions on `starting` cards).
+  - After that state gate, keep `if (card.retracted_at) throw appError(422, 'this card was withdrawn');` as a safety guard so a retracted card that is somehow still `waiting` can never start on the machine.
   - Otherwise proceed with existing `run` / `decline` / `talk` logic.
 
 ---
@@ -131,7 +147,7 @@ This feature hardens the lead-only **Run a command** card (`kind: "command"`) in
     - Label: `Command card expiry`
     - Description: `Waiting Run a command cards expire after this time and clear from Needs you. Changes also apply to cards already waiting.`
     - Control: `<select>` with options: `15 minutes` (`15`), `30 minutes` (`30`), `1 hour` (`60`), `4 hours` (`240`), `24 hours` (`1440`), `Never` (`0`), selected from `data.command_expiry_minutes`.
-    - On `change`, immediately `PUT /wheelchair/api/settings/preferences` with `{ command_expiry_minutes: Number(select.value) }`, following the same error/save handling as the other `thread-view` controls.
+    - On `change`, immediately `PUT /wheelchair/api/settings/preferences` with `{ command_expiry_minutes: Number(select.value) }`, disabling the select while saving to prevent overlapping writes and restoring `select.value = String(data.command_expiry_minutes)` on failure (matching the existing Settings preference dropdown pattern in `viewer/pages/settings.js:983,3351`).
 
 #### S3.2 Hub-side expiry enforcement (`viewer/app/cards.js`, `viewer/app/hub.js`)
 - Helper `isCommandExpired(card, expiryMinutes, now = Date.now())`:
@@ -171,15 +187,16 @@ This feature hardens the lead-only **Run a command** card (`kind: "command"`) in
 
 ### S5. Protocol, API docs, and User Guide updates
 
-- `protocol/app/cards-lead.md` (`### command` section):
+- `protocol/app/cards-lead.md` (`### command` section and `### retract` section around line 430):
   - Document live output while running, the `expired` state, the configurable waiting expiry (default 1 hour in Settings → Threads), and the new lead message: `[card <id>] expired`.
+  - In the `retract` section, note the `command` card exception: a press on a withdrawn `command` card runs archived (`409`), assistant (`403`), and state (`409 'this command is no longer waiting'`) checks first before the generic `422 'this card was withdrawn'` fallback.
 - `protocol/app/lead.md` (`## Asking the user to run an ordinary command`):
   - Add `expired` to the outcomes the lead acts on.
 - `protocol/app/cards.md` (`The press forms, in full`):
   - Add `expired` to the `command` bullet.
 - `viewer/app/API.md`:
   - Document `command_expiry_minutes` in `/settings` and `/settings/preferences`.
-  - Update the `POST /threads/:id/cards/:cardId/press` row (`viewer/app/API.md:23`) to note that `command` cards run archived (`409`), assistant (`403`), and state (`409`) checks before the generic retracted `422` check.
+  - Update the `POST /threads/:id/cards/:cardId/press` row (`viewer/app/API.md:23`) to note that `command` cards run archived (`409`), assistant (`403`), and state (`409 'this command is no longer waiting'`) checks before the retracted `422` check (so a normally retracted command card, whose state is `declined`, returns `409` or `403`, with `422` only as a fallback if a retracted card were still `waiting`).
 - `docs/guide/sudo.md`, `docs/guide/settings.md`, `docs/guide/README.md`, and shifted `Source:` references:
   - Update `docs/guide/sudo.md` ("What can I do with a Run a command card?") to explain live output on the card while running, waiting card expiry (default 1 hour, configurable in Settings → Threads), and the `Expired` outcome; keep `Source:` line references accurate.
   - Add a question-form entry `### How long does a Run a command card wait before expiring?` to `docs/guide/settings.md` (mentioning the default 1 hour, the `Never` option, and that changing the setting also applies to cards already waiting) with accurate `Source:` line references.
@@ -196,7 +213,7 @@ Targeted commands covering all touched areas (whole-suite / full run is handled 
    ```bash
    node --test machine/test/commands.test.js machine/test/name-guard.test.js
    ```
-2. Hub command card & settings tests (live output updates, expiry sweep + per-card setting re-check under lock + just-in-time expiry on press, setting validation & `describe()`, withdrawn press ordering 409/403, chat bubble stripping):
+2. Hub command card & settings tests (live output updates, expiry sweep + per-card setting re-check under lock + `Hub.init()` startup sweep + `waitTimer` periodic sweep + just-in-time expiry on press, setting validation & `describe()`, real retracted command card press returning 409/403 + `retracted_at` safety guard, chat bubble stripping):
    ```bash
    node --test viewer/test/app-command-card.test.js viewer/test/app-settings.test.js
    ```
@@ -287,12 +304,20 @@ Targeted commands covering all touched areas (whole-suite / full run is handled 
 
 ### Round 4 — 2026-12-01
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 3:**
 - Decision 7 (`idea-change`): Split the Stop button for running commands into its own follow-up stub ("Stop a running command from the card") and updated `IDEA.md` and `PLAN.md` to remove Stop/`cancel`/`cancelled`/`cancelling` from S1, S2, S4, S5, and Validation Commands.
 - S5 & Validation Command 4: Added `viewer/app/API.md:23` update documenting that `command` cards run archived (`409`), assistant (`403`), and state (`409`) checks before the generic retracted `422` check.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | S5 left the generic retract rule in `protocol/app/cards-lead.md:430` saying every later press returns `this card was withdrawn` | upheld | Updated S5 to document the `command` card exception in `cards-lead.md`'s retract section |
+| intent | minor | S5 wording for `API.md:23` implied a `command` card could still hit `422` even though S2.2 bypassed `retracted_at` | upheld | Reconciled S2.2 and S5: kept `422` as a safety guard after the state gate and documented in `API.md:23` that normally retracted command cards return `409`/`403` |
+| intent | minor | `MAP.md` still has an earlier `Stop:` bullet that could confuse a worker | upheld | Noted in `PLAN.md` Spec Overview Non-goals to ignore `MAP.md`'s earlier `Stop:` bullet (per Decision 7) |
+| mechanics | minor | S2.2 bypassed `retracted_at` completely, so a fixture with `retracted_at` on a `waiting` card could reach the machine; keep 422 fallback after state gate and test with a real retract | upheld | Kept `if (card.retracted_at) throw 422` after the state gate in S2.2 and updated Validation Command 2 to test both a real retract (409/403) and the `retracted_at` guard |
+| mechanics | minor | S3.1 `<select>` changes displayed value before save completes, so copying segmented-control handling leaves stale selection on rejected save | upheld | Updated S3.1 to disable during save and restore `select.value = String(data.command_expiry_minutes)` on failure, matching `settings.js:983,3351` |
+| mechanics | minor | Validation Command 2 only tested direct `expireCommands()` calls and could miss missing `Hub.init()` or `waitTimer` wiring | upheld | Added `Hub.init()` startup sweep and `waitTimer` periodic sweep verification to Validation Command 2 |
 
 ## Prior Work
 
