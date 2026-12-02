@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const button = (text, fn, cls = '') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
-  let data = { leads: [], machines: [] }, threads = [], term = null, termName = null, folded = true, archivedOpen = false, showFinished = false, pathObserver = null, redrawPaths = null, pop = null, infoOpen = false, redrawPop = null, popKeep = null, placePopNow = null, deckNow = [], lastLead = null, popTop = null;
+  let data = { leads: [], machines: [] }, threads = [], term = null, termName = null, archivedOpen = false, showFinished = false, pathObserver = null, redrawPaths = null, pop = null, infoOpen = false, redrawPop = null, popKeep = null, placePopNow = null, deckNow = [], lastLead = null, popTop = null;
   window.addEventListener('resize', () => redrawPaths?.());
   const panel = $('agents-terminal');
   const phone = () => matchMedia('(max-width: 899px)').matches;
@@ -145,8 +145,7 @@
     for (const m of data.machines || []) if (!m.reachable) { const d = new Date(m.last_seen); banners.append(el('p', 'agent-unreachable', `${m.machine} unreachable, last seen ${m.last_seen && !isNaN(d) ? d.toLocaleString() : 'never'}`)); }
     const timestamps = new Map(threads.map(t => [t.id, t.user_at || t.created_at || '']));
     const leads = [...(data.leads || [])].sort((a,b) => String(timestamps.get(b.thread_id) || '').localeCompare(String(timestamps.get(a.thread_id) || '')));
-    const live = leads.filter(l => !l.archived && !l.finished), midnight = new Date(); midnight.setHours(0,0,0,0);
-    const finished = leads.filter(l => !l.archived && l.finished && Date.parse(l.finished_at) >= midnight.getTime());
+    const live = leads.filter(l => !l.archived && !l.finished);
     const archived = leads.filter(l => l.archived).sort((a,b) => String(b.archived_at || b.updated_at || '').localeCompare(String(a.archived_at || a.updated_at || '')) || String(a.thread_id).localeCompare(String(b.thread_id)));
     let u = new URL(location.href), requested = u.searchParams.get('lead');
     if (u.hash.startsWith('#lead-')) { try { requested = decodeURIComponent(u.hash.slice(6)); } catch (_) {} u.hash = ''; if (requested) u.searchParams.set('lead', requested); history.replaceState(null, '', u); }
@@ -159,8 +158,8 @@
     const sidebar = el('aside','agents-sidebar'); sidebar.append(el('h1','','Agents'));
     function entry(l) { const b = button('', () => go(l.thread_id), `agents-entry${lead === l ? ' selected' : ''}`); const top = el('div','agents-entry-top'); const isPackage = Array.isArray(l.package_items); top.append(el('strong','',isPackage ? 'Coordinator' : l.lead_name || 'Lead'), el('span','agents-tag',isPackage ? 'Package' : l.project || '')); b.append(top, el('div','agents-entry-title',l.thread_title || ''), el('div','agents-muted',isPackage ? `Package · ${l.package_items.length} ${l.package_items.length === 1 ? 'member' : 'members'}` : `${({idea:'Idea',planning:'Planning',review:'Review',building:'Building',verifying:'Verifying',done:'Done'})[String(l.stage).toLowerCase()] || l.stage || 'Idea'} · ${agentCount(l.counts?.total || 0)}`)); if (l.session?.state === 'needs-you') b.append(el('div','agents-needs','Needs you')); return b; }
     live.forEach(l => sidebar.append(entry(l)));
-    const details = el('details','agents-finished'); details.open = !folded; const summary = el('summary','',`Finished today (${finished.length})`); details.append(summary); finished.forEach(l => details.append(entry(l))); details.ontoggle = () => { folded = !details.open; }; sidebar.append(details); if (archived.length) { const section = el('details', 'agents-finished'); section.open = archivedOpen; section.append(el('summary', '', 'Archived packages (' + archived.length + ')')); archived.forEach(l => section.append(entry(l))); section.ontoggle = () => { archivedOpen = section.open; }; sidebar.append(section); } root.append(sidebar);
-    $('empty').hidden = live.length + finished.length + archived.length > 0;
+    if (archived.length) { const section = el('details', 'agents-finished'); section.open = archivedOpen; section.append(el('summary', '', 'Archived packages (' + archived.length + ')')); archived.forEach(l => section.append(entry(l))); section.ontoggle = () => { archivedOpen = section.open; }; sidebar.append(section); } root.append(sidebar);
+    $('empty').hidden = live.length + archived.length > 0;
     if (!lead) return;
     const main = el('section','agents-main'); main.append(button('‹ Leads', () => go(null), 'agents-back'));
     if (lead.archived && term) closeTerm();
