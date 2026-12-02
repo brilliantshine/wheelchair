@@ -2391,6 +2391,97 @@
   window.addEventListener('scroll', syncJump, { passive: true });
   window.addEventListener('resize', syncJump);
 
+  // Desktop mouse drag-to-resize for the files sidebar, bounded so it stays comfortable.
+  const colSideEl = shellEl && shellEl.querySelector('.col-side');
+  if (shellEl && colSideEl) {
+    const WIDTH_KEY = 'wheelchair.sideWidth';
+    const MIN_W = 250;
+    const MAX_W = 520;
+    const MID_MAX_W = 320;
+    const maxForViewport = () => (window.innerWidth < 1100 ? MID_MAX_W : MAX_W);
+    const clampW = (w) => Math.min(maxForViewport(), Math.max(MIN_W, Math.round(w)));
+    const handle = el('div', 'col-side-resize');
+    handle.setAttribute('role', 'separator');
+    handle.setAttribute('aria-orientation', 'vertical');
+    handle.setAttribute('aria-label', 'Resize files panel');
+    handle.setAttribute('aria-valuemin', String(MIN_W));
+    handle.setAttribute('aria-valuemax', String(MAX_W));
+    handle.tabIndex = 0;
+    handle.title = 'Drag to resize files panel (double-click to reset)';
+    colSideEl.appendChild(handle);
+
+    const syncAria = (w) => {
+      handle.setAttribute('aria-valuemax', String(maxForViewport()));
+      handle.setAttribute('aria-valuenow', String(Math.round(w || colSideEl.getBoundingClientRect().width)));
+    };
+    const applyWidth = (w, persist) => {
+      const clamped = clampW(w);
+      shellEl.style.setProperty('--side-w', clamped + 'px');
+      syncAria(clamped);
+      if (persist) {
+        try { localStorage.setItem(WIDTH_KEY, String(clamped)); } catch (e) { /* this page only */ }
+      }
+      return clamped;
+    };
+    const resetWidth = () => {
+      shellEl.style.removeProperty('--side-w');
+      try { localStorage.removeItem(WIDTH_KEY); } catch (e) { /* this page only */ }
+      syncAria();
+    };
+
+    try {
+      const saved = Number(localStorage.getItem(WIDTH_KEY));
+      if (Number.isFinite(saved) && saved >= MIN_W && saved <= MAX_W) {
+        shellEl.style.setProperty('--side-w', Math.round(saved) + 'px');
+      }
+    } catch (e) { /* default width */ }
+    syncAria();
+
+    let drag = null;
+    const endDrag = () => {
+      if (!drag) return;
+      const finalW = drag.last;
+      const pid = drag.pointerId;
+      drag = null;
+      handle.classList.remove('dragging');
+      document.body.classList.remove('col-resizing');
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', endDrag);
+      window.removeEventListener('pointercancel', endDrag);
+      try { if (handle.hasPointerCapture(pid)) handle.releasePointerCapture(pid); } catch (err) { /* ignore */ }
+      if (finalW !== null) {
+        try { localStorage.setItem(WIDTH_KEY, String(finalW)); } catch (err) { /* this page only */ }
+      }
+    };
+    const onMove = (e) => {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      drag.last = applyWidth(drag.startW + (drag.startX - e.clientX), false);
+    };
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || (e.pointerType && e.pointerType !== 'mouse')) return;
+      e.preventDefault();
+      drag = { pointerId: e.pointerId, startX: e.clientX, startW: colSideEl.getBoundingClientRect().width, last: null };
+      handle.classList.add('dragging');
+      document.body.classList.add('col-resizing');
+      try { handle.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', endDrag);
+      window.addEventListener('pointercancel', endDrag);
+    });
+    handle.addEventListener('dblclick', resetWidth);
+    handle.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        const cur = colSideEl.getBoundingClientRect().width;
+        applyWidth(cur + (e.key === 'ArrowLeft' ? 16 : -16), true);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        resetWidth();
+      }
+    });
+    window.addEventListener('resize', () => syncAria());
+  }
+
   poll();
   loadAccountNames();
   window.wcPoller(poll, POLL_MS);
