@@ -264,7 +264,7 @@ npm --prefix viewer run test:browser -- app-threads.spec.js
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Add `progress.tasks` schema, validation, hub lead carry-forward, and unit tests (S1, S4.1) | `viewer/app/card.js`, `viewer/app/cards.js`, `viewer/test/app-hub.test.js` | standard / gpt-6.1-terra | wc-4801fc85c67c-worker | `node --test viewer/test/app-hub.test.js` | in_progress |
+| T1 | Add `progress.tasks` schema, validation, hub lead carry-forward, and unit tests (S1, S4.1) | `viewer/app/card.js`, `viewer/app/cards.js`, `viewer/test/app-hub.test.js` | standard / gpt-6.1-terra | wc-4801fc85c67c-worker | `node --test viewer/test/app-hub.test.js` | done |
 | T2 | Update protocol docs for `progress.tasks`, sub-lead dispatch/resuming, and lead `choice_waiting` omission (S3.1–S3.3) | `protocol/app/cards.md`, `protocol/app/sub-lead.md`, `protocol/app/lead.md` | standard / gpt-6.1-terra | wc-4801fc85c67c-worker-2 | Rendered Markdown & contract review (`CONTRIBUTING.md:97-99`) | done |
 | T3 | Implement pinned building progress task dropdown UI and Chromium/Firefox browser tests (S2, S4.2) | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/test/app-threads.spec.js` | standard | — | `npm --prefix viewer run test:browser -- app-threads.spec.js` | pending |
 | T4 | Add user guide Q&A and remap shifted `Source:` lines across `docs/guide/*.md` from merge-base (S3.4) | `docs/guide/` | standard | — | `Source:` line verification & rendered Markdown review | pending |
@@ -277,3 +277,4 @@ npm --prefix viewer run test:browser -- app-threads.spec.js
 - 2026-12-01: Round 2 review completed (8 counted findings resolved). Starting Round 3 review.
 - 2026-12-01: Round 3 review clean (6 counted findings resolved: 5 minor upheld, 1 major downgraded to minor and fixed). Spec Mermaid diagram added; `status: approved`.
 - 2026-12-01 — T2 accepted (band: scout): updated `protocol/app/cards.md`, `protocol/app/sub-lead.md`, and `protocol/app/lead.md` for `progress.tasks`, sub-lead dispatch/acceptance/resuming rules, and lead `choice_waiting` omission.
+- 2026-12-01 — T1 accepted (band: scout): implemented `progress.tasks` validation in `viewer/app/card.js`, live sub-lead carry-forward in `viewer/app/cards.js`, and 14 unit test cases in `viewer/test/app-hub.test.js`.
