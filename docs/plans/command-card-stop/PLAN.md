@@ -326,8 +326,8 @@ flowchart TD
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Machine runner cancel, first-wins stopReason, restart recovery, tick cancelling delivery, service route, and machine tests | `machine/lib/commands.js`, `machine/service.js`, `machine/test/commands.test.js` | standard / gpt-6.1-terra | `wc-9d65e94f0d28-worker` | `node --test machine/test/commands.test.js` | done |
 | T2 | Hub command cancel state machine, transcript bubble, machine client, press route, and hub tests | `viewer/app/cards.js`, `connectors/hub-common.js`, `viewer/app/machine-client.js`, `viewer/app/threads.js`, `viewer/test/app-command-card.test.js` | standard (effort high: prior attempts hit guardrail on test fixture setup) / gpt-6.1-terra | `wc-9d65e94f0d28-worker-4` | `node --test viewer/test/app-command-card.test.js` | done |
-| T3 | Thread page Stop button, Cancelled state, error/focus handling, and Chromium/Firefox browser tests | `viewer/pages/thread.js`, `viewer/test/app-command-card.spec.js` | standard / gpt-6.1-terra | `wc-9d65e94f0d28-worker-5` | `npm --prefix viewer run test:browser -- test/app-command-card.spec.js` | in_progress |
-| T4 | Protocol rules, API docs, user guide, and script-driven `docs/guide/*.md` `Source:` line-number sweep | `protocol/app/cards-lead.md`, `protocol/app/lead.md`, `protocol/app/cards.md`, `viewer/app/API.md`, `machine/API.md`, `docs/guide/` | standard | — | `docs/guide/*.md` Source line verification script | pending |
+| T3 | Thread page Stop button, Cancelled state, error/focus handling, and Chromium/Firefox browser tests | `viewer/pages/thread.js`, `viewer/test/app-command-card.spec.js` | standard / gpt-6.1-terra | `wc-9d65e94f0d28-worker-5` | `npm --prefix viewer run test:browser -- test/app-command-card.spec.js` | done |
+| T4 | Protocol rules, API docs, user guide, and script-driven `docs/guide/*.md` `Source:` line-number sweep | `protocol/app/cards-lead.md`, `protocol/app/lead.md`, `protocol/app/cards.md`, `viewer/app/API.md`, `machine/API.md`, `docs/guide/` | standard / gpt-6.1-terra | `wc-9d65e94f0d28-worker-6` | `docs/guide/*.md` Source line verification script | in_progress |
 
 ## Log
 
@@ -337,3 +337,4 @@ flowchart TD
 - 2026-12-02 — Choice: T1, machine/test/commands.test.js: Use a shortened kill grace (40 ms) in the isolated HTTP service so the route test can await terminal completion within the test deadline.
 - 2026-12-02 — T1 accepted (band: scout): machine runner cancel, first-wins stopReason, restart recovery, live cancelling delivery, POST /v1/commands/cancel route, and 41/41 passing tests in machine/test/commands.test.js.
 - 2026-12-02 — T2 accepted (band: scout): hub command cancel state machine, cardBubble output stripping, machine-client commandCancel, pressCommand stop routing, and 42/42 passing tests in viewer/test/app-command-card.test.js.
+- 2026-12-02 — T3 accepted (band: scout): thread page Stop/Stopping/Cancelled rendering, reconcile() focus preservation, commandPress/poll error and refresh recovery, and 46/46 passing Chromium+Firefox browser tests in viewer/test/app-command-card.spec.js.
