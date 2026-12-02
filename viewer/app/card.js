@@ -151,6 +151,13 @@ const fields = {
     found: (value) => value === undefined || Number.isInteger(value),
     fixed: (value) => value === undefined || Number.isInteger(value),
     machines: (value) => array(value, text),
+    tasks: (value) => value === undefined || (array(value, (item) => (
+      object(item) && (Object.getPrototypeOf(item) === Object.prototype || Object.getPrototypeOf(item) === null)
+      && Object.keys(item).length === 3 && Object.keys(item).every((key) => ['id', 'title', 'status'].includes(key))
+      && text(item.id) && item.id.length <= 40
+      && text(item.title) && item.title.length <= 200 && !/[\r\n\v\f\u0085\u2028\u2029]/.test(item.title)
+      && ['pending', 'in_progress', 'done', 'blocked'].includes(item.status)
+    ), 1) && value.length <= 100 && new Set(value.map((item) => item.id)).size === value.length),
     choice_waiting: (value) => typeof value === 'boolean',
   },
   needs: {
@@ -253,7 +260,7 @@ function validate(kind, card, role, options = {}) {
   if (kind === 'progress') {
     const build = card.stage === undefined || card.stage === 'build';
     const required = build ? ['done', 'total'] : ['pass', 'phase'];
-    const forbidden = build ? ['pass', 'phase', 'found', 'fixed'] : ['done', 'total'];
+    const forbidden = build ? ['pass', 'phase', 'found', 'fixed'] : ['done', 'total', 'tasks'];
     if (!build && card.phase === 'fixing') required.push('found', 'fixed');
     else if (!build && (card.phase === 'checking' || card.stage === 'verify')) forbidden.push('found', 'fixed');
     else if (!build && card.phase === 'clean') {
@@ -265,6 +272,10 @@ function validate(kind, card, role, options = {}) {
     }
     for (const key of forbidden) {
       if (card[key] !== undefined) return { ok: false, reason: `invalid or missing field: ${key}` };
+    }
+    if (build && card.tasks !== undefined && (card.tasks.length !== card.total
+        || card.tasks.filter((task) => task.status === 'done').length !== card.done)) {
+      return { ok: false, reason: 'progress counts are invalid' };
     }
     if (card.found < 0 || card.fixed < 0 || card.fixed > card.found
         || (card.phase === 'fixing' && card.found < 1)

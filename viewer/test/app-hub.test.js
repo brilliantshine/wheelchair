@@ -66,6 +66,71 @@ test('validates progress stages and their counts', () => {
   assert.equal(validate('progress', { ...review, phase: 'clean', found: 2, fixed: 1 }).reason, 'progress counts are invalid');
 });
 
+test('progress tasks validate their shape and counts', () => {
+  const task = { id: 'T1', title: 'First', status: 'done' };
+  const build = { kind: 'progress', stage: 'build', done: 1, total: 1, machines: [], choice_waiting: false, tasks: [task] };
+  assert.equal(validate('progress', build).ok, true);
+  for (const stage of ['review', 'verify']) {
+    assert.equal(validate('progress', { kind: 'progress', stage, pass: 1, phase: 'checking', machines: [], choice_waiting: false, tasks: [task] }).reason, 'invalid or missing field: tasks');
+  }
+  const bad = [[], Array.from({ length: 101 }, (_, i) => ({ ...task, id: String(i) })),
+    [{ ...task, status: 'running' }], [task, task], [{ ...task, title: 'two\nlines' }],
+    [{ ...task, title: 'two\u2028lines' }], [{ ...task, extra: 1 }], [{ ...task, id: '' }],
+    [{ ...task, id: 'x'.repeat(41) }], [{ ...task, title: 'x'.repeat(201) }], [{ id: 'T1', title: 'Missing status' }]];
+  for (const tasks of bad) assert.equal(validate('progress', { ...build, tasks }).reason, 'invalid or missing field: tasks');
+  assert.equal(validate('progress', { ...build, total: 2 }).reason, 'progress counts are invalid');
+  assert.equal(validate('progress', { ...build, done: 0 }).reason, 'progress counts are invalid');
+});
+
+test('progress tasks persist in storage and chat, and omitted tasks remain absent', async () => {
+  await withContext(async (context) => {
+    const made = await thread(context), lead = made.sessions[0];
+    const tasks = ['done', 'in_progress', 'pending', 'blocked'].map((status, i) => ({ id: `T${i}`, title: `Task ${i}`, status }));
+    const posted = await card(context, made.id, lead.name, { kind: 'progress', stage: 'build', done: 1, total: 4, machines: ['hub'], choice_waiting: false, tasks });
+    assert.equal(posted.status, 202);
+    const stored = JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${made.id}.json`), 'utf8'));
+    assert.deepEqual(stored.cards.find((item) => item.id === posted.body.id).tasks, tasks);
+    assert.deepEqual(stored.pinned.progress.tasks, tasks);
+    const chat = (await api(context, `/threads/${made.id}/chat`)).body;
+    assert.deepEqual(chat.cards.find((item) => item.id === posted.body.id).tasks, tasks);
+    assert.deepEqual(chat.pinned.find((item) => item.kind === 'progress').tasks, tasks);
+    const legacy = await card(context, made.id, lead.name, { kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false });
+    assert.equal(legacy.status, 202);
+    assert.equal(Object.hasOwn(legacy.body, 'tasks'), false);
+    const after = (await api(context, `/threads/${made.id}/chat`)).body.pinned.find((item) => item.kind === 'progress');
+    assert.equal(Object.hasOwn(after, 'tasks'), false);
+    assert.equal(after.done, 0);
+    assert.equal(after.total, 1);
+  });
+});
+
+test('lead progress retains a live sub-lead snapshot, but replaces it without a live sub-lead', async () => {
+  await withContext(async (context) => {
+    const made = await thread(context), lead = made.sessions[0];
+    const sublead = await startSublead(context, made, lead);
+    const tasks = [{ id: 'T1', title: 'First', status: 'done' }, { id: 'T2', title: 'Second', status: 'pending' }];
+    const post = (session, value) => card(context, made.id, session.name, { kind: 'progress', ...value });
+    assert.equal((await post(sublead, { done: 1, total: 2, machines: ['worker'], tasks, choice_waiting: false })).status, 202);
+    for (const choice_waiting of [true, false]) {
+      assert.equal((await post(lead, { done: 0, total: 2, machines: ['lead'], choice_waiting })).status, 202);
+      const pin = (await api(context, `/threads/${made.id}/chat`)).body.pinned.find((item) => item.kind === 'progress');
+      assert.deepEqual({ done: pin.done, total: pin.total, machines: pin.machines, tasks: pin.tasks, choice_waiting: pin.choice_waiting },
+        { done: 1, total: 2, machines: ['worker'], tasks, choice_waiting });
+    }
+  });
+  const { addCard } = require('../app/cards.js');
+  for (const sessions of [[], [{ name: 'sub', role: 'sub-lead', live: false }]]) {
+    const thread = { cards: [], pinned: {}, sessions: [...sessions, { name: 'lead', role: 'lead', live: true }] };
+    const old = addCard(thread, { kind: 'progress', done: 1, total: 1, machines: ['worker'], tasks: [{ id: 'T1', title: 'Done', status: 'done' }], choice_waiting: false });
+    const pin = addCard(thread, { kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false }, { session: 'lead' });
+    assert.equal(old.replaced, true);
+    assert.equal(pin.done, 0);
+    assert.equal(pin.total, 1);
+    assert.equal(Object.hasOwn(pin, 'tasks'), false);
+    assert.equal(thread.pinned.progress, pin);
+  }
+});
+
 test('verify progress replaces build progress in the pin', async () => {
   await withContext(async (context) => {
     const made = await thread(context);
