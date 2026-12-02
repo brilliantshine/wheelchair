@@ -387,6 +387,10 @@ Targeted tests covering every Spec area (whole-suite / full-run runs before push
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Board store, lifecycle hooks, HTTP API & tests (`tricky`) | `viewer/app/boards.js`, `viewer/app/threads.js`, `viewer/app/assistant-actions.js`, `viewer/app/packages.js`, `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/project-board.test.js`, `viewer/test/app-packages.test.js` | standard / gpt-6.1-terra | `wc-024ed60a6ff8-worker` | `node --test viewer/test/project-board.test.js viewer/test/app-packages.test.js viewer/test/project-lead.test.js viewer/test/app-new-stub.test.js` | in_progress |
+| T2 | Project-lead board actions, CLI, protocols & tests | `viewer/app/wc.js`, `viewer/app/project-lead-actions.js`, `protocol/app/project-lead.md`, `protocol/app/assistant.md`, `viewer/test/project-lead.test.js`, `viewer/test/wc-cli.test.js` | standard | — | `node --test viewer/test/project-lead.test.js viewer/test/wc-cli.test.js viewer/test/protocol-rules.test.js machine/test/name-guard.test.js` | pending |
+| T3 | Projects page Board tab UI, Firefox list & Playwright spec | `viewer/pages/projects.html`, `viewer/pages/projects.js`, `viewer/pages/project-board.js`, `viewer/pages/views.css`, `viewer/test/app-project-board.spec.js`, `viewer/test/firefox-specs.js` | standard | — | `npm --prefix viewer run test:browser -- app-project-board.spec.js app-views.spec.js app-project-lead.spec.js` | pending |
+| T4 | Router & user guide updates with Source line remap | `viewer/AGENTS.md`, `docs/guide/projects-and-tools.md`, `docs/guide/assistant-and-project-lead.md`, `docs/guide/README.md`, shifted `docs/guide/*.md` | standard | — | `node --test viewer/test/protocol-rules.test.js` + script-verified `Source:` citations | pending |
 
 ## Log
 
