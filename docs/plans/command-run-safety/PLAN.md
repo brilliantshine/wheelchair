@@ -29,6 +29,8 @@ None.
 | 4 | Overlap with 4a43351700e5: keep lost-reply recovery and archive safety in this plan; 4a43351700e5 is not doing lost-reply recovery or archive safety (it is doing Stop/cancel, live output, waiting-card expiry, and withdrawn-press error order on the same Run a command files) (overlap card 89a28513-4d78-4fb8-8b5e-5d168bb1f6b3) | Collin picked "Keep the plan as it is"; the two scopes are complementary and whichever merges second rebases on the first | user |
 | 5 | From `starting`, Decline asks the machine first: if never started, the machine durably blocks that card id and returns `declined`; if already running/finished, the card adopts that real state. If the machine cannot confirm it and at least 11 minutes have passed since the latest Run dispatch, Decline succeeds locally | Prevents declining a running command while letting Collin back out cleanly once the machine is reachable or after any possible 10-minute run has timed out | user |
 | 6 | Archive is refused while any command on the thread is `running` (checked on both hub and machine) or `starting` within 11 minutes of the latest Run dispatch | Commands run at most 10 minutes; refusing archive avoids deleting the checkout under a running or starting command | user |
+| 7 | Machine `start` and `archive` serialize through `commands.change` + `closingThreads`/`archivingThreads`/`archivedThreads` instead of `withThreadLock`, and `start` refuses archived/archiving threads (409) even when a checkout is retained | Keeps `start` from queueing behind slow git/session locks and prevents a queued `start` from spawning after an archive that kept the worktree | review-round-1 |
+| 8 | On a retry (`run` from `starting`), only `400`, `404`, `409`, and `422` (codes proving the command was never reserved on the machine) move `starting` to `failed`; `401`/`403` and other 4xx on a retry leave the card in `starting` with a 502 error | A rotated secret after a lost first reply could return 401 on retry even though the first dispatch started the command | review-round-1 |
 
 ## Spec
 
@@ -36,8 +38,8 @@ None.
 
 Adds two safety mechanisms to the `command` (**Run a command**) card:
 
-1. **Unconfirmed-start (`starting`) state:** Pressing **Run** persists `state: 'starting'` and `starting_at` before calling the machine. If the reply is lost (transport error, timeout, 5xx, or invalid body), the card stays `starting` across reloads so neither Collin nor the lead can silently decline a running command. Definitive 4xx machine refusals on start move `starting` to `failed`. From `starting`, Collin sees "Couldn't confirm it started" with **Try again**, **Decline** (which asks the machine to confirm-and-block first, or falls back to local decline 11 minutes after the latest dispatch), and **Talk about it**.
-2. **Archive guard:** Archiving a thread is refused on the hub while any `command` card is `running`, or `starting` within 11 minutes of its latest dispatch (`starting_at`). The machine's archive endpoint also checks its own command store under the thread lock and refuses to remove the checkout while any command for that thread is running.
+1. **Unconfirmed-start (`starting`) state:** Pressing **Run** persists `state: 'starting'` and `starting_at` before calling the machine. If the reply is lost (transport error, timeout, 5xx, or non-JSON/invalid body), the card stays `starting` across reloads so neither Collin nor the lead can silently decline a running command. Definitive machine refusals on start move `starting` to `failed`. From `starting`, Collin sees "Starting…" during the first 10 s if no error occurred, or "Couldn't confirm it started" after a failure/10 s, with **Try again**, **Decline** (which asks the machine to confirm-and-block first, or falls back to a final local decline 11 minutes after the latest dispatch), and **Talk about it**.
+2. **Archive guard:** Archiving a thread is refused on the hub before any state mutation while any `command` card is `running`, or `starting` within 11 minutes of its latest dispatch (`starting_at`). The machine's archive endpoint also checks its command store atomically before touching uploads, sessions, or worktrees, and `start` refuses archiving/archived threads even when a checkout was retained.
 
 ### S1. State machine and retract (`viewer/app/cards.js`)
 
@@ -52,75 +54,96 @@ Adds two safety mechanisms to the `command` (**Run a command**) card:
 
 ### S2. Hub presses and machine client (`viewer/app/threads.js`, `viewer/app/machine-client.js`)
 
-- Constant `COMMAND_STARTING_CUTOFF_MS = 11 * 60 * 1000` (overridable on `hub.commandStartingCutoffMs` for tests).
+- Constant `COMMAND_STARTING_CUTOFF_MS = 11 * 60 * 1000` (overridable on `hub.commandStartingCutoffMs` for tests). In normal use, a command runs at most 10 minutes + 10 s kill grace + 2 s drain (10 min 12 s < 11 min).
 - `MachineClient` (`viewer/app/machine-client.js`):
-  - `commandStart(machineName, body)`: on non-200 HTTP response, attach both `error.machineAnswer = true` and `error.status = result.status` (in addition to `error.message`).
+  - `commandStart(machineName, body)`: on non-200 response from `passThrough`, attach both `error.machineAnswer = true` and `error.status = result.status` (in addition to `error.message`). Note: `passThrough` uses strict JSON parsing (`viewer/app/machine-client.js:41-43`), which resolves non-JSON 404 as `{ status: 404, body: {} }` and rejects other non-JSON responses without `machineAnswer`; those non-JSON failures are treated as ambiguous (`no answer`, 502, card stays `starting`).
   - Add `commandDecline(machineName, body)`: calls `passThrough(machineName, '/v1/commands/decline', 'POST', body, limit)` with the same `commandStartTimeout` (default 10 s) and timeout race; on non-200 attaches `error.machineAnswer = true` and `error.status = result.status` and throws.
 - `pressCommand` (`viewer/app/threads.js`):
   - Allowed states: `waiting` and `starting` (else 409 `this command is no longer waiting`).
   - `talk`: allowed from both `waiting` and `starting`; queues `[card <id>] talk about: command request` to the latest live lead (409 `no live lead` if none), changes nothing on the card.
   - `run` (from `waiting` or `starting`):
-    1. Set `card.state = 'starting'` and `card.starting_at = Date.now()`, and save the thread (`await hub.save(thread)`) **before** calling `hub.client.commandStart`. Every retry from `starting` refreshes `card.starting_at = Date.now()` and saves before dispatching.
+    1. Record `const firstDispatch = card.state === 'waiting'`. Set `card.state = 'starting'` and `card.starting_at = Date.now()`, and save the thread (`await hub.save(thread)`) **before** calling `hub.client.commandStart`. Every retry from `starting` refreshes `card.starting_at = Date.now()` and saves before dispatching.
     2. Call `hub.client.commandStart(thread.machine, { id: card.id, thread_id: thread.id, command: card.command, cwd: thread.worktree })`.
     3. On 200 with a valid status (`validCommandStatus(status, { allowDeclined: true })`): apply via `applyCommandState` and return `{ queued: false, state: card.state }`.
-    4. On HTTP 4xx from the machine (`error.machineAnswer && error.status >= 400 && error.status < 500`): the machine definitively did not start the command. Apply `{ state: 'failed', reason: error.message || \`machine refused start (HTTP ${error.status})\` }` via `applyCommandState` and return `{ queued: false, state: card.state }`.
-    5. On any other failure (transport error, timeout, HTTP 5xx, or invalid 200 body): leave the card in `starting` and throw 502 ``Couldn't confirm it started on ${thread.machine}: ${detail}. Try again.`` (where `detail` is `error.machineAnswer ? error.message : 'no answer'`).
+    4. On a definitive machine refusal (`error.machineAnswer`):
+       - When `firstDispatch` is true: any HTTP 4xx (`error.status >= 400 && error.status < 500`) proves the machine did not start the command.
+       - When `firstDispatch` is false (a retry from `starting`): only `400`, `404`, `409`, and `422` prove the command was never reserved on the machine (because `commands.start` checks `entries` and `finished` before validation, archive, and `cwd` checks). `401`/`403` and other 4xx on a retry are treated as ambiguous (step 5).
+       - For a definitive refusal, apply `{ state: 'failed', reason: error.message || \`machine refused start (HTTP ${error.status})\` }` via `applyCommandState` and return `{ queued: false, state: card.state }`.
+    5. On any other failure (transport error, timeout, HTTP 5xx, non-JSON error body other than 404, invalid 200 body, or non-definitive 4xx on retry): leave the card in `starting` and throw 502 ``Couldn't confirm it started on ${thread.machine}: ${detail}. Try again.`` (where `detail` is `error.machineAnswer ? error.message : 'no answer'`).
   - `decline`:
     - From `waiting`: apply `{ state: 'declined' }` locally with no machine call (unchanged).
     - From `starting`:
       1. Call `hub.client.commandDecline(thread.machine, { id: card.id, thread_id: thread.id })`.
       2. On 200 with a valid status (`validCommandStatus(status, { allowDeclined: true })`): apply via `applyCommandState` and return `{ queued: false, state: card.state }`. (If the command already started or finished, this updates the card to `running`, `ran`, or `failed` instead of declining.)
       3. On any failure (transport error, timeout, invalid body, 5xx, or 4xx such as 404 on an older machine without `/v1/commands/decline`):
-         - Check cutoff: `const cutoff = hub.commandStartingCutoffMs ?? COMMAND_STARTING_CUTOFF_MS`.
-         - If `Date.now() - (card.starting_at || 0) >= cutoff`: apply `{ state: 'declined' }` locally via `applyCommandState` and return `{ queued: false, state: card.state }`.
-         - Otherwise leave the card in `starting` and throw 502 ``Couldn't confirm with ${thread.machine} whether it started (${detail}). Try again, or wait until 11 minutes after the last Run attempt to decline locally.``
+         - Compute `const cutoff = hub.commandStartingCutoffMs ?? COMMAND_STARTING_CUTOFF_MS` and `const elapsed = Date.now() - (card.starting_at || 0)`.
+         - If `elapsed >= cutoff`: apply `{ state: 'declined' }` locally via `applyCommandState` and return `{ queued: false, state: 'declined' }`. Because `IDEA.md` allows at most one final outcome message per card, this local decline is final and any late outcome arriving if the machine later reconnects is ignored at equal rank (see Accepted Risks).
+         - Otherwise compute `const mins = Math.max(1, Math.ceil((cutoff - elapsed) / 60_000))`, leave the card in `starting`, and throw 502 ``Couldn't confirm with ${thread.machine} whether it started (${detail}). Try again, or wait about ${mins} min to decline locally.``
 
-### S3. Machine decline endpoint and start/archive locking (`machine/lib/commands.js`, `machine/service.js`)
+### S3. Machine decline endpoint and atomic start/archive gate (`machine/lib/commands.js`, `machine/service.js`)
 
 - `CommandRequests` (`machine/lib/commands.js`):
+  - `start(input)` inside `this.change(...)`:
+    1. Check `entries[id]` and `finished` first (idempotency — returns existing/remembered state before validation, archive, or `cwd` checks).
+    2. Validate required string fields, 4096-byte command cap, and no NUL (400).
+    3. Check `if (this.service.closingThreads?.has(input.thread_id) || this.service.archivingThreads?.has(input.thread_id) || this.service.archivedThreads?.has(input.thread_id))` → throw 409 `thread is archived` (so a queued start cannot spawn after archive wins, even when archive retained the checkout).
+    4. Validate `cwd` is an existing directory (422).
+    5. Reserve `entries[id]` as `running`.
+    - `POST /v1/commands/start` does **not** acquire `withThreadLock`, so it never queues behind slow git or session operations.
   - Add `decline(input)`: serialized via `this.change(async (entries, finished) => ...)`:
     - Validate `input?.id` and `input?.thread_id` are non-empty strings (else throw 400 `invalid command decline request`).
     - If `Object.hasOwn(entries, id)`: return `resultOf(entries[id])` without modifying it.
     - If `finished.find(item => item.id === id)` exists: return that remembered result (without `id`).
     - Otherwise append `{ id, state: 'declined' }` to `finished` (trimming to the last 500 entries, persisted atomically) and return `{ state: 'declined' }`.
-    - Because `start(input)` already checks `finished` before reserving or validating `cwd`, a subsequent or delayed `start(input)` for a declined id returns `{ state: 'declined' }` and spawns nothing.
-  - Add `hasRunningForThread(threadId)`: serialized via `this.lock` (so it waits for any in-flight `start` reservation to finish), returning `true` if any entry in `this.entries` has `entry.thread_id === threadId && entry.state === 'running'`, else `false`.
+    - Because `start(input)` checks `finished` before reserving or validating, a later `start(input)` for a declined id returns `{ state: 'declined' }` and spawns nothing.
+  - Add `beginArchive(threadId)`: serialized via `this.change((entries) => ...)`:
+    - If any entry in `entries` has `entry.thread_id === threadId && entry.state === 'running'`: throw 409 `a command is still running in this thread`.
+    - Otherwise increment `this.service.closingThreads` for `threadId` inside the same `change` callback before returning.
 - `machine/service.js`:
   - Add hub-authenticated endpoint `POST /v1/commands/decline` calling `this.commands.decline(body)`.
-  - Run `POST /v1/commands/start` inside `this.withThreadLock(body.thread_id, ...)` when `typeof body?.thread_id === 'string' && body.thread_id.length > 0` (so `start` and `archive` for the same thread cannot interleave; `start` only holds the lock through reservation/spawn, never for the command's duration). Validate missing `thread_id` as 400 before or inside `commands.start`.
-  - In `archive(body)` inside `this.withThreadLock(threadId, ...)`, before stopping sessions or touching worktrees, check `if (await this.commands.hasRunningForThread(threadId))` and throw a 409 error `a command is still running in this thread`.
+  - In `archive(threadId, keep)`: right after `threadName(threadId)` and **before** incrementing `closingThreads` or destroying `uploadRequests` (`machine/service.js:1763-1764`), call `await this.commands.beginArchive(threadId)` (removing the separate `closingThreads.set` increment at line 1763, while keeping the `finally` decrement). If `beginArchive` throws 409, nothing is mutated (`closingThreads`, `uploadRequests`, `archivingThreads`, `archivedThreads`, sessions, and worktrees stay untouched).
 
 ### S4. Hub archive guard, Needs you, and handoff (`viewer/app/threads.js`, `viewer/app/views.js`, `viewer/app/handoff.js`)
 
-- Hub `archive(hub, id)` (`viewer/app/threads.js`), before calling `hub.client.archive`:
-  - Scan non-replaced `command` cards on `thread.cards`:
-    - If any has `state === 'running'`: throw 409 `A command is still running. Wait for it to finish before archiving.`
-    - If any has `state === 'starting'` and `typeof card.starting_at === 'number'` and `Date.now() - card.starting_at < (hub.commandStartingCutoffMs ?? COMMAND_STARTING_CUTOFF_MS)`: throw 409 `A command may still be starting. Wait for it to finish or confirm its state before archiving.`
-  - If the hub check passes and the machine's `/v1/archive` returns 409 (for example, a command is still running on the machine past the 11-minute starting window), `hub.client.archive` propagates the 409 error and the thread remains unarchived.
+- Hub `archive(hub, id, by)` (`viewer/app/threads.js`):
+  - Place the command guard right after the special/handoff/package refusal checks (`viewer/app/threads.js:267-272`) and **before** mutating `thread.package.stopped_at`, closing open asides, cancelling aside turns, saving, or calling `hub.call(thread.machine, '/v1/archive', ...)`:
+    - Scan non-replaced `command` cards on `thread.cards`:
+      - If any has `state === 'running'`: throw 409 `A command is still running. Wait for it to finish before archiving.`
+      - If any has `state === 'starting'` and `typeof card.starting_at === 'number'` and `Date.now() - card.starting_at < (hub.commandStartingCutoffMs ?? COMMAND_STARTING_CUTOFF_MS)`: throw 409 `A command may still be starting. Wait for it to finish or confirm its state before archiving.`
+  - A refused archive leaves the thread completely unchanged (asides stay open, package `stopped_at` untouched).
+  - If the hub check passes (including on an older machine without `/v1/archive`'s guard, where 11 minutes have already elapsed past the 10-minute command limit) and `hub.call(thread.machine, '/v1/archive', ...)` returns 409, it propagates and the thread remains unarchived.
   - Project disconnect (`viewer/app/routes.js` `removeProject`) calls `hub.archive(thread.id)` and already catches and reports per-thread archive errors, so blocked threads stay unarchived and are reported in its summary.
 - `addNeeds` (`viewer/app/views.js`): count `command` cards where `(card.state === 'waiting' || card.state === 'starting') && !card.answered && !card.replaced && !card.retracted_at`, titled `Run a command?`.
 - Handoff (`viewer/app/handoff.js`): `quietReason` refuses export while any `command` card has `['waiting', 'starting', 'running'].includes(card.state)` (`A command is waiting`). Exported history already formats `card.state`, which handles `starting` automatically.
 
 ### S5. Thread page (`viewer/pages/thread.js`, `viewer/pages/thread.css`)
 
-- For a non-withdrawn `command` card with `state === 'starting'`:
+- In-flight presses:
+  - Pressing **Run** from `waiting` shows **Starting…** on the active button; pressing **Try again** from `starting` shows **Checking…**; pressing **Decline** shows **Declining…**; all buttons on the card are disabled while in flight.
+  - After a failed `run` or `decline` press (502) on a `command` card, keep `cardErrors[card.id]` and trigger an immediate `refresh()` so the persisted `starting` state renders immediately instead of briefly re-enabling cached `waiting` controls.
+- For a non-withdrawn `command` card with `state === 'starting'` (after a 502, on reload, or on another device):
   - Keep the warn-coloured card header (**Run a command**).
-  - Show a status line: **Couldn't confirm it started** (never "Starting…", which is reserved for an active in-flight request).
-  - Show three buttons (disabled on an archived thread):
-    - **Try again** (primary) — sends `{ action: 'run' }` directly without a second confirmation tap (Collin already confirmed running this command). While in flight, label reads **Checking…** and all buttons on the card are disabled.
-    - **Decline** (danger) — sends `{ action: 'decline' }`. While in flight, label reads **Declining…** and all buttons on the card are disabled.
-    - **Talk about it** — sends `{ action: 'talk' }`. While in flight, all buttons are disabled.
+  - Status line: if `!cardErrors[card.id]` and `typeof card.starting_at === 'number'` and `Date.now() - card.starting_at < 10_000`, show **Starting…** (so a normal healthy in-flight Run on another device does not flash failure copy); otherwise show **Couldn't confirm it started**.
+  - Show three buttons (disabled on an archived thread or while a press is in flight):
+    - **Try again** (primary) — sends `{ action: 'run' }` directly without a second confirmation tap (Collin already confirmed running this command).
+    - **Decline** (danger) — sends `{ action: 'decline' }`.
+    - **Talk about it** — sends `{ action: 'talk' }`.
   - Any 502 error from **Try again**, **Decline**, or **Talk about it** renders in `.card-error` above the buttons.
-  - Reloading the page renders this same `starting` view from the persisted card state.
 
-### S6. Protocol and user guide (`protocol/app/cards-lead.md`, `docs/guide/`)
+### S6. Protocol and user guide (`protocol/app/cards-lead.md`, `protocol/app/lead.md`, `docs/guide/`)
 
 - `protocol/app/cards-lead.md` (`### \`command\``):
   - List `starting` among the card states (`waiting`, `starting`, `running`, `ran`, `declined`, `failed`).
-  - Explain that a lost start reply leaves the card in `starting` (not retractable; Collin can retry, decline safely via the machine or after 11 minutes, or talk), that definitive 4xx start refusals fail the card, and that archive waits while a command is running or freshly starting.
-- `docs/guide/sudo.md` and `docs/guide/threads.md`:
-  - Document the unconfirmed-start recovery controls (**Try again**, **Decline**, **Talk about it**, 11-minute offline fallback) and that archiving waits while a command is running or might be starting.
-  - Update any `Source:` line references across `docs/guide/` shifted by this change (`grep -rn 'Source:' docs/guide` for each edited file).
+  - Explain that a lost start reply leaves the card in `starting` (not retractable; Collin can retry, decline safely via the machine or after 11 minutes, or talk), that definitive start refusals fail the card, and that archive waits while a command is running or freshly starting.
+- `protocol/app/lead.md` (`## Archiving`):
+  - Note that archiving is refused while a `command` card is running or freshly starting.
+- `docs/guide/sudo.md`:
+  - Rewrite line 15 ("the card says so and stays waiting so you can try again") and document the `starting` state, **Try again**, **Decline** (including that offline decline after 11 minutes is final and ignores any late result if the machine reconnects), and **Talk about it**.
+- `docs/guide/threads.md`:
+  - Document that archive is refused while a command is running or might be starting.
+- `docs/guide/README.md`:
+  - Check and update the guide index entries if any entry wording changes (`CONTRIBUTING.md:43`).
+- Update every shifted `Source:` reference across `docs/guide/` (`grep -rn 'Source:' docs/guide` for each edited file).
 
 ### Non-goals
 
@@ -134,29 +157,32 @@ Write tests covering S1–S5 and run:
 
 - `node --test viewer/test/app-command-card.test.js viewer/test/protocol-rules.test.js`:
   - `starting` persisted before machine call; retract refused while `starting` (`the command is already starting`).
-  - Lost/timeout/5xx/invalid-body `run` leaves `starting`, refreshes `starting_at` on retry, and returns 502.
-  - Definitive 4xx (`400`, `401`, `403`, `404`, `422`) on `run` moves `starting` → `failed` and notifies lead once.
+  - Lost/timeout/5xx/invalid-body/non-JSON (exercised through real `MachineClient`) `run` leaves `starting`, refreshes `starting_at` on retry, and returns 502.
+  - First-dispatch 4xx (`400`, `401`, `403`, `404`, `422`) moves `starting` → `failed` and notifies lead once; retry `400`/`404`/`409`/`422` moves `starting` → `failed`, while retry `401`/`403` leaves `starting` with 502.
   - `talk` allowed from `starting`.
-  - `decline` from `starting`: machine returns `declined` → declined + lead message; machine returns `running`/`ran`/`failed` → card adopts that real state instead of declining; machine unreachable/404 before 11 min → 502 + stays `starting`; machine unreachable/404 at or after 11 min (using `commandStartingCutoffMs`) → local `declined` + lead message.
+  - `decline` from `starting`: machine returns `declined` → declined + lead message; machine returns `running`/`ran`/`failed` → card adopts that real state; machine unreachable/404 before cutoff → 502 naming remaining minutes + stays `starting`; machine unreachable/404 at or after cutoff (`commandStartingCutoffMs`) → local `declined` + lead message, and a later outcome callback is ignored (200 no-op).
   - `POST /api/machine/command-outcome` applies `running`/`ran`/`failed` to a `starting` card.
-  - Hub archive refused (409) when a command is `running` or `starting` within cutoff (measured from latest `starting_at` after a retry), allowed after cutoff (still propagating machine 409 if machine says running), and project disconnect reports blocked archive cleanly.
+  - Hub archive refused (409) when a command is `running` or `starting` within cutoff (measured from latest `starting_at` after a retry), leaving open asides and package `stopped_at` untouched; allowed after cutoff (still propagating machine 409 if machine says running); project disconnect reports blocked archive cleanly.
   - `addNeeds` includes `starting`; handoff `quietReason` blocks `starting`.
 - `bash machine/test/run.sh machine/test/commands.test.js`:
   - `POST /v1/commands/decline` on unseen id records `declined` and blocks a later `POST /v1/commands/start` (returns `declined`, spawns nothing).
-  - `POST /v1/commands/decline` on a running or finished id returns that existing state without overwriting it.
-  - `POST /v1/commands/decline` validates missing `id`/`thread_id` (400).
-  - `archive` returns 409 while a command for that thread is running (and succeeds once it finishes); `start` and `archive` serialize under the thread lock.
+  - `POST /v1/commands/decline` on a running or finished id returns that existing state without overwriting it; missing `id`/`thread_id` returns 400.
+  - `archive` returns 409 while a command for that thread is running (leaving uploads/markers untouched) and succeeds once it finishes; when `archive` wins and retains a checkout, a subsequent `start` returns 409 `thread is archived`.
 - `npm --prefix viewer run test:browser -- app-command-card.spec.js`:
-  - After a 502 on Run, card shows "Couldn't confirm it started" with **Try again**, **Decline**, and **Talk about it** (plus the error).
+  - Against a real persisted hub `starting` state (failing machine behind the hub, not intercepting the browser press before the hub): after a 502 on Run, card immediately refreshes to `starting` with "Couldn't confirm it started", the error, and **Try again**, **Decline**, and **Talk about it** (no flash of waiting buttons).
   - Reloading the page keeps the `starting` view and buttons; **Try again** sends `run` without a second confirmation tap; **Decline** works from `starting`.
+  - A fresh `starting` card (< 10 s old, no error) renders "Starting…" rather than failure copy.
   - Phone width (390 px) stays free of horizontal scroll (`app-command-card.spec.js` is already in `viewer/test/firefox-specs.js`).
-- Protocol and guide check: read the updated `protocol/app/cards-lead.md`, `docs/guide/sudo.md`, and `docs/guide/threads.md`, and verify every shifted `Source:` reference in `docs/guide/`.
-- `node test-support/pick-tests.js --base <comparison commit>` and the commands it prints.
+- Protocol and guide check: read the updated `protocol/app/cards-lead.md`, `protocol/app/lead.md`, `docs/guide/sudo.md`, `docs/guide/threads.md`, and `docs/guide/README.md`, and verify every shifted `Source:` reference in `docs/guide/`.
 
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| A delayed `start` request could execute after `decline` if 500 newer commands complete and evict the decline record from `finished` | Needs one delayed HTTP request to sit in flight while 500 user-approved commands finish on the same machine (rare path, `realism.md`) | review-round-1 |
+| A `start` TCP packet delayed > 11 minutes after the hub's 10 s socket timeout, or a machine configured with custom test-override env vars (`WHEELCHAIR_COMMAND_TIMEOUT_MS` / `WHEELCHAIR_COMMAND_KILL_GRACE_MS`) above 10 min, could outlive the 11-minute cutoff | Needs >11 min network packet delay after client socket destruction or non-default test-only env vars exceeding the 10-minute contract (rare path, `realism.md`) | review-round-1 |
+| An offline local decline after 11 minutes discards a late command outcome if the command actually ran while the machine was unreachable | Intentional consequence of Decision 5 + `IDEA.md`'s one-message-per-card constraint: declining offline closes the card as declined so Collin can move on, documented in the user guide | review-round-1 |
+| Pre-upgrade `waiting` cards that already lost a Run reply within the 10 minutes before the hub restarts on this version can still be declined locally | One-time upgrade-boundary edge case (rare path, `realism.md`); calling the machine on every untouched `waiting` decline would break offline decline | review-round-1 |
 
 ## Check Once Built
 
@@ -167,7 +193,39 @@ Write tests covering S1–S5 and run:
 
 ### Round 1 — 2026-12-01
 
+**Lanes:** intent lens (claude / claude-opus-5-5); mechanics lens (gpt / gpt-6.2-sol); cross-family: yes.
+
 **Changed since Round 0:** n/a (first round — whole Spec in scope)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | Hub archive check placed after `stopped_at` and closing asides; wrong method name (`hub.client.archive` vs `hub.call`) | upheld | S4 moves guard before any state mutation (`threads.js:273`) and names `hub.call(thread.machine, '/v1/archive', ...)` |
+| intent | minor | Normal healthy Run shows "Couldn't confirm it started" for up to 10 s on reload/other device; in-flight button says Checking… | upheld | S5 keeps Starting… on Run press and shows "Starting…" for `< 10 s` with no error on persisted `starting` cards |
+| intent | minor | Decline error says "wait until 11 minutes after the last Run attempt" without showing how long is left | upheld | S2 computes and displays remaining minutes (`about N min`) |
+| intent | minor | S6 misses rewriting `docs/guide/sudo.md:15` and updating `docs/guide/README.md` | upheld | S6 explicitly names both |
+| intent | minor | Check once built: `/v1/commands/start` waiting behind `withThreadLock` could hit 10 s timeout | upheld | S3 removes `withThreadLock` from `start`, using `commands.change` + `closingThreads`/`archivingThreads`/`archivedThreads` instead (Decision 7) |
+| mechanics | blocking | 11-min cutoff unsafe when `start` queues behind `withThreadLock`, with custom env timeouts, or on older machine without archive guard | upheld | S3 removes `withThreadLock` queueing; S2/S4 document 10 min + 10 s + 2 s < 11 min and hub guard on older machines; >11 min delayed packet / custom env > 10 min logged in Accepted Risks |
+| mechanics | blocking | Rare path: delayed Start after 500 newer results evict decline record from `finished` | accepted-risk | Rare path (`realism.md`): requires 500 commands completing while one HTTP start sits in flight; Accepted Risks |
+| mechanics | major | 4xx on Try again (e.g. 401 after secret rotation) only resolves the retry, not an earlier lost dispatch | upheld | S2 restricts retry definitive refusals to `400`, `404`, `409`, `422`; `401`/`403` on retry stay `starting` (Decision 8) |
+| mechanics | major | Offline Decline after cutoff discards completed command's exit code/output on reconnect | upheld | S2/S6 make offline local decline explicitly final under Decision 5 + `IDEA.md` one-message constraint; documented in guide and Accepted Risks |
+| mechanics | major | Queued Start can spawn after Archive wins and retains checkout | upheld | S3 checks `closingThreads`/`archivingThreads`/`archivedThreads` inside `commands.change`, returning 409 `thread is archived`; test added |
+| mechanics | major | Rollout: pre-upgrade `waiting` cards from lost Run replies stay on old path | accepted-risk | Rare path (`realism.md`): one-time upgrade-boundary race within 10 min before restart; Accepted Risks |
+| mechanics | minor | `MachineClient` strict parser discards HTTP status on non-JSON responses other than 404 | upheld | S2 documents non-JSON error handling as ambiguous 502 and adds a real `MachineClient` test |
+| mechanics | minor | Hub archive closes asides before guard; machine archive destroys uploads before lock | upheld | S4 moves hub guard before first mutation; S3 runs `commands.beginArchive` before `closingThreads`/`uploadRequests.destroy()` |
+| mechanics | minor | Browser doesn't refresh after 502; existing test intercepts press before hub | upheld | S5 triggers `refresh()` on 502 while keeping error; browser test uses real persisted hub state |
+| mechanics | minor | S6 omits `docs/guide/README.md` and `protocol/app/lead.md` Archiving section | upheld | S6 includes both |
+| mechanics | minor | Validation bullet (`pick-tests.js`) imports whole suites into Spec | upheld | Removed from Validation; targeted commands only |
+
+### Round 2 — 2026-12-01
+
+**Changed since Round 1:**
+- S2: split first-dispatch vs retry 4xx handling (retry only fails on `400`, `404`, `409`, `422`; `401`/`403` stay `starting`); documented non-JSON strict-parser behavior; decline error names remaining minutes; offline local decline documented as final.
+- S3: removed `withThreadLock` from `POST /v1/commands/start`; added atomic `commands.beginArchive(threadId)` before `closingThreads`/`uploadRequests.destroy()`; `commands.start` refuses `closingThreads`/`archivingThreads`/`archivedThreads` (409) even when a checkout is retained.
+- S4: moved hub archive guard before `stopped_at` and aside mutations; named `hub.call(thread.machine, '/v1/archive', ...)`.
+- S5: kept "Starting…" during in-flight Run and for persisted `starting` cards `< 10 s` old with no error; immediate `refresh()` on 502.
+- S6: added `docs/guide/sudo.md:15` rewrite, `docs/guide/README.md`, and `protocol/app/lead.md` Archiving section.
+- Validation: removed `pick-tests.js` whole-suite bullet; added real `MachineClient` non-JSON test, retained-checkout archive test, and hub-backed browser test.
+- Accepted Risks: recorded 4 accepted risks from Round 1.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -186,3 +244,4 @@ Write tests covering S1–S5 and run:
 
 - 2026-12-01 — Created PLAN.md after IDEA.md confirmation and MAP.md completion. Peer lead `wc-4a43351700e5-lead` (`Make the Run a command card solid`) reached out during ideation about overlapping Run a command card files; added as the first Open Question.
 - 2026-12-01 — All Open Questions settled (Decisions 4–6). Look (b) via `session leads` found no new overlaps. Spec written and status set to `ready-for-review`.
+- 2026-12-01 — Round 1 triaged (14 counted findings resolved, 2 rare paths recorded in Accepted Risks). Spec updated for Round 2.
