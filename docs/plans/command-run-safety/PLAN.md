@@ -15,14 +15,6 @@ get buried as this file grows. **Map:** `MAP.md` and `docs/maps/user-command-sur
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: How should Collin get out of the unconfirmed-start state if he no longer wants to run the command?
-- **Context:** When pressing **Run** loses the machine's answer (network drop, timeout, or 5xx), the card enters an unconfirmed-start (`starting`) state so a running command cannot be silently declined. If the machine comes back later—or stays offline—Collin may want to retry or may want to give up without running it.
-- **Options:**
-  - **Check machine before declining:** Pressing **Decline** asks the machine first. If the command never started, the machine blocks it from starting later and declines the card; if it did start, the card switches to its real state (Running/Ran/Failed). If the machine stays unreachable past the 10-minute command limit (11 minutes after the last Run attempt), Decline succeeds locally.
-  - **Retry only until the machine answers:** No Decline button while unconfirmed—only **Try again** and **Talk about it**. If the machine stays down, the card stays unconfirmed until the thread is archived.
-  - **Check machine, never decline offline:** Same machine check on Decline, but always refuse while the machine is unreachable (no 11-minute local fallback).
-- **Recommendation:** Check machine before declining — it prevents declining a running command while still letting Collin back out cleanly once the machine is back or after any possible run has timed out.
-
 ### Q2: What should archiving a thread do while a command is running or might be starting?
 - **Context:** Archiving stops sessions, commits uncommitted changes, and removes the thread's checkout directory. Doing that while a command is running (or may have just started) pulls the folder out from under it.
 - **Options:**
@@ -43,6 +35,7 @@ Log and is deleted from here.
 | 2 | No designer mockup: the unconfirmed-start state reuses the existing Run a command card layout and button row | Trivial visible change; matches Decision 8 in `user-run-commands` | defaulted |
 | 3 | Definitive machine refusals on start (non-5xx HTTP errors such as 400, 401, 403, 404, 422) move the card from `starting` to `failed` with the machine's error rather than leaving it stuck retrying | Only a lost reply, timeout, or 5xx is ambiguous; a clear 4xx means the machine did not start the command | defaulted |
 | 4 | Overlap with 4a43351700e5: keep lost-reply recovery and archive safety in this plan; 4a43351700e5 is not doing lost-reply recovery or archive safety (it is doing Stop/cancel, live output, waiting-card expiry, and withdrawn-press error order on the same Run a command files) (overlap card 89a28513-4d78-4fb8-8b5e-5d168bb1f6b3) | Collin picked "Keep the plan as it is"; the two scopes are complementary and whichever merges second rebases on the first | user |
+| 5 | From `starting`, Decline asks the machine first: if never started, the machine durably blocks that card id and returns `declined`; if already running/finished, the card adopts that real state. If the machine cannot confirm it and at least 11 minutes have passed since the latest Run dispatch, Decline succeeds locally | Prevents declining a running command while letting Collin back out cleanly once the machine is reachable or after any possible 10-minute run has timed out | user |
 
 ## Spec
 
