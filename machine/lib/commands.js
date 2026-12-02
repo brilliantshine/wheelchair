@@ -6,7 +6,7 @@ const crypto = require('node:crypto');
 const os = require('node:os');
 const { spawn } = require('node:child_process');
 
-const resultOf = entry => Object.fromEntries(['state', 'exit_code', 'output', 'truncated', 'reason'].filter(k => k in entry).map(k => [k, entry[k]]));
+const resultOf = entry => Object.fromEntries(['state', 'exit_code', 'output', 'truncated', 'reason', 'cancelling'].filter(k => k in entry).map(k => [k, entry[k]]));
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 function signalGroup(pgid, signal) {
   if (!Number.isSafeInteger(pgid) || pgid <= 0) return false;
@@ -25,7 +25,7 @@ class CommandRequests {
     this.timeout = options.timeoutMs ?? positiveFinite(process.env.WHEELCHAIR_COMMAND_TIMEOUT_MS || 600000, 600000);
     this.grace = options.killGraceMs ?? positiveFinite(process.env.WHEELCHAIR_COMMAND_KILL_GRACE_MS || 10000, 10000);
     this.drain = options.drainWaitMs ?? 2000;
-    this.entries = {}; this.finished = []; this.active = new Map(); this.lock = Promise.resolve();
+    this.entries = {}; this.finished = []; this.active = new Map(); this.cancellingSent = new Set(); this.lock = Promise.resolve();
   }
   async load() {
     const data = await this.readJson(this.file, {});
@@ -46,23 +46,33 @@ class CommandRequests {
     });
     this.lock = operation.catch(() => {}); return operation;
   }
-  async cleanup(pgid, killAt = Date.now() + this.grace) {
-    if (!signalGroup(pgid, 'SIGTERM')) return;
+  async cleanup(pgid, killAt = Date.now() + this.grace, { signalFirst = true } = {}) {
+    if (signalFirst) { if (!signalGroup(pgid, 'SIGTERM')) return; }
+    else if (!signalGroup(pgid, 0)) return;
     await delay(Math.max(0, killAt - Date.now()));
     if (signalGroup(pgid, 0)) signalGroup(pgid, 'SIGKILL');
   }
   async recover(id, pgid) {
     await this.cleanup(pgid);
-    await this.finish(id, { state: 'failed', reason: 'the machine service restarted while it ran' });
+    await this.change((entries, finished) => {
+      if (!entries[id] || entries[id].state !== 'running') return;
+      const result = entries[id].cancelling ? { state: 'cancelled' } : { state: 'failed', reason: 'the machine service restarted while it ran' };
+      delete entries[id].cancelling;
+      Object.assign(entries[id], result);
+      finished.push({ id, state: result.state, ...(result.reason ? { reason: result.reason } : {}) });
+      if (finished.length > 500) finished.splice(0, finished.length - 500);
+    });
+    this.active.delete(id); this.cancellingSent.delete(id);
   }
   async finish(id, result) {
     await this.change((entries, finished) => {
       if (!entries[id] || entries[id].state !== 'running') return;
+      delete entries[id].cancelling;
       Object.assign(entries[id], result);
       finished.push({ id, ...Object.fromEntries(['state', 'exit_code', 'reason'].filter(k => k in result).map(k => [k, result[k]])) });
       if (finished.length > 500) finished.splice(0, finished.length - 500);
     });
-    this.active.delete(id);
+    this.active.delete(id); this.cancellingSent.delete(id);
   }
   async start(input) {
     return this.change(async (entries, finished) => {
@@ -93,6 +103,24 @@ class CommandRequests {
       return { state: 'declined' };
     });
   }
+  cancel(input) {
+    return this.change(async (entries, finished) => {
+      if (typeof input?.id !== 'string' || !input.id.length || typeof input?.thread_id !== 'string' || !input.thread_id.length) throw Object.assign(new Error('invalid command cancel request'), { status: 400 });
+      if (Object.hasOwn(entries, input.id)) {
+        const entry = entries[input.id];
+        if (entry.thread_id !== input.thread_id) throw Object.assign(new Error('command belongs to another thread'), { status: 409 });
+        if (entry.state !== 'running') return resultOf(entry);
+        const active = this.active.get(input.id);
+        if (active && !active.canCancel()) throw Object.assign(new Error('this command is already finishing'), { status: 409 });
+        entry.cancelling = true;
+        if (active) active.beginCancel();
+        return resultOf(entry);
+      }
+      const remembered = finished.find(item => item.id === input.id);
+      if (remembered) { const { id: ignored, ...result } = remembered; return result; }
+      throw Object.assign(new Error('unknown command request'), { status: 409 });
+    });
+  }
   beginArchive(threadId) {
     const operation = this.lock.then(() => {
       for (const entry of Object.values(this.entries)) {
@@ -108,20 +136,28 @@ class CommandRequests {
     let child;
     try { child = spawn('/bin/sh', ['-c', 'exec 2>&1\n' + input.command], { cwd: input.cwd, stdio: ['ignore', 'pipe', 'ignore'], detached: true, env }); }
     catch (error) { await this.finish(input.id, { state: 'failed', reason: error.message }); return; }
-    let first = Buffer.alloc(0), last = Buffer.alloc(0), total = 0, timedOut = false, settled = false;
-    this.active.set(input.id, { snapshot: () => ({ output: Buffer.concat([first, last]).toString('utf8'), truncated: total > first.length + last.length, bytes: total }), lastSentBytes: 0 });
+    let first = Buffer.alloc(0), last = Buffer.alloc(0), total = 0, settled = false, stopReason = null, killTimer = null, killAt;
     const collect = chunk => { total += chunk.length; const take = Math.min(chunk.length, 32768 - first.length); first = Buffer.concat([first, chunk.subarray(0, take)]); last = Buffer.concat([last, chunk.subarray(take)]).subarray(-32768); };
     child.stdout.on('data', collect);
     const closed = new Promise(resolve => child.once('close', resolve));
-    let timeoutKill, killAt;
-    const timer = setTimeout(() => { timedOut = true; killAt = Date.now() + this.grace; signalGroup(child.pid, 'SIGTERM'); timeoutKill = setTimeout(() => signalGroup(child.pid, 'SIGKILL'), this.grace); }, this.timeout);
+    const timer = setTimeout(() => {
+      if (settled || stopReason !== null) return;
+      stopReason = 'timeout'; killAt = Date.now() + this.grace; signalGroup(child.pid, 'SIGTERM');
+      killTimer = setTimeout(() => signalGroup(child.pid, 'SIGKILL'), this.grace);
+    }, this.timeout);
+    const beginCancel = () => {
+      if (settled || stopReason !== null) return;
+      stopReason = 'cancelled'; clearTimeout(timer); killAt = Date.now() + this.grace; signalGroup(child.pid, 'SIGTERM');
+      killTimer = setTimeout(() => signalGroup(child.pid, 'SIGKILL'), this.grace);
+    };
+    this.active.set(input.id, { snapshot: () => ({ output: Buffer.concat([first, last]).toString('utf8'), truncated: total > first.length + last.length, bytes: total }), lastSentBytes: 0, canCancel: () => !settled && stopReason !== 'timeout', beginCancel });
     const finalize = async (code, signal, error) => {
-      if (settled) return; settled = true; clearTimeout(timer); clearTimeout(timeoutKill);
-      await this.cleanup(child.pid, killAt);
+      if (settled) return; settled = true; clearTimeout(timer); clearTimeout(killTimer);
+      await this.cleanup(child.pid, killAt, { signalFirst: stopReason === null });
       await Promise.race([closed, delay(this.drain)]);
       child.stdout.destroy();
       const output = Buffer.concat([first, last]).toString('utf8');
-      const result = error ? { state: 'failed', reason: error.message } : timedOut ? { state: 'failed', reason: 'timed out after 10 minutes', output, truncated: total > first.length + last.length } : { state: 'ran', exit_code: code === null ? 128 + (os.constants.signals[signal] || 0) : code, output, truncated: total > first.length + last.length };
+      const result = error ? { state: 'failed', reason: error.message } : stopReason === 'cancelled' ? { state: 'cancelled', output, truncated: total > first.length + last.length } : stopReason === 'timeout' ? { state: 'failed', reason: 'timed out after 10 minutes', output, truncated: total > first.length + last.length } : { state: 'ran', exit_code: code === null ? 128 + (os.constants.signals[signal] || 0) : code, output, truncated: total > first.length + last.length };
       await this.finish(input.id, result);
     };
     child.once('error', error => { finalize(null, null, error).catch(e => this.service.log(e)); });
@@ -135,12 +171,16 @@ class CommandRequests {
       for (const [id, entry] of Object.entries(this.entries)) {
         if (entry.state === 'running') {
           const active = this.active.get(id);
-          if (!active) continue;
-          const snap = active.snapshot();
-          if (snap.bytes <= active.lastSentBytes) continue;
+          const needsCancelling = Boolean(entry.cancelling && !this.cancellingSent.has(id));
+          const snap = active?.snapshot();
+          if (active ? snap.bytes <= active.lastSentBytes && !needsCancelling : !needsCancelling) continue;
+          const payload = active ? { id, thread_id: entry.thread_id, state: 'running', output: snap.output, truncated: snap.truncated, ...(entry.cancelling ? { cancelling: true } : {}), delivery_id: `${id}:running:${snap.bytes}${entry.cancelling ? ':cancelling' : ''}` } : { id, thread_id: entry.thread_id, state: 'running', cancelling: true, delivery_id: `${id}:running:cancelling` };
           try {
-            const response = await this.requestJson(`${this.service.config.hub_url.replace(/\/$/, '')}/api/machine/command-outcome`, 'POST', { 'x-wheelchair-machine-secret': await this.service.secret() }, { id, thread_id: entry.thread_id, state: 'running', output: snap.output, truncated: snap.truncated, delivery_id: `${id}:running:${snap.bytes}` });
-            if (response.status >= 200 && response.status < 300) active.lastSentBytes = snap.bytes;
+            const response = await this.requestJson(`${this.service.config.hub_url.replace(/\/$/, '')}/api/machine/command-outcome`, 'POST', { 'x-wheelchair-machine-secret': await this.service.secret() }, payload);
+            if (response.status >= 200 && response.status < 300) {
+              if (active && this.active.get(id) === active) active.lastSentBytes = snap.bytes;
+              if (entry.cancelling && this.entries[id]?.state === 'running' && this.entries[id]?.cancelling) this.cancellingSent.add(id);
+            }
           } catch { /* retry on next tick */ }
           continue;
         }
