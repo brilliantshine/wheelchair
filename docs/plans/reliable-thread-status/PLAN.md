@@ -12,14 +12,6 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q2: How should `Merged` threads display, and should the merged notice flag "needs you"?
-- **Context:** Today, standalone threads never show `Merged` in the sidebar or Projects (only `Done`), and the unanswered `merged` card counts as open `needs`, turning the thread amber (`Done · needs you`) and showing lowercase `merged · Done` on Projects.
-- **Options:**
-  - `merged-quiet`: Show `Merged` everywhere once PR(s) merge, and do not count the `merged` card as "needs you" (keep Archive / Keep it inside the thread without amber urgency).
-  - `merged-needs`: Show `Merged`, and keep flagging `needs you` (amber) until archived or kept.
-  - `done-on-projects`: Show `Merged` in the sidebar/thread header only, keep Projects grouped under `Done` without `needs you`.
-- **Recommendation:** `merged-quiet` — merged work is finished, not blocked on a decision.
-
 ### Q3: What happens to the pinned progress bar, thread header, and after-done fixes once a thread reaches `Done`/`Merged`?
 - **Context:** Today, the pinned progress bar stays stuck on `Verified` (or `Building` in `skip` mode) forever after `Done`/`Merged`, the thread header has no status badge, and after-done fixes keep showing `Done` while the lead edits and re-verifies.
 - **Options:**
@@ -52,14 +44,16 @@ get buried as this file grows.
 | 8 | Treat any live active session in a thread (lead, sub-lead, worker, verifier, reviewer, mapper, designer with active turn) as working for the sidebar pulsing indicator. | Prevents threads from looking idle while sub-leads, verifiers, reviewers, or mappers are actively running. | defaulted |
 | 9 | Skip designer mockups for this feature. | Visible changes are status labels, existing dot/badge styles, and clearing stale progress bars—no new screen layouts. | defaulted |
 | 10 | Switch to `Done` only when a current `done` card is accepted; show `Verified` once verification passes (for both planned builds and small fixes) and keep showing `Verified` while the PR is pushed and checked (`skip` mode stays `Building` until `done`). | Prevents planned threads from turning green `Done` before PR checks pass, and gives planned builds parity with small fixes for `Verified`. `PLAN.md` still commits `status: done` before push for the PR and state-machine contract. | user |
+| 11 | Show `Merged` everywhere (sidebar, thread header, Projects, Agents, package roadmap) once a thread's PR(s) merge, and do not count unanswered `merged` cards in "Needs you". | Merged work is finished, not blocked on a decision; the "Pull request merged" card remains in the thread with Archive / Keep it without turning the thread amber. | user |
 
 ## Spec
 
-### Status lifecycle (partial — Q2, Q3, and overlap pending)
+### Status lifecycle (partial — Q3 and overlap pending)
 - `Done` requires a current (non-replaced, non-retracted, post-import-cutoff) `done` card via `currentDone(thread)`. A planned thread whose `PLAN.md` has `status: done` but no current `done` card yet is **not** `Done`:
   - If verification passed (`progress` card at `stage: 'verify', phase: 'clean'`), its status is `Verified`.
   - If verification was skipped (`skip` verification level, or no verify progress card), its status stays `Building` until the `done` card is accepted.
 - Both planned builds and small fixes show `Verified` as soon as verification passes (`progress` `stage: 'verify', phase: 'clean'`) and remain `Verified` through push, PR creation, and PR readiness/repair until the `done` card is accepted.
+- Once a thread's PR(s) merge (`merge_noticed_url` / current `merged` card, or all PRs in `currentDone(thread).prs` merged), its canonical status is `Merged` (green) across the sidebar, thread header, Projects, Agents, and package roadmap. Unanswered `merged` cards are excluded from `addNeeds` so merged threads do not turn amber or appear in "Needs you".
 
 ## Accepted Risks
 
