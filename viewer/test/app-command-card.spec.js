@@ -290,7 +290,97 @@ test.describe('run a command cards', () => {
     await expect(card('failed').locator('.sudo-outcome')).toHaveText('Failed: timed out after 10 minutes');
     await expect(card('failed').locator('.sudo-output')).toHaveText('partial');
 
-    for (const name of Object.keys(ids)) await expect(card(name).locator('button')).toHaveCount(0);
+    await expect(buttons(card('running'))).toHaveText(['Stop']);
+    for (const name of ['ok', 'bad', 'failed']) await expect(card(name).locator('button')).toHaveCount(0);
+  });
+
+  async function running(page) {
+    const result = await waiting(page);
+    const update = (fields) => ctx.patch(result.made.id, (x) => Object.assign(x.cards.find((c) => c.id === result.id), fields));
+    await update({ state: 'running', output: Array.from({ length: 100 }, (_, i) => `line ${i}`).join('\n') });
+    await expect(result.card.locator('.sudo-outcome')).toHaveText('Running…');
+    return { ...result, update };
+  }
+
+  test('Stop sends once, shows stopping across output updates and settles cancelled', async ({ page }, testInfo) => {
+    const { card, update } = await running(page);
+    const stop = buttons(card);
+    await expect(stop).toHaveText(['Stop']);
+    await expect(stop).toHaveClass('danger');
+    expect(await card.locator('.sudo-outcome').evaluate((n) => n.nextElementSibling.className)).toBe('actions');
+    expect(await card.locator('.actions').evaluate((n) => n.nextElementSibling.className)).toBe('sudo-output');
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    const sent = await presses(page, async (route) => { await held; await json(route, 200, {}); });
+    await stop.click();
+    await expect.poll(() => sent).toEqual([{ action: 'stop' }]);
+    await expect(card.locator('.sudo-outcome')).toHaveText('Stopping…');
+    await expect(buttons(card)).toHaveText(['Stopping…']);
+    await expect(buttons(card)).toBeDisabled();
+    await expect(card.locator('.command-ask')).toHaveCount(0);
+    await update({ cancelling: true, output: Array.from({ length: 120 }, (_, i) => `new line ${i}`).join('\n') });
+    const output = card.locator('.sudo-output');
+    await expect(output).toContainText('new line 119');
+    expect(await output.evaluate((n) => { n.scrollTop = 100; return n.scrollTop; })).toBe(100);
+    await expect(buttons(card)).toBeDisabled();
+    await page.screenshot({ path: testInfo.outputPath('stopping.png') });
+    release();
+    await update({ state: 'cancelled', output: 'partial output', truncated: true });
+    await expect(card.locator('.sudo-outcome')).toHaveText('Cancelled');
+    await expect(output).toHaveText('partial output');
+    await expect(card.locator('.sudo-cut')).toHaveText('Output cut');
+    await expect(card.locator('button')).toHaveCount(0);
+  });
+
+  test('archived running card disables Stop', async ({ page }) => {
+    const { made, card } = await running(page);
+    await ctx.patch(made.id, (x) => { x.archived = true; });
+    await expect(buttons(card)).toBeDisabled();
+  });
+
+  test('failed Stop and failed refresh show error and permit retry', async ({ page }) => {
+    const { card } = await running(page);
+    await presses(page, (route) => json(route, 502, { error: 'Stop unavailable' }));
+    await page.route('**/chat', (route) => json(route, 500, { error: 'chat unavailable' }));
+    await buttons(card).click();
+    await expect(card.locator('.card-error')).toHaveText('Stop unavailable');
+    await expect(buttons(card)).toHaveText(['Stop']);
+    await expect(buttons(card)).toBeEnabled();
+  });
+
+  test('finishing error clears when a later poll sees a terminal state', async ({ page }) => {
+    const { card, update } = await running(page);
+    await presses(page, (route) => json(route, 409, { error: 'this command is already finishing' }));
+    await buttons(card).click();
+    await expect(card.locator('.card-error')).toHaveText('this command is already finishing');
+    await expect(buttons(card)).toBeEnabled();
+    await update({ state: 'ran', exit_code: 0 });
+    await expect(card.locator('.sudo-outcome')).toHaveText('Ran: exit 0');
+    await expect(card.locator('.card-error')).toHaveCount(0);
+  });
+
+  test('successful Stop with failed refresh remains stopping until polling recovers', async ({ page }) => {
+    const { card, update } = await running(page);
+    await presses(page, (route) => json(route, 200, {}));
+    let fail = true;
+    await page.route('**/chat', (route) => fail ? json(route, 500, { error: 'chat unavailable' }) : route.continue());
+    await buttons(card).click();
+    await expect(page.locator('body')).toContainText('chat unavailable');
+    await expect(card.locator('.sudo-outcome')).toHaveText('Stopping…');
+    await expect(buttons(card)).toBeDisabled();
+    await update({ state: 'cancelled', output: 'partial' });
+    fail = false;
+    await expect(card.locator('.sudo-outcome')).toHaveText('Cancelled');
+    await expect(card.locator('button')).toHaveCount(0);
+  });
+
+  test('running output redraw preserves Stop keyboard focus', async ({ page }) => {
+    const { card, update } = await running(page);
+    await buttons(card).focus();
+    await expect(buttons(card)).toBeFocused();
+    await update({ output: 'updated output' });
+    await expect(card.locator('.sudo-output')).toHaveText('updated output');
+    await expect(buttons(card)).toBeFocused();
   });
 
   test('live running output updates on poll and shows the cut notice', async ({ page }) => {

@@ -297,3 +297,96 @@ test('aside turn stopped while initial save is pending does not launch run', asy
     assert.equal(x.service.asideTurns.turns[turnId].error, 'stopped');
   } finally { await x.close(); }
 });
+
+test('cancel kills the process group once and retains truncated partial output', async () => {
+  const x = await setup({ killGraceMs: 180 });
+  const script = `const fs=require('fs'),{spawn}=require('child_process'); const child=spawn(process.execPath,['-e',"const fs=require('fs'); process.on('SIGTERM',()=>fs.appendFileSync('signals','T')); fs.writeFileSync('ready',''); setInterval(()=>{},1000)"]); fs.writeFileSync('child',String(child.pid)); process.stdout.write('A'.repeat(70000)); process.on('SIGTERM',()=>process.exit(0)); setInterval(()=>{},1000);`;
+  await x.start('cancel-group', `exec node -e ${JSON.stringify(script)}`);
+  try {
+    await until(async () => (await fs.stat(path.join(x.dir, 'ready')).catch(() => null)) && x.runner.active.get('cancel-group').snapshot().bytes === 70000);
+    assert.deepEqual(await x.runner.cancel({ id: 'cancel-group', thread_id: 'thread' }), { state: 'running', cancelling: true });
+    const r = await x.done('cancel-group');
+    assert.equal(r.state, 'cancelled'); assert.equal(r.output.length, 65536); assert.equal(r.truncated, true); assert.equal('cancelling' in r, false);
+    assert.equal(await fs.readFile(path.join(x.dir, 'signals'), 'utf8'), 'T');
+    const pid = Number(await fs.readFile(path.join(x.dir, 'child'), 'utf8'));
+    const stat = await fs.readFile(`/proc/${pid}/stat`, 'utf8').catch(() => ''); assert.ok(!stat || /\) Z /.test(stat));
+  } finally { const pid = x.runner.entries['cancel-group']?.pgid; if (pid) try { process.kill(-pid, 'SIGKILL'); } catch {} }
+});
+
+test('cancel wins even when SIGTERM handler exits zero', async () => {
+  const x = await setup();
+  await x.start('exit-zero', `exec node -e "process.on('SIGTERM',()=>process.exit(0)); console.log('ready'); setInterval(()=>{},1000)"`);
+  await until(() => x.runner.active.get('exit-zero').snapshot().output.includes('ready'));
+  await x.runner.cancel({ id: 'exit-zero', thread_id: 'thread' });
+  assert.equal((await x.done('exit-zero')).state, 'cancelled');
+});
+
+test('cancel before timeout wins and clears the timeout', async () => {
+  const x = await setup({ timeoutMs: 300, killGraceMs: 450 });
+  await x.start('cancel-first', `exec node -e "process.on('SIGTERM',()=>{}); console.log('ready'); setInterval(()=>{},1000)"`);
+  await until(() => x.runner.active.get('cancel-first').snapshot().output.includes('ready'));
+  await x.runner.cancel({ id: 'cancel-first', thread_id: 'thread' });
+  assert.equal((await x.done('cancel-first')).state, 'cancelled');
+});
+
+test('timeout before cancel wins and rejects cancellation', async () => {
+  const x = await setup({ timeoutMs: 250, killGraceMs: 400 });
+  await x.start('timeout-first', `exec node -e "process.on('SIGTERM',()=>console.log('term')); console.log('ready'); setInterval(()=>{},1000)"`);
+  await until(() => x.runner.active.get('timeout-first').snapshot().output.includes('term'));
+  await assert.rejects(x.runner.cancel({ id: 'timeout-first', thread_id: 'thread' }), { status: 409, message: 'this command is already finishing' });
+  assert.equal(x.runner.entries['timeout-first'].cancelling, undefined);
+  const r = await x.done('timeout-first'); assert.equal(r.state, 'failed'); assert.equal(r.reason, 'timed out after 10 minutes');
+});
+
+test('silent cancellation delivers a running tick without new bytes', async () => {
+  const x = await setup({ killGraceMs: 300 }); const calls = [];
+  x.service.config.hub_url = 'http://hub'; x.runner.requestJson = async (...args) => { calls.push(args[3]); return { status: 200 }; };
+  await x.start('silent-stop', `exec node -e "process.on('SIGTERM',()=>{}); console.log('ready'); setInterval(()=>{},1000)"`);
+  await until(() => x.runner.active.get('silent-stop').snapshot().output.includes('ready'));
+  await x.runner.tick(); await x.runner.cancel({ id: 'silent-stop', thread_id: 'thread' }); await x.runner.tick(); await x.runner.tick();
+  assert.equal(calls.length, 2); assert.equal(calls[1].cancelling, true); assert.match(calls[1].delivery_id, /:cancelling$/); assert.equal(calls[1].output, calls[0].output);
+  await x.done('silent-stop'); assert.equal(x.runner.cancellingSent.has('silent-stop'), false);
+});
+
+test('restart with persisted cancellation delivers tick and recovers cancelled', async () => {
+  const x = await setup(); let release, entered; const waiting = new Promise(r => { release = r; }); const started = new Promise(r => { entered = r; });
+  await x.write(path.join(x.dir, 'command-requests.json'), JSON.stringify({ entries: { restart: { thread_id: 'thread', pgid: null, state: 'running', cancelling: true } }, finished: [] }), 0o600);
+  const r = new CommandRequests(x.service, x.write, x.read, x.request); r.cleanup = async () => { entered(); await waiting; }; const calls = [];
+  x.service.config.hub_url = 'http://hub'; r.requestJson = async (...args) => { calls.push(args[3]); return { status: 200 }; };
+  await r.load(); await started; await r.tick(); await r.tick();
+  assert.deepEqual(calls, [{ id: 'restart', thread_id: 'thread', state: 'running', cancelling: true, delivery_id: 'restart:running:cancelling' }]);
+  release(); await until(() => r.entries.restart.state === 'cancelled');
+  assert.equal('output' in r.entries.restart, false); assert.equal('truncated' in r.entries.restart, false); assert.equal('cancelling' in r.entries.restart, false); assert.equal(r.cancellingSent.has('restart'), false);
+});
+
+test('cancel during restart cleanup persists and recovers cancelled', async () => {
+  const x = await setup(); let release, entered; const waiting = new Promise(r => { release = r; }); const started = new Promise(r => { entered = r; });
+  await x.write(path.join(x.dir, 'command-requests.json'), JSON.stringify({ entries: { restart: { thread_id: 'thread', pgid: null, state: 'running' } }, finished: [] }), 0o600);
+  const r = new CommandRequests(x.service, x.write, x.read, x.request); r.cleanup = async () => { entered(); await waiting; };
+  await r.load(); await started; assert.deepEqual(await r.cancel({ id: 'restart', thread_id: 'thread' }), { state: 'running', cancelling: true });
+  assert.equal((await x.read(r.file, {})).entries.restart.cancelling, true); release(); await until(() => r.entries.restart.state === 'cancelled');
+});
+
+test('cancel validates requests and reconciles terminal entries and history', async () => {
+  const x = await setup();
+  for (const input of [{}, { id: '', thread_id: 't' }, { id: 'a' }, { id: 'a', thread_id: '' }]) await assert.rejects(x.runner.cancel(input), { status: 400, message: 'invalid command cancel request' });
+  await assert.rejects(x.runner.cancel({ id: 'unknown', thread_id: 'thread' }), { status: 409, message: 'unknown command request' });
+  await x.start('terminal-cancel', 'sleep 0.2; exit 7');
+  await assert.rejects(x.runner.cancel({ id: 'terminal-cancel', thread_id: 'other' }), { status: 409, message: 'command belongs to another thread' });
+  await x.done('terminal-cancel'); assert.deepEqual(await x.runner.cancel({ id: 'terminal-cancel', thread_id: 'thread' }), { state: 'ran', exit_code: 7, output: '', truncated: false });
+  x.service.config.hub_url = 'http://hub'; x.runner.requestJson = async () => ({ status: 200 }); await x.runner.tick();
+  assert.deepEqual(await x.runner.cancel({ id: 'terminal-cancel', thread_id: 'other' }), { state: 'ran', exit_code: 7 });
+});
+
+test('cancel HTTP route requires hub authorization and returns 200 400 and 409', async () => {
+  const x = await commandService(); x.service.commands.grace = 40; try {
+    const input = { id: 'route-stop', thread_id: 'thread' };
+    assert.equal((await x.post('/v1/commands/cancel', input, 'wrong')).status, 401);
+    assert.equal((await x.post('/v1/commands/cancel', {})).status, 400);
+    assert.equal((await x.post('/v1/commands/cancel', input)).status, 409);
+    await x.post('/v1/commands/start', { ...input, command: 'sleep 30', cwd: x.dir });
+    assert.equal((await x.post('/v1/commands/cancel', { ...input, thread_id: 'other' })).status, 409);
+    assert.deepEqual(await x.post('/v1/commands/cancel', input), { status: 200, body: { state: 'running', cancelling: true } });
+    await until(() => x.service.commands.entries['route-stop']?.state === 'cancelled');
+  } finally { await x.close(); }
+});

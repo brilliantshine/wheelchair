@@ -48,6 +48,12 @@ Yes. When you collapse a package group in the thread list, it stays collapsed wh
 
 Source: `viewer/pages/threads.js:53`, `viewer/pages/threads.js:158`
 
+### Can I resize the sidebars on desktop?
+
+Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
+
+Source: `viewer/pages/threads.js:338`, `viewer/pages/thread.js:2394`, `viewer/pages/app.css:112`
+
 ### What files does a planned feature leave behind?
 
 The feature's records live under `docs/plans/<slug>/` in the project:
