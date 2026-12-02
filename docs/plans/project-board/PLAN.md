@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: How topic groups combine with priority lanes in the Board UI
-- **Context:** Every thread has a priority lane and optionally a topic group (e.g., Auth, UI polish, Bugs). We need to decide how both dimensions are shown on desktop and phone.
-- **Options:**
-  1. **Priority columns + topic filter bar + optional "By topic" view toggle**: Default shows priority columns with topic badges on each card and a topic filter strip at the top; a toggle switches columns to topic groups (with priority badges on cards).
-  2. **Swimlanes (rows = topic groups, columns = priority lanes)**: Horizontal bands per topic across the priority columns, with Ungrouped at the bottom.
-  3. **Priority columns + collapsible topic sections inside each column**: Each priority column groups its cards under topic subheadings.
-- **Recommendation:** Option 1 (Priority columns + topic filter bar + "By topic" toggle) — stays compact and scannable on phone and desktop even when a project grows to 6+ topic groups.
-
 ### Q3: Active-thread soft limit cue
 - **Context:** Collin noted that working on more than ~6 active threads at once feels overwhelming. We want a visual cue (not a hard lock) on the Active lane.
 - **Options:**
@@ -60,6 +52,7 @@ Log and is deleted from here.
 | D6 | Switching projects in the Projects sidebar still opens the **Work** tab by default; `?tab=board` in the URL preserves the Board tab on reload or deep link. | Consistent with existing Projects navigation (`viewer/pages/projects.js:115`). | defaulted |
 | D7 | Each thread belongs to at most one topic group (or Ungrouped). | Keeps board grouping, card badges, and project-lead move commands simple and unambiguous. | defaulted |
 | D8 | Fixed 4 priority lanes: `active` (Active), `up_next` (Up next), `backlog` (Backlog), and `someday` (Someday). Started non-archived threads default to `active`, unopened saved-for-later stubs default to `backlog`, and any thread can be moved between lanes by the user or project lead. | Gives a predictable structure for both human triage and project-lead actions while separating near-term queue, backlog, and parked ideas. | user |
+| D9 | Board defaults to **By priority** (4 priority columns with topic badges on cards and a topic filter strip at the top), with a **By topic** view toggle that switches columns to topic groups + Ungrouped (with priority badges on cards). | Stays compact on desktop and phone even with many topic groups while allowing topic-first scanning in one tap. | user |
 
 ## Spec
 
@@ -67,6 +60,11 @@ Log and is deleted from here.
 - Fixed ordered lanes: `active` ("Active"), `up_next` ("Up next"), `backlog` ("Backlog"), `someday` ("Someday").
 - Default placement for unassigned threads: unopened stubs (`stub` with no sessions) land in `backlog`; started threads land in `active`.
 - Moving a thread between lanes persists its explicit lane assignment. Opening an unopened stub automatically moves it to `active` while preserving its topic group.
+
+### Board views & topic groups
+- Default view mode: **By priority** (4 priority lane columns on desktop; stacked collapsible lanes on phone with Active expanded by default).
+- Top toolbar includes: view toggle (**By priority** / **By topic**), topic filter chips (`All`, each topic group with count, `Ungrouped` with count), and group management (`+ New group`, rename/delete existing groups).
+- **By topic** view switches columns to each topic group in saved order plus **Ungrouped**; cards in By topic view show their priority lane badge, and the filter strip switches to priority lane filters (`All`, `Active`, `Up next`, `Backlog`, `Someday`).
 
 *(Remaining Spec sections will be filled in as Open Questions settle.)*
 
