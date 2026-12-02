@@ -1,6 +1,6 @@
 ---
 slug: project-board
-status: implementing
+status: verifying
 created: 2026-12-02
 ---
 
@@ -390,7 +390,7 @@ Targeted tests covering every Spec area (whole-suite / full-run runs before push
 | T1 | Board store, lifecycle hooks, HTTP API & tests (`tricky`) | `viewer/app/boards.js`, `viewer/app/threads.js`, `viewer/app/assistant-actions.js`, `viewer/app/packages.js`, `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/project-board.test.js`, `viewer/test/app-packages.test.js` | standard / gpt-6.1-terra | `wc-024ed60a6ff8-worker` | `node --test viewer/test/project-board.test.js viewer/test/app-packages.test.js viewer/test/project-lead.test.js viewer/test/app-new-stub.test.js` | done |
 | T2 | Project-lead board actions, CLI, protocols & tests | `viewer/app/wc.js`, `viewer/app/project-lead-actions.js`, `protocol/app/project-lead.md`, `protocol/app/assistant.md`, `viewer/test/project-lead.test.js`, `viewer/test/wc-cli.test.js` | standard / gpt-6.1-terra | `wc-024ed60a6ff8-worker-2` | `node --test viewer/test/project-lead.test.js viewer/test/wc-cli.test.js viewer/test/protocol-rules.test.js machine/test/name-guard.test.js` | done |
 | T3 | Projects page Board tab UI, Firefox list & Playwright spec | `viewer/pages/projects.html`, `viewer/pages/projects.js`, `viewer/pages/project-board.js`, `viewer/pages/views.css`, `viewer/test/app-project-board.spec.js`, `viewer/test/firefox-specs.js` | standard / gpt-6.1-terra | `wc-024ed60a6ff8-worker-4` | `npm --prefix viewer run test:browser -- app-project-board.spec.js app-views.spec.js app-project-lead.spec.js` | done |
-| T4 | Router & user guide updates with Source line remap | `viewer/AGENTS.md`, `docs/guide/projects-and-tools.md`, `docs/guide/assistant-and-project-lead.md`, `docs/guide/README.md`, shifted `docs/guide/*.md` | standard / gpt-6.1-terra | `wc-024ed60a6ff8-worker-5` | `node --test viewer/test/protocol-rules.test.js` + script-verified `Source:` citations | in_progress |
+| T4 | Router & user guide updates with Source line remap | `viewer/AGENTS.md`, `docs/guide/projects-and-tools.md`, `docs/guide/assistant-and-project-lead.md`, `docs/guide/README.md`, shifted `docs/guide/*.md` | standard / gpt-6.1-terra | `wc-024ed60a6ff8-worker-5` | `node --test viewer/test/protocol-rules.test.js` + script-verified `Source:` citations | done |
 
 ## Log
 
@@ -405,3 +405,6 @@ Targeted tests covering every Spec area (whole-suite / full-run runs before push
 - 2026-12-02 — Choice: T3, `project-board.js`: selects display an action label (`Move ▾` / `Group ▾`) until opened, with a `✓` marker on the currently assigned option, using `appearance: none` and compact widths (`views.css`).
 - 2026-12-02 — Choice: T3, `project-board.js`: `mount()` resets local UI state (`mode`, `filter`, `expanded`, `creating`, `managing`, `error`); background polls protect `.board-create` and `.board-manage-panel` as whole forms; monotonic `seq` counter guards stale responses; phone lane collapse toggles on the chevron button.
 - 2026-12-02 — T3 accepted (band: bigger-scout): Projects page Board tab (`projects.html`, `projects.js`, `project-board.js`, `views.css`), Firefox list (`firefox-specs.js`), and real-hub Playwright spec (`app-project-board.spec.js`, 132 passed / 28 skipped across Chromium & Firefox); desktop and phone screenshots posted with mockups. Dispatched T4 (`wc-024ed60a6ff8-worker-5`).
+- 2026-12-02 — Choice: T4, `docs/guide/assistant-and-project-lead.md`: used the implemented `wc.js project-lead` command spelling.
+- 2026-12-02 — Choice: T4, `docs/guide/projects-and-tools.md`: noted that package and saving-file stubs use `Open →` matching the implemented control.
+- 2026-12-02 — T4 accepted (band: scout): updated `viewer/AGENTS.md`, `docs/guide/projects-and-tools.md`, `docs/guide/assistant-and-project-lead.md`, `docs/guide/README.md`, and script-remapped all shifted `Source:` citations across `docs/guide/*.md` (805 citations checked, 0 invalid; `protocol-rules.test.js` 56/56 pass). Set `status: verifying`, wrote `COMPLETION.md`, and starting cross-family verifier (attempt 1).
