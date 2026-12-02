@@ -244,19 +244,25 @@ test('safety 10 callback accepts real outcomes from starting and rejects decline
 });
 test('safety 11 and 12 archive guards current dispatch and settles stale starting', async () => fixture(async (c, t, id) => {
   const hub = new Hub({ stateDir: c.state }); let time = 1000; hub.now = () => time; hub.commandStartingCutoffMs = 100;
-  let saved = await hub.thread(t.id); saved.package = { items: [] }; saved.asides = [{ id: 'a', status: 'open' }];
+  let saved = await hub.thread(t.id); saved.package = { items: [] }; saved.asides = [{ id: 'a', status: 'open', turn: { id: 'turn-1' } }];
   saved.cards.find(x => x.id === id).state = 'running'; await hub.save(saved);
   await assert.rejects(hub.archive(t.id), /still running/);
-  saved = await hub.thread(t.id); assert.equal(saved.asides[0].status, 'open'); assert.equal(saved.package.stopped_at, undefined);
+  saved = await hub.thread(t.id); assert.equal(saved.asides[0].status, 'open'); assert.equal(saved.asides[0].turn.id, 'turn-1'); assert.equal(saved.package.stopped_at, undefined);
   await setStarting(hub, t, id, time); time += 90;
   hub.client.commandStart = async () => { throw new Error('lost'); }; await assert.rejects(hub.press(t.id, id, { action: 'run' }), /Couldn't confirm/);
   time += 20; await assert.rejects(hub.archive(t.id), /may still be starting/);
-  saved = await hub.thread(t.id); assert.equal(saved.asides[0].status, 'open'); assert.equal(saved.package.stopped_at, undefined);
-  time += 80; hub.call = async () => { const e = new Error('machine running'); e.status = 409; throw e; };
+  saved = await hub.thread(t.id); assert.equal(saved.asides[0].status, 'open'); assert.equal(saved.asides[0].turn.id, 'turn-1'); assert.equal(saved.package.stopped_at, undefined);
+  time += 80; const archiveCalls = [];
+  hub.call = async (_, route, method, body) => { archiveCalls.push({ route, method, body }); const e = new Error('machine running'); e.status = 409; throw e; };
   await assert.rejects(hub.archive(t.id), /machine running/);
-  saved = await hub.thread(t.id); assert.equal(saved.asides[0].status, 'open'); assert.equal(saved.package.stopped_at, undefined);
-  hub.call = async () => ({ kept: [], uploads_removed: true }); await hub.archive(t.id);
-  saved = await hub.thread(t.id); assert.equal(saved.archived, true); assert.equal(saved.cards.find(x => x.id === id).state, 'declined'); assert.deepEqual(await heard(c, t), []);
+  assert.deepEqual(archiveCalls[0].body.aside_turn_ids, ['turn-1']);
+  saved = await hub.thread(t.id); assert.equal(saved.asides[0].status, 'open'); assert.equal(saved.asides[0].turn.id, 'turn-1'); assert.equal(saved.package.stopped_at, undefined);
+  const calls = [];
+  hub.call = async (_, route, method, body) => { calls.push({ route, method, body }); return { kept: [], uploads_removed: true, aside_turns_stopped: ['turn-1'] }; };
+  await hub.archive(t.id);
+  assert.deepEqual(calls.map(x => `${x.method} ${x.route}`), ['POST /v1/archive']);
+  assert.deepEqual(calls[0].body.aside_turn_ids, ['turn-1']);
+  saved = await hub.thread(t.id); assert.equal(saved.archived, true); assert.equal(saved.asides[0].status, 'closed'); assert.equal(saved.asides[0].turn, null); assert.deepEqual(saved.pending_cancels || [], []); assert.equal(saved.cards.find(x => x.id === id).state, 'declined'); assert.deepEqual(await heard(c, t), []);
 }));
 test('safety 14 needs chat freshness and handoff see starting', async () => fixture(async (c, t, id) => {
   const hub = new Hub({ stateDir: c.state }); const at = Date.now(); await setStarting(hub, t, id, at);

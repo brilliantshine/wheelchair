@@ -190,3 +190,28 @@ test('completed archive with a retained checkout refuses a later start', async (
     await assert.rejects(fs.stat(path.join(worktree, 'marker')), { code: 'ENOENT' });
   } finally { await x.close(); }
 });
+
+test('archive stops aside turns only after command check passes and before touching sessions', async () => {
+  const x = await commandService(); try {
+    const thread = 'aside-order'; const worktree = path.join(x.dir, 'checkout'); await fs.mkdir(worktree);
+    const turnId = require('node:crypto').randomUUID();
+    const order = [];
+    x.service.asideTurns.turns[turnId] = { input: { cwd: worktree }, state: 'running', pid: null, pid_start: null, started_at: new Date().toISOString(), finished_at: null, reply: null, conversation_id: null, error: null, limit: false };
+    const realStopAside = x.service.asideTurns.stop.bind(x.service.asideTurns);
+    x.service.asideTurns.stop = async (id) => { order.push(`aside:${id}`); return realStopAside(id); };
+    x.service.sessions['wc-aside-order-lead'] = { name: 'wc-aside-order-lead', thread_id: thread, worktree, created_worktree: false, role: 'lead' };
+    x.service.stop = async (name) => { order.push(`session:${name}`); return {}; };
+    await x.post('/v1/commands/start', { id: 'running-cmd', thread_id: thread, command: 'sleep 0.4', cwd: worktree });
+    const refused = await x.post('/v1/archive', { thread_id: thread, aside_turn_ids: [turnId] });
+    assert.equal(refused.status, 409);
+    assert.deepEqual(order, []);
+    assert.equal(x.service.asideTurns.turns[turnId].state, 'running');
+    await until(() => x.service.commands.entries['running-cmd']?.state === 'ran');
+    const archived = await x.post('/v1/archive', { thread_id: thread, aside_turn_ids: [turnId] });
+    assert.equal(archived.status, 200);
+    assert.deepEqual(archived.body.aside_turns_stopped, [turnId]);
+    assert.deepEqual(order, [`aside:${turnId}`, 'session:wc-aside-order-lead']);
+    assert.equal(x.service.asideTurns.turns[turnId].state, 'failed');
+    assert.equal(x.service.asideTurns.turns[turnId].error, 'stopped');
+  } finally { await x.close(); }
+});

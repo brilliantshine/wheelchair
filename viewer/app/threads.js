@@ -278,15 +278,24 @@ async function archive(hub, id, by) {
   if (commands.some(card => card.state === 'starting' && typeof card.starting_at === 'number' && now - card.starting_at < (hub.commandStartingCutoffMs ?? COMMAND_STARTING_CUTOFF_MS))) throw appError(409, 'A command may still be starting. Wait for it to finish or confirm its state before archiving.');
   const leads = new Set((thread.sessions || []).filter((s) => ['lead', 'sub-lead'].includes(s.role)).map((s) => s.name));
   const keep = [...new Set((thread.cards || []).filter((c) => ['file', 'image'].includes(c.kind) && !c.retracted_at && leads.has(c.session) && typeof c.file === 'string').map((c) => c.file))];
-  const result = await hub.call(thread.machine, '/v1/archive', 'POST', { thread_id: thread.id, keep }, 30000);
+  const asideTurnIds = [...new Set([
+    ...(thread.pending_cancels || []),
+    ...(thread.asides || []).map((aside) => aside.turn?.id).filter((turnId) => typeof turnId === 'string' && turnId),
+  ])];
+  const archiveBody = { thread_id: thread.id, keep, ...(asideTurnIds.length ? { aside_turn_ids: asideTurnIds } : {}) };
+  const result = await hub.call(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
+  const stoppedTurns = new Set(Array.isArray(result?.aside_turns_stopped) ? result.aside_turns_stopped : []);
   if (thread.package && !thread.package.finished_at) thread.package.stopped_at ||= new Date().toISOString();
   for (const aside of thread.asides || []) {
     if (aside.status === 'open') require('./asides.js').close(aside);
-    if (aside.turn) {
+    if (aside.turn && !stoppedTurns.has(aside.turn.id)) {
       const pending = thread.pending_cancels ||= [];
       if (!pending.includes(aside.turn.id)) pending.push(aside.turn.id);
     }
     aside.turn = null;
+  }
+  if (thread.pending_cancels?.length && stoppedTurns.size) {
+    thread.pending_cancels = thread.pending_cancels.filter((turnId) => !stoppedTurns.has(turnId));
   }
   await hub.save(thread);
   for (const turnId of [...(thread.pending_cancels || [])]) {
