@@ -20,6 +20,10 @@ test('1–3: progress and plan precedence before done', () => {
   assert.equal(key({ cards: [progress('verify', 'checking')] }, 'done'), 'verifying');
   assert.equal(key({ slug: 'x' }, ''), 'idea');
   assert.equal(status.resolveThreadStatus({}, '').plan_status, null);
+  const ready = status.resolveThreadStatus({ slug: 'x', cards: [progress('review', 'clean')] }, 'approved');
+  assert.deepEqual([ready.key, ready.label, ready.group], ['ready', 'Ready to build', 'ready']);
+  const review = status.resolveThreadStatus({ slug: 'x' }, 'ready-for-review');
+  assert.deepEqual([review.key, review.label, review.group], ['review', 'Review', 'review']);
 });
 
 test('4: accepted done boundary ignores retracted, replaced and pre-import cards', () => {

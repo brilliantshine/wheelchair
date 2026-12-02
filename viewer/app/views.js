@@ -15,7 +15,7 @@ const execFileAsync = promisify(execFile);
 const STATUS_GROUP = {
   planning: 'planning',
   'ready-for-review': 'review',
-  approved: 'review',
+  approved: 'ready',
   implementing: 'building',
   verifying: 'verifying',
   done: 'done',
@@ -26,6 +26,7 @@ async function features(hub) {
     idea: [],
     planning: [],
     review: [],
+    ready: [],
     building: [],
     verifying: [],
     done: [],
