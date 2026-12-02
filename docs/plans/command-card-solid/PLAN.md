@@ -331,8 +331,8 @@ Targeted commands covering all touched areas (whole-suite / full run is handled 
 | T1 | S1: Machine runner live output while running | `machine/lib/commands.js`, `machine/test/commands.test.js` | standard / gpt-6.1-terra | wc-4a43351700e5-worker | `node --test machine/test/commands.test.js machine/test/name-guard.test.js` | done |
 | T2 | S2 + S3 backend: Hub command state machine, live output, expiry, settings API, withdrawn press ordering, chat bubble stripping | `connectors/hub-common.js`, `viewer/app/{cards,threads,settings,routes,hub}.js`, `viewer/test/app-command-card.test.js`, `viewer/test/app-settings.test.js` | standard / gpt-6.1-terra | wc-4a43351700e5-worker-2 | `node --test viewer/test/app-command-card.test.js viewer/test/app-settings.test.js` | done |
 | T3 | S4: Thread UI live output, scroll preservation, and Expired state | `viewer/pages/thread.js`, `viewer/test/app-command-card.spec.js` | standard / gpt-6.1-terra | wc-4a43351700e5-worker-3 | `npm --prefix viewer run test:browser -- app-command-card.spec.js` | done |
-| T4 | S3.1 UI: Settings → Threads Command card expiry control & live refresh | `viewer/pages/settings.js`, `viewer/test/app-settings.spec.js` | standard / gpt-6.1-terra | wc-4a43351700e5-worker-5 | `npm --prefix viewer run test:browser -- app-settings.spec.js` | in progress |
-| T5 | S5: Protocol, API docs, User Guide updates, and script-driven `Source:` citation remap across `docs/guide/` | `protocol/app/{cards-lead,lead,cards}.md`, `viewer/app/API.md`, `docs/guide/*.md` | standard | — | Protocol & guide review + `Source:` line check | not started |
+| T4 | S3.1 UI: Settings → Threads Command card expiry control & live refresh | `viewer/pages/settings.js`, `viewer/test/app-settings.spec.js` | standard / gpt-6.1-terra | wc-4a43351700e5-worker-5 | `npm --prefix viewer run test:browser -- app-settings.spec.js` | done |
+| T5 | S5: Protocol, API docs, User Guide updates, and script-driven `Source:` citation remap across `docs/guide/` | `protocol/app/{cards-lead,lead,cards}.md`, `viewer/app/API.md`, `docs/guide/*.md` | standard / gpt-6.1-terra | wc-4a43351700e5-worker-6 | Protocol & guide review + `Source:` line check | in progress |
 
 ## Log
 - 2026-12-01 — Dispatched T1 (wc-4a43351700e5-worker) and T2 (wc-4a43351700e5-worker-2).
@@ -343,3 +343,7 @@ Targeted commands covering all touched areas (whole-suite / full run is handled 
 - 2026-12-01 — Choice: T3, viewer/pages/thread.js: Kept the saved scroll position keyed by the existing reconciliation key, and restored it only when a replacement output element exists.
 - 2026-12-01 — T3 accepted (band: scout): merged wc-4a43351700e5-w3 (acc722c50); 28/28 Chromium + Firefox tests passed; posted running-card screenshot.
 - 2026-12-01 — T4 attempt 1 (wc-4a43351700e5-worker-4) stopped under fails-twice guardrail on live-refresh test setup (`page.request.put`); sharpened brief to point at existing `prefs()`/`refreshed()` helpers and dispatched T4 attempt 2 (wc-4a43351700e5-worker-5).
+- 2026-12-01 — Choice: T4, viewer/pages/settings.js: Placed the Command card expiry row beside Tool steps and used existing inline error (`inlineErr`) and saved-note (`setNote`) feedback.
+- 2026-12-01 — Choice: T4, viewer/test/app-settings.spec.js: Used serial shared fixture state at 375x812 viewport for the save/failure tests with a held intercepted request to verify disabled state, and extended the existing live refresh test block.
+- 2026-12-01 — T4 accepted (band: scout): merged wc-4a43351700e5-w5 (d5344397e); 240 passed, 2 skipped in Chromium + Firefox; posted phone Settings screenshot.
+- 2026-12-01 — Dispatched T5 (wc-4a43351700e5-worker-6).
