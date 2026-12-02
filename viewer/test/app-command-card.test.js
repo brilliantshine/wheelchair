@@ -106,8 +106,8 @@ test('16 needs you follows waiting and withdrawal', () => {
 test('7 run sends command and worktree; 8 failure leaves waiting; 9 retry repeats body', async () => fixture(async (c, t, id) => {
   const { Hub } = require('../app/hub.js'); const hub = new Hub({ stateDir: c.state });
   const calls = []; hub.client.commandStart = async (machine, body) => { calls.push({ machine, body }); throw new Error('offline'); };
-  for (let i = 0; i < 2; i++) await assert.rejects(hub.press(t.id, id, { action: 'run' }), /Couldn't start it on hub: no answer\. Try again\./);
-  assert.deepEqual(calls[0], calls[1]); assert.equal((await chat(c, t, id)).state, 'waiting');
+  for (let i = 0; i < 2; i++) await assert.rejects(hub.press(t.id, id, { action: 'run' }), /Couldn't confirm it started on hub: no answer\. Try again\./);
+  assert.deepEqual(calls[0], calls[1]); assert.equal((await chat(c, t, id)).state, 'starting');
   const saved = await hub.thread(t.id);
   assert.deepEqual(calls[0], { machine: 'hub', body: { id, thread_id: t.id, command: base.command, cwd: saved.worktree } });
   hub.client.commandStart = async () => ({ state: 'running' });
@@ -144,11 +144,11 @@ test('8 press failures from throw, 500, 404, invalid answer and timeout leave wa
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const client = new MachineClient({ machine: async () => ({ address: '127.0.0.1', port: server.address().port }) }); client.commandStartTimeout = 1000;
   try {
-    for (const [response, expected] of [[null, 'no answer'], [{ status: 500, body: { error: 'broken' } }, 'broken'], [{ status: 404, body: { error: 'missing' } }, 'missing'], [{ status: 200, body: {} }, 'no answer'], ['timeout', 'no answer']]) {
+    for (const [response, expected] of [[null, 'no answer'], [{ status: 500, body: { error: 'broken' } }, 'broken'], [{ status: 200, body: {} }, 'no answer'], ['timeout', 'no answer']]) {
       answer = response === 'timeout' ? null : response;
       hub.client.commandStart = response === null ? async () => { throw new Error('offline'); } : client.commandStart.bind(client);
-      await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 502 && e.message === `Couldn't start it on hub: ${expected}. Try again.`);
-      assert.equal((await chat(c, t, id)).state, 'waiting');
+      await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 502 && e.message === `Couldn't confirm it started on hub: ${expected}. Try again.`);
+      assert.equal((await chat(c, t, id)).state, 'starting');
     }
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 }));
@@ -164,16 +164,121 @@ test('withdrawn command press checks archive first', async () => fixture(async (
 test('untagged connection refusal shows no answer', async () => fixture(async (c, t, id) => {
   const { Hub } = require('../app/hub.js'); const hub = new Hub({ stateDir: c.state });
   hub.client.commandStart = async () => { throw new Error('connect ECONNREFUSED 127.0.0.1:1'); };
-  await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 502 && e.message === "Couldn't start it on hub: no answer. Try again.");
+  await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 502 && e.message === "Couldn't confirm it started on hub: no answer. Try again.");
 }));
 test('machine HTTP error detail reaches press', async () => fixture(async (c, t, id) => {
   const { Hub } = require('../app/hub.js'); const hub = new Hub({ stateDir: c.state });
   hub.client.passThrough = async () => ({ status: 422, body: { error: 'cwd is not an existing directory' } });
-  await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 502 && e.message === "Couldn't start it on hub: cwd is not an existing directory. Try again.");
+  assert.equal((await hub.press(t.id, id, { action: 'run' })).state, 'failed');
 }));
 test('transport failure stays untagged and press shows no answer', async () => fixture(async (c, t, id) => {
   const { Hub } = require('../app/hub.js'); const hub = new Hub({ stateDir: c.state });
   hub.client.passThrough = async () => { throw new Error('connection reset'); };
   await assert.rejects(hub.client.commandStart('hub', {}), e => e.message === 'connection reset' && !e.machineAnswer);
-  await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 502 && e.message === "Couldn't start it on hub: no answer. Try again.");
+  await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 502 && e.message === "Couldn't confirm it started on hub: no answer. Try again.");
+}));
+
+const { Hub } = require('../app/hub.js');
+async function setStarting(hub, t, id, at = 1000) {
+  const saved = await hub.thread(t.id); const command = saved.cards.find(c => c.id === id);
+  command.state = 'starting'; command.starting_at = at; await hub.save(saved);
+}
+test('safety 1 and 2 persist each dispatch before calling machine and refuse retraction', async () => fixture(async (c, t, id) => {
+  const hub = new Hub({ stateDir: c.state }); let time = 1000; hub.now = () => time;
+  hub.client.commandStart = async () => {
+    const saved = await hub.thread(t.id); const command = saved.cards.find(x => x.id === id);
+    assert.equal(command.state, 'starting'); assert.equal(command.starting_at, time); throw new Error('lost');
+  };
+  await assert.rejects(hub.press(t.id, id, { action: 'run' }), /Couldn't confirm/);
+  const retracted = await card(c, t.id, t.sessions[0].name, { kind: 'retract', card: id, note: 'stop' });
+  assert.equal(retracted.status, 422); assert.equal(retracted.body.detail, 'the command is already starting');
+  time = 2000; await assert.rejects(hub.press(t.id, id, { action: 'run' }), /Couldn't confirm/);
+}));
+test('safety 3 and 4 first and retry HTTP refusal matrix', async () => {
+  for (const retry of [false, true]) for (const code of [400, 401, 403, 404, 409, 422]) await fixture(async (c, t, id) => {
+    const hub = new Hub({ stateDir: c.state }); if (retry) await setStarting(hub, t, id);
+    hub.client.passThrough = async () => ({ status: code, body: { error: `refused ${code}` } });
+    const definitive = !retry || [400, 409, 422].includes(code);
+    if (definitive) {
+      assert.equal((await hub.press(t.id, id, { action: 'run' })).state, 'failed');
+      assert.equal((await chat(c, t, id)).reason, `refused ${code}`);
+      assert.deepEqual(await heard(c, t), [`[card ${id}] run failed: refused ${code}`]);
+    } else {
+      await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 502);
+      assert.equal((await chat(c, t, id)).state, 'starting');
+    }
+  });
+});
+test('safety 5 talk from starting leaves state unchanged', async () => fixture(async (c, t, id) => {
+  const hub = new Hub({ stateDir: c.state }); await setStarting(hub, t, id);
+  await hub.press(t.id, id, { action: 'talk' }); assert.equal((await chat(c, t, id)).state, 'starting');
+  assert.deepEqual(await heard(c, t), [`[card ${id}] talk about: command request`]);
+}));
+test('safety 6 and 7 decline adopts machine response', async () => {
+  for (const state of ['declined', 'running', 'ran', 'failed']) await fixture(async (c, t, id) => {
+    const hub = new Hub({ stateDir: c.state }); await setStarting(hub, t, id);
+    hub.client.commandDecline = async (_machine, body) => { assert.deepEqual(body, { id, thread_id: t.id }); return { state, ...(state === 'ran' ? { exit_code: 0 } : {}) }; };
+    assert.equal((await hub.press(t.id, id, { action: 'decline' })).state, state);
+    assert.equal((await heard(c, t)).length, state === 'running' ? 0 : 1);
+  });
+});
+test('safety 8 and 9 decline waits for cutoff then ignores late outcome', async () => {
+  for (const offline of [true, false]) await fixture(async (c, t, id) => {
+    const hub = new Hub({ stateDir: c.state }); hub.commandStartingCutoffMs = 120000; let time = 1000; hub.now = () => time;
+    await setStarting(hub, t, id, time);
+    hub.client.commandDecline = async () => { const e = new Error(offline ? 'offline' : 'missing'); if (!offline) { e.machineAnswer = true; e.status = 404; } throw e; };
+    await assert.rejects(hub.press(t.id, id, { action: 'decline' }), e => e.status === 502 && /about 2 min/.test(e.message));
+    assert.equal((await chat(c, t, id)).state, 'starting'); time += 120000;
+    assert.equal((await hub.press(t.id, id, { action: 'decline' })).state, 'declined');
+    const late = await outcome(c, t, id, { state: 'ran', exit_code: 0 }); assert.equal(late.body.changed, false);
+    assert.deepEqual(await heard(c, t), [`[card ${id}] declined`]);
+  });
+});
+test('safety 10 callback accepts real outcomes from starting and rejects declined', async () => {
+  for (const state of ['running', 'ran', 'failed']) await fixture(async (c, t, id) => {
+    const hub = new Hub({ stateDir: c.state }); await setStarting(hub, t, id);
+    assert.equal((await outcome(c, t, id, { state: 'declined' })).status, 400);
+    const result = await outcome(c, t, id, { state, ...(state === 'ran' ? { exit_code: 0 } : {}) });
+    assert.equal(result.body.state, state); assert.equal(result.body.changed, true);
+  });
+});
+test('safety 11 and 12 archive guards current dispatch and settles stale starting', async () => fixture(async (c, t, id) => {
+  const hub = new Hub({ stateDir: c.state }); let time = 1000; hub.now = () => time; hub.commandStartingCutoffMs = 100;
+  let saved = await hub.thread(t.id); saved.package = { items: [] }; saved.asides = [{ id: 'a', status: 'open' }];
+  saved.cards.find(x => x.id === id).state = 'running'; await hub.save(saved);
+  await assert.rejects(hub.archive(t.id), /still running/);
+  saved = await hub.thread(t.id); assert.equal(saved.asides[0].status, 'open'); assert.equal(saved.package.stopped_at, undefined);
+  await setStarting(hub, t, id, time); time += 90;
+  hub.client.commandStart = async () => { throw new Error('lost'); }; await assert.rejects(hub.press(t.id, id, { action: 'run' }), /Couldn't confirm/);
+  time += 20; await assert.rejects(hub.archive(t.id), /may still be starting/);
+  saved = await hub.thread(t.id); assert.equal(saved.asides[0].status, 'open'); assert.equal(saved.package.stopped_at, undefined);
+  time += 80; hub.call = async () => { const e = new Error('machine running'); e.status = 409; throw e; };
+  await assert.rejects(hub.archive(t.id), /machine running/);
+  hub.call = async () => ({ kept: [], uploads_removed: true }); await hub.archive(t.id);
+  saved = await hub.thread(t.id); assert.equal(saved.archived, true); assert.equal(saved.cards.find(x => x.id === id).state, 'declined'); assert.deepEqual(await heard(c, t), []);
+}));
+test('safety 14 needs chat freshness and handoff see starting', async () => fixture(async (c, t, id) => {
+  const hub = new Hub({ stateDir: c.state }); const at = Date.now(); await setStarting(hub, t, id, at);
+  const saved = await hub.thread(t.id); let needs = []; addNeeds(needs, saved); assert.equal(needs[0].title, 'Run a command?');
+  assert.equal(require('../app/handoff.js').quietReason({}, { cards: saved.cards, sessions: [] }), 'A command is waiting');
+  assert.equal((await chat(c, t, id)).starting_fresh, true);
+  await setStarting(hub, t, id, Date.now() - 10001); assert.equal((await chat(c, t, id)).starting_fresh, false);
+}));
+test('safety 2 real client treats non-JSON error as uncertain', async () => fixture(async (c, t, id) => {
+  const http = require('node:http'); const { MachineClient } = require('../app/machine-client.js');
+  const server = http.createServer((_req, res) => { res.writeHead(500); res.end('not json'); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const hub = new Hub({ stateDir: c.state }); const client = new MachineClient({ machine: async () => ({ port: server.address().port }) });
+    hub.client.commandStart = client.commandStart.bind(client);
+    await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 502 && /no answer/.test(e.message));
+    assert.equal((await chat(c, t, id)).state, 'starting');
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+}));
+test('safety 13 project removal reports blocked command archive', async () => fixture(async (c, t, id) => {
+  const hub = new Hub({ stateDir: c.state }); let saved = await hub.thread(t.id);
+  saved.cards.find(x => x.id === id).state = 'running'; await hub.save(saved);
+  const result = await require('../app/routes.js').removeProject(hub, { path: saved.project });
+  assert.equal(result.status, 409); assert.match(result.body.failed[0].reason, /command is still running/);
+  assert.equal((await hub.thread(t.id)).archived, false);
 }));
