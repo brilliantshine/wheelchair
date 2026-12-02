@@ -12,15 +12,10 @@ get buried as this file grows.
 
 ## Open Questions
 
+## Open Questions
+
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
-
-### Q4: Project lead board capabilities
-- **Context:** Project lead currently supports `threads`, `thread`, `start`, `message`, `press`, `restart`, `archive`, and `refresh`. We are adding board organization actions for it.
-- **Options:**
-  1. **Full board management + saving ideas directly to the board**: Project lead can read the board, create/rename/delete topic groups, move threads between lanes/groups (including batch moves), and save new "later" stubs directly into a chosen lane and topic group — all only when asked.
-  2. **Organize existing threads only**: Project lead can read the board, manage topic groups, and move existing threads/stubs, while creating new stubs stays in the app UI.
-- **Recommendation:** Option 1 — being able to tell the project lead "park these 3 ideas in Backlog under UI polish" fits the exact workflow of taming a growing idea list.
 
 ### Q5: Agree the mockups
 - **Context:** A designer session is producing desktop (1280×800) and phone (390×844) mockups of the Projects page Board tab.
@@ -46,6 +41,7 @@ Log and is deleted from here.
 | D8 | Fixed 4 priority lanes: `active` (Active), `up_next` (Up next), `backlog` (Backlog), and `someday` (Someday). Started non-archived threads default to `active`, unopened saved-for-later stubs default to `backlog`, and any thread can be moved between lanes by the user or project lead. | Gives a predictable structure for both human triage and project-lead actions while separating near-term queue, backlog, and parked ideas. | user |
 | D9 | Board defaults to **By priority** (4 priority columns with topic badges on cards and a topic filter strip at the top), with a **By topic** view toggle that switches columns to topic groups + Ungrouped (with priority badges on cards). | Stays compact on desktop and phone even with many topic groups while allowing topic-first scanning in one tap. | user |
 | D10 | Show a plain thread count badge on every lane header (including Active) with no soft limit, no threshold highlight, and no per-project limit setting. | Ideal active concurrency varies by user, machine, and AI accounts; keeping a plain count avoids guessing limits. | user |
+| D11 | Project lead can read the project's board, create/rename/delete topic groups, move threads between priority lanes and topic groups (including bulk moves), and save new "later" stub ideas directly into a chosen lane and topic group — all only when asked, scoped strictly to its own project. | Lets Collin dump ideas or ask for backlog cleanup directly in the project lead thread. | user |
 
 ## Spec
 
