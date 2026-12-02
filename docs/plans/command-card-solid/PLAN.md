@@ -318,6 +318,8 @@ Targeted commands covering all touched areas (whole-suite / full run is handled 
 
 ### Round 3 — 2026-12-01
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 2:**
 - S1.2 & Validation Command 1: Persisted `entries[id].cancelling = true` in `command-requests.json` (and `resultOf` while running) so `recover()` after a machine-service restart during cancel grace finishes with `cancelled` instead of `failed`, plus a unit test.
 - S2.3: Scoped press-time expiry strictly to `card.state === 'waiting'` and specified preserving companion thread `439ce28d7757`'s `starting` recovery actions when merged.
@@ -327,6 +329,11 @@ Targeted commands covering all touched areas (whole-suite / full run is handled 
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | — | No findings | — | — |
+| mechanics | blocking | S1.2 persists `cancelling: true` even when timeout already won, so a restart during timeout grace turns a timeout into `cancelled` | downgraded | True severity `minor`: the 3-way collision (10m timeout + Stop in 10s grace + machine restart in that same 10s) is a rare path per `realism.md`; without a restart `finalize()` already lets timeout win, so normal-use impact is only briefly showing "Stopping…" before timeout finishes. Pending split offer; if kept, persist `cancelling: true` only when cancel wins |
+| mechanics | major | S1.2 `recover(id, entry)` uses the startup entry snapshot while awaiting cleanup, so a Stop pressed during restart recovery is overwritten with `failed` | upheld | Pending split offer (S1 drew upheld major findings in Rounds 1, 2, and 3 while the rest of the Spec settled); if kept, read `entries[id].cancelling` inside `finish()`'s serialized `change()` callback |
+| mechanics | major | S2.1 status allowlist drops companion branch `439ce28d7757`'s `allowDeclined` option | declined | Not a defect on this branch: `allowDeclined` does not exist in `viewer/app/cards.js:472-479` on `main` or `wc/4a43351700e5` (only in unmerged parallel plan `wc/439ce28d7757`), and Decision 2 kept the plans separate; git merge preserves it if `439ce28d7757` lands first |
+| mechanics | minor | S5 updates `/settings` in `viewer/app/API.md` but leaves line 23 saying every withdrawn card press returns 422 and omits the `stop` action | upheld | Pending split offer; update `viewer/app/API.md:23` in S5 |
 
 ## Prior Work
 
