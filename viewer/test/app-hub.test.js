@@ -1023,13 +1023,16 @@ test('Tool steps: Hide leaves the lead\'s tool calls out of the chat', async () 
       { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'ls' } }] } },
       { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Two files.' }] } },
     ].map((row) => JSON.stringify(row)).join('\n');
-    const shown = await api(context, `/threads/${made.id}/chat`);
-    assert.deepEqual(shown.body.items.map((item) => item.type), ['human', 'tool', 'assistant']);
-    assert.equal((await api(context, '/settings/preferences', { method: 'PUT', body: { tool_steps: 'blur' } })).status, 400);
-    const saved = await api(context, '/settings/preferences', { method: 'PUT', body: { tool_steps: 'hide' } });
-    assert.equal(saved.body.tool_steps, 'hide');
     const hidden = await api(context, `/threads/${made.id}/chat`);
     assert.deepEqual(hidden.body.items.map((item) => item.type), ['human', 'assistant']);
+    assert.equal((await api(context, '/settings/preferences', { method: 'PUT', body: { tool_steps: 'blur' } })).status, 400);
+    const saved = await api(context, '/settings/preferences', { method: 'PUT', body: { tool_steps: 'show' } });
+    assert.equal(saved.body.tool_steps, 'show');
+    const shown = await api(context, `/threads/${made.id}/chat`);
+    assert.deepEqual(shown.body.items.map((item) => item.type), ['human', 'tool', 'assistant']);
+    const hiddenAgain = await api(context, '/settings/preferences', { method: 'PUT', body: { tool_steps: 'hide' } });
+    assert.equal(hiddenAgain.body.tool_steps, 'hide');
+    assert.deepEqual((await api(context, `/threads/${made.id}/chat`)).body.items.map((item) => item.type), ['human', 'assistant']);
   });
 });
 
