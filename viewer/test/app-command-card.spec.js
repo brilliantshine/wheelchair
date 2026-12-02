@@ -129,6 +129,32 @@ test.describe('run a command cards', () => {
     expect(above.y + above.height).toBeLessThanOrEqual(below.y + 1);
   });
 
+  test('failed refresh after 502 keeps waiting controls disabled until chat recovers', async ({ page }) => {
+    const { made, card } = await waiting(page);
+    await presses(page, async (route) => {
+      await ctx.patch(made.id, (x) => {
+        const c = x.cards.find((item) => item.kind === 'command');
+        c.state = 'starting';
+        c.starting_at = Date.now() - 11000;
+      });
+      await json(route, 502, { error: "Couldn't confirm it started on hub: no answer. Try again." });
+    });
+    let failChat = true;
+    await page.route('**/chat', async (route) => {
+      if (failChat) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'chat unavailable' }) });
+      await route.continue();
+    });
+    await card.getByRole('button', { name: 'Run', exact: true }).click();
+    await card.getByRole('button', { name: 'Yes, run it' }).click();
+    await expect(card.locator('.card-error')).toContainText("Couldn't confirm it started");
+    await expect(card).toHaveAttribute('data-state', 'waiting');
+    for (const b of await buttons(card).all()) await expect(b).toBeDisabled();
+    failChat = false;
+    await expect(card).toHaveAttribute('data-state', 'starting');
+    await expect(buttons(card)).toHaveText(['Try again', 'Decline', 'Talk about it']);
+    for (const b of await buttons(card).all()) await expect(b).toBeEnabled();
+  });
+
   test('persisted starting survives a stale poll, reload, retry and decline', async ({ page }, testInfo) => {
     const { made, card } = await waiting(page);
     // A machine service that loses starts but confirms decline, behind the real hub.
