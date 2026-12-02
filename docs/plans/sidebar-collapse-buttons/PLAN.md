@@ -1,6 +1,6 @@
 ---
 slug: sidebar-collapse-buttons
-status: ready-for-review
+status: approved
 created: 2026-12-02
 ---
 
@@ -28,7 +28,7 @@ get buried as this file grows.
 | 3 | Agreed mockup: `docs/plans/sidebar-collapse-buttons/artifacts/mockup-option-b-hover-tabs.html` (Option B with hover-only divider edge tabs, replacing the initial Options A/B/C comparison). | Collin chose Option B with hover-only edge tabs ("do B, but they only appear when the edge is hovered over") and confirmed the updated mockup. | user |
 | 4 | Reveal edge tabs on keyboard focus (`:focus-visible`) and keep them subtly visible on coarse-pointer / no-hover screens (`@media (hover: none)` at `>= 900px`); hide them while dragging a sidebar resize handle (`body.col-resizing`). | Preserves keyboard accessibility and tablet usability without adding visual noise on desktop, and prevents tabs from interfering during a resize drag. | defaulted |
 | 5 | Define `--side-track` on `.shell` using `clamp(250px, var(--side-w, 320px), 400px)` at `>= 1100px` and `clamp(250px, var(--side-w, 250px), 320px)` at `900–1099px`, and use `var(--side-track)` for the right column track and `.col-edge-side` positioning. | Keeps the right edge tab aligned to the divider at all desktop widths and preserves thread `593edb26ba91`'s `--side-w` right-sidebar resize clamp. | review-round-1 |
-| 6 | Place `.col-edge` at `z-index: 10` (above `.thread-head` at `9` and `.col-main`, below `.col-list`/`.col-side` and their child resize handles at `11`), offset the open `.col-toggle` button 4px onto the `.col-main` side of the divider (`left: 4px` / `right: 4px` inside an 8px `.col-edge` strip starting at `--list-track` / `--side-track`, intentionally shifted 4px from the mockup's centered pill so the full 8px resize handle and sidebar scrollbars stay unobstructed), and place `.col-edge-list` before `.col-list` and `.col-edge-side` before `.col-side` in DOM order. | Prevents any stacking-context interception of resize drags or sidebar scrollbars, guarantees gap-free hover handoff from the resize handle to the button, gives both dividers symmetric full-height hover reveal, and preserves logical keyboard Tab order. | review-round-2 |
+| 6 | Place `.col-edge` at `z-index: 10` (above `.thread-head` at `9` and `.col-main`, below `.col-list`/`.col-side` and their child resize handles at `11`), offset the open `.col-toggle` button 4px past the divider onto the `.col-main` side (`left: 4px` / `right: 4px` inside an 8px `.col-edge` strip starting at `--list-track` / `--side-track`, placing the 17px button's near edge at `track + 4px` — ~13px off the mockup's divider-centered position — so the full 8px resize handle and sidebar scrollbars stay unobstructed), and place `.col-edge-list` before `.col-list` and `.col-edge-side` before `.col-side` in DOM order. | Prevents any stacking-context interception of resize drags or sidebar scrollbars, guarantees gap-free hover handoff from the resize handle to the button, gives both dividers symmetric full-height hover reveal, and preserves logical keyboard Tab order. | review-round-2 |
 
 ## Spec
 
@@ -39,6 +39,22 @@ get buried as this file grows.
 ### Overview
 
 Replace the thread page's bordered `«` / `»` sidebar collapse buttons and 44px collapsed rails on wide screens (`>= 900px`) with hover-only slim chevron tabs along the vertical divider edges (and along the outer viewport edges when collapsed). Collapsing a sidebar hides it completely (`0px` column, full width for the chat).
+
+```mermaid
+flowchart LR
+  subgraph Layers["Desktop z-index layers (>= 900px)"]
+    Main[".col-main & .thread-head (z: 9)"]
+    Edge[".col-edge strips & .col-toggle (z: 10)"]
+    Side[".col-list / .col-side & resize handles (z: 11)"]
+  end
+  Rest["At rest (opacity: 0, pointer-events: none)"]
+  Reveal["Revealed (opacity: 1, pointer-events: auto)"]
+  Drag["Resize drag (body.col-resizing -> opacity: 0)"]
+  Rest -->|"hover divider/edge, :focus-visible, or touch tap"| Reveal
+  Reveal -->|"pointer leaves / blur / toggle"| Rest
+  Reveal -->|"drag resize handle"| Drag
+  Drag -->|"pointer up"| Rest
+```
 
 ### 1. Markup (`viewer/pages/thread.html`)
 
@@ -83,7 +99,7 @@ Replace the thread page's bordered `«` / `»` sidebar collapse buttons and 44px
     - `grid-template-columns: minmax(0, 1fr);`
   - **Assistant / project-lead threads** (`body.assistant-thread`):
     - `.col-side` remains hidden; `.col-edge-side { display: none; }`.
-    - `body.assistant-thread .shell.on-thread.list-collapsed` uses `grid-template-columns: minmax(0, 1fr);`.
+    - Both `body.assistant-thread .shell.on-thread.list-collapsed` and `body.assistant-thread .shell.on-thread.list-collapsed.side-collapsed` use `grid-template-columns: minmax(0, 1fr);` (removing the old `44px minmax(0, 1fr)` rule on both selectors).
   - **Aside open** (`body.aside-open`):
     - `.col-side` stays visible even if `.side-collapsed` is on `.shell`; `body.aside-open .col-edge-side { display: none; }`.
     - `body.aside-open .shell.on-thread.list-collapsed` still collapses `.col-list` and uses `grid-template-columns: minmax(0, 1fr) var(--side-track);`.
@@ -119,10 +135,11 @@ Replace the thread page's bordered `«` / `»` sidebar collapse buttons and 44px
     - Revealed (`opacity: 1; pointer-events: auto;`) ONLY on:
       - `.col-edge:hover .col-toggle`
       - `.col-edge .col-toggle:focus-visible` (never `:focus-within`, so mouse clicks do not leave the tab stuck visible after the pointer leaves)
+      - `.col-edge.touch-reveal .col-toggle` (for touch taps on mixed-input devices whose primary pointer can hover)
       - `.shell.on-thread:has(.col-list-resize:hover) .col-edge-list .col-toggle`
       - `.shell.on-thread:has(.col-side-resize:hover) .col-edge-side .col-toggle`
     - No-hover / coarse-pointer fallback (`@media (min-width: 900px) and (hover: none)`): `.col-edge .col-toggle { opacity: 0.7; pointer-events: auto; }`.
-    - **Drag suppression (placed last, beating every reveal rule including `:has(...)`, `:focus-visible`, and `@media (hover: none)`):**
+    - **Drag suppression (placed last, beating every reveal rule including `:has(...)`, `:focus-visible`, `.touch-reveal`, and `@media (hover: none)`):**
       - `body.col-resizing .shell.on-thread .col-edge { pointer-events: none; }`
       - `body.col-resizing .shell.on-thread .col-edge .col-toggle, body.col-resizing .shell.on-thread:has(.col-list-resize:hover) .col-edge-list .col-toggle, body.col-resizing .shell.on-thread:has(.col-side-resize:hover) .col-edge-side .col-toggle { opacity: 0; pointer-events: none; }`
 
@@ -132,6 +149,7 @@ Replace the thread page's bordered `«` / `»` sidebar collapse buttons and 44px
   - Keep toggling `list-collapsed` / `side-collapsed` on `.shell`, `aria-expanded`, `title`, `aria-label`, and `localStorage` keys `wheelchair.listCollapsed` / `wheelchair.sideCollapsed` (`'1'` / `'0'`).
   - Remove `btn.textContent = shut ? shutGlyph : openGlyph;` so the button's inline SVG chevron is preserved.
   - When expanding a sidebar on click (`!next`), call `window.dispatchEvent(new Event('resize'))` so any sidebar resize separator (`.col-list-resize` in `threads.js` and `.col-side-resize` if present) immediately resyncs its `aria-valuenow` / `aria-valuemax` if the viewport crossed a breakpoint while collapsed.
+  - On mixed-input devices (touchscreen laptops where `@media (hover: none)` does not match): listen for `pointerdown` (`e.pointerType === 'touch'`) on `.col-edge` (when the tap did not hit `.col-toggle` directly) to add `.touch-reveal` on that `.col-edge`, and clear `.touch-reveal` on any outside `pointerdown` or after clicking `.col-toggle`.
 
 ### 5. User guide (`docs/guide/`)
 
@@ -145,13 +163,13 @@ Update `viewer/test/app-ui.spec.js` (which runs in both Chromium and Firefox per
 - In the desktop layout test (`viewer/test/app-ui.spec.js:43`) and resize tests (`lines 204–206`, plus any merged `593edb26ba91` right-resize collapse test):
   - Remove the old `#new-toggle` / `#list-collapse` vertical-center alignment assertion (`lines 61-63`) and replace it with divider-edge geometry assertions (e.g., `#list-collapse` sits immediately right of `.col-list`'s divider, `#side-collapse` sits immediately left of `.col-side`'s divider).
   - Locate `#list-collapse` and `#side-collapse` on the page (not inside `.col-list` or `.col-side`; also migrate any `side.locator('#side-collapse')` calls if `593edb26ba91` has merged before implementation).
-  - Because `.col-toggle` has `pointer-events: none` at rest, update every mouse collapse and reopen step (`lines 64`, `68`, `204–206`, and any merged Files-resize collapse calls) to reveal the tab first by hovering its current divider or viewport edge (`.col-list-resize` / `.col-edge-list` when open, `.col-edge-list` when collapsed; `.col-side-resize` / `.col-edge-side` when open, `.col-edge-side` when collapsed) and then clicking `#list-collapse` or `#side-collapse` via real pointer movement/click (verifying the mouse handoff from divider to tab actually works).
+  - Because `.col-toggle` has `pointer-events: none` at rest, update every mouse collapse and reopen step (`lines 64`, `68`, `204–206`, and any merged Files-resize collapse calls) to reveal the tab first by hovering its current divider or viewport edge (when open on the left: `.col-list-resize` or the exposed outer 4px of `.col-edge-list`; when open on the right: `.col-side-resize` if present or the exposed outer 4px of `.col-edge-side`, falling back to `.col-edge-side` when `.col-side-resize` is absent; when collapsed: `.col-edge-list` / `.col-edge-side` at the viewport edge) and then clicking `#list-collapse` or `#side-collapse` via real pointer movement/click (verifying the mouse handoff from divider to tab actually works).
 - Add/extend assertions in `viewer/test/app-ui.spec.js` covering:
-  1. **Hover-only, mouse handoff & keyboard reveal:** At rest both `#list-collapse` and `#side-collapse` have computed `opacity: '0'`. Hovering `.col-list-resize` / `.col-edge-side` reveals the corresponding tab (`opacity: '1'`), moving the mouse from the divider onto the tab keeps it visible (`opacity: '1'`) and clickable, and after clicking `#list-collapse` or `#side-collapse` and moving the pointer away, the tab fades back to `opacity: '0'`. Tabbing via keyboard to `#list-collapse` (confirming logical Tab order before `#new-toggle` / list rows) reveals it (`:focus-visible`, `opacity: '1'`) and pressing Enter/Space toggles collapse.
+  1. **Hover-only, mouse handoff & keyboard reveal:** At rest both `#list-collapse` and `#side-collapse` have computed `opacity: '0'`. Hovering `.col-list-resize` on the left and `.col-side-resize` (if present, else `.col-edge-side`) on the right reveals the corresponding tab (`opacity: '1'`), moving the mouse from the divider onto the tab keeps it visible (`opacity: '1'`) and clickable, and after clicking `#list-collapse` or `#side-collapse` and moving the pointer away, the tab fades back to `opacity: '0'`. Tabbing via keyboard to `#list-collapse` (confirming logical Tab order before `#new-toggle` / list rows) reveals it (`:focus-visible`, `opacity: '1'`) and pressing Enter/Space toggles collapse.
   2. **Resize-handle coexistence & drag suppression:** Starting a resize drag on `.col-list-resize` inside the tab's vertical band (`top + 105px`) resizes `.col-list` cleanly (proving `.col-edge` does not intercept pointer events on the resize handle), and while the pointer is down (`body.col-resizing`), `#list-collapse` has computed `opacity: '0'`.
   3. **Full 0px collapse & persistence:** Clicking `#list-collapse` hides `.col-list` and `.col-list-resize`, persists `wheelchair.listCollapsed = '1'` across reload, and collapsing -> resizing viewport `1280 → 1099 → 1280` -> reopening restores the saved width AND resyncs `.col-list-resize`'s `aria-valuenow` (not `0`). Clicking `#side-collapse` hides `.col-side`, persists `wheelchair.sideCollapsed = '1'` across reload, and collapsing both gives `.col-main` full width with `noSideScroll`.
   4. **`--side-track` / `--side-w` alignment:** Setting `--side-w` to a non-default width (e.g., `360px` at `1280×800`, and clamped at `1099×800`) keeps `#side-collapse` aligned to `.col-side`'s divider, including after collapse and reopen.
-  5. **Aside, special threads, and floating assistant (in Firefox-covered `app-ui.spec.js`):** With saved `sideCollapsed = '1'`, opening an aside shows `.col-side` and hides `.col-edge-side`, and closing the aside restores the collapsed right track; on an assistant / project-lead thread (`body.assistant-thread`), `.col-edge-side` is hidden and `#list-collapse` expands `.col-main` to full width; with Files collapsed, the floating assistant button (when offered) stays visible and clickable without overlap.
+  5. **Aside, special threads, and floating assistant (in Firefox-covered `app-ui.spec.js`):** With saved `sideCollapsed = '1'`, opening an aside shows `.col-side` and hides `.col-edge-side`, and closing the aside restores the collapsed right track; on an assistant / project-lead thread (`body.assistant-thread`), `.col-edge-side` is hidden and `#list-collapse` expands `.col-main` to full width (including when both `listCollapsed` and `sideCollapsed` are saved as `'1'`); with Files collapsed, the floating assistant button (when offered) stays visible and clickable without overlap.
   6. **Phone viewport (`390×844`):** Both `.col-edge-list` and `.col-edge-side` are hidden.
 
 **Validation commands:**
@@ -218,7 +236,7 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/
 
 ### Round 3 — 2026-12-02
 
-**Lanes:** *(pending)*
+**Lanes:** Claude / `claude-opus-5-5` (intent); GPT / `gpt-6.2-sol` (mechanics); cross-family: yes.
 
 **Changed since Round 2:**
 - Raised `.col-list, .col-side` to `z-index: 11` in `app.css` and lowered `.col-edge` to `z-index: 10` in `thread.css` (above `.thread-head` at `9`, strictly below the sidebar stacking contexts and their child resize handles).
@@ -228,6 +246,10 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Spec §2 did not explicitly name `body.assistant-thread .shell.on-thread.list-collapsed.side-collapsed` (at `thread.css:576`) alongside `.list-collapsed` | upheld | Named both selectors in Spec §2 as `grid-template-columns: minmax(0, 1fr)` and added the both-collapsed assistant-thread case to Spec §6 item 5 |
+| mechanics | minor | Right-divider hover test targeting `.col-edge-side` midpoint can be intercepted by `.col-side-resize` once merged | upheld | Specified hovering `.col-side-resize` when present (or the exposed outer 4px of `.col-edge-side`), falling back to `.col-edge-side` when absent |
+| mechanics | minor | Touchscreen laptops with hover-capable primary pointers never match `@media (hover: none)`, leaving touch users without a tap-to-reveal path | upheld | Added `.touch-reveal` class toggled on `pointerdown` (`pointerType === 'touch'`) on `.col-edge` in Spec §3 & §4 (cleared on outside tap or toggle) |
+| mechanics | minor | Decision Log #6 called the offset a 4px shift from the mockup rather than 4px past the divider (~13px off the mockup's centered pill) | upheld | Clarified Decision Log #6 to reference the divider (`track + 4px`, ~13px off the mockup's divider-centered position) |
 
 ## Prior Work
 
@@ -243,6 +265,7 @@ npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/
 
 - 2026-12-02: Confirmed IDEA.md (mode: thorough), created PLAN.md, started designer for three sidebar collapse options, messaged `wc-593edb26ba91-lead` about right-sidebar overlap, and asked Collin about overlap with `e082234c5c05`.
 - 2026-12-02: `wc-593edb26ba91-lead` replied that its fix is verified and running its pre-push full suite; it adds `--side-track` on `.shell`, `.col-side-resize` inside `.col-side` (hidden by `.side-collapsed`), and hooks `#side-collapse` click for `syncAria()`. Ensure our Spec stays compatible with `--side-track`, `.col-side-resize`, and `#side-collapse`.
-- 2026-12-02: Collin chose Option B with hover-only edge tabs and confirmed `mockup-option-b-hover-tabs.html`. Stopped designer, completed pre-review overlap check (no new overlaps), finalized Spec, and moved PLAN.md to `status: ready-for-review`.
+- 2026-12-02: Collin chose Option B with hover-only edge tabs and confirmed `mockup-option-b-hover-tabs.html`. Stopped designer, completed pre-review overlap check (no new overlaps), finalized Spec, and moved PLAN.md to `status: approved`.
 - 2026-12-02: Triaged Round 1 (14 findings across intent & mechanics; all 14 upheld and fixed in Spec), updated PLAN.md, and launched Round 2 reviewers.
 - 2026-12-02: Triaged Round 2 (5 findings across intent & mechanics; all 5 upheld and fixed in Spec: z-index stacking context fix, gap-free divider-to-tab hover handoff, mockup `top: 105px` + Decision Log #6 offset note, hover-before-click test migration, full guide `Source:` upkeep), updated PLAN.md, and launched Round 3 reviewers.
+- 2026-12-02: Round 3 clean (0 blocking, 0 major; 4 minor findings all upheld and resolved). Added Spec Mermaid diagram, set `status: approved`, verified Ready check (`wc.js session list` ok, `codex/preflight.sh` fresh 37h remaining), and posted approval card.
