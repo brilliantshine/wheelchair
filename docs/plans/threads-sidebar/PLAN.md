@@ -21,9 +21,9 @@ Log and is deleted from here.
 - **Recommendation:** Keep the plan as it is — we do not change how statuses are computed, and filtering on the displayed status string stays compatible with unified statuses.
 
 ### Q2: Overlap with b340ee33eef1 (Sidebar collapse buttons): left sidebar header in `viewer/pages/thread.html` and `viewer/pages/app.css`
-- **Context:** Active thread `b340ee33eef1` ("Sidebar collapse buttons") is replacing the `«` and `»` buttons that collapse the left thread list and right files sidebar on `thread.html` (`#list-collapse` in `.list-head`). Our feature adds search and sort controls inside `.col-list` (in both `threads.html` and `thread.html`) and styles in `viewer/pages/app.css`.
-- **Options:** Keep the plan as it is (leave `#list-collapse` and `.list-head` untouched and place our search/sort toolbar below `.list-head`), or coordinate/defer `.col-list` header layout changes.
-- **Recommendation:** Keep the plan as it is — placing our search and sort controls in a separate toolbar below `.list-head` avoids touching the collapse button.
+- **Context:** Active thread `b340ee33eef1` ("Sidebar collapse buttons") is replacing `#list-collapse` and `#side-collapse` on the thread page (`viewer/pages/thread.html`, `thread.css`, `thread.js`). Depending on mockups, `#list-collapse` may move out of `.list-head` and `.shell.on-thread.list-collapsed` may change from a 44px rail to 0px; they do not plan to touch the list items, a toolbar below `.list-head`, or `viewer/pages/threads.html`. Our feature adds a search/sort toolbar below `.list-head` in `threads.html` and `thread.html` (hidden when `.list-collapsed` is active).
+- **Options:** Keep the plan as it is (leave `#list-collapse` and `.list-head` untouched, place our search/sort toolbar below `.list-head`, and hide it cleanly under `.list-collapsed`), or leave desktop thread-page sidebar changes out for a follow-up.
+- **Recommendation:** Keep the plan as it is — keeping our toolbar below `.list-head` and out of `#list-collapse` avoids conflicts regardless of which collapse-button design Collin picks.
 
 ### Q3: Should all three sort options keep threads grouped by project?
 - **Context:** Today threads are grouped by project, with groups ordered by their most recently used thread (`user_at || created_at`). With the new Sort control (`Last user turn`, `Creation date`, `Project name`), keeping project groups in all three modes means collapsible projects always work. Alternatively, `Last user turn` or `Creation date` could flatten the list into one ungrouped list.
