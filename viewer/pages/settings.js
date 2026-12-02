@@ -1373,17 +1373,17 @@
     expiry.addEventListener('change', async () => {
       if (commandExpirySaving) return;
       const nextValue = Number(expiry.value);
-      commandExpirySaving = true; commandExpiryPendingValue = nextValue; expiry.disabled = true;
-      const row = expiry.closest('.row-line');
+      let errMsg = '';
+      commandExpirySaving = true;
+      commandExpiryPendingValue = nextValue; expiry.disabled = true;
       try {
         const result = await api('/settings/preferences', { method: 'PUT', body: { command_expiry_minutes: nextValue } });
         data.command_expiry_minutes = result.command_expiry_minutes;
         markRendered('thread-view');
-        inlineErr(row, '');
         setNote('Saved', false);
       } catch (error) {
-        inlineErr(row, error.message); setNote('', false);
-      } finally { finishCommandExpirySave(expiry); }
+        errMsg = error.message; setNote('', false);
+      } finally { finishCommandExpirySave(expiry, errMsg); }
     });
     const view = group('models', 'thread-view', 'Threads', rows(
       h('div', { class: 'row-line' },
@@ -3968,12 +3968,14 @@
 
   var commandExpirySaving = false;
   var commandExpiryPendingValue = null;
-  function finishCommandExpirySave(expiry) {
+  function finishCommandExpirySave(expiry, errMsg) {
     commandExpirySaving = false;
     commandExpiryPendingValue = null;
     const liveSelect = document.querySelector('select[aria-label="Command card expiry"]');
-    if (liveSelect) { liveSelect.value = String(data.command_expiry_minutes); liveSelect.disabled = false; }
-    expiry.value = String(data.command_expiry_minutes);
-    expiry.disabled = false;
+    const active = liveSelect || expiry;
+    active.value = String(data.command_expiry_minutes);
+    active.disabled = false;
+    if (liveSelect && liveSelect !== expiry) { expiry.value = String(data.command_expiry_minutes); expiry.disabled = false; }
+    inlineErr(active.closest('.row-line'), errMsg || '');
   }
 })();

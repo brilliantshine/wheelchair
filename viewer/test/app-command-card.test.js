@@ -334,7 +334,12 @@ test('press expires all actions and withdrawn ordering is preserved', async () =
     await assert.rejects(hub.press(t.id, id, { action }), e => e.status === 409 && e.message === 'this command is no longer waiting');
     assert.equal((await hub.thread(t.id)).cards.find(x => x.id === id).state, 'expired');
   }
-  let saved = await hub.thread(t.id); let target = saved.cards.find(x => x.id === id); target.state = 'declined'; target.retracted_at = 'now'; saved.archived = true; await hub.save(saved);
+  let saved = await hub.thread(t.id); let target = saved.cards.find(x => x.id === id);
+  target.state = 'waiting'; target.created_at = new Date().toISOString(); await hub.save(saved);
+  assert.equal((await card(c, t.id, t.sessions[0].name, { kind: 'retract', card: id, note: 'No longer needed' })).status, 202);
+  saved = await hub.thread(t.id); target = saved.cards.find(x => x.id === id);
+  assert.equal(target.state, 'declined'); assert.ok(target.retracted_at);
+  saved.archived = true; await hub.save(saved);
   await assert.rejects(hub.press(t.id, id, { action: 'run' }, 'assistant'), e => e.status === 409 && e.message === 'thread is archived');
   saved.archived = false; await hub.save(saved);
   await assert.rejects(hub.press(t.id, id, { action: 'run' }, 'assistant'), e => e.status === 403 && e.message === 'a command to run needs you');
