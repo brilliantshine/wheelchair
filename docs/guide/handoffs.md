@@ -24,7 +24,7 @@ Source: `viewer/pages/new.js:917`, `viewer/pages/new.js:923`, `viewer/pages/new.
 
 It means that part is not owned by this app on this machine. Its package link stays visible, but the coordinator cannot act on it here. The hub checks GitHub and counts the part as finished once its pull request merges. Parts on another machine do not prevent you from archiving the coordinator.
 
-Source: `viewer/app/packages.js:12`, `viewer/app/packages.js:31`, `viewer/app/packages.js:79`, `viewer/pages/threads.js:117`, `viewer/pages/threads.js:118`, `viewer/app/threads.js:272`, `viewer/app/threads.js:732`, `viewer/app/threads.js:740`
+Source: `viewer/app/packages.js:12`, `viewer/app/packages.js:31`, `viewer/app/packages.js:79`, `viewer/pages/threads.js:118`, `viewer/pages/threads.js:119`, `viewer/app/threads.js:272`, `viewer/app/threads.js:748`, `viewer/app/threads.js:756`
 
 ### What if I already have the thread?
 
@@ -36,7 +36,7 @@ Source: `viewer/app/handoff-import.js:52`, `viewer/app/handoff-import.js:58`, `v
 
 Yes, if nobody has picked it up. The original is marked handed off and frozen, so work cannot continue there; you can download its file again or press **Undo hand-off** to continue.
 
-Source: `viewer/app/handoff.js:124`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:269`, `viewer/app/handoff-ops.js:67`, `viewer/pages/thread.js:522`
+Source: `viewer/app/handoff.js:124`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:269`, `viewer/app/handoff-ops.js:67`, `viewer/pages/thread.js:526`
 
 ### What is the claim commit?
 
