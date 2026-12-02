@@ -1,6 +1,6 @@
 ---
 slug: command-card-stop
-status: verifying
+status: done
 created: 2026-12-02
 ---
 
@@ -341,3 +341,4 @@ flowchart TD
 - 2026-12-02 — Choice: T4, machine/API.md: Placed the POST /v1/commands/cancel row before POST /v1/archive because machine/API.md has no existing start/decline rows.
 - 2026-12-02 — Choice: T4, docs/guide/*.md: For replaced blocks in the difflib Source remap, selected the most similar new line using difflib.SequenceMatcher while mapping equal blocks exactly.
 - 2026-12-02 — T4 accepted (band: scout): protocol rules, viewer/machine API docs, docs/guide/sudo.md, and scripted difflib Source line-number remap across 7 docs/guide/*.md files.
+- 2026-12-02: Build verified (cross-family verifier PASS with 0 gaps; pre-push full run passed with 3 pre-existing baseline viewer-browser failures confirmed on main); set `status: done`.
