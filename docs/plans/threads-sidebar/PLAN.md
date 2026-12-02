@@ -1,6 +1,6 @@
 ---
 slug: threads-sidebar
-status: implementing
+status: verifying
 created: 2026-12-02
 ---
 
@@ -291,7 +291,7 @@ npm --prefix viewer run test:browser -- test/app-packages.spec.js test/app-proje
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Implement sidebar toolbar (`#list-controls`), collapsible project groups, search filtering, sorting, persistence, and CSS styling matching mockups (§1–§6) | `viewer/pages/threads.html`, `viewer/pages/thread.html`, `viewer/pages/threads.js`, `viewer/pages/app.css` | standard (`gpt / gpt-6.1-terra`) | `wc-e082234c5c05-worker` | `node --test machine/test/name-guard.test.js`; `npm --prefix viewer run test:browser -- test/app-threads.spec.js test/app-packages.spec.js test/app-project-lead.spec.js test/app-multi-repo.spec.js test/app-ui.spec.js test/app-assistant.spec.js` | done |
-| T2 | Add Playwright browser tests in `viewer/test/app-threads.spec.js` covering collapse, persistence, storage sync, search, package search, poll stability, sorting, desktop/mobile (§8) | `viewer/test/app-threads.spec.js` | standard (`gpt / gpt-6.1-terra`) | `wc-e082234c5c05-worker-2` | `npm --prefix viewer run test:browser -- test/app-threads.spec.js test/app-packages.spec.js test/app-project-lead.spec.js test/app-multi-repo.spec.js test/app-ui.spec.js test/app-assistant.spec.js` | in_progress |
+| T2 | Add Playwright browser tests in `viewer/test/app-threads.spec.js` covering collapse, persistence, storage sync, search, package search, poll stability, sorting, desktop/mobile (§8) | `viewer/test/app-threads.spec.js` | standard (`gpt / gpt-6.1-terra`) | `wc-e082234c5c05-worker-2` | `npm --prefix viewer run test:browser -- test/app-threads.spec.js test/app-packages.spec.js test/app-project-lead.spec.js test/app-multi-repo.spec.js test/app-ui.spec.js test/app-assistant.spec.js` | done |
 | T3 | Update user guide Q&A and script-remap shifted `Source:` line references (§7) | `docs/guide/threads.md`, `docs/guide/handoffs.md`, `docs/guide/README.md` | standard (`gpt / gpt-6.1-terra`) | `wc-e082234c5c05-worker-3` | verify all `Source:` line references match files | done |
 
 ## Log
@@ -306,3 +306,5 @@ npm --prefix viewer run test:browser -- test/app-packages.spec.js test/app-proje
 - 2026-12-02 — Choice: T3, `docs/guide/handoffs.md`: mapped refactored package status citations from `threads.js:117-118` to `threads.js:135-136` using longest matching status expression in `packageItemStatus`.
 - 2026-12-02 — Choice: T3, `docs/guide/threads.md` / `docs/guide/README.md`: placed the new Q&A entry between `How do I find my way around the app?` and `Does the thread list remember collapsed packages?`, split into three paragraphs, and included `viewer/app/views.js:35` in `Source:` for archived stage exclusion.
 - 2026-12-02 — T3 accepted (band: scout): verified all shifted `Source:` line references (`threads.md`, `handoffs.md`, plus `viewer/app/views.js:35`) and `README.md` anchor match; merged `wc-e082234c5c05-w3`.
+- 2026-12-02 — Choice: T2, `viewer/test/app-threads.spec.js`: added local helpers (`openList`, `group`, `make`, `stage`), used existing real-hub fixtures with a two-member archived package (archived + unopened member), distinct timestamps and mixed-case project names (`alpha`, `Zulu`) to separate all three sort modes, and real background poll response wait.
+- 2026-12-02 — T2 accepted (band: scout): all 7 sidebar browser tests passed in both Chromium and Firefox (14/14 in 14.1s), and related suites passed (86/86); the single failure in full `app-threads.spec.js` (`line 924`, phone double-tap card test) is confirmed pre-existing on the base commit. Merged `wc-e082234c5c05-w2`, wrote `COMPLETION.md`, and moved `status: verifying`.
