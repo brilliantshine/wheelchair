@@ -74,5 +74,7 @@ test('records a status from a fresh read under the lock', async (t) => {
   };
   const result = await features(hub);
   assert.equal(saved[0].last_status, 'done', 'the newer status wins');
-  assert.equal(result.done[0].id, 't1');
+  assert.equal(result.building[0].id, 't1');
+  assert.equal(result.building[0].plan_status, 'done');
+  assert.equal(result.done.length, 0);
 });

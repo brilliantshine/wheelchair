@@ -103,7 +103,7 @@ test('waiting on children, asides, stage and completion', () => {
   assert.deepEqual(t.session.waiting_on, { names: ['a'], label: 'Waiting on the worker' });
   assert.deepEqual(t.asides, [{ kind: 'aside', id: 'x', number: 1, display_title: 'Side conversation 1', state: 'working' }, { kind: 'aside', id: 'y', number: 2, display_title: 'Side conversation 2', state: 'working' }, { kind: 'aside', id: 'z', number: 3, display_title: 'Side conversation 3', state: 'idle' }]);
   assert.equal(t.counts.total, 2); assert.equal(t.stage, 'building'); assert.equal(t.finished, false); assert.equal('finished_at' in t, false);
-  sessions.push(worker('b')); t = tree(sessions); assert.equal(t.stage, 'idea'); assert.deepEqual(t.session.waiting_on, { names: ['a', 'b'], label: 'Waiting on 2 agents' });
+  sessions.push(worker('b')); t = tree(sessions); assert.equal(t.stage, null); assert.deepEqual(t.session.waiting_on, { names: ['a', 'b'], label: 'Waiting on 2 agents' });
   sessions[1].live = false; sessions[1].ended_at = '2026-01-01'; sessions[2].live = false; sessions[2].ended_at = '2026-02-01';
   t = tree(sessions); assert.equal(t.session.waiting_on, null);
   sessions[0].live = false; t = tree(sessions); assert.equal(t.finished, true); assert.equal(t.finished_at, '2026-02-01');
@@ -132,9 +132,9 @@ test('agents reads stage from worktree or saved status without one', async () =>
   await fs.mkdir(path.join(dir, 'docs/plans/feature'), { recursive: true });
   await fs.writeFile(path.join(dir, 'docs/plans/feature/PLAN.md'), '---\nstatus: implementing\n---\n');
   const threads = [{ id: 'worktree', slug: 'feature', worktree: dir }, { id: 'saved', slug: 'feature', project: dir, last_status: 'verifying' }, { id: 'no-slug', last_status: 'verifying' }].map((t) => ({ ...t, title: t.id, sessions: [lead()] }));
-  const hub = { allThreads: async () => threads, machines: async () => ({}), state: { resolveMachine: async () => null, settings: async () => null } };
+  const hub = { allThreads: async () => threads, withThread: async (id, fn) => fn(), thread: async id => threads.find(t => t.id === id), save: async () => {}, machines: async () => ({}), state: { resolveMachine: async () => null, settings: async () => null } };
   const result = await require('../app/agents.js').agents(hub);
-  assert.deepEqual(Object.fromEntries(result.leads.map((t) => [t.thread_id, t.stage])), { worktree: 'building', saved: 'verifying', 'no-slug': 'idea' });
+  assert.deepEqual(Object.fromEntries(result.leads.map((t) => [t.thread_id, t.stage])), { worktree: 'building', saved: 'verifying', 'no-slug': null });
 });
 
 test('review rounds use latest fixing or clean card including replaced cards', () => {
@@ -198,4 +198,19 @@ test('archived packages with leads remain in the agents payload', () => {
   assert.deepEqual(result.map(x => x.thread_id), ['package']);
   assert.equal(result[0].archived, true);
   assert.equal(result[0].archived_at, '2026-01-02');
+});
+
+
+test('merged cards do not make the lead need the user', () => {
+  assert.equal(tree([lead()], { cards: [{ kind: 'merged' }] }).session.state, 'idle');
+  assert.equal(tree([lead()], { cards: [{ kind: 'sudo', state: 'waiting' }] }).session.state, 'needs-you');
+});
+
+test('agents expose verified and merged stages and null for unopened package items', () => {
+  const coordinator = { id: 'c', sessions: [lead()], cards: [], package: { items: [{ id: 'a', title: 'A', needs: [], thread: 'v' }, { id: 'b', title: 'B', needs: [], thread: 'm' }, { id: 'u', title: 'U', needs: [], thread: null }] } };
+  const members = ['v', 'm'].map(id => ({ id, sessions: [lead({ name: id })], cards: [] }));
+  const result = buildAgents([coordinator, ...members], { v: 'verified', m: 'merged' });
+  assert.equal(result.find(t => t.thread_id === 'v').stage, 'verified');
+  assert.equal(result.find(t => t.thread_id === 'm').stage, 'merged');
+  assert.deepEqual(result.find(t => t.thread_id === 'c').package_items.map(i => i.stage), ['verified', 'merged', null]);
 });

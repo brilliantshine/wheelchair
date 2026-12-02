@@ -26,6 +26,8 @@ async function seedThreads(context) {
     ['build-one', 'implementing', 'hub'],
     ['verify-one', 'verifying', 'hub'],
     ['done-one', 'done', 'node-2'],
+    ['verified-one', 'done', 'hub'],
+    ['merged-one', 'done', 'hub'],
   ];
   const made = {};
   for (const [slug, status, machine] of features) {
@@ -38,6 +40,11 @@ async function seedThreads(context) {
     const file = path.join(context.state, 'threads', `${thread.id}.json`);
     const stored = JSON.parse(await fs.readFile(file, 'utf8'));
     Object.assign(stored, { worktree, slug });
+    if (slug === 'verified-one') stored.cards.push({ kind: 'progress', stage: 'verify', phase: 'clean', at: '2026-01-01T00:00:00Z' });
+    if (slug === 'done-one' || slug === 'merged-one') {
+      stored.cards.push({ kind: 'done', title: 'Done', head: 'a'.repeat(40), pr_url: 'https://github.com/o/r/pull/1', at: '2026-01-01T00:00:00Z' });
+      if (slug === 'merged-one') stored.cards.push({ kind: 'merged', pr_url: 'https://github.com/o/r/pull/1', at: '2026-01-02T00:00:00Z' });
+    }
     await fs.writeFile(file, JSON.stringify(stored));
     made[slug] = stored;
   }

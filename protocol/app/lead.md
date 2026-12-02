@@ -107,7 +107,7 @@ the only memory you have.
 
 Every verifier brief you write outside a planned build (small fix, after-done fix or repair) adds the commands the law requires for the areas that fix touches; see `repo-law.md`.
 
-The step-1 small-fix verifier and step-9 after-done verifier post no progress line (for a small fix the lead posts it, step 1).
+The step-1 small-fix verifier and step-9 after-done verifier post no progress line (the lead posts it for a small fix in step 1 and an after-done fix in step 9).
 
 **Gaps from your own verifiers** (small fix, after-done, repair): a `VERDICT: BLOCKED` report
 is handled as below, never judged. For a FAIL report, judge every GAP line by `realism.md`
@@ -603,8 +603,13 @@ When the user reports a problem, first run `gh pr view --json state`:
 - `MERGED`: the fix becomes a stub (a `stub` card, `depends_on_parent: true`).
 - `CLOSED`: say the pull request was closed and change nothing, unless they ask for a stub.
 - `OPEN`: fix it yourself, whatever the size, in this worktree and branch. Never start a
-  sub-lead after `done`: the status stays `done`. If the fix would need parallel workers,
-  say so in a `question` card offering a stub instead. Otherwise:
+  sub-lead after `done`. If the fix would need parallel workers,
+  say so in a `question` card offering a stub instead. Otherwise, post `progress` with
+  `stage: build`, `done: 0`, `total: 1`, `machines: []` and `choice_waiting: false`
+  when starting. When the verifier starts, post `stage: verify`, `pass: <attempt>`,
+  `phase: checking`, with `machines: []` and `choice_waiting: false`; post `phase: clean`
+  once the verifier and any required full run pass. Retract the active `progress` if the
+  fix is dropped or reverted, handed off to a stub, or ends without a new `done` card.
   1. Commit the fix (`wc.js git commit`, exact paths).
   2. Read `review_families` and the lead's provider in `sessions` from `session list`.
      Start a verifier on that commit with `--not-provider <the provider the lead runs on>`
@@ -760,13 +765,21 @@ A multi-repo `verified: true` on `full`, or `verification: "quick"` on `quick`, 
 
 Before running `pr-wait.py`, read `pr_ci_wait` from `wc.js session list`. Use its `mode` in the commands below. If `pr_ci_wait` is absent on an older hub, omit the new flags so the script keeps its default five-minute wait.
 
-In steps 0–8, run `python3 <root>/viewer/app/pr-wait.py --no-checks-wait <mode> --repo-dir <workspace-root> [--ci-seen-repos <a,b>] <window-start-unix-seconds> <pr-url-1>@<pushed-commit-1>@<alias-1> ...` in the foreground, including `--ci-seen-repos` when `pr_ci_wait.ci_seen_repos` is non-empty. It polls the set on one 30-minute window, at most ten minutes per invocation; reset the window whenever a push in any repo adds commits. Ready means all are ready or merged at their pushed commits: post `done` with ordered `prs`. Any `CLOSED` PR ends the wait without `done`; say which closed. Repair conflicts, behind or failed checks in the affected alias, re-verify and run that repo’s full run if required, then push and resume.
+In steps 0–8, run `python3 <root>/viewer/app/pr-wait.py --no-checks-wait <mode> --repo-dir <workspace-root> [--ci-seen-repos <a,b>] <window-start-unix-seconds> <pr-url-1>@<pushed-commit-1>@<alias-1> ...` in the foreground, including `--ci-seen-repos` when `pr_ci_wait.ci_seen_repos` is non-empty. It polls the set on one 30-minute window, at most ten minutes per invocation; reset the window whenever a push in any repo adds commits. Ready means all are ready or merged at their pushed commits: post `done` with ordered `prs`. Any `CLOSED` PR ends the wait without `done`; say which closed. If a prior accepted `done` exists, retract the newer `progress` card. Repair conflicts, behind or failed checks in the affected alias, re-verify and run that repo’s full run if required, then push and resume.
 
-When a PR merged at another commit, fetch its `origin pull/<n>/head` and test whether the pushed commit is an ancestor of the merged head. On exit 0, adopt the merged head for that alias, fast-forward its workspace checkout with `wc.js git merge --repo <alias> --ff-only <merged>`, and continue waiting. On exit 1, post an independent `stub` with the missed `<alias>:<sha>` commits; if siblings remain `OPEN`, also post a `needs` card listing them, and end the wait. A fetch failure or other exit takes the existing lookup-failure path.
+When a PR merged at another commit, fetch its `origin pull/<n>/head` and test whether the pushed commit is an ancestor of the merged head. On exit 0, adopt the merged head for that alias, fast-forward its workspace checkout with `wc.js git merge --repo <alias> --ff-only <merged>`, and continue waiting. On exit 1, post an independent `stub` with the missed `<alias>:<sha>` commits; if siblings remain `OPEN`, also post a `needs` card listing them, and end the wait. If an accepted `done` already exists and this after-done fix ends without a new `done`, retract the newer `progress` card; on a pre-done planned build, keep it. A fetch failure or other exit takes the existing lookup-failure path.
 
-For PR readiness restart recovery, first check `git -C <alias> status --untracked-files=no` across every member, abort unfinished merges, and stop and ask the user if any tracked edits remain. Fetch every member. If accepted `done` exists, every `done.prs` local HEAD is an ancestor of its entry head, and omitted repos have zero commits ahead, nothing remains. Otherwise reconstruct the complete set with `gh pr list --head wc/<thread-id> --state all` in each member. If a changed member lacks a PR, stop and ask. If every changed or PR-bearing repo’s PR is `CLOSED`, nothing remains; if some are `CLOSED` and others `OPEN` or `MERGED`, stop and ask. With no `CLOSED`, if every changed or PR-bearing repo has an `OPEN` or `MERGED` PR matching its local tip, resume waiting or post `done`; otherwise ask the user.
+For PR readiness restart recovery, first check `git -C <alias> status --untracked-files=no` across every member, abort unfinished merges, and stop and ask the user if any tracked edits remain. Fetch every member. If accepted `done` exists, every `done.prs` local HEAD is an ancestor of its entry head, and omitted repos have zero commits ahead, nothing remains. Otherwise reconstruct the complete set with `gh pr list --head wc/<thread-id> --state all` in each member. If a changed member lacks a PR, stop and ask. If every changed or PR-bearing repo’s PR is `CLOSED`, nothing remains; if some are `CLOSED` and others `OPEN` or `MERGED`, stop and ask. With no `CLOSED`, if every changed or PR-bearing repo has an `OPEN` or `MERGED` PR matching its local tip, resume waiting or post `done`; otherwise ask the user. When nothing remains because an accepted `done` covers the local tips, or all PRs are `CLOSED` after an accepted `done`, retract any open `progress` newer than that `done`.
 
 See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
+
+For single-PR and multi-repo repairs, immediately when beginning a repair for conflicts,
+behind, a failed check or a non-fast-forward head change, post `progress` with
+`stage: build`, `done: 0`, `total: 1`, `machines: []` and `choice_waiting: false`.
+For `full` or `quick`, when starting the repair verifier post `stage: verify`,
+`pass: <attempt>`, `phase: checking`, `machines: []` and `choice_waiting: false`;
+post `phase: clean` only after the verifier and any required post-verifier full run pass.
+Never post `verify/clean` in `skip` mode: leave progress at `build` until `done` is accepted.
 
 0. **Windows.** Start a new 30-minute window whenever a push of yours that adds commits succeeds (the first
    push, a repair, a re-verified merge or a recovered rejected push). Someone else's
@@ -815,9 +828,11 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
    merged head, retrying as above. Exit 1 means the fix missed the merge: post a `stub`
    with `depends_on_parent: true`, the fix's own commits (not merge commits), and a summary
    saying it missed the merged PR, unless a stub already lists those commits. No `done`;
-   the stub ends the wait. A failed fetch or any other exit → the `needs` card in 8 saying
+   the stub ends the wait. If a prior accepted `done` exists, retract the newer `progress`
+   card; on a pre-done planned build, keep it. A failed fetch or any other exit → the `needs` card in 8 saying
    the merge could not be matched to the work, never a stub for a lookup failure.
-5. **Closed:** say so in a reply and change nothing. The wait ends without a `needs` card.
+5. **Closed:** say so in a reply. If a prior accepted `done` exists and no new `done`
+   will be posted, retract the newer `progress` card. The wait ends without a `needs` card.
 6. **Head changed while open:** `wc.js git fetch`, then `wc.js git merge
    origin/wc/<thread-id>`. Resolve conflicts as in 7 and commit the resolved files. If this
    brought in only their commits (a fast-forward, with nothing of yours unpushed), the new
@@ -862,7 +877,9 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
       state and head. Your local tip is `HEAD`.
    3. Nothing to do if an accepted `done` card's `head` is your local tip or contains it
       (`git merge-base --is-ancestor HEAD <head>` exits 0), regardless of the PR head now;
-      or the latest `done` has no `head`; or the PR is `CLOSED`.
+      or the latest `done` has no `head`; or the PR is `CLOSED`. If an accepted `done`
+      covers the local tip, or the PR is `CLOSED` after an accepted `done`, retract any
+      open `progress` card newer than that `done`.
    4. If the local tip equals the PR head and no `done` names it: `OPEN` → 2 with a new
       window; `MERGED` → post `done` with that head, retrying as in 3 in a new 30-minute
       window, then the `needs` card in 8.
@@ -1072,7 +1089,7 @@ for a point or `at x=<x1>..<x2>, y=<y1>..<y2>` for a rectangle. Handle it by the
 for the stage the thread is in; whatever you pass it on to keeps its location line verbatim.
 
 If the user requests a design change during review or after approval, before Start building
-is accepted, retract any open approval card first. In one commit set `status: planning` and
+is accepted, retract any open approval card and any open `review` `progress` card first. In one commit set `status: planning` and
 re-add "Agree the mockups", stop any live reviewers of the current round and discard their
 reports (that round does not count), then start a fresh designer briefed with the current
 files and the user's words. Planning rules apply: no approval card exists or is posted while

@@ -52,11 +52,11 @@ async function recompute(hub, coordinator) {
     await notify(hub, coordinator, 'every part is merged or archived');
   } else if (!finished && coordinator.package.finished_at) { coordinator.package.finished_at = null; await hub.save(coordinator); }
 }
-async function memberEvent(hub, id, event) {
+async function memberEvent(hub, id, event, { force = false } = {}) {
   let parent;
   await hub.withThread(id, async () => {
     const member = await hub.thread(id);
-    if (!ownedHere(member) || !member.package_of || member.package_noticed?.[event]) return;
+    if (!ownedHere(member) || !member.package_of || (member.package_noticed?.[event] && !(event === 'merged' && force))) return;
     const coordinator = await hub.thread(member.package_of).catch(() => null);
     if (!ownedHere(coordinator)) return;
     member.package_noticed ||= {}; member.package_noticed[event] = new Date().toISOString();
@@ -82,12 +82,9 @@ async function dispatch(hub, input) {
   if (input.action === 'status') {
     const map = new Map(threads.map(t => [t.id, t]));
     const items = await Promise.all(itemStates(source, map).map(async i => {
-      const t = map.get(i.thread_id), progress = t?.pinned?.progress;
-      let stage = null;
-      if (t?.slug) stage = await require('./views.js').currentStatus(hub, t);
-      else if (t?.cards.some(c => c.kind === 'done' && !c.replaced)) stage = 'done';
-      else if (progress && (progress.stage || 'build') === 'build') stage = 'building';
-      else if (progress?.stage === 'verify') stage = progress.phase === 'clean' ? 'verified' : 'verifying';
+      const t = map.get(i.thread_id);
+      const planStatus = t?.slug ? await require('./views.js').currentStatus(hub, t) : null;
+      const stage = t ? require('./status.js').resolveThreadStatus(t, planStatus).key : null;
       return { ...i, stage: stage || null, lead: t?.sessions.filter(s => s.role === 'lead').at(-1)?.name || null, sessions: t?.sessions.length || 0, archived: Boolean(t?.archived) };
     }));
     return { ...source.package, items, stubs: threads.filter(t => t.parent === source.id && t.depends_on_parent).map(t => ({ id: t.id, title: t.title, opened: Boolean(t.sessions.length) })) };

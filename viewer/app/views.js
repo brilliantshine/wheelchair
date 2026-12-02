@@ -7,6 +7,8 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { special, visible } = require('./assistant.js');
+const { collectNeeds, resolveThreadStatus } = require('./status.js');
+const remotePlan = require('./remote-plan.js');
 
 const execFileAsync = promisify(execFile);
 
@@ -27,6 +29,8 @@ async function features(hub) {
     building: [],
     verifying: [],
     done: [],
+    verified: [],
+    merged: [],
     needs: [],
   };
   // Read-only snapshot: no thread lock, so a thread busy starting a session (up to a minute)
@@ -35,8 +39,8 @@ async function features(hub) {
   const threads = (await visible(hub, await hub.allThreads())).filter((thread) => !thread.archived);
   const rows = await Promise.all(threads.map(async (listed) => {
     let thread = listed;
-    const needs = [];
-    addNeeds(needs, thread);
+    const needs = collectNeeds(thread);
+    if (await remotePlan.isRemote(hub, thread)) remotePlan.refresh(hub, thread);
     if (!special(thread) && !thread.target_pr && !thread.slug && primaryRepo(thread).worktree && !await require('./remote-plan.js').isRemote(hub, thread)) {
       const names = await newPlanDirectories(primaryRepo(thread).worktree, primaryRepo(thread).default_branch || 'main');
       if (names.length === 1) { thread = structuredClone(thread); await recordSlug(hub, thread, names[0]); }
@@ -44,9 +48,10 @@ async function features(hub) {
     if (special(thread)) return { needs };
     if (thread.stub && !thread.sessions.length) return { needs };
     if (!thread.slug) return { needs };
-    const status = await currentStatus(hub, thread);
-    const group = STATUS_GROUP[status] || 'idea';
-    return { needs, group, row: { id: thread.id, project: thread.project, slug: thread.slug, status } };
+    const planStatus = await currentStatus(hub, thread);
+    const resolved = resolveThreadStatus(thread, planStatus);
+    const group = resolved.group || 'idea';
+    return { needs, group, row: { id: thread.id, project: thread.project, slug: thread.slug, status: resolved.key || 'idea', label: resolved.label || 'Idea', plan_status: planStatus || null } };
   }));
   for (const { needs, group, row } of rows) {
     output.needs.push(...needs);
@@ -117,42 +122,52 @@ async function findSlug(hub, thread) {
   if (hub.registerPlan) await hub.registerPlan(path.join(primaryRepo(thread).worktree, 'docs', 'plans', thread.slug));
 }
 
-async function readStatus(thread) {
-  if (!primaryRepo(thread).worktree || !thread.slug) return thread.last_status;
-  const file = path.join(primaryRepo(thread).worktree, 'docs', 'plans', thread.slug, 'PLAN.md');
+async function readStatus(thread, { isRemote = false } = {}) {
+  if (isRemote) return thread.last_status || null;
+  const repo = primaryRepo(thread);
+  if (thread.archived && thread.slug && thread.last_status === undefined && thread.branch) {
+    const repoPath = repo.path || thread.repo || thread.project;
+    if (!repoPath) return '';
+    const contents = await execFileAsync('git', ['-C', repoPath, 'show', `${thread.branch}:docs/plans/${thread.slug}/PLAN.md`])
+      .then(result => result.stdout).catch(() => '');
+    return contents.match(/^status:\s*([^\s#]+)/m)?.[1] || '';
+  }
+  if (!repo.worktree || !thread.slug) return thread.last_status;
+  const file = path.join(repo.worktree, 'docs', 'plans', thread.slug, 'PLAN.md');
   const contents = await fs.readFile(file, 'utf8').catch(() => '');
   return contents.match(/^status:\s*([^\s#]+)/m)?.[1] || thread.last_status;
 }
 
-// PLAN.md is the truth; last_status is the thread's cached copy. A change seen in the snapshot
-// is recorded under the lock from a fresh read of both, so an older read never overwrites a newer
-// one and an unchanged status is never saved.
+// Caller already holds the thread lock; frozen snapshots must never be mutated.
+async function readStatusLocked(hub, thread, { mutable = false } = {}) {
+  const remote = await remotePlan.isRemote(hub, thread);
+  if (!remote && !mutable && thread.archived && thread.slug && thread.last_status === undefined && thread.branch) {
+    const record = await hub.thread(thread.id);
+    const fresh = await readStatus({ ...record, slug: record.slug || thread.slug });
+    if (fresh !== record.last_status) { record.last_status = fresh; await hub.save(record); }
+    return fresh || null;
+  }
+  const status = await readStatus(thread, { isRemote: remote });
+  if (remote || status === thread.last_status) return status || null;
+  if (mutable) { thread.last_status = status; return status || null; }
+  const record = await hub.thread(thread.id);
+  const fresh = await readStatus({ ...record, slug: record.slug || thread.slug }, { isRemote: false });
+  if (fresh !== record.last_status) { record.last_status = fresh; await hub.save(record); }
+  return fresh || null;
+}
+
 async function currentStatus(hub, snapshot) {
-  if (!primaryRepo(snapshot).worktree) return snapshot.last_status;
-  const status = await readStatus(snapshot);
-  if (status === snapshot.last_status) return status;
-  return hub.withThread(snapshot.id, async () => {
-    const thread = await hub.thread(snapshot.id);
-    const fresh = await readStatus({ ...thread, slug: thread.slug || snapshot.slug });
-    if (fresh !== thread.last_status) {
-      thread.last_status = fresh;
-      await hub.save(thread);
-    }
-    return fresh;
-  });
+  const remote = await remotePlan.isRemote(hub, snapshot);
+  if (!remote && snapshot.archived && snapshot.slug && snapshot.last_status === undefined && snapshot.branch) {
+    return hub.withThread(snapshot.id, async () => readStatusLocked(hub, snapshot));
+  }
+  const status = await readStatus(snapshot, { isRemote: remote });
+  if (remote || status === snapshot.last_status) return status || null;
+  return hub.withThread(snapshot.id, async () => readStatusLocked(hub, snapshot));
 }
 
 function addNeeds(needs, thread) {
-  for (const card of thread.cards) {
-    const open = !card.replaced && !card.answered && ['question', 'needs', 'approval', 'merged', 'reach', 'permit'].includes(card.kind);
-    if (!open && !(card.kind === 'command' && ['waiting', 'starting'].includes(card.state) && !card.answered && !card.replaced && !card.retracted_at)) continue;
-    needs.push({
-      thread_id: thread.id,
-      card_id: card.id,
-      kind: card.kind,
-      title: card.kind === 'command' ? 'Run a command?' : card.kind === 'permit' ? `Push to #${card.pr_number}?` : card.title || card.question || 'Approval',
-    });
-  }
+  needs.push(...collectNeeds(thread));
 }
 
 async function sessions(hub) {
@@ -199,4 +214,4 @@ async function findSessionMachine(hub, name) {
   return group?.machine || null;
 }
 
-module.exports = { readStatus, currentStatus, STATUS_GROUP, addNeeds, features, findSessionMachine, findSlug, discoverSlug, newPlanDirectories, sessions };
+module.exports = { readStatus, readStatusLocked, currentStatus, STATUS_GROUP, addNeeds, features, findSessionMachine, findSlug, discoverSlug, newPlanDirectories, sessions };
