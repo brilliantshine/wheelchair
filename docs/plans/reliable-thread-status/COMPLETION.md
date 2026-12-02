@@ -1,0 +1,75 @@
+---
+slug: reliable-thread-status
+date: 2026-12-02
+implemented-by: standard / gpt-6.1-terra (T1–T6)
+verified-by: []
+---
+
+# Completion Report — Reliable thread status across the app
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|-----------|--------|----------------------------|--------------|
+| §1 Canonical status resolver (`collectNeeds`, `isWorking`, `doneBoundary`, `isMerged`, `activeProgress`, `progressStage`, `resolveThreadStatus`) | this run | `viewer/app/status.js:6-119` | `node --test viewer/test/app-status.test.js` |
+| §1 Precedence rules (reopened `planning` ahead of stale `review` progress; `Verified` on `verify/clean` without `done`; `Building` on `skip` mode `PLAN.md` `done`; `Done` only on accepted `done` or `imported.stage === 'done'`; `Merged` on `isMerged`; active after-done `progress` overrides `Done`/`Merged`; waiting `sudo` in `collectNeeds`; unanswered `merged` excluded from `needs_you`) | this run | `viewer/app/status.js:6-119` | `node --test viewer/test/app-status.test.js` |
+| §2 `card.js`: add `'progress'` to retractable kinds | this run | `viewer/app/card.js:313-314` | `node --test viewer/test/app-hub.test.js` |
+| §2 `cards.js`: `currentDone` filters `!card.replaced`; unpin `progress` on `done` or `merged`; preserve `'MERGED'` sibling `pr_states` on multi-repo `done` | this run | `viewer/app/cards.js:98-102,122-128` | `node --test viewer/test/app-status.test.js viewer/test/app-done-gate.test.js viewer/test/app-hub.test.js` |
+| §2 `handoff.js`: `donePr`/`multiDone` exclude `!card.retracted_at` | this run | `viewer/app/handoff.js:145-155` | `node --test viewer/test/app-status.test.js` |
+| §2 `hub.js`: tracked `hub.triggerMergePoll()` with single follow-up `mergePollRerun` and shutdown wait | this run | `viewer/app/hub.js:126,138-140,339-354` | `node --test viewer/test/app-merged.test.js` |
+| §2 `auto-merge.js`: call `hub.triggerMergePoll()` on `outcome: 'merged'` (single & multi-repo); filter retracted/replaced/pre-import `done` cards in Gate 6 | this run | `viewer/app/auto-merge.js:38,111,137` | `node --test viewer/test/app-auto-merge.test.js` |
+| §2 `threads.js`: `archive` refreshes `last_status` before `/v1/archive` (local `readStatus` and remote one-shot `/v1/plan-files`); `pollMerged` uses `doneBoundary`, gates `memberEvent('merged', { force: true })` on full merge commit, and unpins `progress` | this run | `viewer/app/threads.js:266-310,670-740` | `node --test viewer/test/app-merged.test.js viewer/test/app-packages.test.js` |
+| §2 `packages.js`: `memberEvent` `{ force = false }` for full-merge completion; `doneBoundary`/`resolveThreadStatus` for member status | this run | `viewer/app/packages.js:55-68,90-125` | `node --test viewer/test/app-packages.test.js` |
+| §3 `views.js`: remote-safe `readStatus` with one-shot local archived-branch `git show` fallback (`''` sentinel); lock-free `readStatusLocked` (`{ mutable = false }`) without mutating frozen snapshots; `addNeeds` delegating to `status.collectNeeds`; `features()` returning `verified` and `merged` buckets using `resolveThreadStatus` | this run | `viewer/app/views.js:40-217` | `node --test viewer/test/app-hub.test.js viewer/test/app-thread-list.test.js viewer/test/assistant.test.js` |
+| §3 `routes.js`: `listThreads` uses `readStatusLocked` + attaches canonical `status` while keeping legacy `progress_stage`; `PUT /threads/:id/verification` uses `readStatusLocked(hub, thread, { mutable: true })` | this run | `viewer/app/routes.js:858-875,900` | `node --test viewer/test/app-thread-list.test.js viewer/test/app-hub.test.js` |
+| §3 `chat.js`: `shownPins` omits stale `pinned.progress` on finished threads; `chat()` uses `readStatusLocked` and includes canonical `thread.status` | this run | `viewer/app/chat.js:82-98,152-173` | `node --test viewer/test/app-hub.test.js` |
+| §3 `agents.js`: uses `collectNeeds` and `resolveThreadStatus` (`stage: null` when no stage instead of `'idea'`; excludes `merged` from `'needs-you'`; exposes `verified`/`merged` on leads and `package_items`) | this run | `viewer/app/agents.js:5,135-145` | `node --test viewer/test/app-agents.test.js` |
+| §3 `viewer/app/API.md`: document `status` on `/threads?view=list` and `/threads/:id/chat`, `verified`/`merged` on `/features`, and `stage: null`/`verified`/`merged` on `/agents` | this run | `viewer/app/API.md:45-65,179-190` | Diff review (T3) |
+| §4 `viewer/pages/threads.js`: read stage/tone/`needs_you`/`working` from `t.status`, remove `/features` fetch from `poll()`, add `pollSeq` guard, preserve archived stage, update package members and `conversationRow` (without touching search/sort/collapsible UI) | this run | `viewer/pages/threads.js:68-150,309-335` | `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-threads.spec.js --project=chromium` |
+| §4 `viewer/pages/thread.js`: compact header `.status-badge` in `renderHead()` + `t.status` in `headSignature()`; canonical package roadmap labels/tones | this run | `viewer/pages/thread.js:418-425,2094-2100,2184` | `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-threads.spec.js --project=chromium` |
+| §4 `viewer/pages/projects.js`: add `verified` and `merged` to `STAGES`, independent `DONE_SHOWN` toggle for `done`/`merged`, exclude both from active counts, human-readable `KIND` labels and `item.label` | this run | `viewer/pages/projects.js:12-20,175-185,360-385` | `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-views.spec.js --project=chromium` |
+| §4 `viewer/pages/agents.js`: support `verified`/`merged` in lead entries and `itemLabel`, omit stage prefix when `l.stage` is null, render `'Not started'` for `open` package items with null stage | this run | `viewer/pages/agents.js:52,159` | `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-views.spec.js --project=chromium` |
+| §5 `protocol/app/cards-lead.md`, `protocol/app/cards.md`, `protocol/app/lead.md`: retractable `progress`, auto-unpin on `done`/`merged`, after-done fix progress lifecycle, PR repair progress transitions (single & multi-repo, `skip` mode), restart-recovery retraction, and Mockups review-progress retraction | this run | `protocol/app/cards-lead.md`, `protocol/app/cards.md:86-95`, `protocol/app/lead.md:606-615,762-780,860-875,1074-1090` | `node --test viewer/test/protocol-rules.test.js` |
+| §5 `docs/guide/`: update `cards.md`, `threads.md`, `pull-requests.md`, check `README.md`, and script-remap all shifted `Source:` citations from merge-base | this run | `docs/guide/cards.md`, `docs/guide/threads.md`, `docs/guide/pull-requests.md` (+ 10 remapped guide files) | `node --test viewer/test/protocol-rules.test.js` + `difflib` remap script (`docs/plans/reliable-thread-status/reports/T6.md`) |
+| §7 Unit and browser tests (`app-status.test.js`, `app-thread-list.test.js`, `app-hub.test.js`, `app-done-gate.test.js`, `app-merged.test.js`, `app-auto-merge.test.js`, `app-packages.test.js`, `app-agents.test.js`, `assistant.test.js`, `protocol-rules.test.js`, `app-views-setup.js`, `app-threads.spec.js`, `app-views.spec.js`) | this run | `viewer/test/app-status.test.js` and updated test files | See Validation evidence below |
+
+## Deviations from plan
+
+None.
+
+## Routers
+
+- `viewer/AGENTS.md:21`: added `app/status.js` ("Canonical thread status, action needs, working state and finished boundaries.") to the `viewer/` directory router table. No other directory gained or moved files requiring router updates.
+
+## Validation evidence
+
+### Merged Node unit tests (Spec §7)
+```text
+$ node --test viewer/test/app-status.test.js viewer/test/app-thread-list.test.js viewer/test/app-hub.test.js viewer/test/app-done-gate.test.js viewer/test/app-merged.test.js viewer/test/app-auto-merge.test.js viewer/test/app-packages.test.js viewer/test/app-agents.test.js viewer/test/assistant.test.js viewer/test/protocol-rules.test.js
+ℹ tests 317
+ℹ suites 0
+ℹ pass 317
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 74868.173545
+exit 0
+```
+
+### Browser tests (Spec §7, T5 worktree & merged)
+- `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-views.spec.js --project=chromium` — 53 passed, 14 skipped, 0 failed (`docs/plans/reliable-thread-status/reports/T5.md`).
+- Targeted T5 browser tests re-run: `sidebar uses canonical status without a features poll` (phone/desktop), `done removes pinned progress and updates the header status` (phone/desktop), `cards: every kind renders and presses call the press route` (phone/desktop), `features are grouped by status` (phone/desktop), `projects show canonical finished groups and readable needs` (phone/desktop), `agents show canonical lead and package stages` (phone/desktop), `the Needs you strip lists open cards with links to them` (phone/desktop) — 14/14 passed.
+- Full `viewer/test/app-threads.spec.js --project=chromium` — 96 passed, 1 failed (`phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error`, pre-existing failure reproduced identically on `main` `1954d23b6`).
+
+## Known gaps / residual risks
+
+- **Accepted Risks (from `PLAN.md`):**
+  1. Archived standalone (non-package) threads whose PR merges after archive remain at `Done` rather than flipping to `Merged` (`pollMerged` keeps its `!thread.archived || thread.package_of` boundary).
+  2. Remote thread `PUT /threads/:id/verification` checks cached `last_status` rather than doing a synchronous remote RPC (`routes.js:900` already blocks writes once a verifier session is live).
+  3. Hub crash in the milliseconds between committing `merge_noticed_url` and completing `packages.js` `memberEvent('merged')` (same crash window as existing `pollMerged`).
+- **Pre-existing test failure on `main` (`1954d23b6`):** `phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error` in `viewer/test/app-threads.spec.js` fails identically on `main` `1954d23b6` (`Received string: " Answered"` instead of `/You picked Not quite/`). Untouched by this feature.
+
+## Remediation rounds
+
+(None yet.)
