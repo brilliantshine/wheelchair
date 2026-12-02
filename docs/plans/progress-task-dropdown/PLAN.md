@@ -1,6 +1,6 @@
 ---
 slug: progress-task-dropdown
-status: implementing
+status: verifying
 created: 2026-12-01
 ---
 
@@ -267,7 +267,7 @@ npm --prefix viewer run test:browser -- app-threads.spec.js
 | T1 | Add `progress.tasks` schema, validation, hub lead carry-forward, and unit tests (S1, S4.1) | `viewer/app/card.js`, `viewer/app/cards.js`, `viewer/test/app-hub.test.js` | standard / gpt-6.1-terra | wc-4801fc85c67c-worker | `node --test viewer/test/app-hub.test.js` | done |
 | T2 | Update protocol docs for `progress.tasks`, sub-lead dispatch/resuming, and lead `choice_waiting` omission (S3.1–S3.3) | `protocol/app/cards.md`, `protocol/app/sub-lead.md`, `protocol/app/lead.md` | standard / gpt-6.1-terra | wc-4801fc85c67c-worker-2 | Rendered Markdown & contract review (`CONTRIBUTING.md:97-99`) | done |
 | T3 | Implement pinned building progress task dropdown UI and Chromium/Firefox browser tests (S2, S4.2) | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/test/app-threads.spec.js` | standard / gpt-6.1-terra | wc-4801fc85c67c-worker-3 | `npm --prefix viewer run test:browser -- app-threads.spec.js` | done |
-| T4 | Add user guide Q&A and remap shifted `Source:` lines across `docs/guide/*.md` from merge-base (S3.4) | `docs/guide/` | standard / gpt-6.1-terra | wc-4801fc85c67c-worker-4 | `Source:` line verification & rendered Markdown review | in_progress |
+| T4 | Add user guide Q&A and remap shifted `Source:` lines across `docs/guide/*.md` from merge-base (S3.4) | `docs/guide/` | standard / gpt-6.1-terra | wc-4801fc85c67c-worker-4 | `Source:` line verification & rendered Markdown review | done |
 
 ## Log
 
@@ -282,3 +282,5 @@ npm --prefix viewer run test:browser -- app-threads.spec.js
 - 2026-12-01 — Choice: T3, app-threads.spec.js: used 20 tasks and a long unbroken title to exercise scroll retention and phone wrapping; exercised both viewport contexts for each new test.
 - 2026-12-01 — Choice: T3, app-threads.spec.js: switched both themes using the real settings API and reloaded to exercise bootstrap; checked status colors for distinct non-transparent values.
 - 2026-12-01 — T3 accepted (band: scout): implemented pinned build progress task dropdown UI and Chromium/Firefox Playwright tests (all 12 new dropdown tests passed; unrelated Chromium phone S4 double-tap failure confirmed pre-existing on base).
+- 2026-12-01 — Choice: T4, docs/guide/agents-and-models.md: corrected pre-existing unrelated spacer citation to the actual Open terminal button at viewer/pages/thread.js:1691.
+- 2026-12-01 — T4 accepted (band: scout): added build task dropdown Q&A to docs/guide/cards.md and docs/guide/README.md, and script-remapped 190 Source: citations across docs/guide/*.md with 0 drift.
