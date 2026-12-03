@@ -290,6 +290,7 @@ test.describe('quick manage gestures', () => {
     const { second } = await seeded(page, 'phone-cancel', true); let puts = 0;
     await page.route('**/api/boards/items/*', async route => { if (route.request().method() === 'PUT') puts++; await route.continue(); });
     await page.getByRole('button', { name: 'Quick manage' }).click(); await hold(page, card(page, second.id));
+    await page.locator('.board-picked-card').evaluate(n => n.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })));
     await expect(page.locator('.board-picked-bar')).toContainText('Blue companion'); await expect(page.locator('.board-picked-bar .board-pill')).toHaveCount(1);
     await expect(page.locator('.board-picked-cue')).toHaveText('Tap to cancel · Hold a lane to place'); await expect(card(page, second.id)).toHaveCount(0);
     await expect(column(page, 'active').locator('.board-count')).toHaveText('0'); await expect(page.locator('.board-place-badge')).toHaveCount(4);
@@ -297,6 +298,32 @@ test.describe('quick manage gestures', () => {
     await page.locator('.board-picked-card').click(); await expect(card(page, second.id)).toHaveCount(1); await expect(column(page, 'active').locator('.board-count')).toHaveText('1');
     await hold(page, card(page, second.id)); await page.keyboard.press('Escape'); await expect(page.locator('.board-picked-bar')).toHaveCount(0); await expect(card(page, second.id)).toHaveCount(1); expect(puts).toBe(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+  test('phone touch hold-and-release keeps picked bar pinned until separate tap', async ({ browser, browserName }) => {
+    test.skip(browserName !== 'chromium', 'CDP touch dispatch is Chromium-only');
+    const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    try {
+      const { second } = await seeded(page, 'phone-touch-release', true);
+      await page.getByRole('button', { name: 'Quick manage' }).click();
+      const target = card(page, second.id);
+      await target.scrollIntoViewIfNeeded();
+      const box = await target.boundingBox();
+      const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+      await page.waitForTimeout(460);
+      await expect(page.locator('.board-picked-bar')).toBeVisible();
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.waitForTimeout(100);
+      await expect(page.locator('.board-picked-bar')).toBeVisible();
+      await expect(card(page, second.id)).toHaveCount(0);
+      await page.locator('.board-picked-card').tap();
+      await expect(page.locator('.board-picked-bar')).toHaveCount(0);
+      await expect(card(page, second.id)).toHaveCount(1);
+    } finally {
+      await context.close();
+    }
   });
   test('phone hold places in both modes, supports chevrons and tears down at breakpoint', async ({ page }) => {
     const { first, second, group } = await seeded(page, 'phone-place', true); let puts = 0;

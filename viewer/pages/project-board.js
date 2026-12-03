@@ -2,7 +2,7 @@
 (() => {
   const lanes = [['active', 'Active'], ['up_next', 'Up next'], ['backlog', 'Backlog'], ['someday', 'Someday']];
   let root, identity, data, seq = 0, mode = 'priority', filter = 'all', expanded = {}, creating = false, managing = false, error = '';
-  let searchQuery = '', searchExpanded = {}, quick = false, pickedId = null, gesture = null, deferred = null, searchNode = null, media = null, moveTicket = 0;
+  let searchQuery = '', searchExpanded = {}, quick = false, pickedId = null, gesture = null, deferred = null, searchNode = null, media = null, moveTicket = 0, pickRelease = null;
   const pendingMoves = new Map();
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   function button(text, cls, action) { const n = el('button', cls, text); n.type = 'button'; n.addEventListener('click', action); return n; }
@@ -50,7 +50,7 @@
       window.removeEventListener('pointermove', pointerMove); window.removeEventListener('pointerup', pointerUp); window.removeEventListener('pointercancel', pointerCancel); window.removeEventListener('scroll', updateTarget, true);
       gesture = null;
     }
-    if (clearPicked) pickedId = null;
+    if (clearPicked) { clearPickRelease(); pickedId = null; }
   }
   function clearTarget() { root?.querySelectorAll('.drop-target').forEach(n => { n.classList.remove('drop-target'); n.querySelector('.board-drop-cue')?.remove(); }); }
   function updateTarget() {
@@ -92,8 +92,8 @@
     if (phone) {
       node.classList.add('holding'); gesture.timer = setTimeout(() => {
         const g = gesture; if (!g) return; teardown(false);
-        if (placing) { const item = data.items.find(i => i.id === g.itemId); pickedId = null; if (item && placement(item) !== g.col) { const field = mode === 'topic' ? 'group' : 'lane'; move(g.itemId, field, field === 'group' && g.col === 'none' ? null : g.col, true); } }
-        else pickedId = g.itemId;
+        if (placing) { const item = data.items.find(i => i.id === g.itemId); clearPickRelease(); pickedId = null; if (item && placement(item) !== g.col) { const field = mode === 'topic' ? 'group' : 'lane'; move(g.itemId, field, field === 'group' && g.col === 'none' ? null : g.col, true); } }
+        else { pickedId = g.itemId; armPickRelease(g.pointerId); }
         deferred = null; render(true);
       }, 400);
     }
@@ -142,7 +142,7 @@
     root.classList.toggle('quick-manage', quick);
     const nodes = [toolbar];
     const picked = data && data.items.find(i => i.id === pickedId);
-    if (quick && picked) { const bar = el('div', 'board-picked-bar'); bar.append(el('div', 'board-picked-label', 'Selected to move')); const selected = button('', 'board-picked-card', () => { pickedId = null; render(true); }); selected.append(el('span', 'board-title', picked.title), pill(picked), el('span', 'board-picked-cue', `Tap to cancel · Hold a ${mode === 'topic' ? 'group' : 'lane'} to place`)); bar.append(selected); nodes.push(bar); }
+    if (quick && picked) { const bar = el('div', 'board-picked-bar'); bar.append(el('div', 'board-picked-label', 'Selected to move')); const selected = button('', 'board-picked-card', e => { if (pickRelease && e.detail !== 0) return; clearPickRelease(); pickedId = null; render(true); }); selected.addEventListener('pointerdown', e => { if (pickRelease && (pickRelease.ended || e.pointerId !== pickRelease.pointerId)) clearPickRelease(); }); selected.append(el('span', 'board-title', picked.title), pill(picked), el('span', 'board-picked-cue', `Tap to cancel · Hold a ${mode === 'topic' ? 'group' : 'lane'} to place`)); bar.append(selected); nodes.push(bar); }
     if (quick) { const noun = mode === 'topic' ? 'group' : 'lane'; const hint = media.matches ? (picked ? `Hold a ${noun} to place the selected card there.` : `Hold a card to pick it, then hold a ${noun} to place it.`) : `Drag a thread to another ${noun} to move it.`; nodes.push(el('p', 'board-qm-hint', hint)); }
     if (error) { const alert = el('p', 'board-error', error); alert.setAttribute('role', 'alert'); nodes.push(alert); }
     if (data) {
@@ -189,6 +189,8 @@
     root.replaceChildren(...nodes);
     if (focused && root.contains(focused)) { focused.focus(); focused.setSelectionRange(...cursor); }
   }
+  function clearPickRelease() { if (!pickRelease) return; clearTimeout(pickRelease.timer); window.removeEventListener('pointerup', pickRelease.end, true); window.removeEventListener('pointercancel', pickRelease.end, true); pickRelease = null; }
+  function armPickRelease(pointerId) { clearPickRelease(); const state = { pointerId, ended: false, timer: 0, end(e) { if (e.pointerId !== pointerId) return; state.ended = true; window.removeEventListener('pointerup', state.end, true); window.removeEventListener('pointercancel', state.end, true); state.timer = setTimeout(() => { if (pickRelease === state) pickRelease = null; }, 400); } }; pickRelease = state; window.addEventListener('pointerup', state.end, true); window.addEventListener('pointercancel', state.end, true); }
   window.WCProjectBoard = {
     mount(container, context) { const key = JSON.stringify(context); if (root === container && identity && JSON.stringify(identity) === key) return; teardown(); if (media) media.removeEventListener('change', breakpoint); window.removeEventListener('keydown', keydown); pendingMoves.clear(); deferred = null; searchNode = null; searchQuery = ''; searchExpanded = {}; quick = false; media = matchMedia('(max-width: 600px)'); media.addEventListener('change', breakpoint); window.addEventListener('keydown', keydown); seq++; root = container; identity = context; data = null; mode = 'priority'; filter = 'all'; expanded = {}; creating = false; managing = false; error = ''; render(false); refresh(); },
     refresh,
