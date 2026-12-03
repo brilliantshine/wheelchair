@@ -369,9 +369,9 @@ New tests to add:
 | T1 | Machine synchronous relay for `post_verify` and `resolve` | `machine/service.js`, `machine/test/service.test.js` | light / gpt-6-luna | wc-45925a41fb9a-worker | `bash machine/test/run.sh` | done |
 | T2 | Hub `post_verify` schema, `done` gate, `--post-verify` binding, Skip press, status, handoff, and core tests (`tricky`) | `viewer/app/{card,cards,wc,sessions,hub,threads,status,handoff}.js`, `viewer/test/app-post-verify.test.js` | standard / gpt-6.1-terra | wc-45925a41fb9a-worker-2 | `node --test viewer/test/app-check-card.test.js viewer/test/app-done-gate.test.js viewer/test/app-auto-merge.test.js viewer/test/app-post-verify.test.js` | done |
 | T2b | Complete hub `post_verify` integration tests (binding, deferred Skip timing, archive, auto-merge) | `viewer/test/app-post-verify.test.js` | standard / gpt-6.1-terra | wc-45925a41fb9a-worker-3 | `node --test viewer/test/app-check-card.test.js viewer/test/app-done-gate.test.js viewer/test/app-auto-merge.test.js viewer/test/app-post-verify.test.js` | done |
-| T3 | Thread UI `post_verify` card, CSS, Skip press handling, and Playwright spec | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/test/app-post-verify.spec.js` | standard / gpt-6.1-terra | wc-45925a41fb9a-worker-4 | `npm --prefix viewer run test:browser -- test/app-post-verify.spec.js test/app-check-card.spec.js` | in_progress |
-| T4 | Protocol specs (`cards.md`, `cards-lead.md`, `lead.md`), `API.md`, and `protocol-rules.test.js` | `protocol/app/{cards,cards-lead,lead}.md`, `viewer/app/API.md`, `viewer/test/protocol-rules.test.js` | standard / gpt-6.1-terra | wc-45925a41fb9a-worker-5 | `node --test viewer/test/protocol-rules.test.js` | in_progress |
-| T5 | User guide updates (`docs/guide/`) and `Source:` line-number remap | `docs/guide/{review-and-verification,README,cards,pull-requests}.md` | standard (TBD) | — | Source-link check against tree | pending |
+| T3 | Thread UI `post_verify` card, CSS, Skip press handling, and Playwright spec | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/test/app-post-verify.spec.js` | standard / gpt-6.1-terra | wc-45925a41fb9a-worker-4 | `npm --prefix viewer run test:browser -- test/app-post-verify.spec.js test/app-check-card.spec.js` | done |
+| T4 | Protocol specs (`cards.md`, `cards-lead.md`, `lead.md`), `API.md`, and `protocol-rules.test.js` | `protocol/app/{cards,cards-lead,lead}.md`, `viewer/app/API.md`, `viewer/test/protocol-rules.test.js` | standard / gpt-6.1-terra | wc-45925a41fb9a-worker-5 | `node --test viewer/test/protocol-rules.test.js` | done |
+| T5 | User guide updates (`docs/guide/`) and `Source:` line-number remap | `docs/guide/` | standard / gpt-6.1-terra | wc-45925a41fb9a-worker-6 | Source-link & README anchor check against tree | in_progress |
 
 ## Log
 
@@ -386,3 +386,8 @@ New tests to add:
 - 2026-12-02 — T1 accepted (band: scout): synchronous relay for `post_verify` and `resolve` in `machine/service.js` plus 4 tests in `machine/test/service.test.js` (141/141 passing).
 - 2026-12-02 — Choice: T2b, `viewer/test/app-post-verify.test.js`: used an isolated server + fake machine for startup binding, a promise-gated machine call for Skip DELETE timing, and a fake `gh` executable + stubbed PR readiness for skipped auto-merge.
 - 2026-12-02 — T2b accepted (band: scout): completed remaining hub `post_verify` integration tests (47/47 passing).
+- 2026-12-02 — Choice: T4, `viewer/test/protocol-rules.test.js`: updated two obsolete `lead.md` wording assertions to match the new `post_verify` Quick/Skip and settled-Skip rules.
+- 2026-12-02 — Choice: T4, `viewer/app/API.md`: documented active `post_verify` export refusal on the `POST /threads/:id/export` route row.
+- 2026-12-02 — T4 accepted (band: scout): protocol specs (`cards.md`, `cards-lead.md`, `lead.md`), `API.md`, and `protocol-rules.test.js` (56/56 passing).
+- 2026-12-02 — Choice: T3, `viewer/test/app-post-verify.spec.js`: seeded card state directly and intercepted Skip via `page.route` (with `page.unrouteAll` in `afterEach`) to test the UI state transitions deterministically.
+- 2026-12-02 — T3 accepted (band: scout): thread UI `post_verify` card, CSS, Skip press handling, 4 mockup comparison screenshots posted as `image` cards, and Playwright spec (20/20 passing).
