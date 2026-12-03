@@ -6,7 +6,7 @@ These starting points help you choose a workflow for a goal.
 
 Start a thread and describe the fix; the lead, the agent guiding the thread, makes a small fix directly, with no plan. Pick the machine and project on New thread. The fix is checked at the thread's verification level, which defaults to the project's setting unless you override it on New thread. See [small fixes](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature).
 
-Source: `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:36`, `viewer/app/settings.js:74`, `protocol/app/lead.md:203`, `protocol/app/lead.md:157`
+Source: `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:36`, `viewer/app/settings.js:90`, `protocol/app/lead.md:203`, `protocol/app/lead.md:157`
 
 ### How do I turn a big idea into a feature?
 

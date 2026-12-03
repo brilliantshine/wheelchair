@@ -452,6 +452,38 @@ async function dismissEmptyLeadNotice(hub, value) {
   if (!value.lead_tier_notice_dismissed && !settings.legacyLeadDiffs(value, await settings.models(hub)).length) value.lead_tier_notice_dismissed = true;
 }
 async function handleSettings(hub, request, response, url, bits, body) {
+  if (bits[1] === 'project-repo-law' && bits.length === 2 && request.method === 'PUT') {
+    const project = normalizeProjectPath(body?.project), parsed = settings.normalizeRepoLawPath(body?.path);
+    if (typeof project !== 'string' || !project || project.startsWith('multi:')) throw appError(400, 'invalid project path');
+    if (!parsed.ok) throw appError(400, parsed.error);
+    let before;
+    const value = await settings.update(hub, current => {
+      before = settings.projectRepoLawFor(current, project);
+      if (parsed.value === null) delete current.project_repo_law[project];
+      else Object.defineProperty(current.project_repo_law, project, { value: parsed.value, writable: true, enumerable: true, configurable: true });
+    });
+    if (before !== parsed.value) {
+      const sessionStore = require('./sessions.js');
+      const matches = t => multiRepo.isMultiRepoThread(t) ? (t.multi_repo?.repos || []).filter(r => normalizeProjectPath(r.path) === project) : normalizeProjectPath(t.project) === project ? [null] : [];
+      for (const t of await hub.allThreads()) {
+        if (special(t) || t.archived || !matches(t).length || !(t.sessions || []).some(s => s.live && ['lead', 'sub-lead'].includes(s.role))) continue;
+        await hub.withThread(t.id, async () => {
+          const thread = await hub.thread(t.id);
+          if (special(thread) || thread.archived) return;
+          const members = matches(thread), live = (thread.sessions || []).filter(s => s.live && ['lead', 'sub-lead'].includes(s.role));
+          if (!members.length || !live.length) return;
+          const target = parsed.value ? `${parsed.value} (use only this file, no fallback to CONTRIBUTING.md)` : 'default (CONTRIBUTING.md lookup)';
+          for (const member of members) {
+            const notice = member ? `[wc:from app] Configured repo law file for ${member.alias} (${project}) changed to ${target}.` : `[wc:from app] Configured repo law file changed to ${target}.`;
+            for (const session of live) await sessionStore.enqueue(hub, thread, session.name, notice, 'app', false, { save: false, deliver: false });
+          }
+          await hub.save(thread);
+          for (const session of live) try { await sessionStore.deliver(hub, thread, session); } catch { /* A stopped or unreachable session must not fail the save. */ }
+        });
+      }
+    }
+    return send(response, 200, { project, path: parsed.value, project_repo_law: value.project_repo_law });
+  }
   if (bits[1] === 'project-pr-ci-wait' && bits.length === 2 && request.method === 'PUT') {
     const project = normalizeProjectPath(body?.project), mode = body?.mode;
     if (typeof project !== 'string' || !project || !settings.PR_CI_WAIT_MODES.includes(mode)) throw appError(400, 'invalid project or PR wait mode');

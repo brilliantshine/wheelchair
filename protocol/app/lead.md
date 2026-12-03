@@ -484,7 +484,7 @@ clean one: stop, and post a `needs` card whose `items` are the recurring objecti
 whose body says in a line what each button will do. "Keep going" means: run another round,
 with the budget reset, and say so in your reply. "Talk about it" means: explain the
 objections in plain words and put the fork to them as a `question` card. A
-round ended by a dead or `BLOCKED:` reviewer does not count and is not triaged; restart that reviewer.
+round ended by a dead or `BLOCKED:` reviewer does not count and is not triaged; restart that reviewer (except a missing or rejected configured repo law file: do not auto-restart; surface it in a `needs` card per `repo-law.md`).
 Once they settle the fork, the budget resets. No finding, summary or reviewer detail reaches
 the thread; the progress line's pass number and counts are the only review state shown.
 
@@ -1164,7 +1164,7 @@ The hub tells the session that started a dead one, as a `message` from the app. 
 restart a dead sub-lead, mapper, designer or reviewer. A new sub-lead resumes from PLAN.md's
 Implementation Tasks and the committed `reports/` (see `sub-lead.md`); say so in its brief.
 A dead researcher is started fresh with a new `--attempt`. A dead verifier you started is started fresh. A verifier reporting `VERDICT: BLOCKED` has a
-problem with its setup, not a gap: fix it or raise it, then start a fresh verifier; it
+problem with its setup, not a gap: fix it or raise it, then start a fresh verifier (except a missing or rejected configured repo law file: do not auto-restart; surface it in a `needs` card per `repo-law.md`); it
 never starts remediation and does not count as a failed check. A dead worker is the
 sub-lead's to restart.
 A fresh designer is briefed with the newest mockup files and feedback not yet reflected in a file.
