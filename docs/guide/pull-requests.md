@@ -6,7 +6,7 @@ A pull request proposes the thread's changes for merging into the project. The d
 
 A thread normally makes one pull request; in a multi-repository project it makes one per changed repository and none for untouched repositories. The lead, the agent running the thread and talking to you, waits until GitHub reports the pull request ready to merge before posting done. The lead considers a blocked pull request ready if no check has failed or is pending, even if a review is still needed. Its readiness wait has a 30-minute window; the lead never merges the pull request. When no checks have appeared, each project’s **PR checks wait** setting controls the extra wait: **Auto** waits five minutes if the repository has files in `.github/workflows` or CI was previously seen on it. On the Projects page you can choose **Wait 5 min** or **No wait** instead.
 
-Source: `protocol/app/lead.md:572`, `protocol/app/lead.md:574`, `protocol/app/lead.md:799`, `protocol/app/lead.md:803`, `protocol/app/lead.md:821`, `protocol/app/lead.md:836`, `protocol/app/lead.md:840`, `protocol/app/lead.md:841`, `viewer/pages/projects.html:111`
+Source: `protocol/app/lead.md:575`, `protocol/app/lead.md:577`, `protocol/app/lead.md:764`, `protocol/app/lead.md:768`, `protocol/app/lead.md:786`, `protocol/app/lead.md:801`, `protocol/app/lead.md:805`, `protocol/app/lead.md:806`, `viewer/pages/projects.html:111`
 
 ### How do I turn on automatic merging?
 
@@ -46,4 +46,4 @@ Source: `viewer/app/auto-merge.js:127`, `viewer/app/auto-merge.js:142`, `viewer/
 
 Tell the lead in the same thread. While the pull request is open, the lead can fix and check the problem on the same branch; if parallel workers, agents implementing tasks, are needed, it offers a follow-up instead. After merge, the fix becomes a stub, a saved starting point for another thread. If the pull request is closed without merging, the lead leaves it unchanged and can create a stub if you ask. With several repositories, the result depends on which affected pull requests are open, merged or closed. See [stubs](stubs.md).
 
-Source: `protocol/app/lead.md:592`, `protocol/app/lead.md:602`, `protocol/app/lead.md:603`, `protocol/app/lead.md:604`, `protocol/app/lead.md:605`
+Source: `protocol/app/lead.md:595`, `protocol/app/lead.md:605`, `protocol/app/lead.md:606`, `protocol/app/lead.md:607`, `protocol/app/lead.md:608`

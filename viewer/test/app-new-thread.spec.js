@@ -413,3 +413,87 @@ test('verification settings link follows the selected project and uses Projects 
   await page.locator('#nt-project').evaluate(el => { el.replaceChildren(); el.dispatchEvent(new Event('change')); });
   await expect(link).toHaveAttribute('href', '/wheelchair/app/projects');
 });
+
+async function createBoardGroup(page, name) {
+  return page.evaluate(async (name) => {
+    const r = await fetch('/wheelchair/api/boards/groups', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', project: '/home/fake/code/alpha', name }) });
+    return (await r.json()).group;
+  }, name);
+}
+
+test('group picker shows board groups and hides for an empty board', async ({ page }) => {
+  const group = await createBoardGroup(page, 'Topic');
+  ctx.machine.projects.found.push({ name: 'beta', path: '/home/fake/code/beta' });
+  await open(page);
+  await expect(page.locator('#new-group')).toBeVisible();
+  await expect(page.locator('#new-group')).toHaveValue('auto');
+  await expect(page.locator('#new-group option')).toHaveText(['Auto (let lead pick)', 'Topic', 'Ungrouped']);
+  await expect(page.locator('#new-group option').nth(1)).toHaveAttribute('value', group.id);
+  await page.locator('#nt-project').selectOption('/home/fake/code/beta');
+  await expect(page.locator('#new-group')).toBeHidden();
+});
+
+test('changing selections clears groups and ignores a delayed board', async ({ page }) => {
+  let release, seen;
+  const gate = new Promise(r => { release = r; });
+  const requested = new Promise(r => { seen = r; });
+  await page.route('**/api/new-thread?machine=*', route => {
+    const machine = new URL(route.request().url()).searchParams.get('machine');
+    return route.fulfill({ json: answer(machine, { found: [{ name: 'a', path: '/a' }, { name: 'b', path: '/b' }] }) });
+  });
+  await page.route('**/api/boards?*', async route => {
+    const u = new URL(route.request().url());
+    if (u.searchParams.get('project') === '/b' && u.searchParams.get('machine') === 'hub') { seen(); await gate; }
+    await route.fulfill({ json: { groups: [{ id: u.searchParams.get('project'), name: u.searchParams.get('machine') }] } });
+  });
+  await open(page);
+  await expect(page.locator('#new-group')).toBeVisible();
+  await page.locator('#new-group').selectOption('/a');
+  await page.locator('#nt-project').selectOption('/b');
+  await requested;
+  await expect(page.locator('#new-group')).toBeHidden();
+  await expect(page.locator('#new-group')).toHaveValue('auto');
+  await page.locator('#nt-machine').selectOption('other');
+  await expect(page.locator('#new-group option')).toHaveText(['Auto (let lead pick)', 'other', 'Ungrouped']);
+  release();
+  await expect(page.locator('#new-group option')).toHaveText(['Auto (let lead pick)', 'other', 'Ungrouped']);
+});
+
+for (const save of [false, true]) {
+  for (const choice of ['auto', 'named', 'none']) {
+    test(`${save ? 'Save for later' : 'Start'} records ${choice} group choice`, async ({ page }) => {
+      const group = await createBoardGroup(page, 'Topic');
+      await open(page);
+      await expect(page.locator('#new-group')).toBeVisible();
+      if (choice !== 'auto') await page.locator('#new-group').selectOption(choice === 'named' ? group.id : 'none');
+      await page.locator('#nt-message').fill('A request');
+      const created = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/threads'));
+      await page.locator(save ? '#nt-save' : '#nt-go').click();
+      const response = await created;
+      const body = response.request().postDataJSON();
+      if (choice === 'auto') expect(body).not.toHaveProperty('group');
+      else expect(body.group).toBe(choice === 'named' ? group.id : 'none');
+      expect(response.ok()).toBeTruthy();
+      await expect(page).toHaveURL(/\/app\/thread\?id=[0-9a-f]+/);
+      const id = new URL(page.url()).searchParams.get('id');
+      const board = await page.evaluate(async () => (await fetch('/wheelchair/api/boards?machine=hub&project=%2Fhome%2Ffake%2Fcode%2Falpha')).json());
+      const item = board.items.find(i => i.id === id);
+      expect(item.group).toBe(choice === 'named' ? group.id : null);
+      expect(item.group_explicit).toBe(choice !== 'auto');
+    });
+  }
+}
+
+test('group picker screenshots', async ({ page }) => {
+  await createBoardGroup(page, 'Installer');
+  await open(page);
+  await expect(page.locator('#new-group')).toBeVisible();
+  for (const [width, height, name] of [[1280, 800, 'desktop'], [390, 844, 'phone']]) {
+    await page.setViewportSize({ width, height });
+    await page.screenshot({ path: `/tmp/t4-new-${name}.png` });
+    await page.goto('file://' + require('node:path').resolve(__dirname, `../../docs/plans/auto-group-threads/artifacts/mockup-new-${name}.html`));
+    await page.screenshot({ path: `/tmp/t4-mockup-${name}.png` });
+    await open(page);
+    await expect(page.locator('#new-group')).toBeVisible();
+  }
+});

@@ -101,7 +101,7 @@ async function dispatch(hub, input) {
     }
     const thread = await hub.createThread({ ...scope, stub: true, message: input.message.trim(), ...(input.title ? { title: input.title } : {}) });
     const url = `/wheelchair/app/thread?id=${thread.id}`;
-    try { await boards.moveItems(hub, { ...scope, moves: [{ thread: thread.id, lane, group }] }); }
+    try { await boards.moveItems(hub, { ...scope, moves: [{ thread: thread.id, lane, ...(input.group !== undefined ? { group } : {}) }] }); }
     catch (err) { return { ok: false, error: err.message, thread: thread.id, url }; }
     return { ok: true, thread: thread.id, url, lane, group };
   }

@@ -2568,3 +2568,24 @@ test('shownPins hides stale progress on merged threads and merged card unpins it
     assert.equal(t.pinned.progress, undefined);
   });
 });
+
+test('machine board requires a live ordinary lead and respects explicit placement', async () => {
+  await withContext(async context => {
+    const made = await thread(context), lead = made.sessions[0];
+    const post = (action, calling_session = lead.name, group) => machinePost(context, '/machine/board', { action, calling_session, group });
+    assert.deepEqual(await post('bad'), { status: 400, body: { error: 'unsupported board action' } });
+    assert.deepEqual(await post('groups', 'unknown'), { status: 403, body: { error: 'only a thread lead may do that' } });
+    const group = (await api(context, '/boards/groups', { method: 'POST', body: { project: made.project, name: 'Topic' } })).body.group;
+    assert.deepEqual((await post('groups')).body, { ok: true, groups: [group], group: null, group_explicit: false, can_auto_place: true });
+    assert.equal((await post('place', lead.name, 'Topic')).body.placed, true);
+    assert.equal((await post('place', lead.name, 'Topic')).body.reason, 'already-set');
+    await api(context, `/boards/items/${made.id}`, { method: 'PUT', body: { project: made.project, group: null } });
+    assert.equal((await post('place', lead.name, 'Topic')).body.reason, 'already-set');
+    const file = path.join(context.state, 'threads', `${made.id}.json`);
+    const mutate = async fn => { const t = JSON.parse(await fs.readFile(file, 'utf8')); fn(t); await fs.writeFile(file, JSON.stringify(t)); };
+    for (const change of [t => { t.sessions[0].role = 'worker'; }, t => { t.sessions[0].live = false; }, t => { t.archived = true; }, t => { t.assistant = true; }]) {
+      await mutate(t => { t.sessions[0].role = 'lead'; t.sessions[0].live = true; t.archived = false; delete t.assistant; change(t); });
+      assert.deepEqual(await post('groups'), { status: 403, body: { error: 'only a thread lead may do that' } });
+    }
+  });
+});

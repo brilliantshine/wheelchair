@@ -616,20 +616,20 @@ test('board actions isolate names, items, groups and moves', async () => {
   assert.deepEqual(board.lanes, ['active', 'up_next', 'backlog', 'someday']);
   assert.deepEqual(board.groups, [{ id, name: '[redacted]' }]);
   const item = board.items.find(i => i.id === local.id);
-  assert.equal(Object.keys(item).length, 14); assert.equal(item.title, '[redacted]'); assert.equal(item.package_of, null);
+  assert.equal(Object.keys(item).length, 15); assert.equal(item.title, '[redacted]'); assert.equal(item.package_of, null);
   assert.equal((await call('board-group', { op: 'rename', group: id, name: 'Topic' })).group.name, 'Topic');
   assert.equal((await call('board-group', { op: 'rename', group: 'Topic', name: outside.pr_url })).group.name, '[redacted]');
   let moved = await call('board-move', { moves: [{ thread: local.id, lane: 'someday', group: id }] });
   assert.equal(moved.ok, true);
   assert.ok(Array.isArray(moved.updated));
-  assert.deepEqual(moved.updated, [{ thread_id: local.id, lane: 'someday', group: id }]);
+  assert.deepEqual(moved.updated, [{ thread_id: local.id, lane: 'someday', group: id, group_explicit: true }]);
   board = await call('board'); assert.equal(board.items.find(i => i.id === local.id).group, id);
   moved = await call('board-move', { moves: [{ thread: local.id, lane: 'up_next', group: null }, { thread: local.id, group: 'none' }] });
   assert.equal(moved.ok, true);
   assert.ok(Array.isArray(moved.updated));
   assert.deepEqual(moved.updated, [
-    { thread_id: local.id, lane: 'up_next', group: null },
-    { thread_id: local.id, lane: 'up_next', group: null },
+    { thread_id: local.id, lane: 'up_next', group: null, group_explicit: true },
+    { thread_id: local.id, lane: 'up_next', group: null, group_explicit: true },
   ]);
   board = await call('board'); assert.equal(board.items.find(i => i.id === local.id).group, null); assert.equal(board.items.find(i => i.id === local.id).lane, 'up_next');
   await assert.rejects(call('board-move', { moves: [{ thread: outside.id, lane: 'active' }] }), e => e.status === 403);
@@ -650,10 +650,13 @@ test('save-idea validates before saving and reports placement failures', async (
   const saved = await call('save-idea', { message: ' idea ', title: 'A title' });
   let record = await hub.threadSnapshot(saved.thread); assert.equal(record.title, 'A title'); assert.equal(record.stub, true); assert.equal(record.sessions.length, 0);
   assert.equal(saved.lane, 'backlog'); assert.equal(saved.group, null);
+  assert.equal((await call('board')).items.find(i => i.id === saved.thread).group_explicit, false);
+  const ungrouped = await call('save-idea', { message: 'ungrouped', group: 'none' });
+  assert.deepEqual(((await call('board')).items.filter(i => i.id === ungrouped.thread)).map(i => [i.group, i.group_explicit]), [[null, true]]);
   const group = (await call('board-group', { op: 'create', name: 'Ideas' })).group;
   const placed = await call('save-idea', { message: 'later', lane: 'someday', group: 'Ideas' });
   assert.equal(placed.group, group.id); assert.equal(placed.lane, 'someday');
-  assert.equal((await call('board')).items.find(i => i.id === placed.thread).group, group.id);
+  assert.deepEqual(((await call('board')).items.filter(i => i.id === placed.thread)).map(i => [i.group, i.group_explicit]), [[group.id, true]]);
   const boards = require('../app/boards.js'), move = boards.moveItems;
   boards.moveItems = async () => { throw new Error('placement failed'); };
   try { const failed = await call('save-idea', { message: 'saved' }); assert.equal(failed.ok, false); assert.equal(failed.error, 'placement failed'); assert.equal(failed.url, `/wheelchair/app/thread?id=${failed.thread}`); assert.ok(await hub.threadSnapshot(failed.thread)); }
