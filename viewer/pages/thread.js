@@ -480,7 +480,7 @@
     if (t.pr_url && !special(t) && !isMulti(t)) { const pr = prLink(t.pr_url, 'btn small'); pr.prepend(icon(ICON.pr, 13)); marks.appendChild(pr); }
     if (lead && !t.archived && !special(t)) {
       const term = headControl(el('a', 'btn small menu-link', 'Open in terminal'), 'terminal');
-      term.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(lead.name);
+      term.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(lead.name) + (id ? '&thread=' + encodeURIComponent(id) : '');
       term.addEventListener('click', closeMenuSoon);
       line.appendChild(term);
     }
@@ -1808,7 +1808,7 @@
           const actions = el('div', 'actions');
           if (card.session) {
             const a = el('a', 'btn primary', 'Open terminal');
-            a.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(card.session);
+            a.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(card.session) + (id ? '&thread=' + encodeURIComponent(id) : '');
             actions.appendChild(a);
           }
           if (!card.blocking || card.auto_merge) actions.appendChild(button('Dismiss', '', () => dismissCard(live(card)), thread().archived));

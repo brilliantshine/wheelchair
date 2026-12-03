@@ -645,7 +645,7 @@ for (const [label, size] of SIZES) {
       await ctx.patch(id, (x) => { x.cards.push({ kind: 'needs', title: 'Permission needed', body: 'x', id: 'perm-1',
         session: 'wc-x-lead', system: true, answered: false, at: new Date().toISOString() }); });
       await expect(page.locator('#card-perm-1 a', { hasText: 'Open terminal' }))
-        .toHaveAttribute('href', '/wheelchair/app/terminal?name=wc-x-lead');
+        .toHaveAttribute('href', `/wheelchair/app/terminal?name=wc-x-lead&thread=${encodeURIComponent(id)}`);
       const done = page.locator('.card-done');
       await expect(done.getByRole('link', { name: 'Review pull request' }))
         .toHaveAttribute('href', 'https://github.com/x/y/pull/1');

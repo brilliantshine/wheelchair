@@ -8,6 +8,12 @@
   // account routes; the Agents page never lists it.
   const login = params.get('login') || '';
   const loginMachine = params.get('machine') || '';
+  const threadId = !login ? (params.get('thread') || '') : '';
+  const back = document.getElementById('term-back');
+  if (back && threadId) {
+    back.href = `/wheelchair/app/thread?id=${encodeURIComponent(threadId)}`;
+    back.textContent = '\u2190 Back to thread';
+  }
   const name = login ? `sign-in ${login} on ${loginMachine}` : (params.get('name') || '');
   const base = login
     ? `/wheelchair/api/accounts/${encodeURIComponent(login)}/signin/${encodeURIComponent(loginMachine)}`
