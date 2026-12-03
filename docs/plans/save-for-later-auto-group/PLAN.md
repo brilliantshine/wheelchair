@@ -225,6 +225,7 @@ Required test coverage:
 | Risk | Why accepted | Round |
 |---|---|---|
 | Already-running pre-upgrade Project lead sessions keep their older user-only instructions until restarted. | Matches standard wheelchair rule-update behavior (`CONTRIBUTING.md:69`) without clearing an active conversation; ungrouped stubs are still placed when opened. | planning |
+| Rare path: if a stub opens in the sub-millisecond window between `hub.threadSnapshot` and acquiring the `boards.js` `change()` write lock, an in-flight `if_auto` move can still assign a group from the earlier snapshot. | Sub-second two-actor race (`realism.md`), and placing an auto-eligible thread into a fitting group with `group_explicit: false` preserves user choices and loses no work. | lead-check |
 
 ## Check Once Built
 
