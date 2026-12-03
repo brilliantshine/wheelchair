@@ -2,7 +2,10 @@
 slug: edit-thread-stub
 date: 2026-12-02
 implemented-by: standard / gpt-6.1-terra (T1, T2, T3)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1, T2, T3)
 ---
 
 # Completion Report — Edit a thread stub
@@ -91,6 +94,30 @@ Running 7 tests using 1 worker
 ### User guide citation check (T3)
 
 - `CHECKED 119 existing citations; 0 unremapped shifted citations` across `docs/guide/*.md` relative to merge-base `3f02540e9a95cda39f3850cc8237e780f60aca5f`.
+
+### Pre-push full run (`bash test-support/full-run.sh`)
+
+```text
+commit 0dae0f721749d4e9c820b2dffbfd200c36d9bfd6
+suite viewer-browser exit 1 seconds 779
+suite viewer-node exit 0 seconds 173
+suite machine exit 0 seconds 198
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 49
+suite sudo-helper exit 0 seconds 9
+```
+
+All 7 suites other than `viewer-browser` exited 0. In `viewer-browser` (2387 passed, 46 skipped, 7 failed), every one of the 7 failures was reproduced with the exact same error at the comparison commit on `origin/main` (`3f02540e9a95cda39f3850cc8237e780f60aca5f`):
+
+1. `[chromium] › test/app-asides.spec.js:51:1 › archiving makes all aside controls read-only and hides creation controls` — 30000ms timeout (`page.unrouteAll: Target page, context or browser has been closed`)
+2. `[chromium] › test/app-hidden-tabs.spec.js:79:1 › an aside poll pauses while hidden, and a closed aside is not polled on show` — 30000ms timeout clicking `Aside 1 ·` (intercepted by `<nav class="col-list">`)
+3. `[chromium] › test/app-threads.spec.js:959:5 › phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error` — `Expected pattern: /You picked Not quite/, Received string: " Answered"`
+4. `[chromium] › test/background-rendering.spec.js:285:3 › Features groups Needs you and the stages into two panels at 1280px` — `locator('.v-group') Expected: 8, Received: 9`
+5. `[chromium] › test/background-rendering.spec.js:285:3 › Features groups Needs you and the stages into two panels at 390px` — `locator('.v-group') Expected: 8, Received: 9`
+6. `[firefox] › test/background-rendering.spec.js:285:3 › Features groups Needs you and the stages into two panels at 1280px` — `locator('.v-group') Expected: 8, Received: 9`
+7. `[firefox] › test/background-rendering.spec.js:285:3 › Features groups Needs you and the stages into two panels at 390px` — `locator('.v-group') Expected: 8, Received: 9`
 
 ## Known gaps / residual risks
 
