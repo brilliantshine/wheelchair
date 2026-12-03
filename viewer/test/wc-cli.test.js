@@ -127,11 +127,16 @@ test('project lead board CLI parses requests and retries only reads', async () =
       [['board-group', 'rename', 'X', '--name', 'Y'], { action: 'board-group', op: 'rename', group: 'X', name: 'Y' }],
       [['board-group', 'delete', 'Y'], { action: 'board-group', op: 'delete', group: 'Y' }],
       [['board-move', 'a', '--lane', 'active', '--group', 'none'], { action: 'board-move', moves: [{ thread: 'a', lane: 'active', group: null }] }],
+      [['board-move', 'a', '--group', 'X', '--if-auto'], { action: 'board-move', moves: [{ thread: 'a', group: 'X', if_auto: true }] }],
+      [['board-move', 'a', '--group', '--if-auto'], { action: 'board-move', moves: [{ thread: 'a', group: '--if-auto' }] }],
       [['board-move', '--file', file], { action: 'board-move', moves: [{ thread: 'a', lane: 'backlog' }] }],
       [['save-idea', '--message-file', message, '--title', 'T', '--lane', 'someday', '--group', 'X'], { action: 'save-idea', message: 'idea\n', title: 'T', lane: 'someday', group: 'X' }],
     ];
     for (const [args, body] of cases) { received.length = 0; await run(args); assert.deepEqual(received, [body]); }
     received.length = 0; assert.match((await run(['board-move', 'a'])).error, /--lane or --group/); assert.equal(received.length, 0);
+    for (const args of [['--file', file, '--if-auto'], ['a', '--group', 'X', '--lane', 'active', '--if-auto'], ['a', '--group', 'none', '--if-auto'], ['a', '--group', 'Ungrouped', '--if-auto'], ['a', '--if-auto']]) {
+      received.length = 0; assert.match((await run(['board-move', ...args])).error, /board-move --if-auto/); assert.equal(received.length, 0);
+    }
     fs.writeFileSync(file, '{}'); assert.match((await run(['board-move', '--file', file])).error, /moves array/);
     fail = true;
     for (const args of [['board'], ['board-group', 'delete', 'X'], ['board-move', 'a', '--lane', 'active'], ['save-idea', '--message-file', message]]) {
