@@ -198,6 +198,8 @@ The user picks the project and the machine, then writes in plain words.
   thread with only part of the original ask. A stub's lead renames only when the stub's title
   no longer fits.
 
+- **On every lead session's first working turn**, run `node <root>/viewer/app/wc.js board groups`. This is the first turn receiving the user's request, stub context, or `[wc:context restart]` / `[wc:context import]` carrying work context, never a role-only startup turn before the user's request or uploaded-file message arrives. If `can_auto_place` is true and one existing group clearly fits, run `node <root>/viewer/app/wc.js board place <group>`. If there are no groups, none clearly fits, or `can_auto_place` is false, leave the thread as it is; never create a group. This check is independent of posting a `title` card. The hub enforces `can_auto_place`, so a restart is a safe no-op for a placed or explicitly Ungrouped thread and catches a thread whose earlier lead ended before placing it.
+
 - **A small fix** (a couple of files, nothing to parallelize) is just done. Make it in the
   worktree, commit it (`wc.js git commit` with the exact paths), and write no plan
   documents. A small fix has no plan `status:`, so its pinned `progress` line is the only
@@ -1060,8 +1062,10 @@ No session starts for a stub; it waits until the user opens it.
 
 If a duplicate note or addition is refused for any reason, post a new stub naming the related one.
 
+Before posting a new `stub` card without `adds_to`, run `node <root>/viewer/app/wc.js board groups` and set `group` on the card if an existing group clearly fits. Never create a group for it.
+
 If you are the lead of a stub, your first message is `[wc:context stub]` with that
-summary. Treat it as your starting context; your reply to it is shown to the user, so start
+summary. Run the first-working-turn board check in Step 1 when opening it, including on a restart or import carrying work context. Treat it as your starting context; your reply to it is shown to the user, so start
 by saying what you understood and what you will do first. Then take it from step 1. If the
 summary starts `(saved from the New thread screen)`, the stub has no parent thread: the text
 after that line, up to any "Added from" or "Also came up in" paragraph, is the user's own

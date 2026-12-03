@@ -78,9 +78,9 @@ refused with “a project lead can't do that”.
 | `board-group create --name <name>` | Creates a topic group; prints `{ok:true, group, groups}`. |
 | `board-group rename <group> --name <name>` | Renames a group by id or name; prints `{ok:true, group, groups}`. |
 | `board-group delete <group>` | Deletes a group by id or name; prints `{ok:true, deleted, groups}`. |
-| `board-move <thread> [--lane <lane>] [--group <group or none>]` | Moves a thread; provide at least one flag. Prints `{ok:true, updated}`. `none` clears its group. |
+| `board-move <thread> [--lane <lane>] [--group <group or none>]` | Moves a thread; provide at least one flag. Prints `{ok:true, updated}`. `--group none` pins explicit Ungrouped and turns off auto-placement. |
 | `board-move --file <json-file>` | Moves the threads in a JSON object `{moves:[...]}`; prints `{ok:true, updated}`. |
-| `save-idea --message-file <f> [--title <t>] [--lane <lane>] [--group <group>]` | Saves an unopened stub, defaulting to `backlog`; prints `{ok:true, thread, url, lane, group}`. If placement fails after saving, prints `{ok:false, error, thread, url}`. |
+| `save-idea --message-file <f> [--title <t>] [--lane <lane>] [--group <group>]` | Saves an unopened stub, defaulting to `backlog`; prints `{ok:true, thread, url, lane, group}`. `--group none` pins explicit Ungrouped and turns off auto-placement; omitting `--group` leaves the stub eligible for auto-placement when opened. If placement fails after saving, prints `{ok:false, error, thread, url}`. |
 | `message <thread> --text-file <f>` | Queues the file's text for the latest live lead and prints `{ok:true, queued:true}`. Refused if no lead is live, or the thread is archived or handed off; it counts toward the 20 messages per thread per hour limit. |
 | `press <thread> <card> --action <action> [--value <text>]` | Presses a card button with the browser's checks. `sudo`, `command`, `reach` and `permit` cards are refused: “that needs you”. |
 | `restart <thread>` | Restarts the lead as the browser does; refused for archived or handed-off threads. |

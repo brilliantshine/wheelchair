@@ -27,7 +27,7 @@ test('board reads defaults, exact schema, ordering and status without writes', a
   await seed(c, { id: 'd', updated_at: '2021', assistant: true });
   const result = await api(c, '/boards' + query);
   assert.equal(result.status, 200); assert.deepEqual(result.body.items.map(i => i.id), ['b', 'e', 'a']);
-  assert.deepEqual(Object.keys(result.body.items[0]).sort(), ['id','title','lane','group','is_stub','package_of','saving_files','stage','needs_you','waiting_on_parent','depends_on_parent','ready','updated_at','created_at'].sort());
+  assert.deepEqual(Object.keys(result.body.items[0]).sort(), ['id','title','lane','group','group_explicit','is_stub','package_of','saving_files','stage','needs_you','waiting_on_parent','depends_on_parent','ready','updated_at','created_at'].sort());
   assert.equal(result.body.items[0].lane, 'active');
   assert.deepEqual([result.body.items[2].lane, result.body.items[2].stage, result.body.items[2].package_of, result.body.items[2].saving_files], ['backlog', 'Saved for later', 'parent', true]);
   await assert.rejects(fs.stat(path.join(c.state, 'boards.json')), { code: 'ENOENT' });
@@ -124,4 +124,72 @@ test('agent start and failed launch retain up next; failed stub launch moves to 
   await assert.rejects(hub.withThread(stub.id, () => require('../app/threads.js').openStub(hub, stub.id)));
   const item = (await boards.getBoard(hub, { project })).items.find(i => i.id === stub.id);
   assert.deepEqual([item.lane, item.group], ['active', group]);
+});
+
+
+test('explicit and automatic group state survives board operations', async t => {
+  const c = await setup(); t.after(() => close(c)); const hub = await hubFor(c);
+  const a = await seed(c), b = await seed(c), legacy = await seed(c);
+  const one = (await boards.createGroup(hub, { project, name: 'One' })).group;
+  const two = (await boards.createGroup(hub, { project, name: 'Two' })).group;
+  const boardFile = path.join(c.state, 'boards.json');
+  const data = JSON.parse(await fs.readFile(boardFile));
+  const key = (await boards.resolveProject(hub, 'hub', project)).identityKey;
+  data.projects[key].items[legacy.id] = { lane: 'active', group: one.id };
+  await fs.writeFile(boardFile, JSON.stringify(data));
+  const item = async id => (await boards.getBoard(hub, { project })).items.find(i => i.id === id);
+  assert.equal((await item(legacy.id)).group_explicit, false);
+  let result = await boards.placeThreadIfAuto(hub, a, 'one');
+  assert.deepEqual(result, { placed: true, group: one.id, group_name: 'One' });
+  assert.equal((await item(a.id)).group_explicit, false);
+  result = await boards.moveItems(hub, { project, moves: [{ thread: a.id, lane: 'someday' }] });
+  assert.deepEqual([result.updated[0].group, result.updated[0].group_explicit], [one.id, false]);
+  result = await boards.moveItems(hub, { project, moves: [{ thread: a.id, group: two.id }] });
+  assert.equal(result.updated[0].group_explicit, true);
+  assert.equal((await item(a.id)).group_explicit, true);
+  result = await boards.moveItems(hub, { project, moves: [{ thread: a.id, lane: 'active' }] });
+  assert.deepEqual([result.updated[0].group, result.updated[0].group_explicit], [two.id, true]);
+  for (const group of [null, 'none', '']) {
+    result = await boards.moveItems(hub, { project, moves: [{ thread: b.id, group }] });
+    assert.deepEqual([result.updated[0].group, result.updated[0].group_explicit], [null, true]);
+    assert.equal((await item(b.id)).group_explicit, true);
+  }
+  hub.allThreads = () => { throw new Error('must not scan threads'); };
+  assert.deepEqual(await boards.getThreadGroup(hub, a), { groups: [one, two], group: two.id, group_explicit: true });
+  assert.deepEqual(await boards.getThreadGroup(hub, { ...a, project: 'multi:deleted' }), { groups: [], group: null, group_explicit: false });
+  assert.deepEqual(await boards.getThreadGroup(hub, { ...a, machine: 'missing' }), { groups: [], group: null, group_explicit: false });
+  assert.deepEqual(await boards.placeThreadIfAuto(hub, a, one.id), { placed: false, reason: 'already-set', group: two.id, group_explicit: true });
+  assert.deepEqual(await boards.placeThreadIfAuto(hub, b, one.id), { placed: false, reason: 'already-set', group: null, group_explicit: true });
+  assert.deepEqual(await boards.placeThreadIfAuto(hub, legacy, one.id), { placed: false, reason: 'already-set', group: one.id, group_explicit: false });
+  for (const ref of ['', '  ', 'none', 'UNGROUPED']) await assert.rejects(boards.placeThreadIfAuto(hub, a, ref), { status: 400 });
+  const fresh = await seed(c);
+  await assert.rejects(boards.placeThreadIfAuto(hub, fresh, 'missing'), { status: 404, message: 'group not found' });
+  for (const thread of [{ ...fresh, archived: true }, { ...fresh, assistant: true }]) await assert.rejects(boards.placeThreadIfAuto(hub, thread, one.id), { status: 422 });
+  await boards.deleteGroup(hub, { project, groupRef: two.id });
+  const stored = JSON.parse(await fs.readFile(boardFile)).projects[key].items[a.id];
+  assert.equal(stored.group, null); assert.equal(Object.hasOwn(stored, 'group_explicit'), false);
+  assert.deepEqual(await boards.placeThreadIfAuto(hub, a, one.id), { placed: true, group: one.id, group_name: 'One' });
+  await boards.deleteGroup(hub, { project, groupRef: one.id });
+  assert.deepEqual(await boards.placeThreadIfAuto(hub, b, 'anything'), { placed: false, reason: 'no-groups', group: null, group_explicit: true });
+});
+
+test('setThreadBoard and setThreadLane preserve explicit choices and handle deleted groups', async t => {
+  const c = await setup(); t.after(() => close(c)); const hub = await hubFor(c);
+  const a = await seed(c), b = await seed(c);
+  const group = (await boards.createGroup(hub, { project, name: 'Topic' })).group.id;
+  const state = async thread => { const board = await boards.getBoard(hub, { project }); const i = board.items.find(x => x.id === thread.id); return [i.lane, i.group, i.group_explicit]; };
+  await boards.setThreadBoard(hub, a, { lane: 'backlog', group, group_explicit: true });
+  await boards.setThreadBoard(hub, b, { group: null, group_explicit: true });
+  assert.deepEqual(await state(a), ['backlog', group, true]);
+  assert.deepEqual(await state(b), ['active', null, true]);
+  for (const thread of [a, b]) {
+    await boards.setThreadBoard(hub, thread, { lane: 'someday', group: null, group_explicit: false, ifAuto: true });
+    await boards.setThreadLane(hub, thread, 'up_next');
+  }
+  assert.deepEqual(await state(a), ['up_next', group, true]);
+  assert.deepEqual(await state(b), ['up_next', null, true]);
+  await assert.rejects(boards.setThreadBoard(hub, a, { lane: 'invalid' }), { status: 400 });
+  await boards.deleteGroup(hub, { project, groupRef: group });
+  await boards.setThreadBoard(hub, a, { group, group_explicit: true });
+  assert.deepEqual(await state(a), ['up_next', null, false]);
 });

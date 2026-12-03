@@ -538,3 +538,30 @@ test('omits silent Antigravity compaction turns', () => {
   ].map(row => JSON.stringify(row)).join('\n');
   assert.deepEqual(transcriptItems('agy', raw, {}).map(item => item.text), ['hello', 'hello back', '/compact', 'compacted']);
 });
+
+test('chat exposes board placement and tolerates a deleted project', async t => {
+  const { api, close, setup } = require('./helpers/app.js');
+  const fs = require('node:fs/promises');
+  const { emptyThread } = require('../app/threads.js');
+  const c = await setup(); t.after(() => close(c));
+  const seed = async fields => {
+    const record = { ...emptyThread({ machine: 'hub', project: '/tmp/project' }), ...fields };
+    await fs.mkdir(path.join(c.state, 'threads'), { recursive: true });
+    await fs.writeFile(path.join(c.state, 'threads', record.id + '.json'), JSON.stringify(record));
+    return record;
+  };
+  const normal = await seed({ id: 'board-chat' });
+  const group = await api(c, '/boards/groups', { method: 'POST', body: { project: '/tmp/project', name: 'Topic' } });
+  assert.equal(group.status, 201);
+  await api(c, '/boards/items/' + normal.id, { method: 'PUT', body: { project: '/tmp/project', group: group.body.group.id } });
+  const result = await api(c, '/threads/' + normal.id + '/chat');
+  assert.equal(result.status, 200); assert.ok(result.body.thread);
+  assert.deepEqual(result.body.thread.board, { group: group.body.group.id, group_explicit: true, groups: [group.body.group] });
+  assert.equal((await api(c, '/settings/preferences', { method: 'PUT', body: { assistant: 'on' } })).status, 200);
+  const special = (await api(c, '/assistant')).body.thread;
+  const specialResult = await api(c, '/threads/' + special + '/chat');
+  assert.equal(specialResult.status, 200); assert.ok(specialResult.body.thread); assert.equal(Object.hasOwn(specialResult.body.thread, 'board'), false);
+  const deleted = await seed({ id: 'deleted-chat', project: 'missing-project', multi_repo: { name: 'Missing', primary: 'a', repos: [{ alias: 'a', path: '/missing' }] } });
+  const missing = await api(c, '/threads/' + deleted.id + '/chat');
+  assert.equal(missing.status, 200); assert.deepEqual(missing.body.thread.board, { groups: [], group: null, group_explicit: false });
+});

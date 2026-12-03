@@ -6,13 +6,13 @@ These starting points help you choose a workflow for a goal.
 
 Start a thread and describe the fix; the lead, the agent guiding the thread, makes a small fix directly, with no plan. Pick the machine and project on New thread. The fix is checked at the thread's verification level, which defaults to the project's setting unless you override it on New thread. See [small fixes](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature).
 
-Source: `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:34`, `viewer/app/settings.js:90`, `protocol/app/lead.md:201`, `protocol/app/lead.md:157`
+Source: `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:36`, `viewer/app/settings.js:90`, `protocol/app/lead.md:203`, `protocol/app/lead.md:157`
 
 ### How do I turn a big idea into a feature?
 
 Start a thread, describe the idea, and take it into planning. Choose **Take it into planning**, confirm the goal and answer design questions; after review, decide when to start building. See [feature planning](threads.md#what-happens-when-a-feature-goes-into-planning).
 
-Source: `protocol/app/lead.md:223`, `protocol/app/cards-lead.md:16`, `protocol/app/lead.md:292`, `protocol/app/lead.md:302`, `protocol/app/lead.md:502`
+Source: `protocol/app/lead.md:225`, `protocol/app/cards-lead.md:16`, `protocol/app/lead.md:294`, `protocol/app/lead.md:304`, `protocol/app/lead.md:504`
 
 ### How do I work on two things at once in the same project?
 
@@ -24,13 +24,13 @@ Source: `viewer/pages/new.html:21`, `machine/service.js:777`
 
 Use a multi-repo project: create one with **New multi-repo project** on the New thread screen (or pick an existing one), then start a thread in it. Each repository gets a working copy and the plan lives in the primary repository. See [working across repositories](multi-repo.md#how-do-i-start-work-across-repositories).
 
-Source: `viewer/pages/new.html:113`, `viewer/pages/new.js:59`, `protocol/app/repo-law.md:3`
+Source: `viewer/pages/new.html:115`, `viewer/pages/new.js:59`, `protocol/app/repo-law.md:3`
 
 ### How do I pick up a thread on another machine or account?
 
 Hand it off: export a handoff at a quiet stopping point, then choose **Import a handoff** on the other machine or account and select the machine, project and file. The project must match the GitHub origin and its branch must contain the exported work. Multi-repo threads cannot be exported. See [handoff timing](handoffs.md#when-can-i-export-a-thread) and [importing a handoff](handoffs.md#how-do-i-import-a-handoff).
 
-Source: `viewer/app/handoff.js:122`, `viewer/app/handoff.js:131`, `viewer/app/handoff.js:192`, `viewer/pages/new.html:49`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/pages/new.html:19`
+Source: `viewer/app/handoff.js:122`, `viewer/app/handoff.js:131`, `viewer/app/handoff.js:192`, `viewer/pages/new.html:51`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/pages/new.html:19`
 
 ### How do I see where things stand across projects?
 
@@ -54,4 +54,4 @@ Source: `viewer/pages/settings.js:1243`, `viewer/pages/settings.js:1244`
 
 Approve it through a sudo card. Tell the lead what needs doing. The lead can present a sudo card with the exact command and why it is needed; read it and choose **Open to run**, **Decline**, or **Talk about it**. The separate root helper must be installed first. See [root command requests](sudo.md#how-does-an-agent-ask-to-run-a-root-command) and [sudo cards](sudo.md#what-can-i-do-with-a-sudo-card).
 
-Source: `protocol/app/lead.md:1013`, `protocol/app/cards-lead.md:287`, `protocol/app/cards-lead.md:300`, `protocol/app/cards-lead.md:306`
+Source: `protocol/app/lead.md:1015`, `protocol/app/cards-lead.md:288`, `protocol/app/cards-lead.md:301`, `protocol/app/cards-lead.md:307`
