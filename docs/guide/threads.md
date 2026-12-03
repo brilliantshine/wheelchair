@@ -12,13 +12,13 @@ Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.j
 
 The lead chooses based on the size and nature of the work. A small fix usually touches a couple of files and has nothing to divide among agents; the lead makes it without plan documents and checks it at the chosen verification level. Bigger work gets a card, a box with buttons, offering **Take it into planning** or **Keep talking first**.
 
-Source: `protocol/app/lead.md:203`, `protocol/app/lead.md:225`
+Source: `protocol/app/lead.md:203`, `protocol/app/lead.md:224`
 
 ### What happens when a feature goes into planning?
 
 You agree on the idea, answer design questions, review the plan and decide when to start building. A mapper, an agent that examines the project, investigates while you discuss the idea; the lead confirms the goal before design questions. Independent reviewers examine the plan, and you can discuss objections before pressing **Start building**. A sub-lead, an agent coordinating the build, directs workers, agents that implement tasks; the result is checked and the lead opens a pull request. See [plan modes](plan-modes.md), [review and verification](review-and-verification.md), and [pull requests](pull-requests.md).
 
-Source: `protocol/app/lead.md:279`, `protocol/app/lead.md:294`, `protocol/app/lead.md:304`, `protocol/app/lead.md:381`, `protocol/app/lead.md:502`, `protocol/app/lead.md:512`, `protocol/app/lead.md:529`, `protocol/app/lead.md:573`
+Source: `protocol/app/lead.md:278`, `protocol/app/lead.md:293`, `protocol/app/lead.md:303`, `protocol/app/lead.md:380`, `protocol/app/lead.md:501`, `protocol/app/lead.md:511`, `protocol/app/lead.md:528`, `protocol/app/lead.md:572`
 
 ### How do I find my way around the app?
 
@@ -54,7 +54,7 @@ Source: `viewer/pages/threads.js:53`, `viewer/pages/threads.js:161`
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:452`, `viewer/pages/thread.js:2564`, `viewer/pages/app.css:112`
+Source: `viewer/pages/threads.js:452`, `viewer/pages/thread.js:2602`, `viewer/pages/app.css:112`
 
 ### What files does a planned feature leave behind?
 
@@ -70,10 +70,10 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:43`, `protocol/app/mapper.md:61`, `protocol/app/mapper.md:62`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:294`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:87`, `protocol/templates/PLAN.md:124`, `protocol/app/lead.md:1212`, `protocol/app/sub-lead.md:284`, `protocol/app/sub-lead.md:286`, `protocol/app/sub-lead.md:383`, `protocol/app/lead.md:299`, `protocol/app/lead.md:321`, `protocol/app/lead.md:497`, `protocol/app/lead.md:532`, `protocol/app/sub-lead.md:289`, `protocol/app/lead.md:573`, `protocol/app/lead.md:176`, `protocol/app/sub-lead.md:264`
+Source: `protocol/app/mapper.md:43`, `protocol/app/mapper.md:61`, `protocol/app/mapper.md:62`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:293`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:87`, `protocol/templates/PLAN.md:124`, `protocol/app/lead.md:1249`, `protocol/app/sub-lead.md:284`, `protocol/app/sub-lead.md:286`, `protocol/app/sub-lead.md:383`, `protocol/app/lead.md:298`, `protocol/app/lead.md:320`, `protocol/app/lead.md:496`, `protocol/app/lead.md:531`, `protocol/app/sub-lead.md:289`, `protocol/app/lead.md:572`, `protocol/app/lead.md:176`, `protocol/app/sub-lead.md:264`
 
 ### What if the lead stops or I am finished with a thread?
 
 When the lead is no longer live and the thread is eligible, **Restart lead** starts a replacement that picks up from the plan files and thread context. **Archive** stops the thread’s sessions and removes it from active lists. For ordinary worktrees, it attempts to commit changes, including a merge in progress, then removes the worktree if clean. It keeps worktrees with a rebase in progress or where a commit, status check or removal fails. Stopping a verifier force-removes its separate checkout without committing changes. A pending session or rebase can prevent archive from finishing; retry after resolving it. **Archive** is refused while a **Run a command** card is running or might still be starting (within 11 minutes of its latest Run attempt), leaving the thread unchanged until it finishes or its state is confirmed.
 
-Source: `viewer/pages/thread.js:1110`, `viewer/pages/thread.js:963`, `protocol/app/lead.md:1136`, `viewer/pages/thread.js:551`, `viewer/app/threads.js:367`, `viewer/app/threads.js:369`, `protocol/app/lead.md:1274`, `viewer/app/threads.js:391`, `viewer/app/threads.js:413`, `viewer/app/threads.js:426`, `viewer/app/threads.js:440`, `viewer/app/threads.js:447`, `viewer/pages/threads.js:220`, `viewer/app/views.js:40`, `machine/service.js:1725`, `machine/service.js:1727`, `machine/service.js:1730`, `machine/service.js:1791`, `machine/service.js:1813`, `machine/service.js:1816`, `machine/service.js:1820`, `machine/service.js:1825`, `machine/service.js:1828`, `machine/service.js:1831`
+Source: `viewer/pages/thread.js:1110`, `viewer/pages/thread.js:963`, `protocol/app/lead.md:1173`, `viewer/pages/thread.js:551`, `viewer/app/threads.js:367`, `viewer/app/threads.js:369`, `protocol/app/lead.md:1311`, `viewer/app/threads.js:391`, `viewer/app/threads.js:413`, `viewer/app/threads.js:426`, `viewer/app/threads.js:441`, `viewer/app/threads.js:448`, `viewer/pages/threads.js:220`, `viewer/app/views.js:40`, `machine/service.js:1725`, `machine/service.js:1727`, `machine/service.js:1730`, `machine/service.js:1791`, `machine/service.js:1813`, `machine/service.js:1816`, `machine/service.js:1820`, `machine/service.js:1825`, `machine/service.js:1828`, `machine/service.js:1831`

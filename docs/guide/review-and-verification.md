@@ -8,7 +8,7 @@ Fresh reviewers, agents who examine a plan for problems, examine the plan before
 
 The lead, the agent running the thread and talking to you, assesses findings. A round passes when the lead agrees with no finding serious enough to block the plan or require major changes, and no user decision remains open. After three rounds without a clean result since your last decision, you can continue or discuss the objections. A card is a box in the thread with buttons you press.
 
-Source: `viewer/pages/settings.js:1244`, `protocol/app/lead.md:381`, `protocol/app/lead.md:389`, `protocol/app/lead.md:394`, `protocol/app/lead.md:482`, `protocol/app/lead.md:483`
+Source: `viewer/pages/settings.js:1244`, `protocol/app/lead.md:380`, `protocol/app/lead.md:388`, `protocol/app/lead.md:393`, `protocol/app/lead.md:482`, `protocol/app/lead.md:483`
 
 ### What do full quick and skip verification mean?
 
@@ -22,16 +22,16 @@ Source: `protocol/app/lead.md:164`, `protocol/app/lead.md:165`, `protocol/app/le
 
 The build team fixes gaps and checks again, recording repair attempts in the plan. A gap surviving two fix attempts comes to you for a decision. In lighter plan modes suitable hardening can be deferred, but failed required validation and items you pulled back must be fixed; the done card identifies work pushed as it is.
 
-Source: `protocol/app/sub-lead.md:354`, `protocol/app/sub-lead.md:388`, `protocol/app/sub-lead.md:383`, `protocol/app/lead.md:551`, `protocol/app/lead.md:557`, `protocol/app/lead.md:627`
+Source: `protocol/app/sub-lead.md:354`, `protocol/app/sub-lead.md:388`, `protocol/app/sub-lead.md:383`, `protocol/app/lead.md:550`, `protocol/app/lead.md:556`, `protocol/app/lead.md:626`
 
 ### What is Check it yourself?
 
 Check it yourself is a check card giving you steps to try, expected results and how to pick up the change. For full verification, an agent normally tries the steps on the exact version before Done, while a Post-verification card shows progress and offers **Skip**. Once finished, the Done card appears, followed by the check card, which says what matched, was not tried or appeared broken. **Fix it now** asks the lead to address a broken step. Quick and skip verification normally omit the check.
 
-Source: `protocol/app/lead.md:642-645`, `protocol/app/lead.md:683-688`, `protocol/app/lead.md:700-704`, `protocol/app/lead.md:710-713`, `protocol/app/cards-lead.md:205-208`, `protocol/app/cards-lead.md:211-219`, `viewer/pages/thread.js:1926-1933`
+Source: `protocol/app/lead.md:644-647`, `protocol/app/lead.md:685-690`, `protocol/app/lead.md:702-706`, `protocol/app/lead.md:712-715`, `protocol/app/cards-lead.md:205-208`, `protocol/app/cards-lead.md:211-219`, `viewer/pages/thread.js:1962-1969`
 
 ## How do I skip post-verification?
 
 Click **Skip** on the running Post-verification card. It stops the agent trying the steps and accepts the thread as Done immediately. The check card is omitted, so the app does not auto-merge; merging the pull request is left to you.
 
-Source: `viewer/pages/thread.js:1926-1933`, `protocol/app/lead.md:692-698`, `viewer/app/auto-merge.js:27-31`
+Source: `viewer/pages/thread.js:1962-1969`, `protocol/app/lead.md:694-700`, `viewer/app/auto-merge.js:27-31`
