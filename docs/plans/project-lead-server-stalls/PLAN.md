@@ -48,7 +48,7 @@ None.
 - Make `clean(value, field)` in `dispatch()` a single cooperative-yield `async function clean(value, field)` (no duplicate sync copy), keeping its exact traversal semantics (same `containsOutside`, `cards` open-item filter, `reach`/`permit` replacement, object-drop conditions, and key filtering):
   - Initialize `let sliceStart = performance.now()` (`require('node:perf_hooks').performance`) **once per `dispatch()` call** (shared across all `await clean(...)` calls in that request, so hundreds of individually short rows share the same 10ms yield budget).
   - Inside `clean`, before visiting each array element or object entry, if `performance.now() - sliceStart >= 10`, `await new Promise((resolve) => setImmediate(resolve))` and reset `sliceStart = performance.now()`.
-  - Keep `policy.clean = clean` and `policy.cleanChat = (items) => clean(items)` (both async; all callers in `project-lead-actions.js` — including `cleanGroups`/`cleanItems` for board actions — and `assistant-actions.js` are already `async` functions and `await` them).
+  - Keep `policy.clean = clean` and `policy.cleanChat = (items) => clean(items)` (both async). Update `cleanGroups` and `cleanItems` (`viewer/app/project-lead-actions.js:78-88`) to be `async` helpers using `Promise.all` that `await` each `clean(...)` call before applying `?? '[redacted]'` and object spreads, and `await` them in the `board` and `board-group` response returns. All callers in `assistant-actions.js` also `await` `policy.clean` and `policy.cleanChat`.
 
 ### 2. Lock-safe snapshot reads, non-blocking refresh persistence, and lock-free `routes.listThreads` (`viewer/app/hub.js`, `viewer/app/views.js`, `viewer/app/routes.js`)
 
@@ -61,14 +61,14 @@ None.
       - When `locked` is `false`: if `!this.isThreadLocked(id)`, return `this.withThread(id, () => this.thread(id))` so legacy provider migration persists immediately under the lock; if `this.isThreadLocked(id)`, call `this.scheduleBackground(\`migrate:\${id}\`, id, () => this.thread(id))` and return `{ ...thread, provider: require('./providers.js').providerOf(thread.cli) }` immediately without waiting on the held lock.
     - Otherwise return `thread` (read-only snapshot, no lock).
   - Add `withTranscriptRead(id, operation)` on `Hub` that increments/decrements `this.transcriptPending` for `id` (protecting `pruneTranscripts()`) without acquiring `this.withThread(id)`. Keep `withChatThread(id, operation)` intact for existing callers/tests.
-  - Update `Hub.chat(id)` (`viewer/app/hub.js:403-419`): **preserve the full wrapper** (export eligibility, public `handoff_op` projection, `remotePlan.refresh`, and background `refreshHandoffStatus`), changing `this.withChatThread(id, async () => {` to `this.withTranscriptRead(id, async () => {`, and calling `const { result, thread } = await chat.chatWithSnapshot(this, id);` instead of `chat.chat(this, id)` + a second `this.readSnapshot(id)`. That computes `export`, `handoff_op`, `refresh`, and `remotePlan.refresh` from the **same** raw snapshot assembled by `chatWithSnapshot`, so a concurrent Undo/Advance cannot mix `handed_off` from one snapshot with `handoff_op` / `export` from another, while leaving `chat.chat(hub, id)`'s return shape untouched for direct callers (`asides.js`, `app-chat.test.js`).
+  - Update `Hub.chat(id)` (`viewer/app/hub.js:403-419`): **preserve the full wrapper** (export eligibility, public `handoff_op` projection, `remotePlan.refresh`, and background `refreshHandoffStatus`), changing `this.withChatThread(id, async () => {` to `this.withTranscriptRead(id, async () => {`, and calling `const { result, thread } = await chat.chatWithSnapshot(this, id);` instead of `chat.chat(this, id)` + a second `this.readSnapshot(id)`. That computes `export`, `handoff_op`, `refresh`, and `remotePlan.refresh` from the **same** raw snapshot assembled by `chatWithSnapshot`, so a concurrent Undo/Advance cannot mix `handed_off` from one snapshot with `handoff_op` / `export` from another, while leaving `chat.chat(hub, id)`'s return shape untouched for direct callers (`asides.js`, `app-chat.test.js`). When `this.isThreadLocked(id)` is `true`, set `result.thread.handoff_op = null` so an actively running import/advance/undo (which holds `withThread`) is not exposed as a failed operation with Retry/Cancel controls.
 - **`viewer/app/views.js`:**
   - Export `recordSlug` from `viewer/app/views.js`.
   - In `recordSlug(hub, snapshot, slug)` (`viewer/app/views.js:64-74`):
     - Extract `const expectedWorktree = primaryRepo(snapshot).worktree`.
     - Define the locked persistence operation: `const persist = async () => { const thread = await hub.thread(snapshot.id); if (thread.target_pr || !expectedWorktree || primaryRepo(thread).worktree !== expectedWorktree) { delete snapshot.slug; return; } if (thread.slug) { snapshot.slug = thread.slug; return; } thread.slug = slug; await hub.save(thread); if (hub.registerPlan) await hub.registerPlan(path.join(primaryRepo(thread).worktree, 'docs', 'plans', slug)); };`.
     - Set `snapshot.slug = slug`. If `hub.isThreadLocked?.(snapshot.id)`: schedule `persist` via `hub.scheduleBackground(\`slug:\${snapshot.id}\`, snapshot.id, persist)` (or fire-and-forget `hub.withThread(snapshot.id, persist).catch(() => {})` if `scheduleBackground` is absent) and return immediately (`false` indicating deferred). Otherwise `await hub.withThread(snapshot.id, persist)` and return `true`.
-  - In `readStatusLocked(hub, thread, { mutable = false } = {})` (`viewer/app/views.js:143-158`): when `!mutable`, after reading `const record = await hub.thread(thread.id)`, if `record.target_pr || !record.slug`, return `record.last_status || null` without saving (so a deferred status write cannot persist a status for a speculative slug that deferred `recordSlug` rejected).
+  - In `readStatusLocked(hub, thread, { mutable = false } = {})` (`viewer/app/views.js:143-158`): when `!mutable`, after reading `const record = await hub.thread(thread.id)`, if `!record.slug`, return `record.last_status || null` without saving (so a deferred status write cannot persist a status for a speculative slug that deferred `recordSlug` rejected, while an already-saved `record.slug` continues to update status even if `record.target_pr` was later set by a permit approval).
   - In `currentStatus(hub, snapshot)` (`viewer/app/views.js:160-168`):
     - Compute `const remote = await remotePlan.isRemote(hub, snapshot)` and `const status = await readStatus(snapshot, { isRemote: remote })`.
     - If `remote || status === snapshot.last_status`, return `status || null`.
@@ -202,6 +202,8 @@ New and updated tests to include:
 |------|--------------|-------|
 | Rare path: two overlapping lock-free chat polls for the same ended session could complete out of order, letting the older response overwrite the newer cache entry and refresh the 30s TTL. | Requires two slow overlapping polls completing out of order right as a final turn lands on an already-ended session; the 30s TTL bounds staleness to 30 seconds without adding sequence-tracking state to the transcript cache. | review-round-3 |
 | Rare path: synchronous `JSON.stringify` in `routes.js:44` (`send`) if a single project accumulates 16+ threads simultaneously carrying ~10 MiB of handoff history each (~160 MiB single JSON response). | Extreme synthetic payload size; `routes.js:44` synchronously serializes all HTTP JSON responses in the server today, and streaming JSON encoding is out of scope of `IDEA.md`. | review-round-5 |
+| Rare path: pre-existing `withPeerItems` in `chat.js:119` can take ~173ms synchronously on a synthetic 12,000-item transcript with 150 peer entries. | Pre-existing behavior shared with every browser chat poll; requires an extreme transcript + peer-log size and rewriting `withPeerItems` is outside `IDEA.md`. | review-round-6 |
+| Rare path: a held-lock chat read can advertise plan documents using a speculative discovered slug before background `recordSlug` saves it, causing a 404 if clicked during that brief lock window. | Resolves automatically once the thread lock releases and the background save completes. | review-round-6 |
 
 ## Check Once Built
 
@@ -318,13 +320,32 @@ New and updated tests to include:
 
 ### Round 6 — 2026-12-02
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 5:**
 - Spec 1 & 3: replaced duplicate sync/async cleaners with a single `async function clean(value, field)` in `project-lead-actions.js` sharing one `let sliceStart = performance.now()` timer across the entire `dispatch()` call; removed the duplicate `yieldIfNeeded` helper from `assistant-actions.js`.
 - Spec 2: added `record.target_pr || !record.slug` guard in `views.js` `readStatusLocked` (`!mutable`) so deferred status writes cannot save a status for a rejected speculative slug.
 - Accepted Risks: recorded synchronous `JSON.stringify` on extreme ~160 MiB synthetic handoff-history payloads (`routes.js:44`).
 - Validation: clarified `action: 'thread'` test assertion to exclude unrelated threads from per-thread snapshot refresh and chat assembly after `allThreads()`.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | `readStatusLocked` guard `record.target_pr \|\| !record.slug` freezes status on an established plan that later receives `target_pr` via permit approval | upheld | Narrowed guard to `!record.slug` only so established plans with `target_pr` keep updating status while rejected speculative slugs are still skipped (Spec 2). |
+| intent | minor | `cleanGroups`/`cleanItems` in `project-lead-actions.js` are synchronous arrow functions and need `async` + `await` for async `clean` | upheld | Specified making `cleanGroups`/`cleanItems` `async` with `Promise.all` awaiting each `clean(...)` call before `?? '[redacted]'` and spreads (Spec 1). |
+| mechanics | blocking | Pre-existing `withPeerItems` in `chat.js:119` took ~173ms on a synthetic 12,000-item transcript with 150 peer entries | accepted-risk | Pre-existing behavior shared with every browser chat poll; extreme synthetic size and rewriting `withPeerItems` is outside `IDEA.md`. Recorded in Accepted Risks. |
+| mechanics | minor | Board cleaners `cleanGroups`/`cleanItems` need `async` + `Promise.all` awaiting each `clean(...)` call | upheld | Same fix as Intent minor #1 (Spec 1). |
+| mechanics | minor | `readStatusLocked` guard suppresses refresh for an established plan after permit approval sets `target_pr` | upheld | Same fix as Intent major #1 (Spec 2). |
+| mechanics | minor | Held-lock chat read can advertise plan documents with a speculative slug before background `recordSlug` saves it (brief 404 window) | accepted-risk | Rare path; resolves as soon as the thread lock releases and background save completes. Recorded in Accepted Risks. |
+| mechanics | minor | Lock-free `Hub.chat` can expose a saved `handoff_op` while an import/advance/undo is actively running under `withThread` | upheld | Suppress `result.thread.handoff_op` (`null`) in `Hub.chat` when `this.isThreadLocked(id)` is true (Spec 2). |
+
+### Round 7 — 2026-12-02
+
+**Lanes:** pending
+
+**Changed since Round 6:**
+- Spec 1: explicitly updated `cleanGroups` and `cleanItems` in `project-lead-actions.js` to `async` helpers using `Promise.all` and awaiting each `clean(...)` call before `?? '[redacted]'` and spreads.
+- Spec 2: narrowed `views.js` `readStatusLocked` guard from `record.target_pr || !record.slug` to `!record.slug` only; suppressed `result.thread.handoff_op` in `Hub.chat` while `this.isThreadLocked(id)` is true.
+- Accepted Risks: recorded pre-existing `withPeerItems` (~173ms on synthetic 12,000-item + 150-peer-entry probe) and the brief held-lock speculative-slug document link window.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -348,3 +369,4 @@ New and updated tests to include:
 - 2026-12-02: User chose to keep the full fix and run the check (budget reset); launching Round 4.
 - 2026-12-02: Round 4 triaged (5 upheld, 0 declined/downgraded); Spec revised with `policy.cleanAsync`, `chatWithSnapshot`, and `packages.js` `ownedHere` check for Round 5.
 - 2026-12-02: Round 5 triaged (5 upheld, 1 rare-path accepted-risk); unified single async `clean` with shared `sliceStart`, guarded `readStatusLocked`, and revised for Round 6.
+- 2026-12-02: Round 6 triaged (5 upheld, 2 rare-path accepted-risks); Spec revised and paused at the 3-round review budget for user choice.
