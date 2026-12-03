@@ -31,7 +31,7 @@ None.
 | 6 | Extend lock-free snapshot reads to `hub.chat(id)` (tracking `transcriptPending` without holding `withThread` across transcript reads) and add lock-safe legacy provider migration (`readSnapshot(id, { locked: false })`) so waking a stopped Project Lead does not freeze the Project Lead's own chat page either. | `hub.chat` serves the Project Lead's own chat page; keeping it behind `withThread` left that page frozen during lazy startup. Using `readSnapshot(id, { locked: false })` ensures legacy provider migration still acquires `withThread` safely before saving. | review-round-1 |
 | 7 | Supersedes #4's permanent cache hit for ended sessions: use a 30-second TTL revalidation window (`WeakMap` `endedCheckedAt`) for explicitly ended sessions instead of skipping revalidation forever. | Machine transcript reads can return a kept copy while a source file is temporarily missing and later hooks can append data. A 30s TTL cuts 2s poll load 15x while still picking up late-arriving data. | review-round-1 |
 | 8 | Keep read-path persistence (`readSnapshot` legacy migration, `views.recordSlug`, `views.currentStatus`) synchronous when the thread lock is free and offload it to deduplicated background `withThread` work when `hub.isThreadLocked(id)` is true. | Preserves immediate persistence for normal unlocked reads (and existing snapshot tests) while guaranteeing that a busy thread with a newly discovered slug, changed `PLAN.md` status, or legacy provider migration never stalls `listThreads` or `chat`. | review-round-2 |
-| 9 | Keep all lean summary fields intact (including `peer_log`, `imported.history`, and `handoff_op`), and add a cooperative-yield `policy.cleanAsync(value, field)` traversal in `viewer/app/project-lead-actions.js` that yields via `setImmediate` every ~10ms across array and object visits. | Preserves 100% of Project Lead / assistant / package coordinator data visibility while guaranteeing that no nested array (`imported.history`, `handoff_op.carried.history`, `peer_log`, `cards`, or `recent`) can block Node's event loop for unrelated HTTP polls. | review-round-4 |
+| 9 | Keep all lean summary fields intact (including `peer_log`, `imported.history`, and `handoff_op`), and make `clean(value, field)` in `viewer/app/project-lead-actions.js` a single cooperative-yield `async` function with a `sliceStart` timer shared across the entire `dispatch()` call, yielding via `setImmediate` every ~10ms across array and object visits. | Preserves 100% of Project Lead / assistant / package coordinator data visibility, eliminates duplicate sync/async cleaning walks, and guarantees that neither nested arrays nor hundreds of short rows can starve Node's event loop for unrelated HTTP polls. | review-round-5 |
 | 10 | Keep the full fix (lock-free thread-list and chat reads, privacy-filter scoping + cooperative yields, and ended-session polling TTL) and continue review. | User confirmed keeping lock-free chat reads rather than narrowing scope. | user |
 
 ## Spec
@@ -45,8 +45,10 @@ None.
 - Update `containsUrl(text, trimmedUrl)` (or keep `containsUrl` accepting a pre-trimmed URL while trimming `text` once per string in `containsOutside`):
   - Compute `const trimmed = value.replace(/\/$/, '')` once per string in `containsOutside(value)` when `outsideUrlList.length > 0`.
   - Check `forbiddenList.some((part) => value.includes(part)) || (outsideUrlList.length > 0 && outsideUrlList.some((url) => containsTrimmedUrl(trimmed, url)))`, where `containsTrimmedUrl(trimmed, url)` searches `trimmed.indexOf(url)` in a loop and returns `true` when `!/^(?:[a-z0-9\/_?#=&%\-]|\.[a-z0-9])/i.test(trimmed.slice(index + url.length))`.
-- Keep `clean(value, field)` traversal semantics, `policy.clean`, and `policy.cleanChat` (`(items) => clean(items)`) unchanged for synchronous callers (such as `board` / `board-group` actions).
-- Add a cooperative-yield async sibling `cleanAsync(value, field)` in `dispatch()` sharing the exact same redaction rules as `clean(value, field)` (same `containsOutside`, `cards` open-item filter, `reach`/`permit` replacement, object-drop conditions, and key filtering), using `performance.now()` (`require('node:perf_hooks').performance`) to `await new Promise((resolve) => setImmediate(resolve))` whenever `performance.now() - sliceStart >= 10` during array-element and object-entry traversal. Expose `policy.cleanAsync = cleanAsync` alongside `policy.clean`.
+- Make `clean(value, field)` in `dispatch()` a single cooperative-yield `async function clean(value, field)` (no duplicate sync copy), keeping its exact traversal semantics (same `containsOutside`, `cards` open-item filter, `reach`/`permit` replacement, object-drop conditions, and key filtering):
+  - Initialize `let sliceStart = performance.now()` (`require('node:perf_hooks').performance`) **once per `dispatch()` call** (shared across all `await clean(...)` calls in that request, so hundreds of individually short rows share the same 10ms yield budget).
+  - Inside `clean`, before visiting each array element or object entry, if `performance.now() - sliceStart >= 10`, `await new Promise((resolve) => setImmediate(resolve))` and reset `sliceStart = performance.now()`.
+  - Keep `policy.clean = clean` and `policy.cleanChat = (items) => clean(items)` (both async; all callers in `project-lead-actions.js` — including `cleanGroups`/`cleanItems` for board actions — and `assistant-actions.js` are already `async` functions and `await` them).
 
 ### 2. Lock-safe snapshot reads, non-blocking refresh persistence, and lock-free `routes.listThreads` (`viewer/app/hub.js`, `viewer/app/views.js`, `viewer/app/routes.js`)
 
@@ -66,6 +68,7 @@ None.
     - Extract `const expectedWorktree = primaryRepo(snapshot).worktree`.
     - Define the locked persistence operation: `const persist = async () => { const thread = await hub.thread(snapshot.id); if (thread.target_pr || !expectedWorktree || primaryRepo(thread).worktree !== expectedWorktree) { delete snapshot.slug; return; } if (thread.slug) { snapshot.slug = thread.slug; return; } thread.slug = slug; await hub.save(thread); if (hub.registerPlan) await hub.registerPlan(path.join(primaryRepo(thread).worktree, 'docs', 'plans', slug)); };`.
     - Set `snapshot.slug = slug`. If `hub.isThreadLocked?.(snapshot.id)`: schedule `persist` via `hub.scheduleBackground(\`slug:\${snapshot.id}\`, snapshot.id, persist)` (or fire-and-forget `hub.withThread(snapshot.id, persist).catch(() => {})` if `scheduleBackground` is absent) and return immediately (`false` indicating deferred). Otherwise `await hub.withThread(snapshot.id, persist)` and return `true`.
+  - In `readStatusLocked(hub, thread, { mutable = false } = {})` (`viewer/app/views.js:143-158`): when `!mutable`, after reading `const record = await hub.thread(thread.id)`, if `record.target_pr || !record.slug`, return `record.last_status || null` without saving (so a deferred status write cannot persist a status for a speculative slug that deferred `recordSlug` rejected).
   - In `currentStatus(hub, snapshot)` (`viewer/app/views.js:160-168`):
     - Compute `const remote = await remotePlan.isRemote(hub, snapshot)` and `const status = await readStatus(snapshot, { isRemote: remote })`.
     - If `remote || status === snapshot.last_status`, return `status || null`.
@@ -94,8 +97,7 @@ None.
   - In `dispatch()` (`viewer/app/packages.js:79`), update the package coordinator policy's `include` predicate from `t => t.package_of === source.id` to `t => t.package_of === source.id && ownedHere(t)` so snapshot and post-chat re-authorization checks reject members that were exported to another machine between reads.
 - **`viewer/app/assistant-actions.js`** (`run(hub, input, policy)` for `action === 'threads' || action === 'thread'`, lines 46–65):
   - Define `const readSnap = (id) => hub.readSnapshot ? hub.readSnapshot(id, { locked: false }) : hub.thread(id);` so test doubles exposing only `hub.thread` continue to work.
-  - Define `const cleanVal = (value, field) => policy.cleanAsync ? policy.cleanAsync(value, field) : (policy.clean ? policy.clean(value, field) : value);` (so Project Lead reads cooperatively yield every ~10ms across all nested arrays/objects without dropping any field, while custom policies exposing only `policy.clean` keep working).
-  - Define a cooperative yield helper for `recent` chat cleaning when `policy.cleanChat` is used: `let sliceStart = performance.now(); const yieldIfNeeded = async () => { if (performance.now() - sliceStart >= 10) { await new Promise((resolve) => setImmediate(resolve)); sliceStart = performance.now(); } };`.
+  - Define `const cleanVal = async (value, field) => policy.clean ? await policy.clean(value, field) : value;` (works seamlessly with both async `policy.clean` from `project-lead-actions.js` and any synchronous test double `policy.clean`, using the single shared 10ms yield budget in `dispatch()`).
   - Define the `include` predicate:
     - For `action === 'threads'`: `(t) => policy.include(t) && (input.archived || !t.archived)`
     - For `action === 'thread'`: `(t) => t.id === input.thread && policy.include(t)`
@@ -107,7 +109,7 @@ None.
     - Clean open cards once via `const cleanedCards = await cleanVal(openCards, 'cards')`.
     - Collect needs from `{ id: snapshot.id, cards: cleanedCards }` via `views.addNeeds(needs, { id: snapshot.id, cards: cleanedCards })`.
     - Compute raw status using the discovered slug if `summary.slug` is set while `snapshot.slug` has not yet been persisted (held-lock slug discovery): `const statusTarget = summary.slug && !snapshot.slug ? { ...snapshot, slug: summary.slug } : snapshot; const rawStatus = statusTarget.slug ? await views.currentStatus(hub, statusTarget) : summary.last_status`.
-    - **Redact `last_status`:** `const status = policy.clean && typeof rawStatus === 'string' ? (policy.clean(rawStatus) ?? null) : rawStatus` (prevents an outside-project token stored in a remote thread's cached `last_status` from bypassing redaction).
+    - **Redact `last_status`:** `const status = policy.clean && typeof rawStatus === 'string' ? ((await policy.clean(rawStatus)) ?? null) : rawStatus` (prevents an outside-project token stored in a remote thread's cached `last_status` from bypassing redaction).
     - Strip only `asides` from `summary` (matching current behavior; keeping `peer_log`, `imported.history`, and `handoff_op` intact) and clean via `const { asides, ...rest } = summary; const visibleSummary = await cleanVal(rest);`.
     - Compute `lead_live = (snapshot.sessions || []).some((s) => s.role === 'lead' && s.live)`.
     - Build `{ row: { ...visibleSummary, last_status: status, lead_live, waiting: ... }, snapshot, cleanedCards }`.
@@ -118,12 +120,12 @@ None.
     - Compute `queued` preserving exact session-name and queue-key redaction:
       - Collect lead session names: `const leadSessions = (entry.snapshot.sessions || []).filter((s) => s.role === 'lead')`.
       - Build a small object of only lead sessions' queues: for each `[name, queue]` in `Object.entries(entry.snapshot.queues || {})` where `leadSessions.some((s) => s.name === name)`, include `[name]: queue`.
-      - If `policy.clean` or `policy.cleanAsync`, clean both the lead session name (`policy.clean(name) !== undefined`) and the lead-only queues object (`const cleanedQueues = (await cleanVal(leadQueues)) || {}`), then flatten `Object.values(cleanedQueues).flatMap((q) => Array.isArray(q) ? q.map((e) => e?.text).filter((t) => t !== undefined) : [])`. Otherwise flatten `Object.values(leadQueues).flatMap((q) => q.map((e) => e.text))`.
+      - If `policy.clean`, clean both the lead session name (`(await policy.clean(name)) !== undefined`) and the lead-only queues object (`const cleanedQueues = (await cleanVal(leadQueues)) || {}`), then flatten `Object.values(cleanedQueues).flatMap((q) => Array.isArray(q) ? q.map((e) => e?.text).filter((t) => t !== undefined) : [])`. Otherwise flatten `Object.values(leadQueues).flatMap((q) => q.map((e) => e.text))`.
     - Compute `recent`:
       - Call `const chat = await hub.chat(input.thread)`.
       - **Re-check authorization on the snapshot that supplied the transcript:** if `chat?.thread && !policy.include(chat.thread)`, throw `appError(404, 'thread not found')` (also rejects a package member exported between `policy.target` and `hub.chat` because `packages.js` `include` checks `ownedHere`).
       - Filter to `const relevant = chat.items.filter((item) => ['human', 'assistant', 'context'].includes(item.type))`.
-      - If `policy.cleanChat`: iterate `i` from `relevant.length - 1` down to `0` while `recent.length < 30`: call `await yieldIfNeeded()`, then `const cleaned = policy.cleanChat([relevant[i]])`; if `Array.isArray(cleaned) && cleaned.length === 1 && ['human', 'assistant', 'context'].includes(cleaned[0]?.type)`, push `cleaned[0]`. Reverse `recent` at the end.
+      - If `policy.cleanChat`: iterate `i` from `relevant.length - 1` down to `0` while `recent.length < 30`: call `const cleaned = await policy.cleanChat([relevant[i]])` (which shares `dispatch()`'s 10ms cooperative yield budget); if `Array.isArray(cleaned) && cleaned.length === 1 && ['human', 'assistant', 'context'].includes(cleaned[0]?.type)`, push `cleaned[0]`. Reverse `recent` at the end.
       - Otherwise `const recent = relevant.slice(-30)`.
     - Return `{ ...entry.row, cards: entry.cleanedCards, queued, recent }`.
 
@@ -180,7 +182,7 @@ node --test viewer/test/project-lead.test.js viewer/test/assistant.test.js viewe
 New and updated tests to include:
 1. **`viewer/test/project-lead.test.js`:**
    - Redaction equivalence & edge cases: empty outside sets, URL boundary cases (`pull/1` vs `pull/10`, `pull/1/files`, trailing `/`, sentence-ending `.`), large `peer_log` strings, and a remote thread whose cached `last_status` contains an outside-project token (redacted to `null`).
-   - `action: 'thread'` does not read unrelated project threads, redacts queue keys/session names and queue texts, filters `tool` items before the tail loop, returns 30 surviving `human`/`assistant`/`context` items even when some recent items are redacted, preserves in-project `peer_log` and `imported.history` text while redacting outside entries, and rejects if `chat.thread` no longer satisfies `policy.include`.
+   - `action: 'thread'` excludes unrelated project threads from per-thread snapshot refresh (`hub.readSnapshot` / `hub.thread`) and chat assembly (`hub.chat`) after initial `allThreads()` enumeration, redacts queue keys/session names and queue texts, filters `tool` items before the tail loop, returns 30 surviving `human`/`assistant`/`context` items even when some recent items are redacted, preserves in-project `peer_log` and `imported.history` text while redacting outside entries, and rejects if `chat.thread` no longer satisfies `policy.include`.
    - Large project `action: 'threads'` / `action: 'thread'` read (many threads, large `peer_log`, `imported.history`, and `handoff_op.carried.history` entries, many forbidden strings) runs concurrently with an unrelated `GET /api/threads?view=list` poll without blocking the poll behind the full scan.
    - Package `action: 'thread'` returns up-to-date sibling `package.items` states (including members referenced by `package.items[].thread` even if `package_of` is missing/changed) and rejects a thread whose refreshed or post-chat snapshot no longer satisfies `policy.include` (including an exported/away member).
    - Both `GET /api/threads?view=list` and `GET /api/threads/:id/chat` return immediately while a Project Lead's `POST /threads/:id/messages` is blocked in a slow machine startup, `chat()` still returns `export` and public `handoff_op` fields from one consistent snapshot, and a scoped Project Lead read on a locked thread with a newly discovered slug returns its on-disk `last_status`.
@@ -199,6 +201,7 @@ New and updated tests to include:
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | Rare path: two overlapping lock-free chat polls for the same ended session could complete out of order, letting the older response overwrite the newer cache entry and refresh the 30s TTL. | Requires two slow overlapping polls completing out of order right as a final turn lands on an already-ended session; the 30s TTL bounds staleness to 30 seconds without adding sequence-tracking state to the transcript cache. | review-round-3 |
+| Rare path: synchronous `JSON.stringify` in `routes.js:44` (`send`) if a single project accumulates 16+ threads simultaneously carrying ~10 MiB of handoff history each (~160 MiB single JSON response). | Extreme synthetic payload size; `routes.js:44` synchronously serializes all HTTP JSON responses in the server today, and streaming JSON encoding is out of scope of `IDEA.md`. | review-round-5 |
 
 ## Check Once Built
 
@@ -296,13 +299,32 @@ New and updated tests to include:
 
 ### Round 5 — 2026-12-02
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 4:**
 - Spec 1 & 3: added `policy.cleanAsync(value, field)` in `viewer/app/project-lead-actions.js` yielding via `setImmediate` every ~10ms during array/object traversal; kept all lean summary fields intact (`imported.history`, `peer_log`, `handoff_op.carried.history`) so no Project Lead/assistant/package data is dropped and no nested array can block the event loop.
 - Spec 2 & 4: exported `chatWithSnapshot(hub, id)` returning `{ result, thread }` for `Hub.chat(id)` while preserving `chat(hub, id)`'s exact return shape for direct callers (`asides.js`, `app-chat.test.js`).
 - Spec 3: updated `viewer/app/packages.js:79` `include` to require `ownedHere(t)` so snapshot and post-chat authorization checks reject exported/away package members.
 - Validation: added `viewer/test/app-packages.test.js` and updated concurrent-poll and exported-member test expectations.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Keeping both sync `clean` and async `cleanAsync` duplicates privacy-critical rules when all callers are already async | upheld | Replaced duplicate walks with one `async function clean` in `project-lead-actions.js` awaited by all callers (Decision #9, Spec 1 & 3). |
+| intent | minor | Separate `yieldIfNeeded` timer in `assistant-actions.js` duplicates `cleanAsync`'s yielding | upheld | Dropped `yieldIfNeeded` in `assistant-actions.js`; `await policy.cleanChat([relevant[i]])` shares `dispatch()`'s yield timer (Spec 3). |
+| mechanics | blocking | Synchronous `JSON.stringify` in `routes.js:44` took ~420ms on 16 synthetic 10 MiB handoff-history rows (~160 MiB response) | accepted-risk | Rare path: requires 16+ threads in one project each carrying ~10 MiB handoff history simultaneously; `routes.js:44` `send()` synchronously serializes every endpoint today and streaming JSON is out of scope of `IDEA.md`. Moved to Accepted Risks. |
+| mechanics | blocking | `sliceStart` yield budget lifetime across rows was unspecified; resetting per call could starve polls across hundreds of short rows | upheld | Hoisted `let sliceStart = performance.now()` once per `dispatch()` call so every `await clean(...)` across all rows shares the same 10ms yield budget (Spec 1 & 3). |
+| mechanics | minor | Deferred `readStatusLocked` could persist a status for a speculative slug that deferred `recordSlug` rejected when `target_pr` appeared | upheld | In `views.js` `readStatusLocked` (`!mutable`), return `record.last_status || null` without saving if `record.target_pr || !record.slug` (Spec 2). |
+| mechanics | minor | Validation wording "`action: 'thread'` does not read unrelated threads" conflicted with `allThreads()` cold-cache enumeration | upheld | Clarified Validation to assert unrelated threads are excluded from per-thread snapshot refresh and chat assembly after `allThreads()` enumeration. |
+
+### Round 6 — 2026-12-02
+
+**Lanes:** pending
+
+**Changed since Round 5:**
+- Spec 1 & 3: replaced duplicate sync/async cleaners with a single `async function clean(value, field)` in `project-lead-actions.js` sharing one `let sliceStart = performance.now()` timer across the entire `dispatch()` call; removed the duplicate `yieldIfNeeded` helper from `assistant-actions.js`.
+- Spec 2: added `record.target_pr || !record.slug` guard in `views.js` `readStatusLocked` (`!mutable`) so deferred status writes cannot save a status for a rejected speculative slug.
+- Accepted Risks: recorded synchronous `JSON.stringify` on extreme ~160 MiB synthetic handoff-history payloads (`routes.js:44`).
+- Validation: clarified `action: 'thread'` test assertion to exclude unrelated threads from per-thread snapshot refresh and chat assembly after `allThreads()`.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -325,3 +347,4 @@ New and updated tests to include:
 - 2026-12-02: Round 3 triaged (9 upheld, 0 declined/downgraded; out-of-order transcript poll moved to Accepted Risks); Spec revised and paused at the 3-round review budget for user choice.
 - 2026-12-02: User chose to keep the full fix and run the check (budget reset); launching Round 4.
 - 2026-12-02: Round 4 triaged (5 upheld, 0 declined/downgraded); Spec revised with `policy.cleanAsync`, `chatWithSnapshot`, and `packages.js` `ownedHere` check for Round 5.
+- 2026-12-02: Round 5 triaged (5 upheld, 1 rare-path accepted-risk); unified single async `clean` with shared `sliceStart`, guarded `readStatusLocked`, and revised for Round 6.
