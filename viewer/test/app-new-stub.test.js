@@ -195,3 +195,30 @@ test('agent stub groups are validated and suggested without pinning', async () =
     for (const group of ['none', 'UNGROUPED', 'x'.repeat(61)]) assert.equal(validate('stub', { ...base, group }, 'lead').ok, false);
   });
 });
+
+test('file finalization schedules grouping once, while no-file saves schedule immediately', async () => {
+  await withContext(async (c) => {
+    const hub = new Hub({ stateDir: c.state });
+    await thread(c);
+    await api(c, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } });
+    await require('../app/boards.js').createGroup(hub, { machine: 'hub', project: '/tmp/project', name: 'Ideas' });
+    const first = await save(c, { message: 'first', _skip_auto_group: true });
+    assert.equal(first.status, 201);
+    const waitFor = async (predicate) => {
+      for (let i = 0; i < 100; i++) { if (await predicate()) return; await new Promise(resolve => setTimeout(resolve, 20)); }
+      assert.fail('background grouping did not finish');
+    };
+    await waitFor(() => c.machine.calls.some(call => call.path === '/v1/sessions' && call.body?.project_lead));
+    const state = await api(c, '/project-lead?thread=' + first.body.id);
+    const id = state.body.thread;
+    const before = (await hub.thread(id)).sessions.at(-1).queue.length;
+    const second = await save(c, { files: 1, title: 'notes.txt' });
+    assert.equal(second.status, 201);
+    assert.equal((await hub.thread(id)).sessions.at(-1).queue.length, before);
+    assert.equal((await attachments(c, second.body.id, { paths: [], done: true })).status, 200);
+    await waitFor(async () => (await hub.thread(id)).sessions.at(-1).queue.some(item => item.auto_group && item.text.includes(second.body.id)));
+    assert.equal((await attachments(c, second.body.id, { paths: [], done: true })).status, 200);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal((await hub.thread(id)).sessions.at(-1).queue.filter(item => item.auto_group && item.text.includes(second.body.id)).length, 1);
+  });
+});
