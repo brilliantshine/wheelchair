@@ -367,7 +367,7 @@ flowchart TD
 | T1 | Hub settings store, HTTP API, prompt delivery, and Node tests (Spec §§1–3, §8) | `viewer/app/{settings,routes,sessions}.js`, `viewer/app/API.md`, `viewer/test/app-repo-law.test.js` | standard / gpt-6.1-terra | `wc-301df6540e6d-worker` | `node --test viewer/test/app-repo-law.test.js viewer/test/app-pr-ci-wait.test.js viewer/test/app-lessons.test.js` | done |
 | T2 | Protocol rules and protocol-rules test update (Spec §4) | `protocol/app/{repo-law,realism,lead,sub-lead}.md`, `viewer/test/protocol-rules.test.js` | standard / gpt-6.1-terra | `wc-301df6540e6d-worker-2` | `node --test viewer/test/protocol-rules.test.js machine/test/name-guard.test.js` | done |
 | T3 | Projects Settings UI and Playwright browser spec (Spec §5, §8) | `viewer/pages/{projects.html,projects.js,views.css}`, `viewer/test/app-repo-law.spec.js` | standard / gpt-6.1-terra | `wc-301df6540e6d-worker-3` | `npm --prefix viewer run test:browser -- viewer/test/app-repo-law.spec.js` | done |
-| T4 | User Guide update and script-driven Source: line audit (Spec §6) | `docs/guide/*.md` | standard / gpt-6.1-terra | `wc-301df6540e6d-worker-4` | script audit of `Source:` lines across `docs/guide/*.md` | in_progress |
+| T4 | User Guide update and script-driven Source: line audit (Spec §6) | `docs/guide/*.md` | standard / gpt-6.1-terra | `wc-301df6540e6d-worker-4` | script audit of `Source:` lines across `docs/guide/*.md` | done |
 
 ## Log
 
@@ -380,3 +380,6 @@ flowchart TD
 - 2026-12-02 — Choice: T3, `viewer/pages/projects.js`: kept row DOM elements stable across refreshes via `box.dataset.signature` to preserve input focus during background polls.
 - 2026-12-02 — Choice: T3, `viewer/pages/views.css`: added `.repo-law-input` and `.repo-law-row` responsive layout rules for clean phone-width wrapping.
 - 2026-12-02 — T3 accepted (band: scout): Implemented Projects Settings Repo law file card in `viewer/pages/{projects.html,projects.js,views.css}` and `viewer/test/app-repo-law.spec.js` (6/6 passed).
+- 2026-12-02 — Choice: T4, `docs/guide/threads.md`: replaced a pre-existing blank-line citation (`viewer/app/routes.js:881`) with the actual status-resolution line (`viewer/app/routes.js:917`).
+- 2026-12-02 — Choice: T4, `docs/guide/projects-and-tools.md`: corrected pre-existing imprecise overview citations against the current `viewer/pages/projects.html`.
+- 2026-12-02 — T4 accepted (band: scout): Updated `docs/guide/projects-and-tools.md`, `docs/guide/README.md`, and remapped shifted `Source:` citations across 7 guide files (13 shifted/changed refs, 0 stale, anchor verified).
