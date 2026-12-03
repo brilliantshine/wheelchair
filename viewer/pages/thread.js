@@ -487,7 +487,7 @@
     if (!t.archived && !special(t) && t.board?.groups?.length) {
       const group = el('div', 'thread-group-control');
       const label = el('label', '', 'Group'); label.htmlFor = 'thread-group';
-      const select = el('select', 'btn small'); select.id = 'thread-group'; select.dataset.headFocus = 'thread-group';
+      const select = el('select'); select.id = 'thread-group'; select.dataset.headFocus = 'thread-group';
       const option = (value, name) => { const o = el('option', '', name); o.value = value; select.appendChild(o); };
       if (t.board.group === null && !t.board.group_explicit) option('auto', 'Auto (ungrouped)');
       for (const g of t.board.groups) option(g.id, g.name);

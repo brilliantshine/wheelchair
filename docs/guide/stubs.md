@@ -18,7 +18,13 @@ Source: `protocol/app/lead.md:578`, `protocol/app/lead.md:1050`, `viewer/app/thr
 
 Yes. Save it from the New thread screen with a message or attachment. It has no parent thread and no lead, the agent that runs a thread and talks to you, until you open it; the saved text becomes the lead's starting context. You can choose a group, leave it on **Auto** so its lead places it when you open the stub, or pick **Ungrouped** to keep it ungrouped.
 
-Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead.md:201`, `viewer/pages/new.js:913`, `viewer/pages/new.js:916`, `viewer/app/threads.js:70`, `viewer/app/threads.js:100`, `viewer/app/threads.js:113`, `viewer/app/threads.js:264`, `viewer/app/threads.js:265`, `viewer/pages/thread.js:975`, `viewer/pages/thread.js:1001`, `viewer/pages/thread.js:1085`
+Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead.md:201`, `viewer/pages/new.js:913`, `viewer/pages/new.js:916`, `viewer/app/threads.js:70`, `viewer/app/threads.js:100`, `viewer/app/threads.js:113`, `viewer/app/threads.js:264`, `viewer/app/threads.js:265`
+
+## Can I edit a saved stub before starting it?
+
+Yes. On an unopened stub page, press **Edit** to change its title and text. Already-attached files stay untouched. Started, archived or handed-off threads and package parts cannot be edited this way.
+
+Source: `viewer/pages/thread.js:975`, `viewer/pages/thread.js:995-996`, `viewer/pages/thread.js:1001`, `viewer/pages/thread.js:1085`, `viewer/app/threads.js:214-216`, `viewer/app/threads.js:231-236`
 
 ### Does deferred work get a follow-up automatically?
 
