@@ -152,6 +152,7 @@ async function chat(hub, id) {
   const planStatus = await views.readStatusLocked(hub, thread);
   const publicThread = {
     ...thread,
+    ...(!require('./assistant.js').special(thread) ? { board: !thread.project || typeof hub.machines !== 'function' ? { groups: [], group: null, group_explicit: false } : await require('./boards.js').getThreadGroup(hub, thread) } : {}),
     status: require('./status.js').resolveThreadStatus(thread, planStatus),
     verification: thread.verification || null,
     project_verification: settingsStore.projectVerificationFor(settings, thread.project),
@@ -164,6 +165,7 @@ async function chat(hub, id) {
     parent_pr_url: prOf(parent),
     ...(require('./multi-repo.js').isMultiRepoThread(parent) ? { parent_prs: require('./cards.js').currentDone(parent)?.prs } : {}),
   };
+  if (require('./assistant.js').special(thread)) delete publicThread.board;
   return {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },
     asides: (thread.asides || []).map(require('./asides.js').brief),
