@@ -154,3 +154,44 @@ test('session leads offers a saved idea for additions', async () => {
     assert.equal(added.status, 202);
   });
 });
+
+test('saved idea placement survives opening and auto ideas stay eligible', async () => {
+  await withContext(async context => {
+    const boards = require('../app/boards.js');
+    const hub = new Hub({ stateDir: context.state }); await hub.init();
+    const placement = async id => boards.getThreadGroup(hub, await hub.thread(id));
+    const pinned = (await save(context, { message: 'Pinned', group: 'none' })).body;
+    let state = await placement(pinned.id); assert.deepEqual([state.group, state.group_explicit], [null, true]);
+    assert.equal((await post(context, `/threads/${pinned.id}/open`, {})).status, 200);
+    state = await placement(pinned.id); assert.deepEqual([state.group, state.group_explicit], [null, true]);
+    for (const files of [0, 1]) {
+      const made = (await save(context, { message: 'Auto', files })).body;
+      if (files) assert.equal((await attachments(context, made.id, { paths: ['/a'], done: true })).status, 200);
+      state = await placement(made.id); assert.deepEqual([state.group, state.group_explicit], [null, false]);
+    }
+  });
+});
+
+test('agent stub groups are validated and suggested without pinning', async () => {
+  await withContext(async context => {
+    const boards = require('../app/boards.js');
+    const hub = new Hub({ stateDir: context.state }); await hub.init();
+    const parent = await thread(context);
+    const group = (await boards.createGroup(hub, { machine: parent.machine, project: parent.project, name: 'Ideas' })).group;
+    const base = { kind: 'stub', title: 'Child', summary: 'Details', depends_on_parent: false };
+    for (const [ref, expected] of [['Ideas', group.id], [undefined, null]]) {
+      const result = await card(context, parent.id, parent.sessions[0].name, { ...base, ...(ref ? { group: ref } : {}) });
+      assert.equal(result.status, 202);
+      const board = await boards.getBoard(hub, { machine: parent.machine, project: parent.project });
+      const item = board.items.find(i => i.id === result.body.thread_id);
+      assert.ok(item); assert.deepEqual([item.lane, item.group, item.group_explicit], ['up_next', expected, false]);
+    }
+    const before = (await hub.allThreads()).length;
+    const missing = await card(context, parent.id, parent.sessions[0].name, { ...base, group: 'missing' });
+    assert.equal(missing.status, 422); assert.match(JSON.stringify(missing.body), /no such group/);
+    assert.equal((await hub.allThreads()).length, before);
+    const validate = require('../app/card.js').validate;
+    assert.equal(validate('stub', { ...base, group: 'Ideas', adds_to: parent.id }, 'lead').reason, 'group cannot be used with adds_to');
+    for (const group of ['none', 'UNGROUPED', 'x'.repeat(61)]) assert.equal(validate('stub', { ...base, group }, 'lead').ok, false);
+  });
+});

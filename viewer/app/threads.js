@@ -85,6 +85,13 @@ async function createThread(hub, input) {
     if (!checked.ok) throw appError(400, `${checked.path || project} ${checked.reason || 'is not usable'} on ${machine}`);
     project = normalizeProjectPath(checked.path);
   }
+  const boards = require('./boards.js');
+  const explicitGroup = input.group !== undefined && input.group !== 'auto';
+  let resolvedGroup = null;
+  if (explicitGroup && input.group !== null && input.group !== '' && input.group !== 'none') {
+    resolvedGroup = boards.resolveGroup(await boards.getBoard(hub, { machine, project }), input.group);
+    if (!resolvedGroup) throw appError(404, 'group not found');
+  }
   const thread = emptyThread({ ...input, project });
   if (snapshot) thread.multi_repo = snapshot;
   thread.verification = input.verification || null;
@@ -99,7 +106,8 @@ async function createThread(hub, input) {
   await require('./settings.js').withProject(hub, thread.machine, thread.project, async () => {
     await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
     await hub.save(thread);
-    if (input._initial_lane) await require('./boards.js').setThreadLane(hub, thread, input._initial_lane);
+    if (explicitGroup) await boards.setThreadBoard(hub, thread, { lane: input._initial_lane || (isStub ? 'backlog' : 'active'), group: resolvedGroup?.id || null, group_explicit: true });
+    else if (input._initial_lane) await boards.setThreadLane(hub, thread, input._initial_lane);
     await hub.state.addProject(thread.project);
   });
   if (isStub) return thread;
@@ -123,6 +131,12 @@ async function threadBySession(hub, name) {
 }
 
 async function createStub(hub, parent, card) {
+  const boards = require('./boards.js');
+  let resolvedGroup = null;
+  if (card.group !== undefined) {
+    resolvedGroup = boards.resolveGroup(await boards.getBoard(hub, { machine: parent.machine, project: parent.project }), card.group);
+    if (!resolvedGroup) throw appError(422, 'no such group');
+  }
   const child = {
     ...emptyThread({ project: parent.project, machine: parent.machine }),
     stub: true,
@@ -144,7 +158,8 @@ async function createStub(hub, parent, card) {
     await require('./settings.js').projectAdmission(hub, child.machine, child.project);
     card.thread_id = child.id;
     await hub.withThread(child.id, () => hub.save(child));
-    await require('./boards.js').setThreadLane(hub, child, 'up_next');
+    if (resolvedGroup) await boards.setThreadBoard(hub, child, { lane: 'up_next', group: resolvedGroup.id, group_explicit: false, ifAuto: true });
+    else await boards.setThreadLane(hub, child, 'up_next');
   });
   return child;
 }

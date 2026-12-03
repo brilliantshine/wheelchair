@@ -294,3 +294,32 @@ test('trailing slashes on project paths are normalized across threads, projects,
     assert.match(layers.text, /check trailing slash lesson/);
   });
 });
+
+test('new thread group placement is saved before the lead starts', async () => {
+  await withContext(async context => {
+    const { Hub } = require('../app/hub.js');
+    const boards = require('../app/boards.js');
+    const hub = new Hub({ stateDir: context.state }); await hub.init();
+    const scope = { machine: 'hub', project: '/tmp/project' };
+    const group = (await boards.createGroup(hub, { ...scope, name: 'Topic' })).group;
+    const call = hub.call.bind(hub); let observed;
+    hub.call = async (machine, route, method, body, ...rest) => {
+      if (route === '/v1/sessions' && method === 'POST') {
+        const all = await hub.allThreads();
+        const current = all.find(t => t.id === body.thread_id);
+        if (current) observed = await boards.getThreadGroup(hub, current);
+      }
+      return call(machine, route, method, body, ...rest);
+    };
+    for (const [value, expected, explicit] of [[group.id, group.id, true], ['Topic', group.id, true], ['none', null, true], [null, null, true], ['', null, true], ['auto', null, false], [undefined, null, false]]) {
+      observed = null;
+      const made = await hub.createThread({ ...scope, cli: 'codex', ...(value === undefined ? {} : { group: value }) });
+      const placement = await boards.getThreadGroup(hub, made);
+      assert.deepEqual([placement.group, placement.group_explicit], [expected, explicit]);
+      assert.ok(observed); assert.deepEqual([observed.group, observed.group_explicit], [expected, explicit]);
+    }
+    const before = (await hub.allThreads()).length;
+    await assert.rejects(hub.createThread({ ...scope, group: 'missing' }), e => e.status === 404 && e.message === 'group not found');
+    assert.equal((await hub.allThreads()).length, before);
+  });
+});
