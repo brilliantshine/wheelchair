@@ -144,6 +144,30 @@ suite sudo-helper exit 0 seconds 10
 
 All 7 failures in `viewer-browser` (2,417 passed, 46 skipped) are the exact same 7 pre-existing deterministic failures confirmed on `main` above.
 
+### Post-merge verification 3 (`standard / gpt-6.2-sol` on `ecb97018f950307048d8b02fa37b810ab3735271`)
+
+After PR #294 (`bad3e2f00de8e5b7c5e3e3d1babefcb2f81c825f`, `project-board-usability`) landed on `main`, merged `origin/main` at `ecb97018f950307048d8b02fa37b810ab3735271` (zero code conflicts; combined `docs/guide/projects-and-tools.md` board section):
+- `VERDICT: PASS` on `ecb97018f950307048d8b02fa37b810ab3735271` (0 gaps):
+  - Plan viewer Node tests: exit 0, 301 passed.
+  - Plan machine tests: exit 0, 23 passed.
+  - `app-new-thread`, `app-thread-header-menu`, `app-project-board`: exit 0, 161 passed (Chromium & Firefox).
+
+### Post-merge full run 3 (`test-support/full-run.sh` on `ecb97018f950307048d8b02fa37b810ab3735271`)
+
+```text
+commit ecb97018f950307048d8b02fa37b810ab3735271
+suite viewer-browser exit 1 seconds 724
+suite viewer-node exit 0 seconds 150
+suite machine exit 0 seconds 187
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 20
+suite install exit 0 seconds 47
+suite sudo-helper exit 0 seconds 8
+```
+
+All 7 failures in `viewer-browser` (2,436 passed, 47 skipped) are the exact same 7 pre-existing deterministic failures confirmed on `main` above.
+
 ## Known gaps / residual risks
 
 - None. Hard scope exclusions (`viewer/app/project-lead.js`, `viewer/app/assistant-actions.js`, `protocol/app/assistant.md`, `docs/guide/assistant-and-project-lead.md`, `viewer/pages/project-board.*`, `viewer/pages/threads.js`) remain untouched.
