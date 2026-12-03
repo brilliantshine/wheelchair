@@ -24,18 +24,14 @@ html.background-active body { position: relative; isolation: isolate; }
   .background-active .v-features .v-group { min-height: 212px; padding: 9px; background-color: var(--panel-3); border: 1px solid var(--line); border-radius: 10px; }
 }
 
-/* Agents: a compact header top-left, zoom controls top-right, bolder tree lines. */
-.background-active .agents-header { background-color: var(--bg); padding: 14px 16px; border-radius: 14px; width: fit-content; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
-.background-active .agents-heading h2 { min-width: 0; }
+/* Agents: opaque header and zoom-control surfaces, bolder tree lines. */
+.background-active .agents-header { background-color: var(--bg); padding: 14px 16px; border-radius: 14px; width: fit-content; }
 .background-active .agents-count { margin: 7px 0 15px; }
 .background-active .agents-finished-bar { margin: 0; }
 .background-active .agents-header > .agents-path-legend { margin: 13px 0 0; }
-.background-active .agents-toolbar { flex-shrink: 0; max-width: 100%; box-sizing: border-box; background-color: var(--bg); padding: 6px; border-radius: 10px; }
+.background-active .agents-toolbar { background-color: var(--bg); padding: 6px; border-radius: 10px; }
 @media (min-width: 900px) {
-  .background-active .agents-top { flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
-  /* The header hugs its text and wraps long titles; in a narrow column the controls move below it. */
-  .background-active .agents-header { flex: 1 1 220px; width: auto; max-width: max-content; }
-  .background-active .agents-toolbar { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+  .background-active .agents-header { width: auto; }
 }
 .background-active .agents-view #empty.v-empty, .background-active .agent-unreachable { background-color: var(--bg); padding: 10px 14px; border-radius: 10px; }
 .background-active .agent-unreachable:empty { display: none; }
