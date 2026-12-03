@@ -2,7 +2,10 @@
 slug: board-lane-visibility
 date: 2026-12-03
 implemented-by: standard (gpt / gpt-6.1-terra)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard (gpt / gpt-6.1-terra)
 ---
 
 # Completion Report — Show or hide priority groups in the Threads list
@@ -60,4 +63,7 @@ Result: exit 0 — 406 `Source:` citations checked across 5 guide files, 0 error
 
 ## Remediation rounds
 
-(None yet.)
+None — Attempt 1 Quick verification (`claude / claude-opus-5-5`, cross-family against `gpt / gpt-6.1-terra`) passed (`VERDICT: PASS`) on commit `c3b21f548a4dcf5db803718e7545e0b3ca5d22bf`:
+- `node --test viewer/test/project-board.test.js viewer/test/app-thread-list.test.js machine/test/name-guard.test.js`: 23/23 passed (exit 0).
+- `npm --prefix viewer run test:browser -- app-project-board.spec.js app-threads.spec.js browser.spec.js`: 392 passed, 1 skipped, 1 pre-existing failure (`[chromium] › app-threads.spec.js:969 › phone › S4: a double tap sends one press…` — confirmed failing identically on comparison commit `b411103d0dbcc031679d501b4265f027631d3eed` at `app-threads.spec.js:959`).
+- All 4 mockup comparisons (desktop 1280×760 and phone 390×844) matched; repo law (`CONTRIBUTING.md` at merge-base) checked clean; 0 rare paths accepted.
