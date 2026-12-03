@@ -31,7 +31,8 @@ get buried as this file grows.
 | 6 | When a custom repo law file is configured, use only that path (no fallback to `CONTRIBUTING.md`); if the file is missing in the checkout, flag it as missing instead of silently skipping repo law. | Catches typos, renames, or missing rules files instead of silently disabling repo law or enforcing a different file. | user |
 | 7 | Scope custom repo law paths per repository (keyed by normalized repo path, never `multi:<id>`), shared between standalone projects and multi-repo member repositories. A multi-repo project's Settings tab shows one input per member repository. | Different repos in a multi-repo project often use different rules files, and per-repo keying keeps standalone and multi-repo settings in sync automatically. | user |
 | 8 | Supersedes #5 on transport mechanics: render the configured repo law line(s) inside `roleLayers()` in `viewer/app/settings.js` so they travel in the existing `role_layers` field of `POST /v1/sessions` and appear in `fullPrompt()` preview with no changes to `machine/service.js`. | Reuses the exact delivery path already used by thread verification level, keeps older machine services compatible, and guarantees `fullPrompt()` preview matches live session prompts. | defaulted |
-| 9 | Update `protocol/app/realism.md:16` from `CONTRIBUTING.md` to `repo law`, enforce symlink containment in `protocol/app/repo-law.md`, anchor existence/contents at merge-base with named-creation exception, and require leads to pause (not auto-retry) on missing/rejected repo-law `BLOCKED:` reports and instruct users to restart the lead after fixing the setting. | Resolves Round 1 intent and mechanics findings cleanly without changing the setting's session-start delivery model. | review-round-1 |
+| 9 | Update `protocol/app/realism.md:16` from `CONTRIBUTING.md` to `repo law`, enforce symlink containment in `protocol/app/repo-law.md`, anchor existence/contents at merge-base with named-creation exception, and require leads to pause (not auto-retry) on missing/rejected repo-law `BLOCKED:` reports. | Resolves Round 1 intent and mechanics findings cleanly. | review-round-1 |
+| 10 | Have `PUT /settings/project-repo-law` send a `[wc:from app]` change notice to live `lead` and `sub-lead` sessions on affected active threads (matching `PUT /threads/:id/verification`), drop "restart the lead" wording, add `protocol/app/sub-lead.md` pause/relay rule, read merge-base blobs via git while checking on-disk containment for working-tree amendments, allow lead-authorized mapper pass-through for named creation, and capture draft identity at Save/Reset press time. | Eliminates impossible "restart a running lead" instruction, prevents mid-thread law splits across lead/sub-lead/verifier, and closes queued-save and symlink edge cases from Round 2. | review-round-2 |
 
 ## Spec
 
@@ -70,11 +71,17 @@ get buried as this file grows.
   - Read `project = normalizeProjectPath(body?.project)` and `rawPath = body?.path`.
   - If `typeof project !== 'string' || !project || project.startsWith('multi:')`, throw `appError(400, 'invalid project path')`.
   - Validate `rawPath` via `settings.normalizeRepoLawPath(rawPath)`. If `!parsed.ok`, throw `appError(400, parsed.error)`.
-  - Call `settings.update(hub, current => { ... })`:
+  - Call `settings.update(hub, current => { ... })`, recording `before = settings.projectRepoLawFor(current, project)` before mutating:
     - If `parsed.value === null`, `delete current.project_repo_law[project]`.
     - Else `Object.defineProperty(current.project_repo_law, project, { value: parsed.value, writable: true, enumerable: true, configurable: true })`.
+  - If `before !== parsed.value`, notify live `lead` and `sub-lead` sessions on active (non-special, non-archived) threads referencing `project` (matching `PUT /threads/:id/verification`'s `[wc:from app]` delivery pattern in `viewer/app/routes.js:923-928`):
+    - Find matching threads via `await hub.allThreads()`: either `normalizeProjectPath(t.project) === project`, or `multiRepo.isMultiRepoThread(t)` with a member in `t.multi_repo?.repos` where `normalizeProjectPath(r.path) === project`.
+    - For each matching thread that has at least one live `lead` or `sub-lead` session, run inside `hub.withThread(t.id, async () => { ... })`, re-read `thread = await hub.thread(t.id)`, and build the notice:
+      - Single-repo: `[wc:from app] Configured repo law file changed to ${parsed.value ? `${parsed.value} (use only this file, no fallback to CONTRIBUTING.md)` : 'default (CONTRIBUTING.md lookup)'}.`
+      - Multi-repo (for each matching member `alias`): `[wc:from app] Configured repo law file for ${alias} (${project}) changed to ${parsed.value ? `${parsed.value} (use only this file, no fallback to CONTRIBUTING.md)` : 'default (CONTRIBUTING.md lookup)'}.`
+    - Enqueue for each live `lead`/`sub-lead` session with `sessions.enqueue(hub, thread, session.name, notice, 'app', false, { save: false, deliver: false })`, `await hub.save(thread)`, and deliver via `sessions.deliver(hub, thread, session)` (catching per-session delivery failures so a dead/unreachable session never breaks the `200` save response).
   - Return `200 { project, path: parsed.value, project_repo_law: value.project_repo_law }`.
-- Update `viewer/app/API.md` to document `PUT /settings/project-repo-law` (request body, response shape, 400 errors, and clearing with `null`/`""`) and note `project_repo_law` in `GET /settings`.
+- Update `viewer/app/API.md` to document `PUT /settings/project-repo-law` (request body, response shape, 400 errors, clearing with `null`/`""`, and live thread notification) and note `project_repo_law` in `GET /settings`.
 
 ### 3. Prompt delivery (`viewer/app/settings.js`, `viewer/app/sessions.js`)
 
@@ -102,26 +109,34 @@ get buried as this file grows.
 - In `viewer/app/sessions.js`:
   - At the `settingsStore.roleLayers(...)` call in `startSession()` (`viewer/app/sessions.js:403`), pass `assistant: Boolean(thread.assistant)` and `multiRepo: isMultiRepoThread(thread) ? thread.multi_repo : undefined` inside the `extra` object alongside `projectLead`, `levels`, and `verification`.
 - Because `fullPrompt()` (`viewer/app/settings.js:292`) calls `roleLayers(settings, role, project, ...)`, Settings prompt preview automatically reflects configured repo law paths for both single-repo and multi-repo projects (against the current project definition).
-- **In-flight setting changes:** Changes in Projects → Settings apply to sessions started after saving; already-running sessions keep the instructions they started with and do not hot-reload. If a user changes a repository's repo law path while a thread is active, restarting the lead (or starting a new thread) aligns all subsequent sessions on the new setting.
+- **In-flight setting changes:** New sessions receive the current setting in `role_layers` at start. When `PUT /settings/project-repo-law` changes a repository's effective path, it immediately sends a `[wc:from app]` notice to every live `lead` and `sub-lead` session on active threads referencing that repository so running threads stay aligned without restarting.
 
-### 4. Protocol rules (`protocol/app/repo-law.md`, `protocol/app/realism.md`, `protocol/app/lead.md`)
+### 4. Protocol rules (`protocol/app/repo-law.md`, `protocol/app/realism.md`, `protocol/app/lead.md`, `protocol/app/sub-lead.md`)
 
 - Update `protocol/app/repo-law.md`:
-  - **Configured law file:** If your starting instructions name a **configured repo law file** for a repository (either for the single repository or for a member alias in a multi-repo workspace), that path relative to the root of that checkout is the **only** law file for that repository. Do **not** fall back to `CONTRIBUTING.md`, `.github/CONTRIBUTING.md`, or `docs/CONTRIBUTING.md`.
-  - **Governing revision and named creation:** Existence and base contents are determined at the **merge-base** (the same merge-base already governing repo law; during initial planning or small-fix start before commits exist, HEAD is the merge-base). Named amendments in the plan's Spec or the user's small-fix request apply on top of the merge-base law — including creating the configured repo law file when it does not yet exist at the merge-base. When the Spec or small-fix request explicitly creates the configured repo law file as a named item, downstream roles (sub-lead, worker, reviewer, verifier) do not block on its absence at the merge-base and treat that named creation as the amendment. Conversely, if the configured file exists at the merge-base and a branch deletes or modifies it without a named Spec/request edit, the merge-base law still governs and the unapproved change is a repo-law violation.
-  - **Symlink containment:** Before reading a configured repo law file, verify that the target and every parent directory stay inside the checkout root (for example, check that `git ls-tree` at the merge-base is a regular file blob `100644`/`100755`, not a symlink `120000`, and on disk `realpath` resolves inside the checkout root). If the configured path is a symlink or traverses a symlink whose resolved target escapes the checkout root (or is not a regular file), refuse to read it and flag it the same way as a missing configured repo law file, naming the path and stating that it resolves outside the checkout.
-  - **Missing or rejected configured file:** If a configured repo law file is missing at the governing revision (and not being created as a named Spec/request item) or fails containment:
-    - **Lead**: do not silently skip repo law. Tell the user plainly and post a `needs` card (or `question` card if a choice is needed) naming the repository and configured path, explaining that fixing the path in **Projects → Settings** requires **restarting the lead** afterwards so this thread picks up the updated setting (or they can ask to create the file in this thread).
+  - **Configured law file:** If your starting instructions (or a later `[wc:from app]` repo-law change notice) name a **configured repo law file** for a repository (either for the single repository or for a member alias in a multi-repo workspace), that path relative to the root of that checkout is the **only** law file for that repository. Do **not** fall back to `CONTRIBUTING.md`, `.github/CONTRIBUTING.md`, or `docs/CONTRIBUTING.md`.
+  - **Governing revision and named creation:** Existence and base contents are determined at the **merge-base** (the same merge-base already governing repo law; during initial planning or small-fix start before commits exist, HEAD is the merge-base). Named amendments in the plan's Spec or the user's small-fix request apply on top of the merge-base law — including creating the configured repo law file when it does not yet exist at the merge-base. For planned work before the Spec exists, once the user explicitly agrees to create the missing configured repo law file in this thread, the lead passes that explicit authorization in the **mapper's** brief (and records it in `IDEA.md` / `PLAN.md`), so the mapper does not block before planning. Once the Spec or small-fix request names that creation, downstream roles (sub-lead, worker, reviewer, verifier) do not block on its absence at the merge-base and treat that named creation as the amendment. Conversely, if the configured file exists at the merge-base and a branch deletes or modifies it without a named Spec/request edit, the merge-base law still governs and the unapproved change is a repo-law violation.
+  - **Symlink containment:**
+    - For the **governing merge-base file**: verify and read it directly from the merge-base commit (e.g. `git ls-tree <merge-base> -- <path>` confirms a regular file blob `100644`/`100755`, not a symlink `120000` or tree, and `git show <merge-base>:<path>` reads its contents). This ensures a branch that deletes the file or replaces it with a directory or escaping symlink cannot reject or mask the governing merge-base law.
+    - For an **authorized on-disk amendment or named creation** in the working tree: verify that the target and every parent directory resolve via `realpath` inside the checkout root and that the target is a regular file. If the configured path (at the merge-base or in an authorized working-tree edit) is a symlink or traverses a symlink whose target escapes the checkout root (or is not a regular file), refuse to read it and flag it the same way as a missing configured repo law file, naming the path and stating that it resolves outside the checkout.
+  - **Missing or rejected configured file:** If a configured repo law file is missing at the governing revision (and not authorized for creation) or fails containment:
+    - **Lead**: do not silently skip repo law. Tell the user plainly and post a `needs` card (or `question` card if a choice is needed) naming the repository and configured path, so they can fix the path in **Projects → Settings** (which notifies this thread automatically) or ask to create the file in this thread.
     - **Sub-lead, worker, mapper, or designer**: report `blocked` (or message the lead for a sub-lead/worker) naming the repository and configured repo law path and whether it is missing or resolves outside the checkout.
     - **Reviewer**: report `BLOCKED:` naming the repository and configured repo law path and whether it is missing or resolves outside the checkout.
     - **Verifier**: report `VERDICT: BLOCKED` naming the repository and configured repo law path and whether it is missing or resolves outside the checkout.
-  - **In-flight mismatch:** If a lead receives a `BLOCKED:` / `VERDICT: BLOCKED` report (or discovers) that a repository's configured repo law file is missing, rejected, or changed after planning began, the lead does **not** auto-restart the blocked reviewer or verifier in a loop; instead it posts a `needs` card naming the repository and path, tells the user to fix the setting (and restart the lead so all roles share the same setting) or reconcile the plan, and waits for the user.
+  - **In-flight setting change and pause-on-blocked:**
+    - When a running **lead** receives a `[wc:from app] Configured repo law file ... changed to ...` notice, it adopts the updated setting immediately for that repository: if the new file is missing or rejected (and not an authorized creation), post a `needs` card and wait; if it exists and planning/Spec or build work already ran under a different law file, re-check the Spec or built work against the new law file (and reconcile any conflicts before approving, advancing, or finishing).
+    - When a running **sub-lead** receives a `[wc:from app] Configured repo law file ... changed to ...` notice, it adopts the updated setting for that repository, relays the change to the lead if a build or verification is already in flight so prior judgments can be reconciled, and pauses if the new file is missing or rejected.
+    - When a **lead** receives a `BLOCKED:` / `VERDICT: BLOCKED` report (or a sub-lead relay) that a repository's configured repo law file is missing or rejected, the lead does **not** auto-restart the blocked reviewer or verifier in a loop; instead it posts a `needs` card naming the repository and path and waits for the user to fix the setting (the `[wc:from app]` notice will wake the thread) or confirm how to proceed.
+    - When a **sub-lead** receives a `VERDICT: BLOCKED` report from a verifier (or a blocked report from a worker) naming a missing or rejected configured repo law file, it does **not** auto-start a fresh verifier; it relays the repository and path to the lead (`message` with `asks: true`) and pauses retries until the lead tells it to resume.
   - **Default lookup unchanged:** When no configured repo law file is named for a repository, keep the existing lookup order unchanged: first existing file among `CONTRIBUTING.md`, `.github/CONTRIBUTING.md`, `docs/CONTRIBUTING.md`; if none exists, repo law does nothing.
   - **Steps-only exemption unchanged:** Steps-only verifier work (Check it yourself) still skips `repo-law.md` even when a custom repo law file is configured.
 - Update `protocol/app/realism.md:16`:
   - Change `breaking the project's CONTRIBUTING.md in this change` to `breaking the project's repo law in this change`.
 - Update `protocol/app/lead.md`:
   - At the blocked-reviewer rule (`protocol/app/lead.md:489`) and blocked-verifier rule (`protocol/app/lead.md:1129`), add a brief parenthetical exception pointing to `repo-law.md` ("except a missing or rejected configured repo law file: do not auto-restart; surface it in a `needs` card per `repo-law.md`").
+- Update `protocol/app/sub-lead.md`:
+  - At the blocked-verifier rule (`protocol/app/sub-lead.md:317-318`), add a brief parenthetical exception pointing to `repo-law.md` ("except a missing or rejected configured repo law file: do not start a fresh verifier; relay the repository and path to the lead with `asks: true` and pause retries until the lead tells you to resume").
 
 ### 5. Projects Settings UI (`viewer/pages/projects.html`, `viewer/pages/projects.js`, `viewer/pages/views.css`)
 
@@ -132,8 +147,8 @@ get buried as this file grows.
   - Shared-across-machines hint `<p id="repo-law-shared" class="proj-hint" hidden></p>`
 - In `viewer/pages/projects.js`:
   - Track `repoLaw = {}` from `/settings` (`next.project_repo_law || {}`) inside `loadSettings()`, guarded by `inFlightProjectWrites === 0 && writeGen === pollStartGen` just like `verification` and `prCiWait`.
-  - Maintain per-repo-path save state (`repoLawSaves` map: `{ queue, ticket, pending, text, bad }`) and per-repo-path draft state (`repoLawDrafts` map: `repoPath -> { value, version }`) so background `/settings` polls never overwrite unsaved text while the user is editing.
-  - Clear drafts when switching selected project (`selection` changes). On a successful Save or Reset, clear the repo's draft **only if** `ticket === save.ticket` and the current draft `version` still equals the `submittedVersion` captured when that request was dispatched (if the user typed newer text while the request was in flight, keep the newer draft intact).
+  - Maintain per-repo-path save state (`repoLawSaves` map: `{ queue, ticket, pending, text, bad }`), a monotonically increasing `repoLawDraftSeq` counter (never reset across project switches), and per-repo-path draft state (`repoLawDrafts` map: `repoPath -> { value, id }`, where every input edit assigns a fresh `id = ++repoLawDraftSeq`) so background `/settings` polls never overwrite unsaved text while the user is editing.
+  - Clear drafts when switching selected project (`selection` changes). At the moment the user clicks **Save** or **Reset** (or presses Enter), capture both the submitted `value` and `submittedDraftId = repoLawDrafts.get(key)?.id ?? null` before enqueueing the request. On a successful Save or Reset response, clear the repo's draft **only if** `ticket === save.ticket` and `(repoLawDrafts.get(key)?.id ?? null) === submittedDraftId` (so even if Save B queues behind Save A and the user types C before B dispatches, neither A nor B erases C).
   - Render `#repo-law-box` for the current selection:
     - **Single-repo project**: one row for `selection.path` with:
       - Text input (`type="text"`, `placeholder="Default: CONTRIBUTING.md"`, `aria-label="Repo law file path"`, disabled until `settings` loads), showing draft `value` if present else the saved path (or `''`).
@@ -154,11 +169,11 @@ get buried as this file grows.
   - Add **How do I use a different file as a project's repo law?** explaining:
     - Under **Projects → Settings → Repo law file**, enter a relative file path inside the repository (such as `AGENTS.md`) and save.
     - Clearing or resetting it returns to the default `CONTRIBUTING.md` lookup.
-    - When a custom file is set, agents use only that file (no fallback to `CONTRIBUTING.md`) and flag it if it is missing; changes apply to new sessions (restart an active lead if you fix a path mid-thread).
+    - When a custom file is set, agents use only that file (no fallback to `CONTRIBUTING.md`) and flag it if it is missing; changes apply to new sessions and notify active threads automatically.
     - Multi-repo projects configure each member repository individually, shared with that repository's standalone settings.
     - Include accurate `Source:` line references.
 - In `docs/guide/README.md`, add `- [How do I use a different file as a project's repo law?](projects-and-tools.md#how-do-i-use-a-different-file-as-a-projects-repo-law)` under `## Projects and tools`.
-- Audit and update any `Source:` line references across all `docs/guide/*.md` files that shift due to edits in `viewer/app/settings.js`, `viewer/app/sessions.js`, `viewer/pages/projects.html`, or `viewer/pages/projects.js` (`CONTRIBUTING.md:43`).
+- Audit and update any `Source:` line references across all `docs/guide/*.md` files pointing to **any** file edited by this change (`viewer/app/{settings,sessions,routes}.js`, `viewer/pages/{projects.html,projects.js}`, and `protocol/app/{repo-law,realism,lead,sub-lead}.md`) (`CONTRIBUTING.md:43`).
 
 ### 7. Non-goals and boundaries
 
@@ -171,14 +186,14 @@ get buried as this file grows.
 
 - New Node test suite `viewer/test/app-repo-law.test.js` covering:
   - `normalizeRepoLawPath` valid normalizations and invalid path rejections.
-  - `PUT /settings/project-repo-law` set, clear (`null` and `""`), 400 rejections (`multi:` key, invalid path, empty project), persistence across reload, and `GET /settings` output.
+  - `PUT /settings/project-repo-law` set, clear (`null` and `""`), 400 rejections (`multi:` key, invalid path, empty project), persistence across reload, `GET /settings` output, and `[wc:from app]` notification delivery to live `lead` and `sub-lead` sessions on affected active single-repo and multi-repo threads (skipping archived, special, unrelated threads, and no-op saves).
   - `roleLayers` and `fullPrompt` inclusion for all 7 repo-law roles, omission for `researcher` / `assistant` / `project-lead` / unset repos, and multi-repo per-member rendering (both `extra.multiRepo` snapshot and `settings.multi_repo_projects` current-definition preview when a group has been edited).
   - Hub `startSession` integration test (with a fake machine handler) verifying the outgoing `role_layers` payload sent to `/v1/sessions` for a single-repo thread and a multi-repo thread whose saved `thread.multi_repo` differs from the current group definition.
   - `assertFits` accounting for `project_repo_law`.
 - New Playwright browser spec `viewer/test/app-repo-law.spec.js` covering:
-  - Single-repo: loading saved value, saving a new path, draft preservation across background polls, draft preservation when typing newer text while a delayed `PUT /api/settings/project-repo-law` is in flight, resetting to default, and displaying hub validation errors.
+  - Single-repo: loading saved value, saving a new path, draft preservation across background polls, draft preservation when Save B queues behind delayed Save A and the user types C before B dispatches, resetting to default, and displaying hub validation errors.
   - Multi-repo: per-member rows, saving a member's repo law path under its repo path, and seeing that saved path when opening the member standalone.
-- Protocol review check (`CONTRIBUTING.md:97-99`): inspect the rendered prompt output (e.g. `fullPrompt()` / composed role prompt) for the 7 repo-law roles with and without a configured repo law path to confirm `repo-law.md`, `realism.md`, `lead.md`, and `role_layers` read coherently together.
+- Protocol review check (`CONTRIBUTING.md:97-99`): inspect the **machine-composed prompt** (via `machine/service.js`'s prompt composer combining `protocol/app/{repo-law,realism,lead,sub-lead}.md` with `role_layers`, not `fullPrompt()`'s placeholders) for the 7 repo-law roles with and without a configured repo law path, and confirm that a missing/rejected repo-law `BLOCKED:` / `VERDICT: BLOCKED` report routes to and pauses the responsible role (`lead` for review and small-fix verification; `sub-lead` → `lead` for planned-build verification).
 - Targeted validation commands (and run `node test-support/pick-tests.js --base <merge-base>` to confirm no other targeted suite was missed):
   ```bash
   node --test viewer/test/app-repo-law.test.js
@@ -224,7 +239,7 @@ get buried as this file grows.
 
 ### Round 2 — 2026-12-02
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 1:**
 - Spec §3 & §4: clarified in-flight setting changes (new sessions only; restart lead after fixing/changing a path mid-thread) and preview vs live-thread multi-repo member resolution.
@@ -232,6 +247,28 @@ get buried as this file grows.
 - Spec §5: tied draft clearing to `ticket === save.ticket` and `draftVersion === submittedVersion` so in-flight typing is never erased.
 - Spec §6: expanded `Source:` line audit to all `docs/guide/*.md` files.
 - Spec §8: added hub `startSession()` outgoing `role_layers` test, delayed-response draft-preservation browser test, rendered protocol prompt check, `pick-tests.js`, and `machine/test/name-guard.test.js`.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | "Restart lead" button only appears when the lead has stopped (`viewer/pages/thread.js:1067-1074`); telling users to restart a running lead is impossible. | upheld | Replaced "restart the lead" with `[wc:from app]` change notices sent by `PUT /settings/project-repo-law` to live `lead` and `sub-lead` sessions on affected active threads (matching `PUT /threads/:id/verification`), and updated Spec §2, §3, §4, §6, §8. |
+| intent | minor | Spec §4's "or discovers" clause for mid-thread path changes never triggers because roles only see their startup path. | upheld | Replaced with explicit handling of the `[wc:from app]` repo-law change notice in Spec §4. |
+| mechanics | blocking | Named-creation exception starts too late for planned work because the mapper runs before the Spec exists. | upheld | Updated Spec §4 so the lead passes explicit user authorization to create the missing law file in the mapper's brief (and records it in `IDEA.md`/`PLAN.md`). |
+| mechanics | blocking | On-disk `realpath` containment check can reject a valid merge-base law file if the branch deletes or replaces it with a directory or escaping symlink. | upheld | Split containment check in Spec §4: verify/read merge-base law via `git ls-tree` + `git show <merge-base>:<path>`, and check on-disk `realpath` containment separately for authorized working-tree amendments/creations. |
+| mechanics | major | Saving a different valid law file mid-thread can split live `lead`/`sub-lead` from newly started reviewers/verifiers. | upheld | Solved by the `[wc:from app]` change notice from `PUT /settings/project-repo-law` to live `lead` and `sub-lead` sessions plus reconciliation rules in Spec §4. |
+| mechanics | major | Pause-on-blocked exception misses planned-build verification where `VERDICT: BLOCKED` routes to `sub-lead` (`protocol/app/sub-lead.md:317-318`). | upheld | Added `protocol/app/sub-lead.md` update in Spec §4: sub-lead pauses retries and relays repo/path to the lead with `asks: true`. |
+| mechanics | major | Capturing draft version at dispatch time can erase text typed between queueing Save B and dispatching B. | upheld | Updated Spec §5 to capture `{ value, submittedDraftId }` (monotonic `repoLawDraftSeq` across project switches) when Save/Reset is pressed, and updated Spec §8 browser test. |
+| mechanics | minor | Guide `Source:` audit omitted `viewer/app/routes.js` and `protocol/app/*.md`. | upheld | Expanded Spec §6 to audit `Source:` references for every file edited by this change across all `docs/guide/*.md`. |
+| mechanics | minor | `fullPrompt()` uses placeholders and cannot serve as the rendered protocol review (`CONTRIBUTING.md:97-99`). | upheld | Updated Spec §8 to require inspecting the machine-composed prompt (`machine/service.js`) and checking blocked-report routing to the pausing role. |
+
+### Round 3 — 2026-12-02
+
+**Lanes:** pending
+
+**Changed since Round 2:**
+- Spec §2, §3, §4, §6, §8: `PUT /settings/project-repo-law` sends `[wc:from app]` change notices to live `lead` and `sub-lead` sessions on affected active threads (removing all "restart the lead" wording), with lead/sub-lead reconciliation rules and unit tests.
+- Spec §4: added mapper brief pass-through for user-authorized named creation before planning, split merge-base (`git ls-tree`/`git show`) vs working-tree (`realpath`) containment checks, and added `protocol/app/sub-lead.md` pause-and-relay rule for blocked verifiers/workers.
+- Spec §5 & §8: capture `{ value, submittedDraftId }` using a monotonic `repoLawDraftSeq` at Save/Reset press time and test queued Save A + Save B + typing C.
+- Spec §6 & §8: broadened guide `Source:` audit to every edited file (`routes.js`, `protocol/app/*.md`, etc.) and required machine-composed prompt inspection in §8.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
