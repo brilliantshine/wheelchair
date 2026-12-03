@@ -52,10 +52,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - Extend each item in `boards.json` (`projects[identityKey].items[threadId]`) with an optional boolean `group_explicit` (absent or `false` for existing entries and auto-placed/unplaced threads; `true` when explicitly chosen by the user, including explicit Ungrouped).
 - `getBoard(hub, { machine, project })`: include `group_explicit: Boolean(stored?.group_explicit)` on every returned item.
 - Add `getThreadGroup(hub, thread)`: resolves the thread's project board without scanning all threads and returns `{ groups: board.groups, group: validGroup(board, stored?.group), group_explicit: Boolean(stored?.group_explicit) }`. If the thread's project or machine no longer resolves (for example, a deleted multi-repo project whose threads are preserved), return `{ groups: [], group: null, group_explicit: false }` instead of throwing 404.
-- `moveItems(hub, { machine, project, moves, allowedIds, source })`:
-  - `source`: `'user'` (default; used by browser `PUT /wheelchair/api/boards/items/:id`, `project-lead board-move`, and `project-lead save-idea` when `--group` is passed) or `'agent'` (passed by `project-lead save-idea` only when `input.group === undefined`).
+- `moveItems(hub, { machine, project, moves, allowedIds })`:
   - When a move omits `group` (lane-only move), preserve both `existing?.group` (validated via `validGroup`) and `Boolean(existing?.group_explicit)`.
-  - When a move includes `group`: apply `group` (`null` for `null`/`''`/`'none'`, else resolved group id; 404 `group not found` if unknown) and set `group_explicit: source === 'user'` (or `false` when `source === 'agent'`).
+  - When a move includes `group`: apply `group` (`null` for `null`/`''`/`'none'`, else resolved group id; 404 `group not found` if unknown) and set `group_explicit: true` (every `moveItems` caller that passes `group` is a user-requested choice).
 - Add `placeThreadIfAuto(hub, thread, groupRef)`:
   - Validates `thread` is not archived or `special(thread)`, and `groupRef` is a non-empty string not equal to `'none'` or `'ungrouped'` (case-insensitive, else 400).
   - Inside `change(hub, identityKey, ...)`:
@@ -87,7 +86,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
   - `action === 'groups'`: call `boards.getThreadGroup(hub, thread)` and return `{ ok: true, groups, group, group_explicit, can_auto_place: groups.length > 0 && group === null && !group_explicit }`.
   - `action === 'place'`: call `boards.placeThreadIfAuto(hub, thread, body.group)` and return `{ ok: true, ...result }`.
 
-### 3. Thread creation and Project lead board-move/save-idea source (`viewer/app/threads.js`, `viewer/app/project-lead-actions.js`)
+### 3. Thread creation and Project lead save-idea (`viewer/app/threads.js`, `viewer/app/project-lead-actions.js`)
 
 - **`threads.createThread(hub, input)`:**
   - Accept optional `input.group`:
@@ -96,8 +95,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
     - Any other string: validate BEFORE saving the thread that the group exists on that project's board (404 `group not found` if not); after saving the thread and **before starting any lead**, write `{ lane: input._initial_lane || defaultLane(thread), group: resolved.id, group_explicit: true }` via `boards.setThreadBoard(...)` (which revalidates inside `boards.change` and falls back to `{ group: null, group_explicit: false }` if the group was concurrently deleted).
   - For "Save for later" (`isStub === true`) in auto mode (`input.group` is `undefined` or `'auto'`), leave the stub ungrouped (`group: null, group_explicit: false`); its own lead will place it when opened. (Background Project lead auto-grouping on "Save for later" was split into follow-up stub `18cdcc25-e656-4e94-b92b-0f90dd76042a`.)
 - **`project-lead-actions.js`:**
-  - Leave `board-move` on the default `source: 'user'` (since the Project lead only reorganizes the board when asked by the user, so user-requested moves including to Ungrouped set `group_explicit: true`).
-  - In `save-idea`, pass `source: 'agent'` to `boards.moveItems(...)` ONLY when `input.group === undefined` (so `save-idea` without `--group` leaves `group_explicit: false` and preserves the stub-open placement fallback, while `save-idea --group <name|none>` honors the user's explicit choice with `group_explicit: true`).
+  - `board-move` stays unchanged (calls `boards.moveItems` with `group` when provided, setting `group_explicit: true` for user-requested moves including `--group none`).
+  - In `save-idea`, omit `group` from the `boards.moveItems` move object when `input.group === undefined` (`moves: [{ thread: thread.id, lane, ...(input.group !== undefined ? { group } : {}) }]`), so a lane-only write preserves `group_explicit: false` (and any concurrent choice) when `--group` is omitted, while `save-idea --group <name|none>` sets `group_explicit: true`.
 
 ### 4. Agent-created stubs (`viewer/app/card.js`, `viewer/app/cards.js`, `viewer/app/threads.js`)
 
@@ -125,15 +124,16 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
     - When `thread.board.group === null && !thread.board.group_explicit` (auto-eligible), include `<option value="auto" selected>Auto (ungrouped)</option>` alongside each project group (`value="<g.id>"`) and `<option value="none">Ungrouped</option>`, so choosing `Ungrouped` fires `change` and pins `group_explicit: true`.
     - Once a group or explicit `Ungrouped` is set (`group !== null || group_explicit === true`), show only each project group and `Ungrouped` (`value="none"`), with the current group (or `none`) selected (matching the grouped-thread state shown in `mockup-thread-desktop.html` / `mockup-thread-phone.html`).
   - On change, send `PUT /wheelchair/api/boards/items/<thread.id>` with `{ machine: thread.machine, project: thread.project, group: value === 'none' ? null : value }`. Disable while saving; on error, revert to previous value and show inline error feedback.
-  - Include `t.board` (`group`, `group_explicit`, `groups`), `groupSaving`, and `groupError` in `headSignature()`, guard `#thread-group` focus in `render()`, `flushHead()`, `setVerification()`'s post-save redraw, and `setMenuOpen(false)`'s Archive/Export confirmation redraw (deferring via `headDirty = true` when `#thread-group` is focused), attach a `blur` handler on `#thread-group` (`if (!pointerDownInHead) setTimeout(flushHead, 0)`), and guard `fetchChat()` with `groupSaving` / `groupSeq` and `verifySaving` / `verifySeq` both at the existing early check AND immediately before `data = out` (so a `/chat` poll suspended on `/features` for package threads never overwrites a finished group or verification save).
+  - Include `t.board` (`group`, `group_explicit`, `groups`), `groupSaving`, and `groupError` in `headSignature()`, guard `#thread-group` focus in `render()`, `flushHead()`, `setVerification()`'s post-save redraw, and `setMenuOpen(false)`'s Archive/Export confirmation redraw (when `#thread-group` is focused during `setMenuOpen(false)`, set `headDirty = true` instead of calling `renderHead()` directly, and let execution continue so `menu-open` is still removed and `aria-expanded` updated immediately), attach a `blur` handler on `#thread-group` (`if (!pointerDownInHead) setTimeout(flushHead, 0)`), and guard `fetchChat()` with `groupSaving` / `groupSeq` and `verifySaving` / `verifySeq` both at the existing early check AND immediately before `data = out` (so a `/chat` poll suspended on `/features` for package threads never overwrites a finished group or verification save).
 
 ### 6. Protocol, API, and user guide updates
 
 - **`protocol/app/lead.md`:**
-  - In Step 1 (Starting) and Stubs (opening a stub): on the **first turn that receives the user's request or stub context** — including when an unopened stub (whether from "Save for later" or an agent-created `stub` card) is started via `[wc:context restart]` / `restart` (alongside posting the `title` card — not on a role-only startup turn before the user's request or uploaded-file message arrives) — run `node <root>/viewer/app/wc.js board groups`. If `can_auto_place` is true and one existing group clearly fits, run `node <root>/viewer/app/wc.js board place <group>`. If there are no groups, none clearly fits, or `can_auto_place` is false, leave it as is and never create a new group.
+  - In Step 1 (Starting) and Stubs (opening a stub): on the **first turn of a lead session that receives the user's request or stub context** — including a `[wc:context restart]` turn whose payload carries `stub_summary` (and not on a role-only startup turn before the user's request or uploaded-file message arrives) — run `node <root>/viewer/app/wc.js board groups`. If `can_auto_place` is true and one existing group clearly fits, run `node <root>/viewer/app/wc.js board place <group>`. If there are no groups, none clearly fits, or `can_auto_place` is false, leave it as is and never create a new group. Placement is independent of posting a `title` card (for stubs, keep the existing rule that a stub's lead only renames when the stub's title no longer fits). Because `can_auto_place` is enforced by the hub, running this check on a restarted stub session is a safe no-op if already placed or explicitly Ungrouped (and catches a stub whose earlier launch failed before placement).
   - In Stubs: before posting a new `stub` card (without `adds_to`), run `wc.js board groups` and set `"group"` on the `stub` card if an existing group clearly fits.
 - **`protocol/app/cards.md`:** list `node <root>/viewer/app/wc.js board <groups|place> ...` in "The commands, in one place".
 - **`protocol/app/cards-lead.md`:** document the optional `group` field on `stub` cards and the `adds_to` refusal.
+- **`protocol/app/project-lead.md`:** add one clause each to the `board-move` and `save-idea` command-table rows noting that `--group none` pins explicit Ungrouped and turns off auto-placement, while omitting `--group` on `save-idea` leaves the stub eligible for auto-placement when opened.
 - **`viewer/app/API.md`:** document `group` on `POST /wheelchair/api/threads`, `board` on `GET /wheelchair/api/threads/:id/chat`, `group_explicit` on board items, and `POST /wheelchair/api/machine/board`.
 - **`machine/API.md`:** document `POST /v1/agent/board` and its relay to `POST /wheelchair/api/machine/board`.
 - **`docs/guide/projects-and-tools.md`, `docs/guide/threads.md`, `docs/guide/stubs.md`, `docs/guide/README.md`:** update user-facing answers (including that choosing a group or `Ungrouped` on the Thread page turns off auto-placement unless that group is later deleted, and the Thread header Group picker in `threads.md`), check/update the guide index, and update `Source:` line references per `CONTRIBUTING.md`.
@@ -156,7 +156,7 @@ bash machine/test/run.sh
 npm --prefix viewer run test:browser -- app-new-thread.spec.js app-thread-header-menu.spec.js app-project-board.spec.js
 ```
 
-Include regression tests covering: explicit Ungrouped surviving stub open, Auto "Save for later" staying auto-eligible both with and without attachments, `project-lead` `board-move` and `save-idea` (`--group` omitted vs explicit), and Verification save preserving `#thread-group` focus. Also review the rendered markdown for the edited `protocol/app/*.md` files and confirm each stage still produces the input the next stage expects (per `CONTRIBUTING.md`).
+Include regression tests covering: explicit Ungrouped surviving stub open, Auto "Save for later" staying auto-eligible both with and without attachments, `project-lead` `board-move` (`--group none` setting `group_explicit: true`) and `save-idea` explicitly comparing omitted `--group` (`group_explicit: false`) against `--group none` (`group_explicit: true`), and Verification save preserving `#thread-group` focus. Also review the rendered markdown for the edited `protocol/app/*.md` files and confirm each stage still produces the input the next stage expects (per `CONTRIBUTING.md`).
 
 ## Accepted Risks
 
@@ -307,9 +307,26 @@ Include regression tests covering: explicit Ungrouped surviving stub open, Auto 
 
 ### Round 8
 
+- **Lanes:** claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes
 - **Changed since Round 7:**
   - Kept `project-lead board-move` on default `source: 'user'` and scoped `source: 'agent'` in `project-lead save-idea` to `input.group === undefined` only (§1, §3).
   - Clarified `[wc:context restart]` stub-open placement in `protocol/app/lead.md` (§6), added `setMenuOpen(false)` and `verifySaving`/`verifySeq` guards in `viewer/pages/thread.js` (§5), and added `viewer/test/protocol-rules.test.js` + regression assertions to Validation commands.
+
+| # | Lens | Severity | Finding | Verdict | Resolution |
+|---|---|---|---|---|---|
+| R8-1 | intent | minor | `protocol/app/project-lead.md` command table (`board-move`, `save-idea`) should note `--group none` pins explicit Ungrouped while omitting `--group` on `save-idea` leaves auto-placement eligible. | upheld | Added one-clause `project-lead.md` table update to §6. |
+| R8-2 | mechanics | blocking | Distinguishing first delivery vs later restart on `[wc:context restart]` with `stub_summary` is fragile. | upheld | Simplified §6 (`protocol/app/lead.md`): run `wc.js board groups` on the first turn of a lead session receiving the user's request or `[wc:context restart]` with `stub_summary`; `can_auto_place` is hub-enforced, so a later restart is a safe no-op if already placed or explicitly Ungrouped. |
+| R8-3 | mechanics | major | Tying placement to posting a `title` card conflicts with keeping a stub's existing title while it still fits. | upheld | Decoupled placement from posting a `title` card in §6 (`protocol/app/lead.md`). |
+| R8-4 | mechanics | major | Rare path: `save-idea` with omitted `--group` still passing `group: null` could overwrite a concurrent choice; omitting `group` from the move makes it lane-only and removes the need for `source: 'agent'`. | upheld | Simplified §1 and §3: removed `source` from `moveItems` altogether and had `save-idea` omit `group` from the move when `input.group === undefined` (lane-only write preserves `group_explicit: false` and any concurrent choice). |
+| R8-5 | mechanics | minor | `setMenuOpen(false)` should still clear `menu-open` and `aria-expanded` when deferring `renderHead()` for a focused `#thread-group`. | upheld | Clarified in §5 to set `headDirty = true` without returning early before removing `menu-open` and updating `aria-expanded`. |
+| R8-6 | mechanics | minor | `project-lead.test.js` regression should explicitly compare omitted `--group` (`group_explicit: false`) against `--group none` (`group_explicit: true`). | upheld | Updated Validation commands regression note. |
+
+### Round 9
+
+- **Changed since Round 8:**
+  - Simplified `boards.moveItems` by removing `source` (every `moveItems` call that includes `group` sets `group_explicit: true`), and had `project-lead save-idea` omit `group` from its move when `input.group === undefined` (§1, §3).
+  - Simplified `protocol/app/lead.md` placement rule so it runs on the first turn of a lead session receiving the user's request or `[wc:context restart]` with `stub_summary` (decoupled from `title` card, hub-enforced `can_auto_place` makes restarts idempotent) and added the `board-move`/`save-idea` `--group none` clause to `protocol/app/project-lead.md` (§6).
+  - Clarified `setMenuOpen(false)` menu-close state update when `#thread-group` is focused (§5) and tightened the `project-lead.test.js` `--group` omission vs `none` assertion note (Validation commands).
 
 ## Prior Work
 
@@ -334,3 +351,4 @@ Include regression tests covering: explicit Ungrouped surviving stub open, Auto 
 - 2026-12-02: Triaged Round 6 (4 upheld: R6-1/R6-2 `!c.system` restart guard exclusion, R6-3 `setVerification()` focus guard, R6-4 validation commands). Because the "Save for later" Project lead auto-grouping part drew upheld blocking/major findings in 3 consecutive rounds (Rounds 4–6) with the rest settled, posted the split-offer `question` card to Collin.
 - 2026-12-02: Collin chose "Split it off". Posted follow-up stub card `18cdcc25-e656-4e94-b92b-0f90dd76042a`, updated `IDEA.md` and `PLAN.md` (Decision #12, `source: idea-change`), and launching Round 7 on the tightened Spec.
 - 2026-12-02: Triaged Round 7 (6 upheld, 1 declined). Updated `project-lead-actions.js` `source` rule, `lead.md` `[wc:context restart]` stub-open note, `thread.js` menu/verify guards, and validation commands; launching Round 8.
+- 2026-12-02: Triaged Round 8 (6 upheld). Simplified `moveItems` (dropped `source`, lane-only omit in `save-idea`), decoupled placement from `title` card and made `[wc:context restart]` check idempotent via `can_auto_place`, added `project-lead.md` table note, clarified `setMenuOpen(false)`, and tightened test note; launching Round 9.
