@@ -1,6 +1,6 @@
 ---
 slug: save-for-later-auto-group
-status: implementing
+status: verifying
 created: 2026-12-03
 ---
 
@@ -303,7 +303,7 @@ Required test coverage:
 | T2 | Track hub-verified stub uploads in `thread.uploaded_files` and expose redacted `context` and `attachments` on unopened stubs in `assistant-actions.js`, with tests | `viewer/app/routes.js` (`upload`, `listThreads`), `viewer/app/assistant-actions.js`, `viewer/test/assistant.test.js` | standard / gpt-6.1-terra | `wc-87b18e8ba780-worker-2` | `node --test viewer/test/assistant.test.js` | done |
 | T3 | Implement silent Project lead wake, delivery-time pending-decision guard, `sendNow` restart-divider ordering, and background Save for later auto-grouping triggers (core implementation + initial tests) | `viewer/app/hub.js`, `viewer/app/sessions.js`, `viewer/app/threads.js`, `viewer/app/project-lead.js`, `viewer/app/routes.js`, `viewer/app/project-lead-actions.js`, `viewer/test/project-lead.test.js`, `viewer/test/app-new-stub.test.js`, `viewer/test/app-chat.test.js` | standard / gpt-6.1-terra | `wc-87b18e8ba780-worker-3` | `node --test viewer/test/project-lead.test.js viewer/test/app-new-stub.test.js viewer/test/app-chat.test.js` | done |
 | T3b | Fix `<root>` literal in `project-lead.js` hidden prompt, 404-safe `threadSnapshot`, guarded `stop_pending` save, and §3 regression tests | `viewer/app/project-lead.js`, `viewer/test/project-lead.test.js`, `viewer/test/app-new-stub.test.js`, `viewer/test/app-chat.test.js` | standard (effort: high) / gpt-6.1-terra | `wc-87b18e8ba780-worker-5` | `node --test viewer/test/project-lead.test.js viewer/test/app-new-stub.test.js viewer/test/app-chat.test.js` | done |
-| T3c | Complete remaining 3 §3 test cases (held-start HTTP, waiting-then-failed cleanup & stub failure tolerance, real lifecycle `/chat` visibility) | `viewer/test/project-lead.test.js`, `viewer/test/app-new-stub.test.js`, `viewer/test/app-chat.test.js` | standard (effort: high) / gpt-6.1-terra | `wc-87b18e8ba780-worker-8` | `node --test viewer/test/project-lead.test.js viewer/test/app-new-stub.test.js viewer/test/app-chat.test.js` | in_progress |
+| T3c | Complete remaining 3 §3 test cases (held-start HTTP, waiting-then-failed cleanup & stub failure tolerance, real lifecycle `/chat` visibility) | `viewer/test/project-lead.test.js`, `viewer/test/app-new-stub.test.js`, `viewer/test/app-chat.test.js` | standard (effort: high) / gpt-6.1-terra | `wc-87b18e8ba780-worker-8` | `node --test viewer/test/project-lead.test.js viewer/test/app-new-stub.test.js viewer/test/app-chat.test.js` | done |
 | T4 | Update New thread hint, protocol docs, `viewer/app/API.md`, and `docs/guide/` (including `docs/guide/README.md` and script-remapped `Source:` lines) | `viewer/pages/new.html`, `protocol/app/project-lead.md`, `protocol/app/assistant.md`, `viewer/app/API.md`, `docs/guide/` | standard / gpt-6.1-terra | `wc-87b18e8ba780-worker-7` | `node --test viewer/test/protocol-rules.test.js` | done |
 
 ## Log
@@ -320,3 +320,6 @@ Required test coverage:
 - 2026-12-03 — Choice: T4, `docs/guide/README.md`: updated the introduction and linked the existing saved-idea answer; no headings were added.
 - 2026-12-03 — T4 accepted (band: scout): merged `wc-87b18e8ba780-w7` (UI hint, protocol rules, `API.md`, user guide + 48 script-remapped `Source:` lines, 56/56 `protocol-rules.test.js` passing, Chromium markdown render verified).
 - 2026-12-03 — T3c retry (sharpened brief): `wc-87b18e8ba780-worker-6` hit the fails-twice guardrail on immediate-delivery queue timing in the lifecycle chat test; stopped `worker-6`, clarified immediate-delivery timing in `brief-T3c-2.md`, and started `wc-87b18e8ba780-worker-8` (`T3c-2`).
+- 2026-12-03 — Choice: T3c, `viewer/test/app-new-stub.test.js`: used a test-local HTTP proxy, separate fixtures per endpoint, a five-second deadline, and an initial turn-ended event for GPT prompt delivery.
+- 2026-12-03 — Choice: T3c, `viewer/test/project-lead.test.js`: used one lifecycle fixture in first-start, live, then silent-restart order, and seeded the ended waiting-then-failed session directly for ordinary restart transfer.
+- 2026-12-03 — T3c accepted (band: scout): merged `wc-87b18e8ba780-w8` (held-start HTTP, waiting-then-failed cleanup, failed HTTP startup tolerance, real lifecycle `/chat` visibility; 102/102 passing; combined Spec validation 208/208 passing). Transitioned to `status: verifying`.
