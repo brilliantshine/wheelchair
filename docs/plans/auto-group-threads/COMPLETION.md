@@ -118,6 +118,32 @@ suite sudo-helper exit 0 seconds 9
 
 All 7 failures in `viewer-browser` (2,413 passed, 46 skipped) are the exact same 7 pre-existing deterministic failures confirmed on `main` above (`background-rendering.spec.js:285` ×4, `app-asides.spec.js:51`, `app-hidden-tabs.spec.js:79`, `app-threads.spec.js:959`).
 
+### Post-merge verification 2 (`standard / gpt-6.2-sol` on `a0078259c4814bb106899bdc30ed1affdbc1ee02`)
+
+After PR #296 (`7d954d96326e340d87ba86e79583be0131697891`) landed on `main`, merged `origin/main` at `a0078259c4814bb106899bdc30ed1affdbc1ee02` (`viewer/pages/thread.js` auto-merged; `docs/guide/agents-and-models.md:33` remapped):
+- `VERDICT: PASS` on `a0078259c4814bb106899bdc30ed1affdbc1ee02` (0 gaps):
+  - Plan viewer Node tests: exit 0, 301 passed.
+  - Plan machine tests: exit 0, 23 passed.
+  - `app-thread-header-menu`, `app-new-thread`, `app-project-board`: exit 0, 142 passed.
+  - `app-views.spec.js`: exit 0, 110 passed, 28 skipped.
+  - PR #296 cases in `app-ui` and `app-threads`: exit 0, 6 passed.
+
+### Post-merge full run 2 (`test-support/full-run.sh` on `a0078259c4814bb106899bdc30ed1affdbc1ee02`)
+
+```text
+commit a0078259c4814bb106899bdc30ed1affdbc1ee02
+suite viewer-browser exit 1 seconds 724
+suite viewer-node exit 0 seconds 156
+suite machine exit 0 seconds 190
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 20
+suite install exit 0 seconds 47
+suite sudo-helper exit 0 seconds 10
+```
+
+All 7 failures in `viewer-browser` (2,417 passed, 46 skipped) are the exact same 7 pre-existing deterministic failures confirmed on `main` above.
+
 ## Known gaps / residual risks
 
 - None. Hard scope exclusions (`viewer/app/project-lead.js`, `viewer/app/assistant-actions.js`, `protocol/app/assistant.md`, `docs/guide/assistant-and-project-lead.md`, `viewer/pages/project-board.*`, `viewer/pages/threads.js`) remain untouched.
