@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: What if a project has groups, but none of them fit the thread?
-- **Context:** When a project has no groups at all, threads stay ungrouped. When it does have groups, a thread may still be unrelated to all of them.
-- **Options:**
-  1. Leave it ungrouped (never create new groups automatically).
-  2. Let the lead / Project lead create a new group if nothing fits.
-- **Recommendation:** Option 1 — keeps the board's group list under the user's control.
-
 ### Q3: How should an agent-created thread (stub) get its group?
 - **Context:** A `stub` card creates an unopened stub without starting a lead session until the user opens it.
 - **Options:**
@@ -56,6 +49,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 |---|---|---|---|
 | 1 | Add a Group picker on both the New thread form (defaulting to Auto, plus each project group and explicit Ungrouped) and the Thread page header; choosing a named group or explicit Ungrouped prevents auto-placement. | Matches Collin's goal of specifying a group in threads and stops agents from re-grouping a thread the user explicitly left ungrouped. | user |
 | 2 | Overlap with fd891ce1f25f: Keep the plan as it is for `viewer/app/boards.js` placement tracking and `docs/guide/projects-and-tools.md` updates; at this time `fd891ce1f25f` is doing board UI search/drag and guide updates and not doing `boards.js` placement tracking or move-API changes (overlap card 6a8a8b78-0bb1-41bd-91d3-758747c91cc0) | The two threads cover different parts (board UI vs auto-placement and thread pickers) and should both proceed. | user |
+| 3 | When a project has groups but none clearly fits the thread, leave the thread ungrouped and never create new groups automatically. | Keeps the board's group list under the user's control. | user |
 
 ## Spec
 
@@ -63,6 +57,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - **New thread screen (`viewer/pages/new.html`, `viewer/pages/new.js`):** When the selected project has one or more board groups, show a Group selector defaulting to **Auto** (let the lead / Project lead pick), followed by the project's groups, and an explicit **Ungrouped** option. When the selected project has no groups, hide or disable the selector (thread stays ungrouped).
 - **Thread page (`viewer/pages/thread.html`, `viewer/pages/thread.js`):** Show a group picker in the thread header when the project has groups, displaying the current group (or Ungrouped) and allowing the user to move the thread to any group or explicitly set Ungrouped.
 - **Board state (`viewer/app/boards.js`):** Track whether a thread's group placement was explicitly chosen by the user (including explicit Ungrouped) versus unplaced/auto, so auto-placement never overrides a user's choice.
+- **No-fit / no-groups rule:** Agents only place threads into existing groups that clearly fit. If a project has no groups or no existing group fits, the thread stays ungrouped and no new group is created.
 
 ## Accepted Risks
 
