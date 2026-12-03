@@ -2,7 +2,10 @@
 slug: save-for-later-auto-group
 date: 2026-12-03
 implemented-by: standard / gpt-6.1-terra (T1, T2, T3, T4), standard (effort: high) / gpt-6.1-terra (T3b, T3c)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra, standard (effort: high) / gpt-6.1-terra
 ---
 
 # Completion Report — Save for later background auto-grouping
@@ -89,6 +92,38 @@ exit 0
 protocol/app/project-lead.md {"tables":1,"rows":[2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2],"hasThread":true}
 protocol/app/assistant.md {"tables":1,"rows":[2,2,2,2,2,2,2,2,2,2,2],"hasThread":true}
 ```
+
+### Pre-push full run (`bash test-support/full-run.sh`)
+
+Run on verified commit `5e2a2ab9f68db8dadcce2c03c26f540697beaad6` (comparison commit / `origin/main` merge-base: `46cf752a2251cb7f2ec26aaaaaaf643ad07c2ea1`).
+
+`summary.txt`:
+```text
+commit 5e2a2ab9f68db8dadcce2c03c26f540697beaad6
+suite viewer-browser exit 1 seconds 789
+suite viewer-node exit 1 seconds 180
+suite machine exit 1 seconds 209
+suite test-support exit 0 seconds 40
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 23
+suite install exit 0 seconds 48
+suite sudo-helper exit 1 seconds 1
+```
+
+#### Environment reruns (host `/tmp` 100% full & long `TMPDIR` `AF_UNIX` limit)
+Because `/tmp` on `hearth` was 100% full (`14G / 14G`), `full-run.sh` was run with an alternate `TMPDIR`. Every environment-induced failure was re-run cleanly on `5e2a2ab9f68db8dadcce2c03c26f540697beaad6` and passed:
+- `sudo-helper` (`AF_UNIX path too long` under 93-char `TMPDIR`): re-run with short `TMPDIR=/home/collin/.wc-tmp` -> `Ran 9 tests in 8.917s — OK` + `PASS helper installer, idempotence, uninstall and refusals` (exit `0`).
+- `machine` (`code-submit.test.js`, `pane-target.test.js`, `pi-login.test.js` — same `AF_UNIX` tmux socket limit): re-run with short `TMPDIR=/home/collin/.wc-tmp` -> `9/9 pass, 0 fail` (exit `0`).
+- `viewer-node` (`viewer/test/app-hub.test.js` lines 931, 946, 1634 — `ENOSPC` writing to hardcoded `/tmp`): re-run -> `137/137 pass, 0 fail` (exit `0`).
+- `viewer-browser` (`test/app-edit-stub.spec.js:19` — `ENOSPC` writing screenshot to hardcoded `/tmp/wc-87566a859b83-t2-shots/desktop-edit.png`): re-run -> `1 passed (1.3s)` (exit `0`).
+
+#### Baseline failures confirmed already on `origin/main` (`46cf752a2251cb7f2ec26aaaaaaf643ad07c2ea1`)
+Every remaining failure in `viewer-node` and `viewer-browser` was reproduced in a detached worktree at `46cf752a2251cb7f2ec26aaaaaaf643ad07c2ea1` with the exact same test and exact same error:
+- `viewer/test/app-snapshot.test.js:76` (`list matches the captured response without rereading unchanged files`): fails on `46cf752a2` with identical diff (`+ board_lane: 'active'`, `+ show_in_threads: true`).
+- `viewer/test/background-rendering.spec.js:285` (`Features groups Needs you and the stages into two panels at 1280px` and `390px`, chromium & firefox): fails on `46cf752a2` with identical error (`Expected: 8, Received: 9` for `locator('.v-group')`).
+- `viewer/test/app-asides.spec.js:51` (`archiving makes all aside controls read-only and hides creation controls`, chromium): fails on `46cf752a2` with identical 30000ms timeout at `page.unrouteAll`.
+- `viewer/test/app-hidden-tabs.spec.js:79` (`an aside poll pauses while hidden, and a closed aside is not polled on show`, chromium): fails on `46cf752a2` with identical 30000ms timeout clicking `Aside 1 ·` (intercepted by `<nav class="col-list">`).
+- `viewer/test/app-threads.spec.js:969` (`phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error`, chromium): fails on `46cf752a2` with identical error (`Expected pattern: /You picked Not quite/, Received string: " Answered"`).
 
 ## Known gaps / residual risks
 
