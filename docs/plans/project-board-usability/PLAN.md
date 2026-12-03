@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: How should Quick manage moving work on a phone screen?
-- **Context:** On desktop, columns sit side-by-side. On phone screens (<=600px), columns stack vertically and start collapsed behind chevrons.
-- **Options:**
-  - `drag-and-tap`: Drag a card's handle onto any column header (even collapsed ones), or tap a card then tap a column header to move it in two taps.
-  - `drag-only`: Drag a card's handle onto any column or collapsed header, auto-scrolling near screen edges.
-  - `tap-only`: No touch dragging on phone; tap a card in Quick manage to pick a destination column directly.
-- **Recommendation:** `drag-and-tap` — dragging works when columns are close, and tap-to-move saves scrolling a long vertical stack on a phone.
-
 ### Q3: What should the search bar match?
 - **Context:** Today the board API sends each thread's title, stage, status (`needs_you`, `is_stub`), lane, and group. Stub summaries (descriptions of Saved for later ideas) are stored on the thread but not currently sent in `GET /boards`.
 - **Options:**
@@ -54,6 +46,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 5 | Update `docs/guide/projects-and-tools.md` (and `docs/guide/README.md` if wording changes) in the same change. | Required by `CONTRIBUTING.md` whenever user-facing wheelchair behavior changes. | defaulted |
 | 6 | Turning on "Quick manage" switches cards to compact draggable rows in whichever view is active (By topic drags between groups; By priority drags between priority lanes), hiding the Open/Start link and Move/Group dropdowns while Quick manage is on. | Fits more threads on screen, prevents accidental opens while grabbing cards, and supports dragging in both views. | user |
 | 7 | Overlap with 11c3c30baf51: keep the plan as it is (full board search, Quick manage UI, and guide updates; thread 11c3c30baf51 was doing auto-placement in `viewer/app/boards.js` and `docs/guide/projects-and-tools.md`, not the board UI). (overlap card 12675a8c-c21b-497b-b44e-b0920b13632d) | Collin chose to keep this plan unchanged; the UI work is independent and guide edits merge cleanly. | user |
+| 8 | On phone screens (`<=600px`), Quick manage uses hold-to-pick and hold-to-place instead of dragging: long-press a card to select it, which pins it to the top of the board as selected; scroll through columns (expanding or collapsing them as normal) and long-press a column (header or body) to place the card there; tap the pinned selected card once to cancel and return it to its original column. | Dragging on a phone fights scrolling; long-press to pick + sticky top slot + long-press to place keeps scrolling and column browsing natural. | user |
 
 ## Spec
 
@@ -61,8 +54,13 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - A "Quick manage" toggle button/switch sits in the board toolbar (`aria-pressed="true|false"`), starting off on mount and resetting on project switch.
 - When Quick manage is ON:
   - Cards render in a compact layout showing a drag grip indicator, thread title, and compact status/opposite-dimension pill(s); the Open/Start link and Move/Group `<select>` dropdowns are hidden so users can grab cards without accidentally opening a thread.
-  - Dragging works in whichever view is active: in **By topic**, dropping a card onto another column updates its `group` (`null` for Ungrouped); in **By priority**, dropping a card onto another column updates its `lane`.
-  - Dragging uses pointer events (movement threshold, click suppression, floating ghost preview, drop-target column highlight), sends `PUT /boards/items/:id` with optimistic UI update, and refreshes from the server (showing the error banner and reverting on failure).
+  - Dragging works on desktop (`>600px`) in whichever view is active: in **By topic**, dropping a card onto another column updates its `group` (`null` for Ungrouped); in **By priority**, dropping a card onto another column updates its `lane`.
+  - Desktop dragging uses pointer events (movement threshold, click suppression, floating ghost preview, drop-target column highlight), sends `PUT /boards/items/:id` with optimistic UI update, and refreshes from the server (showing the error banner and reverting on failure).
+  - On phone (`<=600px`), Quick manage uses hold-to-pick / hold-to-place instead of dragging:
+    - Long-pressing a card selects it and pins it in a sticky "selected" slot at the top of the board (showing a subtle hint that tapping it cancels and returns it).
+    - While a card is selected, the user can scroll freely and expand/collapse columns normally.
+    - Long-pressing any target column (its header or content area) places the selected card into that column (sending `PUT /boards/items/:id` with optimistic update and refresh, same error handling as desktop) and clears the selection.
+    - Tapping the pinned selected card once cancels selection and returns it to its original column without calling the API.
 - When Quick manage is OFF, cards keep their existing full layout (Open/Start link and Move/Group dropdowns).
 
 ## Accepted Risks
