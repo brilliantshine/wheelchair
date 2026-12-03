@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: What should happen if a configured custom repo law file does not exist in a checkout?
-- **Context:** Today, when none of `CONTRIBUTING.md`, `.github/CONTRIBUTING.md`, or `docs/CONTRIBUTING.md` exists, repo law is silently inactive. With a custom path (such as `AGENTS.md` or `docs/rules.md`), the file could be missing because of a typo, a rename, or an older branch.
-- **Options:**
-  1. **Use only the custom path; if missing, skip repo law** — Do not fall back to `CONTRIBUTING.md`; agents treat the checkout as having no repo law (never blocked).
-  2. **Check the custom path first, then fall back to `CONTRIBUTING.md`** — If the custom file is missing, look for `CONTRIBUTING.md`, `.github/CONTRIBUTING.md`, `docs/CONTRIBUTING.md`.
-  3. **Use only the custom path; if missing, flag it instead of silently skipping** — Do not fall back to `CONTRIBUTING.md`; agents report that the configured repo law file is missing so a typo or rename is caught.
-- **Recommendation:** Option 3 (flag when missing, no fallback) — if you explicitly configure a repo law file for a project, a typo or rename shouldn't silently turn off repo law or silently enforce a different file.
-
 ### Q2: How should custom repo law paths be scoped for multi-repo projects?
 - **Context:** In a multi-repo project, each member repo already follows its own law at its merge-base (and plan files follow the primary repo's law). Each member repo also has its own normalized path and can be opened standalone.
 - **Options:**
@@ -44,10 +36,11 @@ Log and is deleted from here.
 | 3 | Accept only clean relative paths inside the repository (normalize `\` to `/`, strip leading `./`, reject absolute paths, `..`, `~`, control chars/newlines, trailing `/`); clearing the value restores the default `CONTRIBUTING.md` lookup. | Matches IDEA.md's non-goal of never loading files outside the checkout and keeps settings portable across machines. | defaulted |
 | 4 | Changes to a project's repo law path apply to sessions started after saving. | Matches existing `Settings → Agent behavior` and `Verification default` behavior; prompts are composed at session start. | defaulted |
 | 5 | Deliver configured repo law path(s) from the hub to the machine in the session-start payload, inject them alongside `repo-law.md` for the 7 repo-law roles (`lead`, `sub-lead`, `worker`, `mapper`, `designer`, `reviewer`, `verifier`), and reflect them in Settings prompt preview. | Keeps prompt composition centralized in `machine/service.js` and keeps all 7 repo-law roles consistent. | defaulted |
+| 6 | When a custom repo law file is configured, use only that path (no fallback to `CONTRIBUTING.md`); if the file is missing in the checkout, flag it as missing instead of silently skipping repo law. | Catches typos, renames, or missing rules files instead of silently disabling repo law or enforcing a different file. | user |
 
 ## Spec
 
-(In progress — will be completed once Open Questions are settled.)
+(In progress — Q1 settled: configured path overrides the default `CONTRIBUTING.md` lookup with no fallback, and missing configured files are flagged. Will be completed once Q2 is settled.)
 
 ## Accepted Risks
 
