@@ -284,6 +284,9 @@ No findings (both lanes clean).
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Hub mid-turn submit flag, `min_turn_end_seq`, stale turn-end guard, and hub tests (Spec §1, §5) | `viewer/app/sessions.js`, `viewer/test/app-hub.test.js` | standard / gpt-6.1-terra | `wc-29ee2a993e74-worker` | `node --test viewer/test/app-hub.test.js`, `node --test machine/test/name-guard.test.js` | in_progress |
+| T2 | Machine `/submit` `mid_turn`, persisted `turn_end_seq`, `agy` mid-turn config & verification, and machine tests (Spec §2, §3, §5) | `machine/service.js`, `machine/API.md`, `connectors/agy/machine.js`, `connectors/README.md`, `machine/test/service.test.js`, `machine/test/accounts.test.js`, `machine/test/agy-submit-recovery.test.js` | standard / gpt-6.1-terra | `wc-29ee2a993e74-worker-2` | `node --test machine/test/agy-submit-recovery.test.js`, `node --test machine/test/accounts.test.js`, `node --test machine/test/service.test.js`, `node --test machine/test/connectors-contract.test.js`, `node --test machine/test/name-guard.test.js` | in_progress |
+| T3 | User guide Send now entry and script-driven `Source:` line remap (Spec §4) | `docs/guide/` | standard | — | Verify every added/updated `Source:` `file:line` in `docs/guide/` | pending |
 
 ## Log
 
