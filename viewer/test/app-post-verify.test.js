@@ -99,3 +99,108 @@ test('10 skip and resolve serialize so only one settles the card', async () => {
     assert.equal(winner.status, 'fulfilled'); assert.equal(loser.status, 'rejected'); assert.equal(loser.reason.status, 422); assert.equal(loser.reason.message, 'card is already answered');
   }
 });
+
+test('integration 1: verifier startup and session list bind only a running card', async () => {
+  const { setup, close, thread, card, machinePost } = require('./helpers/app');
+  const c = await setup();
+  try {
+    const made = await thread(c), lead = made.sessions[0].name;
+    const request = body => machinePost(c, '/machine/session', { calling_session: lead, ...body });
+    assert.equal((await request({ action: 'list' })).body.post_verify, null);
+    const posted = await card(c, made.id, lead, { kind: 'post_verify', head });
+    assert.equal(posted.status, 202); const id = posted.body.id;
+    const started = await request({ action: 'start', role: 'verifier', attempt_id: 'bound', brief: 'Verify', post_verify: id });
+    assert.equal(started.status, 200); assert.equal(started.body.session.post_verify_card, id);
+    let listed = (await request({ action: 'list' })).body;
+    assert.equal(listed.post_verify.id, id); assert.equal(listed.post_verify.state, 'running'); assert.equal(listed.post_verify.head, head);
+    assert.equal(listed.sessions.find(s => s.name === started.body.session.name).post_verify_card, id);
+    const denied = await request({ action: 'start', role: 'worker', attempt_id: 'bad', post_verify: id });
+    assert.equal(denied.status, 422); assert.equal(denied.body.detail, 'post_verify is only allowed for a lead-started verifier');
+    const sub = await request({ action: 'start', role: 'sub-lead', attempt_id: 'sub', brief: 'Lead' }); assert.equal(sub.status, 200);
+    const deniedSub = await machinePost(c, '/machine/session', { calling_session: sub.body.session.name, action: 'start', role: 'verifier', attempt_id: 'bad-sub', post_verify: id });
+    assert.equal(deniedSub.status, 422); assert.equal(deniedSub.body.detail, 'post_verify is only allowed for a lead-started verifier');
+    await card(c, made.id, lead, { kind: 'resolve', card: id, note: 'finished' });
+    for (const [state, mutate] of [
+      ['finished', async () => {}],
+      ['skipped', async () => { const p = await card(c, made.id, lead, { kind: 'post_verify', head }); const { api } = require('./helpers/app'); await api(c, `/threads/${made.id}/cards/${p.body.id}/press`, { method: 'POST', body: { action: 'skip' } }); return p.body.id; }],
+      ['retracted', async () => { const p = await card(c, made.id, lead, { kind: 'post_verify', head }); await card(c, made.id, lead, { kind: 'retract', card: p.body.id, note: 'withdrawn' }); return p.body.id; }],
+    ]) {
+      const target = await mutate() || id;
+      const refused = await request({ action: 'start', role: 'verifier', attempt_id: state, post_verify: target });
+      assert.equal(refused.status, 422, state); assert.equal(refused.body.detail, 'that post-verification card is no longer running', state);
+    }
+    // Retract the remaining settled cards to exercise the no non-retracted card case.
+    // A fresh thread has no card and was checked above; the list must ignore a retracted-only card too.
+    const fresh = await thread(c), freshLead = fresh.sessions[0].name;
+    const p = await card(c, fresh.id, freshLead, { kind: 'post_verify', head });
+    await card(c, fresh.id, freshLead, { kind: 'retract', card: p.body.id, note: 'withdrawn' });
+    listed = (await machinePost(c, '/machine/session', { calling_session: freshLead, action: 'list' })).body;
+    assert.equal(listed.post_verify, null);
+  } finally { await close(c); }
+});
+
+async function integrationHub() {
+  const { Hub } = require('../app/hub'), { makeTemp } = require('../../test-support/run-dir'), path = require('node:path');
+  const dir = await makeTemp('post-verify-integration-');
+  const hub = new Hub({ stateDir: path.join(dir, 'state'), codeVersion: '' }); await hub.state.init();
+  const thread = { id: 'integration', machine: 'hub', project: '/tmp/project', branch: 'wc/integration', default_branch: 'main', sessions: [{ name: 'lead', role: 'lead', live: true, ready: true, turn_ended: true, queue: [], style_version: 999 }], cards: [], pinned: {}, queues: {}, asides: [] };
+  return { hub, thread };
+}
+async function until(check) {
+  const deadline = Date.now() + 3000;
+  while (Date.now() < deadline) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 10)); }
+  assert.fail('timed out waiting for background work');
+}
+
+test('integration 2: skip returns before DELETE, delivers and stops only its verifier', async () => {
+  const { hub, thread } = await integrationHub(); const pv = addCard(thread, { kind: 'post_verify', head });
+  thread.sessions.push({ name: 'bound', role: 'verifier', live: true, status: 'ready', post_verify_card: pv.id, queue: [] }, { name: 'other', role: 'verifier', live: true, status: 'ready', queue: [] }); await hub.save(thread);
+  let release; const gate = new Promise(resolve => { release = resolve; }); const calls = []; let completed = false;
+  hub.call = async (_, url, method, body) => { calls.push({ url, method, body }); if (method === 'DELETE') { await gate; completed = true; } return { ok: true }; };
+  try {
+    const result = await hub.press(thread.id, pv.id, { action: 'skip' }, 'user');
+    assert.deepEqual(result, { queued: true, text: 'skipped post-verification' }); assert.equal(completed, false);
+    await until(() => calls.some(c => c.method === 'DELETE'));
+    assert.equal(completed, false); assert.deepEqual(calls.filter(c => c.method === 'DELETE').map(c => c.url), ['/v1/sessions/bound']);
+    assert.equal(calls.find(c => c.url === '/v1/sessions/lead/submit').body.text, `[card ${pv.id}] skipped post-verification`);
+    release(); await until(async () => !(await hub.thread(thread.id)).sessions.find(s => s.name === 'bound').live);
+    const saved = await hub.thread(thread.id); assert.equal(saved.sessions.find(s => s.name === 'other').live, true);
+  } finally { release(); }
+});
+
+test('integration 2: pollDead retries a thrown cancellation and clears start intent', async () => {
+  const { hub, thread } = await integrationHub(); const pv = addCard(thread, { kind: 'post_verify', head });
+  thread.sessions[0].live = false;
+  thread.sessions.push({ name: 'bound', role: 'verifier', live: true, status: 'ready', post_verify_card: pv.id, unanswered_start: {}, queue: [] }); await hub.save(thread);
+  let attempts = 0; hub.call = async (_, url, method) => { if (method === 'DELETE') { attempts++; if (attempts === 1) throw new Error('machine unavailable'); return { ok: true }; } return []; };
+  await hub.press(thread.id, pv.id, { action: 'skip' }, 'user'); await until(() => attempts === 1);
+  await until(async () => (await hub.thread(thread.id)).sessions.find(s => s.name === 'bound').post_verify_cancel_pending === true);
+  await require('../app/sessions').pollDead(hub);
+  const target = (await hub.thread(thread.id)).sessions.find(s => s.name === 'bound');
+  assert.equal(attempts, 2); assert.equal(target.live, false); assert.equal(target.post_verify_cancel_pending, undefined); assert.equal(target.unanswered_start, undefined);
+});
+
+test('integration 3: archive retracts a running card and rejects later skip', async () => {
+  const { hub, thread } = await integrationHub(); const pv = addCard(thread, { kind: 'post_verify', head }); await hub.save(thread);
+  hub.call = async () => ({ kept: [], uploads_removed: true });
+  await require('../app/threads').archive(hub, thread.id);
+  const saved = await hub.thread(thread.id), card = saved.cards.find(c => c.id === pv.id);
+  assert.equal(saved.archived, true); assert.ok(card.retracted_at); assert.equal(card.retracted_by, 'app'); assert.equal(card.retracted_note, 'Thread archived'); assert.equal(card.answered, true);
+  await assert.rejects(hub.press(thread.id, pv.id, { action: 'skip' }, 'user'), { status: 409, message: 'thread is archived' });
+});
+
+test('integration 4: accepted done after skipped post-verification does not auto-merge without check', async () => {
+  const { hub, thread } = await integrationHub(); const pv = addCard(thread, { kind: 'post_verify', head }); Object.assign(pv, { state: 'skipped', answered: true }); thread.auto_merge = true; await hub.save(thread);
+  await require('../app/settings').update(hub, s => { s.auto_merge = 'on'; });
+  const gate = require('../app/pr-gate'), merge = require('../app/auto-merge'); const original = gate.checkPr; let checks = 0;
+  gate.checkPr = async () => { checks++; return { ok: true }; };
+  const fs = require('node:fs/promises'), path = require('node:path'), { makeTemp } = require('../../test-support/run-dir');
+  const dir = await makeTemp('post-verify-gh-'), log = path.join(dir, 'calls'), old = process.env.PATH;
+  await fs.writeFile(path.join(dir, 'gh'), `#!/bin/sh\nprintf 'called\\n' >> '${log}'\n`, { mode: 0o755 }); process.env.PATH = `${dir}:${old}`;
+  try {
+    await hub.acceptCard({ thread_id: thread.id, session: 'lead', kind: 'done', title: 'Done', can_do: ['Use'], left_as_is: [], pr_url: 'https://github.com/o/r/pull/1', head, verified: true });
+    await merge.settled(); const saved = await hub.thread(thread.id), done = saved.cards.find(c => c.kind === 'done');
+    assert.equal(checks, 1); assert.equal(done.verified, true); assert.equal(done.post_verify_state, 'skipped'); assert.equal(done.post_verify_card, pv.id);
+    assert.equal(saved.cards.some(c => c.kind === 'check' || c.auto_merge), false); assert.equal(saved.auto_merge_attempts, undefined); assert.equal(await fs.readFile(log, 'utf8').catch(() => ''), '');
+  } finally { gate.checkPr = original; process.env.PATH = old; await merge.settled(); }
+});
