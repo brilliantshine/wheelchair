@@ -84,7 +84,7 @@ test('verifier reports repo law gaps from the merge-base', () => {
 });
 test('repo law breaks are always fixed and asides do not read it', () => {
   const always = read('realism').split('\n\n').find(p => p.includes('**Always fixed, however rare**'));
-  assert.ok(always && always.includes('CONTRIBUTING.md'));
+  assert.ok(always && always.includes('repo law'));
   assert.ok(!read('aside').includes('CONTRIBUTING.md'));
 });
 
