@@ -315,9 +315,9 @@
   let loadedBoard = null;
   const LEVELS = { full: 'Full', quick: 'Quick', skip: 'Skip' };
   const LEVEL_WORDS = {
-    full: 'Full: existing verification and post-done check.',
-    quick: 'Quick: one verifier checks the build, tests and main request. No post-done check.',
-    skip: 'Skip: no verification or post-done check.',
+    full: 'Full: existing verification and post-verification check.',
+    quick: 'Quick: one verifier checks the build, tests and main request. No post-verification.',
+    skip: 'Skip: no verification or post-verification.',
   };
   let state = null;       // the last /new-thread answer
   const MR = window.MultiRepo;

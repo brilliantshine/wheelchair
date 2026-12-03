@@ -12,7 +12,7 @@ Source: `machine/service.js:2357`, `machine/lib/projects.js:414`, `machine/lib/p
 
 You can see a project's **Work**, **Board**, and **Settings** tabs. Work groups features by stage; Settings holds Tools and Verification default, the default checking level for new threads, which you can override per thread. It also holds **PR checks wait**, with **Auto**, **Wait 5 min**, and **No wait** choices.
 
-Source: `viewer/pages/projects.html:44`, `viewer/pages/projects.html:45`, `viewer/pages/projects.html:46`, `viewer/pages/projects.html:75`, `viewer/pages/projects.html:90`, `viewer/pages/projects.html:91`, `viewer/pages/projects.html:92`, `viewer/pages/projects.html:125`, `viewer/pages/projects.html:104`, `viewer/pages/projects.html:114`, `viewer/pages/projects.html:115`, `viewer/pages/projects.html:116`
+Source: `viewer/pages/projects.html:44`, `viewer/pages/projects.html:45`, `viewer/pages/projects.html:46`, `viewer/pages/projects.html:75`, `viewer/pages/projects.html:83`, `viewer/pages/projects.html:90`, `viewer/pages/projects.html:91`, `viewer/pages/projects.html:92`, `viewer/pages/projects.html:127`, `viewer/pages/projects.html:104`, `viewer/pages/projects.html:114`, `viewer/pages/projects.html:115`, `viewer/pages/projects.html:116`
 
 ### How do I search and manage the Projects Board?
 
