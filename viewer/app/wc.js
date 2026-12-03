@@ -102,6 +102,7 @@ function sessionRequest(operation, tail) {
     body: {
       action: operation,
       role: parsed.role,
+      ...(parsed['post-verify'] !== undefined ? { post_verify: parsed['post-verify'] } : {}),
       provider: parsed.provider,
       not_provider: parsed['not-provider'],
       tier: parsed.tier || 'top',

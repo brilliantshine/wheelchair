@@ -668,3 +668,13 @@ body.col-resizing .shell.on-thread:has(.col-side-resize:hover) .col-edge-side .c
 }
 #stub-open > p { margin: 10px 0; }
 .stub-attach-note::before { content: '⌁'; margin-right: 6px; }
+
+#chat > .card-post_verify.post-verify-running { border-color: var(--accent-line); }
+.card-post_verify.post-verify-running .eyebrow { color: var(--accent-hi); }
+.post-verify-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-vis); margin-right: 7px; box-shadow: 0 0 0 3px var(--accent-chip); }
+.card-post_verify .post-verify-copy { margin-top: 8px; color: var(--ink-2); font-size: 13px; line-height: 1.55; }
+.card-post_verify .post-verify-actions { gap: 12px; }
+.post-verify-hint { color: var(--dim); font-size: 12px; }
+#chat > .card-post_verify.post-verify-settled { padding: 12px 16px; }
+.card-post_verify.post-verify-settled .eyebrow { margin-bottom: 4px; }
+.card-post_verify.post-verify-settled h3 { font-size: 13px; color: var(--ink-2); }

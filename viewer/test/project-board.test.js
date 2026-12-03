@@ -193,3 +193,47 @@ test('setThreadBoard and setThreadLane preserve explicit choices and handle dele
   await boards.setThreadBoard(hub, a, { group, group_explicit: true });
   assert.deepEqual(await state(a), ['up_next', null, false]);
 });
+
+test('board visibility defaults for new and existing entries and normalizes stored values', async t => {
+  const c = await setup(); t.after(() => close(c)); const hub = await hubFor(c);
+  const read = async () => (await api(c, '/boards' + query)).body.visible_lanes;
+  assert.deepEqual(await read(), ['active', 'up_next']);
+  await boards.createGroup(hub, { project, name: 'Existing' });
+  assert.deepEqual(await read(), ['active', 'up_next']);
+  const file = path.join(c.state, 'boards.json'), data = JSON.parse(await fs.readFile(file));
+  const board = Object.values(data.projects)[0];
+  for (const value of [null, 'active']) { board.visible_lanes = value; await fs.writeFile(file, JSON.stringify(data)); assert.deepEqual(await read(), ['active', 'up_next']); }
+  board.visible_lanes = ['someday', 'active', 'someday', 'unknown']; await fs.writeFile(file, JSON.stringify(data));
+  assert.deepEqual(await read(), ['active', 'someday']);
+});
+
+test('lane visibility persists toggles including all unchecked and re-enabled', async t => {
+  const c = await setup(); t.after(() => close(c));
+  const put = (lane, visible) => api(c, '/boards/lanes/' + lane, { method: 'PUT', body: { project, visible } });
+  for (const lane of boards.LANES) assert.equal((await put(lane, false)).status, 200);
+  assert.deepEqual((await api(c, '/boards' + query)).body.visible_lanes, []);
+  assert.deepEqual((await put('backlog', true)).body, { lane: 'backlog', visible: true, visible_lanes: ['backlog'] });
+  assert.deepEqual((await api(c, '/boards' + query)).body.visible_lanes, ['backlog']);
+});
+
+test('lane visibility rejects invalid lanes and non-boolean values', async t => {
+  const c = await setup(); t.after(() => close(c));
+  for (const [lane, visible] of [['invalid', true], ['active', 'false'], ['active', null]]) {
+    assert.equal((await api(c, '/boards/lanes/' + lane, { method: 'PUT', body: { project, visible } })).status, 400);
+  }
+});
+
+test('lane visibility is isolated per project', async t => {
+  const c = await setup(); t.after(() => close(c));
+  await api(c, '/boards/lanes/active', { method: 'PUT', body: { project, visible: false } });
+  assert.deepEqual((await api(c, '/boards' + query)).body.visible_lanes, ['up_next']);
+  assert.deepEqual((await api(c, '/boards?project=' + encodeURIComponent('/other'))).body.visible_lanes, ['active', 'up_next']);
+});
+
+test('lane visibility supports multi-repo projects', async t => {
+  const c = await setup(); t.after(() => close(c)); const hub = await hubFor(c);
+  await require('../app/settings.js').createMultiRepoProject(hub, { id: 'abcd', name: 'Multi', machine: 'hub', repos: [] });
+  const multiProject = 'multi:abcd';
+  assert.deepEqual((await api(c, '/boards/lanes/someday', { method: 'PUT', body: { project: multiProject, visible: true } })).body.visible_lanes, ['active', 'up_next', 'someday']);
+  assert.deepEqual((await api(c, '/boards?project=' + encodeURIComponent(multiProject))).body.visible_lanes, ['active', 'up_next', 'someday']);
+});

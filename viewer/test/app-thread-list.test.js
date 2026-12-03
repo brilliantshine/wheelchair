@@ -100,3 +100,50 @@ test('list refreshes changed plan status from a frozen snapshot without locking 
     assert.equal(JSON.parse(await fs.readFile(file)).last_status, 'verifying');
   } finally { await close(context); }
 });
+
+async function seedVisibilityThread(context, id, fields = {}) {
+  const { emptyThread } = require('../app/threads.js');
+  const record = { ...emptyThread({ machine: 'hub', project: '/srv/proj' }), id, ...fields };
+  await fs.mkdir(path.join(context.state, 'threads'), { recursive: true });
+  await fs.writeFile(path.join(context.state, 'threads', id + '.json'), JSON.stringify(record));
+  return record;
+}
+
+test('thread lists include default lanes and preserve explicit stub lanes', async t => {
+  const c = await setup(); t.after(() => close(c));
+  await seedVisibilityThread(c, 'ordinary');
+  for (const id of ['stub', 'next', 'active']) await seedVisibilityThread(c, id, { stub: true, sessions: [] });
+  for (const [id, lane] of [['next', 'up_next'], ['active', 'active']]) await api(c, '/boards/items/' + id, { method: 'PUT', body: { project: '/srv/proj', lane } });
+  for (const url of ['/threads?view=list', '/threads']) {
+    const list = (await api(c, url)).body.threads;
+    for (const [id, lane, visible] of [['ordinary', 'active', true], ['stub', 'backlog', false], ['next', 'up_next', true], ['active', 'active', true]]) {
+      const item = list.find(x => x.id === id); assert.deepEqual([item.board_lane, item.show_in_threads], [lane, visible]);
+    }
+  }
+});
+
+test('thread list respects empty and custom visible lanes', async t => {
+  const c = await setup(); t.after(() => close(c));
+  for (const id of ['ordinary', 'back', 'later']) await seedVisibilityThread(c, id);
+  for (const [id, lane] of [['back', 'backlog'], ['later', 'someday']]) await api(c, '/boards/items/' + id, { method: 'PUT', body: { project: '/srv/proj', lane } });
+  const toggle = (lane, visible) => api(c, '/boards/lanes/' + lane, { method: 'PUT', body: { project: '/srv/proj', visible } });
+  await toggle('active', false); await toggle('up_next', false);
+  let list = (await api(c, '/threads?view=list')).body.threads;
+  for (const id of ['ordinary', 'back', 'later']) assert.equal(list.find(x => x.id === id).show_in_threads, false);
+  await toggle('backlog', true); await toggle('someday', true);
+  list = (await api(c, '/threads?view=list')).body.threads;
+  for (const id of ['back', 'later']) assert.equal(list.find(x => x.id === id).show_in_threads, true);
+});
+
+test('deleted multi-repo project threads remain visible', async t => {
+  const c = await setup(); t.after(() => close(c));
+  const { Hub } = require('../app/hub.js'), settings = require('../app/settings.js');
+  const hub = new Hub({ stateDir: c.state }); await hub.init();
+  await settings.createMultiRepoProject(hub, { id: 'abcd', name: 'Multi', machine: 'hub', repos: [] });
+  await seedVisibilityThread(c, 'retained', { project: 'multi:abcd' });
+  for (const lane of ['active', 'up_next']) await api(c, '/boards/lanes/' + lane, { method: 'PUT', body: { project: 'multi:abcd', visible: false } });
+  assert.equal((await api(c, '/threads?view=list')).body.threads.find(x => x.id === 'retained').show_in_threads, false);
+  await settings.deleteMultiRepoProject(hub, 'abcd');
+  const item = (await api(c, '/threads?view=list')).body.threads.find(x => x.id === 'retained');
+  assert.deepEqual([item.board_lane, item.show_in_threads], ['active', true]);
+});

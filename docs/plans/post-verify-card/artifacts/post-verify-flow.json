@@ -1,0 +1,24 @@
+{
+  "form": "before-after",
+  "explanation": "Today the 'Check it yourself' agent runs silently after the Done card appears. The proposed flow moves that check in front of Done behind its own card with a Skip button.",
+  "before": {
+    "title": "Today",
+    "items": [
+      "Build verification and full test suite pass",
+      "Pull request checks pass",
+      "Done card appears (thread is marked Done)",
+      "'Check it yourself' agent runs silently in the background",
+      "Check it yourself card appears (auto-merge runs if enabled)"
+    ]
+  },
+  "after": {
+    "title": "Proposed (before Done)",
+    "items": [
+      "Build verification and full test suite pass",
+      "Pull request checks pass",
+      "Post-verification card appears (Running + Skip button); Done is held back",
+      "Finish normally -> Done card + Check it yourself card appear",
+      "Or click Skip -> agent stops and Done card appears immediately"
+    ]
+  }
+}

@@ -75,6 +75,7 @@ function addCard(thread, card, meta = {}) {
     answered: false,
     system: Boolean(meta.system),
   };
+  if (card.kind === 'post_verify') record.state = 'running';
   if (SINGLETONS.has(card.kind)) {
     const old = [...thread.cards].reverse().find((item) => item.kind === card.kind && !item.replaced && !item.retracted_at);
     if (card.kind === 'progress' && (card.stage === undefined || card.stage === 'build')
@@ -107,6 +108,7 @@ function addCard(thread, card, meta = {}) {
 
 function resolveCard(card, by, note) {
   card.answered = true;
+  if (card.kind === 'post_verify') card.state = 'finished';
   card.resolved_by = by;
   card.resolved_note = note || null;
   card.resolved_at = new Date().toISOString();
@@ -150,7 +152,22 @@ async function acceptCard(hub, payload, doneHead, doneDeadline) {
     }
     const checked = validate(payload.kind, input, session.role, { machine: true });
     if (!checked.ok) throw appError(payload.kind === 'lesson' ? 400 : 422, checked.reason);
+    const activePostVerify = c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at;
+    if (checked.card.kind === 'post_verify') {
+      const multi = require('./multi-repo.js').isMultiRepoThread(thread);
+      if (!multi && checked.card.commits) throw appError(422, 'post_verify commits is only supported on multi-repo threads');
+      if (multi && checked.card.head) throw appError(422, 'post_verify head is only supported on single-repo threads');
+      if (multi) {
+        const aliases = thread.multi_repo.repos.map(r => r.alias).sort();
+        if (JSON.stringify(Object.keys(checked.card.commits).sort()) !== JSON.stringify(aliases)) throw appError(422, 'post_verify commits must name every repository in the thread');
+      }
+      if (thread.cards.some(activePostVerify)) throw appError(422, 'post-verification is already running');
+    }
     if (checked.card.kind === 'done') {
+      if (thread.cards.some(activePostVerify)) throw appError(422, 'post-verification is still running; finish or skip it before posting done');
+      const previous = thread.cards.findLastIndex(c => c.kind === 'done' && !c.retracted_at);
+      const pv = thread.cards.slice(previous + 1).findLast(c => c.kind === 'post_verify' && !c.retracted_at);
+      if (pv && ['finished', 'skipped'].includes(pv.state) && (checked.card.prs ? checked.card.prs.every(pr => pv.commits?.[pr.repo] === pr.head) : pv.head === checked.card.head)) { checked.card.post_verify_card = pv.id; checked.card.post_verify_state = pv.state; }
       const multi = require('./multi-repo.js').isMultiRepoThread(thread);
       if (multi !== Boolean(checked.card.prs)) throw appError(422, multi ? 'prs required for multi-repo threads' : 'prs is only supported on multi-repo threads');
       if (multi) checked.card.head = doneHead;

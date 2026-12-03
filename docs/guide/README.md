@@ -5,10 +5,11 @@ This guide explains what wheelchair can do and how to approach things in plain w
 ## Threads
 
 - [What is a thread?](threads.md#what-is-a-thread)
+- [What does Send now do?](threads.md#what-does-send-now-do)
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
 - [What happens when a feature goes into planning?](threads.md#what-happens-when-a-feature-goes-into-planning)
 - [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app)
-- [How do I collapse projects, search, or sort the thread list?](threads.md#how-do-i-collapse-projects-search-or-sort-the-thread-list)
+- [How do I show priority groups, collapse projects, search, or sort the thread list?](threads.md#how-do-i-collapse-projects-search-or-sort-the-thread-list)
 - [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages)
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
@@ -28,6 +29,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What do full quick and skip verification mean?](review-and-verification.md#what-do-full-quick-and-skip-verification-mean)
 - [What happens when verification finds a gap?](review-and-verification.md#what-happens-when-verification-finds-a-gap)
 - [What is Check it yourself?](review-and-verification.md#what-is-check-it-yourself)
+- [How do I skip post-verification?](review-and-verification.md#how-do-i-skip-post-verification)
 
 ## Cards and decisions
 
@@ -63,6 +65,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 - [What is a project?](projects-and-tools.md#what-is-a-project)
 - [What can I see on the Projects page?](projects-and-tools.md#what-can-i-see-on-the-projects-page)
+- [How do I use a different file as a project's repo law?](projects-and-tools.md#how-do-i-use-a-different-file-as-a-projects-repo-law)
 - [How do I search and manage the Projects Board?](projects-and-tools.md#how-do-i-search-and-manage-the-projects-board)
 - [How do I give agents tools?](projects-and-tools.md#how-do-i-give-agents-tools)
 - [How do I add tools that come with wheelchair?](projects-and-tools.md#how-do-i-add-tools-that-come-with-wheelchair)

@@ -143,3 +143,39 @@ test('unbound role scrollback accepts and submit HTTP route resumes pending Ente
     assert.equal(e.calls.length, before);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
+
+test('mid-turn busy pending text retries Enter without another paste', async () => {
+  const e = await setup(); e.pane(working); let enters = 0;
+  const busyPending = working.replace('>                                                                                                   ', '> steering                                                                                          ');
+  e.handler(a => { if (a[0] === 'send-keys') e.pane(++enters === 1 ? busyPending : working); return { ok: true }; });
+  assert.deepEqual(await e.service.submit('wc-test', 'steering', { midTurn: true }), { ok: true, turn_end_seq: 0 });
+  assert.equal(count(e, 'paste-buffer'), 1); assert.equal(enters, 2);
+});
+for (const bound of [true, false]) test(`mid-turn Stop with pending composer retries Enter (${bound ? 'bound' : 'unbound'})`, async () => {
+  const e = await setup(); const transcript = path.join(e.root, 'transcript');
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'USER_INPUT', content: '[wc:role] first' }) + '\n');
+  if (bound) Object.assign(e.session, { source_transcript: transcript, agy_conversation_id: 'c' });
+  e.pane(working); let enters = 0, hook;
+  e.handler(a => { if (a[0] === 'send-keys' && ++enters === 1) { e.pane(pending); hook = e.service.hook('wc-test', { type: 'turn-ended', conversation_id: 'c', agy_transcript: transcript, last_user_input: 'steering' }); } else if (a[0] === 'send-keys') e.pane(working); return { ok: true }; });
+  assert.deepEqual(await e.service.submit('wc-test', 'steering', { midTurn: true }), { ok: true, turn_end_seq: 1 });
+  await hook; assert.equal(enters, 2); assert.equal(count(e, 'paste-buffer'), 1); assert.equal(e.session.turn_active, true);
+  assert.equal(e.session.agy_conversation_id, 'c'); assert.equal(e.session.source_transcript, transcript);
+});
+test('mid-turn Stop with dropped composer re-pastes', async () => {
+  const e = await setup(); e.pane(working); Object.assign(e.session, { agy_conversation_id: 'c' }); let hook, enters = 0;
+  e.handler(a => { if (a[0] === 'send-keys' && ++enters === 1) { e.pane(idle); hook = e.service.hook('wc-test', { type: 'turn-ended', conversation_id: 'c' }); } else if (a[0] === 'send-keys') e.pane(working); return { ok: true }; });
+  assert.deepEqual(await e.service.submit('wc-test', 'x', { midTurn: true }), { ok: true, turn_end_seq: 1 }); await hook;
+  assert.equal(count(e, 'paste-buffer'), 2); assert.equal(enters, 2);
+});
+test('failed retry Enter retains ownership for the next mid-turn submit', async () => {
+  const e = await setup(); e.pane(working); let enters = 0;
+  e.handler(a => { if (a[0] === 'send-keys') { if (++enters === 1) e.pane(pending); else return { ok: false }; } return { ok: true }; });
+  await assert.rejects(e.service.submit('wc-test', 'x', { midTurn: true }), { status: 409 }); assert.equal(e.service.pendingPastes.get('wc-test'), 'x');
+  e.calls.length = 0; e.handler(a => { if (a[0] === 'send-keys') e.pane(working); return { ok: true }; });
+  assert.deepEqual(await e.service.submit('wc-test', 'x', { midTurn: true }), { ok: true, turn_end_seq: 0 }); assert.equal(count(e, 'paste-buffer'), 0);
+});
+test('busy normal submit and raw Enter preserve existing behavior', async () => {
+  const e = await setup(); const busyPending = working.replace('>                                                                                                   ', '> draft                                                                                             ');
+  e.pane(busyPending); e.session.turn_transcript_offset = 42; e.service.raw('wc-test', 'Enter'); assert.equal(e.session.turn_transcript_offset, 42);
+  assert.deepEqual(await e.service.submit('wc-test', 'x', { midTurn: false }), { ok: true });
+});

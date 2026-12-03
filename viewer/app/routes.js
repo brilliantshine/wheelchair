@@ -86,6 +86,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
   if (bits[0] === 'boards') {
     const boards = require('./boards.js');
     if (bits.length === 1 && request.method === 'GET') return send(response, 200, await boards.getBoard(hub, { machine: url.searchParams.get('machine'), project: url.searchParams.get('project') }));
+    if (bits[1] === 'lanes' && bits.length === 3 && request.method === 'PUT') return send(response, 200, await boards.setLaneVisibility(hub, { ...body, lane: decodeURIComponent(bits[2]) }));
     if (bits[1] === 'groups' && bits.length === 2 && request.method === 'POST') return send(response, 201, await boards.createGroup(hub, body));
     if (bits[1] === 'groups' && bits.length === 3 && request.method === 'PUT') return send(response, 200, await boards.renameGroup(hub, { ...body, groupRef: decodeURIComponent(bits[2]) }));
     if (bits[1] === 'groups' && bits.length === 3 && request.method === 'DELETE') return send(response, 200, await boards.deleteGroup(hub, { machine: url.searchParams.get('machine') || body?.machine, project: url.searchParams.get('project') || body?.project, groupRef: decodeURIComponent(bits[2]) }));
@@ -452,6 +453,38 @@ async function dismissEmptyLeadNotice(hub, value) {
   if (!value.lead_tier_notice_dismissed && !settings.legacyLeadDiffs(value, await settings.models(hub)).length) value.lead_tier_notice_dismissed = true;
 }
 async function handleSettings(hub, request, response, url, bits, body) {
+  if (bits[1] === 'project-repo-law' && bits.length === 2 && request.method === 'PUT') {
+    const project = normalizeProjectPath(body?.project), parsed = settings.normalizeRepoLawPath(body?.path);
+    if (typeof project !== 'string' || !project || project.startsWith('multi:')) throw appError(400, 'invalid project path');
+    if (!parsed.ok) throw appError(400, parsed.error);
+    let before;
+    const value = await settings.update(hub, current => {
+      before = settings.projectRepoLawFor(current, project);
+      if (parsed.value === null) delete current.project_repo_law[project];
+      else Object.defineProperty(current.project_repo_law, project, { value: parsed.value, writable: true, enumerable: true, configurable: true });
+    });
+    if (before !== parsed.value) {
+      const sessionStore = require('./sessions.js');
+      const matches = t => multiRepo.isMultiRepoThread(t) ? (t.multi_repo?.repos || []).filter(r => normalizeProjectPath(r.path) === project) : normalizeProjectPath(t.project) === project ? [null] : [];
+      for (const t of await hub.allThreads()) {
+        if (special(t) || t.archived || !matches(t).length || !(t.sessions || []).some(s => s.live && ['lead', 'sub-lead'].includes(s.role))) continue;
+        await hub.withThread(t.id, async () => {
+          const thread = await hub.thread(t.id);
+          if (special(thread) || thread.archived) return;
+          const members = matches(thread), live = (thread.sessions || []).filter(s => s.live && ['lead', 'sub-lead'].includes(s.role));
+          if (!members.length || !live.length) return;
+          const target = parsed.value ? `${parsed.value} (use only this file, no fallback to CONTRIBUTING.md)` : 'default (CONTRIBUTING.md lookup)';
+          for (const member of members) {
+            const notice = member ? `[wc:from app] Configured repo law file for ${member.alias} (${project}) changed to ${target}.` : `[wc:from app] Configured repo law file changed to ${target}.`;
+            for (const session of live) await sessionStore.enqueue(hub, thread, session.name, notice, 'app', false, { save: false, deliver: false });
+          }
+          await hub.save(thread);
+          for (const session of live) try { await sessionStore.deliver(hub, thread, session); } catch { /* A stopped or unreachable session must not fail the save. */ }
+        });
+      }
+    }
+    return send(response, 200, { project, path: parsed.value, project_repo_law: value.project_repo_law });
+  }
   if (bits[1] === 'project-pr-ci-wait' && bits.length === 2 && request.method === 'PUT') {
     const project = normalizeProjectPath(body?.project), mode = body?.mode;
     if (typeof project !== 'string' || !project || !settings.PR_CI_WAIT_MODES.includes(mode)) throw appError(400, 'invalid project or PR wait mode');
@@ -901,9 +934,10 @@ async function listThreads(hub, lean = true, options = {}) {
     // `?view=list` is what the pages poll: each thread's summary without its history
     // (cards, sent messages, briefs), which is most of the bytes and none of the list.
 
+    const visibility = await require('./boards.js').threadListVisibility(hub, registry, all);
     const byId = new Map(all.map(t => [t.id, t]));
     return selected.map(({ id }) => byId.get(id)).map((record) => {
-      const thread = { ...record, ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
+      const thread = { ...record, ...visibility.get(record.id), ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
       delete thread._planStatus;
       if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
