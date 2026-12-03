@@ -2,7 +2,10 @@
 slug: send-now-shortcuts
 date: 2026-12-02
 implemented-by: "standard / gpt-6.1-terra (T1, T2, T3)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1, T2, T3)
 ---
 
 # Completion Report — Make "Send now" send immediately in Claude, Codex, and Antigravity
@@ -110,6 +113,33 @@ All task validation commands were independently re-run by the sub-lead:
 
 ### `docs/guide/` `Source:` line verification
 Script-driven `difflib.SequenceMatcher` check against merge-base `36d36010fa707ba6c8a6d412af6474cf1663c595`: 0 out-of-bounds or stale references; every added/updated `Source:` `file:line` confirmed against exact target lines in the worktree.
+
+### Pre-push full run (`bash test-support/full-run.sh`, with `TMPDIR` on `/home` because `/tmp` tmpfs was 99% full)
+```text
+commit f0126465770790f9ed715acb41dda54b073b3ed6
+suite viewer-browser exit 1 seconds 749
+suite viewer-node exit 0 seconds 148
+suite machine exit 0 seconds 186
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 17
+suite install exit 0 seconds 48
+suite sudo-helper exit 0 seconds 9
+```
+
+All 7 non-browser suites exited 0. In `viewer-browser` (2428 passed, 47 skipped, 15 failed), all 15 failures were confirmed pre-existing on `origin/main` at comparison commit `36d36010fa707ba6c8a6d412af6474cf1663c595` (exact same 15 tests and exact same errors):
+- `[chromium]` & `[firefox]` `test/app-accounts.spec.js:617,625,632,640` (`lead waiting line`, 8 failures): clock crosses midnight (`Received string: "Waiting for ... about Thu 02:47 AM"`, expected `/^Waiting for ..., about \d/`).
+- `[chromium]` & `[firefox]` `test/background-rendering.spec.js:285` (`Features groups Needs you and the stages into two panels at 1280px` / `390px`, 4 failures): `locator('.v-group')` expected 8, received 9.
+- `[chromium]` `test/app-asides.spec.js:51` (`archiving makes all aside controls read-only and hides creation controls`): `Test timeout of 30000ms exceeded` (`page.unrouteAll: Target page, context or browser has been closed`).
+- `[chromium]` `test/app-hidden-tabs.spec.js:79` (`an aside poll pauses while hidden, and a closed aside is not polled on show`): `locator.click: Test timeout of 30000ms exceeded` waiting for `getByRole('button', { name: /Aside 1 ·/ })`.
+- `[chromium]` `test/app-threads.spec.js:959` (`phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error`): `locator('.answered-tag')` expected `/You picked Not quite/`, received `" Answered"`.
+
+### Check Once Built #1 (verifier live-CLI check on Linux)
+The verifier (`wc-29ee2a993e74-verifier`, `claude / claude-opus-5-5`) ran real `agy 1.5.22` (with `--settings` `queuedMessages: "send-immediately"`), `claude 2.1.335`, and `codex 0.172.0` in a private tmux socket on Linux (`hearth`), sending mid-turn text via bracketed paste + Enter during a multi-step turn:
+- **Antigravity (`agy` 1.5.22)**: mid-turn Enter showed `Sending to agent…`, did not interrupt the running step, took the message at the next step, and included the steered word in its reply. Holding Enter until the turn finished submitted it cleanly as a normal new turn. Captured real panes fed into `submitBaseline`/`submitCheck` with `{ midTurn: true }` returned `pending-enter` while text remained (busy or post-turn) and `accepted` once cleared.
+- **Claude 2.1.335**: mid-turn Enter took the steering message at the next step in the same turn without interrupting the running step.
+- **Codex 0.172.0**: mid-turn Enter took the steering message in the same turn without interrupting the running step.
+- **Not checked**: macOS (this host is Linux) and the full live hub → machine → CLI path with real logged-in leads.
 
 ## Known gaps / residual risks
 
