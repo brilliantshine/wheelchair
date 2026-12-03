@@ -1,6 +1,6 @@
 ---
 slug: send-now-shortcuts
-status: verifying
+status: done
 created: 2026-12-02
 ---
 
@@ -304,3 +304,4 @@ No findings (both lanes clean).
 - 2026-12-02 — T2 accepted (band: scout): merged `wc-29ee2a993e74-w2` (`e494e5771`); machine `/submit` `mid_turn`, persisted `turn_end_seq`, `agy` `queuedMessages: 'send-immediately'` and mid-turn verification/binding, API/connector docs, and all 5 machine test suites verified.
 - 2026-12-02 — Choice: T3, `docs/guide/threads.md`: placed the Send now question immediately after the introduction to threads for discoverability.
 - 2026-12-02 — T3 accepted (band: scout): merged `wc-29ee2a993e74-w3` (`ca6f2a2db`); Send now user guide entry added and shifted `Source:` lines remapped via difflib from merge-base `36d36010fa707ba6c8a6d412af6474cf1663c595`.
+- 2026-12-02 — Build verified and full run passed (sub-lead result at `d27bbd13c8d11b202144498be8b376e845fa2ac3`); set `status: done`.
