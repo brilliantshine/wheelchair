@@ -266,3 +266,78 @@ test('attachment-only saved idea exposes verified upload to the project lead and
     assert.equal(count, 1);
   });
 });
+
+// Intercept only session starts; all other machine requests reach the usual fake.
+async function startProxy(c, mode) {
+  const http = require('node:http');
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  let arrived; const entered = new Promise(resolve => { arrived = resolve; });
+  const server = http.createServer(async (req, res) => {
+    if (req.method === 'POST' && req.url === '/v1/sessions') {
+      arrived();
+      if (mode === 'hold') await gate;
+      if (mode === 'fail') { res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"error":"start failed"}'); return; }
+    }
+    const upstream = http.request({ host: '127.0.0.1', port: c.machine.port, path: req.url, method: req.method, headers: req.headers }, reply => {
+      res.writeHead(reply.statusCode, reply.headers); reply.pipe(res);
+    });
+    upstream.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end(); });
+    req.pipe(upstream);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  await fs.writeFile(path.join(c.state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: server.address().port, secret: c.machine.secret } }));
+  return { entered, release, close: () => new Promise(resolve => server.close(resolve)) };
+}
+
+async function waitUntil(predicate) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) { if (await predicate()) return; await new Promise(resolve => setTimeout(resolve, 20)); }
+  assert.fail('timed out waiting for background start');
+}
+
+async function autoGroupFixture(c) {
+  await thread(c);
+  await api(c, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } });
+  const hub = new Hub({ stateDir: c.state });
+  await require('../app/boards.js').createGroup(hub, { machine: 'hub', project: '/tmp/project', name: 'Ideas' });
+  return hub;
+}
+
+test('saving and finalizing respond while project lead HTTP startup is held', async () => {
+  for (const files of [0, 1]) await withContext(async c => {
+    const hub = await autoGroupFixture(c);
+    const stub = files ? (await save(c, { message: 'attachment idea', files })).body : null;
+    const proxy = await startProxy(c, 'hold');
+    try {
+      let settled = false;
+      const response = (files ? attachments(c, stub.id, { paths: ['/a'], done: true }) : save(c, { message: 'no-file idea', files })).then(value => { settled = true; return value; });
+      await Promise.race([proxy.entered, new Promise((_, reject) => setTimeout(() => reject(new Error('start not reached')), 5000))]);
+      const result = await Promise.race([response, new Promise((_, reject) => setTimeout(() => reject(new Error('HTTP response blocked on startup')), 5000))]);
+      assert.equal(settled, true); assert.equal(result.status, files ? 200 : 201);
+      const id = files ? stub.id : result.body.id;
+      assert.equal(c.machine.calls.some(call => call.method === 'POST' && call.path === '/v1/sessions' && call.body?.prompt_role === 'project-lead'), false);
+      proxy.release();
+      const leadId = (await api(c, '/project-lead?thread=' + id)).body.thread;
+      let lead;
+      await waitUntil(async () => { lead = (await hub.thread(leadId)).sessions.at(-1); return lead?.live && lead.status === 'ready'; });
+      await event(c, leadId, lead.name, 'turn-ended');
+      await waitUntil(() => c.machine.sessions.get(lead.name)?.submits?.some(text => text.startsWith('[wc:from app]') && text.includes(id)));
+      assert.ok((await hub.thread(leadId)).sessions.at(-1).live);
+    } finally { proxy.release(); await proxy.close(); }
+  });
+});
+
+test('failed background HTTP startup does not fail saving or finalizing a stub', async () => {
+  for (const files of [0, 1]) await withContext(async c => {
+    await autoGroupFixture(c);
+    const stub = files ? (await save(c, { message: 'attachment idea', files })).body : null;
+    const proxy = await startProxy(c, 'fail');
+    try {
+      const result = files ? await attachments(c, stub.id, { paths: ['/a'], done: true }) : await save(c, { message: 'no-file idea', files });
+      assert.equal(result.status, files ? 200 : 201);
+      await Promise.race([proxy.entered, new Promise((_, reject) => setTimeout(() => reject(new Error('failed start not reached')), 5000))]);
+    } finally { proxy.release(); await proxy.close(); }
+  });
+});
