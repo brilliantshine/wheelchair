@@ -651,3 +651,20 @@ body.col-resizing .shell.on-thread .col-edge { pointer-events: none; }
 body.col-resizing .shell.on-thread .col-edge .col-toggle,
 body.col-resizing .shell.on-thread:has(.col-list-resize:hover) .col-edge-list .col-toggle,
 body.col-resizing .shell.on-thread:has(.col-side-resize:hover) .col-edge-side .col-toggle { opacity: 0; pointer-events: none; }
+
+.stub-edit-form { margin-top: 14px; }
+.stub-field { margin-bottom: 14px; }
+.stub-field label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 4px; }
+.stub-field input, .stub-field textarea { box-sizing: border-box; width: 100%; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13px; line-height: 1.45; }
+.stub-field input { height: 38px; }
+.stub-field textarea { height: 120px; resize: vertical; }
+#stub-open .stub-attach-note, #stub-open .stub-attach-list { color: var(--dim); font-size: 12px; }
+.stub-attach-list { white-space: pre-line; overflow-wrap: anywhere; }
+.stub-conflict { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 14px; overflow-wrap: anywhere; }
+.stub-conflict p { margin: 0 0 8px; }
+@media (max-width: 700px) {
+  #stub-open .actions button { flex: 1; min-height: 44px; }
+  .stub-field textarea { height: 150px; }
+}
+#stub-open > p { margin: 10px 0; }
+.stub-attach-note::before { content: '⌁'; margin-right: 6px; }

@@ -97,7 +97,7 @@ async function createThread(hub, input) {
   thread.verification = input.verification || null;
   // `title` names a thread whose first message comes later (the New thread screen sends it
   // after uploading attachments, which need the thread's id first).
-  if (isStub) Object.assign(thread, { stub: true, context: message, parent: null, depends_on_parent: false, commits: [], ...(files >= 1 ? { saving_files: true } : {}) });
+  if (isStub) Object.assign(thread, { stub: true, stub_attachments: [], context: message, parent: null, depends_on_parent: false, commits: [], ...(files >= 1 ? { saving_files: true } : {}) });
   const named = isStub ? (input.title || message) : input._assistant_title !== undefined ? input._assistant_title : typeof input.message === 'string' ? input.message : input.title;
   if (typeof named === 'string') {
     const title = truncateTitle(named.split(/\r?\n/, 1)[0], 60);
@@ -140,6 +140,7 @@ async function createStub(hub, parent, card) {
   const child = {
     ...emptyThread({ project: parent.project, machine: parent.machine }),
     stub: true,
+    stub_attachments: [],
     title: card.title,
     context: card.summary,
     parent: parent.id,
@@ -166,6 +167,76 @@ async function createStub(hub, parent, card) {
 
 function isUnopenedStub(hub, thread) {
   return thread.stub === true && !thread.sessions.length && !thread.archived && !require('./handoff.js').frozen(hub, thread);
+}
+
+function stubParts(thread) {
+  const lines = (thread.context || '').replace(/\r\n/g, '\n').split('\n');
+  const explicit = Array.isArray(thread.stub_attachments);
+  const attachments = explicit ? thread.stub_attachments.slice() : [];
+  const remove = (index) => {
+    lines.splice(index, 1);
+    let start = index;
+    while (start > 0 && !lines[start - 1].trim()) start--;
+    let end = index;
+    while (end < lines.length && !lines[end].trim()) end++;
+    if (end - start > 1) lines.splice(start, end - start, '');
+  };
+  if (explicit) {
+    for (const path of attachments) {
+      const index = lines.lastIndexOf(`[attached: ${path}]`);
+      if (index !== -1) remove(index);
+    }
+  } else {
+    const indexes = [];
+    for (let i = 0; i < lines.length; i++) {
+      const match = /^\[attached:\s+(.+)\]$/.exec(lines[i]);
+      if (match) { attachments.push(match[1].trim()); indexes.push(i); }
+    }
+    for (const index of indexes.reverse()) remove(index);
+  }
+  return { text: lines.join('\n').trim(), attachments };
+}
+
+function joinStubContext(text, attachments) {
+  const cleanText = String(text || '').trim();
+  const lines = (attachments || []).map((p) => `[attached: ${p}]`).join('\n');
+  if (!lines) return cleanText;
+  if (!cleanText) return lines;
+  const paragraphs = cleanText.split(/\n\n+/);
+  const idx = paragraphs.findIndex((p) => p.trim().startsWith('Added from "') || p.trim().startsWith('Also came up in "'));
+  return idx < 0 ? [cleanText, lines].join('\n\n') : [...paragraphs.slice(0, idx), lines, ...paragraphs.slice(idx)].join('\n\n');
+}
+
+async function updateStub(hub, id, input) {
+  if (!input || typeof input !== 'object' || typeof input.title !== 'string' || typeof input.context !== 'string') throw appError(400, 'title and context must be strings');
+  if ((input.expected_title !== undefined && typeof input.expected_title !== 'string') || (input.expected_text !== undefined && typeof input.expected_text !== 'string')) throw appError(400, 'invalid expected stub state');
+  const thread = await hub.thread(id);
+  require('./handoff.js').refuseFrozen(hub, thread);
+  if (thread.package_of) throw appError(409, 'package parts are managed by the coordinator');
+  if (!isUnopenedStub(hub, thread)) throw appError(409, 'this thread is not an unopened stub');
+  const latest = stubParts(thread);
+  if ((input.expected_title !== undefined && (thread.title || '') !== input.expected_title) || (input.expected_text !== undefined && latest.text !== input.expected_text)) {
+    return { error: 'this stub changed while you were editing it', detail: 'this stub changed while you were editing it', conflict: true, title: thread.title || '', context: thread.context || '', stub_text: latest.text, stub_attachments: latest.attachments, updated_at: thread.updated_at };
+  }
+  const existingTitle = typeof thread.title === 'string' ? thread.title : '';
+  let nextTitle;
+  if (input.title === existingTitle) {
+    if (!existingTitle.trim()) throw appError(400, 'title is required');
+    nextTitle = existingTitle;
+  } else {
+    nextTitle = input.title.replace(/\s+/g, ' ').trim();
+    if (!nextTitle) throw appError(400, 'title is required');
+    if (nextTitle.length > 80) throw appError(400, 'title must be 80 characters or fewer');
+  }
+  const attachments = latest.attachments;
+  const incomingText = input.context.trim();
+  if (!incomingText && !attachments.length && !thread.saving_files) throw appError(400, 'a stub needs a message');
+  thread.title = nextTitle;
+  thread.context = joinStubContext(incomingText, attachments);
+  thread.stub_attachments = attachments;
+  thread.updated_at = new Date().toISOString();
+  await hub.save(thread);
+  return { title: thread.title, context: thread.context, stub_text: incomingText, stub_attachments: attachments, updated_at: thread.updated_at };
 }
 
 function stubCommits(thread) {
@@ -845,6 +916,9 @@ module.exports = {
   dismiss,
   openStub,
   isUnopenedStub,
+  stubParts,
+  joinStubContext,
+  updateStub,
   pollWaiting,
   pollMerged,
   press,

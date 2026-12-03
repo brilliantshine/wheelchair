@@ -441,6 +441,8 @@
     }
   }
 
+  window.addEventListener('wc-threads-refresh', () => poll());
+
   archivedBtn.addEventListener('click', () => {
     showArchived = !showArchived;
     try { sessionStorage.setItem(ARCHIVED_KEY, showArchived ? '1' : '0'); } catch (e) { /* this page only */ }

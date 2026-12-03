@@ -58,6 +58,8 @@
   let seenCutoff;            // the import cutoff the chat last drew with (undefined before the first draw)
   let pending = [];          // messages posted but not yet seen in the transcript
   let sigs = {};
+  let stubEditing = false, stubSaving = false, stubEditError = '', stubEditGen = 0;
+  let stubBase = null, stubDraft = null, stubConflict = null, stubRecovery = null;
   let ideaOpen = false;
   let deferredOpen = false;
   let progressOpen = false, chatProgressOpen = {};
@@ -258,6 +260,13 @@
     });
     const out = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
+    return out;
+  }
+
+  async function put(path, body) {
+    const res = await fetch(path, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) { const error = new Error(out.detail || out.error || 'http ' + res.status); error.status = res.status; error.body = out; throw error; }
     return out;
   }
 
@@ -963,16 +972,90 @@
     return a;
   }
 
+  function canEditStub(t) { return Boolean(t && t.stub && !t.sessions.length && !t.archived && !frozen() && !t.package_of); }
+  function stubDirty() { return stubDraft && stubBase && (stubDraft.title !== stubBase.title || stubDraft.text !== stubBase.text); }
+  function stubField(form, label, id, value, multiline, readonly) {
+    const field = el('div', 'stub-field');
+    const l = el('label', '', label); l.htmlFor = id; field.appendChild(l);
+    const input = document.createElement(multiline ? 'textarea' : 'input');
+    input.id = id; if (multiline) input.rows = 5; else input.type = 'text';
+    input.value = value; input.readOnly = readonly; field.appendChild(input); form.appendChild(field);
+    return input;
+  }
+  function renderStubEditor(recovery) {
+    const form = el('form', 'stub-edit-form'); form.noValidate = true;
+    if (recovery) form.appendChild(el('p', 'warn', stubRecovery.reason));
+    if (!recovery && stubConflict) {
+      const notice = el('div', 'stub-conflict');
+      notice.appendChild(el('p', '', stubConflict.addedByPeer ? 'Another thread added to this stub while you were editing it. Saving again will discard that addition unless you copy it into your text below.' : 'This stub changed while you were editing it. Saving again will overwrite the version below.'));
+      notice.appendChild(el('strong', '', stubConflict.title));
+      const latest = el('p', '', stubConflict.text); latest.style.whiteSpace = 'pre-wrap'; notice.appendChild(latest); form.appendChild(notice);
+    }
+    const draft = recovery ? stubRecovery : stubDraft;
+    const title = stubField(form, 'Title', 'stub-edit-title', draft.title, false, recovery);
+    const text = stubField(form, 'Text', 'stub-edit-text', draft.text, true, recovery);
+    let alert;
+    if (!recovery) {
+      title.addEventListener('input', () => { stubDraft.title = title.value; });
+      text.addEventListener('input', () => { stubDraft.text = text.value; });
+      if (stubBase.attachments.length) form.appendChild(el('p', 'stub-attach-note dim', stubBase.attachments.length + (stubBase.attachments.length === 1 ? ' attached file will be kept' : ' attached files will be kept')));
+      alert = el('p', 'card-error', stubEditError); alert.setAttribute('role', 'alert'); alert.hidden = !stubEditError; form.appendChild(alert);
+    }
+    const actions = el('div', 'actions');
+    if (recovery) {
+      const dismiss = button('Dismiss', '', () => { stubEditGen++; stubRecovery = null; sigs.stub = null; renderStub(); }); dismiss.type = 'button'; actions.appendChild(dismiss);
+    } else {
+      const save = el('button', 'primary', stubConflict ? 'Save and overwrite' : 'Save'); save.type = 'submit'; actions.appendChild(save);
+      const cancel = button('Cancel', '', () => { const hadConflict = !!stubConflict; stubEditGen++; stubEditing = false; stubEditError = ''; stubConflict = null; stubBase = null; stubDraft = null; sigs.stub = null; renderStub(); if (hadConflict) poll(true); }); cancel.type = 'button'; actions.appendChild(cancel);
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault(); if (stubSaving) return;
+        const rawTitle = stubDraft.title, rawText = stubDraft.text;
+        const normalized = rawTitle.replace(/\s+/g, ' ').trim();
+        let error = '', focus = title;
+        if (!normalized) error = 'Title is required';
+        else if (rawTitle !== stubBase.title && normalized.length > 80) error = 'Title must be 80 characters or fewer';
+        else if (!rawText.trim() && !stubBase.attachments.length && !thread().saving_files) { error = 'A stub needs a message'; focus = text; }
+        if (error) { stubEditError = error; alert.textContent = error; alert.hidden = false; focus.focus(); return; }
+        const reqGen = stubEditGen; stubSaving = true;
+        form.querySelectorAll('input, textarea, button').forEach((node) => { node.disabled = true; });
+        try {
+          await put(T + '/stub', { title: rawTitle, context: rawText, expected_title: stubBase.title, expected_text: stubBase.text });
+          stubEditing = false; stubSaving = false; stubEditError = ''; stubConflict = null; stubRecovery = null; stubBase = null; stubDraft = null;
+          sigs.stub = null; sigs.head = null; await poll(true); window.dispatchEvent(new Event('wc-threads-refresh'));
+        } catch (e) {
+          stubSaving = false; if (reqGen !== stubEditGen) return;
+          const body = e.body || {};
+          if (e.status === 409 && body.conflict === true) {
+            const count = (value) => (value.match(/(?:^|\n\n)(?:Added from|Also came up in) "/g) || []).length;
+            const latest = body.stub_text ?? (body.context || '');
+            stubConflict = { title: body.title || '', text: latest, addedByPeer: count(body.stub_text || '') > count(stubBase.text || '') };
+            stubBase = { title: body.title || '', text: latest, attachments: Array.isArray(body.stub_attachments) ? body.stub_attachments.slice() : [] };
+            stubEditError = ''; renderStub();
+          } else if (e.status === 409) {
+            stubEditing = false; stubConflict = null;
+            if (stubDirty()) stubRecovery = { reason: body.detail || body.error || 'This stub can no longer be edited.', title: stubDraft.title, text: stubDraft.text };
+            sigs.stub = null; await poll(true);
+          } else {
+            stubEditError = e.message; alert.textContent = stubEditError; alert.hidden = false;
+            form.querySelectorAll('input, textarea, button').forEach((node) => { node.disabled = false; });
+          }
+        }
+      });
+    }
+    form.appendChild(actions); stubEl.appendChild(form);
+  }
   function renderStub() {
     const t = thread();
     const unopened = t.stub && !t.sessions.length && !t.archived;
-    stubEl.hidden = !unopened;
-    if (!unopened) return;
+    stubEl.hidden = !unopened && !stubRecovery;
+    if (stubEl.hidden) return;
     stubEl.textContent = '';
     stubEl.appendChild(el('h3', '', 'This thread has not started'));
-    const ctxP = el('p', '', t.context || '');
-    ctxP.style.whiteSpace = 'pre-line';
-    stubEl.appendChild(ctxP);
+    if (stubRecovery) { renderStubEditor(true); return; }
+    if (stubEditing && canEditStub(t)) { renderStubEditor(false); return; }
+    const content = t.stub_text ?? (t.context || '');
+    if (content) { const ctxP = el('p', '', content); ctxP.style.whiteSpace = 'pre-line'; stubEl.appendChild(ctxP); }
+    if (Array.isArray(t.stub_attachments) && t.stub_attachments.length) { const attachments = el('p', 'dim stub-attach-list', t.stub_attachments.map((path) => '[attached: ' + path + ']').join('\n')); stubEl.appendChild(attachments); }
     const parent = t.parent_title || t.parent;
     if (parent) {
       // What this stub builds on: the parent thread and, when it has one, its pull request.
@@ -999,6 +1082,11 @@
       if (t.ready) stubEl.appendChild(el('p', 'ready-ok', 'Ready: ' + parent + ' has merged.'));
       actions.appendChild(button('Open and start', 'primary', () => openStub(t.ready)));
     }
+    if (canEditStub(t)) actions.appendChild(button('Edit', '', () => {
+      stubEditGen++; stubEditing = true; stubEditError = ''; stubConflict = null; stubRecovery = null;
+      stubBase = { title: t.title || '', text: t.stub_text ?? (t.context || ''), attachments: Array.isArray(t.stub_attachments) ? t.stub_attachments.slice() : [] };
+      stubDraft = { title: stubBase.title, text: stubBase.text }; renderStub();
+    }));
     stubEl.appendChild(actions);
   }
   async function openStub(startNow) {
@@ -2272,7 +2360,14 @@
       else { sigs.head = headSig; renderHead(); }
     }
     sync('files', [planRoot(t), slug(), t.archived, data.cards.filter(isArtifact), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
-    sync('stub', [t.stub, t.sessions.length, t.depends_on_parent, t.ready, t.context, t.parent_pr_url], renderStub);
+    if (stubEditing && !canEditStub(t)) {
+      stubEditGen++;
+      if (stubDirty()) stubRecovery = { reason: 'This stub can no longer be edited because it was started, archived, or handed off. Your unsaved edits are below.', title: stubDraft.title, text: stubDraft.text };
+      stubEditing = false; stubSaving = false; stubEditError = ''; stubConflict = null; sigs.stub = null;
+    }
+    if (!stubEditing && !(stubRecovery && !stubEl.hidden && stubEl.querySelector('[readonly]'))) {
+      sync('stub', [t.stub, t.sessions.length, t.archived, frozen(), Boolean(t.package_of), t.depends_on_parent, t.ready, Boolean(t.saving_files), t.title, t.context, t.parent_pr_url, Boolean(stubRecovery)], renderStub);
+    }
     sync('wait', [waitingLine(), accountNames], renderWait);
     sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, t.imported, startError], renderDead);
     sync('pinned', [data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);

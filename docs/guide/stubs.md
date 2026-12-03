@@ -12,13 +12,13 @@ Source: `protocol/app/lead.md:1065`, `protocol/app/lead.md:201`, `protocol/app/l
 
 Press **Start a thread about it** on an item in the done card, the box reporting finished work, then open the resulting stub when you want to start. A follow-up needing its parent thread's unmerged work can wait for the parent, or you can choose to start it now.
 
-Source: `protocol/app/lead.md:578`, `protocol/app/lead.md:1050`, `viewer/app/threads.js:184`, `viewer/pages/thread.js:134`
+Source: `protocol/app/lead.md:578`, `protocol/app/lead.md:1050`, `viewer/app/threads.js:255`, `viewer/pages/thread.js:136`
 
 ### Can I save an idea without starting work?
 
 Yes. Save it from the New thread screen with a message or attachment. It has no parent thread and no lead, the agent that runs a thread and talks to you, until you open it; the saved text becomes the lead's starting context. You can choose a group, leave it on **Auto** so its lead places it when you open the stub, or pick **Ungrouped** to keep it ungrouped.
 
-Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead.md:201`, `viewer/pages/new.js:913`, `viewer/pages/new.js:916`, `viewer/app/threads.js:70`, `viewer/app/threads.js:100`, `viewer/app/threads.js:113`, `viewer/app/threads.js:193`, `viewer/app/threads.js:194`
+Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead.md:201`, `viewer/pages/new.js:913`, `viewer/pages/new.js:916`, `viewer/app/threads.js:70`, `viewer/app/threads.js:100`, `viewer/app/threads.js:113`, `viewer/app/threads.js:264`, `viewer/app/threads.js:265`, `viewer/pages/thread.js:975`, `viewer/pages/thread.js:1001`, `viewer/pages/thread.js:1085`
 
 ### Does deferred work get a follow-up automatically?
 

@@ -74,7 +74,8 @@
 .proj-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--dim); overflow-wrap: anywhere; }
 .proj-verify-box { margin-top: 3px; overflow: hidden; }
 .proj-verify-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; }
-.proj-verify-row strong { margin-right: auto; }
+.proj-verify-row > strong, .proj-verify-title { margin-right: auto; }
+.proj-verify-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
 .proj-verify-row .note { min-width: 0; min-height: 0; overflow-wrap: anywhere; }
 .proj-verify-row .note:empty { display: none; }
 .proj-legend { padding: 10px 16px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.6; color: var(--dim); }
