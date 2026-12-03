@@ -15,11 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Overlap with fd891ce1f25f (Project board search and quick manage): shared `docs/guide/projects-and-tools.md` and possibly `viewer/app/boards.js`
-- **Context:** Thread `fd891ce1f25f` ("Project board search and quick manage") is changing the Projects → Board UI (`viewer/pages/project-board.js`, `viewer/pages/views.css`, board tests, and `docs/guide/projects-and-tools.md`). Its lead confirmed it is not changing `viewer/app/routes.js` or the `PUT /boards/items/:id` move API, and would only touch `viewer/app/boards.js` if Collin asks to include stub summaries in `GET /boards` for search. Our plan touches `viewer/app/boards.js` (tracking explicit vs auto group placement) and `docs/guide/projects-and-tools.md`.
-- **Options:** Keep the plan as it is, or leave the shared board/guide work out of this plan for a follow-up.
-- **Recommendation:** Keep the plan as it is — the two changes are complementary (board UI search/drag vs backend auto-placement and New thread / Thread pickers) and only lightly overlap on `docs/guide/projects-and-tools.md` and possibly `boards.js`.
-
 ### Q2: What if a project has groups, but none of them fit the thread?
 - **Context:** When a project has no groups at all, threads stay ungrouped. When it does have groups, a thread may still be unrelated to all of them.
 - **Options:**
@@ -51,8 +46,6 @@ Log and is deleted from here.
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---|---|---|---|
-| 1 | 2026-12-02 | Check overlap with thread `fd891ce1f25f` ("Project board search and quick manage") on `boards.js` / `routes.js` / `project-board.js` (messaged its lead). | yes | promoted to Open Question (`Overlap with fd891ce1f25f`) |
-| 2 | 2026-12-02 | Decide after Q1 whether the group picker UI is trivial enough to skip a designer mockup or needs one. | no | settled: started designer for New thread + Thread page group pickers |
 | 3 | 2026-12-02 | Check which `docs/guide/` pages describe project boards, groups, New thread, or Project lead so they are updated per `CONTRIBUTING.md`. | no | open |
 
 ## Decision Log
@@ -62,6 +55,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | # | Decision | Rationale | Source |
 |---|---|---|---|
 | 1 | Add a Group picker on both the New thread form (defaulting to Auto, plus each project group and explicit Ungrouped) and the Thread page header; choosing a named group or explicit Ungrouped prevents auto-placement. | Matches Collin's goal of specifying a group in threads and stops agents from re-grouping a thread the user explicitly left ungrouped. | user |
+| 2 | Overlap with fd891ce1f25f: Keep the plan as it is for `viewer/app/boards.js` placement tracking and `docs/guide/projects-and-tools.md` updates; at this time `fd891ce1f25f` is doing board UI search/drag and guide updates and not doing `boards.js` placement tracking or move-API changes (overlap card 6a8a8b78-0bb1-41bd-91d3-758747c91cc0) | The two threads cover different parts (board UI vs auto-placement and thread pickers) and should both proceed. | user |
 
 ## Spec
 
