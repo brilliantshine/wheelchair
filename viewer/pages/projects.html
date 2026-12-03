@@ -93,9 +93,9 @@
             </div>
           </div>
           <div class="proj-legend">
-            <div><b>Full</b> · Existing verification and post-done check</div>
-            <div><b>Quick</b> · One verifier checks build, tests and the main request; no post-done check</div>
-            <div><b>Skip</b> · No verification or post-done check</div>
+            <div><b>Full</b> · Existing verification and post-verification check</div>
+            <div><b>Quick</b> · One verifier checks build, tests and the main request; no post-verification</div>
+            <div><b>Skip</b> · No verification or post-verification</div>
           </div>
         </div>
         <p id="verify-shared" class="proj-hint" hidden></p>
@@ -123,6 +123,12 @@
           </div>
         </div>
         <p id="pr-ci-wait-shared" class="proj-hint" hidden></p>
+      </section>
+      <section class="proj-verify" aria-labelledby="repo-law-heading">
+        <h2 id="repo-law-heading">Repo law file</h2>
+        <p class="proj-hint">Point agents at a specific rules file inside the repository (for example AGENTS.md). Leave blank for the default CONTRIBUTING.md lookup. Changes apply to new sessions and notify active threads automatically.</p>
+        <div id="repo-law-box" class="box proj-verify-box"></div>
+        <p id="repo-law-shared" class="proj-hint" hidden></p>
       </section>
       <div id="project-tools" class="panel proj-tools"></div>
       <section id="remove-section" class="proj-remove" aria-labelledby="remove-heading">

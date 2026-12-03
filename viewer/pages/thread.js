@@ -1137,7 +1137,7 @@
     }
   }
 
-  const CARD_KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit']);
+  const CARD_KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit']);
   // Everything outside the card itself that its drawing reads; a change redraws just that card.
   function cardSig(card, pinned) {
     const t = thread();
@@ -1447,6 +1447,26 @@
   const copied = {};         // check card step key -> true for ~2s after a successful Copy
   async function press(card, action, value, node) {
     if (pressing[card.id]) return;
+    if (card.kind === 'post_verify') {
+      pressing[card.id] = true; sigs.chat = null; sigs.pinned = null; render();
+      try {
+        await post(T + '/cards/' + encodeURIComponent(card.id) + '/press', { action });
+        delete cardErrors[card.id];
+      } catch (e) {
+        if (!/already answered/.test(e.message)) {
+          delete pressing[card.id];
+          const cur = (data?.cards || []).find((c) => c.id === card.id);
+          if (cur && cur.state === 'running' && !cur.retracted_at) cardErrors[card.id] = e.message;
+          else delete cardErrors[card.id];
+          sigs.chat = null; sigs.pinned = null; render();
+          return;
+        }
+      }
+      const refreshed = await poll(true);
+      if (refreshed) delete pressing[card.id];
+      sigs.chat = null; sigs.pinned = null; render();
+      return;
+    }
     const once = card.kind === 'question' || card.kind === 'offer' || card.kind === 'reach' || card.kind === 'permit';
     if (once) { pressing[card.id] = true; card.answered = true; sigs.chat = null; sigs.pinned = null; render(); }
     try {
@@ -1937,6 +1957,23 @@
         box.appendChild(inset);
         break;
       }
+      case 'post_verify': {
+        const running = card.state === 'running' && !card.retracted_at;
+        box.classList.add(running ? 'post-verify-running' : 'post-verify-settled');
+        const eyebrow = el('div', 'eyebrow');
+        if (running) { const dot = el('span', 'post-verify-dot'); dot.setAttribute('aria-hidden', 'true'); eyebrow.appendChild(dot); }
+        eyebrow.appendChild(document.createTextNode('Post-verification'));
+        box.appendChild(eyebrow);
+        if (!card.retracted_at) box.appendChild(el('h3', '', 'Post-verification ' + (running ? 'running' : card.state)));
+        if (running) {
+          box.appendChild(el('p', 'post-verify-copy', 'An agent is trying the “Check it yourself” steps. Done is waiting for it to finish.'));
+          const actions = el('div', 'actions post-verify-actions');
+          actions.appendChild(button(pressing[card.id] ? 'Skipping…' : 'Skip', '', () => press(live(card), 'skip'), thread().archived || Boolean(pressing[card.id])));
+          actions.appendChild(el('span', 'post-verify-hint', 'Skip the check and mark Done now.'));
+          box.appendChild(actions);
+        }
+        break;
+      }
       case 'check': {
         box.appendChild(el('h3', '', 'Check it yourself'));
         box.appendChild(el('div', 'check-update', card.update));
@@ -2376,7 +2413,7 @@
     const leadNow = leadSession();
     // Text selected in the chat (for an aside) would vanish with a redraw, so the redraw waits
     // until the selection is gone; the selectionchange listener above calls render() then.
-    const chatSig = JSON.stringify([data.items, pending, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
+    const chatSig = JSON.stringify([data.items, pending, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
     // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
     // what came before the import has to leave the chat at once.
     const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
@@ -2454,7 +2491,11 @@
       } catch { /* keep the last package data; the next poll retries */ }
       }
       if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
-      data = out; showError('');
+      data = out;
+      for (const card of data.cards) {
+        if (card.kind === 'post_verify' && (card.state !== 'running' || card.retracted_at)) { delete pressing[card.id]; delete cardErrors[card.id]; }
+      }
+      showError('');
       for (const k of Object.keys(commandSending)) if (commandSending[k] === 'refreshing' || commandSending[k] === 'refreshing-stop') delete commandSending[k];
       for (const c of out.cards) if (c.kind === 'command' && !['waiting', 'starting', 'running'].includes(c.state)) delete cardErrors[c.id];
       const key = out.thread.handed_off && JSON.stringify(out.thread.handed_off);

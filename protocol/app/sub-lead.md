@@ -315,7 +315,7 @@ already run, not a whole-suite run; elsewhere run the full validation):
    then. After starting attempt N's verifier(s), post `progress` with `stage: verify`,
    `pass: N`, `phase: checking` and the machines used during the build.
    A verifier that reports `VERDICT: BLOCKED` hit a problem with its setup, not a gap: fix
-   it or raise it to the lead, then start a fresh verifier. It never starts remediation.
+   it or raise it to the lead, then start a fresh verifier (except a missing or rejected configured repo law file: do not start a fresh verifier; relay the repository and path to the lead with `asks: true` and pause retries until the lead tells you to resume). It never starts remediation.
    Once every verifier has reported, post each screenshot path named in a verifier's report as
    an `image` card, setting `mockup` when the verifier names the mockup it compared. Then merge
    all their GAP lines into one list (duplicates merged) and judge each by `realism.md`, whether

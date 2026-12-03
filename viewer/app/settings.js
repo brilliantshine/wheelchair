@@ -65,6 +65,22 @@ function projectCiSeenFor(settings, repoPath) {
   return Object.hasOwn(values, key) && values[key] === true;
 }
 
+function normalizeRepoLawPath(raw) {
+  if (raw == null) return { ok: true, value: null };
+  if (typeof raw !== 'string') return { ok: false, error: 'repo law path must be a string' };
+  let s = raw.trim();
+  if (!s) return { ok: true, value: null };
+  s = s.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
+  if (!s || s.length > 260 || /[\x00-\x1f\x7f]/.test(s) || s.startsWith('/') || s.startsWith('~') || /^[A-Za-z]:/.test(s) || s.endsWith('/') || s.includes('//') || s.split('/').some(part => part === '.' || part === '..')) return { ok: false, error: 'invalid repo law path: must be a relative file path inside the repository' };
+  return { ok: true, value: s };
+}
+function projectRepoLawFor(settings, repoPath) {
+  if (typeof repoPath !== 'string' || !repoPath) return null;
+  const key = normalizeProjectPath(repoPath);
+  if (!key || key.startsWith('multi:')) return null;
+  return Object.hasOwn(settings?.project_repo_law || {}, key) ? settings.project_repo_law[key] : null;
+}
+
 const VERIFICATION_LEVELS = ['full', 'quick', 'skip'];
 function projectVerificationFor(settings, project) {
   const value = settings?.project_verification?.[normalizeProjectPath(project)];
@@ -83,7 +99,7 @@ const compactionLimits = (saved) => Object.fromEntries(compactionConnectors().ma
 const COMMAND_EXPIRY_OPTIONS = [15, 30, 60, 240, 1440, 0];
 
 function defaults() {
-  return { command_expiry_minutes: 60, auto_update: { enabled: false, channel: 'release' }, compaction_limits: compactionLimits(), project_verification: {}, project_pr_ci_wait: {}, project_ci_seen: {}, theme: { mode: 'dark', preset: 'default', accent: null, custom: [], revision: 0 }, background: { image_id: null, media_type: null, opacity: 35, revision: 0 }, harnesses: Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, true])), onboarding_done: false, lead_name_list: 'greek', lead_names: [], retired_accounts: [], accounts: Object.keys(PROVIDERS).map((provider) => ({ id: `default-${provider}`, provider, name: 'default', plan: 'unknown', weight: PLANS[provider].unknown, paused: false })), lead_order: [...connectors.list().filter(m => m.placement.leadDefault).map(m => m.provider), 'any'], worker_order: connectors.list().filter(m => m.placement.workerRank !== null).sort((a, b) => a.placement.workerRank - b.placement.workerRank).map(m => m.provider), worker_order_seen: Object.keys(PROVIDERS), within: 'soonest', leave: 10, notify_below: 25, save_for_leads: true, margin: 5, held_back: { worker: true, reviewer: true, verifier: true, mapper: true, designer: true, researcher: true }, permission_mode: 'auto', codex_mode: 'sandboxed', shared_tools_repo: null, aside_access: 'read-only', assistant: 'off', project_leads: 'off', auto_merge: 'off', auto_merge_delete_branch: 'off', tool_steps: 'hide', review_families: 'both', lead_tier_notice_dismissed: false, provider_orders: { lead: 'lead', 'sub-lead': 'lead', assistant: 'lead', 'project-lead': 'lead', reviewer: 'worker', verifier: 'worker', mapper: 'worker', designer: 'worker', researcher: 'worker' }, other_agents: { lead: 'heavy', 'sub-lead': 'heavy', assistant: 'heavy', 'project-lead': 'heavy', reviewer: 'heavy', verifier: 'heavy', mapper: 'standard', designer: 'standard', researcher: 'light', scout: 'light', 'scout-heavy': 'standard' }, escalation: { first: 'effort', max_effort: 'xhigh', max_tier: 'critical', ask_before: 'critical' }, templates: [], lesson_history: {}, lesson_waiting: [], lessons: Object.fromEntries([...ROLES].map((role) => [role, []])), style: structuredClone(DEFAULT_STYLE), style_version: 0, default_project_folder: '', user_name: '', saved_dirs: [], disconnected_projects: [], multi_repo_projects: [] };
+  return { command_expiry_minutes: 60, auto_update: { enabled: false, channel: 'release' }, compaction_limits: compactionLimits(), project_verification: {}, project_repo_law: {}, project_pr_ci_wait: {}, project_ci_seen: {}, theme: { mode: 'dark', preset: 'default', accent: null, custom: [], revision: 0 }, background: { image_id: null, media_type: null, opacity: 35, revision: 0 }, harnesses: Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, true])), onboarding_done: false, lead_name_list: 'greek', lead_names: [], retired_accounts: [], accounts: Object.keys(PROVIDERS).map((provider) => ({ id: `default-${provider}`, provider, name: 'default', plan: 'unknown', weight: PLANS[provider].unknown, paused: false })), lead_order: [...connectors.list().filter(m => m.placement.leadDefault).map(m => m.provider), 'any'], worker_order: connectors.list().filter(m => m.placement.workerRank !== null).sort((a, b) => a.placement.workerRank - b.placement.workerRank).map(m => m.provider), worker_order_seen: Object.keys(PROVIDERS), within: 'soonest', leave: 10, notify_below: 25, save_for_leads: true, margin: 5, held_back: { worker: true, reviewer: true, verifier: true, mapper: true, designer: true, researcher: true }, permission_mode: 'auto', codex_mode: 'sandboxed', shared_tools_repo: null, aside_access: 'read-only', assistant: 'off', project_leads: 'off', auto_merge: 'off', auto_merge_delete_branch: 'off', tool_steps: 'hide', review_families: 'both', lead_tier_notice_dismissed: false, provider_orders: { lead: 'lead', 'sub-lead': 'lead', assistant: 'lead', 'project-lead': 'lead', reviewer: 'worker', verifier: 'worker', mapper: 'worker', designer: 'worker', researcher: 'worker' }, other_agents: { lead: 'heavy', 'sub-lead': 'heavy', assistant: 'heavy', 'project-lead': 'heavy', reviewer: 'heavy', verifier: 'heavy', mapper: 'standard', designer: 'standard', researcher: 'light', scout: 'light', 'scout-heavy': 'standard' }, escalation: { first: 'effort', max_effort: 'xhigh', max_tier: 'critical', ask_before: 'critical' }, templates: [], lesson_history: {}, lesson_waiting: [], lessons: Object.fromEntries([...ROLES].map((role) => [role, []])), style: structuredClone(DEFAULT_STYLE), style_version: 0, default_project_folder: '', user_name: '', saved_dirs: [], disconnected_projects: [], multi_repo_projects: [] };
 }
 
 function fail(message) { throw appError(400, message); }
@@ -254,7 +270,7 @@ async function applyLesson(hub, card, saver, project, thread) {
 }
 function snapshot(item) { return { text: item.text, ...(item.provider ? { provider: item.provider } : {}), ...(item.project ? { project: item.project } : {}) }; }
 
-function roleLayers(settings, role, project, scout, provider, preview = false, { projectLead = false, levels = [], verification } = {}) {
+function roleLayers(settings, role, project, scout, provider, preview = false, { projectLead = false, assistant = false, multiRepo, levels = [], verification } = {}) {
   const template = projectLead ? null : templateFor(settings, role, project);
   const deciding = role === 'worker' && template?.switches.unsettled === 'decide';
   const lines = projectLead ? [] : [deciding
@@ -280,6 +296,16 @@ function roleLayers(settings, role, project, scout, provider, preview = false, {
       : 'Scout for bigger worker changes: none on this CLI.');
   }
   if (['lead', 'sub-lead'].includes(role) && ['quick', 'skip'].includes(verification)) lines.push('', `Verification level for this thread: ${verification}. Follow the ${verification === 'quick' ? 'Quick' : 'Skip'} verification rules in your role instructions.`);
+  if (ROLE_REPO_LAW.has(role) && !projectLead && !assistant && typeof project === 'string' && project && project !== 'all') {
+    if (project.startsWith('multi:') || multiRepo) {
+      const repos = multiRepo?.repos ?? settings.multi_repo_projects?.find(group => `multi:${group.id}` === project)?.repos ?? [];
+      const configured = repos.map(repo => ({ alias: repo.alias, law: projectRepoLawFor(settings, repo.path) })).filter(repo => repo.law !== null);
+      if (configured.length) lines.push('', 'Configured repo law files for this multi-repo workspace (use only the configured file for each listed repository, no fallback to CONTRIBUTING.md; unlisted repositories use the default CONTRIBUTING.md lookup):', ...configured.map(repo => `- ${repo.alias}: ${repo.law}`));
+    } else {
+      const law = projectRepoLawFor(settings, project);
+      if (law !== null) lines.push('', `Configured repo law file for this repository: ${law} (use only this file, no fallback to CONTRIBUTING.md).`);
+    }
+  }
   return { text: lines.join('\n').trimStart(), template };
 }
 
@@ -293,7 +319,7 @@ function fullPrompt(hub, settings, role, project) {
 }
 
 function assertFits(settings) {
-  const projects = new Set([undefined]);
+  const projects = new Set([undefined, ...Object.keys(settings.project_repo_law || {}), ...(settings.multi_repo_projects || []).map(g => `multi:${g.id}`)]);
   for (const template of settings.templates) if (template.scope !== 'all') projects.add(template.scope);
   for (const role of ROLES) for (const project of projects) {
     if (roleLayers({ ...settings, lessons: {} }, role, project, { light: 'x'.repeat(MODEL_MAX), heavy: 'x'.repeat(MODEL_MAX) }, connectors.list().find(m => m.settings.scoutHelper)?.provider).text.length > 12000) fail('the composed role instructions exceed 12000 characters');
@@ -388,6 +414,17 @@ function normalize(saved) {
         if (!key || (value !== 'quick' && value !== 'skip')) continue;
         const normalized = normalizeProjectPath(key);
         if (!Object.hasOwn(out, normalized) || key === normalized) out[normalized] = value;
+      }
+      return out;
+    })(),
+    project_repo_law: (() => {
+      const out = {};
+      const raw = saved.project_repo_law;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+      for (const [key, value] of Object.entries(raw)) {
+        const normalized = normalizeProjectPath(key), parsed = normalizeRepoLawPath(value);
+        if (!key || key.startsWith('multi:') || !normalized || normalized.startsWith('multi:') || !parsed.ok || parsed.value === null) continue;
+        if (!Object.hasOwn(out, normalized) || key === normalized) Object.defineProperty(out, normalized, { value: parsed.value, writable: true, enumerable: true, configurable: true });
       }
       return out;
     })(),
@@ -643,7 +680,7 @@ async function describe(hub) {
   const known = knownProjects(projects, settings);
   const projectSet = new Set(known);
   const templates = settings.templates.map((template) => ({ ...template, live_sessions: templateCounts.get(template.id) || 0, scope_missing: template.scope !== 'all' && !projectSet.has(template.scope) }));
-  return { command_expiry_minutes: settings.command_expiry_minutes, auto_update: settings.auto_update, multi_repo_projects: settings.multi_repo_projects, project_verification: settings.project_verification, project_pr_ci_wait: settings.project_pr_ci_wait, project_ci_seen: settings.project_ci_seen, harnesses: settings.harnesses, lead_name_list: settings.lead_name_list, lead_names: settings.lead_names, accounts: settings.accounts, ...Object.fromEntries(BALANCING.map((key) => [key, settings[key]])), models: modelValues, model_options: options(modelValues), heads_up: heads, permission_mode: settings.permission_mode, codex_mode: settings.codex_mode, shared_tools_repo: settings.shared_tools_repo, aside_access: settings.aside_access, assistant: settings.assistant, project_leads: settings.project_leads, auto_merge: settings.auto_merge, auto_merge_delete_branch: settings.auto_merge_delete_branch, tool_steps: settings.tool_steps, compaction_limits: settings.compaction_limits, review_families: settings.review_families, other_agents: settings.other_agents, provider_orders: settings.provider_orders, lead_tier_notice_dismissed: settings.lead_tier_notice_dismissed, legacy_lead_diffs: legacyLeadDiffs(settings, modelValues), escalation: settings.escalation, escalation_text: escalationSentences(settings.escalation).join('\n'), templates, lessons: settings.lessons, lesson_history: settings.lesson_history, lesson_waiting: settings.lesson_waiting, in_use: templates.filter((template) => template.in_use).map((template) => template.id), style: settings.style, style_version: settings.style_version, projects: known, default_project_folder: settings.default_project_folder, user_name: settings.user_name, saved_dirs: settings.saved_dirs, disconnected_projects: settings.disconnected_projects };
+  return { command_expiry_minutes: settings.command_expiry_minutes, auto_update: settings.auto_update, multi_repo_projects: settings.multi_repo_projects, project_verification: settings.project_verification, project_repo_law: settings.project_repo_law, project_pr_ci_wait: settings.project_pr_ci_wait, project_ci_seen: settings.project_ci_seen, harnesses: settings.harnesses, lead_name_list: settings.lead_name_list, lead_names: settings.lead_names, accounts: settings.accounts, ...Object.fromEntries(BALANCING.map((key) => [key, settings[key]])), models: modelValues, model_options: options(modelValues), heads_up: heads, permission_mode: settings.permission_mode, codex_mode: settings.codex_mode, shared_tools_repo: settings.shared_tools_repo, aside_access: settings.aside_access, assistant: settings.assistant, project_leads: settings.project_leads, auto_merge: settings.auto_merge, auto_merge_delete_branch: settings.auto_merge_delete_branch, tool_steps: settings.tool_steps, compaction_limits: settings.compaction_limits, review_families: settings.review_families, other_agents: settings.other_agents, provider_orders: settings.provider_orders, lead_tier_notice_dismissed: settings.lead_tier_notice_dismissed, legacy_lead_diffs: legacyLeadDiffs(settings, modelValues), escalation: settings.escalation, escalation_text: escalationSentences(settings.escalation).join('\n'), templates, lessons: settings.lessons, lesson_history: settings.lesson_history, lesson_waiting: settings.lesson_waiting, in_use: templates.filter((template) => template.in_use).map((template) => template.id), style: settings.style, style_version: settings.style_version, projects: known, default_project_folder: settings.default_project_folder, user_name: settings.user_name, saved_dirs: settings.saved_dirs, disconnected_projects: settings.disconnected_projects };
 }
 
 async function preview(hub, style) {
@@ -658,4 +695,4 @@ async function preview(hub, style) {
   } catch (error) { throw appError(502, `Preview failed: ${error.message}`); }
 }
 
-module.exports = { COMMAND_EXPIRY_OPTIONS, PR_CI_WAIT_MODES, projectPrCiWaitFor, projectCiSeenFor, recordProjectCiSeen, compactionConnectors, validCompactionLimit, listMultiRepoProjects, getMultiRepoProject, createMultiRepoProject, updateMultiRepoProject, deleteMultiRepoProject, canonicalMachine, projectKey, isDisconnected, projectAdmission, withProject, VERIFICATION_LEVELS, projectVerificationFor, effectiveVerification, LEAD_FAMILY_ROLES, validProviderOrder, legacyLeadDiffs, isLessonStale, STALE_DAYS, HISTORY_MAX, REMOVED_MAX, recordHistory, mergeLessons, mergeIncoming, exportLessons, restoreLesson, keepLesson, waitingAction, applyLesson, validLessonText, MODEL_MAX, ESCALATION_VALUES, escalationSentences, PLANS, reportedPlan, BALANCING, validBalancing, DEFAULT_STYLE, ROLES, SAMPLE, TIER_ALIASES, WORK_TIERS, assertFits, defaults, describe, fullPrompt, headsUp, knownProjects, levelLines, levelTool, load, modelCommand, modelLevels, models, normalizeLevelModel, normalize, options, preview, renderStyle, roleLayers, save, switchSentences, templateFor, tier, update, validateStyle, validateTemplate, validUserName };
+module.exports = { normalizeRepoLawPath, projectRepoLawFor, COMMAND_EXPIRY_OPTIONS, PR_CI_WAIT_MODES, projectPrCiWaitFor, projectCiSeenFor, recordProjectCiSeen, compactionConnectors, validCompactionLimit, listMultiRepoProjects, getMultiRepoProject, createMultiRepoProject, updateMultiRepoProject, deleteMultiRepoProject, canonicalMachine, projectKey, isDisconnected, projectAdmission, withProject, VERIFICATION_LEVELS, projectVerificationFor, effectiveVerification, LEAD_FAMILY_ROLES, validProviderOrder, legacyLeadDiffs, isLessonStale, STALE_DAYS, HISTORY_MAX, REMOVED_MAX, recordHistory, mergeLessons, mergeIncoming, exportLessons, restoreLesson, keepLesson, waitingAction, applyLesson, validLessonText, MODEL_MAX, ESCALATION_VALUES, escalationSentences, PLANS, reportedPlan, BALANCING, validBalancing, DEFAULT_STYLE, ROLES, SAMPLE, TIER_ALIASES, WORK_TIERS, assertFits, defaults, describe, fullPrompt, headsUp, knownProjects, levelLines, levelTool, load, modelCommand, modelLevels, models, normalizeLevelModel, normalize, options, preview, renderStyle, roleLayers, save, switchSentences, templateFor, tier, update, validateStyle, validateTemplate, validUserName };

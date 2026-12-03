@@ -1,5 +1,7 @@
 # Map: project and repository boundaries
 
+> **Stale at `bad3e2f00de8e5b7c5e3e3d1babefcb2f81c825f`:** covered files changed since the checked commit. The single-repository assumptions below no longer describe current multi-repo projects; see [custom repo law MAP](../plans/custom-repo-law/MAP.md) for the rechecked settings and session-start paths. Other claims require rechecking.
+
 Checked against: `6350ecf14d5b58e701cfa31144840ce57ad739b4` (origin/main). Files covered: `viewer/app/settings.js`, `viewer/app/state.js`, `viewer/app/routes.js`, `viewer/app/threads.js`, `viewer/app/sessions.js`, `viewer/app/wc.js`, `viewer/app/cards.js`, `viewer/app/pr-gate.js`, `viewer/app/auto-merge.js`, `viewer/app/documents.js`, `viewer/app/remote-plan.js`, `viewer/app/views.js`, `viewer/app/project-lead.js`, `viewer/app/project-lead-actions.js`, `viewer/app/peers.js`, `viewer/app/assistant-actions.js`, `viewer/app/handoff.js`, `viewer/app/handoff-import.js`, `viewer/pages/projects.js`, `viewer/pages/threads.js`, `viewer/pages/thread.js`, `machine/lib/projects.js`, `machine/lib/project-tools.js`, `machine/lib/project-keys.js`, `machine/lib/try.js`, `machine/lib/project-lead.js`, `machine/service.js`, `protocol/app/lead.md`, `protocol/app/sub-lead.md`, `protocol/app/worker.md`, `protocol/app/verifier.md`, `protocol/app/project-lead.md`, `protocol/app/cards.md`, `protocol/app/cards-lead.md`, `protocol/app/repo-law.md`.
 
 ```text
