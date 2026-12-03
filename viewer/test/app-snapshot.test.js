@@ -111,15 +111,51 @@ test('chat reuses thread and parent snapshots under the lock', async () => {
   try { assert.deepEqual(await hub.chat('alpha'), before); assert.equal(reads, 0); } finally { fs.readFile=read; }
 });
 
-test('list joins all locks at once and overlays the fresh record on the listing', async () => {
-  const hub = await setup(); let release; const held = new Promise(resolve => { release=resolve; });
-  let entered; const inside = new Promise(resolve => { entered=resolve; });
-  const operation = hub.withThread('alpha', async () => { entered(); await held; const thread=await hub.thread('alpha'); delete thread.title; thread.extra='saved'; await hub.save(thread); });
-  await inside; let betaRead; const betaSeen = new Promise(resolve => { betaRead=resolve; });
-  const snapshot = hub.threadSnapshot.bind(hub); hub.threadSnapshot = async id => { if (id === 'beta') betaRead(); return snapshot(id); };
-  const pending = request(hub); await betaSeen; release(); await operation;
-  const result = await pending; const alpha = result.threads.find(t=>t.id==='alpha');
-  assert.equal(alpha.title,'Alpha'); assert.equal(alpha.extra,'saved');
+test('list reads immediately and defers legacy migration under a held lock', async () => {
+  const hub = await setup();
+  await fs.writeFile(hub.threadPath('alpha'), JSON.stringify({ ...rows[0], provider: undefined, cli: 'codex' }));
+  let release, entered; const gate = new Promise(r => { release = r; }); const inside = new Promise(r => { entered = r; });
+  const lock = hub.withThread('alpha', async () => { entered(); await gate; });
+  try {
+    await inside;
+    const result = await Promise.race([request(hub), new Promise((_, reject) => setTimeout(() => reject(new Error('list blocked')), 1000))]);
+    assert.equal(result.threads.find(t => t.id === 'alpha').provider, 'gpt');
+    assert.equal((await hub.state.thread('alpha')).provider, undefined);
+  } finally { release(); await lock; }
+  await hub.threadLocks.get('alpha');
+  assert.equal((await hub.state.thread('alpha')).provider, 'gpt');
+});
+
+test('held lock returns discovered slug and status while persistence waits', async () => {
+  const { execFileSync } = require('node:child_process');
+  const hub = await setup(); const worktree = await makeTemp('slug-locked-');
+  const git = (...args) => execFileSync('git', ['-C', worktree, ...args], { stdio: 'ignore' });
+  git('init'); git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-m', 'base');
+  await fs.mkdir(path.join(worktree, 'docs/plans/new-plan'), { recursive: true });
+  await fs.writeFile(path.join(worktree, 'docs/plans/new-plan/PLAN.md'), '---\nstatus: implementing\n---\n');
+  await fs.writeFile(hub.threadPath('beta'), JSON.stringify({ ...rows[1], worktree, last_status: 'approved' }));
+  let release, entered; const gate = new Promise(r => { release = r; }); const inside = new Promise(r => { entered = r; });
+  const lock = hub.withThread('beta', async () => { entered(); await gate; });
+  try {
+    await inside;
+    const result = await Promise.race([request(hub), new Promise((_, reject) => setTimeout(() => reject(new Error('list blocked')), 1000))]);
+    const row = result.threads.find(t => t.id === 'beta');
+    assert.equal(row.slug, 'new-plan'); assert.equal(row.status.key, 'building');
+    assert.equal((await hub.state.thread('beta')).slug, undefined);
+  } finally { release(); await lock; }
+  await hub.threadLocks.get('beta');
+  const stored = await hub.state.thread('beta'); assert.equal(stored.slug, 'new-plan'); assert.equal(stored.last_status, 'implementing');
+});
+
+test('recordSlug rejects a changed worktree before persistence', async () => {
+  const hub = await setup(); const old = await makeTemp('old-tree-'); const newer = await makeTemp('new-tree-');
+  await fs.writeFile(hub.threadPath('beta'), JSON.stringify({ ...rows[1], worktree: old }));
+  const snapshot = structuredClone(await hub.threadSnapshot('beta'));
+  let release, entered; const gate = new Promise(r => { release = r; }); const inside = new Promise(r => { entered = r; });
+  const lock = hub.withThread('beta', async () => { entered(); await gate; const thread = await hub.thread('beta'); thread.worktree = newer; await hub.save(thread); });
+  try { await inside; assert.equal(await require('../app/views').recordSlug(hub, snapshot, 'new-plan'), false); }
+  finally { release(); await lock; }
+  await hub.threadLocks.get('beta'); assert.equal((await hub.state.thread('beta')).slug, undefined); assert.equal(snapshot.slug, undefined);
 });
 
 test('discovery is read-only and the list saves and returns a discovered slug', async () => {

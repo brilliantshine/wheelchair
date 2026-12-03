@@ -872,28 +872,37 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
 }
 
 
-async function listThreads(hub, lean = true) {
-    const listed = await visible(hub, await hub.allThreads());
+async function listThreads(hub, lean = true, options = {}) {
+    const allVisible = await visible(hub, await hub.allThreads());
+    const selected = typeof options.include === 'function' ? allVisible.filter(options.include) : allVisible;
+    const ids = new Set(selected.map((thread) => thread.id));
+    for (const pkg of selected.filter((thread) => thread.package)) {
+      const members = new Set((pkg.package.items || []).map((item) => item.thread));
+      for (const thread of allVisible) if (thread.package_of === pkg.id || members.has(thread.id)) ids.add(thread.id);
+    }
+    const toRefresh = allVisible.filter((thread) => ids.has(thread.id));
     const registry = await hub.machines();
     const machineKeys = new Map();
-    for (const machine of new Set(listed.map((thread) => thread.machine))) {
+    for (const machine of new Set(toRefresh.map((thread) => thread.machine))) {
       machineKeys.set(machine, await projectLead.machineKey(hub, registry, machine) || machine);
     }
-    const all = await Promise.all(listed.map((thread) => hub.withThread(thread.id, async () => {
-      let current = await hub.readSnapshot(thread.id);
-      if (await discoverSlug(current, hub)) {
-        current = await hub.thread(thread.id);
-        await findSlug(hub, current);
+    const all = await Promise.all(toRefresh.map(async (thread) => {
+      let current = await hub.readSnapshot(thread.id, { locked: false });
+      const slug = await discoverSlug(current, hub);
+      if (slug) {
+        const persisted = await require('./views.js').recordSlug(hub, structuredClone(current), slug);
+        if (persisted) current = await hub.readSnapshot(thread.id, { locked: false });
+        else current = { ...current, slug };
       }
-      const planStatus = current.slug ? await require('./views.js').readStatusLocked(hub, current) : null;
+      const planStatus = current.slug ? await require('./views.js').currentStatus(hub, current) : null;
       return { ...thread, ...current, _planStatus: planStatus };
-    })));
+    }));
     for (const thread of all) require('./remote-plan.js').refresh(hub, thread);
     // `?view=list` is what the pages poll: each thread's summary without its history
     // (cards, sent messages, briefs), which is most of the bytes and none of the list.
 
     const byId = new Map(all.map(t => [t.id, t]));
-    return all.map((record) => {
+    return selected.map(({ id }) => byId.get(id)).map((record) => {
       const thread = { ...record, ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
       delete thread._planStatus;

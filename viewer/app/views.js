@@ -62,15 +62,23 @@ async function features(hub) {
 }
 
 async function recordSlug(hub, snapshot, slug) {
-  snapshot.slug = slug;
-  await hub.withThread(snapshot.id, async () => {
+  const expectedWorktree = primaryRepo(snapshot).worktree;
+  const persist = async () => {
     const thread = await hub.thread(snapshot.id);
-    if (thread.target_pr) { delete snapshot.slug; return; }
+    if (thread.target_pr || !expectedWorktree || primaryRepo(thread).worktree !== expectedWorktree) { delete snapshot.slug; return; }
     if (thread.slug) { snapshot.slug = thread.slug; return; }
     thread.slug = slug;
     await hub.save(thread);
     if (hub.registerPlan) await hub.registerPlan(path.join(primaryRepo(thread).worktree, 'docs', 'plans', slug));
-  });
+  };
+  snapshot.slug = slug;
+  if (hub.isThreadLocked?.(snapshot.id)) {
+    if (hub.scheduleBackground) hub.scheduleBackground(`slug:${snapshot.id}`, snapshot.id, persist);
+    else hub.withThread(snapshot.id, persist).catch(() => {});
+    return false;
+  }
+  await hub.withThread(snapshot.id, persist);
+  return true;
 }
 
 // A thread's worktree is a full checkout, so docs/plans/ already holds every earlier plan. The
@@ -144,6 +152,7 @@ async function readStatusLocked(hub, thread, { mutable = false } = {}) {
   const remote = await remotePlan.isRemote(hub, thread);
   if (!remote && !mutable && thread.archived && thread.slug && thread.last_status === undefined && thread.branch) {
     const record = await hub.thread(thread.id);
+    if (!record.slug) return record.last_status || null;
     const fresh = await readStatus({ ...record, slug: record.slug || thread.slug });
     if (fresh !== record.last_status) { record.last_status = fresh; await hub.save(record); }
     return fresh || null;
@@ -152,6 +161,7 @@ async function readStatusLocked(hub, thread, { mutable = false } = {}) {
   if (remote || status === thread.last_status) return status || null;
   if (mutable) { thread.last_status = status; return status || null; }
   const record = await hub.thread(thread.id);
+  if (!record.slug) return record.last_status || null;
   const fresh = await readStatus({ ...record, slug: record.slug || thread.slug }, { isRemote: false });
   if (fresh !== record.last_status) { record.last_status = fresh; await hub.save(record); }
   return fresh || null;
@@ -159,12 +169,14 @@ async function readStatusLocked(hub, thread, { mutable = false } = {}) {
 
 async function currentStatus(hub, snapshot) {
   const remote = await remotePlan.isRemote(hub, snapshot);
-  if (!remote && snapshot.archived && snapshot.slug && snapshot.last_status === undefined && snapshot.branch) {
-    return hub.withThread(snapshot.id, async () => readStatusLocked(hub, snapshot));
-  }
   const status = await readStatus(snapshot, { isRemote: remote });
   if (remote || status === snapshot.last_status) return status || null;
-  return hub.withThread(snapshot.id, async () => readStatusLocked(hub, snapshot));
+  if (hub.isThreadLocked?.(snapshot.id)) {
+    if (hub.scheduleBackground) hub.scheduleBackground(`status:${snapshot.id}`, snapshot.id, () => readStatusLocked(hub, snapshot));
+    else hub.withThread(snapshot.id, () => readStatusLocked(hub, snapshot)).catch(() => {});
+    return status || null;
+  }
+  return hub.withThread(snapshot.id, () => readStatusLocked(hub, snapshot));
 }
 
 function addNeeds(needs, thread) {
@@ -215,4 +227,4 @@ async function findSessionMachine(hub, name) {
   return group?.machine || null;
 }
 
-module.exports = { readStatus, readStatusLocked, currentStatus, STATUS_GROUP, addNeeds, features, findSessionMachine, findSlug, discoverSlug, newPlanDirectories, sessions };
+module.exports = { recordSlug, readStatus, readStatusLocked, currentStatus, STATUS_GROUP, addNeeds, features, findSessionMachine, findSlug, discoverSlug, newPlanDirectories, sessions };
