@@ -20,14 +20,6 @@ Log and is deleted from here.
 - **Options:** Keep the plan as it is, or leave the shared board/guide work out of this plan for a follow-up.
 - **Recommendation:** Keep the plan as it is — the two changes are complementary (board UI search/drag vs backend auto-placement and New thread / Thread pickers) and only lightly overlap on `docs/guide/projects-and-tools.md` and possibly `boards.js`.
 
-### Q1: Where should you be able to pick a thread's group, and should "Ungrouped" be an explicit choice?
-- **Context:** Today, the only group picker is on the Project board page. Neither the New thread screen nor the Thread page has one, and `boards.json` uses `null` for both "never placed" and "explicitly cleared".
-- **Options:**
-  1. New thread form + Thread page header, with Auto (default) / each group / explicit Ungrouped.
-  2. New thread form only, with Auto (default) / each group / explicit Ungrouped (keep later changes on the Project board).
-  3. New thread form + Thread page header, without a separate explicit Ungrouped lock (only picking a named group skips auto-placement).
-- **Recommendation:** Option 1 — lets you pick upfront or inside a thread, and clearly separates "let an agent pick" from "leave this ungrouped".
-
 ### Q2: What if a project has groups, but none of them fit the thread?
 - **Context:** When a project has no groups at all, threads stay ungrouped. When it does have groups, a thread may still be unrelated to all of them.
 - **Options:**
@@ -50,12 +42,17 @@ Log and is deleted from here.
   2. Visible message and reply in the Project lead chat.
 - **Recommendation:** Option 1 — keeps Project lead chat focused on user conversations while the thread lands in its group on the board.
 
+### Agree the mockups
+- **Context:** Designer started to mock up the Group picker on the New thread screen and in the Thread page header (phone and desktop).
+- **Options:** Agree or request changes once mockups arrive.
+- **Recommendation:** Review when posted.
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---|---|---|---|
-| 1 | 2026-12-02 | Check overlap with thread `fd891ce1f25f` ("Project board search and quick manage") on `boards.js` / `routes.js` / `project-board.js` (messaged its lead). | no | promoted to Open Question (`Overlap with fd891ce1f25f`) |
-| 2 | 2026-12-02 | Decide after Q1 whether the group picker UI is trivial enough to skip a designer mockup or needs one. | no | open |
+| 1 | 2026-12-02 | Check overlap with thread `fd891ce1f25f` ("Project board search and quick manage") on `boards.js` / `routes.js` / `project-board.js` (messaged its lead). | yes | promoted to Open Question (`Overlap with fd891ce1f25f`) |
+| 2 | 2026-12-02 | Decide after Q1 whether the group picker UI is trivial enough to skip a designer mockup or needs one. | no | settled: started designer for New thread + Thread page group pickers |
 | 3 | 2026-12-02 | Check which `docs/guide/` pages describe project boards, groups, New thread, or Project lead so they are updated per `CONTRIBUTING.md`. | no | open |
 
 ## Decision Log
@@ -64,10 +61,14 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 | # | Decision | Rationale | Source |
 |---|---|---|---|
+| 1 | Add a Group picker on both the New thread form (defaulting to Auto, plus each project group and explicit Ungrouped) and the Thread page header; choosing a named group or explicit Ungrouped prevents auto-placement. | Matches Collin's goal of specifying a group in threads and stops agents from re-grouping a thread the user explicitly left ungrouped. | user |
 
 ## Spec
 
-(In progress — will be populated as decisions land.)
+### User group selection & explicit Ungrouped
+- **New thread screen (`viewer/pages/new.html`, `viewer/pages/new.js`):** When the selected project has one or more board groups, show a Group selector defaulting to **Auto** (let the lead / Project lead pick), followed by the project's groups, and an explicit **Ungrouped** option. When the selected project has no groups, hide or disable the selector (thread stays ungrouped).
+- **Thread page (`viewer/pages/thread.html`, `viewer/pages/thread.js`):** Show a group picker in the thread header when the project has groups, displaying the current group (or Ungrouped) and allowing the user to move the thread to any group or explicitly set Ungrouped.
+- **Board state (`viewer/app/boards.js`):** Track whether a thread's group placement was explicitly chosen by the user (including explicit Ungrouped) versus unplaced/auto, so auto-placement never overrides a user's choice.
 
 ## Accepted Risks
 
