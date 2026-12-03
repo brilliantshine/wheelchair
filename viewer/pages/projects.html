@@ -105,7 +105,10 @@
         <p class="proj-hint">How the lead handles the 5-minute wait when GitHub reports no CI checks yet.</p>
         <div class="box proj-verify-box">
           <div class="proj-verify-row">
-            <strong>No-checks wait</strong>
+            <div class="proj-verify-title">
+              <strong>No-checks wait</strong>
+              <span id="pr-ci-wait-seen" class="proj-hint" hidden></span>
+            </div>
             <span id="pr-ci-wait-status" class="note" role="status"></span>
             <div id="pr-ci-wait-modes" class="seg-radio" role="radiogroup" aria-labelledby="pr-ci-wait-heading">
               <button type="button" role="radio" aria-checked="false" data-value="auto" disabled>Auto</button>
@@ -118,9 +121,8 @@
             <div><b>Wait 5 min</b> · Always wait 5 minutes</div>
             <div><b>No wait</b> · Skip the 5-minute wait</div>
           </div>
-          <p id="pr-ci-wait-seen" class="proj-hint" hidden></p>
-          <p id="pr-ci-wait-shared" class="proj-hint" hidden></p>
         </div>
+        <p id="pr-ci-wait-shared" class="proj-hint" hidden></p>
       </section>
       <div id="project-tools" class="panel proj-tools"></div>
       <section id="remove-section" class="proj-remove" aria-labelledby="remove-heading">
