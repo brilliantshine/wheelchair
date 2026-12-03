@@ -392,12 +392,16 @@ for (const width of [1280, 390]) {
     await removeBackground(page);
     await open();
     await expect(page.locator('html')).not.toHaveClass(/background-active/);
-    await expect(page.locator('.agents-top')).toHaveCSS('flex-direction', 'column');
     expect(await css(header, 'backgroundColor', 'padding')).toEqual([CLEAR, '0px']);
     if (width === 1280) {
+      await expect(page.locator('.agents-top')).toHaveCSS('flex-direction', 'row');
+      expect(await css(toolbar, 'backgroundColor', 'padding')).toEqual([CLEAR, '0px']);
+      const [h, t] = [await box(header), await box(toolbar)];
+      expect(t.left).toBeGreaterThanOrEqual(h.right);
+      expect(Math.abs(t.top - h.top)).toBeLessThanOrEqual(1);
       expect(await list.evaluate(el => getComputedStyle(el, '::before').borderLeftWidth)).toBe('1px');
-      expect((await box(toolbar)).top).toBeGreaterThanOrEqual((await box(header)).bottom);
     } else {
+      await expect(page.locator('.agents-top')).toHaveCSS('flex-direction', 'column');
       await expect(list).toHaveCSS('border-left-width', '1px');
     }
   });
