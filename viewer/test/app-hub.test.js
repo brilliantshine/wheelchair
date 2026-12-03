@@ -2589,3 +2589,101 @@ test('machine board requires a live ordinary lead and respects explicit placemen
     }
   });
 });
+
+async function midTurnFixture(context, response = { ok: true, turn_end_seq: 7 }) {
+  const made = await thread(context);
+  const hub = new Hub({ stateDir: context.state });
+  const stored = await hub.thread(made.id);
+  const lead = stored.sessions[0];
+  lead.ready = true; lead.turn_ended = false;
+  lead.queue = [{ text: 'Steer.', source: 'user', at: 'first' }, { text: 'Later.', source: 'user', at: 'second' }];
+  stored.queues[lead.name] = lead.queue;
+  await hub.save(stored);
+  const calls = [];
+  hub.call = async (...args) => { calls.push(args); return typeof response === 'function' ? response(...args) : response; };
+  return { hub, made, lead, calls };
+}
+
+test('mid-turn submit carries its flag and normal delivery omits it', async () => {
+  await withContext(async (context) => {
+    const { hub, made, lead, calls } = await midTurnFixture(context);
+    assert.equal(await hub.sendNow(made.id, 'first'), true);
+    assert.equal(calls[0][3].mid_turn, true);
+    await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', turn_end_seq: 8 });
+    assert.equal(calls.length, 2);
+    assert.equal(Object.hasOwn(calls[1][3], 'mid_turn'), false);
+  });
+});
+
+test('stale turn end preserves updates and holds queued work until a newer end', async () => {
+  await withContext(async (context) => {
+    const { hub, made, lead, calls } = await midTurnFixture(context);
+    let stored = await hub.thread(made.id);
+    stored.cards.push({ kind: 'needs', title: "The lead's turn failed", answered: false });
+    await hub.save(stored);
+    await hub.sendNow(made.id, 'first');
+    const reading = { account: lead.account, at: new Date().toISOString(), five_hour: 12, week: 20 };
+    await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', turn_end_seq: 7, context_tokens: 123, cli_session_id: 'cli-new', codex_thread_id: 'thread-new', agy_conversation_id: 'agy-new', reading });
+    stored = await hub.thread(made.id);
+    const target = stored.sessions[0];
+    assert.equal(target.turn_ended, false);
+    assert.equal(target.context_tokens, 123);
+    assert.equal(target.cli_session_id, 'cli-new'); assert.equal(target.codex_thread_id, 'thread-new'); assert.equal(target.agy_conversation_id, 'agy-new');
+    assert.equal(stored.cards[0].answered, true);
+    assert.equal((await require('../app/usage.js').readings(hub))[lead.account].five_hour, 12);
+    assert.deepEqual(target.queue.map(x => x.text), ['Later.']); assert.equal(calls.length, 1);
+    await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', turn_end_seq: 8 });
+    assert.equal(calls.length, 2); assert.equal(calls[1][3].text, 'Later.');
+    // Report-producing sessions still route their report on a stale completion.
+    stored = await hub.thread(made.id);
+    const reviewer = { ...stored.sessions[0], name: 'reviewer-stale', role: 'reviewer', started_by: lead.name, min_turn_end_seq: 7, turn_ended: false, queue: [], finished: false };
+    stored.sessions.push(reviewer); await hub.save(stored);
+    await hub.event({ thread_id: made.id, session: reviewer.name, type: 'turn-ended', turn_end_seq: 7, 'last-assistant-message': 'Review complete.' });
+    stored = await hub.thread(made.id);
+    assert.equal(stored.sessions.find(x => x.name === reviewer.name).turn_ended, false);
+    assert.ok(stored.cards.some(x => x.kind === 'result' && x.summary === 'Review complete.'));
+    assert.ok(stored.sessions[0].queue.some(x => x.text.includes('Review complete.')));
+  });
+});
+
+test('duplicate mid-turn acknowledgement after lost response retains sequence guard', async () => {
+  await withContext(async (context) => {
+    let attempt = 0;
+    const { hub, made, lead, calls } = await midTurnFixture(context, () => { if (++attempt === 1) throw new Error('lost response'); return { ok: true, duplicate: true, turn_end_seq: 7 }; });
+    assert.equal(await hub.sendNow(made.id, 'first'), false);
+    assert.equal(await hub.sendNow(made.id, 'first'), true);
+    assert.equal(calls[0][3].submit_id, calls[1][3].submit_id);
+    assert.equal((await hub.thread(made.id)).sessions[0].min_turn_end_seq, 7);
+    await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', turn_end_seq: 7 });
+    const target = (await hub.thread(made.id)).sessions[0];
+    assert.equal(target.turn_ended, false); assert.deepEqual(target.queue.map(x => x.text), ['Later.']); assert.equal(calls.length, 2);
+  });
+});
+
+test('stale turn failure reports the error without ending the active turn', async () => {
+  await withContext(async (context) => {
+    const { hub, made, lead, calls } = await midTurnFixture(context);
+    await hub.sendNow(made.id, 'first');
+    await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-failed', turn_end_seq: 6, error: 'oops' });
+    const stored = await hub.thread(made.id);
+    assert.equal(stored.sessions[0].turn_ended, false); assert.deepEqual(stored.sessions[0].queue.map(x => x.text), ['Later.']);
+    assert.ok(stored.cards.some(x => x.title === "The lead's turn failed")); assert.equal(calls.length, 1);
+  });
+});
+
+test('stale limit events retain readings without ending or continuing the active turn', async () => {
+  for (const type of ['limit-hit', 'turn-ended']) for (const future of [true, false]) {
+    await withContext(async (context) => {
+      const { hub, made, lead, calls } = await midTurnFixture(context);
+      await hub.sendNow(made.id, 'first');
+      const limit = new Date(Date.now() + (future ? 3600000 : -3600000)).toISOString();
+      const reading = { account: lead.account, at: new Date().toISOString(), five_hour: 33, week: 44, limited_until: limit };
+      await hub.event({ thread_id: made.id, session: lead.name, type, turn_end_seq: 7, reading, ...(type === 'limit-hit' ? { limited_until: limit } : {}) });
+      const target = (await hub.thread(made.id)).sessions[0];
+      assert.equal(target.turn_ended, false); assert.equal(target.limited_until, future ? limit : undefined);
+      assert.deepEqual(target.queue.map(x => x.text), ['Later.']);
+      assert.equal(calls.filter(call => call[1].endsWith('/submit')).length, 1);
+      assert.equal((await require('../app/usage.js').readings(hub))[lead.account].five_hour, 33);
+    });
+  }
+});
