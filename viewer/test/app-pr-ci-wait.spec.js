@@ -37,6 +37,7 @@ test('shows learned CI for a single repo only when present', async ({ page }) =>
   await page.reload();
   await expect(page.locator('#pr-ci-wait-seen')).toHaveText('CI checks were seen on this repo.');
   await expect(page.locator('#pr-ci-wait-seen')).toBeVisible();
+  await expect(page.locator('.proj-verify-row #pr-ci-wait-seen')).toBeVisible();
 });
 
 test('shows learned member aliases and saves a group override', async ({ page }) => {
