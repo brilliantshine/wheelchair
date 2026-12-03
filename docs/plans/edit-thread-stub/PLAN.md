@@ -1,6 +1,6 @@
 ---
 slug: edit-thread-stub
-status: verifying
+status: done
 created: 2026-12-02
 ---
 
@@ -344,3 +344,4 @@ Targeted commands (per `AGENTS.md` — whole-suite full run is performed before 
 - 2026-12-02 — Choice: T3, `docs/guide/`: retained exact mechanically mapped lines for inherited citations rather than substituting different source locations.
 - 2026-12-02 — T3 accepted (band: scout): merged `wc-87566a859b83-w3`, 119 existing citations checked with 0 unremapped shifts, new guide entry and README link added.
 - 2026-12-02: All implementation tasks done; wrote `COMPLETION.md` and set `status: verifying`.
+- 2026-12-02: Cross-family verification passed with 0 gaps and pre-push full run completed (`6a71e0db3`). Set `status: done` for push and PR.
