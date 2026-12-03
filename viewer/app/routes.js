@@ -174,7 +174,11 @@ async function handle(hub, request, response, url, machineAuthenticated) {
   if (bits[0] === 'threads') return handleThreads(hub, request, response, url, bits, body);
   if (bits[0] === 'assistant' && bits.length === 1 && request.method === 'GET') return send(response, 200, await require('./assistant.js').status(hub));
   if (bits.length === 1 && bits[0] === 'project-lead' && request.method === 'GET') {
-    return send(response, 200, await projectLead.status(hub, url.searchParams.get('thread')));
+    return send(response, 200, await projectLead.status(hub, {
+      thread: url.searchParams.get('thread'),
+      machine: url.searchParams.get('machine'),
+      project: url.searchParams.get('project'),
+    }));
   }
   if (bits.length === 1 && bits[0] === 'project-leads' && request.method === 'POST') {
     const thread = await projectLead.ensure(hub, body || {});

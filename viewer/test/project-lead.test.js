@@ -679,3 +679,34 @@ test('project lead start places its new thread in up_next', async () => {
   assert.ok(result.thread);
   assert.equal((await call('board')).items.find(i => i.id === result.thread).lane, 'up_next');
 });
+
+test('project status accepts machine and project query params', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  const entry = { name: 'local-host', address: '127.0.0.1', port: c.machine.port, secret: c.machine.secret };
+  await fs.writeFile(path.join(c.state, 'machine.json'), JSON.stringify({ host: entry.address, port: entry.port }));
+  await fs.writeFile(path.join(c.state, 'machines.json'), JSON.stringify({ 'local-host': entry }));
+  await seed(c);
+  await seed(c, { archived: true, project: '/tmp/archived' });
+  const byProject = (m, p) => {
+    const q = new URLSearchParams();
+    if (m !== undefined) q.set('machine', m);
+    if (p !== undefined) q.set('project', p);
+    return api(c, '/project-lead?' + q.toString());
+  };
+  assert.deepEqual((await byProject('hub', project)).body, { on: false });
+  assert.equal((await preferences(c, { project_leads: 'on' })).status, 200);
+  const expected = { on: true, project: { machine: 'hub', path: project, name: 'project' }, thread: null, lead_live: false };
+  assert.deepEqual((await byProject('hub', project)).body, expected);
+  assert.deepEqual((await byProject('local-host', project + '/')).body, expected);
+  for (const args of [['hub', undefined], [undefined, project], ['', project], ['hub', ''], ['unknown', project], ['hub', '/tmp/archived'], ['hub', '/tmp/nope']]) {
+    assert.deepEqual((await byProject(...args)).body, { on: true, project: null });
+  }
+  const id = (await create(c)).body.thread;
+  assert.equal((await byProject('hub', project)).body.thread, id);
+  const settingsFile = path.join(c.state, 'settings.json');
+  const current = JSON.parse(await fs.readFile(settingsFile, 'utf8'));
+  current.disconnected_projects = [{ machine: 'hub', path: project }];
+  await fs.writeFile(settingsFile, JSON.stringify(current));
+  assert.deepEqual((await byProject('hub', project)).body, { on: true, project: null });
+});

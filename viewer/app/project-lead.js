@@ -69,15 +69,27 @@ function ensure(hub, { machine, path }) {
   });
 }
 
-async function status(hub, id) {
+async function status(hub, query) {
   if (!await isOn(hub)) return { on: false };
-  if (id == null) return { on: true };
-  const threads = await hub.allThreads();
-  const target = threads.find((thread) => thread.id === id);
-  if (!target || special(target)) return { on: true, project: null };
-  const registry = await hub.machines();
-  const key = await identity(hub, registry, target.machine, target.project);
-  const project = (await projects(hub, registry, threads)).get(key);
+  const opts = query && typeof query === 'object' ? query : { thread: query };
+  const hasThread = opts.thread != null;
+  const hasProject = opts.machine != null || opts.project != null;
+  if (!hasThread && !hasProject) return { on: true };
+  const [registry, threads] = await Promise.all([hub.machines(), hub.allThreads()]);
+  let machine = opts.machine;
+  let projectPath = opts.project;
+  if (hasThread) {
+    const target = threads.find((thread) => thread.id === opts.thread);
+    if (!target || special(target)) return { on: true, project: null };
+    machine = target.machine;
+    projectPath = target.project;
+  } else if (!machine || !projectPath) {
+    return { on: true, project: null };
+  }
+  const canonical = await settings.canonicalMachine(hub, machine, registry);
+  if (settings.isDisconnected(await settings.load(hub), canonical, projectPath)) return { on: true, project: null };
+  const key = await identity(hub, registry, machine, projectPath);
+  const project = key ? (await projects(hub, registry, threads)).get(key) : null;
   if (!project) return { on: true, project: null };
   const thread = await find(hub, registry, threads, key);
   return {
