@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: Should threads that need you still show in the Threads list if their priority group is unchecked?
-- **Context:** A thread in Backlog or Someday could still end up waiting on you (a question, approval, or permission prompt).
-- **Options:**
-  - Always show threads that need you, even when their priority group is unchecked.
-  - Strictly follow the priority group checkboxes (keep them hidden in the Threads list; they remain visible on the Projects board).
-- **Recommendation:** Always show threads that need you so nothing waiting on you goes unnoticed.
-
 ### Q2: Should searching in the Threads list find threads in unchecked priority groups?
 - **Context:** The Threads list has a search box for jumping to a thread by title or state.
 - **Options:**
@@ -48,6 +41,7 @@ Log and is deleted from here.
 | D3 | Hide a project's section in the Threads list when all of its threads are filtered out (matching how empty projects already behave). | Prevents empty project headers from cluttering the Threads list when all a project's items are in Backlog or Someday. | defaulted |
 | D4 | In the thread page's sidebar, always keep the currently open thread visible even if its priority group is unchecked. | Opening a Backlog/Someday thread from the Projects board should still show it selected in the sidebar. | defaulted |
 | D5 | On the Projects board, the checkbox control is excluded from phone hold-to-place gestures and background poll redraws do not clobber in-flight toggles. | Prevents accidental lane placement on phone and keeps toggling responsive during 5s polling. | defaulted |
+| D6 | Always show threads that have "Needs you" in the Threads list, even when their priority group is unchecked. | Threads waiting on a decision or permission prompt should not disappear from view. | user |
 
 ## Spec
 
