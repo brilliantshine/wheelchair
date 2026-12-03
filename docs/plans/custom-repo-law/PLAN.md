@@ -230,6 +230,7 @@ flowchart TD
 | Sub-lead dying during the pause waiting for a missing-law `needs` card to resolve. | Rare path; mitigated in Spec §4 by having the lead wait until the open missing-law `needs` card is resolved before starting a replacement sub-lead. | 3 |
 | Mapper/designer dying or lead restarting while an open missing/rejected-law `needs` card is waiting on the user. | Rare path; mitigated in Spec §4 by having the lead wait until the open `needs` card is resolved before replacing a dead mapper, designer, or sub-lead. | 5 |
 | Removing an ordinary directory traversed before `..` in a symlink target (e.g. `docs/../RULES.md`) without changing the symlink or `RULES.md`. | Rare path; merge-base law still governs and standard symlink-chain diff checks cover normal in-repo symlinks. | 5 |
+| Overlapping concurrent `PUT /settings/project-repo-law` requests for the same repo from separate clients racing on notice delivery order. | Rare path; the Projects UI queues saves sequentially per repository, so overlapping requests only occur if two separate clients save different paths simultaneously. | lead-check |
 
 ## Check Once Built
 
