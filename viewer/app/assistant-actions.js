@@ -47,21 +47,23 @@ async function run(hub, input, policy) {
     const list = (await routes.listThreads(hub)).filter((t) => policy.include(t) && (action === 'thread' || input.archived || !t.archived));
     const rows = await Promise.all(list.map(async (summary) => {
       let thread = await hub.thread(summary.id);
-      if (policy.clean) thread = policy.clean(thread);
+      if (policy.clean) thread = await policy.clean(thread);
       const needs = [];
       require('./views.js').addNeeds(needs, thread);
-      const { asides, ...visibleSummary } = policy.clean ? policy.clean(summary) : summary;
+      const { asides, ...visibleSummary } = policy.clean ? await policy.clean(summary) : summary;
       const status = thread.slug ? await require('./views.js').currentStatus(hub, thread) : summary.last_status;
       return { ...visibleSummary, last_status: status, lead_live: thread.sessions.some((s) => s.role === 'lead' && s.live), waiting: needs.map((n) => ({ id: n.card_id, kind: n.kind, text: policy.waitingText?.(n) || n.title.split('\n')[0] })) };
     }));
     if (action === 'threads') return { threads: rows };
     const row = rows.find((t) => t.id === input.thread);
     if (!row) throw appError(404, 'thread not found');
-    let thread = await hub.thread(input.thread);
-    if (policy.clean) thread = policy.clean(thread);
+    const rawThread = await hub.thread(input.thread);
+    const unopenedStub = require('./threads.js').isUnopenedStub(hub, rawThread);
+    const thread = policy.clean ? await policy.clean(rawThread) : rawThread;
     const chat = await hub.chat(input.thread);
-    if (policy.cleanChat) chat.items = policy.cleanChat(chat.items);
-    return { ...row, cards: thread.cards.filter((c) => !c.replaced && !c.answered && !c.retracted_at), queued: Object.entries(thread.queues || {}).filter(([name]) => thread.sessions.some((s) => s.name === name && s.role === 'lead')).flatMap(([, queue]) => queue.map((entry) => entry.text)), recent: chat.items.filter((item) => ['human', 'assistant', 'context'].includes(item.type)).slice(-30) };
+    chat.items = policy.cleanChat ? await policy.cleanChat(chat.items) : chat.items;
+    const attachments = unopenedStub && Array.isArray(thread.uploaded_files) ? thread.uploaded_files.filter((p) => typeof p === 'string' && p.trim()) : [];
+    return { ...row, ...(unopenedStub && typeof thread.context === 'string' ? { context: thread.context } : {}), ...(attachments.length ? { attachments } : {}), cards: thread.cards.filter((c) => !c.replaced && !c.answered && !c.retracted_at), queued: Object.entries(thread.queues || {}).filter(([name]) => thread.sessions.some((s) => s.name === name && s.role === 'lead')).flatMap(([, queue]) => queue.map((entry) => entry.text)), recent: chat.items.filter((item) => ['human', 'assistant', 'context'].includes(item.type)).slice(-30) };
   }
   if (action === 'start') {
     if (policy.start) input = { ...input, ...policy.start };
