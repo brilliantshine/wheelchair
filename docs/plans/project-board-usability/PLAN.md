@@ -1,6 +1,6 @@
 ---
 slug: project-board-usability
-status: ready-for-review
+status: approved
 created: 2026-12-02
 ---
 
@@ -37,6 +37,22 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 10 | Agreed mockups: `mockup-board-desktop-normal.html` (v1), `mockup-board-desktop-quick-manage.html` (v1), and `mockup-board-phone-quick-manage-v2.html` (v2). Confirmed that phone Quick manage (hold to pick, sticky top bar, hold to place, tap to cancel) works identically for both By priority (4 priority lanes) and By topic (groups + Ungrouped). | Collin approved the mockups and confirmed consistent mobile behavior across both board views. | user |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  Start["User turns Quick manage on"] --> Mode{"Screen width"}
+  Mode -- "Desktop (>600px)" --> Drag["Drag compact card over another column"]
+  Drag --> Drop{"Dropped on a different column?"}
+  Drop -- "No / Escape" --> Cancel["Return card with no save"]
+  Drop -- "Yes" --> Save["Move card right away and save to server"]
+  Mode -- "Phone (<=600px)" --> HoldPick["Hold card to pin it at the top"]
+  HoldPick --> Action{"Tap pinned card or hold a column?"}
+  Action -- "Tap pinned card" --> Cancel
+  Action -- "Hold a different column" --> Save
+  Save --> Result{"Save succeeded?"}
+  Result -- "Yes" --> Keep["Keep new column and refresh board"]
+  Result -- "No" --> Rollback["Return card to old column and show error"]
+```
 
 ### Mockups
 - `docs/plans/project-board-usability/artifacts/mockup-board-desktop-normal.html` — Desktop normal board view with search bar and Quick manage switch off (`1280×800`).
@@ -81,8 +97,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
   - Each column (`section.board-lane`) sets `data-col-id="<id>"` and each card (`article.board-card`) sets `data-item-id="<id>"` and `data-col-id="<id>"`.
 
 ### Gesture protection, optimistic moves, and teardown
-- **Gesture poll & redraw deferral:** Track whether any pointer gesture is active (from `pointerdown` on a Quick manage card or phone placement column through `pointerup`, `pointercancel`, `Escape`, or hold completion). While a gesture is active, **all** background poll responses (both success and error) and settled `mutate()` / move completions or errors (`PUT`/`POST`/`DELETE`, including group create/rename/delete and card moves) update state in memory (`data`, `pendingMoves`, `error`, `creating`) and defer calling `render()` until the active gesture ends.
-- **Teardown:** Cancel all active hold timers, drag state, auto-scroll `requestAnimationFrame` loops, ghost elements, window pointer/scroll/key listeners, and `pickedId` on `unmount()`, `mount()` (project switch), `mode` switch (By priority ↔ By topic), turning Quick manage off, or crossing the `600px` responsive breakpoint (`matchMedia('(max-width: 600px)')` change event, which also calls `render(false)` after cancelling so `.board-picked-bar` and `.board-qm-hint` update immediately).
+- **Gesture poll & redraw deferral:** Track whether any pointer gesture is active (from `pointerdown` on a Quick manage card or phone placement column through `pointerup`, `pointercancel`, `Escape`, or hold completion). While a gesture is active, **all** background poll responses (both success and error) and settled `mutate()`, move, or `Start →` error redraws (`PUT`/`POST`/`DELETE`, including group create/rename/delete, card moves, and stub start errors) update state in memory (`data`, `pendingMoves`, `error`, `creating`) and defer calling `render()` until the active gesture ends.
+- **Teardown:** Cancel all active hold timers, drag state, auto-scroll `requestAnimationFrame` loops, ghost elements, window pointer/scroll/key listeners, and `pickedId` on `unmount()`, `mount()` (project switch), `mode` switch (By priority ↔ By topic), turning Quick manage off, or crossing the `600px` responsive breakpoint (`matchMedia('(max-width: 600px)')` change event — only redrawing when Quick manage is on, using `render(true)` so open/dirty group forms are preserved while `.board-picked-bar` and `.board-qm-hint` update immediately).
 - **Optimistic move reconciliation:** Track in-flight card moves for **both** Quick manage moves and normal-mode Move/Group `<select>` moves in one shared `pendingMoves` map (`itemId -> { field, value, prevValue, ticket, optimistic }`, cleared on `mount()`/`unmount()`).
   - Quick manage moves set `optimistic: true`; normal-mode `<select>` moves set `optimistic: false` (keeping existing normal-mode timing where the card moves once `PUT` settles, while still holding the per-card lock).
   - Before rendering (including after any background poll `GET`), overlay `pendingMoves` entries with `optimistic: true` onto the rendered items so a background poll cannot snap an in-flight Quick manage card back to its old column.
@@ -114,14 +130,14 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
   - `pointerdown` on a compact `.board-card` (not in `pendingMoves`) starts a `400ms` timer (adding `.holding` feedback). Moving `> 10px`, `pointerup`, or `pointercancel` before `400ms` cancels the timer and flushes any deferred poll render.
   - When the `400ms` hold completes, set `pickedId = item.id` and re-render.
 - **Sticky selected bar:**
-  - While `pickedId` is set, render a sticky `.board-picked-bar` pinned below the app header (`position: sticky; top: var(--nav-h, 64px); z-index: 15;` — below `#app-nav`'s `z-index: 20`) showing the picked card's title, status/opposite pill, and the cue `"Tap to cancel · Hold a group to place"` (topic) or `"Tap to cancel · Hold a lane to place"` (priority).
+  - While `pickedId` is set, render a sticky `.board-picked-bar` pinned below the app header (`position: sticky; top: var(--nav-h, 64px); z-index: 15;` — below `#app-nav`'s `z-index: 20`) showing the picked card's title, single status pill, and the cue `"Tap to cancel · Hold a group to place"` (topic) or `"Tap to cancel · Hold a lane to place"` (priority).
   - Omit the picked card from its original column and exclude it from that column's visible `board-count` while it is held at the top.
   - Show a subtle `"Hold to place"` badge in each column header while `pickedId` is set.
   - Tapping/clicking the pinned card once clears `pickedId` and returns it to its original column with no API call.
   - Pressing `Escape`, toggling Quick manage off, switching `mode`, switching projects, or a background refresh where `pickedId` is no longer in `data.items` clears `pickedId`.
 - **Hold to place (only when `pickedId` is set):**
   - While `pickedId` is set, holding anywhere inside a `section.board-lane[data-col-id]` (header or body, including over another card inside an expanded column, but ignoring `.board-chevron`) is **place-only** — it never starts a new pick.
-  - Capture `targetColId` and `itemId = pickedId` at `pointerdown`, and start a `400ms` timer (adding `.holding` to the target column; cancelled if pointer moves `> 10px` or lifts early).
+  - Capture `targetColId` and `itemId = pickedId` at `pointerdown`, and start a `400ms` timer (adding `.holding` to the target column; cancelled if pointer moves `> 10px`, lifts early on `pointerup`, or fires `pointercancel`).
   - The user can scroll freely and tap `.board-chevron` to expand/collapse columns as normal while `pickedId` is set.
   - When the `400ms` hold completes:
     - If `targetColId` equals the captured item's current column, clear `pickedId` with no API call.
@@ -253,6 +269,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ### Round 5 — 2026-12-02
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 4:**
 - Narrowed `.board-create` and `.board-manage-panel` dirty form preservation to background polls and search-driven redraws only (so `mutate()` foreground redraws rebuild `.board-manage-panel` cleanly on group create/rename/delete).
 - Kept normal-mode `<select>` moves non-optimistic (`optimistic: false` in `pendingMoves`) while still sharing the per-card in-flight lock with Quick manage moves.
@@ -263,6 +281,11 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Breakpoint change handler calling `render(false)` could clear an open dirty group form when rotating a phone across 600px. | upheld | Restricted breakpoint redraw to when Quick manage is on and used `render(true)` so open/dirty group forms are preserved. |
+| intent | minor | Picked bar wording `"status/opposite pill"` was ambiguous versus the single status pill in compact cards and the agreed phone mockup. | upheld | Changed picked bar wording to `"single status pill"`. |
+| mechanics | major | Breakpoint change handler calling `render(false)` could clear an open dirty group form on phone rotation across 600px. | downgraded (minor) | Only occurs if rotating a phone across 600px mid-typing a group name; fixed by only redrawing when Quick manage is on and using `render(true)` to preserve open/dirty forms. Listed on approval card. |
+| mechanics | minor | Failed `Start →` stub request calls `render(false)` directly outside `mutate()` and could redraw mid-gesture. | upheld | Included `Start →` error redraws in the gesture deferral rule. |
+| mechanics | minor | Phone hold-to-place timer cancellation did not explicitly name `pointercancel`. | upheld | Explicitly cancelled the hold-to-place timer on `pointercancel` in addition to movement `> 10px` and `pointerup`. |
 
 ## Prior Work
 
