@@ -8,7 +8,7 @@ Fresh reviewers, agents who examine a plan for problems, examine the plan before
 
 The lead, the agent running the thread and talking to you, assesses findings. A round passes when the lead agrees with no finding serious enough to block the plan or require major changes, and no user decision remains open. After three rounds without a clean result since your last decision, you can continue or discuss the objections. A card is a box in the thread with buttons you press.
 
-Source: `viewer/pages/settings.js:1244`, `protocol/app/lead.md:380`, `protocol/app/lead.md:388`, `protocol/app/lead.md:393`, `protocol/app/lead.md:482`, `protocol/app/lead.md:483`
+Source: `viewer/pages/settings.js:1244`, `protocol/app/lead.md:380`, `protocol/app/lead.md:388`, `protocol/app/lead.md:393`, `protocol/app/lead.md:481`, `protocol/app/lead.md:482`
 
 ### What do full quick and skip verification mean?
 
@@ -16,7 +16,7 @@ Source: `viewer/pages/settings.js:1244`, `protocol/app/lead.md:380`, `protocol/a
 
 For quick to be recorded as passed, a passing result must name the checked commit, the done version, the commit reported as finished, may differ only in plan documents, and no surviving gap may have been pushed as it is. Otherwise the done card, the box reporting finished work, explains the limitation. Quick and skip normally omit Check it yourself and are left for you to merge.
 
-Source: `protocol/app/lead.md:164`, `protocol/app/lead.md:165`, `protocol/app/lead.md:170`, `protocol/app/lead.md:176`, `protocol/app/lead.md:181`, `protocol/app/lead.md:183`, `protocol/app/lead.md:184`, `protocol/app/lead.md:185`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:90`, `protocol/app/sub-lead.md:263`, `protocol/app/sub-lead.md:269`, `protocol/app/sub-lead.md:328`, `protocol/app/lead.md:649`, `viewer/app/auto-merge.js:30`
+Source: `protocol/app/lead.md:164`, `protocol/app/lead.md:165`, `protocol/app/lead.md:170`, `protocol/app/lead.md:176`, `protocol/app/lead.md:181`, `protocol/app/lead.md:183`, `protocol/app/lead.md:184`, `protocol/app/lead.md:185`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:90`, `protocol/app/sub-lead.md:263`, `protocol/app/sub-lead.md:269`, `protocol/app/sub-lead.md:328`, `protocol/app/lead.md:644-648`, `viewer/app/auto-merge.js:30`
 
 ### What happens when verification finds a gap?
 

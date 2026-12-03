@@ -18,7 +18,7 @@ Source: `viewer/pages/thread.js:1653`, `viewer/pages/thread.js:1655`, `protocol/
 
 Yes. Remove it from the Deferred card before **Start building** is accepted and it goes into the specification, the agreed description of the work. During review it takes effect after the current round is assessed; after you press **Start building** and it is accepted, the list is fixed.
 
-Source: `protocol/app/lead.md:358`, `protocol/app/lead.md:359`, `protocol/app/lead.md:362`, `protocol/app/lead.md:372`, `protocol/app/lead.md:525`
+Source: `protocol/app/lead.md:357`, `protocol/app/lead.md:358`, `protocol/app/lead.md:362`, `protocol/app/lead.md:372`, `protocol/app/lead.md:525`
 
 ### Can I change the plan mode?
 
