@@ -310,6 +310,9 @@
   const goEl = $('nt-go');
   const saveEl = $('nt-save');
   const verifyEl = $('nt-verification');
+  const groupEl = $('new-group');
+  let boardSeq = 0;
+  let loadedBoard = null;
   const LEVELS = { full: 'Full', quick: 'Quick', skip: 'Skip' };
   const LEVEL_WORDS = {
     full: 'Full: existing verification and post-done check.',
@@ -353,6 +356,30 @@
     return o;
   }
 
+  async function loadGroups() {
+    const seq = ++boardSeq;
+    loadedBoard = null;
+    $('new-group-field').hidden = true;
+    groupEl.replaceChildren(option('auto', 'Auto (let lead pick)'));
+    const machine = machineEl.value, project = projectEl.value;
+    if (!machine || !project) return;
+    try {
+      const board = await call('/boards?' + new URLSearchParams({ machine, project }));
+      if (seq !== boardSeq || machine !== machineEl.value || project !== projectEl.value) return;
+      const groups = Array.isArray(board.groups) ? board.groups : [];
+      if (!groups.length) return;
+      loadedBoard = { machine, project, groups };
+      groupEl.append(...groups.map((g) => option(g.id, g.name)), option('none', 'Ungrouped'));
+      $('new-group-field').hidden = false;
+    } catch (_) { /* No picker when the board cannot be read. */ }
+  }
+
+  function addGroup(body) {
+    if (!loadedBoard || loadedBoard.machine !== body.machine || loadedBoard.project !== body.project) return;
+    const value = groupEl.value;
+    if (value === 'none' || loadedBoard.groups.some((g) => g.id === value)) body.group = value;
+  }
+
   // Saved, then found in the default folder, then used before; each path once.
   function fillProjects(keep) {
     projectEl.textContent = '';
@@ -378,6 +405,7 @@
     if (keep && seen.has(keep)) projectEl.value = keep;
     else if (seen.size) projectEl.selectedIndex = 0;
     syncProject(seen.size);
+    loadGroups();
   }
 
   // A found path relative to the default folder, which may be written with ~; else the whole path.
@@ -558,6 +586,9 @@
   }
 
   machineEl.addEventListener('change', () => {
+    ++boardSeq; loadedBoard = null;
+    $('new-group-field').hidden = true;
+    groupEl.replaceChildren(option('auto', 'Auto (let lead pick)'));
     setupSeq++;
     closeBrowser();
     hideDuplicate();
@@ -572,7 +603,7 @@
     else { projectEl.disabled = true; goEl.disabled = true; syncSave(); }
     load('');
   });
-  projectEl.addEventListener('change', () => { hideDuplicate(); syncProject(projectEl.options.length); });
+  projectEl.addEventListener('change', () => { hideDuplicate(); syncProject(projectEl.options.length); loadGroups(); });
   verifyEl.addEventListener('change', syncVerification);
 
   // ---- add or set up a project ----------------------------------------------------------
@@ -842,6 +873,7 @@
     if (goEl.disabled || sending || started) return;
     if (!state || state.machine !== machineEl.value) return;
     const body = { project: projectEl.value, machine: state.machine };
+    addGroup(body);
     if (verifyEl.value) body.verification = verifyEl.value;
     const rawDraft = messageEl.value;
     const message = rawDraft.trim();
@@ -879,6 +911,7 @@
     const message = rawDraft.trim();
     const files = attachments.slice();
     const body = { project: projectEl.value, machine: state.machine, stub: true, message };
+    addGroup(body);
     if (verifyEl.value) body.verification = verifyEl.value;
     if (files.length) { body.files = files.length; if (!message) body.title = files[0].name; }
     goEl.disabled = true; setSending(true);
