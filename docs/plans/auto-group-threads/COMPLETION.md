@@ -92,6 +92,32 @@ All 7 deterministic failures in `viewer-browser` (out of 2405 passed, 46 skipped
 
 The 8th failure from the full run (`[chromium]` `test/background-network.spec.js:218:1`, `failed late save cannot affect a new section visit`) was a load-induced transient and passed on immediate re-run (`npm --prefix viewer run test:browser -- background-network.spec.js`).
 
+### Post-merge verification (`standard / gpt-6.2-sol` on `d076bb96b9bd646e815b2055ed2e4af1ba5a6195`)
+
+After merging `origin/main` (`8346f6b8f455a3cdf869e2e7cfdb7003343a82cf`) to resolve PR conflicts (`f7331ddbe`) and fixing three merge/sizing gaps in `d076bb96b9bd646e815b2055ed2e4af1ba5a6195`:
+- `VERDICT: PASS` on `d076bb96b9bd646e815b2055ed2e4af1ba5a6195` (0 gaps):
+  - `npm --prefix viewer run test:browser -- app-thread-header-menu.spec.js`: exit 0, 66 passed.
+  - Plan browser specs: exit 0, 142 passed (Chromium & Firefox).
+  - Plan viewer Node tests: exit 0, 301 passed.
+  - Plan machine tests: exit 0, 23 passed.
+  - `node --test machine/test/name-guard.test.js`: exit 0, 2 passed.
+
+### Post-merge full run (`test-support/full-run.sh` on `d076bb96b9bd646e815b2055ed2e4af1ba5a6195`)
+
+```text
+commit d076bb96b9bd646e815b2055ed2e4af1ba5a6195
+suite viewer-browser exit 1 seconds 722
+suite viewer-node exit 0 seconds 163
+suite machine exit 0 seconds 189
+suite test-support exit 0 seconds 38
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 47
+suite sudo-helper exit 0 seconds 9
+```
+
+All 7 failures in `viewer-browser` (2,413 passed, 46 skipped) are the exact same 7 pre-existing deterministic failures confirmed on `main` above (`background-rendering.spec.js:285` ×4, `app-asides.spec.js:51`, `app-hidden-tabs.spec.js:79`, `app-threads.spec.js:959`).
+
 ## Known gaps / residual risks
 
 - None. Hard scope exclusions (`viewer/app/project-lead.js`, `viewer/app/assistant-actions.js`, `protocol/app/assistant.md`, `docs/guide/assistant-and-project-lead.md`, `viewer/pages/project-board.*`, `viewer/pages/threads.js`) remain untouched.
@@ -99,4 +125,4 @@ The 8th failure from the full run (`[chromium]` `test/background-network.spec.js
 
 ## Remediation rounds
 
-(None yet.)
+- **PR conflict merge & repair (`f7331ddbe` → `d076bb96b`):** Merged `origin/main` (`8346f6b8f`). `verifier-2` caught a dropped saved-stub editing section in `docs/guide/stubs.md`, a shifted line citation in `docs/guide/projects-and-tools.md:27` (`367` → `376`), and `.btn.small` making `#thread-group` 30px instead of 38px in `viewer/pages/thread.js:490`. Fixed in `d076bb96b` and passed by `verifier-3`.
