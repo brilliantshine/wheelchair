@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q4: Should "Save for later" placement requests to the Project lead be hidden or shown in the Project lead chat?
-- **Context:** Project lead currently takes only user messages. Sending an automatic placement request when "Save for later" creates an ungrouped stub needs a clear delivery rule.
-- **Options:**
-  1. Hidden background request (`[wc:from app]`) so the Project lead places the thread without cluttering its chat.
-  2. Visible message and reply in the Project lead chat.
-- **Recommendation:** Option 1 — keeps Project lead chat focused on user conversations while the thread lands in its group on the board.
-
 ### Agree the mockups
 - **Context:** Designer started to mock up the Group picker on the New thread screen and in the Thread page header (phone and desktop).
 - **Options:** Agree or request changes once mockups arrive.
@@ -43,6 +36,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 2 | Overlap with fd891ce1f25f: Keep the plan as it is for `viewer/app/boards.js` placement tracking and `docs/guide/projects-and-tools.md` updates; at this time `fd891ce1f25f` is doing board UI search/drag and guide updates and not doing `boards.js` placement tracking or move-API changes (overlap card 6a8a8b78-0bb1-41bd-91d3-758747c91cc0) | The two threads cover different parts (board UI vs auto-placement and thread pickers) and should both proceed. | user |
 | 3 | When a project has groups but none clearly fits the thread, leave the thread ungrouped and never create new groups automatically. | Keeps the board's group list under the user's control. | user |
 | 4 | When a lead creates a new stub via a `stub` card, it checks the project's groups and sets a fitting `group` right away; if the stub is still ungrouped when opened later, its own lead tries to place it. | Places agent-created stubs on the board immediately even when Project lead is off, with the stub's own lead as fallback. | user |
+| 5 | Automatic "Save for later" group-placement requests to the Project lead are sent as hidden background requests (`[wc:from app]`) rather than visible chat messages. | Keeps the Project lead conversation clean for user chats while saved ideas quietly land in their group on the board. | user |
 
 ## Spec
 
@@ -52,6 +46,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - **Board state (`viewer/app/boards.js`):** Track whether a thread's group placement was explicitly chosen by the user (including explicit Ungrouped) versus unplaced/auto, so auto-placement never overrides a user's choice.
 - **No-fit / no-groups rule:** Agents only place threads into existing groups that clearly fit. If a project has no groups or no existing group fits, the thread stays ungrouped and no new group is created.
 - **Agent-created stubs:** When posting a new `stub` card (not `adds_to`), the posting lead checks the project's groups and passes an optional `group` field when a viable group exists so the stub lands in that group right away. If a stub is still ungrouped (and not explicitly pinned Ungrouped) when opened later, the stub's own lead tries to place it on its first turn.
+- **Save for later + Project lead:** When the user clicks "Save for later" with Group left on Auto (not a named group and not explicit Ungrouped), if the Project lead is enabled (`project_leads === 'on'`) and the project has at least one group, the hub delivers a hidden `[wc:from app]` placement request to that project's Project lead (starting it if needed). If Project lead is disabled or the project has no groups, nothing is sent and the saved stub stays ungrouped.
 
 ## Accepted Risks
 
