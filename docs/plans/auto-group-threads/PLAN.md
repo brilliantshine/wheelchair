@@ -35,6 +35,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 8 | For "Save for later" with file attachments (`files >= 1`), trigger the Project lead auto-placement request when `POST /wheelchair/api/threads/:id/stub-attachments` finalizes (`done: true`) rather than before attachments are saved. | Ensures the Project lead sees the full saved idea including attachment paths, and avoids racing with `saving_files`. | defaulted |
 | 9 | Deleting a board group clears both `group` and `group_explicit` on affected items; changing a thread's lane via `setThreadLane` preserves both `group` and `group_explicit`. | Prevents threads whose group was deleted from staying permanently locked out of placement, while preserving user choices across lane transitions (e.g. opening a stub). | defaulted |
 | 10 | When an open thread is still auto-eligible (`group === null && !group_explicit`), show `Auto (ungrouped)` as the selected option in the Thread page Group picker alongside each project group and `Ungrouped`, so choosing `Ungrouped` fires `change` and pins `group_explicit: true`. Once a group or explicit `Ungrouped` is set, show only the project groups and `Ungrouped`. | Fixes a gap where selecting an already-selected `Ungrouped` option emitted no `change` event and could not disable pending auto-placement. | review-round-1 |
+| 11 | Pre-upgrade live Project lead sessions pick up the new hidden auto-group rule on their next restart rather than being force-restarted automatically. | Matches standard wheelchair rule-update behavior (`CONTRIBUTING.md:69`) without clearing an active Project lead conversation; ungrouped saved ideas are still placed when opened. | user |
 
 ## Spec
 
@@ -257,7 +258,7 @@ npm --prefix viewer run test:browser -- app-new-thread.spec.js app-thread-header
 - **Changed since Round 3:**
   - Persisted explicit Ungrouped (`group: null, group_explicit: true`) via `boards.setThreadBoard` before starting any lead in `createThread` (§3).
   - Simplified `requestAutoGroup` prompt to pass only `thread.id` and instruct the Project lead to read `project-lead thread <id>` and `project-lead board` (eliminating duplicate redaction and excerpt truncation, §3).
-  - Added pre-upgrade live Project lead session behavior to `## Accepted Risks`.
+  - Added pre-upgrade live Project lead session behavior to `## Accepted Risks` and confirmed by user (Decision #11: pick up on next restart, never force-restart live Project leads).
   - Added `fillProjects()` trigger for `#new-group`, `groupSaving`/`groupSeq` poll guard in `fetchChat()`, deliberate-copy-refinement note for `new.html`, and `viewer/test/app-new-stub.test.js` to Validation commands (§5, Validation commands).
 
 ## Prior Work
@@ -277,3 +278,4 @@ npm --prefix viewer run test:browser -- app-new-thread.spec.js app-thread-header
 - 2026-12-02: Triaged Round 1 (15 findings upheld, 0 declined/downgraded). Updated Spec, Decision Log (#10), and Review Rounds; preparing Round 2.
 - 2026-12-02: Triaged Round 2 (11 findings upheld, 0 declined/downgraded). Updated Spec and Review Rounds; preparing Round 3.
 - 2026-12-02: Triaged Round 3 (7 upheld, 1 accepted-risk). Updated Spec and Accepted Risks; hit 3-round review budget and posted `needs` card for Collin.
+- 2026-12-02: Collin picked "Pick it up on next restart" (Decision #11). Budget reset; launching Round 4.
