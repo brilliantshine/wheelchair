@@ -1,6 +1,6 @@
 ---
 slug: send-now-shortcuts
-status: ready-for-review
+status: approved
 created: 2026-12-02
 ---
 
@@ -39,6 +39,23 @@ get buried as this file grows.
 ### Overview
 
 When the user taps **Send now** on a queued message, the hub passes `mid_turn: true` to the machine service's `POST /v1/sessions/:name/submit` route. Claude (`claude`) and Codex (`codex`) already steer mid-turn on `Enter`; Antigravity (`agy`) is launched with `queuedMessages: 'send-immediately'` in its per-session `--settings` file so `Enter` steers mid-turn and submits normally when idle without relying on `Alt+M` keybindings or home settings. While `mid_turn: true`, the machine service verifies Antigravity's busy composer without letting a previous turn's `Stop` event short-circuit verification, and a persisted per-session `turn_end_seq` prevents a previous turn's `turn-ended` event from releasing other queued messages into the new turn.
+
+```mermaid
+flowchart TD
+  A["User taps Send now"] --> B["Hub sends mid-turn submit to machine"]
+  B --> C["Machine pastes text and presses Enter"]
+  C --> D{"Text left the input box?"}
+  D -- "Still in input box" --> E["Retry Enter without re-pasting"]
+  E --> D
+  D -- "Cleared on idle prompt" --> F["Re-paste text and press Enter"]
+  F --> D
+  D -- "Accepted by CLI" --> G["Machine returns current turn-end sequence"]
+  G --> H["Hub records minimum turn-end sequence"]
+  H --> I["Later turn-end event arrives at hub"]
+  I --> J{"Sequence newer than Send now?"}
+  J -- "No (previous turn)" --> K["Record usage or report, keep session busy"]
+  J -- "Yes (new turn)" --> L["Mark session idle and deliver next queued message"]
+```
 
 ### 1. Hub mid-turn submit flag and stale turn-end guard
 
@@ -252,9 +269,11 @@ Lanes: claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes
 |---|---|---|---|---|---|
 | 1 | blocking | mechanics | `machine/test/accounts.test.js:123` still reads `stop-role.json`'s host path and expects `{ context_tokens: 9430 }`, which returns `{}` on a clean checkout where that host path does not exist. | upheld | Confirmed in `machine/test/accounts.test.js:123`, `machine/test/fixtures/agy/stop-role.json:13`, and `machine/test/fixtures/agy/transcript.jsonl:2` (`input_tokens: 9470`). Fixed in Spec §5 by pointing the `stop-role.json` test's `transcriptPath` at `machine/test/fixtures/agy/transcript.jsonl` and expecting `{ context_tokens: 9470 }`. |
 
-### Round 6 — Changed since Round 5
+### Round 6
 
-- Updated Spec §5 (`machine/test/accounts.test.js:123`) so the `stop-role.json` fast-path test overrides `transcriptPath` to `machine/test/fixtures/agy/transcript.jsonl` and expects `{ context_tokens: 9470 }`, removing its host-path dependency and proving `lastUserInput` alone authorizes binding.
+Lanes: claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes
+
+No findings (both lanes clean).
 
 ## Prior Work
 
@@ -276,3 +295,4 @@ Lanes: claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes
 - 2026-12-02: User confirmed transcript fallback for Antigravity turn-1 binding (Decision #10); review budget reset, starting Round 4.
 - 2026-12-02: Round 4 triaged (1 upheld blocking fixed in Spec §5 `accounts.test.js`, 1 rare-path accepted-risk); starting Round 5.
 - 2026-12-02: Round 5 triaged (1 upheld blocking fixed in Spec §5 `accounts.test.js:123`); starting Round 6.
+- 2026-12-02: Round 6 clean (both lanes); added Spec Mermaid diagram, ran Ready check (hub/machine reachable, Codex preflight fresh, Claude/Codex/Antigravity CLIs present), and set `status: approved`.
