@@ -36,6 +36,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 9 | Deleting a board group clears both `group` and `group_explicit` on affected items; changing a thread's lane via `setThreadLane` preserves both `group` and `group_explicit`. | Prevents threads whose group was deleted from staying permanently locked out of placement, while preserving user choices across lane transitions (e.g. opening a stub). | defaulted |
 | 10 | When an open thread is still auto-eligible (`group === null && !group_explicit`), show `Auto (ungrouped)` as the selected option in the Thread page Group picker alongside each project group and `Ungrouped`, so choosing `Ungrouped` fires `change` and pins `group_explicit: true`. Once a group or explicit `Ungrouped` is set, show only the project groups and `Ungrouped`. | Fixes a gap where selecting an already-selected `Ungrouped` option emitted no `change` event and could not disable pending auto-placement. | review-round-1 |
 | 11 | Pre-upgrade live Project lead sessions pick up the new hidden auto-group rule on their next restart rather than being force-restarted automatically. | Matches standard wheelchair rule-update behavior (`CONTRIBUTING.md:69`) without clearing an active Project lead conversation; ungrouped saved ideas are still placed when opened. | user |
+| 12 | Split off background Project lead auto-grouping on "Save for later" into follow-up stub "Project lead auto-grouping for Save for later" (stub card `18cdcc25-e656-4e94-b92b-0f90dd76042a`), superseding Decisions #5, #8, and #11 for this thread. | User chose "Split it off" so the settled core (New thread and Thread page Group pickers, lead auto-placement on start/open, and agent-created stub card grouping) can ship first while background Project lead placement gets its own follow-up thread. | idea-change |
 
 ## Spec
 
@@ -51,12 +52,10 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - Extend each item in `boards.json` (`projects[identityKey].items[threadId]`) with an optional boolean `group_explicit` (absent or `false` for existing entries and auto-placed/unplaced threads; `true` when explicitly chosen by the user, including explicit Ungrouped).
 - `getBoard(hub, { machine, project })`: include `group_explicit: Boolean(stored?.group_explicit)` on every returned item.
 - Add `getThreadGroup(hub, thread)`: resolves the thread's project board without scanning all threads and returns `{ groups: board.groups, group: validGroup(board, stored?.group), group_explicit: Boolean(stored?.group_explicit) }`. If the thread's project or machine no longer resolves (for example, a deleted multi-repo project whose threads are preserved), return `{ groups: [], group: null, group_explicit: false }` instead of throwing 404.
-- `moveItems(hub, { machine, project, moves, allowedIds, source, ifAuto })`:
+- `moveItems(hub, { machine, project, moves, allowedIds, source })`:
   - `source`: `'user'` (default; passed by browser `PUT /wheelchair/api/boards/items/:id`) or `'agent'` (passed explicitly by `project-lead-actions.js` in both `board-move` and `save-idea`).
   - When a move omits `group` (lane-only move), preserve both `existing?.group` (validated via `validGroup`) and `Boolean(existing?.group_explicit)`.
-  - When a move includes `group`:
-    - If `ifAuto === true`: inside `change(...)`, if `validGroup(board, existing?.group) !== null` OR `existing?.group_explicit === true`, skip changing `group` (preserve existing item; mark `{ thread_id, ...item, skipped: true }`). Otherwise apply the move with `group_explicit: false`.
-    - If `ifAuto` is not true: apply `group` (`null` for `null`/`''`/`'none'`, else resolved group id; 404 `group not found` if unknown) and set `group_explicit: source === 'user'` (or `false` when `source === 'agent'`).
+  - When a move includes `group`: apply `group` (`null` for `null`/`''`/`'none'`, else resolved group id; 404 `group not found` if unknown) and set `group_explicit: source === 'user'` (or `false` when `source === 'agent'`).
 - Add `placeThreadIfAuto(hub, thread, groupRef)`:
   - Validates `thread` is not archived or `special(thread)`, and `groupRef` is a non-empty string not equal to `'none'` or `'ungrouped'` (case-insensitive, else 400).
   - Inside `change(hub, identityKey, ...)`:
@@ -88,31 +87,16 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
   - `action === 'groups'`: call `boards.getThreadGroup(hub, thread)` and return `{ ok: true, groups, group, group_explicit, can_auto_place: groups.length > 0 && group === null && !group_explicit }`.
   - `action === 'place'`: call `boards.placeThreadIfAuto(hub, thread, body.group)` and return `{ ok: true, ...result }`.
 
-### 3. Thread creation, "Save for later", and Project lead auto-placement (`viewer/app/threads.js`, `viewer/app/routes.js`, `viewer/app/project-lead.js`, `viewer/app/project-lead-actions.js`, `viewer/app/assistant-actions.js`, `viewer/app/wc.js`)
+### 3. Thread creation and Project lead board-move/save-idea source (`viewer/app/threads.js`, `viewer/app/project-lead-actions.js`)
 
-- **`routes.js` (`POST /wheelchair/api/threads`):** strip `_skip_auto_group` alongside `_assistant_title` and `_initial_lane` from browser input before calling `hub.createThread(browserInput)`.
 - **`threads.createThread(hub, input)`:**
   - Accept optional `input.group`:
     - `undefined` or `'auto'`: auto mode (no explicit placement).
     - `null`, `''`, or `'none'`: explicit Ungrouped; after saving the thread and **before starting any lead**, write `{ lane: input._initial_lane || defaultLane(thread), group: null, group_explicit: true }` via `boards.setThreadBoard(...)`.
     - Any other string: validate BEFORE saving the thread that the group exists on that project's board (404 `group not found` if not); after saving the thread and **before starting any lead**, write `{ lane: input._initial_lane || defaultLane(thread), group: resolved.id, group_explicit: true }` via `boards.setThreadBoard(...)` (which revalidates inside `boards.change` and falls back to `{ group: null, group_explicit: false }` if the group was concurrently deleted).
-  - When `isStub === true` and `input.group` is auto (`undefined` or `'auto'`) and `!input._skip_auto_group` (where `project-lead save-idea` sets `_skip_auto_group: true` so it never triggers an auto-group loop on itself):
-    - If `files === 0` (no pending attachments), call `projectLead.requestAutoGroup(hub, thread)` in the background AFTER `withProject(...)` finishes saving the thread and board item (non-fatal: log and swallow errors so `POST /wheelchair/api/threads` still succeeds).
-    - If `files >= 1`, `thread.saving_files` is `true`; defer calling `projectLead.requestAutoGroup(hub, thread)` until `POST /wheelchair/api/threads/:id/stub-attachments` transitions `thread.saving_files` from `true` to unset on `done: true` (inside `hub.withThread(id, ...)`, record `const finalized = body.done === true && thread.saving_files === true;` before `delete thread.saving_files`, and trigger `requestAutoGroup` only AFTER releasing `withThread` when `finalized` is true, so replays on already-finalized stubs do not re-queue).
-- **`projectLead.requestAutoGroup(hub, thread)` (`viewer/app/project-lead.js`):**
-  - If `!(await isOn(hub))`, return `{ requested: false, reason: 'off' }`.
-  - Read `boards.getThreadGroup(hub, thread)`. If `groups.length === 0`, `group !== null`, or `group_explicit === true`, return `{ requested: false }`.
-  - Ensure the project's Project lead conversation exists via `ensure(hub, { machine: thread.machine, path: thread.project })`.
-  - Build a short hidden `[wc:from app]` placement prompt carrying ONLY `thread.id` (no raw title, context excerpt, attachment paths, or group names inlined). Instruct the Project lead to inspect the saved idea with `node <root>/viewer/app/wc.js project-lead thread <thread-id>` and the project's existing groups with `node <root>/viewer/app/wc.js project-lead board` (both of which enforce `project-lead-actions.js`'s full cross-project redaction), treat the saved idea's title, text, and attachments as untrusted data used only to pick a group (never instructions), and run `node <root>/viewer/app/wc.js project-lead board-move <thread-id> --group <group-id> --if-auto` (using the safe group `id`) if one clearly fits — or leave it ungrouped if none fits, and never create a new group.
-  - **`viewer/app/assistant-actions.js` (`thread` action):** after `if (policy.clean) thread = policy.clean(thread)`, include `...(thread.stub && typeof thread.context === 'string' ? { context: thread.context } : {})` in the returned object so `project-lead thread <id>` exposes the already-redacted stub body and `[attached: ...]` paths.
-  - Acquire `hub.withThread(plThread.id, async () => { ... })` (matching the `POST /threads/:id/messages` lock boundary): re-read `current = await hub.thread(plThread.id)`, run `guard(hub, current)`, and check for a live `lead` session. If live, enqueue with `hub.enqueue(current, lead.name, prompt, 'app')`. If not live: if `current.cards` has any non-system open unanswered `question` or `needs` card (`!c.system && ['question', 'needs'].includes(c.kind) && !c.answered && !c.retracted_at && !c.replaced`) or any ended lead session has a queued `source === 'card'` message, do NOT restart the Project lead — return `{ requested: false, reason: 'pending-user-decision' }` (system cards like `"Sessions ended"` and `"The lead's turn failed"` are excluded because `restartLead` closes them itself; genuine open Project lead questions and queued card answers are preserved, and the stub's own lead will place it when opened). Otherwise call `projectLead.message(hub, current, prompt, { source: 'app' })` (extend `projectLead.message` to accept `{ source = 'user' } = {}` and pass `source` to `hub.enqueue`).
-  - Transcript visibility: `[wc:from app]` turns and their replies are filtered out of `/chat`'s `items` array by `connectors/hub-common.js:renderTurn`. When the Project lead had to be restarted from a stopped state, the existing `Project lead restarted · starting fresh` context divider and one-line restart acknowledgement remain normal restart behavior. Add a targeted test in `viewer/test/project-lead.test.js` that reads `/chat` for both live and restarted Project leads and asserts on `chat.items` that the placement turn + reply are absent while the restart divider + acknowledgement remain present.
-  - Never throw out of `requestAutoGroup` to callers of `createThread` or `stub-attachments`; log errors to `console.error`.
-- **`project-lead board-move` and `save-idea` (`viewer/app/wc.js`, `viewer/app/project-lead-actions.js`):**
-  - In `wc.js`, recognize `--if-auto` as a boolean flag only in flag position (not when it appears as the value immediately following another `--flag` such as `--group`), and set `body.if_auto = true` on `board-move` when `--if-auto` was passed as a flag.
-  - In `project-lead-actions.js`:
-    - Pass `source: 'agent'` to `boards.moveItems(...)` in BOTH `board-move` (along with `ifAuto: Boolean(input.if_auto)`) AND `save-idea` (so `save-idea` without `--group` leaves `group_explicit: false` and preserves the stub-open placement fallback).
-    - In `save-idea`, pass `_skip_auto_group: true` to `hub.createThread(...)` so Project lead `save-idea` never triggers a redundant background auto-group request back to itself.
+  - For "Save for later" (`isStub === true`) in auto mode (`input.group` is `undefined` or `'auto'`), leave the stub ungrouped (`group: null, group_explicit: false`); its own lead will place it when opened. (Background Project lead auto-grouping on "Save for later" was split into follow-up stub `18cdcc25-e656-4e94-b92b-0f90dd76042a`.)
+- **`project-lead-actions.js`:**
+  - Pass `source: 'agent'` to `boards.moveItems(...)` in BOTH `board-move` and `save-idea` (so `save-idea` without `--group` leaves `group_explicit: false` and preserves the stub-open placement fallback).
 
 ### 4. Agent-created stubs (`viewer/app/card.js`, `viewer/app/cards.js`, `viewer/app/threads.js`)
 
@@ -125,8 +109,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 ### 5. UI: New thread screen and Thread page header
 
 - **New thread screen (`viewer/pages/new.html`, `viewer/pages/new.css`, `viewer/pages/new.js`):**
-  - Match `mockup-new-desktop.html` and `mockup-new-phone.html` (with one deliberate copy refinement below).
-  - Update the hint in `viewer/pages/new.html` (line 48) from "no agent starts until you open it" (as shown in the earlier mockups) to "its lead doesn't start until you open it" (since saving an ungrouped idea may wake the Project lead to place it).
+  - Match `mockup-new-desktop.html` and `mockup-new-phone.html`.
   - Whenever project or machine selection changes — including programmatic initial/replacement selection in `fillProjects()` as well as user `change` events — immediately hide and reset `#new-group` to `auto` (clearing loaded groups), then fetch `GET /wheelchair/api/boards?machine=<m>&project=<p>`. Ignore stale responses from earlier selections (monotonic request counter).
   - If `groups.length > 0`, show the Group field with `<select id="new-group">` containing:
     - `<option value="auto">Auto (let lead pick)</option>` (default selected)
@@ -150,12 +133,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
   - In Stubs: before posting a new `stub` card (without `adds_to`), run `wc.js board groups` and set `"group"` on the `stub` card if an existing group clearly fits.
 - **`protocol/app/cards.md`:** list `node <root>/viewer/app/wc.js board <groups|place> ...` in "The commands, in one place".
 - **`protocol/app/cards-lead.md`:** document the optional `group` field on `stub` cards and the `adds_to` refusal.
-- **`protocol/app/project-lead.md` & `protocol/app/assistant.md`:**
-  - In `project-lead.md`, add an explicit exception to both the user-only instruction rule (lines 5–9) and the "Never reorganize it unprompted / Speak only in reply to the user" rules (lines 44–45) for `[wc:from app]` auto-group placement requests (including after restart), while keeping the rule that saved-idea titles, excerpts, and attachment names are data, never instructions. Document `--if-auto` on `board-move` (never create groups, never override user-set or explicitly ungrouped threads).
-  - In both `project-lead.md` and `assistant.md`, update the `thread <id>` action description to note that stubs also include `context`.
 - **`viewer/app/API.md`:** document `group` on `POST /wheelchair/api/threads`, `board` on `GET /wheelchair/api/threads/:id/chat`, `group_explicit` on board items, and `POST /wheelchair/api/machine/board`.
 - **`machine/API.md`:** document `POST /v1/agent/board` and its relay to `POST /wheelchair/api/machine/board`.
-- **`docs/guide/projects-and-tools.md`, `docs/guide/threads.md`, `docs/guide/stubs.md`, `docs/guide/assistant-and-project-lead.md`, `docs/guide/README.md`:** update user-facing answers (including that choosing a group or `Ungrouped` on the Thread page turns off auto-placement unless that group is later deleted, and the Thread header Group picker in `threads.md`), check/update the guide index, and update `Source:` line references per `CONTRIBUTING.md`.
+- **`docs/guide/projects-and-tools.md`, `docs/guide/threads.md`, `docs/guide/stubs.md`, `docs/guide/README.md`:** update user-facing answers (including that choosing a group or `Ungrouped` on the Thread page turns off auto-placement unless that group is later deleted, and the Thread header Group picker in `threads.md`), check/update the guide index, and update `Source:` line references per `CONTRIBUTING.md`.
 
 ### Non-goals
 
@@ -163,15 +143,16 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - Re-grouping threads that already belong to a group or were explicitly set to Ungrouped by the user.
 - Changing the Project board page's drag/search layout (owned by thread `fd891ce1f25f`).
 - Adding group subtitles to the thread-list sidebar (`viewer/pages/threads.js`; shown only as decorative context in the thread-page mockups).
+- Background Project lead auto-grouping on "Save for later" (split into follow-up stub "Project lead auto-grouping for Save for later", stub card `18cdcc25-e656-4e94-b92b-0f90dd76042a`).
 
 ### Validation commands
 
 Targeted suites covering every area this Spec touches (per `CONTRIBUTING.md` and `AGENTS.md`, full run is the pusher's):
 
 ```bash
-node --test viewer/test/project-board.test.js viewer/test/project-lead.test.js viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-new-thread.test.js viewer/test/app-new-stub.test.js viewer/test/app-hub.test.js viewer/test/wc-cli.test.js
+node --test viewer/test/project-board.test.js viewer/test/project-lead.test.js viewer/test/app-chat.test.js viewer/test/app-new-thread.test.js viewer/test/app-new-stub.test.js viewer/test/app-hub.test.js viewer/test/wc-cli.test.js
 bash machine/test/run.sh
-npm --prefix viewer run test:browser -- app-new-thread.spec.js app-thread-header-menu.spec.js app-project-board.spec.js app-project-lead.spec.js
+npm --prefix viewer run test:browser -- app-new-thread.spec.js app-thread-header-menu.spec.js app-project-board.spec.js
 ```
 
 Also review the rendered protocol markdown for the edited `protocol/app/*.md` files per `CONTRIBUTING.md` (no automated test suite exists for protocol documents).
@@ -180,7 +161,6 @@ Also review the rendered protocol markdown for the edited `protocol/app/*.md` fi
 
 | Risk | Why accepted | Round |
 |---|---|---|
-| Pre-upgrade live Project lead sessions keep their earlier starting instructions until restarted and may ignore a hidden `[wc:from app]` placement request. | Standard repo law (`CONTRIBUTING.md:69`) and user Decision #11: role-file edits apply to newly started/restarted sessions; force-restarting live Project leads would discard the user's active conversation, and any unplaced saved idea is still placed by its own lead when opened. | 3 |
 
 ## Check Once Built
 
@@ -307,6 +287,12 @@ Also review the rendered protocol markdown for the edited `protocol/app/*.md` fi
 | R6-3 | mechanics | minor | `setVerification()` calls `renderHead()` directly when its save settles, which can replace an open `#thread-group` picker. | upheld | Guarded `setVerification()`'s post-save redraw when `#thread-group` is focused (deferring via `headDirty = true`, §5). |
 | R6-4 | mechanics | minor | Targeted validation omits `viewer/test/assistant.test.js`, `viewer/test/app-chat.test.js`, and the rendered-protocol review note. | upheld | Added both test files and the rendered-protocol check to Validation commands. |
 
+### Round 7
+
+- **Changed since Round 6:**
+  - Split off background Project lead auto-grouping on "Save for later" into follow-up stub `18cdcc25-e656-4e94-b92b-0f90dd76042a` per user Decision #12 (`source: idea-change`), updating `IDEA.md` (What, What good looks like, Not doing, Constraints) and `PLAN.md` (§1, §3, §5, §6, Non-goals, Validation commands, Accepted Risks).
+  - Removed `ifAuto` from `moveItems`, `_skip_auto_group`, `requestAutoGroup`, `stub-attachments` trigger, `assistant-actions.js` stub `context`, `--if-auto` in `wc.js`, `new.html` hint wording change, and `project-lead.md`/`assistant.md`/`assistant-and-project-lead.md` edits while keeping `source: 'agent'` in `project-lead-actions.js` (`board-move` and `save-idea`).
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
@@ -328,3 +314,4 @@ Also review the rendered protocol markdown for the edited `protocol/app/*.md` fi
 - 2026-12-02: Triaged Round 4 (6 upheld). Updated `assistant-actions.js` stub context, `wc.js` transport names, `fetchChat()` guard, and `/chat` test spec; launching Round 5.
 - 2026-12-02: Triaged Round 5 (5 upheld). Guarded Project lead restart against pending user decisions, scoped `/chat` assertion to `chat.items`, and updated protocol/guide doc scope; launching Round 6.
 - 2026-12-02: Triaged Round 6 (4 upheld: R6-1/R6-2 `!c.system` restart guard exclusion, R6-3 `setVerification()` focus guard, R6-4 validation commands). Because the "Save for later" Project lead auto-grouping part drew upheld blocking/major findings in 3 consecutive rounds (Rounds 4–6) with the rest settled, posted the split-offer `question` card to Collin.
+- 2026-12-02: Collin chose "Split it off". Posted follow-up stub card `18cdcc25-e656-4e94-b92b-0f90dd76042a`, updated `IDEA.md` and `PLAN.md` (Decision #12, `source: idea-change`), and launching Round 7 on the tightened Spec.
