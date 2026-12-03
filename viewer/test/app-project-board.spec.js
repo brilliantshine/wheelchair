@@ -171,6 +171,17 @@ async function hold(page, target) {
   await page.waitForTimeout(460); await page.mouse.up();
 }
 async function loadedReload(page) { await page.reload(); await expect(page.locator('.board-card')).toHaveCount(2); }
+async function gateBoardRefresh(page) {
+  let release; let arrived;
+  const requested = new Promise(resolve => { arrived = resolve; });
+  await page.route('**/api/boards?*', async route => { arrived(); await new Promise(resolve => { release = resolve; }); await route.continue(); }, { times: 1 });
+  return async () => {
+    await requested;
+    const previous = await page.locator('.board-card').first().elementHandle();
+    release();
+    await page.waitForFunction(node => !node.isConnected, previous);
+  };
+}
 
 test('search matches all displayed fields, counts, filters and clear', async ({ page }) => {
   const { first, second } = await seeded(page, 'search');
@@ -243,8 +254,8 @@ test.describe('quick manage gestures', () => {
     await page.evaluate(() => window.WCProjectBoard.refresh()); await expect(page.locator('.board-drag-ghost')).toBeVisible(); await page.mouse.up();
     await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'none'); await expect.poll(() => puts).toBe(1);
     await loadedReload(page); await page.getByRole('button', { name: 'By topic' }).click(); await page.getByRole('button', { name: 'Quick manage' }).click();
-    await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'none'); await dragStart(page, card(page, first.id), column(page, group.id)); await page.mouse.up();
-    await expect(card(page, first.id)).toHaveAttribute('data-col-id', group.id); await expect.poll(() => puts).toBe(2);
+    await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'none'); const finishRefresh = await gateBoardRefresh(page); await dragStart(page, card(page, first.id), column(page, group.id)); await page.mouse.up();
+    await expect(card(page, first.id)).toHaveAttribute('data-col-id', group.id); await expect.poll(() => puts).toBe(2); await finishRefresh();
     await page.getByRole('button', { name: 'By priority' }).click(); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'someday');
     await dragStart(page, card(page, first.id), column(page, 'backlog')); await page.mouse.up(); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'backlog'); await expect.poll(() => puts).toBe(3);
     await loadedReload(page); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'backlog');
@@ -263,9 +274,9 @@ test.describe('quick manage gestures', () => {
     await page.getByRole('button', { name: 'Quick manage' }).click(); await dragStart(page, card(page, first.id), column(page, 'backlog')); await page.mouse.up();
     await expect(card(page, first.id)).toHaveClass(/saving/); await page.getByRole('button', { name: 'Quick manage' }).click();
     await expect(card(page, first.id).locator('select')).toHaveCount(2); await expect(card(page, first.id).locator('select').first()).toBeDisabled(); await expect(card(page, first.id).locator('select').last()).toBeDisabled();
-    release(); await expect(card(page, first.id).locator('select').first()).toBeEnabled();
-    fail = true; await page.getByRole('button', { name: 'Quick manage' }).click(); await dragStart(page, card(page, first.id), column(page, 'active')); await page.mouse.up();
-    await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'backlog'); await expect(page.locator('.board-error')).toBeVisible();
+    const finishSuccessRefresh = await gateBoardRefresh(page); release(); await expect(card(page, first.id).locator('select').first()).toBeEnabled(); await finishSuccessRefresh();
+    const finishFailureRefresh = await gateBoardRefresh(page); fail = true; await page.getByRole('button', { name: 'Quick manage' }).click(); await dragStart(page, card(page, first.id), column(page, 'active')); await page.mouse.up();
+    await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'backlog'); await expect(page.locator('.board-error')).toBeVisible(); await finishFailureRefresh();
     await dragStart(page, card(page, first.id), column(page, 'active')); await page.mouse.up(); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'active'); await expect(page.locator('.board-error')).toHaveCount(0);
   });
   test('phone search expansion is transient', async ({ page }) => {
@@ -295,7 +306,7 @@ test.describe('quick manage gestures', () => {
     await hold(page, card(page, second.id)); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'none'); await expect.poll(() => puts).toBe(1);
     await loadedReload(page); await page.getByRole('button', { name: 'By topic' }).click(); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'none');
     await page.getByRole('button', { name: 'Quick manage' }).click(); await hold(page, card(page, first.id)); await hold(page, column(page, 'none').locator('.board-lane-head')); await expect(page.locator('.board-picked-bar')).toHaveCount(0); expect(puts).toBe(1);
-    await hold(page, card(page, first.id)); await hold(page, column(page, group.id).locator('.board-lane-head')); await expect.poll(() => puts).toBe(2);
+    const finishRefresh = await gateBoardRefresh(page); await hold(page, card(page, first.id)); await hold(page, column(page, group.id).locator('.board-lane-head')); await expect.poll(() => puts).toBe(2); await finishRefresh();
     await page.getByRole('button', { name: 'By priority' }).click(); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'someday');
     await page.getByRole('button', { name: 'Someday', exact: true }).click(); await hold(page, card(page, first.id)); await hold(page, card(page, second.id));
     await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'active'); await expect.poll(() => puts).toBe(3);
