@@ -478,7 +478,7 @@ test.describe('thread page layout', () => {
       } else await expect(archive).toBeInViewport({ ratio: 1 });
       await expect(page.locator('#head a', { hasText: 'Agents' })).toHaveAttribute('href', `/wheelchair/app/agents?lead=${made.id}`);
       await expect(page.locator('#head a', { hasText: 'Open in terminal' })).toHaveAttribute(
-        'href', `/wheelchair/app/terminal?name=${encodeURIComponent(ctx.lead(made.id).name)}`);
+        'href', `/wheelchair/app/terminal?name=${encodeURIComponent(ctx.lead(made.id).name)}&thread=${encodeURIComponent(made.id)}`);
       await archive.click();
       await expect(page.getByRole('button', { name: 'Confirm archive' })).toBeInViewport({ ratio: 1 });
       await noSideScroll(page);
