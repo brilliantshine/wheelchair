@@ -2,6 +2,8 @@
 (() => {
   const lanes = [['active', 'Active'], ['up_next', 'Up next'], ['backlog', 'Backlog'], ['someday', 'Someday']];
   let root, identity, data, seq = 0, mode = 'priority', filter = 'all', expanded = {}, creating = false, managing = false, error = '';
+  let searchQuery = '', searchExpanded = {}, quick = false, pickedId = null, gesture = null, deferred = null, searchNode = null, media = null, moveTicket = 0, pickRelease = null;
+  const pendingMoves = new Map();
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   function button(text, cls, action) { const n = el('button', cls, text); n.type = 'button'; n.addEventListener('click', action); return n; }
   async function request(path, method = 'GET', body) {
@@ -12,32 +14,117 @@
   async function refresh() {
     if (!root) return;
     const ticket = ++seq;
-    try { const next = await request('/boards?' + query()); if (!root || ticket !== seq) return; data = next; if (mode === 'priority' && filter !== 'all' && filter !== 'none' && !data.groups.some(g => g.id === filter)) filter = 'all'; render(true); }
-    catch (e) { if (root && ticket === seq) { error = e.message; render(true); } }
+    try { const next = await request('/boards?' + query()); if (!root || ticket !== seq) return; data = next; if (pickedId && !data.items.some(i => i.id === pickedId)) pickedId = null; if (mode === 'priority' && filter !== 'all' && filter !== 'none' && !data.groups.some(g => g.id === filter)) filter = 'all'; redraw(true); }
+    catch (e) { if (root && ticket === seq) { error = e.message; redraw(true); } }
   }
   async function mutate(path, method, payload, done) {
     const ticket = seq, current = identity;
-    try { await request(path, method, { ...current, ...payload }); if (!root || current !== identity || ticket > seq) return; error = ''; if (done) done(); render(false); await refresh(); }
-    catch (e) { if (root && current === identity) { error = e.message; render(false); } }
+    try { await request(path, method, { ...current, ...payload }); if (!root || current !== identity || ticket > seq) return; error = ''; if (done) done(); redraw(false); await refresh(); }
+    catch (e) { if (root && current === identity) { error = e.message; redraw(false); } }
   }
+  function redraw(background) { if (gesture) { deferred = deferred === false ? false : background; return; } render(background); }
+  function flush() { if (deferred !== null) { const b = deferred; deferred = null; render(b); } }
+  function placement(item) { return mode === 'topic' ? (item.group || 'none') : item.lane; }
+  function status(item) { return item.needs_you ? 'Needs you' : item.is_stub ? 'Saved for later' : item.stage; }
+  function pill(item) { const label = status(item); return el('span', 'board-pill' + (item.needs_you ? ' warn' : label === 'Building' ? ' blue' : ''), label); }
+  async function move(itemId, field, value, optimistic) {
+    if (pendingMoves.has(itemId)) return;
+    const item = data.items.find(i => i.id === itemId); if (!item) return;
+    const entry = { field, value, prevValue: item[field], ticket: ++moveTicket, optimistic }, current = identity;
+    pendingMoves.set(itemId, entry); redraw(false);
+    try {
+      await request('/boards/items/' + encodeURIComponent(itemId), 'PUT', { ...current, [field]: value });
+      if (!root || identity !== current || pendingMoves.get(itemId) !== entry) return;
+      const saved = data.items.find(i => i.id === itemId); if (saved) saved[field] = value;
+      pendingMoves.delete(itemId); error = ''; redraw(false); refresh();
+    } catch (e) {
+      if (!root || identity !== current || pendingMoves.get(itemId) !== entry) return;
+      const saved = data.items.find(i => i.id === itemId); if (saved) saved[field] = entry.prevValue;
+      pendingMoves.delete(itemId); error = e.message; redraw(false); refresh();
+    }
+  }
+  function teardown(clearPicked = true) {
+    if (gesture) {
+      clearTimeout(gesture.timer); cancelAnimationFrame(gesture.raf); gesture.node.classList.remove('holding', 'dragging');
+      gesture.ghost?.remove(); clearTarget();
+      window.removeEventListener('pointermove', pointerMove); window.removeEventListener('pointerup', pointerUp); window.removeEventListener('pointercancel', pointerCancel); window.removeEventListener('scroll', updateTarget, true);
+      gesture = null;
+    }
+    if (clearPicked) { clearPickRelease(); pickedId = null; }
+  }
+  function clearTarget() { root?.querySelectorAll('.drop-target').forEach(n => { n.classList.remove('drop-target'); n.querySelector('.board-drop-cue')?.remove(); }); }
+  function updateTarget() {
+    if (!gesture?.dragging) return;
+    clearTarget(); const lane = document.elementFromPoint(gesture.x, gesture.y)?.closest('.board-lane');
+    gesture.target = lane && root.contains(lane) && lane.dataset.colId !== gesture.col ? lane.dataset.colId : null;
+    if (gesture.target) { lane.classList.add('drop-target'); lane.querySelector('.board-lane-content').append(el('div', 'board-drop-cue', 'Drop here to move to ' + lane.dataset.colName)); }
+  }
+  function autoScroll() {
+    if (!gesture?.dragging) return;
+    const nav = document.querySelector('#app-nav'); const top = nav ? nav.getBoundingClientRect().bottom : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--nav-h')) || 64);
+    const delta = gesture.y < top + 60 ? -12 : gesture.y > innerHeight - 60 ? 12 : 0;
+    if (delta) { window.scrollBy(0, delta); updateTarget(); }
+    gesture.raf = requestAnimationFrame(autoScroll);
+  }
+  function pointerMove(e) {
+    if (!gesture || e.pointerId !== gesture.pointerId) return;
+    gesture.x = e.clientX; gesture.y = e.clientY;
+    const distance = Math.hypot(e.clientX - gesture.startX, e.clientY - gesture.startY);
+    if (gesture.phone) { if (distance > 10) { teardown(false); flush(); } return; }
+    if (!gesture.dragging && distance >= 6) {
+      gesture.dragging = true; gesture.node.classList.add('dragging');
+      const rect = gesture.node.getBoundingClientRect(); gesture.ghost = gesture.node.cloneNode(true); gesture.ghost.classList.remove('dragging'); gesture.ghost.classList.add('board-drag-ghost'); gesture.ghost.style.width = rect.width + 'px'; document.body.append(gesture.ghost); autoScroll();
+    }
+    if (gesture.dragging) { gesture.ghost.style.left = (e.clientX + 12) + 'px'; gesture.ghost.style.top = (e.clientY + 12) + 'px'; updateTarget(); }
+  }
+  function pointerUp(e) {
+    if (!gesture || e.pointerId !== gesture.pointerId) return;
+    const g = gesture; teardown(false);
+    if (!g.phone && g.dragging && g.target) { const field = mode === 'topic' ? 'group' : 'lane'; move(g.itemId, field, field === 'group' && g.target === 'none' ? null : g.target, true); }
+    flush();
+  }
+  function pointerCancel(e) { if (gesture && e.pointerId === gesture.pointerId) { teardown(false); flush(); } }
+  function beginGesture(e, node, itemId, col, phone, placing) {
+    if (gesture || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (!phone) e.preventDefault();
+    gesture = { node, itemId, col, phone, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY };
+    window.addEventListener('pointermove', pointerMove); window.addEventListener('pointerup', pointerUp); window.addEventListener('pointercancel', pointerCancel); window.addEventListener('scroll', updateTarget, true);
+    if (phone) {
+      node.classList.add('holding'); gesture.timer = setTimeout(() => {
+        const g = gesture; if (!g) return; teardown(false);
+        if (placing) { const item = data.items.find(i => i.id === g.itemId); clearPickRelease(); pickedId = null; if (item && placement(item) !== g.col) { const field = mode === 'topic' ? 'group' : 'lane'; move(g.itemId, field, field === 'group' && g.col === 'none' ? null : g.col, true); } }
+        else { pickedId = g.itemId; armPickRelease(g.pointerId); }
+        deferred = null; render(true);
+      }, 400);
+    }
+  }
+  function keydown(e) { if (e.key === 'Escape' && (gesture || pickedId)) { teardown(); deferred = null; render(true); } }
+  function breakpoint() { teardown(); if (quick) { deferred = null; render(true); } }
   function formProtected(node) { return node && [...node.querySelectorAll('input')].some(i => document.activeElement === i || i.value !== i.defaultValue); }
   function render(background) {
     if (!root) return;
-    const focused = background && root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement : null;
+    const focused = root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement : null;
     const cursor = focused ? [focused.selectionStart, focused.selectionEnd] : null;
     const oldCreate = background && formProtected(root.querySelector('.board-create')) ? root.querySelector('.board-create') : null;
     const oldManage = background && formProtected(root.querySelector('.board-manage-panel')) ? root.querySelector('.board-manage-panel') : null;
+    if (data) for (const [id, pending] of pendingMoves) { const item = data.items.find(i => i.id === id); if (item && pending.optimistic) item[pending.field] = pending.value; }
     const toolbar = el('div', 'board-toolbar'), top = el('div', 'board-toolbar-top'), toggle = el('div', 'board-toggle');
     for (const [value, label] of [['priority', 'By priority'], ['topic', 'By topic']]) {
-      const b = button(label, mode === value ? 'on' : '', () => { mode = value; filter = 'all'; render(false); }); b.setAttribute('aria-pressed', String(mode === value)); toggle.append(b);
+      const b = button(label, mode === value ? 'on' : '', () => { teardown(); deferred = null; mode = value; filter = 'all'; render(false); }); b.setAttribute('aria-pressed', String(mode === value)); toggle.append(b);
     }
-    const add = button('', 'board-add', () => { creating = !creating; render(false); }); add.append(el('span', 'board-add-long', '+ New group'), el('span', 'board-add-short', '+ Group')); top.append(toggle, add); toolbar.append(top);
+    const add = button('', 'board-add', () => { creating = !creating; render(false); }); add.append(el('span', 'board-add-long', '+ New group'), el('span', 'board-add-short', '+ Group')); if (!searchNode) {
+      searchNode = el('div', 'board-search'); const icon = el('span', 'board-search-icon', '⌕'), input = el('input'); input.type = 'text'; input.placeholder = 'Search threads…'; input.setAttribute('aria-label', 'Search threads');
+      const clear = button('×', 'board-search-clear', () => { searchQuery = ''; searchExpanded = {}; input.value = ''; clear.hidden = true; render(true); input.focus(); }); clear.setAttribute('aria-label', 'Clear search'); clear.hidden = true;
+      input.addEventListener('input', () => { const before = searchQuery.trim(); searchQuery = input.value; if (before !== searchQuery.trim() || !searchQuery.trim()) searchExpanded = {}; clear.hidden = !searchQuery; render(true); }); searchNode.append(icon, input, clear);
+    }
+    const qm = button('Quick manage', 'board-quick-toggle', () => { teardown(); deferred = null; quick = !quick; if (quick) { filter = 'all'; managing = false; } render(false); }); qm.setAttribute('aria-pressed', String(quick));
+    top.append(toggle, searchNode, qm, add); toolbar.append(top);
     if (creating) {
       const form = oldCreate || el('form', 'board-create');
       if (!oldCreate) { const input = el('input'); input.placeholder = 'Group name'; input.setAttribute('aria-label', 'New group name'); const save = el('button', '', 'Save'); save.type = 'submit'; form.append(input, save, button('Cancel', '', () => { creating = false; render(false); })); form.addEventListener('submit', e => { e.preventDefault(); mutate('/boards/groups', 'POST', { name: input.value }, () => { creating = false; }); }); }
       toolbar.append(form);
     }
-    if (data) {
+    if (data && !quick) {
       const filters = el('div', 'board-filters');
       const choices = mode === 'priority' ? [['all', 'All'], ...data.groups.map(g => [g.id, `${g.name} (${data.items.filter(i => i.group === g.id).length})`]), ['none', `Ungrouped (${data.items.filter(i => !i.group).length})`]] : [['all', 'All'], ...lanes.map(([id, name]) => [id, `${name} (${data.items.filter(i => i.lane === id).length})`])];
       for (const [value, label] of choices) { const b = button(label, 'board-chip' + (filter === value ? ' on' : ''), () => { filter = value; render(false); }); b.setAttribute('aria-pressed', String(filter === value)); filters.append(b); }
@@ -52,7 +139,11 @@
         toolbar.append(panel);
       }
     }
+    root.classList.toggle('quick-manage', quick);
     const nodes = [toolbar];
+    const picked = data && data.items.find(i => i.id === pickedId);
+    if (quick && picked) { const bar = el('div', 'board-picked-bar'); bar.append(el('div', 'board-picked-label', 'Selected to move')); const selected = button('', 'board-picked-card', e => { if (pickRelease && e.detail !== 0) return; clearPickRelease(); pickedId = null; render(true); }); selected.addEventListener('pointerdown', e => { if (pickRelease && (pickRelease.ended || e.pointerId !== pickRelease.pointerId)) clearPickRelease(); }); selected.append(el('span', 'board-title', picked.title), pill(picked), el('span', 'board-picked-cue', `Tap to cancel · Hold a ${mode === 'topic' ? 'group' : 'lane'} to place`)); bar.append(selected); nodes.push(bar); }
+    if (quick) { const noun = mode === 'topic' ? 'group' : 'lane'; const hint = media.matches ? (picked ? `Hold a ${noun} to place the selected card there.` : `Hold a card to pick it, then hold a ${noun} to place it.`) : `Drag a thread to another ${noun} to move it.`; nodes.push(el('p', 'board-qm-hint', hint)); }
     if (error) { const alert = el('p', 'board-error', error); alert.setAttribute('role', 'alert'); nodes.push(alert); }
     if (data) {
       if (!data.items.length) nodes.push(el('p', 'board-empty-project', 'No threads in this project yet.'));
@@ -61,25 +152,33 @@
       const firstNonempty = columns.find(([id]) => data.items.some(i => (i.group || 'none') === id))?.[0];
       for (const [id, name] of columns) {
         const all = data.items.filter(i => mode === 'priority' ? i.lane === id : (i.group || 'none') === id);
-        const items = all.filter(i => filter === 'all' || (mode === 'priority' ? (i.group || 'none') === filter : i.lane === filter));
+        const q = searchQuery.trim().toLowerCase();
+        const items = all.filter(i => i.id !== pickedId && (filter === 'all' || (mode === 'priority' ? (i.group || 'none') === filter : i.lane === filter)) && (!q || [i.title, data.groups.find(g => g.id === i.group)?.name || 'Ungrouped', lanes.find(l => l[0] === i.lane)?.[1] || i.lane, status(i)].some(v => String(v || '').toLowerCase().includes(q))));
         const key = mode + ':' + id; if (!(key in expanded)) expanded[key] = mode === 'priority' ? id === 'active' : id === firstNonempty;
-        const section = el('section', 'board-lane'), head = el('div', 'board-lane-head');
-        const toggleLane = button(expanded[key] ? '⌄' : '›', 'board-chevron', () => { expanded[key] = !expanded[key]; render(false); }); toggleLane.setAttribute('aria-label', name); toggleLane.setAttribute('aria-expanded', String(expanded[key]));
-        head.append(toggleLane, el('strong', '', name), el('span', 'board-count', String(items.length))); section.append(head);
-        const content = el('div', 'board-lane-content' + (expanded[key] ? ' expanded' : ''));
-        if (!items.length) content.append(el('p', 'board-empty', 'No threads'));
+        const open = media.matches && q ? (key in searchExpanded ? searchExpanded[key] : items.length > 0) : expanded[key];
+        const section = el('section', 'board-lane'); section.dataset.colId = id; section.dataset.colName = name;
+        section.addEventListener('contextmenu', e => { if (quick && media.matches) e.preventDefault(); });
+        section.addEventListener('pointerdown', e => { if (quick && media.matches && pickedId && !e.target.closest('.board-chevron')) beginGesture(e, section, pickedId, id, true, true); });
+        const head = el('div', 'board-lane-head');
+        const toggleLane = button(open ? '⌄' : '›', 'board-chevron', () => { if (media.matches && q) searchExpanded[key] = !open; else expanded[key] = !open; render(false); }); toggleLane.setAttribute('aria-label', name); toggleLane.setAttribute('aria-expanded', String(open));
+        head.append(toggleLane, el('strong', '', name)); if (picked) head.append(el('span', 'board-place-badge', 'Hold to place')); head.append(el('span', 'board-count', String(items.length))); section.append(head);
+        const content = el('div', 'board-lane-content' + (open ? ' expanded' : ''));
+        if (!items.length) content.append(el('p', 'board-empty', q ? 'No matching threads' : 'No threads'));
         for (const item of items) {
-          const card = el('article', 'board-card'); card.append(el('div', 'board-title', item.title));
+          const card = el('article', 'board-card' + (pendingMoves.has(item.id) ? ' saving' : '')); card.dataset.itemId = item.id; card.dataset.colId = id;
+          card.addEventListener('pointerdown', e => { if (!quick || pendingMoves.has(item.id) || (media.matches && pickedId)) return; beginGesture(e, card, item.id, id, media.matches, false); });
+          if (quick) { card.append(el('span', 'board-grip', '⠿'), el('div', 'board-title', item.title), pill(item)); content.append(card); continue; }
+          card.append(el('div', 'board-title', item.title));
           const meta = el('div', 'board-meta'); const status = item.needs_you ? 'Needs you' : item.is_stub ? 'Saved for later' : item.stage;
           meta.append(el('span', 'board-pill' + (item.needs_you ? ' warn' : status === 'Building' ? ' blue' : ''), status), el('span', 'board-pill', mode === 'priority' ? (data.groups.find(g => g.id === item.group)?.name || 'Ungrouped') : (lanes.find(l => l[0] === item.lane)?.[1] || item.lane))); card.append(meta);
           const foot = el('div', 'board-foot'), href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.id);
           if (!item.is_stub || item.package_of || item.saving_files) { const a = el('a', '', 'Open →'); a.href = href; foot.append(a); }
-          else foot.append(button('Start →', 'board-start', async () => { const current = identity; try { await request('/threads/' + encodeURIComponent(item.id) + '/open', 'POST', {}); if (identity === current) location.href = href; } catch (e) { error = e.message; render(false); } }));
+          else foot.append(button('Start →', 'board-start', async () => { const current = identity; try { await request('/threads/' + encodeURIComponent(item.id) + '/open', 'POST', {}); if (identity === current) location.href = href; } catch (e) { error = e.message; redraw(false); } }));
           for (const [field, label, options, value] of [['lane', 'Move', lanes, item.lane], ['group', 'Group', [['', 'Ungrouped'], ...data.groups.map(g => [g.id, g.name])], item.group || '']]) {
             const select = el('select'); select.setAttribute('aria-label', field === 'lane' ? `Move ${item.title} to lane` : `Set group for ${item.title}`);
             const placeholder = el('option', '', label + ' ▾'); placeholder.value = '__choose'; placeholder.disabled = true; placeholder.selected = true; select.append(placeholder);
             for (const [v, t] of options) { const opt = el('option', '', t); opt.value = v; if (v === value) opt.textContent += ' ✓'; select.append(opt); }
-            select.value = '__choose'; select.addEventListener('change', () => mutate('/boards/items/' + encodeURIComponent(item.id), 'PUT', { [field]: select.value || null })); foot.append(select);
+            select.value = '__choose'; select.disabled = pendingMoves.has(item.id); select.addEventListener('change', () => move(item.id, field, select.value || null, false)); foot.append(select);
           }
           card.append(foot); content.append(card);
         }
@@ -90,9 +189,11 @@
     root.replaceChildren(...nodes);
     if (focused && root.contains(focused)) { focused.focus(); focused.setSelectionRange(...cursor); }
   }
+  function clearPickRelease() { if (!pickRelease) return; clearTimeout(pickRelease.timer); window.removeEventListener('pointerup', pickRelease.end, true); window.removeEventListener('pointercancel', pickRelease.end, true); pickRelease = null; }
+  function armPickRelease(pointerId) { clearPickRelease(); const state = { pointerId, ended: false, timer: 0, end(e) { if (e.pointerId !== pointerId) return; state.ended = true; window.removeEventListener('pointerup', state.end, true); window.removeEventListener('pointercancel', state.end, true); state.timer = setTimeout(() => { if (pickRelease === state) pickRelease = null; }, 400); } }; pickRelease = state; window.addEventListener('pointerup', state.end, true); window.addEventListener('pointercancel', state.end, true); }
   window.WCProjectBoard = {
-    mount(container, context) { const key = JSON.stringify(context); if (root === container && identity && JSON.stringify(identity) === key) return; seq++; root = container; identity = context; data = null; mode = 'priority'; filter = 'all'; expanded = {}; creating = false; managing = false; error = ''; render(false); refresh(); },
+    mount(container, context) { const key = JSON.stringify(context); if (root === container && identity && JSON.stringify(identity) === key) return; teardown(); if (media) media.removeEventListener('change', breakpoint); window.removeEventListener('keydown', keydown); pendingMoves.clear(); deferred = null; searchNode = null; searchQuery = ''; searchExpanded = {}; quick = false; media = matchMedia('(max-width: 600px)'); media.addEventListener('change', breakpoint); window.addEventListener('keydown', keydown); seq++; root = container; identity = context; data = null; mode = 'priority'; filter = 'all'; expanded = {}; creating = false; managing = false; error = ''; render(false); refresh(); },
     refresh,
-    unmount() { if (!root) return; seq++; root.replaceChildren(); root = null; identity = null; data = null; }
+    unmount() { if (!root) return; teardown(); media?.removeEventListener('change', breakpoint); window.removeEventListener('keydown', keydown); pendingMoves.clear(); deferred = null; searchNode = null; searchQuery = ''; searchExpanded = {}; quick = false; seq++; root.replaceChildren(); root.classList.remove('quick-manage'); root = null; identity = null; data = null; }
   };
 })();
