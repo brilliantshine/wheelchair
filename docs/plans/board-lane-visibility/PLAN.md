@@ -31,6 +31,7 @@ None.
 | D6 | Always show threads that have "Needs you" in the Threads list, even when their priority group is unchecked. | Threads waiting on a decision or permission prompt should not disappear from view. | user |
 | D7 | Searching in the Threads list includes threads from unchecked priority groups. | Hiding Backlog/Someday cuts day-to-day clutter while search remains an intentional lookup across open threads. | user |
 | D8 | Use the v2 mockups (`docs/plans/board-lane-visibility/artifacts/board-desktop-v2.html` and `board-phone-v2.html`) with the inline "Show in list" checkbox in each priority lane header. | Fits cleanly inline on both desktop and phone headers as requested by Collin. | user |
+| D9 | Supersedes D3 when a Project Lead needs you: keep a project's section and Project Lead row visible when `leadsOn` is true and that project's Project Lead record has "Needs you", even if all ordinary threads in that project are filtered out. | Project leads can post `question` and `needs` cards (`protocol/app/project-lead.md:47`); keeping them visible preserves D6. | review-round-1 |
 
 ## Spec
 
@@ -59,13 +60,15 @@ None.
      - Return `{ lane, visible, visible_lanes: board.visible_lanes }`.
 5. **Thread-list helper (`threadListVisibility(hub, registry, threads)`):**
    - Loads `boards.json` once via `load(hub)`.
-   - Computes each thread's board identity key once per unique `(machine, project)` pair via `projectLead.identity(hub, registry, machine, project)` (caching the lookup per `(machine, project)` within the call).
+   - Caches per unique `(machine, project)` pair within the call:
+     - For multi-repo keys (`multi.isMultiRepoKey(project)`), check `await settings.getMultiRepoProject(hub, multi.multiRepoId(project))`. If the multi-repo project no longer exists (deleted), mark that `(machine, project)` as having no accessible board so its retained threads always receive `show_in_threads: true` (never trapped hidden without a board to toggle).
+     - Otherwise compute `key = await projectLead.identity(hub, registry, machine, project)`.
    - Returns a `Map` from `thread.id` to `{ board_lane, show_in_threads }`:
      - Skip `special(t)` (assistant / project lead) — they do not belong to priority lanes.
      - For all other threads: look up `board = key ? boardOf(data, key) : null`.
-     - `board_lane`: `board && LANES.includes(board.items[t.id]?.lane) ? board.items[t.id].lane : defaultLane(t)` (unopened stubs default to `'backlog'`; other threads default to `'active'`).
-     - `visibleLanes = visibleLanesOf(board)` (defaults to `DEFAULT_VISIBLE_LANES` when `board` is null or has no `visible_lanes`).
-     - `show_in_threads`: `visibleLanes.includes(board_lane)`.
+     - `board_lane`: `board && LANES.includes(board.items[t.id]?.lane) ? board.items[t.id].lane : defaultLane(t)` (unopened stubs without a stored lane default to `'backlog'`; other threads default to `'active'`).
+     - If the thread belongs to a deleted multi-repo project (no accessible board), set `show_in_threads: true`.
+     - Otherwise `visibleLanes = visibleLanesOf(board)` (defaults to `DEFAULT_VISIBLE_LANES` when `board` is null or has no `visible_lanes`) and `show_in_threads = visibleLanes.includes(board_lane)`.
    - Export `DEFAULT_VISIBLE_LANES`, `setLaneVisibility`, and `threadListVisibility` from `viewer/app/boards.js`.
 
 ### 2. Hub HTTP Routes & API Contract (`viewer/app/routes.js`, `viewer/app/API.md`)
@@ -85,20 +88,27 @@ None.
 1. **Inline checkbox per priority lane:**
    - Rendered only when `mode === 'priority'` and `!quick` (not in Topic view, and hidden while Quick manage mode is active so it does not collide with the "Hold to place" badge or drag/hold gestures).
    - Follows the agreed v2 mockups (`board-desktop-v2.html` and `board-phone-v2.html`):
-     - Inside each priority `.board-lane`, place a `<label class="board-lane-vis">` containing `<input type="checkbox">` and visible text `"Show in list"`, aligned on the same header row as the lane name and count (right side of the header row).
+     - Inside each priority `.board-lane`, place a `<label class="board-lane-vis">` containing `<input type="checkbox" data-vis-lane="<id>">` and visible text `"Show in list"`, aligned on the same header row as the lane name and count (right side of the header row).
      - Set `input.setAttribute('aria-label', \`Show ${name} in threads list\`)` so accessibility and tests can target each lane unambiguously.
      - Checked state comes from `pendingVisibility.has(id) ? pendingVisibility.get(id).visible : (Array.isArray(data.visible_lanes) ? data.visible_lanes.includes(id) : (id === 'active' || id === 'up_next'))`.
-2. **Interaction & polling resilience:**
+2. **Interaction, response reconciliation & focus preservation:**
    - Track in-flight lane toggles in `pendingVisibility = new Map()` (keyed by lane id, value `{ visible, ticket }`), cleared on `mount` and `unmount` when switching projects.
    - On checkbox `change`:
      - If `pendingVisibility.has(id)`, ignore duplicate changes until the request settles.
+     - Increment `seq++` (invalidating any in-flight `refresh()` `GET /boards` so an older poll response cannot overwrite the new state).
      - Store `{ visible: input.checked, ticket: ++visTicket }` in `pendingVisibility`, disable that checkbox (`input.disabled = true`) and add `.saving` class to the label while in flight, and redraw.
      - Send `PUT /boards/lanes/${encodeURIComponent(id)}` with `{ ...currentIdentity, visible }`.
-     - On success (if still mounted on the same project identity and matching ticket): update `data.visible_lanes = res.visible_lanes`, remove `id` from `pendingVisibility`, clear `error`, redraw.
-     - On error (if still mounted on the same project identity and matching ticket): remove `id` from `pendingVisibility` (reverts checkbox to `data.visible_lanes`), set `error = e.message`, redraw.
+     - On success (if still mounted on the same project identity and matching `pendingVisibility.get(id) === entry`):
+       - Update only `id`'s membership in `data.visible_lanes` (using canonical `lanes` order) rather than replacing the full array from a response that may have raced with a concurrent toggle on another lane.
+       - Remove `id` from `pendingVisibility`, clear `error`, redraw.
+       - Call `refresh()` only when `pendingVisibility.size === 0` (so concurrent toggles finish cleanly before re-syncing).
+     - On error (if still mounted on the same project identity and matching entry): remove `id` from `pendingVisibility` (reverts checkbox to `data.visible_lanes`), set `error = e.message`, redraw.
    - In `section` `pointerdown` handler, exclude `.board-lane-vis` alongside `.board-chevron` (`!e.target.closest('.board-chevron, .board-lane-vis')`) so tapping the checkbox never triggers a phone gesture.
-   - Clicking the checkbox or its label must not toggle lane collapse on phone (since collapse is attached to `.board-chevron`, keeping `.board-lane-vis` as a sibling of `.board-chevron` / `.board-lane-head` ensures taps stay independent).
-   - Ensure `render()`'s `focused` input restoration does not call `setSelectionRange` on `type="checkbox"` inputs (only call `setSelectionRange` when `focused.type !== 'checkbox'` or `typeof focused.selectionStart === 'number'` and `focused.type === 'text'`), avoiding a DOM `InvalidStateError` when a background poll fires while a checkbox has focus!
+   - Keep `.board-lane-vis` outside `.board-chevron` so clicking the checkbox or its label never toggles lane collapse on phone.
+   - In `render()`, before `root.replaceChildren(...)`:
+     - Capture `focusedVisLane = root.contains(document.activeElement) ? (document.activeElement.dataset?.visLane || null) : null`.
+     - Only call `focused.setSelectionRange(...)` for text-selectable inputs (`focused.type !== 'checkbox'` and `typeof focused.selectionStart === 'number'`).
+     - After `root.replaceChildren(...)`, if `focusedVisLane` is set, find `root.querySelector(\`input[data-vis-lane="${focusedVisLane}"]\`)` and focus it if present and not disabled.
 3. **Styling (`viewer/pages/views.css`):**
    - Style `.board-lane-head` / `.board-lane` and `.board-lane-vis` to match `board-desktop-v2.html` (1280×760) and `board-phone-v2.html` (390×844):
      - Inline header row with lane title + count on the left and `.board-lane-vis` on the right (`white-space: nowrap`, clean alignment, comfortable tap height on phone).
@@ -112,23 +122,24 @@ None.
    - Always returns `true` if:
      - `t.show_in_threads !== false` (so checked lanes, and any stale cached rows lacking the field before the first poll completes, remain visible), OR
      - `needsYouOf(t)` is truthy (Decision D6: threads with "Needs you" always show), OR
-     - `t.id === currentId` (Decision D4: currently open thread always stays visible in the thread sidebar), OR
-     - `t.package` is present and any non-archived member `m` of `t.package.items` (looked up in `threads`) satisfies `needsYouOf(m)` or `m.id === currentId` (Decision D2 + D4 + D6: a package with a member that needs you or is currently open stays visible).
+     - `t.id === currentId` (Decision D4: currently open thread stays in `shown` in the thread sidebar; saved project/package collapse state continues to be honored as today), OR
+     - `t.package` is present and any non-archived member `m` of `t.package.items` (looked up in `threads`) satisfies `needsYouOf(m)` or `m.id === currentId` (Decision D2 + D4 + D6).
    - Otherwise returns `false` (hides the thread from `shown`).
-2. **Project sections & Project Lead rows:**
-   - Because `groups` are built from `shown`, a project whose ordinary threads are all filtered out has no group and is hidden (Decision D3).
-   - Exception: if a project's Project Lead record (`t.project_lead`) itself has `needsYouOf(record)` and `leadsOn && !showArchived && !hasSearch`, keep that project's header and Project Lead row visible? No — check existing behavior: today `threads.js` only renders project leads for projects in `groups`, and `project_lead` threads don't post `question`/`approval` cards that need you. Keep existing `groups`-from-`shown` behavior (Decision D3).
+2. **Project sections & Project Lead rows (Decision D3 + D9):**
+   - Build `groups` from `shown` as today.
+   - In addition, when `leadsOn && !showArchived && !hasSearch`, scan `leads` (`t.project_lead` records): if a project's lead record `record` is not yet in `groups`, has `needsYouOf(record)`, and is eligible (`record.machine_key && (!isMulti(record) || savedGroup(record))`), add `key -> []` to `groups` (using `record` as `first` for project name/label derivation and sorting its group metric by `userStamp(record)` / `createdStamp(record)` when `members.length === 0`).
+   - Otherwise, a project with 0 surviving threads and no Needs-you Project Lead is omitted from `groups` (no empty project section).
 3. **Empty state message:**
    - Track whether any non-archived ordinary top-level threads exist before board-visibility filtering (`hasAnyOpenThreads`).
-   - When `!hasSearch && !showArchived && shown.length === 0 && !showAssistant`:
+   - When `!hasSearch && !showArchived && groups.size === 0 && !showAssistant`:
      - If `hasAnyOpenThreads`, show `"No threads in shown priority groups."` instead of `"No threads yet."`.
      - Otherwise keep `"No threads yet."`.
 
 ### 5. User Guide (`docs/guide/`)
 
-1. Update `docs/guide/projects-and-tools.md` under "How do I search and manage the Projects Board?" to document the "Show in list" checkbox on each priority group (Active and Up next checked by default; Backlog and Someday unchecked by default) and update its `Source:` line if needed.
-2. Update `docs/guide/threads.md` under "How do I collapse projects, search, or sort the thread list?" to note that the Threads list shows priority groups checked on each project's board (Active and Up next by default), while Needs you threads, search results, and Archived view still show matching threads from unchecked priority groups.
-3. Verify `docs/guide/README.md` links remain accurate.
+1. Update `docs/guide/projects-and-tools.md` under "How do I search and manage the Projects Board?" to document the "Show in list" checkbox on each priority group (Active and Up next checked by default; Backlog and Someday unchecked by default) and refresh all `Source:` line references affected by edits in `boards.js`, `project-board.js`, and `views.css`.
+2. Update `docs/guide/threads.md` under "How do I collapse projects, search, or sort the thread list?" to explain that the Threads list shows priority groups checked on each project's board (Active and Up next by default), while Needs you threads (including Project Leads), search results, and Archived view still show matching threads from unchecked priority groups, and refresh its `Source:` line references for `viewer/pages/threads.js`.
+3. Update `docs/guide/README.md` index entry wording under Threads / Projects and tools so priority-group visibility in the Threads list is discoverable from the index.
 
 ### Non-Goals
 
@@ -140,15 +151,23 @@ None.
 ### Edge Cases
 
 - **Existing projects without `visible_lanes` in `boards.json`:** default to `['active', 'up_next']` on both `GET /boards` and `GET /threads`.
-- **All four lanes unchecked (`visible_lanes: []`):** saved and respected; only Needs you threads, currently open sidebar thread, search results, or Archived view show threads for that project; empty Threads list displays `"No threads in shown priority groups."`.
-- **Multi-repo projects:** `boards.js` resolves `multi:<id>` via `projectLead.identity`, so both `GET /boards`, `PUT /boards/lanes/:lane`, and `threadListVisibility` share the same key.
-- **Unopened stubs:** default to `backlog`, so by default they are hidden from the Threads list until opened (which moves them to `active`) or until Backlog is checked on the Projects board.
-- **Background poll while checkbox focused or toggle in flight:** `render()` skips `setSelectionRange` on checkbox inputs, and `pendingVisibility` preserves optimistic checked state until the `PUT` settles.
+- **All four lanes unchecked (`visible_lanes: []`):** saved and respected; only Needs you threads (and Needs-you Project Leads), currently open sidebar thread, search results, or Archived view show threads for that project; empty Threads list displays `"No threads in shown priority groups."`.
+- **Multi-repo projects:** `boards.js` resolves `multi:<id>` via `projectLead.identity` so `GET /boards`, `PUT /boards/lanes/:lane`, and `threadListVisibility` share the same key; if a multi-repo project is deleted, its retained threads default to `show_in_threads: true` so they are never hidden without a board to toggle.
+- **Unopened stubs:** stubs without an explicit stored lane default to `backlog`, so by default they are hidden from the Threads list until opened or until Backlog is checked; stubs already placed in `active` or `up_next` (such as lead-created or package stubs explicitly placed there) keep their stored lane and visibility.
+- **Concurrent toggles & background polls:** `PUT /boards/lanes/:lane` invalidates in-flight `refresh()` `GET`s via `seq++`, updates only its own lane on success, preserves checkbox focus by `data-vis-lane`, and skips `setSelectionRange` on checkboxes.
 
 ### Validation Commands
 
-- Unit / hub API tests: `node --test viewer/test/project-board.test.js viewer/test/app-thread-list.test.js`
-- Browser tests (Projects board + Threads list): `npx --prefix viewer playwright test viewer/test/app-project-board.spec.js viewer/test/app-threads.spec.js`
+Add test coverage for the new feature in the existing suites and run:
+
+1. **Hub unit & API tests:**
+   `node --test viewer/test/project-board.test.js viewer/test/app-thread-list.test.js machine/test/name-guard.test.js`
+   - `viewer/test/project-board.test.js`: default `visible_lanes` (`['active', 'up_next']`), `PUT /boards/lanes/:lane` persistence (including explicit empty array `[]`), invalid lane / non-boolean `visible` 400 validation, project isolation, multi-repo key support.
+   - `viewer/test/app-thread-list.test.js`: `board_lane` and `show_in_threads` on `GET /threads?view=list` (defaults for ordinary threads and unopened stubs, custom `visible_lanes`, deleted multi-repo project fallback to `show_in_threads: true`).
+2. **Browser tests (Chromium + Firefox via viewer Playwright config):**
+   `npm --prefix viewer run test:browser -- app-project-board.spec.js app-threads.spec.js`
+   - `viewer/test/app-project-board.spec.js`: inline "Show in list" checkboxes in Priority view (not in Topic view, hidden in Quick manage), default checked state, toggling persists across reload, phone tap does not collapse lane, delayed save / refresh response does not clobber toggled checkbox.
+   - `viewer/test/app-threads.spec.js`: hides Backlog/Someday by default, shows them when checked on board, keeps Needs you threads (and Needs-you Project Lead) visible when lane unchecked, search finds unchecked-lane threads, Archived view unaffected, sidebar keeps currently open thread visible, empty-state message when all open threads are hidden.
 
 ## Accepted Risks
 
@@ -164,9 +183,35 @@ None.
 
 ### Round 1 — 2026-12-02
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 0:** n/a (first round — whole Spec in scope)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | Project Lead can post `question`/`needs` cards, so building `groups` only from `shown` hides a waiting Project Lead when all ordinary threads are filtered out. | upheld | Updated Spec §4.2 and added D9 to keep a project group and Project Lead row whenever `leadsOn` is true and the lead needs you. |
+| intent | minor | Spec §5.2 did not require refreshing displaced `Source:` line references in `docs/guide/threads.md` and `projects-and-tools.md`. | upheld | Updated Spec §5.1–5.2 to require refreshing all affected `Source:` references in both guide files. |
+| mechanics | blocking | Browser validation command used `npx --prefix viewer playwright test` instead of `npm --prefix viewer run test:browser -- ...`, missing viewer Playwright config. | upheld | Updated Spec Validation Commands to `npm --prefix viewer run test:browser -- app-project-board.spec.js app-threads.spec.js`. |
+| mechanics | major | Project Lead waiting on Collin can be hidden when all ordinary threads in that project are filtered out. | upheld | Same fix as intent #1 (Spec §4.2 + D9). |
+| mechanics | major | Deleted multi-repo project retains threads in Threads list with no accessible board; old `boards.json` settings would trap unchecked threads hidden. | upheld | Updated Spec §1.5 and Edge Cases: deleted multi-repo projects (`getMultiRepoProject` returns null) always emit `show_in_threads: true`. |
+| mechanics | major | Keeping `currentId` in `shown` does not override collapsed project/package state; Spec should state whether collapse state is honored. | downgraded (minor) | Checked `viewer/pages/threads.js:166,337`: existing sidebar already honors saved collapse state for `currentId`. Clarified in Spec §4.1 that saved collapse state continues to be honored. |
+| mechanics | minor | Stale `GET /boards` or out-of-order concurrent `PUT`s could overwrite displayed checkbox state. | upheld | Updated Spec §3.2: increment `seq` on `PUT` start, update only that lane's membership on success, and call `refresh()` only when `pendingVisibility.size === 0`. |
+| mechanics | minor | Skipping `setSelectionRange` avoids error but does not preserve checkbox focus across DOM redraws. | upheld | Updated Spec §3.2 to restore checkbox focus by `data-vis-lane` after `replaceChildren`. |
+| mechanics | minor | Stub edge case should note that stubs with an explicit stored lane (e.g. `up_next`) keep their lane. | upheld | Qualified stub edge case in Spec Edge Cases. |
+| mechanics | minor | Validation section should specify concrete feature assertions for each test suite. | upheld | Added concrete required test cases per suite in Spec Validation Commands. |
+| mechanics | minor | Validation list omitted `node --test machine/test/name-guard.test.js` selected by `pick-tests.js`. | upheld | Added `machine/test/name-guard.test.js` to Spec Validation Commands. |
+| mechanics | minor | Guide index (`docs/guide/README.md`) should be updated to make the new feature discoverable, plus `Source:` line refreshes. | upheld | Updated Spec §5.3 to require updating `docs/guide/README.md` index entries alongside the guide pages. |
+
+### Round 2 — 2026-12-02
+
+**Lanes:** pending
+
+**Changed since Round 1:**
+- Spec §1.5 + Edge Cases: deleted multi-repo projects fall back to `show_in_threads: true`; qualified unopened stub fallback for stubs without an explicit stored lane.
+- Spec §3.2: `seq++` on `PUT /boards/lanes/:lane` start, per-lane `visible_lanes` merge on success, `refresh()` only when `pendingVisibility.size === 0`, focus restoration by `data-vis-lane`.
+- Spec §4.1–4.2 + D9: keep project section and Project Lead row when `leadsOn` and Project Lead needs you; clarified `currentId` honors saved collapse state.
+- Spec §5: require updating `docs/guide/README.md` index entries and refreshing all displaced `Source:` references in `projects-and-tools.md` and `threads.md`.
+- Spec Validation Commands: switched browser command to `npm --prefix viewer run test:browser -- app-project-board.spec.js app-threads.spec.js`, added `machine/test/name-guard.test.js`, and enumerated concrete feature test assertions.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -185,3 +230,4 @@ None.
 
 - 2026-12-02: IDEA.md confirmed in thorough mode; PLAN.md created; overlap check ran (`session leads`), no overlapping threads found.
 - 2026-12-02: Q1 (always show Needs you), Q2 (search includes unchecked groups), and Q3 (v2 mockups) settled; designer stopped; overlap look (b) ran, no overlaps; Spec written and status set to `ready-for-review`.
+- 2026-12-02: Round 1 triaged (12 rows: 11 upheld, 1 downgraded to minor); all resolved in Spec and Round 2 started.
