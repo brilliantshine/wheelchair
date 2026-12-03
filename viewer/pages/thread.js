@@ -1454,7 +1454,10 @@
         delete cardErrors[card.id];
       } catch (e) {
         if (!/already answered/.test(e.message)) {
-          delete pressing[card.id]; cardErrors[card.id] = e.message;
+          delete pressing[card.id];
+          const cur = (data?.cards || []).find((c) => c.id === card.id);
+          if (cur && cur.state === 'running' && !cur.retracted_at) cardErrors[card.id] = e.message;
+          else delete cardErrors[card.id];
           sigs.chat = null; sigs.pinned = null; render();
           return;
         }
