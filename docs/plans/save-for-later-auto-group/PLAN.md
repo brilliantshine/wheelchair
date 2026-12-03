@@ -299,5 +299,9 @@ Required test coverage:
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|---|
+| T1 | Add atomic `if_auto` placement to `boards.moveItems` and `--if-auto` flag to `wc.js` `board-move`, with tests | `viewer/app/boards.js`, `viewer/app/wc.js`, `viewer/test/project-board.test.js`, `viewer/test/wc-cli.test.js` | standard | — | `node --test viewer/test/project-board.test.js viewer/test/wc-cli.test.js` | pending |
+| T2 | Track hub-verified stub uploads in `thread.uploaded_files` and expose redacted `context` and `attachments` on unopened stubs in `assistant-actions.js`, with tests | `viewer/app/routes.js` (`upload`, `listThreads`), `viewer/app/assistant-actions.js`, `viewer/test/assistant.test.js` | standard | — | `node --test viewer/test/assistant.test.js` | pending |
+| T3 | Implement silent Project lead wake, delivery-time pending-decision guard, `sendNow` restart-divider ordering, and background Save for later auto-grouping triggers, with tests | `viewer/app/hub.js`, `viewer/app/sessions.js`, `viewer/app/threads.js`, `viewer/app/project-lead.js`, `viewer/app/routes.js`, `viewer/app/project-lead-actions.js`, `viewer/test/project-lead.test.js`, `viewer/test/app-new-stub.test.js`, `viewer/test/app-chat.test.js` | standard | — | `node --test viewer/test/project-lead.test.js viewer/test/app-new-stub.test.js viewer/test/app-chat.test.js` | pending |
+| T4 | Update New thread hint, protocol docs, `viewer/app/API.md`, and `docs/guide/` (including `docs/guide/README.md` and script-remapped `Source:` lines) | `viewer/pages/new.html`, `protocol/app/project-lead.md`, `protocol/app/assistant.md`, `viewer/app/API.md`, `docs/guide/` | standard | — | `node --test viewer/test/protocol-rules.test.js` | pending |
 
 ## Log
