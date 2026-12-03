@@ -141,6 +141,7 @@ When the user taps **Send now** on a queued message, the hub passes `mid_turn: t
 - **Files:** `machine/test/agy-submit-recovery.test.js`, `machine/test/service.test.js`, `machine/test/accounts.test.js`, `viewer/test/app-hub.test.js`
 - **`machine/test/accounts.test.js` and `machine/test/service.test.js`**:
   - Update existing `agy` settings assertions to expect `{ trustedWorkspaces: [...], queuedMessages: 'send-immediately' }`.
+  - In `machine/test/accounts.test.js:122`, update the unbound-session `stop-tools.json` rejection test so its `transcriptPath` points to the checked-in non-role fixture `machine/test/fixtures/agy/transcript.jsonl` (avoiding dependence on the host path in `stop-tools.json`, which may exist on the host and start with `[wc:role]`), and add a positive assertion pointing `transcriptPath` at `machine/test/fixtures/agy/transcript-tools.jsonl` (whose first `USER_INPUT` starts with `<USER_REQUEST>\n[wc:role]`) verifying `onTurnEnded` binds `agy_conversation_id` and `source_transcript`.
   - Verify `POST /v1/sessions/:name/submit` forwards `mid_turn: true`, returns `turn_end_seq` only when `mid_turn` is true (normal submits keep exact `{ ok: true }` / `{ ok: true, duplicate: true }`), and replays the original `turn_end_seq` on a duplicate `mid_turn: true` `submit_id` retry (simulating a lost submit response).
   - Verify `hook` reserves and increments `session.turn_end_seq` before async I/O (including when a previous turn's hook is still awaiting transcript/step preparation when a `midTurn` submit presses `Enter`), persists `turn_end_seq`, and includes `turn_end_seq` in emitted `turn-ended` / `turn-failed` / `limit-hit` events.
 - **`machine/test/agy-submit-recovery.test.js`**:
@@ -176,6 +177,7 @@ When the user taps **Send now** on a queued message, the hub passes `mid_turn: t
 | Ignored late duplicate `Stop` after a synthetic idle turn-end bumping `turn_end_seq` during a normal submit's ~1s verification window | Rare path per `realism.md`: requires a synthetic idle turn-end, a delayed duplicate real `Stop`, and a normal submit inside the same ~1s window. | 3 |
 | Stale `limit-hit` arriving mid-`Send now` triggering a live account switch | Rare path per `realism.md`: requires a rate-limit event inside the sub-second window of a `Send now` click with a backup account available (and the rate-limited account would fail anyway). | 3 |
 | Lost `/submit` HTTP response followed by turn completion before retry causing a duplicate-`submit_id` retry via normal `deliver` to mark the session busy | Rare path per `realism.md` and pre-existing duplicate-submit behavior in `viewer/app/sessions.js:628-655` (not introduced by `Send now`). | 3 |
+| First-turn `Send now` consumed AND first turn finishing with `Stop` binding `source_transcript` inside the ~1s submit verification window while `baseline.bound` was false | Rare path per `realism.md`: requires first-turn mid-turn steering to be consumed and the entire first turn to finish inside the submit verification poll window. | 4 |
 
 ## Check Once Built
 
@@ -231,10 +233,18 @@ Lanes: claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes
 | 3 | major | mechanics | Lost `/submit` response followed by turn completion before retry can cause normal `deliver` retry's duplicate ack to mark the lead busy again. | accepted-risk | Rare path per `realism.md` and pre-existing lost-response duplicate-ack behavior in `viewer/app/sessions.js:628-655`. Recorded in Accepted Risks. |
 | 4 | major | mechanics | First-turn Antigravity `Send now` consumed before the first `Stop` sets `lastUserInput` to the steering text, causing `onTurnEnded` (`!last_user_input.startsWith('[wc:role]')`) to ignore `Stop` permanently and leave the session unbound. | upheld | Confirmed in `connectors/agy/machine.js:289-293` and `machine/test/fixtures/agy/transcript-tools.jsonl:1`. Fixed in Spec §3 (`onTurnEnded` falls back to checking the first `USER_INPUT` row in `event.agy_transcript` for `[wc:role]`) and added a test case in Spec §5. |
 
-### Round 4 — Changed since Round 3
+### Round 4
 
-- Updated `connectors/agy/machine.js:onTurnEnded` in Spec §3 so that when `!session.agy_conversation_id` and `event.last_user_input` does not start with `[wc:role]`, it falls back to checking the first `USER_INPUT` row of `event.agy_transcript` for `[wc:role]`, preventing first-turn `Send now` steering from leaving an Antigravity session permanently unbound.
-- Added a first-turn `Send now` steering test case to `machine/test/agy-submit-recovery.test.js` in Spec §5.
+Lanes: claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes
+
+| # | Severity | Lens | Summary | Verdict | Evidence / Action |
+|---|---|---|---|---|---|
+| 1 | blocking | mechanics | `machine/test/accounts.test.js:122` asserts `onTurnEnded(session, hookEvent(raw('stop-tools.json')))` returns `{ ignored: true }`, but `stop-tools.json:13` references a host transcript path that exists on this host and starts with `[wc:role]`, so the Round 4 fallback would bind it and fail `accounts.test.js`. | upheld | Confirmed in `machine/test/accounts.test.js:122` and `machine/test/fixtures/agy/stop-tools.json:13`. Fixed in Spec §5 by pointing the rejection test's `transcriptPath` at the checked-in non-role fixture `machine/test/fixtures/agy/transcript.jsonl` and adding a positive case pointing at `machine/test/fixtures/agy/transcript-tools.jsonl`. |
+| 2 | minor | mechanics | Rare path: if first-turn `Send now` is consumed and the first `Stop` binds `source_transcript` inside the submit verification window, `baseline.bound` stays false so the empty idle composer classifies as `dropped`. | accepted-risk | Rare path per `realism.md` (requires first-turn steer consumption + full turn completion inside the ~1s verification window). Recorded in Accepted Risks. |
+
+### Round 5 — Changed since Round 4
+
+- Updated Spec §5 (`machine/test/accounts.test.js:122`) so the unbound `stop-tools.json` rejection test overrides `transcriptPath` to the checked-in non-role fixture `machine/test/fixtures/agy/transcript.jsonl`, and added a positive binding test pointing `transcriptPath` at `machine/test/fixtures/agy/transcript-tools.jsonl`.
 
 ## Prior Work
 
@@ -254,3 +264,4 @@ Lanes: claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes
 - 2026-12-02: Round 2 triaged (8 upheld, 1 downgraded to minor and fixed, 1 rare-path accepted-risk); Spec updated for Round 3.
 - 2026-12-02: Round 3 triaged (1 upheld major fixed, 3 rare-path accepted-risk); 3-round review budget reached, posting `needs` card for user decision.
 - 2026-12-02: User confirmed transcript fallback for Antigravity turn-1 binding (Decision #10); review budget reset, starting Round 4.
+- 2026-12-02: Round 4 triaged (1 upheld blocking fixed in Spec §5 `accounts.test.js`, 1 rare-path accepted-risk); starting Round 5.
