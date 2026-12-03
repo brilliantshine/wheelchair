@@ -255,13 +255,22 @@ async function upload(hub, request, response, url, id) {
   const query = new URLSearchParams({ thread_id: id, name: url.searchParams.get('name') || '', vouched: '1' });
   try {
     const result = await hub.client.stream(thread.machine, `/v1/uploads?${query}`, 'POST', request);
+    const chunks = [];
+    for await (const chunk of result.body) chunks.push(Buffer.from(chunk));
+    const bytes = Buffer.concat(chunks);
+    if (result.status >= 200 && result.status < 300) {
+      let parsed;
+      try { parsed = JSON.parse(bytes.toString('utf8')); } catch {}
+      if (typeof parsed?.path === 'string' && parsed.path.trim()) await hub.withThread(id, async () => {
+        const current = await hub.thread(id);
+        if (require('./threads.js').isUnopenedStub(hub, current)) {
+          current.uploaded_files = [...new Set([...(Array.isArray(current.uploaded_files) ? current.uploaded_files : []), parsed.path.trim()])];
+          await hub.save(current);
+        }
+      });
+    }
     response.writeHead(result.status, { 'content-type': result.headers['content-type'] || 'application/json' });
-    await new Promise((resolve) => {
-      response.once('finish', resolve);
-      response.once('close', resolve);
-      result.body.on('error', () => { response.destroy(); resolve(); });
-      result.body.pipe(response);
-    });
+    response.end(bytes);
   } catch (error) {
     if (error.status || !error.machineConnection) throw error;
     if (response.headersSent) response.destroy();
@@ -933,7 +942,7 @@ async function listThreads(hub, lean = true) {
       delete thread._planStatus;
       if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: require('./packages.js').itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
-      const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, ...summary } = thread;
+      const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
       const { activeProgress, doneBoundary, progressStage: stageOf } = require('./status.js');
       const pStage = stageOf(activeProgress(thread, doneBoundary(thread)));
       const progressStage = !summary.slug && pStage && ['building', 'verifying', 'verified'].includes(pStage.key) ? pStage.key : null;
