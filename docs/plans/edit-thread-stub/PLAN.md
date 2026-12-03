@@ -1,6 +1,6 @@
 ---
 slug: edit-thread-stub
-status: approved
+status: implementing
 created: 2026-12-02
 ---
 
