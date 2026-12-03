@@ -12,7 +12,7 @@ Source: `machine/service.js:2360`, `machine/lib/projects.js:414`, `machine/lib/p
 
 You can see a project's **Work**, **Board**, and **Settings** tabs. Work groups features by stage; Settings holds Tools and Verification default, the default checking level for new threads, which you can override per thread. It also holds **PR checks wait**, with **Auto**, **Wait 5 min**, and **No wait** choices, and **Repo law file**.
 
-Source: `viewer/pages/projects.html:44`, `viewer/pages/projects.html:45`, `viewer/pages/projects.html:46`, `viewer/pages/projects.html:75`, `viewer/pages/projects.html:83`, `viewer/pages/projects.html:84`, `viewer/pages/projects.html:104`, `viewer/pages/projects.html:114`, `viewer/pages/projects.html:115`, `viewer/pages/projects.html:116`, `viewer/pages/projects.html:128`, `viewer/pages/projects.html:133`
+Source: `viewer/pages/projects.html:41`, `viewer/pages/projects.html:42`, `viewer/pages/projects.html:43`, `viewer/pages/projects.html:78`, `viewer/pages/projects.html:86`, `viewer/pages/projects.html:87`, `viewer/pages/projects.html:107`, `viewer/pages/projects.html:117`, `viewer/pages/projects.html:118`, `viewer/pages/projects.html:119`, `viewer/pages/projects.html:131`, `viewer/pages/projects.html:136`
 
 ### How do I use a different file as a project's repo law?
 
@@ -20,7 +20,7 @@ Under **Projects → Settings → Repo law file**, enter a relative file path in
 
 When a custom file is set, agents use only that file, with no fallback to `CONTRIBUTING.md`, and flag it if it is missing. Changes apply to new sessions and notify active threads automatically. In a multi-repo project, configure each member repository individually; its setting is shared with its standalone project settings.
 
-Source: `viewer/pages/projects.html:129`, `viewer/pages/projects.js:702`, `viewer/pages/projects.js:709`, `viewer/pages/projects.js:718`, `viewer/pages/projects.js:730`, `viewer/pages/projects.js:731`, `viewer/pages/projects.js:752`, `viewer/app/settings.js:74`, `protocol/app/repo-law.md:5-9`, `protocol/app/repo-law.md:70-72`
+Source: `viewer/pages/projects.html:132`, `viewer/pages/projects.js:704`, `viewer/pages/projects.js:711`, `viewer/pages/projects.js:720`, `viewer/pages/projects.js:732`, `viewer/pages/projects.js:733`, `viewer/pages/projects.js:754`, `viewer/app/settings.js:74`, `protocol/app/repo-law.md:5-9`, `protocol/app/repo-law.md:70-72`
 
 ### How do I search and manage the Projects Board?
 
@@ -64,7 +64,7 @@ Source: `machine/lib/project-mcp.js:9`, `protocol/tools.md:127`, `connectors/kim
 
 Put a tool's API key in the key settings for its machine. Set a project tool's secret key under Projects, the project's Settings tab, Tools, **Keys on this machine**. A shared tool is offered to other projects from a selected shared tools project; set its key under Settings, Shared tools, **Shared keys on this machine**. Each machine has its own keys; a folder tool declares the key names it needs, and a tool missing a key is not offered. Do not put secrets in committed tool files. See the [key details](../../protocol/tools.md#keys).
 
-Source: `viewer/pages/projects.html:37`, `viewer/pages/project-tools.js:1157`, `viewer/pages/settings.js:3454`, `protocol/tools.md:101`, `protocol/tools.md:72`, `protocol/tools.md:89`, `protocol/tools.md:93`, `protocol/tools.md:95`
+Source: `viewer/pages/projects.html:49`, `viewer/pages/project-tools.js:1157`, `viewer/pages/settings.js:3454`, `protocol/tools.md:101`, `protocol/tools.md:72`, `protocol/tools.md:89`, `protocol/tools.md:93`, `protocol/tools.md:95`
 
 ### Can I share tools across projects?
 

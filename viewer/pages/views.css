@@ -67,7 +67,7 @@
 .proj-path { margin: 4px 0 0; font: 12px/1.5 var(--mono); color: var(--dim); overflow-wrap: anywhere; }
 .proj-tabs { display: flex; gap: 2px; width: max-content; max-width: 100%; margin-top: 12px; padding: 3px; border-radius: 9px;
   background: var(--bg); border: 1px solid var(--line); }
-.view .proj-tabs button { min-width: 88px; min-height: 30px; padding: 4px 14px; border: 0; border-radius: 6px; font-size: 13px; color: var(--ink-2); }
+.view .proj-tabs button { flex: 1 1 88px; min-width: 0; min-height: 30px; padding: 4px 14px; border: 0; border-radius: 6px; font-size: 13px; color: var(--ink-2); }
 .view .proj-tabs button[aria-selected="true"] { background: var(--line); color: var(--ink); font-weight: 600; }
 .proj-head::after { content: ''; display: block; height: 1px; margin-top: 12px; background: var(--line); }
 .proj-settings { display: flex; flex-direction: column; gap: 18px; max-width: 760px; min-width: 0; }
@@ -192,7 +192,8 @@
   .view.home-main { padding-top: 18px; }
   .proj-top { flex-direction: row; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
   .proj-top .proj-actions { order: 2; flex: 0 0 auto; margin-left: auto; margin-bottom: 0; }
-  .proj-top .proj-all-title, .proj-top .proj-head { order: 1; flex: 1 1 220px; min-width: 0; }
+  .proj-top .proj-all-title { order: 1; flex: 1 1 220px; min-width: 0; }
+  .proj-top .proj-head { order: 1; flex: 1 1 280px; min-width: 0; }
   .proj-top.has-project { border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: -11px; }
   .proj-top .proj-head::after { display: none; }
   .background-active .proj-top .proj-all-title { flex: 0 1 auto; }

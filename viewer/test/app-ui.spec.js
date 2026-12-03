@@ -652,6 +652,16 @@ test.describe('Projects and Agents at desktop width', () => {
     expect(Math.abs(nameBox.y - newBoxAfter.y)).toBeLessThan(12);
     expect(nameBox.x + nameBox.width).toBeLessThanOrEqual(newBoxAfter.x);
     await noSideScroll(page);
+
+    // Narrow desktop with background-active padding: tabs stay inside the tab strip and project header.
+    await page.setViewportSize({ width: 601, height: 900 });
+    await page.evaluate(() => document.documentElement.classList.add('background-active'));
+    const headBox = await page.locator('#project-head').boundingBox();
+    const tabsBox = await page.locator('.proj-tabs').boundingBox();
+    const settingsTab = await page.locator('#tab-settings').boundingBox();
+    expect(settingsTab.x + settingsTab.width).toBeLessThanOrEqual(tabsBox.x + tabsBox.width + 1);
+    expect(settingsTab.x + settingsTab.width).toBeLessThanOrEqual(headBox.x + headBox.width + 1);
+    await noSideScroll(page);
   });
 
   test('Agents: no attach command and unreachable banner', async ({ page }) => {
