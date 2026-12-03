@@ -41,7 +41,7 @@ esac
 }
 async function hubServer(status = 200, { failAfterStore = false, delay = 0, answer: initialAnswer = {} } = {}) {
   const calls = []; let current = status; const delivered = new Set();
-  const allowed = { idea: ['lead'], done: ['lead'], permit: ['lead'], message: ['lead', 'sub-lead', 'worker', 'mapper'], result: ['worker', 'mapper', 'sub-lead'] };
+  const allowed = { idea: ['lead'], done: ['lead'], permit: ['lead'], post_verify: ['lead'], resolve: ['lead'], message: ['lead', 'sub-lead', 'worker', 'mapper'], result: ['worker', 'mapper', 'sub-lead'] };
   const server = http.createServer((request, response) => { let body = ''; request.on('data', c => { body += c; }); request.on('end', () => {
     let code = current; let answer = initialAnswer;
     let payload = {}; try { payload = JSON.parse(body || '{}'); } catch { /* test server records malformed payloads too */ }
@@ -373,6 +373,50 @@ test('permit is relayed synchronously and returns the hub\'s answer', async () =
     assert.equal(cards.filter(file => file.endsWith('.json')).length, 0);
   } finally { await refusedEnv.close(); await refusedHub.close(); }
 });
+for (const kind of ['post_verify', 'resolve']) {
+  test(`${kind} is never spooled when the hub is unavailable or earlier cards are waiting`, async () => {
+    const message = `the ${kind} card was not recorded; try again in a minute`;
+    const hub = await hubServer(503); const env = await service(await temp(), { config: { hub_url: hub.url } }); try {
+      await start(env);
+      const cards = path.join(env.state, 'spool', 'cards');
+      const post = () => api(env, 'POST', '/v1/agent/cards', { kind }, agentHeader('alpha'));
+      const first = await post(); assert.equal(first.status, 503); assert.match(first.body.error, new RegExp(message));
+      assert.equal((await fs.readdir(cards)).length, 0);
+      assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'idea' }, agentHeader('alpha'))).status, 202);
+      const second = await post(); assert.equal(second.status, 503); assert.match(second.body.error, new RegExp(message));
+      assert.equal((await fs.readdir(cards)).length, 1);
+    } finally { await env.close(); await hub.close(); }
+    const offline = await service(await temp()); try {
+      await start(offline);
+      const result = await api(offline, 'POST', '/v1/agent/cards', { kind }, agentHeader('alpha'));
+      assert.equal(result.status, 503); assert.match(result.body.error, new RegExp(message));
+      assert.equal((await fs.readdir(path.join(offline.state, 'spool', 'cards'))).length, 0);
+    } finally { await offline.close(); }
+  });
+  test(`${kind} is relayed synchronously and returns the hub's exact answer`, async () => {
+    const hub = await hubServer(200, { answer: { id: `${kind}-card-1`, exact: true }, delay: 100 });
+    const env = await service(await temp(), { config: { hub_url: hub.url } }); try {
+      await start(env);
+      const pending = api(env, 'POST', '/v1/agent/cards', { kind }, agentHeader('alpha'));
+      let settled = false; pending.then(() => { settled = true; }, () => { settled = true; });
+      const deadline = Date.now() + 5000;
+      while (!hub.calls.some(call => call.path.endsWith('/cards')) && !settled && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+      assert.ok(hub.calls.some(call => call.path.endsWith('/cards')));
+      assert.equal((await fs.readdir(path.join(env.state, 'spool', 'cards')).catch(() => [])).filter(file => file.endsWith('.json')).length, 0);
+      const result = await pending;
+      assert.equal(result.status, 200); assert.deepEqual(result.body, { id: `${kind}-card-1`, exact: true });
+      assert.equal(JSON.parse(hub.calls.find(call => call.path.endsWith('/cards')).body).kind, kind);
+      assert.equal((await fs.readdir(path.join(env.state, 'spool', 'cards')).catch(() => [])).filter(file => file.endsWith('.json')).length, 0);
+    } finally { await env.close(); await hub.close(); }
+    const refusedHub = await hubServer(422, { answer: { error: `${kind} exact refusal` } });
+    const refusedEnv = await service(await temp(), { config: { hub_url: refusedHub.url } }); try {
+      await start(refusedEnv);
+      const result = await api(refusedEnv, 'POST', '/v1/agent/cards', { kind }, agentHeader('alpha'));
+      assert.equal(result.status, 422); assert.deepEqual(result.body, { error: `${kind} exact refusal` });
+      assert.equal((await fs.readdir(path.join(refusedEnv.state, 'spool', 'cards')).catch(() => [])).filter(file => file.endsWith('.json')).length, 0);
+    } finally { await refusedEnv.close(); await refusedHub.close(); }
+  });
+}
 test('done waits beyond five seconds for a hub refusal', async () => {
   const hub = await hubServer(422, { delay: 6000 }); const env = await service(await temp(), { config: { hub_url: hub.url } }); try {
     await start(env);
