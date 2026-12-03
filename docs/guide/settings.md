@@ -6,13 +6,13 @@ Settings controls how wheelchair chooses agents and how the app looks and commun
 
 By default, a waiting card expires after 1 hour. Under **Settings → Threads**, choose another interval or **Never**; changes also apply to cards already waiting.
 
-Source: `viewer/app/settings.js:86`, `viewer/pages/settings.js:1370`, `viewer/pages/settings.js:1388`, `viewer/pages/settings.js:1393`
+Source: `viewer/app/settings.js:102`, `viewer/pages/settings.js:1370`, `viewer/pages/settings.js:1388`, `viewer/pages/settings.js:1393`
 
 ### Can I choose the default verification level?
 
 Yes. On the **Projects** page, open your project's Settings and choose **Verification default**: Full, Quick or Skip. Full is the default, and a thread can override it. See [review and verification](review-and-verification.md).
 
-Source: `viewer/pages/projects.html:90`, `viewer/pages/projects.html:91`, `viewer/pages/projects.html:92`, `viewer/pages/projects.js:505`, `viewer/app/settings.js:74`
+Source: `viewer/pages/projects.html:90`, `viewer/pages/projects.html:91`, `viewer/pages/projects.html:92`, `viewer/pages/projects.js:515`, `viewer/pages/projects.js:521`, `viewer/app/settings.js:90`
 
 ### Can I choose who reviews and checks work?
 
