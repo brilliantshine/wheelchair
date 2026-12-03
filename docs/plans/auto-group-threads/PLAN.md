@@ -1,6 +1,6 @@
 ---
 slug: auto-group-threads
-status: implementing
+status: verifying
 created: 2026-12-02
 ---
 
