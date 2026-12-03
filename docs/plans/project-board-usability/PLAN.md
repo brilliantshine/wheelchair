@@ -44,6 +44,11 @@ Log and is deleted from here.
 - **Options:** Agree the mockups or request revisions.
 - **Recommendation:** Review once the designer posts the mockups.
 
+### Overlap with 11c3c30baf51 (Auto-place threads into groups): both threads touch `docs/guide/projects-and-tools.md`, and may both touch `viewer/app/boards.js` if search includes stub summaries.
+- **Context:** Thread `11c3c30baf51` ("Auto-place threads into groups") is planning auto-placement of ungrouped threads into groups, touching `viewer/app/boards.js` and `docs/guide/projects-and-tools.md`, but not `viewer/pages/project-board.js` or `viewer/pages/views.css`.
+- **Options:** Keep the plan as it is, or leave `viewer/app/boards.js` (stub-summary search) out of this plan.
+- **Recommendation:** Keep the plan as it is (the UI work does not conflict, and guide edits merge cleanly).
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
