@@ -12,7 +12,7 @@ Source: `viewer/app/settings.js:102`, `viewer/pages/settings.js:1370`, `viewer/p
 
 Yes. On the **Projects** page, open your project's Settings and choose **Verification default**: Full, Quick or Skip. Full is the default, and a thread can override it. See [review and verification](review-and-verification.md).
 
-Source: `viewer/pages/projects.html:90`, `viewer/pages/projects.html:91`, `viewer/pages/projects.html:92`, `viewer/pages/projects.js:515`, `viewer/pages/projects.js:521`, `viewer/app/settings.js:90`
+Source: `viewer/pages/projects.html:90`, `viewer/pages/projects.html:91`, `viewer/pages/projects.html:92`, `viewer/pages/projects.js:515`, `viewer/pages/projects.js:549`, `viewer/app/settings.js:90`
 
 ### Can I choose who reviews and checks work?
 

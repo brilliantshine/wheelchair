@@ -335,6 +335,13 @@ function sessionProject(thread) {
 }
 
 async function startSession(hub, thread, input) {
+  if (input.post_verify) {
+    const card = thread.cards.find(c => c.id === input.post_verify && c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at);
+    if (!card) {
+      if (input._waiting) { Object.assign(input._waiting, { live: false, status: 'stopped', ended_at: new Date().toISOString() }); delete input._waiting.pending_start; await hub.save(thread); return input._waiting; }
+      throw appError(422, 'that post-verification card is no longer running');
+    }
+  }
   if (!thread.assistant) await settingsStore.projectAdmission(hub, thread.machine, thread.project);
   if (thread.project_lead) await projectLead.guard(hub, thread);
   require('./handoff.js').refuseFrozen(hub, thread);
@@ -354,6 +361,7 @@ async function startSession(hub, thread, input) {
       token: crypto.randomBytes(32).toString('hex'), attempt_id: input.attempt_id || null,
       queue: [], ready: false, live: true, created_at: new Date().toISOString(),
     };
+    if (input.post_verify) waiting.post_verify_card = input.post_verify;
     if (input.round !== undefined && waiting.round === undefined) waiting.round = input.round;
     if (title) waiting.title = title;
     if (typeof input.brief === 'string') waiting.brief = input.brief;
@@ -427,6 +435,7 @@ async function startSession(hub, thread, input) {
     template_id: layers.template?.id || null,
     ...(role === 'lead' ? { style_version: settings.style_version } : {}),
   };
+  if (input.post_verify) session.post_verify_card = input.post_verify;
   if (input.round !== undefined && session.round === undefined) session.round = input.round;
   if (title) session.title = title;
   if (typeof input.brief === 'string') session.brief = input.brief;
@@ -629,7 +638,8 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   // until the machine accepted it; a transient service failure must leave it retryable.
   next.submit_id ||= crypto.randomUUID();
   try {
-    await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`, 'POST', { text: submitted, submit_id: next.submit_id }, 10_000);
+    const result = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`, 'POST', { text: submitted, submit_id: next.submit_id, ...(midTurn ? { mid_turn: true } : {}) }, 10_000);
+    if (midTurn && Number.isInteger(result?.turn_end_seq)) target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, result.turn_end_seq);
   } catch (error) {
     if (error.status === 409 && error.message?.includes('session is compacting')) {
       target.compacting = true;
@@ -740,6 +750,8 @@ async function event(hub, payload) {
   }
   const deliveryTargets = new Set();
   const type = payload.type;
+  const turnEnded = ['turn-ended', 'turn_ended', 'turn ended'].includes(type);
+  const staleTurnEnd = ['turn-ended', 'turn_ended', 'turn ended', 'turn-failed', 'limit-hit'].includes(type) && Number.isInteger(payload.turn_end_seq) && Number.isInteger(target.min_turn_end_seq) && payload.turn_end_seq <= target.min_turn_end_seq;
   if ((type === 'ready' || type === 'switch-failed') && ((target.switching && payload.switch_id !== target.switching.id) || (!target.switching && type === 'switch-failed'))) return { ok: true };
   let pendingSwitch;
   if (['turn-ended', 'turn-failed', 'limit-hit'].includes(type) && payload.turn_id != null) {
@@ -752,7 +764,7 @@ async function event(hub, payload) {
   const limit = type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
   const limitEnded = type === 'limit-hit' || Boolean(payload.reading?.limited_until);
   if (limit && Date.parse(limit) > Date.now()) {
-    endTurn(target, new Date().toISOString());
+    if (!staleTurnEnd) endTurn(target, new Date().toISOString());
     const readings = await usage.readings(hub);
     const prior = readings[target.account] || { account: target.account, machine: thread.machine, five_hour: null, week: null };
     await usage.record(hub, { ...prior, at: new Date(Math.max(Date.now(), Date.parse(prior.at) + 1 || 0)).toISOString(), limited_until: limit });
@@ -767,19 +779,25 @@ async function event(hub, payload) {
         pendingSwitch = { id, from, account, request: { machine: thread.machine, body: { switch_id: id, account: { id: account.id, dir: account.id === `default-${target.provider}` ? null : `~/.wheelchair/accounts/${account.id}` }, model: target.model ?? null, ...sessionProject(thread) } } };
       }
     }
-    target.turn_ended = true;
-    target.turn_ended_at = new Date().toISOString();
+    if (!staleTurnEnd) {
+      target.turn_ended = true;
+      target.turn_ended_at = new Date().toISOString();
+    }
   } else if (limitEnded && limit && Date.parse(limit) <= Date.now()) {
-    endTurn(target, new Date().toISOString());
     delete target.limited_until;
-    target.turn_ended = true;
-    target.turn_ended_at = new Date().toISOString();
-    if (target.live) await enqueue(hub, thread, target.name, 'Continue.', 'app', true, { save: false, deliver: false });
+    if (!staleTurnEnd) {
+      endTurn(target, new Date().toISOString());
+      target.turn_ended = true;
+      target.turn_ended_at = new Date().toISOString();
+      if (target.live) await enqueue(hub, thread, target.name, 'Continue.', 'app', true, { save: false, deliver: false });
+    }
   }
   if (type === 'turn-failed') {
-    endTurn(target, new Date().toISOString());
-    target.turn_ended = true;
-    target.turn_ended_at = new Date().toISOString();
+    if (!staleTurnEnd) {
+      endTurn(target, new Date().toISOString());
+      target.turn_ended = true;
+      target.turn_ended_at = new Date().toISOString();
+    }
     if (target.started_by) {
       const starter = await enqueue(hub, thread, target.started_by, `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`, 'app', false, { save: false, deliver: false });
       deliveryTargets.add(starter.name);
@@ -804,16 +822,18 @@ async function event(hub, payload) {
     target.status = 'ready';
     markIdleIfFresh(target);
   }
-  if (['turn-ended', 'turn_ended', 'turn ended'].includes(type)) {
-    endTurn(target, new Date().toISOString());
-    target.turn_ended = true;
-    target.turn_ended_at = new Date().toISOString();
+  if (turnEnded) {
+    if (!staleTurnEnd) {
+      endTurn(target, new Date().toISOString());
+      target.turn_ended = true;
+      target.turn_ended_at = new Date().toISOString();
+    }
     target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null;
     for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (payload[key]) target[key] = payload[key];
     if (target.role === 'lead') for (const card of thread.cards) if (card.kind === 'needs' && card.title === "The lead's turn failed" && !card.answered) card.answered = true;
     const reportTarget = payload.interrupted || limitEnded || Date.parse(target.limited_until) > Date.now() ? null : await deliverReport(hub, thread, target, payload);
     if (reportTarget) deliveryTargets.add(reportTarget.name);
-    if (!payload.interrupted) quiet.arm(hub, target);
+    if (!staleTurnEnd && !payload.interrupted) quiet.arm(hub, target);
   }
   if (type === 'compact-ended') {
     target.compacting = false;
@@ -834,7 +854,6 @@ async function event(hub, payload) {
   }
   // Claude says when it asks for permission but not when the prompt goes; a turn that ends
   // means the prompt was answered, so it clears the hold and the card too.
-  const turnEnded = ['turn-ended', 'turn_ended', 'turn ended'].includes(type);
   if (['ready', 'prompt-cleared', 'permission-cleared'].includes(type) || (turnEnded && target.permission_open)) {
     target.permission_open = false;
     if (target.needs_open) {
@@ -849,7 +868,7 @@ async function event(hub, payload) {
     thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
   }
   let compact = false;
-  if (turnEnded && target.live && target.ready && target.turn_ended && !held(target) && !target.finished && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
+  if (!staleTurnEnd && turnEnded && target.live && target.ready && target.turn_ended && !held(target) && !target.finished && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
     const settings = await settingsStore.load(hub);
     const limit = settings.compaction_limits?.[target.provider] ?? null;
     if (Number.isInteger(limit) && limit > 0 && Number.isInteger(target.context_tokens) && target.context_tokens >= limit && target.last_compacted_turn_at !== target.turn_ended_at) {
@@ -865,7 +884,7 @@ async function event(hub, payload) {
     return { ok: true };
   }
   if (pendingSwitch) setImmediate(() => requestSwitch(hub, thread.id, target.name, pendingSwitch.id, pendingSwitch.from, pendingSwitch.account, pendingSwitch.request).catch(() => {}));
-  deliveryTargets.add(target.name);
+  if (!staleTurnEnd) deliveryTargets.add(target.name);
   for (const name of deliveryTargets) await deliver(hub, thread, session(thread, name));
   return { ok: true };
 }
@@ -887,9 +906,12 @@ async function sessionRequest(hub, payload) {
     const pr_ci_wait = thread.multi_repo
       ? { mode, ci_seen_repos: thread.multi_repo.repos.filter(r => settingsStore.projectCiSeenFor(config, r.path)).map(r => r.alias).sort() }
       : { mode, ci_seen: settingsStore.projectCiSeenFor(config, thread.project) };
-    return { sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait };
+    const pv = [...(thread.cards || [])].reverse().find(c => c.kind === 'post_verify' && !c.retracted_at);
+    const post_verify = pv ? { id: pv.id, state: pv.state, head: pv.head, commits: pv.commits } : null;
+    return { post_verify, sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait };
   }
   if (payload.action === 'stop') return stopSession(hub, thread, caller, payload.name);
+  if (payload.action === 'start' && payload.post_verify !== undefined && (payload.role !== 'verifier' || caller.role !== 'lead')) throw appError(422, 'post_verify is only allowed for a lead-started verifier');
   if (payload.action === 'start' && special(thread)) throw appError(403, 'the assistant starts threads, not helpers');
   if (payload.action === 'start') require('./handoff.js').refuseFrozen(hub, thread);
   if (payload.action === 'start' && payload.round !== undefined && (payload.role !== 'reviewer' || !((typeof payload.round === 'number' && Number.isInteger(payload.round)) || (typeof payload.round === 'string' && /^[0-9]+$/.test(payload.round))) || !Number.isSafeInteger(Number(payload.round)) || Number(payload.round) < 1)) throw appError(400, '--round requires a positive integer and is only allowed for reviewers');
@@ -914,6 +936,7 @@ async function sessionRequest(hub, payload) {
   }
   const started = await startSession(hub, thread, {
     role: payload.role,
+    post_verify: payload.post_verify,
     provider: payload.provider,
     not_provider: payload.not_provider,
     started_by: caller.name,
@@ -1026,7 +1049,22 @@ async function notifyEnded(hub, thread, target) {
   }
 }
 
+async function cancelPostVerifySessions(hub, threadId, cardId) {
+  await hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    for (const target of thread.sessions.filter(s => s.post_verify_card === cardId && s.post_verify_cancel_pending)) {
+      try {
+        const result = await stopManagedSession(hub, thread, target);
+        if (!result?.pending) { delete target.post_verify_cancel_pending; delete target.unanswered_start; await hub.save(thread); }
+      } catch { /* retain cancellation intent for the next sweep */ }
+    }
+  });
+}
+
 async function pollDead(hub) {
+  for (const thread of await hub.allThreads()) {
+    for (const cardId of new Set(thread.sessions.filter(s => s.post_verify_cancel_pending).map(s => s.post_verify_card))) await cancelPostVerifySessions(hub, thread.id, cardId).catch(() => {});
+  }
   const byMachine = new Map();
   for (const thread of await hub.allThreads()) {
     if (thread.archived) continue;
@@ -1135,6 +1173,7 @@ module.exports = {
   deliver,
   enqueue,
   event,
+  cancelPostVerifySessions,
   pollDead,
   retryQueues,
   retryWaiting,
