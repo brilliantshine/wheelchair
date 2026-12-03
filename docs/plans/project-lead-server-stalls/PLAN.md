@@ -31,7 +31,7 @@ None.
 | 6 | Extend lock-free snapshot reads to `hub.chat(id)` (tracking `transcriptPending` without holding `withThread` across transcript reads) and add lock-safe legacy provider migration (`readSnapshot(id, { locked: false })`) so waking a stopped Project Lead does not freeze the Project Lead's own chat page either. | `hub.chat` serves the Project Lead's own chat page; keeping it behind `withThread` left that page frozen during lazy startup. Using `readSnapshot(id, { locked: false })` ensures legacy provider migration still acquires `withThread` safely before saving. | review-round-1 |
 | 7 | Supersedes #4's permanent cache hit for ended sessions: use a 30-second TTL revalidation window (`WeakMap` `endedCheckedAt`) for explicitly ended sessions instead of skipping revalidation forever. | Machine transcript reads can return a kept copy while a source file is temporarily missing and later hooks can append data. A 30s TTL cuts 2s poll load 15x while still picking up late-arriving data. | review-round-1 |
 | 8 | Keep read-path persistence (`readSnapshot` legacy migration, `views.recordSlug`, `views.currentStatus`) synchronous when the thread lock is free and offload it to deduplicated background `withThread` work when `hub.isThreadLocked(id)` is true. | Preserves immediate persistence for normal unlocked reads (and existing snapshot tests) while guaranteeing that a busy thread with a newly discovered slug, changed `PLAN.md` status, or legacy provider migration never stalls `listThreads` or `chat`. | review-round-2 |
-| 9 | Omit `peer_log` from `action: 'threads'` rows (keeping it on `action: 'thread'`), and cooperatively yield via `setImmediate` every ~10ms during Project Lead cleaning loops. | `action: 'threads'` does not need per-thread `peer_log` arrays, and periodic `setImmediate` yields guarantee that even a large project `threads` or `thread` read (with 200-entry `peer_log`s) never blocks Node's event loop for unrelated HTTP polls while preserving exact in-project `peer_log` detail output. | review-round-2 |
+| 9 | Keep `peer_log` on both `action: 'threads'` and `action: 'thread'` rows (preserving exact Project Lead visibility), strip `imported.history` from lean summary cleaning (it is already surfaced through `hub.chat` → `recent`), and cooperatively yield via `setImmediate` every ~10ms across row, open-card, `peer_log`, and `recent` cleaning loops. | Stripping `imported.history` removes up to 2,000 × 20 KiB imported-history strings from synchronous summary scanning without losing chat access, and cooperative 10ms `setImmediate` yields guarantee that even a large project `threads` or `thread` read never blocks Node's event loop for unrelated HTTP polls while preserving `peer_log` output unchanged. | review-round-3 |
 
 ## Spec
 
@@ -57,7 +57,7 @@ None.
       - When `locked` is `false`: if `!this.isThreadLocked(id)`, return `this.withThread(id, () => this.thread(id))` so legacy provider migration persists immediately under the lock; if `this.isThreadLocked(id)`, call `this.scheduleBackground(\`migrate:\${id}\`, id, () => this.thread(id))` and return `{ ...thread, provider: require('./providers.js').providerOf(thread.cli) }` immediately without waiting on the held lock.
     - Otherwise return `thread` (read-only snapshot, no lock).
   - Add `withTranscriptRead(id, operation)` on `Hub` that increments/decrements `this.transcriptPending` for `id` (protecting `pruneTranscripts()`) without acquiring `this.withThread(id)`. Keep `withChatThread(id, operation)` intact for existing callers/tests.
-  - Update `Hub.chat(id)` (`viewer/app/hub.js:403-419`): **preserve the full wrapper** (export eligibility, public `handoff_op` projection, `remotePlan.refresh`, and background `refreshHandoffStatus`); only change `this.withChatThread(id, async () => {` to `this.withTranscriptRead(id, async () => {` and `await this.readSnapshot(id)` on line 407 to `await this.readSnapshot(id, { locked: false })`.
+  - Update `Hub.chat(id)` (`viewer/app/hub.js:403-419`): **preserve the full wrapper** (export eligibility, public `handoff_op` projection, `remotePlan.refresh`, and background `refreshHandoffStatus`), changing `this.withChatThread(id, async () => {` to `this.withTranscriptRead(id, async () => {`. Compute `export`, `handoff_op`, `refresh`, and `remotePlan.refresh` from the **same** snapshot assembled by `chat.chat(this, id)` (e.g., `const { result, thread } = ...` or reading `result.thread` before projecting `handoff_op`) instead of calling `this.readSnapshot(id)` a second time, so a concurrent Undo/Advance cannot mix `handed_off` from one snapshot with `handoff_op` / `export` from another.
 - **`viewer/app/views.js`:**
   - Export `recordSlug` from `viewer/app/views.js`.
   - In `recordSlug(hub, snapshot, slug)` (`viewer/app/views.js:64-74`):
@@ -101,13 +101,15 @@ None.
     - Read `const snapshot = await readSnap(summary.id)`.
     - **Re-check authorization on the refreshed snapshot:** if `!policy.include(snapshot)` or (`action === 'threads'` && !input.archived && snapshot.archived), skip this row (handles concurrent handoff changing `package_of` or archiving between `listThreads` and `readSnap`).
     - Extract open cards: `const openCards = (snapshot.cards || []).filter((c) => !c.replaced && !c.answered && !c.retracted_at)`.
-    - Clean open cards once: `const cleanedCards = policy.clean ? policy.clean(openCards, 'cards') : openCards`.
+    - Clean open cards one card at a time calling `await yieldIfNeeded()` between cards (when `policy.clean` is set, push `policy.clean(card, 'cards')` when `!== undefined`; otherwise keep `openCards`), so even a large open-card array cannot block the event loop.
     - Collect needs from `{ id: snapshot.id, cards: cleanedCards }` via `views.addNeeds(needs, { id: snapshot.id, cards: cleanedCards })`.
-    - Compute raw status: `const rawStatus = snapshot.slug ? await views.currentStatus(hub, snapshot) : summary.last_status`.
+    - Compute raw status using the discovered slug if `summary.slug` is set while `snapshot.slug` has not yet been persisted (held-lock slug discovery): `const statusTarget = summary.slug && !snapshot.slug ? { ...snapshot, slug: summary.slug } : snapshot; const rawStatus = statusTarget.slug ? await views.currentStatus(hub, statusTarget) : summary.last_status`.
     - **Redact `last_status`:** `const status = policy.clean && typeof rawStatus === 'string' ? (policy.clean(rawStatus) ?? null) : rawStatus` (prevents an outside-project token stored in a remote thread's cached `last_status` from bypassing redaction).
-    - Strip `asides` and `peer_log` from `summary` before cleaning the summary object: `const { asides, peer_log, ...rest } = summary; const visibleSummary = policy.clean ? policy.clean(rest) : rest;`.
-      - On `action === 'threads'`, `peer_log` is omitted from list rows.
-      - On `action === 'thread'`, if `Array.isArray(peer_log)`, clean `peer_log` entry-by-entry (`policy.clean ? ... : peer_log`), calling `await yieldIfNeeded()` between entries, and attach `peer_log: cleanedPeerLog` to the detail row (preserving in-project `peer_log` text as required by `project-lead.test.js:429` without ever blocking the event loop).
+    - Strip `asides`, `peer_log`, and `imported.history` from `summary` before cleaning the summary object:
+      - `const { asides, peer_log, imported, ...rest } = summary;`
+      - If `imported` is present, keep its metadata without `history` (`const importedMeta = imported && typeof imported === 'object' ? (({ history, ...meta }) => meta)(imported) : imported`) and include it in `rest` (since `imported.history` is up to 2,000 × 20 KiB of chat history already surfaced via `hub.chat` → `recent`).
+      - Clean `rest` with `policy.clean ? policy.clean(rest) : rest`.
+      - If `Array.isArray(peer_log)`, clean `peer_log` entry-by-entry (preserving `peer_log` on both `action: 'threads'` and `action: 'thread'`), calling `await yieldIfNeeded()` between entries, and attach `peer_log: cleanedPeerLog` to the row.
     - Compute `lead_live = (snapshot.sessions || []).some((s) => s.role === 'lead' && s.live)`.
     - Build `{ row: { ...visibleSummary, ...(cleanedPeerLog !== undefined ? { peer_log: cleanedPeerLog } : {}), last_status: status, lead_live, waiting: ... }, snapshot, cleanedCards }`.
   - For `action === 'threads'`, return `{ threads: entries.map((e) => e.row) }`.
@@ -120,12 +122,13 @@ None.
       - If `policy.clean`, clean both the lead session name (`policy.clean(name) !== undefined`) and the lead-only queues object (`const cleanedQueues = policy.clean(leadQueues) || {}`), then flatten `Object.values(cleanedQueues).flatMap((q) => Array.isArray(q) ? q.map((e) => e?.text).filter((t) => t !== undefined) : [])`. Without `policy.clean`, flatten `Object.values(leadQueues).flatMap((q) => q.map((e) => e.text))`.
     - Compute `recent`:
       - Call `const chat = await hub.chat(input.thread)`.
+      - **Re-check authorization on the snapshot that supplied the transcript:** if `chat?.thread && !policy.include(chat.thread)`, throw `appError(404, 'thread not found')`.
       - Filter to `const relevant = chat.items.filter((item) => ['human', 'assistant', 'context'].includes(item.type))`.
       - If `policy.cleanChat`: iterate `i` from `relevant.length - 1` down to `0` while `recent.length < 30`: call `await yieldIfNeeded()`, then `const cleaned = policy.cleanChat([relevant[i]])`; if `Array.isArray(cleaned) && cleaned.length === 1 && ['human', 'assistant', 'context'].includes(cleaned[0]?.type)`, push `cleaned[0]`. Reverse `recent` at the end.
       - Otherwise `const recent = relevant.slice(-30)`.
     - Return `{ ...entry.row, cards: entry.cleanedCards, queued, recent }`.
 
-### 4. Lock-free `chat()` reads, parallel transcript reads, out-of-order guard, and ended-session TTL revalidation (`viewer/app/chat.js`)
+### 4. Lock-free `chat()` reads, parallel transcript reads, and ended-session TTL revalidation (`viewer/app/chat.js`)
 
 - In `chat(hub, id)` (`viewer/app/chat.js:129-172`):
   - Read `let thread = await hub.readSnapshot(id, { locked: false })`.
@@ -139,17 +142,13 @@ None.
   - Compute `planStatus` with `await views.currentStatus(hub, thread)` instead of `views.readStatusLocked(hub, thread)` (since `chat()` no longer holds `withThread(id)`).
 - In `sessionChatItems(hub, thread, session)` (`viewer/app/chat.js:45-74`):
   - Track the last successful machine-check timestamp for explicitly ended sessions in a module-level `WeakMap` (`endedCheckedAt = new WeakMap()`, keyed by the cache entry object) with `const ENDED_REVALIDATE_MS = 30_000`. This keeps `Object.keys(entry)` on `hub.transcripts` entries unchanged.
-  - Guard against out-of-order overlapping transcript polls completing in reverse order:
-    - Maintain a per-hub `Map<string, number>` (in a module-level `WeakMap` `latestTranscriptSeq`) and a monotonic counter `nextTranscriptSeq`.
-    - Before calling `hub.call(thread.machine, ...)`, capture `const seq = ++nextTranscriptSeq`.
-    - After `hub.call` resolves, check `const published = seqMap.get(key) || 0`. If `seq < published`, a newer poll already published for `key`: do not overwrite `store.get(key)` or update `endedCheckedAt`; return `store.get(key)?.parsed || []` (if `store.get(key)?.parsedKey === parsedKey`, else parse/return the current result without mutating the newer cache entry). Otherwise set `seqMap.set(key, seq)` and publish the cache entry and (when `ended`) `endedCheckedAt.set(storedEntry, now())`.
   - Define `const ended = session.live === false && Boolean(session.ended_at)`.
   - Before calling `hub.call(thread.machine, ...)`: if `ended`, check `const entry = store.get(key)`. If `entry && entry.parsedKey === parsedKey && endedCheckedAt.has(entry) && (now() - endedCheckedAt.get(entry)) < ENDED_REVALIDATE_MS`, update `entry.lastRead = now()` and return `entry.parsed` immediately without contacting the machine service.
-  - Only set `endedCheckedAt` on a successful machine read (`result?.unchanged` matching `current` or `result?.data` stored into `store`) that was not superseded by a newer `seq`. Do not set it on failed or empty fallback reads.
+  - Whenever a machine read succeeds for an `ended` session (`result?.unchanged` matching `current` or `result?.data` stored into `store`), record `endedCheckedAt.set(storedEntry, now())`. Do not set it on failed or empty fallback reads.
 
-### 5. User-guide `Source:` citation maintenance (`docs/guide/threads.md`, `docs/guide/sudo.md`)
+### 5. User-guide `Source:` citation maintenance (`docs/guide/threads.md`, `docs/guide/sudo.md`, `docs/guide/projects-and-tools.md`, `docs/guide/pull-requests.md`)
 
-- Per `CONTRIBUTING.md`, update any shifted `Source:` line citations in `docs/guide/threads.md` (currently citing `viewer/app/routes.js:894`) and `docs/guide/sudo.md` (currently citing `viewer/app/chat.js:150`) to match the post-edit line numbers.
+- Per `CONTRIBUTING.md`, update any shifted `Source:` line citations in `docs/guide/threads.md` (`viewer/app/routes.js`), `docs/guide/sudo.md` (`viewer/app/chat.js`), `docs/guide/projects-and-tools.md` (`viewer/app/assistant-actions.js`), and `docs/guide/pull-requests.md` (`viewer/app/hub.js`) to match the post-edit line numbers.
 
 ### Non-goals
 
@@ -175,29 +174,31 @@ None.
 Targeted unit tests (all must pass):
 
 ```bash
-node --test viewer/test/project-lead.test.js viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-thread-list.test.js viewer/test/app-snapshot.test.js machine/test/name-guard.test.js
+node --test viewer/test/project-lead.test.js viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-thread-list.test.js viewer/test/app-snapshot.test.js viewer/test/app-handoff.test.js machine/test/name-guard.test.js
 ```
 
 New and updated tests to include:
 1. **`viewer/test/project-lead.test.js`:**
    - Redaction equivalence & edge cases: empty outside sets, URL boundary cases (`pull/1` vs `pull/10`, `pull/1/files`, trailing `/`, sentence-ending `.`), large `peer_log` strings, and a remote thread whose cached `last_status` contains an outside-project token (redacted to `null`).
-   - `action: 'thread'` does not read unrelated project threads, redacts queue keys/session names and queue texts, filters `tool` items before the tail loop, returns 30 surviving `human`/`assistant`/`context` items even when some recent items are redacted, and preserves in-project `peer_log` text while redacting outside `peer_log` entries.
-   - Large project `action: 'threads'` / `action: 'thread'` read (many threads, large `peer_log`s, many forbidden strings) runs concurrently with an unrelated `GET /api/threads?view=list` poll without blocking the poll behind the full scan.
+   - `action: 'thread'` does not read unrelated project threads, redacts queue keys/session names and queue texts, filters `tool` items before the tail loop, returns 30 surviving `human`/`assistant`/`context` items even when some recent items are redacted, preserves in-project `peer_log` text while redacting outside `peer_log` entries, and rejects if `chat.thread` no longer satisfies `policy.include`.
+   - Large project `action: 'threads'` / `action: 'thread'` read (many threads, large `peer_log`s, `imported.history` present, many forbidden strings) runs concurrently with an unrelated `GET /api/threads?view=list` poll without blocking the poll behind the full scan.
    - Package `action: 'thread'` returns up-to-date sibling `package.items` states (including members referenced by `package.items[].thread` even if `package_of` is missing/changed) and rejects a thread whose refreshed snapshot no longer satisfies `policy.include`.
-   - Both `GET /api/threads?view=list` and `GET /api/threads/:id/chat` return immediately while a Project Lead's `POST /threads/:id/messages` is blocked in a slow machine startup, and `chat()` still returns `export` and public `handoff_op` fields.
+   - Both `GET /api/threads?view=list` and `GET /api/threads/:id/chat` return immediately while a Project Lead's `POST /threads/:id/messages` is blocked in a slow machine startup, `chat()` still returns `export` and public `handoff_op` fields from one consistent snapshot, and a scoped Project Lead read on a locked thread with a newly discovered slug returns its on-disk `last_status`.
 2. **`viewer/test/app-snapshot.test.js`:**
    - Update line 114 test to verify `list` does not block on an in-flight `withThread('alpha')` and still persists legacy provider migration safely under the lock.
    - Verify `list` returns immediately with the newly discovered slug and changed on-disk `PLAN.md` status even while `withThread` is held on that thread, and persists both once the lock is released.
    - Verify `recordSlug` does not save a slug if the thread's worktree changed before the lock was acquired.
-3. **`viewer/test/app-chat.test.js`:**
+3. **`viewer/test/app-handoff.test.js`:**
+   - Update line 373–381 test (`chat holds the thread lock through assembly...`) to assert the new lock-free concurrency contract: `hub.withThread(id, ...)` can run concurrently while `hub.chat(id)` is paused in transcript assembly, and `hub.chat(id)` derives `export` and `handoff_op` consistently from the same snapshot.
+4. **`viewer/test/app-chat.test.js`:**
    - `chat()` fetches multiple lead sessions in parallel (preserving session order).
    - An explicitly ended lead session (`live: false, ended_at: '...'`) serves polls from cache within the 30s TTL without calling the machine (preserving `Object.keys(entry)`), and revalidates with the machine once 30s elapse (or on `parsedKey` change, cache prune, or prior failed read).
-   - Two overlapping `chat()` calls whose machine transcript responses resolve in reverse order do not let the older response overwrite the newer cache entry or refresh its TTL.
 
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Rare path: two overlapping lock-free chat polls for the same ended session could complete out of order, letting the older response overwrite the newer cache entry and refresh the 30s TTL. | Requires two slow overlapping polls completing out of order right as a final turn lands on an already-ended session; the 30s TTL bounds staleness to 30 seconds without adding sequence-tracking state to the transcript cache. | review-round-3 |
 
 ## Check Once Built
 
@@ -253,7 +254,7 @@ New and updated tests to include:
 
 ### Round 3 — 2026-12-02
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 2:**
 - Spec 2: added `hub.isThreadLocked(id)` and deduplicated `hub.scheduleBackground(key, id, op)`; `readSnapshot(..., { locked: false })`, `views.recordSlug`, and `views.currentStatus` now return fresh read values immediately and persist in background when the thread lock is held (and persist synchronously when unlocked); preserved the full `Hub.chat(id)` wrapper (export, `handoff_op`, `remotePlan.refresh`, `refreshHandoffStatus`) with `withTranscriptRead` and `readSnapshot(id, { locked: false })`; included `pkg.package.items[].thread` IDs in `listThreads` `toRefresh`.
@@ -261,6 +262,29 @@ New and updated tests to include:
 - Spec 4: added monotonic per-key sequence guard in `sessionChatItems` so out-of-order overlapping polls cannot overwrite a newer cache entry or refresh its 30s TTL.
 - Spec 5: added `Source:` line citation updates for `docs/guide/threads.md` and `docs/guide/sudo.md`.
 - Validation: added tests for remote cached `last_status` redaction, concurrent large-project read + unrelated list poll, held-lock slug/status refresh, `package.items[].thread` refresh, `Hub.chat` wrapper fields, and reverse-order transcript polls.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Per-key `seq` guard in Spec 4 over-engineers a Round 2 `Rare path:` finding | upheld | Dropped per-key `seq` guard and its test from Spec 4/Validation; recorded in Accepted Risks. |
+| intent | minor | Decision #9 omitting `peer_log` from `action: 'threads'` rows narrowed Project Lead output without noting a trade-off | upheld | Kept `peer_log` on both `action: 'threads'` and `action: 'thread'` rows, cleaned entry-by-entry with 10ms `setImmediate` yields (Decision #9, Spec 3). |
+| mechanics | blocking | Lock-free `Hub.chat` contradicts `viewer/test/app-handoff.test.js:373-381` (asserts mutation waits for transcript assembly) | upheld | Updated Validation to include `viewer/test/app-handoff.test.js` and update lines 373–381 to assert the lock-free concurrency contract. |
+| mechanics | blocking | Lean rows still carry `imported.history` (up to 2,000 × 20 KiB) and open-card arrays were cleaned synchronously without yielding | upheld | Stripped `imported.history` from lean summary cleaning (already surfaced via `hub.chat` → `recent`) and added 10ms `setImmediate` yielding inside open-card and `peer_log` loops (Decision #9, Spec 3, Validation). |
+| mechanics | blocking | Rare path: package coordinator `policy.include` checked before `hub.chat` could miss a concurrent `package_of` change before transcript read | upheld | Added `if (chat?.thread && !policy.include(chat.thread)) throw appError(404, 'thread not found')` right after `hub.chat(input.thread)` (Spec 3, Validation). |
+| mechanics | minor | Held-lock slug discovery returns `summary.slug`, but `assistant-actions.js`'s `readSnap` still lacks persisted `slug` and falls back to stale `summary.last_status` | upheld | Pass `{ ...snapshot, slug: summary.slug }` to `views.currentStatus` when `summary.slug && !snapshot.slug` (Spec 3, Validation). |
+| mechanics | minor | `Hub.chat` wrapper read a second snapshot after `chat.chat`, risking mixed `handed_off` / `handoff_op` state | upheld | Reuse the same snapshot assembled by `chat.chat` inside `Hub.chat` instead of a second `readSnapshot` call (Spec 2, Validation). |
+| mechanics | minor | Per-hub transcript `seq` map retained keys after `pruneTranscripts` | upheld | Resolved by dropping the per-key `seq` guard per Intent minor #1. |
+| mechanics | minor | Spec 5 omitted shifted `Source:` citations in `docs/guide/projects-and-tools.md:31` and `docs/guide/pull-requests.md:43` | upheld | Added both guide files to Spec 5. |
+
+### Round 4 — 2026-12-02
+
+**Lanes:** pending
+
+**Changed since Round 3:**
+- Spec 2: `Hub.chat(id)` reuses the single snapshot assembled by `chat.chat(this, id)` instead of a second `readSnapshot` call.
+- Spec 3: stripped `imported.history` from lean summary cleaning; kept `peer_log` on both `action: 'threads'` and `action: 'thread'` rows; added 10ms `setImmediate` yielding across open cards, `peer_log`, rows, and `recent`; passed `{ ...snapshot, slug: summary.slug }` to `views.currentStatus` on held-lock slug discovery; re-checked `policy.include(chat.thread)` right after `hub.chat(input.thread)`.
+- Spec 4 & Accepted Risks: removed the per-key transcript `seq` guard and moved out-of-order overlapping poll cache replacement to Accepted Risks.
+- Spec 5: added `docs/guide/projects-and-tools.md` and `docs/guide/pull-requests.md` `Source:` citation updates.
+- Validation: added `viewer/test/app-handoff.test.js` (updating lines 373–381 to the lock-free contract) and tests for `imported.history` concurrent poll, held-lock scoped `last_status`, and `chat.thread` re-authorization.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -280,3 +304,4 @@ New and updated tests to include:
 - 2026-12-02: IDEA.md confirmed; PLAN.md created with all technical defaults logged and moved straight to `ready-for-review` (no open user decisions, no overlaps with other active leads).
 - 2026-12-02: Round 1 triaged (13 upheld, 0 declined/downgraded); Spec revised for Round 2.
 - 2026-12-02: Round 2 triaged (9 upheld, 0 declined/downgraded); Spec revised for Round 3.
+- 2026-12-02: Round 3 triaged (9 upheld, 0 declined/downgraded; out-of-order transcript poll moved to Accepted Risks); Spec revised and paused at the 3-round review budget for user choice.
