@@ -936,3 +936,67 @@ test('failed restart removes auto-group entries and preserves other queued messa
     assert.deepEqual((await hub.thread(source.id)).sessions[0].queue.map(item => item.text), ['user', 'other']);
   } finally { threads.restartLead = original; }
 });
+
+test('ordinary restart drops a failed waiting auto-group entry and carries other messages', async (t) => {
+  const c = await setup(); t.after(() => close(c)); await seed(c);
+  const id = await enableAndCreate(c);
+  const queue = [{ source: 'app', auto_group: true, text: 'stale auto' }, { source: 'user', text: 'waiting user' }, { source: 'app', text: 'other app' }];
+  await edit(c, id, record => {
+    const lead = { name: `wc-${id}-lead`, role: 'lead', live: false, status: 'ended', queue };
+    record.sessions.push(lead); record.queues[lead.name] = queue;
+  });
+  const hub = new Hub({ stateDir: c.state });
+  const lead = await require('../app/threads.js').restartLead(hub, id);
+  const saved = await hub.thread(id);
+  assert.deepEqual(saved.sessions.at(-1).queue.filter(item => item.source !== 'context').map(item => item.text), ['waiting user', 'other app']);
+  assert.equal(saved.sessions.at(-1).name, lead.name);
+  assert.deepEqual(saved.sessions[0].queue, []);
+});
+
+test('real auto-group lifecycle hides queued and transcript turns in all wake modes', async (t) => {
+  const c = await setup(); t.after(() => close(c)); await seed(c);
+  await preferences(c, { project_leads: 'on' });
+  const hub = new Hub({ stateDir: c.state });
+  const pl = require('../app/project-lead.js');
+  await require('../app/boards.js').createGroup(hub, { machine: 'hub', project, name: 'Ideas' });
+  const stub = await seed(c, { stub: true, context: 'saved idea' });
+  const checkChat = async id => {
+    const response = await api(c, `/threads/${id}/chat`);
+    assert.equal(response.status, 200); assert.equal(response.body.queued, 0);
+    assert.doesNotMatch(JSON.stringify(response.body.items), /Project lead restarted|I restarted|\[wc:from app\]|auto-group reply/);
+  };
+  const addTranscript = lead => {
+    const machine = c.machine.sessions.get(lead.name);
+    const prompt = machine.submits.find(text => text.startsWith('[wc:from app]'));
+    assert.ok(prompt && prompt.includes(stub.id));
+    machine.transcript = [
+      { type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: prompt } },
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'auto-group reply' }] } },
+    ].map(JSON.stringify).join('\n');
+  };
+  // First start delivers synchronously.
+  assert.equal((await pl.requestAutoGroup(hub, stub)).mode, 'started');
+  const id = (await projectStatus(c, stub.id)).body.thread;
+  let saved = await hub.thread(id); let lead = saved.sessions.at(-1);
+  await checkChat(id); addTranscript(lead); await checkChat(id);
+  // A live, busy lead retains the prompt until its turn ends.
+  await hub.withThread(id, async () => {
+    const record = await hub.thread(id); const active = record.sessions.at(-1);
+    active.turn_active = true; active.turn_ended = false; await hub.save(record);
+  });
+  assert.equal((await pl.requestAutoGroup(hub, stub)).mode, 'live');
+  saved = await hub.thread(id); lead = saved.sessions.at(-1);
+  assert.ok(lead.queue.some(item => item.source === 'app' && item.auto_group));
+  await checkChat(id);
+  c.machine.sessions.get(lead.name).submits = [];
+  await event(c, id, lead.name, 'turn-ended');
+  addTranscript(lead); await checkChat(id);
+  // End the lead without a user decision; the silent wake has no divider.
+  await hub.withThread(id, async () => {
+    const record = await hub.thread(id); const ended = record.sessions.at(-1);
+    ended.live = false; ended.status = 'ended'; ended.queue = []; record.queues[ended.name] = []; await hub.save(record);
+  });
+  assert.equal((await pl.requestAutoGroup(hub, stub)).mode, 'restarted');
+  saved = await hub.thread(id); lead = saved.sessions.at(-1);
+  await checkChat(id); addTranscript(lead); await checkChat(id);
+});
