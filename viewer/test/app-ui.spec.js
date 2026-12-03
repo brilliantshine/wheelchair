@@ -589,6 +589,10 @@ test.describe('Threads, Projects and Agents at phone width', () => {
     const planning = await page.locator('section[data-stage="planning"]').boundingBox();
     expect(planning.y).toBeGreaterThan(idea.y);
     expect(Math.abs(planning.x - idea.x)).toBeLessThan(2);
+    await expect(page.locator('#all-projects-title')).toBeHidden();
+    const actions = await page.locator('.proj-actions').boundingBox();
+    const picker = await page.locator('.proj-picker').boundingBox();
+    expect(actions.y + actions.height).toBeLessThanOrEqual(picker.y + 1);
   });
 });
 
@@ -620,6 +624,33 @@ test.describe('Projects and Agents at desktop width', () => {
     await page.evaluate(() => { document.title = 'Release\u00a0notes'; });
     await page.waitForTimeout(200);
     expect(await page.title()).toBe('(2) Release\u00a0notes');
+    await noSideScroll(page);
+  });
+
+  test('Projects: All projects and project titles sit in line with creation buttons on desktop', async ({ page }) => {
+    await openPage(page, context, '/app/projects');
+    const allTitle = page.locator('#all-projects-title');
+    const newBtn = page.locator('#new-project-link');
+    const multiBtn = page.locator('#new-multi');
+    await expect(allTitle).toBeVisible();
+    await expect(allTitle).toHaveText('All projects');
+    await expect(page.locator('#project-head')).toBeHidden();
+    const allBox = await allTitle.boundingBox();
+    const newBox = await newBtn.boundingBox();
+    const multiBox = await multiBtn.boundingBox();
+    expect(Math.abs(allBox.y - newBox.y)).toBeLessThan(12);
+    expect(Math.abs(allBox.y - multiBox.y)).toBeLessThan(12);
+    expect(allBox.x + allBox.width).toBeLessThanOrEqual(newBox.x);
+
+    await page.locator('#side-projects .side-row', { hasText: 'proj-alpha' }).first().click();
+    await expect(allTitle).toBeHidden();
+    const projName = page.locator('#project-name');
+    await expect(projName).toBeVisible();
+    await expect(projName).toHaveText('proj-alpha');
+    const nameBox = await projName.boundingBox();
+    const newBoxAfter = await newBtn.boundingBox();
+    expect(Math.abs(nameBox.y - newBoxAfter.y)).toBeLessThan(12);
+    expect(nameBox.x + nameBox.width).toBeLessThanOrEqual(newBoxAfter.x);
     await noSideScroll(page);
   });
 

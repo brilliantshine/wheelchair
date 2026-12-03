@@ -306,7 +306,7 @@ dialog.mr-sheet::backdrop { background: #0009; }
 .mr-members { min-width: 0; overflow-wrap: anywhere; }
 
 /* Projects: a group's repos and its controls. */
-.home-main > .proj-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; margin-bottom: -16px; }
+.proj-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; margin-bottom: -16px; }
 .mr-group { min-width: 0; }
 .mr-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
 .mr-group-actions { display: flex; gap: 8px; margin-left: auto; }
