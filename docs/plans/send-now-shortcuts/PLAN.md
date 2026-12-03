@@ -1,6 +1,6 @@
 ---
 slug: send-now-shortcuts
-status: implementing
+status: verifying
 created: 2026-12-02
 ---
 
@@ -286,7 +286,7 @@ No findings (both lanes clean).
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Hub mid-turn submit flag, `min_turn_end_seq`, stale turn-end guard, and hub tests (Spec §1, §5) | `viewer/app/sessions.js`, `viewer/test/app-hub.test.js` | standard / gpt-6.1-terra | `wc-29ee2a993e74-worker` | `node --test viewer/test/app-hub.test.js`, `node --test machine/test/name-guard.test.js` | done |
 | T2 | Machine `/submit` `mid_turn`, persisted `turn_end_seq`, `agy` mid-turn config & verification, and machine tests (Spec §2, §3, §5) | `machine/service.js`, `machine/API.md`, `connectors/agy/machine.js`, `connectors/README.md`, `machine/test/service.test.js`, `machine/test/accounts.test.js`, `machine/test/agy-submit-recovery.test.js` | standard / gpt-6.1-terra | `wc-29ee2a993e74-worker-2` | `node --test machine/test/agy-submit-recovery.test.js`, `node --test machine/test/accounts.test.js`, `node --test machine/test/service.test.js`, `node --test machine/test/connectors-contract.test.js`, `node --test machine/test/name-guard.test.js` | done |
-| T3 | User guide Send now entry and script-driven `Source:` line remap (Spec §4) | `docs/guide/` | standard / gpt-6.1-terra | `wc-29ee2a993e74-worker-3` | Verify every added/updated `Source:` `file:line` in `docs/guide/` | in_progress |
+| T3 | User guide Send now entry and script-driven `Source:` line remap (Spec §4) | `docs/guide/` | standard / gpt-6.1-terra | `wc-29ee2a993e74-worker-3` | Verify every added/updated `Source:` `file:line` in `docs/guide/` | done |
 
 ## Log
 
@@ -302,3 +302,5 @@ No findings (both lanes clean).
 - 2026-12-02 — Choice: T1, `viewer/test/app-hub.test.js`: used a controlled hub machine-call response (`midTurnFixture`) to simulate a lost response and duplicate acknowledgement.
 - 2026-12-02 — T1 accepted (band: scout): merged `wc-29ee2a993e74-w1` (`fb3e0adb2`); hub mid-turn submit flag, `min_turn_end_seq`, stale turn-end guards, and 5 hub tests verified.
 - 2026-12-02 — T2 accepted (band: scout): merged `wc-29ee2a993e74-w2` (`e494e5771`); machine `/submit` `mid_turn`, persisted `turn_end_seq`, `agy` `queuedMessages: 'send-immediately'` and mid-turn verification/binding, API/connector docs, and all 5 machine test suites verified.
+- 2026-12-02 — Choice: T3, `docs/guide/threads.md`: placed the Send now question immediately after the introduction to threads for discoverability.
+- 2026-12-02 — T3 accepted (band: scout): merged `wc-29ee2a993e74-w3` (`ca6f2a2db`); Send now user guide entry added and shifted `Source:` lines remapped via difflib from merge-base `36d36010fa707ba6c8a6d412af6474cf1663c595`.
