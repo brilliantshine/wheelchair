@@ -5,6 +5,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 ## Threads
 
 - [What is a thread?](threads.md#what-is-a-thread)
+- [What does Send now do?](threads.md#what-does-send-now-do)
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
 - [What happens when a feature goes into planning?](threads.md#what-happens-when-a-feature-goes-into-planning)
 - [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app)

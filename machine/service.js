@@ -322,7 +322,7 @@ class MachineService {
     this.submitMaxRetries = options.submitMaxRetries ?? 2;
     this.idleTurnGraceMs = options.idleTurnGraceMs ?? 20_000;
     this.submitQueues = new Map(); this.submitting = new Set(); this.idleSince = new Map();
-    this.turnEndSeq = new Map(); this.pendingPastes = new Map(); this.readyChecks = new Set();
+    this.pendingPastes = new Map(); this.readyChecks = new Set();
     this.acceptedSubmits = new Map(); this.compactionWatchers = new Map();
     this.toolRuns = new Map();
     this.projectToolsBoot = crypto.randomUUID();
@@ -1317,7 +1317,7 @@ class MachineService {
   abortToolRuns(name) { for (const controller of this.toolRuns?.get(name) || []) controller.abort(); }
   clearSubmitState(name) {
     this.stopCompactionWatcher(name);
-    for (const state of [this.submitQueues, this.submitting, this.idleSince, this.turnEndSeq, this.pendingPastes, this.readyChecks, this.acceptedSubmits]) state?.delete(name);
+    for (const state of [this.submitQueues, this.submitting, this.idleSince, this.pendingPastes, this.readyChecks, this.acceptedSubmits]) state?.delete(name);
   }
   async stopFatal(session) {
     this.clearSubmitState(session.name);
@@ -1606,18 +1606,17 @@ class MachineService {
     this.submitQueues.set(name, next);
     try { return await next; } finally { if (this.submitQueues.get(name) === next) this.submitQueues.delete(name); }
   }
-  async submit(name, text, { allowStarting = false, submitId = null } = {}) {
+  async submit(name, text, { allowStarting = false, submitId = null, midTurn = false } = {}) {
     this.managed(name);
     this.submitQueues ||= new Map();
     const prev = this.submitQueues.get(name) || Promise.resolve();
-    const next = prev.catch(() => {}).then(() => this.runSubmit(name, text, { allowStarting, submitId }));
+    const next = prev.catch(() => {}).then(() => this.runSubmit(name, text, { allowStarting, submitId, midTurn }));
     this.submitQueues.set(name, next);
     try { return await next; } finally { if (this.submitQueues.get(name) === next) this.submitQueues.delete(name); }
   }
-  async runSubmit(name, text, { allowStarting, submitId }) {
+  async runSubmit(name, text, { allowStarting, submitId, midTurn = false }) {
     this.submitting ||= new Set();
     this.idleSince ||= new Map();
-    this.turnEndSeq ||= new Map();
     this.pendingPastes ||= new Map();
     this.acceptedSubmits ||= new Map();
     const session = this.managed(name), adapter = adapters[session.cli];
@@ -1629,13 +1628,15 @@ class MachineService {
     };
     assertLive();
     if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
-    if (submitId && this.acceptedSubmits.get(name)?.has(submitId)) return { ok: true, duplicate: true };
-    const recordAccepted = () => {
+    const saved = submitId && this.acceptedSubmits.get(name)?.get(submitId);
+    if (saved) return { ok: true, duplicate: true, ...(midTurn && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}) };
+    const recordAccepted = turnEndSeq => {
       if (!submitId) return;
-      if (!this.acceptedSubmits.has(name)) this.acceptedSubmits.set(name, new Set());
-      const ids = this.acceptedSubmits.get(name); ids.add(submitId);
-      if (ids.size > 20) ids.delete(ids.values().next().value);
+      if (!this.acceptedSubmits.has(name)) this.acceptedSubmits.set(name, new Map());
+      const ids = this.acceptedSubmits.get(name); ids.set(submitId, { turnEndSeq: midTurn ? turnEndSeq : null });
+      if (ids.size > 20) ids.delete(ids.keys().next().value);
     };
+    let attemptEndSeq = session.turn_end_seq || 0;
     const enter = () => {
       if (!this.tmux(['send-keys', '-t', name, 'Enter']).ok) throw Object.assign(new Error('tmux submit failed'), { status: 409 });
     };
@@ -1648,43 +1649,46 @@ class MachineService {
         throw Object.assign(new Error('tmux submit failed'), { status: 409 });
       }
       if ((this.pasteSettleMs ?? 50) > 0) { await new Promise(resolve => setTimeout(resolve, this.pasteSettleMs ?? 50)); assertLive(); }
+      attemptEndSeq = session.turn_end_seq || 0;
       try { enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; }
     };
     this.submitting.add(name); this.idleSince.delete(name);
-    const endSeqBefore = this.turnEndSeq.get(name) || 0;
     try {
       if (!adapter?.submitBaseline || !adapter?.submitCheck) {
         await pasteAndEnter(); this.pendingPastes.delete(name);
         if (adapter?.retryStartupEnter) this.retryPiStartupEnter(session);
-        recordAccepted();
-        if ((this.turnEndSeq.get(name) || 0) === endSeqBefore) { session.turn_active = true; await this.persistSessions(); }
-        return { ok: true };
+        recordAccepted(attemptEndSeq);
+        if ((session.turn_end_seq || 0) === attemptEndSeq) { session.turn_active = true; await this.persistSessions(); }
+        return midTurn ? { ok: true, turn_end_seq: attemptEndSeq } : { ok: true };
       }
-      const baseline = adapter.submitBaseline(session, this.pane(name));
+      const baseline = adapter.submitBaseline(session, this.pane(name), { midTurn });
       if (!baseline.hasPendingText) this.pendingPastes.delete(name);
       let verdict = 'inconclusive';
       for (let attempt = 0; attempt <= (this.submitMaxRetries ?? 2); attempt++) {
         if (attempt === 0) {
-          if (baseline.hasPendingText && this.pendingPastes.get(name) === text) enter();
+          if (baseline.hasPendingText && this.pendingPastes.get(name) === text) {
+            attemptEndSeq = session.turn_end_seq || 0;
+            try { enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; }
+          }
           else await pasteAndEnter();
         }
         const deadline = Date.now() + (this.submitVerifyTimeoutMs ?? 1000);
         do {
           assertLive();
-          if ((this.turnEndSeq.get(name) || 0) !== endSeqBefore) { verdict = 'accepted'; break; }
-          verdict = adapter.submitCheck(session, this.pane(name), baseline, text);
+          if (!midTurn && (session.turn_end_seq || 0) !== attemptEndSeq) { verdict = 'accepted'; break; }
+          verdict = adapter.submitCheck(session, this.pane(name), baseline, text, { midTurn });
           if (verdict === 'accepted') break;
           if (Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, Math.min(this.submitVerifyPollMs ?? 100, Math.max(0, deadline - Date.now()))));
         } while (Date.now() < deadline);
         if (verdict === 'accepted' || verdict === 'inconclusive') {
-          this.pendingPastes.delete(name); recordAccepted();
-          if ((this.turnEndSeq.get(name) || 0) === endSeqBefore) {
+          this.pendingPastes.delete(name); recordAccepted(attemptEndSeq);
+          if ((session.turn_end_seq || 0) === attemptEndSeq) {
             session.turn_active = true; session.turn_transcript_offset = baseline.transcriptSize ?? 0; await this.persistSessions();
           }
-          return { ok: true };
+          return midTurn ? { ok: true, turn_end_seq: attemptEndSeq } : { ok: true };
         }
         if (attempt < (this.submitMaxRetries ?? 2)) {
-          if (verdict === 'pending-enter') { assertLive(); enter(); }
+          if (verdict === 'pending-enter') { assertLive(); attemptEndSeq = session.turn_end_seq || 0; try { enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; } }
           else if (verdict === 'dropped') await pasteAndEnter();
         }
       }
@@ -2037,7 +2041,6 @@ class MachineService {
     }
   }
   async hook(session, event, { spooled = false } = {}) {
-    this.turnEndSeq ||= new Map();
     const current = this.managed(session);
     if (current.status === 'switching') return { ignored: true };
     const adapter = adapters[current.cli];
@@ -2059,6 +2062,7 @@ class MachineService {
         await this.emitEvent(forwarded); return { ok: true };
       }
     }
+    const turnEndSeq = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type) ? (current.turn_end_seq = (current.turn_end_seq || 0) + 1) : null;
     if (adapter.beforeTurnEvent) event = await adapter.beforeTurnEvent(this, current, event);
     if (event.transcript_path) { current.source_transcript = event.transcript_path; await this.copyTranscript(current, event.transcript_path); }
     if (event.type === 'turn-ended') {
@@ -2079,7 +2083,6 @@ class MachineService {
       }
     }
     if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type)) {
-      this.turnEndSeq.set(session, (this.turnEndSeq.get(session) || 0) + 1);
       this.idleSince?.delete(session); current.turn_active = false; await this.persistSessions();
     }
     if (event.type === 'usage-source') {
@@ -2092,7 +2095,7 @@ class MachineService {
     if (event.type === 'limit-hit') event = { ...event, limited_until: limitedUntil(current.last_reading) };
     if (event.type === 'prompt' && event.notification_type !== 'permission_prompt') return { ignored: true };
     const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, ...rest } = event;
-    const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true };
+    const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}) };
     if (event.type === 'prompt') { current.prompt_open = true; await this.persistSessions(); }
     if (spooled) return { ok: true, event: forwarded };
     await this.emitEvent(forwarded);
@@ -2899,7 +2902,7 @@ class MachineService {
         if (request.method === 'GET' && pathBits[3] === 'transcript') return send(response, 200, await this.transcript(name, url.searchParams.get('offset') || 0, url.searchParams.get('known')));
         if (request.method === 'POST' && pathBits[3] === 'switch' && pathBits.length === 4) return send(response, 202, await this.switchSession(name, await bodyOf(request)));
         if (request.method === 'POST' && pathBits[3] === 'compact' && pathBits.length === 4) return send(response, 200, await this.compact(name));
-        if (request.method === 'POST' && pathBits[3] === 'submit') { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id }); return send(response, 200, result); }
+        if (request.method === 'POST' && pathBits[3] === 'submit') { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id, midTurn: input.mid_turn === true }); return send(response, 200, result); }
         if (request.method === 'POST' && pathBits[3] === 'keys') { const input = await bodyOf(request); return send(response, 200, this.raw(name, String(input.keys || ''))); }
       }
       if (request.method === 'POST' && url.pathname === '/v1/commands/start') {
