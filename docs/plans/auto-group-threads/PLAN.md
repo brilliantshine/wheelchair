@@ -1,6 +1,6 @@
 ---
 slug: auto-group-threads
-status: ready-for-review
+status: approved
 created: 2026-12-02
 ---
 
@@ -39,6 +39,19 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 12 | Split off background Project lead auto-grouping on "Save for later" into follow-up stub "Project lead auto-grouping for Save for later" (stub card `18cdcc25-e656-4e94-b92b-0f90dd76042a`), superseding Decisions #5, #8, and #11 for this thread. | User chose "Split it off" so the settled core (New thread and Thread page Group pickers, lead auto-placement on start/open, and agent-created stub card grouping) can ship first while background Project lead placement gets its own follow-up thread. | idea-change |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A["New thread, opened stub, or lead restart"] --> B{"User picked a group or explicit Ungrouped?"}
+  B -- yes --> C["Save choice and pin group_explicit"]
+  C --> D["Skip auto-placement"]
+  B -- no --> E["Lead runs board groups on its first working turn"]
+  E --> F{"Project has groups and thread is still auto-eligible?"}
+  F -- no --> G["Leave thread as is"]
+  F -- yes --> H{"One existing group clearly fits?"}
+  H -- yes --> I["Place thread into that group (group_explicit stays false)"]
+  H -- no --> G
+```
 
 ### Mockups
 
@@ -124,12 +137,12 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
     - When `thread.board.group === null && !thread.board.group_explicit` (auto-eligible), include `<option value="auto" selected>Auto (ungrouped)</option>` alongside each project group (`value="<g.id>"`) and `<option value="none">Ungrouped</option>`, so choosing `Ungrouped` fires `change` and pins `group_explicit: true`.
     - Once a group or explicit `Ungrouped` is set (`group !== null || group_explicit === true`), show only each project group and `Ungrouped` (`value="none"`), with the current group (or `none`) selected (matching the grouped-thread state shown in `mockup-thread-desktop.html` / `mockup-thread-phone.html`).
   - On change, send `PUT /wheelchair/api/boards/items/<thread.id>` with `{ machine: thread.machine, project: thread.project, group: value === 'none' ? null : value }`. Disable while saving; on error, revert to previous value and show inline error feedback.
-  - Include `t.board` (`group`, `group_explicit`, `groups`), `groupSaving`, and `groupError` in `headSignature()`, guard `#thread-group` focus in `render()`, `flushHead()`, `setVerification()`'s post-save redraw, and `setMenuOpen(false)`'s Archive/Export confirmation redraw (when `#thread-group` is focused during `setMenuOpen(false)`, set `headDirty = true` instead of calling `renderHead()` directly, and let execution continue so `menu-open` is still removed and `aria-expanded` updated immediately), attach a `blur` handler on `#thread-group` (`if (!pointerDownInHead) setTimeout(flushHead, 0)`), and guard `fetchChat()` with `groupSaving` / `groupSeq` and `verifySaving` / `verifySeq` both at the existing early check AND immediately before `data = out` (so a `/chat` poll suspended on `/features` for package threads never overwrites a finished group or verification save).
+  - Include `t.board` (`group`, `group_explicit`, `groups`), `groupSaving`, and `groupError` in `headSignature()`, guard `#thread-group` focus in `render()`, `flushHead()`, `setVerification()`'s post-save redraw, `setMenuOpen(false)`'s Archive/Export confirmation redraw (setting `headDirty = true` without returning early before removing `menu-open` and updating `aria-expanded`), and the Export completion handler's `renderHead()` call (deferring via `headDirty = true` when `#thread-group` is focused), attach a `blur` handler on `#thread-group` (`if (!pointerDownInHead) setTimeout(flushHead, 0)`), and guard `fetchChat()` with `groupSaving` / `groupSeq` and `verifySaving` / `verifySeq` both at the existing early check AND immediately before `data = out` (so a `/chat` poll suspended on `/features` for package threads never overwrites a finished group or verification save).
 
 ### 6. Protocol, API, and user guide updates
 
 - **`protocol/app/lead.md`:**
-  - In Step 1 (Starting) and Stubs (opening a stub): on the **first turn of a lead session that receives the user's request or stub context** — including a `[wc:context restart]` turn whose payload carries `stub_summary` (and not on a role-only startup turn before the user's request or uploaded-file message arrives) — run `node <root>/viewer/app/wc.js board groups`. If `can_auto_place` is true and one existing group clearly fits, run `node <root>/viewer/app/wc.js board place <group>`. If there are no groups, none clearly fits, or `can_auto_place` is false, leave it as is and never create a new group. Placement is independent of posting a `title` card (for stubs, keep the existing rule that a stub's lead only renames when the stub's title no longer fits). Because `can_auto_place` is enforced by the hub, running this check on a restarted stub session is a safe no-op if already placed or explicitly Ungrouped (and catches a stub whose earlier launch failed before placement).
+  - In Step 1 (Starting) and Stubs (opening a stub): on **every lead session's first working turn** — the first turn that receives the user's request, stub context, or `[wc:context restart]` / `[wc:context import]` carrying work context (and never on a role-only startup turn before the user's request or uploaded-file message arrives) — run `node <root>/viewer/app/wc.js board groups`. If `can_auto_place` is true and one existing group clearly fits, run `node <root>/viewer/app/wc.js board place <group>`. If there are no groups, none clearly fits, or `can_auto_place` is false, leave it as is and never create a new group. Placement is independent of posting a `title` card (for stubs, keep the existing rule that a stub's lead only renames when the stub's title no longer fits). Because `can_auto_place` is enforced by the hub, running this check on a restarted session is a safe no-op if the thread is already placed or explicitly Ungrouped, and catches threads whose earlier lead ended before placing them.
   - In Stubs: before posting a new `stub` card (without `adds_to`), run `wc.js board groups` and set `"group"` on the `stub` card if an existing group clearly fits.
 - **`protocol/app/cards.md`:** list `node <root>/viewer/app/wc.js board <groups|place> ...` in "The commands, in one place".
 - **`protocol/app/cards-lead.md`:** document the optional `group` field on `stub` cards and the `adds_to` refusal.
@@ -152,11 +165,11 @@ Targeted suites covering every area this Spec touches (per `CONTRIBUTING.md` and
 
 ```bash
 node --test viewer/test/project-board.test.js viewer/test/project-lead.test.js viewer/test/app-chat.test.js viewer/test/app-new-thread.test.js viewer/test/app-new-stub.test.js viewer/test/app-hub.test.js viewer/test/wc-cli.test.js viewer/test/protocol-rules.test.js
-bash machine/test/run.sh
+bash machine/test/run.sh machine/test/board-relay.test.js machine/test/project-lead.test.js
 npm --prefix viewer run test:browser -- app-new-thread.spec.js app-thread-header-menu.spec.js app-project-board.spec.js
 ```
 
-Include regression tests covering: explicit Ungrouped surviving stub open, Auto "Save for later" staying auto-eligible both with and without attachments, `project-lead` `board-move` (`--group none` setting `group_explicit: true`) and `save-idea` explicitly comparing omitted `--group` (`group_explicit: false`) against `--group none` (`group_explicit: true`), and Verification save preserving `#thread-group` focus. Also review the rendered markdown for the edited `protocol/app/*.md` files and confirm each stage still produces the input the next stage expects (per `CONTRIBUTING.md`).
+Include regression tests covering: explicit Ungrouped surviving stub open, Auto "Save for later" staying auto-eligible both with and without attachments, `project-lead` `board-move` (`--group none` setting `group_explicit: true`) and `save-idea` explicitly comparing omitted `--group` (`group_explicit: false`) against `--group none` (`group_explicit: true`), Verification save and Export completion preserving `#thread-group` focus (with the phone menu closing cleanly), and the machine `/v1/agent/board` relay in `machine/test/board-relay.test.js`. Also review the rendered markdown for the edited `protocol/app/*.md` files and confirm each stage still produces the input the next stage expects (per `CONTRIBUTING.md`).
 
 ## Accepted Risks
 
@@ -323,10 +336,18 @@ Include regression tests covering: explicit Ungrouped surviving stub open, Auto 
 
 ### Round 9
 
+- **Lanes:** claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes
 - **Changed since Round 8:**
   - Simplified `boards.moveItems` by removing `source` (every `moveItems` call that includes `group` sets `group_explicit: true`), and had `project-lead save-idea` omit `group` from its move when `input.group === undefined` (§1, §3).
   - Simplified `protocol/app/lead.md` placement rule so it runs on the first turn of a lead session receiving the user's request or `[wc:context restart]` with `stub_summary` (decoupled from `title` card, hub-enforced `can_auto_place` makes restarts idempotent) and added the `board-move`/`save-idea` `--group none` clause to `protocol/app/project-lead.md` (§6).
   - Clarified `setMenuOpen(false)` menu-close state update when `#thread-group` is focused (§5) and tightened the `project-lead.test.js` `--group` omission vs `none` assertion note (Validation commands).
+
+| # | Lens | Severity | Finding | Verdict | Resolution |
+|---|---|---|---|---|---|
+| R9-1 | intent | minor | Scoping restart placement specifically to `stub_summary` creates an asymmetry between stub-origin and ordinary threads; simpler to run on every lead session's first working turn (restarts included). | upheld | Unified §6 (`protocol/app/lead.md`) to run on every lead session's first working turn (user request, stub context, or `[wc:context restart]`/`[wc:context import]` with work context), gated by `can_auto_place`. |
+| R9-2 | mechanics | minor | Export completion handler in `viewer/pages/thread.js:489` calls `renderHead()` unconditionally and can close a focused `#thread-group`. | upheld | Added Export completion handler's `renderHead()` to the `#thread-group` focus guard in §5 and regression test note. |
+| R9-3 | mechanics | minor | Ordinary thread whose first lead died before placing gets its request in `recent_messages` without `stub_summary` on restart. | upheld | Resolved by the same §6 unification (every lead session's first working turn, restarts included). |
+| R9-4 | mechanics | minor | `bash machine/test/run.sh` with no arguments runs the whole machine suite instead of targeting the board relay test. | upheld | Scoped Validation commands to `bash machine/test/run.sh machine/test/board-relay.test.js machine/test/project-lead.test.js`. |
 
 ## Prior Work
 
@@ -352,3 +373,4 @@ Include regression tests covering: explicit Ungrouped surviving stub open, Auto 
 - 2026-12-02: Collin chose "Split it off". Posted follow-up stub card `18cdcc25-e656-4e94-b92b-0f90dd76042a`, updated `IDEA.md` and `PLAN.md` (Decision #12, `source: idea-change`), and launching Round 7 on the tightened Spec.
 - 2026-12-02: Triaged Round 7 (6 upheld, 1 declined). Updated `project-lead-actions.js` `source` rule, `lead.md` `[wc:context restart]` stub-open note, `thread.js` menu/verify guards, and validation commands; launching Round 8.
 - 2026-12-02: Triaged Round 8 (6 upheld). Simplified `moveItems` (dropped `source`, lane-only omit in `save-idea`), decoupled placement from `title` card and made `[wc:context restart]` check idempotent via `can_auto_place`, added `project-lead.md` table note, clarified `setMenuOpen(false)`, and tightened test note; launching Round 9.
+- 2026-12-02: Round 9 clean (0 blocking, 0 major; 4 minor upheld and fixed). Added Spec Mermaid diagram, set `status: approved`, ran Ready check, and posted `approval` card.
