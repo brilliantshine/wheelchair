@@ -139,3 +139,168 @@ test('phone filter strip contains its horizontal scrolling', async ({ page }) =>
   expect(await strip.evaluate(n => n.scrollLeft)).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+// Each scenario gets its own board so browser projects and tests can run concurrently.
+const { api } = require('./helpers/app.js');
+async function seeded(page, name, phone = false) {
+  const project = '/tmp/qm-' + name;
+  const first = await ctx.make({ project, title: 'Amber needle' });
+  const second = await ctx.make({ project, title: 'Blue companion' });
+  await ctx.patch(second.id, t => { t.stub = true; t.sessions = []; });
+  const group = (await api(ctx, '/boards/groups', { method: 'POST', body: { machine: 'hub', project, name: 'Orchid team' } })).body.group;
+  for (const [item, placement] of [[first, { lane: 'someday', group: group.id }], [second, { lane: 'active', group: null }]]) {
+    expect((await api(ctx, '/boards/items/' + item.id, { method: 'PUT', body: { machine: 'hub', project, ...placement } })).status).toBe(200);
+  }
+  if (phone) await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, ctx);
+  await page.goto(`${ctx.server.url}/app/projects?machine=hub&project=${encodeURIComponent(project)}&tab=board`);
+  await expect(page.locator('.board-card')).toHaveCount(2);
+  return { first, second, group };
+}
+const card = (page, id) => page.locator(`.board-card:not(.board-drag-ghost)[data-item-id="${id}"]`);
+const column = (page, id) => page.locator(`.board-lane[data-col-id="${id}"]`);
+async function dragStart(page, source, target) {
+  await source.scrollIntoViewIfNeeded();
+  const a = await source.boundingBox(); const b = await target.boundingBox();
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, b.y + 15, { steps: 5 });
+}
+async function hold(page, target) {
+  await target.scrollIntoViewIfNeeded(); const box = await target.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
+  await page.waitForTimeout(460); await page.mouse.up();
+}
+async function loadedReload(page) { await page.reload(); await expect(page.locator('.board-card')).toHaveCount(2); }
+
+test('search matches all displayed fields, counts, filters and clear', async ({ page }) => {
+  const { first, second } = await seeded(page, 'search');
+  const search = page.getByLabel('Search threads');
+  await search.pressSequentially('nEeDlE'); await expect(card(page, first.id)).toHaveCount(1); await expect(card(page, second.id)).toHaveCount(0);
+  await expect(page.locator('.board-count')).toHaveText(['0', '0', '0', '1']);
+  await expect(page.getByText('No matching threads')).toHaveCount(3);
+  await expect(page.getByRole('button', { name: 'Orchid team (1)' })).toBeVisible();
+  for (const [query, id] of [['rChId', first.id], ['groupED', second.id], ['MeDaY', first.id], ['saved FOR later', second.id]]) {
+    await search.fill(query); await expect(page.locator('.board-card')).toHaveCount(1); await expect(card(page, id)).toHaveCount(1);
+  }
+  await search.fill(''); await expect(page.getByText('No threads', { exact: true })).toHaveCount(2);
+  await page.getByRole('button', { name: 'Orchid team (1)' }).click(); await search.fill('blue'); await expect(page.locator('.board-card')).toHaveCount(0);
+  await search.fill('someday'); await expect(card(page, first.id)).toHaveCount(1);
+  await page.getByRole('button', { name: 'All', exact: true }).click(); await page.getByLabel('Clear search').click();
+  await expect(search).toHaveValue(''); await expect(search).toBeFocused(); await expect(page.locator('.board-card')).toHaveCount(2);
+});
+
+test('search matches every lane and status label', async ({ page }) => {
+  const { first } = await seeded(page, 'search-labels'); const search = page.getByLabel('Search threads');
+  const stage = await card(page, first.id).locator('.board-pill').first().textContent();
+  await search.fill(stage); await expect(card(page, first.id)).toHaveCount(1); await search.fill('');
+  for (const [lane, label] of [['active', 'AcTiVe'], ['up_next', 'Up NeXt'], ['backlog', 'BaCkLoG'], ['someday', 'SoMeDaY']]) {
+    await page.getByLabel('Move Amber needle to lane').selectOption(lane);
+    await expect(card(page, first.id)).toHaveAttribute('data-col-id', lane);
+    await search.fill(label); await expect(card(page, first.id)).toHaveCount(1); await search.fill('');
+  }
+  await ctx.post(first.id, { kind: 'question', fits: 'Planning', question: 'Which?', options: [{ id: 'a', label: 'A', consequence: 'First' }, { id: 'b', label: 'B', consequence: 'Second' }], leaning: 'a', why: 'First is simpler.' });
+  await page.evaluate(() => window.WCProjectBoard.refresh()); await expect(card(page, first.id).locator('.board-pill').first()).toHaveText('Needs you');
+  await search.fill('nEeDs YoU'); await expect(card(page, first.id)).toHaveCount(1);
+});
+
+test('poll preserves search selection and search preserves dirty forms', async ({ page }) => {
+  await seeded(page, 'forms'); const search = page.getByLabel('Search threads');
+  await page.getByRole('button', { name: '+ New group' }).click(); await page.getByLabel('New group name').fill('Draft');
+  await search.fill('needle'); await search.evaluate(n => n.setSelectionRange(1, 4));
+  await page.evaluate(() => window.WCProjectBoard.refresh());
+  await expect(search).toBeFocused(); await expect(search).toHaveValue('needle');
+  expect(await search.evaluate(n => [n.selectionStart, n.selectionEnd])).toEqual([1, 4]);
+  await expect(page.getByLabel('New group name')).toHaveValue('Draft'); await page.getByLabel('Clear search').click();
+  await expect(page.getByLabel('New group name')).toHaveValue('Draft'); await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Manage groups' }).click(); await page.getByLabel('Rename Orchid team').fill('Renamed');
+  await search.fill('amber'); await page.getByLabel('Clear search').click(); await expect(page.getByLabel('Rename Orchid team')).toHaveValue('Renamed');
+  await page.locator('.board-rename').getByRole('button', { name: 'Save' }).click(); await expect(page.getByLabel('Rename Renamed')).toBeVisible();
+});
+
+test('quick manage resets filters and switches compact cards and hints', async ({ page }) => {
+  const { first } = await seeded(page, 'toggle');
+  await page.getByRole('button', { name: 'Ungrouped (1)' }).click(); await page.getByRole('button', { name: 'Manage groups' }).click();
+  await page.getByRole('button', { name: 'Quick manage' }).click();
+  await expect(page.locator('.board-manage-panel, .board-filters, .board-foot')).toHaveCount(0);
+  await expect(page.locator('.quick-manage')).toHaveCount(1); await expect(page.locator('.board-qm-hint')).toHaveText('Drag a thread to another lane to move it.');
+  await expect(page.locator('.board-card')).toHaveCount(2); await expect(card(page, first.id).locator('.board-pill')).toHaveCount(1);
+  await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'someday');
+  await page.getByRole('button', { name: 'By topic' }).click(); await expect(page.locator('.board-qm-hint')).toHaveText('Drag a thread to another group to move it.');
+  await page.getByRole('button', { name: 'Quick manage' }).click(); await expect(page.locator('.board-filters')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true'); await expect(page.locator('.board-foot')).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test.describe('quick manage gestures', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('desktop drag persists both placement dimensions and cancels safely', async ({ page }) => {
+    const { first, group } = await seeded(page, 'desktop'); let puts = 0;
+    await page.route('**/api/boards/items/*', async route => { if (route.request().method() === 'PUT') puts++; await route.continue(); });
+    await page.getByRole('button', { name: 'By topic' }).click(); await page.getByRole('button', { name: 'Quick manage' }).click();
+    await dragStart(page, card(page, first.id), column(page, 'none'));
+    await expect(card(page, first.id)).toHaveClass(/dragging/); await expect(page.locator('.board-drag-ghost')).toBeVisible();
+    await expect(column(page, 'none')).toHaveClass(/drop-target/); await expect(page.locator('.board-drop-cue')).toHaveText('Drop here to move to Ungrouped');
+    await page.evaluate(() => window.WCProjectBoard.refresh()); await expect(page.locator('.board-drag-ghost')).toBeVisible(); await page.mouse.up();
+    await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'none'); await expect.poll(() => puts).toBe(1);
+    await loadedReload(page); await page.getByRole('button', { name: 'By topic' }).click(); await page.getByRole('button', { name: 'Quick manage' }).click();
+    await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'none'); await dragStart(page, card(page, first.id), column(page, group.id)); await page.mouse.up();
+    await expect(card(page, first.id)).toHaveAttribute('data-col-id', group.id); await expect.poll(() => puts).toBe(2);
+    await page.getByRole('button', { name: 'By priority' }).click(); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'someday');
+    await dragStart(page, card(page, first.id), column(page, 'backlog')); await page.mouse.up(); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'backlog'); await expect.poll(() => puts).toBe(3);
+    await loadedReload(page); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'backlog');
+    await page.getByRole('button', { name: 'By topic' }).click(); await expect(card(page, first.id)).toHaveAttribute('data-col-id', group.id);
+    await page.getByRole('button', { name: 'Quick manage' }).click(); await dragStart(page, card(page, first.id), column(page, group.id)); await page.mouse.up();
+    await dragStart(page, card(page, first.id), column(page, 'none')); await page.keyboard.press('Escape'); await page.mouse.up(); await expect(page.locator('.board-drag-ghost')).toHaveCount(0); expect(puts).toBe(3);
+  });
+  test('pending move locks normal controls and failed move rolls back', async ({ page }) => {
+    const { first } = await seeded(page, 'failure'); let release; let fail = false;
+    await page.route('**/api/boards/items/*', async route => {
+      if (route.request().method() !== 'PUT') return route.continue();
+      if (fail) { fail = false; return route.fulfill({ status: 500, body: 'failure' }); }
+      if (!release) await new Promise(resolve => { release = resolve; });
+      await route.continue();
+    });
+    await page.getByRole('button', { name: 'Quick manage' }).click(); await dragStart(page, card(page, first.id), column(page, 'backlog')); await page.mouse.up();
+    await expect(card(page, first.id)).toHaveClass(/saving/); await page.getByRole('button', { name: 'Quick manage' }).click();
+    await expect(card(page, first.id).locator('select')).toHaveCount(2); await expect(card(page, first.id).locator('select').first()).toBeDisabled(); await expect(card(page, first.id).locator('select').last()).toBeDisabled();
+    release(); await expect(card(page, first.id).locator('select').first()).toBeEnabled();
+    fail = true; await page.getByRole('button', { name: 'Quick manage' }).click(); await dragStart(page, card(page, first.id), column(page, 'active')); await page.mouse.up();
+    await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'backlog'); await expect(page.locator('.board-error')).toBeVisible();
+    await dragStart(page, card(page, first.id), column(page, 'active')); await page.mouse.up(); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'active'); await expect(page.locator('.board-error')).toHaveCount(0);
+  });
+  test('phone search expansion is transient', async ({ page }) => {
+    await seeded(page, 'phone-search', true); const someday = page.getByRole('button', { name: 'Someday', exact: true }); const active = page.getByRole('button', { name: 'Active', exact: true });
+    await expect(someday).toHaveAttribute('aria-expanded', 'false'); await page.getByLabel('Search threads').fill('needle');
+    await expect(someday).toHaveAttribute('aria-expanded', 'true'); await expect(active).toHaveAttribute('aria-expanded', 'false');
+    await someday.click(); await expect(someday).toHaveAttribute('aria-expanded', 'false'); await page.getByLabel('Clear search').click();
+    await expect(someday).toHaveAttribute('aria-expanded', 'false'); await expect(active).toHaveAttribute('aria-expanded', 'true');
+  });
+  test('phone pick bar cancels by tap and Escape without saving', async ({ page }) => {
+    const { second } = await seeded(page, 'phone-cancel', true); let puts = 0;
+    await page.route('**/api/boards/items/*', async route => { if (route.request().method() === 'PUT') puts++; await route.continue(); });
+    await page.getByRole('button', { name: 'Quick manage' }).click(); await hold(page, card(page, second.id));
+    await expect(page.locator('.board-picked-bar')).toContainText('Blue companion'); await expect(page.locator('.board-picked-bar .board-pill')).toHaveCount(1);
+    await expect(page.locator('.board-picked-cue')).toHaveText('Tap to cancel · Hold a lane to place'); await expect(card(page, second.id)).toHaveCount(0);
+    await expect(column(page, 'active').locator('.board-count')).toHaveText('0'); await expect(page.locator('.board-place-badge')).toHaveCount(4);
+    await expect(page.locator('.board-qm-hint')).toHaveText('Hold a lane to place the selected card there.');
+    await page.locator('.board-picked-card').click(); await expect(card(page, second.id)).toHaveCount(1); await expect(column(page, 'active').locator('.board-count')).toHaveText('1');
+    await hold(page, card(page, second.id)); await page.keyboard.press('Escape'); await expect(page.locator('.board-picked-bar')).toHaveCount(0); await expect(card(page, second.id)).toHaveCount(1); expect(puts).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+  test('phone hold places in both modes, supports chevrons and tears down at breakpoint', async ({ page }) => {
+    const { first, second, group } = await seeded(page, 'phone-place', true); let puts = 0;
+    await page.route('**/api/boards/items/*', async route => { if (route.request().method() === 'PUT') puts++; await route.continue(); });
+    await page.getByRole('button', { name: 'By topic' }).click(); await page.getByRole('button', { name: 'Quick manage' }).click();
+    await hold(page, card(page, first.id)); await column(page, 'none').locator('.board-chevron').click(); await expect(page.locator('.board-picked-bar')).toBeVisible();
+    await hold(page, card(page, second.id)); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'none'); await expect.poll(() => puts).toBe(1);
+    await loadedReload(page); await page.getByRole('button', { name: 'By topic' }).click(); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'none');
+    await page.getByRole('button', { name: 'Quick manage' }).click(); await hold(page, card(page, first.id)); await hold(page, column(page, 'none').locator('.board-lane-head')); await expect(page.locator('.board-picked-bar')).toHaveCount(0); expect(puts).toBe(1);
+    await hold(page, card(page, first.id)); await hold(page, column(page, group.id).locator('.board-lane-head')); await expect.poll(() => puts).toBe(2);
+    await page.getByRole('button', { name: 'By priority' }).click(); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'someday');
+    await page.getByRole('button', { name: 'Someday', exact: true }).click(); await hold(page, card(page, first.id)); await hold(page, card(page, second.id));
+    await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'active'); await expect.poll(() => puts).toBe(3);
+    await loadedReload(page); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'active'); await page.getByRole('button', { name: 'By topic' }).click(); await expect(card(page, first.id)).toHaveAttribute('data-col-id', group.id);
+    await page.getByRole('button', { name: 'Quick manage' }).click(); await hold(page, card(page, first.id)); await page.setViewportSize({ width: 800, height: 800 });
+    await expect(page.locator('.board-picked-bar')).toHaveCount(0); await expect(card(page, first.id)).toHaveCount(1);
+  });
+});
