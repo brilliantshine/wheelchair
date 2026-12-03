@@ -50,6 +50,7 @@ Rules for every card:
 | `approval` | yes | lead | yes |
 | `progress` | yes | sub-lead, lead | yes |
 | `needs` | yes | lead | no |
+| `post_verify` | yes | lead | no |
 | `done` | yes | lead | no |
 | `package_done` | yes | lead | no |
 | `check` | yes | lead | no |
@@ -243,6 +244,7 @@ The press forms, in full:
 - `[card <id>] answered: <text>`, their own words in a question card's box
 - `[card <id>] removed: <bullet text>`
 - `[card <id>] talk about: <finding>`
+- `[card <id>] skipped post-verification`
 - `[card <id>] fix what the check found` and `[card <id>] leave it`
 - `[card <id>] start building`
 - `[card <id>] start thread about: <text>`

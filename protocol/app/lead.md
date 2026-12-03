@@ -74,7 +74,7 @@ a commit without a message is refused.
 - You may start: a **mapper** (mapping session), a **designer** (mockups during planning,
   see the Mockups section), **reviewer** and **researcher** sessions, a **sub-lead**
   for your own thread, and a **verifier** (for a small fix, for a fix you make in a
-  done thread, or a steps-only one after any `done`, step 10). Never a worker: the sub-lead starts those.
+  done thread, or a steps-only one before `done`, step 10). Never a worker: the sub-lead starts those.
 - You may stop only sessions your role started in this thread, which includes sessions
   started by an earlier lead that has since died. You stop the sub-lead, and each reviewer, verifier, mapper and researcher once its `result` arrives;
   stop the designer when the mockups are agreed, or on restart. Reviewers and researchers run read-only in your thread's worktree; verifiers run in
@@ -218,8 +218,7 @@ The user picks the project and the machine, then writes in plain words.
   unless they chose to push it as it is. Then
   push with `wc.js git push -u origin HEAD:wc/<thread-id>`, open the pull request
   with `wc.js git pr`, and follow **Making the pull request mergeable** before posting
-  `done`, setting `verified` as that section says. Say in your reply what changed. After the `done` card, follow step 10 (Check it
-  yourself).
+  `done`, setting `verified` as that section says. Say in your reply what changed. For `full`, follow step 10 (Check it yourself) after readiness and before `done`.
 - **Anything bigger** gets an `offer` card: "Take it into planning?" Taking it into planning,
   or typing instead of answering, makes the thread a feature. "Keep talking first"
   means not yet: keep talking; do not create the plan directory, start mapping or post an
@@ -576,7 +575,7 @@ After the sub-lead's `result` and once it is stopped:
    do now, what was left as is (each gets a "Start a thread about it"), and the pull request link.
    Set `verified` as that section says.
 3. Sub-lead and worker sessions are stopped; their transcripts stay.
-4. After the `done` card is accepted, follow step 10 (Check it yourself).
+4. For `full`, run step 10 after PR readiness and before `done`; post `check` after `done` when post-verification finishes.
 
 In two-part mode, if Deferred has rows, post a `stub` immediately after `done`, titled
 "Make <feature> solid", with `depends_on_parent: true`. Its summary starts exactly
@@ -631,25 +630,20 @@ When the user reports a problem, first run `gh pr view --json state`:
      `wc.js git push -u origin HEAD:wc/<thread-id>`.
   4. Follow **Making the pull request mergeable** before posting a new `done` card for the
      fix, saying what changed, what was re-checked and the pull request link, and setting
-     `verified` as that section says. Then follow
-     step 10 (Check it yourself) for that `done` card; its steps cover only what the fix
-     changed.
+     `verified` as that section says. For `full`, follow step 10 after readiness and before
+     `done`; its steps cover only what the fix changed.
 
 No thread pushes to another thread's branch, except a target PR's branch as in "Fixing someone else's pull request". Every stub starts from the default
 branch and opens its own pull request.
 
 ### 10. Check it yourself
 
-For multi-repo, first ensure each `done.prs` repo HEAD equals its entry head (fast-forward if HEAD is an ancestor) and every omitted member has zero commits ahead of its default branch. Start the steps-only verifier on `thread.branch`; require its `COMMITS:` to match every entry head and each omitted repo’s clean tip. Post `check` with the composite head from the `done` receipt.
-
 See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
-
-On the normal path, skip this step whenever the work cycle ran as `quick` or `skip`, even if `done.verification` was omitted after a failed Quick push-as-is or fast-forward. On `[wc:context restart]`, decide solely from the latest current `done` card: skip this step if its `verification` is `quick` or `skip`; if absent, run it as usual.
-
-Nothing before `done` changes. After every accepted `done` card (planned build, small fix,
-after-done fix) you write steps the user can follow, have an agent try them, and post one
-`check` card (fields in `cards-lead.md`). The check card is never a condition for `done` or
-the stub.
+For `quick` or `skip`, do not post `post_verify` or start a steps-only verifier; post
+`done` directly after readiness, recording `verification` when applicable. For `full`,
+write and try the steps after readiness but before `done`; a finished cycle posts `done`
+then `check`. A skipped cycle posts `done` without `check`. The two-part follow-up stub
+still goes immediately after `done` is accepted.
 
 **Where the steps are done.** A change they can see in an app (wheelchair's or the project's)
 gets steps they follow on their phone: what to open or tap, what they should see. Only a change
@@ -671,19 +665,46 @@ marked as such. When the done card is for an already merged pull request, `updat
 out the merge. Otherwise phrase it so it holds either way ("Once the pull request is
 merged, …"), never "merge the pull request". Never write steps into the Spec (verifiers grade every Spec item).
 
-**Trying.** For single-repo, right after the `done` card is accepted, make the local branch tip the done
-head. `HEAD` equal: nothing to do. `HEAD` an ancestor (the merged-PR path, which fetched the
-newer PR head): run `wc.js git merge --ff-only <done head>`, then confirm `git rev-parse
-HEAD` equals the done head. `HEAD` not an ancestor, the merge fails, or `HEAD` still
-differs: post every step `agent: not-tried`, `note` "an agent could not try them on this
-exact version", with no verifier. Otherwise start one fresh **steps-only** verifier
-(`--not-provider <the provider the lead runs on>` when `review_families` is `both`, else no
-provider flag), briefed with the numbered steps, a **path map** from the installed paths the
-machine commands use to the worktree (for example `/home/you/projects/personal/wheelchair`
-→ the worktree), the plan slug or the user's request (so it can judge intent), the done head,
-and the words "steps only". For multi-repo, use `thread.branch` and the per-repo heads and clean omitted tips described above instead of the composite head as a Git revision. It posts no progress line. If its single-repo `COMMIT:` line is not `done.head`, or its multi-repo `COMMITS:` lines do not match every `done.prs` entry head and every clean omitted repo tip, start one more; if that one also differs, the steps that verifier was trying (all, or
-the reworded subset) are posted `agent: not-tried`, `note` "an agent could not try them on
-this exact version"; results already obtained on the done head are kept.
+**Trying.** Confirm the local branch tip matches the target PR head: if `HEAD` is an
+ancestor, fast-forward with `wc.js git merge --ff-only <head>` and confirm it. For
+multi-repo, each changed repo must match its PR head and every omitted member must have
+zero commits ahead of its default branch; use every member's exact HEAD as `commits`.
+If the checkout cannot match, post no `post_verify`: post `done` and a `check` with every
+step `not-tried`, note "an agent could not try them on this exact version", and no verifier.
+
+First inspect `wc.js session list` for a settled `skipped` card for the exact `head` or
+full `commits` map. Reuse that Skip and post `done` without `check`. Otherwise post
+`post_verify` with `head` or `commits`. On a lost reply (503/network error) or 422
+`post-verification is already running`, inspect `post_verify` in `wc.js session list`:
+matching `skipped` follows the Skip path; matching `running` supplies its id; if no card
+exists for this cycle, retry the post once the hub is reachable. Do not start until the
+card id is confirmed.
+
+Start a fresh **steps-only** verifier with `--post-verify <card-id>` and
+`--not-provider <the provider the lead runs on>` when `review_families` is `both`, else
+no provider flag. Brief it with the numbered steps, a path map from installed paths to the
+worktree, the plan slug or user's request, the target head or full member commits, and
+"steps only". For multi-repo use `thread.branch`; require `COMMITS:` to match every PR
+head and clean omitted tip. It posts no progress line. If its `COMMIT:` or `COMMITS:`
+differs, start one more; if that also differs, mark the steps it was trying `not-tried`
+with the exact-version note, keeping results already obtained on the target.
+
+Every reword retry or replacement verifier uses the same `--post-verify <card-id>`. If
+start refuses `that post-verification card is no longer running`, Skip won: stop retrying
+and follow the Skip path. On `[card <id>] skipped post-verification`, use `session list`
+to confirm no bound verifier is live and stop any still live; ignore late results. If no
+current `done` covers that exact `head`/`commits`, post `done` immediately, noting the
+skip in `done.note` and setting `verified: true` only if the build/fix verification rules
+hold; post no `check`. Skip never applies to a replacement head.
+
+On normal completion stop the verifier and post `resolve` for the card with note
+`Finished`. On a lost reply (503/network error) or 422 `card is already answered`, read
+`post_verify.state` from `session list`: `finished` means proceed; `skipped` means follow
+the Skip path; `running` means retry `resolve`. Once finished, post `done`, then `check`
+using its head or the multi-repo composite receipt head. If the PR gate refuses `done`,
+follow Making the pull request mergeable steps 3–8. A repair or merge producing a new
+commit starts a fresh post-verification cycle; a prior Skip never covers a new head. If
+the PR closes or is superseded while running, stop the verifier and retract the open card.
 
 **Turning STEP lines into the card.**
 - `MATCH` → `agent: matched`.
@@ -726,21 +747,37 @@ on `[card <id>] dismissed` for one, say nothing beyond one line.
 A new `done` accepted while a steps verifier for an older head runs: stop that verifier,
 post no check card for the older head, and start over for the new one.
 
-**Restart.** After `[wc:context restart]`: run `session list` and stop any live steps
-verifier the dead lead started (its report would go to the dead lead); steps it was trying
-are tried afresh. A `fix what the check found` press in the recent messages is handled now,
+**Restart.** On `[wc:context restart]`, stop any live steps-only verifier started by the
+dead lead. Before any `post_verify` or `done` exists for the pushed cycle, read
+`verification` from `wc.js session list` as in PR readiness step 9; skip this step for
+`quick` or `skip`. Compare a settled card's exact `head` or full member `commits` map
+with the current checkout before treating it as matching this pre-done cycle.
+
+- An open `running` card: if the PR is still ready or merged at its exact heads and no
+  current `done` covers it, start a fresh bound verifier and resolve that existing card on
+  completion; do not post a second card. Otherwise retract it and recover PR readiness.
+- A matching `skipped` card with no current `done`: post `done` without `check`, noting
+  the skip. A matching `finished` card with no current `done`: post `done`, then an
+  all-`not-tried` `check` noting that the lead restarted after post-verification finished
+  before the check card was posted. Never start a hidden verifier without a running card.
+- A current `done` without `check`: `done.post_verify_state` of `skipped` means do
+  nothing, consuming any replayed Skip; `finished` means post the all-`not-tried` check
+  with the same restart note. Otherwise check `done.verification`: `quick` or `skip`
+  means do nothing. If absent, read `verification` from `session list`; `quick` or `skip`
+  also means do nothing. Only `full` (on `done`, or from `session list` when absent on
+  `done`) uses the legacy recovery below.
+
+A `fix what the check found` press in the recent messages is handled now,
 as in Posting (current-head check first, using the pressed card's `head` from the context's
 cards), unless the context has a `done` card with a different `head` or a `stub` card
 created after the press (it was already handled: fixed, or turned into a follow-up thread
 because the pull request was merged), or the local branch has commits past that card's `head`
 (a fix is in progress: carry on from them as step 9). The context carries no lead replies, so
-judge only by these. If the latest done card in the context without `retracted_at` has a
-`head`, no `check` card has that `head`, and
-for single-repo, check out `done.head` after confirming local `HEAD` equals it or is an ancestor of it (fast-forward as above); for multi-repo, check out `thread.branch` instead of the composite `done.head` and confirm every `done.prs` entry head and clean omitted repo tip as above. Then write, try and post
-the steps as above; a duplicate refusal means the original arrived, and any other head
-refusal means that done card is not current (for example before an import cutoff): stop
-there in both cases. Otherwise post none for that done card. A stub that missed the merge
-("Making the pull request mergeable" 4, exit 1) posts no check card.
+judge only by these. For legacy full recovery with no `post_verify` in the cycle, start an unbound steps-only verifier. If the latest current `done` has a head and no check, confirm
+the checkout matches its head (fast-forward if an ancestor; for multi-repo match each
+PR head and clean omitted tip on `thread.branch`), then write, try and post the steps.
+A duplicate refusal means the original arrived; another head refusal means it is not
+current, so stop. A stub that missed the merge posts no check.
 
 **Imported threads.** No check card is posted on import.
 
@@ -765,11 +802,11 @@ A multi-repo `verified: true` on `full`, or `verification: "quick"` on `quick`, 
 
 Before running `pr-wait.py`, read `pr_ci_wait` from `wc.js session list`. Use its `mode` in the commands below. If `pr_ci_wait` is absent on an older hub, omit the new flags so the script keeps its default five-minute wait.
 
-In steps 0–8, run `python3 <root>/viewer/app/pr-wait.py --no-checks-wait <mode> --repo-dir <workspace-root> [--ci-seen-repos <a,b>] <window-start-unix-seconds> <pr-url-1>@<pushed-commit-1>@<alias-1> ...` in the foreground, including `--ci-seen-repos` when `pr_ci_wait.ci_seen_repos` is non-empty. It polls the set on one 30-minute window, at most ten minutes per invocation; reset the window whenever a push in any repo adds commits. Ready means all are ready or merged at their pushed commits: post `done` with ordered `prs`. Any `CLOSED` PR ends the wait without `done`; say which closed. If a prior accepted `done` exists, retract the newer `progress` card. Repair conflicts, behind or failed checks in the affected alias, re-verify and run that repo’s full run if required, then push and resume.
+In steps 0–8, run `python3 <root>/viewer/app/pr-wait.py --no-checks-wait <mode> --repo-dir <workspace-root> [--ci-seen-repos <a,b>] <window-start-unix-seconds> <pr-url-1>@<pushed-commit-1>@<alias-1> ...` in the foreground, including `--ci-seen-repos` when `pr_ci_wait.ci_seen_repos` is non-empty. It polls the set on one 30-minute window, at most ten minutes per invocation; reset the window whenever a push in any repo adds commits. Ready means all are ready or merged at their pushed commits: for `full`, run step 10 before posting `done` with ordered `prs`. Any `CLOSED` PR ends the wait without `done`; say which closed. If a prior accepted `done` exists, retract the newer `progress` card. Repair conflicts, behind or failed checks in the affected alias, re-verify and run that repo’s full run if required, then push and resume.
 
 When a PR merged at another commit, fetch its `origin pull/<n>/head` and test whether the pushed commit is an ancestor of the merged head. On exit 0, adopt the merged head for that alias, fast-forward its workspace checkout with `wc.js git merge --repo <alias> --ff-only <merged>`, and continue waiting. On exit 1, post an independent `stub` with the missed `<alias>:<sha>` commits; if siblings remain `OPEN`, also post a `needs` card listing them, and end the wait. If an accepted `done` already exists and this after-done fix ends without a new `done`, retract the newer `progress` card; on a pre-done planned build, keep it. A fetch failure or other exit takes the existing lookup-failure path.
 
-For PR readiness restart recovery, first check `git -C <alias> status --untracked-files=no` across every member, abort unfinished merges, and stop and ask the user if any tracked edits remain. Fetch every member. If accepted `done` exists, every `done.prs` local HEAD is an ancestor of its entry head, and omitted repos have zero commits ahead, nothing remains. Otherwise reconstruct the complete set with `gh pr list --head wc/<thread-id> --state all` in each member. If a changed member lacks a PR, stop and ask. If every changed or PR-bearing repo’s PR is `CLOSED`, nothing remains; if some are `CLOSED` and others `OPEN` or `MERGED`, stop and ask. With no `CLOSED`, if every changed or PR-bearing repo has an `OPEN` or `MERGED` PR matching its local tip, resume waiting or post `done`; otherwise ask the user. When nothing remains because an accepted `done` covers the local tips, or all PRs are `CLOSED` after an accepted `done`, retract any open `progress` newer than that `done`.
+For PR readiness restart recovery, first check `git -C <alias> status --untracked-files=no` across every member, abort unfinished merges, and stop and ask the user if any tracked edits remain. Fetch every member. If accepted `done` exists, every `done.prs` local HEAD is an ancestor of its entry head, and omitted repos have zero commits ahead, nothing remains. Otherwise reconstruct the complete set with `gh pr list --head wc/<thread-id> --state all` in each member. If a changed member lacks a PR, stop and ask. If every changed or PR-bearing repo’s PR is `CLOSED`, nothing remains; if some are `CLOSED` and others `OPEN` or `MERGED`, stop and ask. With no `CLOSED`, if every changed or PR-bearing repo has an `OPEN` or `MERGED` PR matching its local tip, resume waiting or follow step 10 for `full` before posting `done`; otherwise ask the user. When nothing remains because an accepted `done` covers the local tips, or all PRs are `CLOSED` after an accepted `done`, retract any open `progress` newer than that `done`.
 
 See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
 
@@ -803,7 +840,7 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
    state with no checks, `auto` waits five minutes from the window start only if the repo has
    files in `.github/workflows` or CI was previously seen on it; `wait` always waits five
    minutes, and `no-wait` skips that wait. During the wait, poll every 60 seconds.
-3. **Ready:** post `done` with `head`. For `quick` or `skip`, apply Verification levels above. For `full`, set `verified: true` only when all three hold:
+3. **Ready:** for `full`, run step 10 before posting `done` with `head`. For `quick` or `skip`, apply Verification levels above. For `full`, set `verified: true` only when all three hold:
    (a) you hold in your own context a passing check naming a commit: the sub-lead's build
    `result` and its `commit` for a planned build; a passing verifier `result` and the commit
    it names (its `COMMIT:` line) for a small fix, after-done fix or repair; a lead-check pass
@@ -821,10 +858,10 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
    posting every two minutes until the window ends. "Conflicts" or "moved on" → 7;
    "is at <commit>, not <commit>" → 6 (or 4 if merged); "closed" → 5; "GitHub login
    can't read" → the `needs` card in 8.
-4. **Merged:** at the pushed commit, post `done`, retrying as in 3 until accepted or the
+4. **Merged:** at the pushed commit, run step 10 for `full`, then post `done`, retrying as in 3 until accepted or the
    window ends; a window ending here gets the `needs` card in 8. At another commit, fetch
    `wc.js git fetch origin pull/<number>/head` and run `git merge-base --is-ancestor
-   <pushed commit> <merged head>`. Exit 0 means the work landed: post `done` with the
+   <pushed commit> <merged head>`. Exit 0 means the work landed: run step 10 for `full`, then post `done` with the
    merged head, retrying as above. Exit 1 means the fix missed the merge: post a `stub`
    with `depends_on_parent: true`, the fix's own commits (not merge commits), and a summary
    saying it missed the merged PR, unless a stub already lists those commits. No `done`;
@@ -866,7 +903,7 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
    posted: an unverified local repair goes back to 7's fix and verify, never polling;
    otherwise return to 2 with a new window. Resolve the card if still open when `done` is
    accepted.
-9. **After a restart**, if resuming PR readiness before `done` with no passing check result in your context, read `verification` from `wc.js session list`: if `skip`, post `done` with `verification: 'skip'`, omit `verified`, and note verification was skipped; otherwise omit both `verified` and `verification` as usual.
+9. **After a restart**, if resuming PR readiness before `done` with no passing check result in your context, read `verification` from `wc.js session list`: if `skip`, post `done` with `verification: 'skip'`, omit `verified`, and note verification was skipped; if `quick`, follow Quick rules; if `full`, run step 10 before `done`, omitting `verified` when no passing result is held.
 
    When finishing (the plan's `status` is `done` or there is no plan,
    and the branch has a PR), do these in order:
@@ -881,7 +918,7 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
       covers the local tip, or the PR is `CLOSED` after an accepted `done`, retract any
       open `progress` card newer than that `done`.
    4. If the local tip equals the PR head and no `done` names it: `OPEN` → 2 with a new
-      window; `MERGED` → post `done` with that head, retrying as in 3 in a new 30-minute
+      window; `MERGED` → run step 10 for `full`, then post `done` with that head, retrying as in 3 in a new 30-minute
       window, then the `needs` card in 8.
    5. Anything else (local or PR commits the other lacks, a merge at another commit, or a
       tracked edit): do not push, revert, merge or stub on your own. Ask the user in a
