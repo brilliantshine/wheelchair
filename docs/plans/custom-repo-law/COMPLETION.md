@@ -2,7 +2,10 @@
 slug: custom-repo-law
 date: 2026-12-02
 implemented-by: standard / gpt-6.1-terra (T1, T2, T3, T4)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra
 ---
 
 # Completion Report — Custom repo law file per project
@@ -81,12 +84,37 @@ Inspected the prompt composed by `machine/service.js`'s `composeRolePrompt` comb
 
 ### 4. Test picker check (`node test-support/pick-tests.js --base bad3e2f00de8e5b7c5e3e3d1babefcb2f81c825f`)
 
-Selected all suites (covered by the pre-push full run after verifiers pass).
+Selected all suites (covered by the pre-push full run below).
+
+### 5. Pre-push full run (`bash test-support/full-run.sh` on verified commit `abb530740fef78a66298b67747ce572c692e982b`)
+
+```text
+commit abb530740fef78a66298b67747ce572c692e982b
+suite viewer-browser exit 1 seconds 787
+suite viewer-node exit 0 seconds 143
+suite machine exit 0 seconds 184
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 1 seconds 44
+suite sudo-helper exit 0 seconds 8
+```
+
+**Diagnosis and verification of non-zero suites:**
+- **`/tmp` tmpfs exhaustion (`14G / 14G`, 99% full, `ENOSPC: no space left on device`):**
+  - `install`: failed mid-run with `cp: error writing '/tmp/wheelchair-bootstrap.../node': No space left on device`. Re-run with `TMPDIR` on `/home` (`bash install/test/run.sh`) exited `0` (`217 passed, 0 failed` and `49 passed, 0 failed`).
+  - `viewer-browser` (12 of 25 failures): hit `ENOSPC` / `Page crashed` / `Target crashed` (`app-threads.spec.js:54, 1019, 1034`, `app-views.spec.js:321`, `background-rendering.spec.js:253, 450`, `project-setup.spec.js:69`, `theme-rendering.spec.js:140`, `touch.spec.js:248`, `app-picture-zoom.spec.js:379`, `app-project-board.spec.js:115`, `app-verification-options.spec.js:226`). All 12 passed when re-run on `abb530740fef78a66298b67747ce572c692e982b` with `TMPDIR` on `/home`.
+- **13 pre-existing baseline failures confirmed already on `origin/main` (`bad3e2f00de8e5b7c5e3e3d1babefcb2f81c825f`, same test, same error):**
+  - `viewer/test/app-accounts.spec.js:617, 625, 632` (6 tests across Chromium & Firefox): midnight rollover (`Expected pattern: /^Waiting for ..., about \d/`, received `"... about Thu 12:xx AM"`).
+  - `viewer/test/background-rendering.spec.js:285` (4 tests across Chromium & Firefox, 1280px & 390px): `locator('.v-group') Expected: 8, Received: 9` (`STAGES` at `bad3e2f00de8e5b7c5e3e3d1babefcb2f81c825f:viewer/pages/projects.js:8-18` already has 9 stages).
+  - `viewer/test/app-asides.spec.js:51` (Chromium): 30s timeout at `page.unrouteAll`.
+  - `viewer/test/app-hidden-tabs.spec.js:79` (Chromium): 30s timeout clicking `Aside 1 ·` (`<nav class="col-list">` intercepts pointer events).
+  - `viewer/test/app-threads.spec.js:959` (Chromium phone): `Expected pattern: /You picked Not quite/`, received `" Answered"`.
 
 ## Known gaps / residual risks
 
 - See `PLAN.md` Accepted Risks (6 rare-path items accepted during plan review rounds 3 and 5).
-- Full-suite run (`bash test-support/full-run.sh`) will run after verification passes, per `AGENTS.md` `Test picker and full run`.
+- Verification attempt 1 passed with 0 gaps and 0 rare paths accepted.
 
 ## Remediation rounds
 
