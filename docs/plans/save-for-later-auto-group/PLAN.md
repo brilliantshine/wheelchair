@@ -1,6 +1,6 @@
 ---
 slug: save-for-later-auto-group
-status: approved
+status: implementing
 created: 2026-12-03
 ---
 
