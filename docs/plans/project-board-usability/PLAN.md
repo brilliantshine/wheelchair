@@ -317,3 +317,6 @@ flowchart TD
 - 2026-12-02 — Choice: T2, viewer/test/app-project-board.spec.js: split the search assertions into two tests so every lane and status label can be exercised independently of the count and filter fixture.
 - 2026-12-02 — Choice: T2, viewer/test/app-project-board.spec.js: used real mouse pointer events for phone holds at the phone viewport, exercising the pointer handlers in both browser engines.
 - 2026-12-02 — T2 accepted (band: scout): added Chromium+Firefox browser coverage for Project Board search, poll/form focus preservation, Quick manage toggle/hints/compact cards, desktop drag-and-drop, optimistic rollback/locking/refresh deferral, and phone search/hold-to-pick/hold-to-place/breakpoint teardown (32/32 tests passing).
+- 2026-12-02 — Choice: R1, viewer/test/app-project-board.spec.js: gated the next GET /api/boards refresh and observed detachment of the pre-refresh card to prove the refresh render completed.
+- 2026-12-02 — Choice: R1, viewer/test/app-project-board.spec.js: applied the same refresh gate to successful moves before later desktop and phone gestures.
+- 2026-12-02 — R1 accepted (band: scout): eliminated the post-failure and post-move GET /api/boards refresh race in `viewer/test/app-project-board.spec.js` (`--repeat-each=10` 20/20 passed, full spec 32/32 passed across Chromium and Firefox).
