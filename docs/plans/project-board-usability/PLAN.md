@@ -15,18 +15,10 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q3: What should the search bar match?
-- **Context:** Today the board API sends each thread's title, stage, status (`needs_you`, `is_stub`), lane, and group. Stub summaries (descriptions of Saved for later ideas) are stored on the thread but not currently sent in `GET /boards`.
-- **Options:**
-  - `board-fields`: Title, group name, priority lane, and status (live substring match, no API schema change).
-  - `include-stub-summary`: Same as above, plus search inside saved-for-later stub summaries (adds summary text to `GET /boards` items).
-  - `title-only`: Thread titles only.
-- **Recommendation:** `include-stub-summary` or `board-fields` — lean `board-fields` unless Collin frequently searches saved-for-later descriptions; ask Collin directly.
-
 ### Q4: Agree the mockups
-- **Context:** Initial desktop and phone mockups are being prepared by the designer for the board with search bar and Quick manage mode.
+- **Context:** Three mockups are posted: `mockup-board-desktop-normal.html` (1280×800), `mockup-board-desktop-quick-manage.html` (1280×800), and `mockup-board-phone-quick-manage-v2.html` (390×844, updated with hold-to-pick, sticky top bar, hold-to-place, and tap-to-cancel).
 - **Options:** Agree the mockups or request revisions.
-- **Recommendation:** Review once the designer posts the mockups.
+- **Recommendation:** Agree if they match what Collin wants.
 
 ## Watch List
 
@@ -47,8 +39,20 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 6 | Turning on "Quick manage" switches cards to compact draggable rows in whichever view is active (By topic drags between groups; By priority drags between priority lanes), hiding the Open/Start link and Move/Group dropdowns while Quick manage is on. | Fits more threads on screen, prevents accidental opens while grabbing cards, and supports dragging in both views. | user |
 | 7 | Overlap with 11c3c30baf51: keep the plan as it is (full board search, Quick manage UI, and guide updates; thread 11c3c30baf51 was doing auto-placement in `viewer/app/boards.js` and `docs/guide/projects-and-tools.md`, not the board UI). (overlap card 12675a8c-c21b-497b-b44e-b0920b13632d) | Collin chose to keep this plan unchanged; the UI work is independent and guide edits merge cleanly. | user |
 | 8 | On phone screens (`<=600px`), Quick manage uses hold-to-pick and hold-to-place instead of dragging: long-press a card to select it, which pins it to the top of the board as selected; scroll through columns (expanding or collapsing them as normal) and long-press a column (header or body) to place the card there; tap the pinned selected card once to cancel and return it to its original column. | Dragging on a phone fights scrolling; long-press to pick + sticky top slot + long-press to place keeps scrolling and column browsing natural. | user |
+| 9 | The search bar performs live case-insensitive substring matching against each card's title, group name (including "Ungrouped"), priority lane label, and displayed status label, with a clear button and auto-expanding matching columns on phone. | Matches everything visible on a card without modifying the board API (`viewer/app/boards.js`). | user |
 
 ## Spec
+
+### Search bar
+- A search input sits in the board toolbar (`type="search"` or text input with an accessible label "Search threads" and placeholder "Search threads…"), accompanied by a clear button (`×`) when non-empty.
+- Typing filters visible cards immediately (case-insensitive substring match against trimmed query) across each item's:
+  - `title`
+  - group name (`data.groups` name, or `"Ungrouped"` when `item.group` is null/empty)
+  - priority lane label (`Active`, `Up next`, `Backlog`, `Someday`)
+  - displayed status label (`Needs you`, `Saved for later`, or `item.stage`)
+- Search composes with the active opposite-dimension filter chip (a card must satisfy both filter chip and search query). Column counts reflect the visible (filtered + searched) items in each column.
+- When a non-empty search query is active on phone (`<=600px`), columns with at least one matching card automatically display expanded (without losing the user's normal manual expansion state once the search is cleared).
+- Background 5-second polls preserve the search input element, its value, focus, and cursor selection.
 
 ### Quick manage mode
 - A "Quick manage" toggle button/switch sits in the board toolbar (`aria-pressed="true|false"`), starting off on mount and resetting on project switch.
