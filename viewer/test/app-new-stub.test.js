@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Hub } = require('../app/hub.js');
-const { api, card, close, event, setup, thread } = require('./helpers/app.js');
+const { api, card, close, event, machinePost, setup, thread } = require('./helpers/app.js');
 
 async function withContext(work, options = {}) {
   const context = await setup(options);
@@ -220,5 +220,49 @@ test('file finalization schedules grouping once, while no-file saves schedule im
     assert.equal((await attachments(c, second.body.id, { paths: [], done: true })).status, 200);
     await new Promise(resolve => setTimeout(resolve, 100));
     assert.equal((await hub.thread(id)).sessions.at(-1).queue.filter(item => item.auto_group && item.text.includes(second.body.id)).length, 1);
+  });
+});
+
+test('explicit named group does not start auto-grouping', async () => {
+  await withContext(async c => {
+    await thread(c);
+    await api(c, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } });
+    const hub = new Hub({ stateDir: c.state });
+    await require('../app/boards.js').createGroup(hub, { machine: 'hub', project: '/tmp/project', name: 'Ideas' });
+    const before = c.machine.calls.filter(call => call.path === '/v1/sessions').length;
+    const result = await save(c, { message: 'A named idea', group: 'Ideas' });
+    assert.equal(result.status, 201);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(c.machine.calls.filter(call => call.path === '/v1/sessions').length, before);
+    const board = await require('../app/boards.js').getThreadGroup(hub, await hub.thread(result.body.id));
+    assert.equal(board.group_explicit, true); assert.notEqual(board.group, null);
+  });
+});
+
+
+test('attachment-only saved idea exposes verified upload to the project lead and groups once', async () => {
+  await withContext(async c => {
+    const hub = new Hub({ stateDir: c.state }); await thread(c);
+    await api(c, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } });
+    await require('../app/boards.js').createGroup(hub, { machine: 'hub', project: '/tmp/project', name: 'Ideas' });
+    const made = await save(c, { message: '', files: 1, title: 'notes.txt' }); assert.equal(made.status, 201);
+    const url = `${c.server.url}/api/threads/${made.body.id}/uploads?name=notes.txt`;
+    const uploaded = await fetch(url, { method: 'POST', headers: { 'x-graph-token': c.server.token, origin: new URL(url).origin, 'content-type': 'application/octet-stream' }, body: 'notes' });
+    assert.equal(uploaded.status, 201); const file = await uploaded.json();
+    assert.equal((await attachments(c, made.body.id, { paths: [file.path], done: true })).status, 200);
+    const deadline = Date.now() + 5000; let lead;
+    while (Date.now() < deadline) {
+      const status = await api(c, '/project-lead?thread=' + made.body.id);
+      if (status.body.thread) { const record = await hub.thread(status.body.thread); lead = record.sessions.at(-1); if (lead?.live) break; }
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.ok(lead?.live);
+    const result = await machinePost(c, '/machine/project-lead', { calling_session: lead.name, action: 'thread', thread: made.body.id });
+    assert.equal(result.status, 200); assert.deepEqual(result.body.attachments, [file.path]);
+    assert.equal((await attachments(c, made.body.id, { paths: [], done: true })).status, 200);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const record = await hub.thread((await api(c, '/project-lead?thread=' + made.body.id)).body.thread);
+    const count = [...record.sessions.flatMap(s => s.queue || []), ...(record.sent || [])].filter(item => item.text.includes(made.body.id)).length;
+    assert.equal(count, 1);
   });
 });
