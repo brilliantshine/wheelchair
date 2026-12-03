@@ -31,7 +31,7 @@ None.
 | 6 | Extend lock-free snapshot reads to `hub.chat(id)` (tracking `transcriptPending` without holding `withThread` across transcript reads) and add lock-safe legacy provider migration (`readSnapshot(id, { locked: false })`) so waking a stopped Project Lead does not freeze the Project Lead's own chat page either. | `hub.chat` serves the Project Lead's own chat page; keeping it behind `withThread` left that page frozen during lazy startup. Using `readSnapshot(id, { locked: false })` ensures legacy provider migration still acquires `withThread` safely before saving. | review-round-1 |
 | 7 | Supersedes #4's permanent cache hit for ended sessions: use a 30-second TTL revalidation window (`WeakMap` `endedCheckedAt`) for explicitly ended sessions instead of skipping revalidation forever. | Machine transcript reads can return a kept copy while a source file is temporarily missing and later hooks can append data. A 30s TTL cuts 2s poll load 15x while still picking up late-arriving data. | review-round-1 |
 | 8 | Keep read-path persistence (`readSnapshot` legacy migration, `views.recordSlug`, `views.currentStatus`) synchronous when the thread lock is free and offload it to deduplicated background `withThread` work when `hub.isThreadLocked(id)` is true. | Preserves immediate persistence for normal unlocked reads (and existing snapshot tests) while guaranteeing that a busy thread with a newly discovered slug, changed `PLAN.md` status, or legacy provider migration never stalls `listThreads` or `chat`. | review-round-2 |
-| 9 | Keep `peer_log` on both `action: 'threads'` and `action: 'thread'` rows (preserving exact Project Lead visibility), strip `imported.history` from lean summary cleaning (it is already surfaced through `hub.chat` → `recent`), and cooperatively yield via `setImmediate` every ~10ms across row, open-card, `peer_log`, and `recent` cleaning loops. | Stripping `imported.history` removes up to 2,000 × 20 KiB imported-history strings from synchronous summary scanning without losing chat access, and cooperative 10ms `setImmediate` yields guarantee that even a large project `threads` or `thread` read never blocks Node's event loop for unrelated HTTP polls while preserving `peer_log` output unchanged. | review-round-3 |
+| 9 | Keep all lean summary fields intact (including `peer_log`, `imported.history`, and `handoff_op`), and add a cooperative-yield `policy.cleanAsync(value, field)` traversal in `viewer/app/project-lead-actions.js` that yields via `setImmediate` every ~10ms across array and object visits. | Preserves 100% of Project Lead / assistant / package coordinator data visibility while guaranteeing that no nested array (`imported.history`, `handoff_op.carried.history`, `peer_log`, `cards`, or `recent`) can block Node's event loop for unrelated HTTP polls. | review-round-4 |
 | 10 | Keep the full fix (lock-free thread-list and chat reads, privacy-filter scoping + cooperative yields, and ended-session polling TTL) and continue review. | User confirmed keeping lock-free chat reads rather than narrowing scope. | user |
 
 ## Spec
@@ -45,7 +45,8 @@ None.
 - Update `containsUrl(text, trimmedUrl)` (or keep `containsUrl` accepting a pre-trimmed URL while trimming `text` once per string in `containsOutside`):
   - Compute `const trimmed = value.replace(/\/$/, '')` once per string in `containsOutside(value)` when `outsideUrlList.length > 0`.
   - Check `forbiddenList.some((part) => value.includes(part)) || (outsideUrlList.length > 0 && outsideUrlList.some((url) => containsTrimmedUrl(trimmed, url)))`, where `containsTrimmedUrl(trimmed, url)` searches `trimmed.indexOf(url)` in a loop and returns `true` when `!/^(?:[a-z0-9\/_?#=&%\-]|\.[a-z0-9])/i.test(trimmed.slice(index + url.length))`.
-- Keep `clean(value, field)` traversal semantics, `policy.clean`, and `policy.cleanChat` (`(items) => clean(items)`) unchanged.
+- Keep `clean(value, field)` traversal semantics, `policy.clean`, and `policy.cleanChat` (`(items) => clean(items)`) unchanged for synchronous callers (such as `board` / `board-group` actions).
+- Add a cooperative-yield async sibling `cleanAsync(value, field)` in `dispatch()` sharing the exact same redaction rules as `clean(value, field)` (same `containsOutside`, `cards` open-item filter, `reach`/`permit` replacement, object-drop conditions, and key filtering), using `performance.now()` (`require('node:perf_hooks').performance`) to `await new Promise((resolve) => setImmediate(resolve))` whenever `performance.now() - sliceStart >= 10` during array-element and object-entry traversal. Expose `policy.cleanAsync = cleanAsync` alongside `policy.clean`.
 
 ### 2. Lock-safe snapshot reads, non-blocking refresh persistence, and lock-free `routes.listThreads` (`viewer/app/hub.js`, `viewer/app/views.js`, `viewer/app/routes.js`)
 
@@ -58,7 +59,7 @@ None.
       - When `locked` is `false`: if `!this.isThreadLocked(id)`, return `this.withThread(id, () => this.thread(id))` so legacy provider migration persists immediately under the lock; if `this.isThreadLocked(id)`, call `this.scheduleBackground(\`migrate:\${id}\`, id, () => this.thread(id))` and return `{ ...thread, provider: require('./providers.js').providerOf(thread.cli) }` immediately without waiting on the held lock.
     - Otherwise return `thread` (read-only snapshot, no lock).
   - Add `withTranscriptRead(id, operation)` on `Hub` that increments/decrements `this.transcriptPending` for `id` (protecting `pruneTranscripts()`) without acquiring `this.withThread(id)`. Keep `withChatThread(id, operation)` intact for existing callers/tests.
-  - Update `Hub.chat(id)` (`viewer/app/hub.js:403-419`): **preserve the full wrapper** (export eligibility, public `handoff_op` projection, `remotePlan.refresh`, and background `refreshHandoffStatus`), changing `this.withChatThread(id, async () => {` to `this.withTranscriptRead(id, async () => {`. Compute `export`, `handoff_op`, `refresh`, and `remotePlan.refresh` from the **same** snapshot assembled by `chat.chat(this, id)` (e.g., `const { result, thread } = ...` or reading `result.thread` before projecting `handoff_op`) instead of calling `this.readSnapshot(id)` a second time, so a concurrent Undo/Advance cannot mix `handed_off` from one snapshot with `handoff_op` / `export` from another.
+  - Update `Hub.chat(id)` (`viewer/app/hub.js:403-419`): **preserve the full wrapper** (export eligibility, public `handoff_op` projection, `remotePlan.refresh`, and background `refreshHandoffStatus`), changing `this.withChatThread(id, async () => {` to `this.withTranscriptRead(id, async () => {`, and calling `const { result, thread } = await chat.chatWithSnapshot(this, id);` instead of `chat.chat(this, id)` + a second `this.readSnapshot(id)`. That computes `export`, `handoff_op`, `refresh`, and `remotePlan.refresh` from the **same** raw snapshot assembled by `chatWithSnapshot`, so a concurrent Undo/Advance cannot mix `handed_off` from one snapshot with `handoff_op` / `export` from another, while leaving `chat.chat(hub, id)`'s return shape untouched for direct callers (`asides.js`, `app-chat.test.js`).
 - **`viewer/app/views.js`:**
   - Export `recordSlug` from `viewer/app/views.js`.
   - In `recordSlug(hub, snapshot, slug)` (`viewer/app/views.js:64-74`):
@@ -87,32 +88,29 @@ None.
   - Call `remotePlan.refresh(hub, thread)` for each thread in `all` as before.
   - Build `byId = new Map(all.map((t) => [t.id, t]))`, and map only the threads whose `id` is in `selected` (preserving `selected` order) into the existing lean or full projection.
 
-### 3. Scoped, cached, minimal-field, cooperative-yield reads in `viewer/app/assistant-actions.js`
+### 3. Scoped, cached, minimal-field, cooperative-yield reads (`viewer/app/assistant-actions.js`, `viewer/app/packages.js`)
 
-- In `run(hub, input, policy)` for `action === 'threads' || action === 'thread'` (`viewer/app/assistant-actions.js:46-65`):
+- **`viewer/app/packages.js`:**
+  - In `dispatch()` (`viewer/app/packages.js:79`), update the package coordinator policy's `include` predicate from `t => t.package_of === source.id` to `t => t.package_of === source.id && ownedHere(t)` so snapshot and post-chat re-authorization checks reject members that were exported to another machine between reads.
+- **`viewer/app/assistant-actions.js`** (`run(hub, input, policy)` for `action === 'threads' || action === 'thread'`, lines 46–65):
   - Define `const readSnap = (id) => hub.readSnapshot ? hub.readSnapshot(id, { locked: false }) : hub.thread(id);` so test doubles exposing only `hub.thread` continue to work.
-  - Define a cooperative event-loop yield helper using `performance.now()` (`require('node:perf_hooks').performance`):
-    - Track `let sliceStart = performance.now()`.
-    - `const yieldIfNeeded = async () => { if (performance.now() - sliceStart >= 10) { await new Promise((resolve) => setImmediate(resolve)); sliceStart = performance.now(); } };`.
+  - Define `const cleanVal = (value, field) => policy.cleanAsync ? policy.cleanAsync(value, field) : (policy.clean ? policy.clean(value, field) : value);` (so Project Lead reads cooperatively yield every ~10ms across all nested arrays/objects without dropping any field, while custom policies exposing only `policy.clean` keep working).
+  - Define a cooperative yield helper for `recent` chat cleaning when `policy.cleanChat` is used: `let sliceStart = performance.now(); const yieldIfNeeded = async () => { if (performance.now() - sliceStart >= 10) { await new Promise((resolve) => setImmediate(resolve)); sliceStart = performance.now(); } };`.
   - Define the `include` predicate:
     - For `action === 'threads'`: `(t) => policy.include(t) && (input.archived || !t.archived)`
     - For `action === 'thread'`: `(t) => t.id === input.thread && policy.include(t)`
   - Call `const list = await routes.listThreads(hub, true, { include })`.
-  - Fetch snapshots and statuses in parallel (`Promise.all`), then clean each entry in a `for` loop calling `await yieldIfNeeded()` between rows:
+  - Fetch snapshots in parallel (`Promise.all`), then process each entry in a `for` loop:
     - Read `const snapshot = await readSnap(summary.id)`.
-    - **Re-check authorization on the refreshed snapshot:** if `!policy.include(snapshot)` or (`action === 'threads'` && !input.archived && snapshot.archived), skip this row (handles concurrent handoff changing `package_of` or archiving between `listThreads` and `readSnap`).
+    - **Re-check authorization on the refreshed snapshot:** if `!policy.include(snapshot)` or (`action === 'threads'` && !input.archived && snapshot.archived), skip this row (handles concurrent handoff/export changing `package_of`, `handed_off`, or `archived` between `listThreads` and `readSnap`).
     - Extract open cards: `const openCards = (snapshot.cards || []).filter((c) => !c.replaced && !c.answered && !c.retracted_at)`.
-    - Clean open cards one card at a time calling `await yieldIfNeeded()` between cards (when `policy.clean` is set, push `policy.clean(card, 'cards')` when `!== undefined`; otherwise keep `openCards`), so even a large open-card array cannot block the event loop.
+    - Clean open cards once via `const cleanedCards = await cleanVal(openCards, 'cards')`.
     - Collect needs from `{ id: snapshot.id, cards: cleanedCards }` via `views.addNeeds(needs, { id: snapshot.id, cards: cleanedCards })`.
     - Compute raw status using the discovered slug if `summary.slug` is set while `snapshot.slug` has not yet been persisted (held-lock slug discovery): `const statusTarget = summary.slug && !snapshot.slug ? { ...snapshot, slug: summary.slug } : snapshot; const rawStatus = statusTarget.slug ? await views.currentStatus(hub, statusTarget) : summary.last_status`.
     - **Redact `last_status`:** `const status = policy.clean && typeof rawStatus === 'string' ? (policy.clean(rawStatus) ?? null) : rawStatus` (prevents an outside-project token stored in a remote thread's cached `last_status` from bypassing redaction).
-    - Strip `asides`, `peer_log`, and `imported.history` from `summary` before cleaning the summary object:
-      - `const { asides, peer_log, imported, ...rest } = summary;`
-      - If `imported` is present, keep its metadata without `history` (`const importedMeta = imported && typeof imported === 'object' ? (({ history, ...meta }) => meta)(imported) : imported`) and include it in `rest` (since `imported.history` is up to 2,000 × 20 KiB of chat history already surfaced via `hub.chat` → `recent`).
-      - Clean `rest` with `policy.clean ? policy.clean(rest) : rest`.
-      - If `Array.isArray(peer_log)`, clean `peer_log` entry-by-entry (preserving `peer_log` on both `action: 'threads'` and `action: 'thread'`), calling `await yieldIfNeeded()` between entries, and attach `peer_log: cleanedPeerLog` to the row.
+    - Strip only `asides` from `summary` (matching current behavior; keeping `peer_log`, `imported.history`, and `handoff_op` intact) and clean via `const { asides, ...rest } = summary; const visibleSummary = await cleanVal(rest);`.
     - Compute `lead_live = (snapshot.sessions || []).some((s) => s.role === 'lead' && s.live)`.
-    - Build `{ row: { ...visibleSummary, ...(cleanedPeerLog !== undefined ? { peer_log: cleanedPeerLog } : {}), last_status: status, lead_live, waiting: ... }, snapshot, cleanedCards }`.
+    - Build `{ row: { ...visibleSummary, last_status: status, lead_live, waiting: ... }, snapshot, cleanedCards }`.
   - For `action === 'threads'`, return `{ threads: entries.map((e) => e.row) }`.
   - For `action === 'thread'`:
     - Find `const entry = entries.find((e) => e.row.id === input.thread)`. If `!entry`, throw `appError(404, 'thread not found')`.
@@ -120,10 +118,10 @@ None.
     - Compute `queued` preserving exact session-name and queue-key redaction:
       - Collect lead session names: `const leadSessions = (entry.snapshot.sessions || []).filter((s) => s.role === 'lead')`.
       - Build a small object of only lead sessions' queues: for each `[name, queue]` in `Object.entries(entry.snapshot.queues || {})` where `leadSessions.some((s) => s.name === name)`, include `[name]: queue`.
-      - If `policy.clean`, clean both the lead session name (`policy.clean(name) !== undefined`) and the lead-only queues object (`const cleanedQueues = policy.clean(leadQueues) || {}`), then flatten `Object.values(cleanedQueues).flatMap((q) => Array.isArray(q) ? q.map((e) => e?.text).filter((t) => t !== undefined) : [])`. Without `policy.clean`, flatten `Object.values(leadQueues).flatMap((q) => q.map((e) => e.text))`.
+      - If `policy.clean` or `policy.cleanAsync`, clean both the lead session name (`policy.clean(name) !== undefined`) and the lead-only queues object (`const cleanedQueues = (await cleanVal(leadQueues)) || {}`), then flatten `Object.values(cleanedQueues).flatMap((q) => Array.isArray(q) ? q.map((e) => e?.text).filter((t) => t !== undefined) : [])`. Otherwise flatten `Object.values(leadQueues).flatMap((q) => q.map((e) => e.text))`.
     - Compute `recent`:
       - Call `const chat = await hub.chat(input.thread)`.
-      - **Re-check authorization on the snapshot that supplied the transcript:** if `chat?.thread && !policy.include(chat.thread)`, throw `appError(404, 'thread not found')`.
+      - **Re-check authorization on the snapshot that supplied the transcript:** if `chat?.thread && !policy.include(chat.thread)`, throw `appError(404, 'thread not found')` (also rejects a package member exported between `policy.target` and `hub.chat` because `packages.js` `include` checks `ownedHere`).
       - Filter to `const relevant = chat.items.filter((item) => ['human', 'assistant', 'context'].includes(item.type))`.
       - If `policy.cleanChat`: iterate `i` from `relevant.length - 1` down to `0` while `recent.length < 30`: call `await yieldIfNeeded()`, then `const cleaned = policy.cleanChat([relevant[i]])`; if `Array.isArray(cleaned) && cleaned.length === 1 && ['human', 'assistant', 'context'].includes(cleaned[0]?.type)`, push `cleaned[0]`. Reverse `recent` at the end.
       - Otherwise `const recent = relevant.slice(-30)`.
@@ -131,7 +129,8 @@ None.
 
 ### 4. Lock-free `chat()` reads, parallel transcript reads, and ended-session TTL revalidation (`viewer/app/chat.js`)
 
-- In `chat(hub, id)` (`viewer/app/chat.js:129-172`):
+- Export `chatWithSnapshot(hub, id)` from `viewer/app/chat.js` returning `{ result, thread }` (where `thread` is the exact raw snapshot assembled by `chatWithSnapshot`), and keep `chat(hub, id)` returning `(await chatWithSnapshot(hub, id)).result` so direct callers (`asides.js`, `app-chat.test.js`) keep their exact return shape.
+- In `chatWithSnapshot(hub, id)` (`viewer/app/chat.js:129-172`):
   - Read `let thread = await hub.readSnapshot(id, { locked: false })`.
   - Check `const slug = await views.discoverSlug(thread, hub)`. If `slug` is truthy:
     - Call `const persisted = await views.recordSlug(hub, structuredClone(thread), slug)`.
@@ -175,15 +174,15 @@ None.
 Targeted unit tests (all must pass):
 
 ```bash
-node --test viewer/test/project-lead.test.js viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-thread-list.test.js viewer/test/app-snapshot.test.js viewer/test/app-handoff.test.js machine/test/name-guard.test.js
+node --test viewer/test/project-lead.test.js viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-thread-list.test.js viewer/test/app-snapshot.test.js viewer/test/app-handoff.test.js viewer/test/app-packages.test.js machine/test/name-guard.test.js
 ```
 
 New and updated tests to include:
 1. **`viewer/test/project-lead.test.js`:**
    - Redaction equivalence & edge cases: empty outside sets, URL boundary cases (`pull/1` vs `pull/10`, `pull/1/files`, trailing `/`, sentence-ending `.`), large `peer_log` strings, and a remote thread whose cached `last_status` contains an outside-project token (redacted to `null`).
-   - `action: 'thread'` does not read unrelated project threads, redacts queue keys/session names and queue texts, filters `tool` items before the tail loop, returns 30 surviving `human`/`assistant`/`context` items even when some recent items are redacted, preserves in-project `peer_log` text while redacting outside `peer_log` entries, and rejects if `chat.thread` no longer satisfies `policy.include`.
-   - Large project `action: 'threads'` / `action: 'thread'` read (many threads, large `peer_log`s, `imported.history` present, many forbidden strings) runs concurrently with an unrelated `GET /api/threads?view=list` poll without blocking the poll behind the full scan.
-   - Package `action: 'thread'` returns up-to-date sibling `package.items` states (including members referenced by `package.items[].thread` even if `package_of` is missing/changed) and rejects a thread whose refreshed snapshot no longer satisfies `policy.include`.
+   - `action: 'thread'` does not read unrelated project threads, redacts queue keys/session names and queue texts, filters `tool` items before the tail loop, returns 30 surviving `human`/`assistant`/`context` items even when some recent items are redacted, preserves in-project `peer_log` and `imported.history` text while redacting outside entries, and rejects if `chat.thread` no longer satisfies `policy.include`.
+   - Large project `action: 'threads'` / `action: 'thread'` read (many threads, large `peer_log`, `imported.history`, and `handoff_op.carried.history` entries, many forbidden strings) runs concurrently with an unrelated `GET /api/threads?view=list` poll without blocking the poll behind the full scan.
+   - Package `action: 'thread'` returns up-to-date sibling `package.items` states (including members referenced by `package.items[].thread` even if `package_of` is missing/changed) and rejects a thread whose refreshed or post-chat snapshot no longer satisfies `policy.include` (including an exported/away member).
    - Both `GET /api/threads?view=list` and `GET /api/threads/:id/chat` return immediately while a Project Lead's `POST /threads/:id/messages` is blocked in a slow machine startup, `chat()` still returns `export` and public `handoff_op` fields from one consistent snapshot, and a scoped Project Lead read on a locked thread with a newly discovered slug returns its on-disk `last_status`.
 2. **`viewer/test/app-snapshot.test.js`:**
    - Update line 114 test to verify `list` does not block on an in-flight `withThread('alpha')` and still persists legacy provider migration safely under the lock.
@@ -278,7 +277,7 @@ New and updated tests to include:
 
 ### Round 4 — 2026-12-02
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 3:**
 - Spec 2: `Hub.chat(id)` reuses the single snapshot assembled by `chat.chat(this, id)` instead of a second `readSnapshot` call.
@@ -286,6 +285,24 @@ New and updated tests to include:
 - Spec 4 & Accepted Risks: removed the per-key transcript `seq` guard and moved out-of-order overlapping poll cache replacement to Accepted Risks.
 - Spec 5: added `docs/guide/projects-and-tools.md` and `docs/guide/pull-requests.md` `Source:` citation updates.
 - Validation: added `viewer/test/app-handoff.test.js` (updating lines 373–381 to the lock-free contract) and tests for `imported.history` concurrent poll, held-lock scoped `last_status`, and `chat.thread` re-authorization.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Stripping `imported.history` from scoped rows drops carried pre-import history (not surfaced in `hub.chat` → `recent`) | upheld | Kept `imported.history` intact and moved cooperative 10ms `setImmediate` yielding into `policy.cleanAsync` (Decision #9, Spec 1 & 3). |
+| mechanics | major | Removing `imported.history` removes the only copy scoped actions return on newly imported threads | upheld | Kept `imported.history` intact and yielded cooperatively inside `policy.cleanAsync` (Decision #9, Spec 1 & 3). |
+| mechanics | blocking | `handoff_op.carried.history` remained inside synchronous `policy.clean(rest)` and could still stall polls | upheld | Cooperative 10ms `setImmediate` yielding inside `policy.cleanAsync` covers all nested arrays/objects including `handoff_op.carried.history`, `imported.history`, `peer_log`, and `cards` (Spec 1 & 3, Validation). |
+| mechanics | blocking | Returning `{ result, thread }` from `chat.chat()` would break direct callers (`asides.js`, `app-chat.test.js`) | upheld | Added `chatWithSnapshot(hub, id)` returning `{ result, thread }` for `Hub.chat(id)` while keeping `chat(hub, id)`'s return shape unchanged (Spec 2 & 4). |
+| mechanics | blocking | Post-chat `policy.include` check for package coordinator missed local ownership (`ownedHere`) if member was exported between reads | upheld | Updated `viewer/app/packages.js:79` `include` to `t => t.package_of === source.id && ownedHere(t)` and added `app-packages.test.js` to Validation (Spec 3, Validation). |
+
+### Round 5 — 2026-12-02
+
+**Lanes:** pending
+
+**Changed since Round 4:**
+- Spec 1 & 3: added `policy.cleanAsync(value, field)` in `viewer/app/project-lead-actions.js` yielding via `setImmediate` every ~10ms during array/object traversal; kept all lean summary fields intact (`imported.history`, `peer_log`, `handoff_op.carried.history`) so no Project Lead/assistant/package data is dropped and no nested array can block the event loop.
+- Spec 2 & 4: exported `chatWithSnapshot(hub, id)` returning `{ result, thread }` for `Hub.chat(id)` while preserving `chat(hub, id)`'s exact return shape for direct callers (`asides.js`, `app-chat.test.js`).
+- Spec 3: updated `viewer/app/packages.js:79` `include` to require `ownedHere(t)` so snapshot and post-chat authorization checks reject exported/away package members.
+- Validation: added `viewer/test/app-packages.test.js` and updated concurrent-poll and exported-member test expectations.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -307,3 +324,4 @@ New and updated tests to include:
 - 2026-12-02: Round 2 triaged (9 upheld, 0 declined/downgraded); Spec revised for Round 3.
 - 2026-12-02: Round 3 triaged (9 upheld, 0 declined/downgraded; out-of-order transcript poll moved to Accepted Risks); Spec revised and paused at the 3-round review budget for user choice.
 - 2026-12-02: User chose to keep the full fix and run the check (budget reset); launching Round 4.
+- 2026-12-02: Round 4 triaged (5 upheld, 0 declined/downgraded); Spec revised with `policy.cleanAsync`, `chatWithSnapshot`, and `packages.js` `ownedHere` check for Round 5.
