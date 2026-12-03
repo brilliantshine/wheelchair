@@ -139,3 +139,18 @@ test('project lead board CLI parses requests and retries only reads', async () =
     }
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
+
+test('ordinary board CLI retries group reads but never placement', async () => {
+  const calls = []; let status = 503;
+  const server = http.createServer(async (req, res) => { let body = ''; for await (const c of req) body += c; calls.push({ path: req.url, body: JSON.parse(body), token: req.headers['x-wheelchair-session-token'] }); res.statusCode = status; status = 200; res.end('{"ok":true}'); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const run = args => new Promise((resolve, reject) => { const child = spawn(process.execPath, [cli, 'board', ...args], { env: { ...process.env, WHEELCHAIR_MACHINE_URL: `http://127.0.0.1:${server.address().port}/v1/agent`, WHEELCHAIR_SESSION_TOKEN: 'test' } }); let out = ''; child.stdout.on('data', c => out += c); child.on('error', reject); child.on('close', code => resolve({ code, out })); });
+  try {
+    assert.deepEqual(await run(['groups']), { code: 0, out: '{"ok":true}\n' });
+    assert.deepEqual(calls, Array(2).fill({ path: '/v1/agent/board', body: { action: 'groups' }, token: 'test' }));
+    calls.length = 0; status = 503; assert.notEqual((await run(['place', 'Topic'])).code, 0);
+    assert.deepEqual(calls, [{ path: '/v1/agent/board', body: { action: 'place', group: 'Topic' }, token: 'test' }]);
+    calls.length = 0; assert.equal((await run(['place', 'Topic'])).code, 0); assert.equal(calls.length, 1);
+    assert.notEqual((await run(['place'])).code, 0); assert.notEqual((await run(['place', ' '])).code, 0);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});

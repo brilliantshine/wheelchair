@@ -848,6 +848,19 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     try { return send(response, 200, await require('./project-lead-actions.js').dispatch(hub, body)); }
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
+  if (bits[1] === 'board' && request.method === 'POST') {
+    try {
+      if (!['groups', 'place'].includes(body.action)) throw appError(400, 'unsupported board action');
+      let thread;
+      try { thread = await threadsModule.threadBySession(hub, body.calling_session); }
+      catch (error) { if (error.status === 404) throw appError(403, 'only a thread lead may do that'); throw error; }
+      if (thread.archived || special(thread) || !thread.sessions.some(session => session.name === body.calling_session && session.live && session.role === 'lead')) throw appError(403, 'only a thread lead may do that');
+      const boards = require('./boards.js');
+      if (body.action === 'place') return send(response, 200, { ok: true, ...await boards.placeThreadIfAuto(hub, thread, body.group) });
+      const { groups, group, group_explicit } = await boards.getThreadGroup(hub, thread);
+      return send(response, 200, { ok: true, groups, group, group_explicit, can_auto_place: groups.length > 0 && group === null && !group_explicit });
+    } catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
+  }
   if (bits[1] === 'package' && request.method === 'POST') {
     try { return send(response, 200, await require('./packages.js').dispatch(hub, body)); }
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
