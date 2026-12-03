@@ -36,11 +36,6 @@ Log and is deleted from here.
 - **Options:** Agree the mockups or request revisions.
 - **Recommendation:** Review once the designer posts the mockups.
 
-### Overlap with 11c3c30baf51 (Auto-place threads into groups): both threads touch `docs/guide/projects-and-tools.md`, and may both touch `viewer/app/boards.js` if search includes stub summaries.
-- **Context:** Thread `11c3c30baf51` ("Auto-place threads into groups") is planning auto-placement of ungrouped threads into groups, touching `viewer/app/boards.js` and `docs/guide/projects-and-tools.md`, but not `viewer/pages/project-board.js` or `viewer/pages/views.css`.
-- **Options:** Keep the plan as it is, or leave `viewer/app/boards.js` (stub-summary search) out of this plan.
-- **Recommendation:** Keep the plan as it is (the UI work does not conflict, and guide edits merge cleanly).
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -58,6 +53,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 4 | On drop into a different column, optimistically update the card's placement in the UI, send `PUT /boards/items/:id`, and refresh; on error, show the board's error banner and restore server state. | Gives immediate visual feedback while keeping the server as the source of truth. | defaulted |
 | 5 | Update `docs/guide/projects-and-tools.md` (and `docs/guide/README.md` if wording changes) in the same change. | Required by `CONTRIBUTING.md` whenever user-facing wheelchair behavior changes. | defaulted |
 | 6 | Turning on "Quick manage" switches cards to compact draggable rows in whichever view is active (By topic drags between groups; By priority drags between priority lanes), hiding the Open/Start link and Move/Group dropdowns while Quick manage is on. | Fits more threads on screen, prevents accidental opens while grabbing cards, and supports dragging in both views. | user |
+| 7 | Overlap with 11c3c30baf51: keep the plan as it is (full board search, Quick manage UI, and guide updates; thread 11c3c30baf51 was doing auto-placement in `viewer/app/boards.js` and `docs/guide/projects-and-tools.md`, not the board UI). (overlap card 12675a8c-c21b-497b-b44e-b0920b13632d) | Collin chose to keep this plan unchanged; the UI work is independent and guide edits merge cleanly. | user |
 
 ## Spec
 
