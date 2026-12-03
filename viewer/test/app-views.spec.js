@@ -663,6 +663,21 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       const keys = context.hub.calls.filter((call) => call.path.endsWith('/keys')).slice(before);
       expect(keys.map((call) => call.body.keys)).toEqual(['Escape', 'Tab', 'C-c', 'Up']);
     });
+
+    test('terminal back link returns to the thread when opened from a thread, else Agents', async ({ page }) => {
+      const thread = context.seed.made['build-one'];
+      const name = thread.sessions[0].name;
+      await openPage(page, context, `/app/terminal?name=${name}`);
+      const back = page.locator('#term-back');
+      await expect(back).toHaveAttribute('href', '/wheelchair/app/agents');
+      await expect(back).toHaveText('← Agents');
+
+      await openPage(page, context, `/app/terminal?name=${name}&thread=${encodeURIComponent(thread.id)}`);
+      await expect(back).toHaveAttribute('href', `/wheelchair/app/thread?id=${encodeURIComponent(thread.id)}`);
+      await expect(back).toHaveText('← Back to thread');
+      await back.click();
+      await expect(page).toHaveURL(new RegExp(`/wheelchair/app/thread\\?id=${thread.id}$`));
+    });
   });
 }
 
