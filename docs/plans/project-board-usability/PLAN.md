@@ -42,75 +42,88 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - `docs/plans/project-board-usability/artifacts/mockup-board-desktop-normal.html` — Desktop normal board view with search bar and Quick manage switch off (`1280×800`).
 - `docs/plans/project-board-usability/artifacts/mockup-board-desktop-quick-manage.html` — Desktop Quick manage ON (By topic) with compact draggable cards, lifted drag preview, and highlighted drop-target column (`1280×800`).
 - `docs/plans/project-board-usability/artifacts/mockup-board-phone-quick-manage-v2.html` — Phone Quick manage ON with sticky selected-card top bar (tap to cancel), expandable columns, and hold-to-place cues (`390×844`).
+- **Copy precedence:** Where sample copy in the mockups differs from existing app labels or this Spec, this Spec and the existing app win: priority lanes stay `Active`, `Up next`, `Backlog`, `Someday`; search placeholder is `"Search threads…"`; picked bar cue and hint lines follow the strings specified below.
 
 ### Files touched
-- `viewer/pages/project-board.js` — Search bar state and filtering, Quick manage toggle, compact card rendering, desktop pointer drag-and-drop, phone hold-to-pick / hold-to-place, poll/focus protection.
-- `viewer/pages/views.css` — Styling for the search bar, Quick manage switch, compact cards, drag ghost, drop-target highlight, and phone sticky selected-card bar / hold feedback.
-- `viewer/test/app-project-board.spec.js` — Playwright coverage (runs in both Chromium and Firefox via `viewer/test/firefox-specs.js`) for search, poll focus preservation, Quick manage toggle, desktop drag across groups and priority lanes, and phone hold-to-pick / hold-to-place / tap-to-cancel in both views.
-- `docs/guide/projects-and-tools.md` (and `docs/guide/README.md` if needed) — Document the board search bar and Quick manage behavior per `CONTRIBUTING.md`.
+- `viewer/pages/project-board.js` — Search bar state and filtering, Quick manage toggle, compact card rendering, desktop pointer drag-and-drop, phone hold-to-pick / hold-to-place, optimistic move reconciliation, poll/focus protection.
+- `viewer/pages/views.css` — Styling for the search bar, Quick manage switch, hint line, compact cards, drag ghost, drop-target highlight, and phone sticky selected-card bar / hold feedback.
+- `viewer/test/app-project-board.spec.js` — Playwright coverage (runs in both Chromium and Firefox via `viewer/test/firefox-specs.js`) for multi-character search typing, poll focus preservation, Quick manage toggle, desktop drag across groups and priority lanes, optimistic failure rollback, and phone hold-to-pick / hold-to-place / tap-to-cancel in both views.
+- `docs/guide/projects-and-tools.md` and `docs/guide/README.md` — Update the Project board guide answer to cover search and Quick manage, update all affected `Source:` line references (`CONTRIBUTING.md`), and update the guide index entry in `docs/guide/README.md`.
 
 ### Search bar
 - Lives in `.board-toolbar` (following the agreed mockups).
-- Contains an `<input type="search">` (or `<input type="text">` styled cleanly) with `aria-label="Search threads"` and `placeholder="Search threads…"`, plus a clear button (`aria-label="Clear search"`, text `×`) shown whenever the input value is non-empty.
-- Clicking the clear button empties `searchQuery`, re-renders immediately, and returns focus to the search input.
+- Contains `.board-search` wrapping an `<input type="text">` (or `type="search"`) with `aria-label="Search threads"` and `placeholder="Search threads…"`, plus a clear button (`aria-label="Clear search"`, text `×`) visible whenever the input value is non-empty.
+- Clicking the clear button empties `searchQuery`, clears `searchExpanded`, re-renders immediately, and returns focus to the search input.
 - Filtering: `q = searchQuery.trim().toLowerCase()`. When `q` is non-empty, an item matches if `q` is a case-insensitive substring of any of:
   1. `item.title`
   2. group display name (`data.groups.find(g => g.id === item.group)?.name || 'Ungrouped'`)
   3. priority lane display label (`Active`, `Up next`, `Backlog`, `Someday`)
   4. displayed status label (`item.needs_you ? 'Needs you' : item.is_stub ? 'Saved for later' : item.stage`)
-- Search composes with the active opposite-dimension `filter` chip (an item must satisfy both `filter` and `searchQuery`).
-- Column counts (`span.board-count`) reflect the visible items matching both filter and search. Filter chips continue to show total counts per opposite dimension.
+- Search composes with the active opposite-dimension `filter` chip when Quick manage is OFF (an item must satisfy both `filter` and `searchQuery`).
+- Column counts (`span.board-count`) reflect the visible items in that column (matching active filter and search, and excluding the currently picked phone card if any). Filter chips continue to show total counts per opposite dimension.
 - Empty column text reads `'No matching threads'` when `searchQuery.trim()` is non-empty, and `'No threads'` otherwise.
-- Phone auto-expand (`<=600px`): while `searchQuery.trim()` is non-empty, any column with at least one matching item renders expanded without mutating the stored `expanded` map, so clearing the search restores the user's previous manual expansion state.
-- Background poll protection: `render(true)` preserves the search input node (or restores focus and `selectionStart`/`selectionEnd` on the search input) so 5-second `wcPoller` refreshes never drop typed text or steal focus.
-- State reset: `searchQuery` resets to `''` on `mount()` (project switch) and `unmount()`.
+- Phone expansion during search (`<=600px`): maintain a separate transient `searchExpanded` map (cleared whenever `searchQuery.trim()` changes or becomes empty). While `searchQuery.trim()` is non-empty, each column defaults to expanded if it has matching items (`items.length > 0`) and collapsed otherwise; tapping a column's `.board-chevron` toggles `searchExpanded[key]` without mutating the normal `expanded` map. Clearing search discards `searchExpanded` and restores `expanded`.
+- Input & focus preservation: preserve the `.board-search` DOM node (and the input's focus and `selectionStart`/`selectionEnd`) across **both** foreground (`render(false)`) and background (`render(true)`) renders while the board stays mounted for the same project, so multi-character typing, move completions, and 5-second `wcPoller` refreshes never recreate the input or drop characters.
+- State reset: `searchQuery` resets to `''` and `searchExpanded` clears on `mount()` (project switch) and `unmount()`.
 
 ### Quick manage switch and compact cards
-- A "Quick manage" switch/button sits in `.board-toolbar` with `aria-pressed="true|false"`. It starts `false` on `mount()` and resets to `false` on project switch and `unmount()`.
-- Switching Quick manage off immediately clears any active desktop drag or phone picked item (`pickedId = null`).
-- When Quick manage is OFF: cards keep their existing full layout (title, meta pills, Open/Start link, Move and Group `<select>` dropdowns).
+- A "Quick manage" toggle button sits in `.board-toolbar` with `aria-pressed="true|false"`. It starts `false` on `mount()` and resets to `false` on project switch and `unmount()`.
+- When Quick manage is turned ON:
+  - Reset `filter = 'all'` and close `managing = false` (so hidden filter chips never silently hide threads while organizing).
+  - Hide `.board-filters` and render a single `.board-qm-hint` line in its place:
+    - Desktop (`>600px`): `"Drag a thread to another group to move it."` (By topic) or `"Drag a thread to another lane to move it."` (By priority).
+    - Phone (`<=600px`): `"Hold a card to pick it, then hold a group to place it."` / `"Hold a card to pick it, then hold a lane to place it."` when nothing is picked, or `"Hold a group to place the selected card there."` / `"Hold a lane to place the selected card there."` while a card is picked.
+- When Quick manage is turned OFF: cancel any active gesture/timers, clear `pickedId = null`, restore `.board-filters`, and render normal full cards (title, meta pills, Open/Start link, Move and Group `<select>` dropdowns).
 - When Quick manage is ON:
-  - The board container adds a `.quick-manage` class.
+  - The board container adds `.quick-manage`.
   - Works in both **By topic** (moving changes `group`; column `'none'` sends `group: null`) and **By priority** (moving changes `lane`).
-  - Cards render in a compact layout: drag grip indicator (hidden on `<=600px` phone screens), thread title, and compact status/opposite-dimension pill(s). The `.board-foot` (Open/Start link and Move/Group `<select>` dropdowns) is omitted so grabbing or holding a card never accidentally opens a thread.
+  - Cards render in a compact layout: drag grip indicator (hidden on `<=600px`), thread title, and compact status/opposite-dimension pill(s). The `.board-foot` (Open/Start link and Move/Group `<select>` dropdowns) is omitted so grabbing or holding a card never accidentally opens a thread.
   - Each column (`section.board-lane`) sets `data-col-id="<id>"` and each card (`article.board-card`) sets `data-item-id="<id>"` and `data-col-id="<id>"`.
+
+### Gesture protection, optimistic moves, and teardown
+- **Gesture poll deferral:** Track whether any pointer gesture is active (from `pointerdown` on a Quick manage card or phone placement column through `pointerup`, `pointercancel`, `Escape`, or hold completion). While a gesture is active, background poll responses store the latest fetched `data` in memory and defer calling `render(true)` until the gesture finishes or cancels.
+- **Teardown:** Cancel all active hold timers, drag state, ghost elements, window pointer/key listeners, and `pickedId` on `unmount()`, `mount()` (project switch), `mode` switch (By priority ↔ By topic), or turning Quick manage off.
+- **Optimistic move reconciliation:** Track in-flight moves in a `pendingMoves` map (`itemId -> { field, value, prevValue, ticket }`, cleared on `mount()`/`unmount()`).
+  - Before rendering (including after any background poll `GET`), overlay `pendingMoves` onto the rendered items so a background poll cannot snap an in-flight card back to its old column.
+  - While an item has an entry in `pendingMoves`, mark its card `.saving` and ignore starting a new desktop drag or phone pick on it until its `PUT` settles (preventing overlapping out-of-order requests for the same card).
+  - On `PUT /boards/items/<id>` success: remove the entry from `pendingMoves` (if its ticket still matches) and call `refresh()`.
+  - On `PUT` failure: immediately restore `prevValue` on the item in `data.items`, remove the entry from `pendingMoves`, set `error = e.message`, and re-render immediately (so even if a subsequent `refresh()` also fails during a network drop, the card is already rolled back locally), then trigger a best-effort `refresh()`.
 
 ### Desktop drag-and-drop (`>600px`, Quick manage ON)
 - Active only when Quick manage is ON and `!window.matchMedia('(max-width: 600px)').matches`.
-- Uses pointer events (`pointerdown`, `pointermove`, `pointerup`, `pointercancel`) on `.board-card` (primary button only: `e.button === 0` for mouse).
+- `.quick-manage .board-card` sets `touch-action: none` at `>600px` so touch laptops/tablets can drag without the browser hijacking the gesture for scrolling.
+- Uses pointer events (`pointerdown`, `pointermove`, `pointerup`, `pointercancel`) on `.board-card` (primary button only: `e.button === 0` for mouse; ignored if the item is in `pendingMoves`).
 - Movement threshold: moving `>= 6px` (Euclidean distance) from `pointerdown` begins the drag.
 - While dragging:
   - The source card receives `.dragging` styling.
   - A floating `.board-drag-ghost` (`position: fixed`, `pointer-events: none`, matching the source card's width) tracks the pointer.
   - `document.elementFromPoint(e.clientX, e.clientY)` resolves the hovered `section.board-lane[data-col-id]`; if its `data-col-id` differs from the source card's column, that column gets `.drop-target` styling.
-  - Background poll redraws (`render(true)`) are deferred while a drag is active (keeping the latest fetched `data` in memory and rendering it once the drag finishes).
-  - Pressing `Escape` or firing `pointercancel` aborts the drag cleanly with no API call.
+  - Pressing `Escape` or firing `pointercancel` aborts the drag cleanly with no API call and flushes any deferred poll render.
 - On `pointerup`:
   - Clean up ghost, `.dragging`, `.drop-target`, and window pointer/key listeners.
-  - If dropped over a `section.board-lane[data-col-id]` different from the source column:
-    - Optimistically update the item's `group` (in `topic` mode, `'none'` → `null`) or `lane` (in `priority` mode) in `data.items` and re-render immediately.
-    - Send `PUT /boards/items/<id>` with `{ ...identity, [field]: nextValue }` via `mutate()`, then refresh from server.
-    - On request error, display `.board-error` and refresh from server so the card snaps back to its authoritative column.
-  - If dropped on the same column or outside any column, do nothing (no API call) and flush any deferred poll data.
+  - If dropped over a `section.board-lane[data-col-id]` different from the source column, apply the optimistic move (`group` with `'none'` → `null` in topic mode; `lane` in priority mode) and send `PUT /boards/items/<id>` per the reconciliation rules above.
+  - If dropped on the same column or outside any column, make no API call and flush any deferred poll render.
 
 ### Phone hold-to-pick and hold-to-place (`<=600px`, Quick manage ON)
-- Active when Quick manage is ON and `window.matchMedia('(max-width: 600px)').matches`. Desktop drag-and-drop is disabled at `<=600px`.
+- Active when Quick manage is ON and `window.matchMedia('(max-width: 600px)').matches`. Desktop drag-and-drop is disabled at `<=600px`, and cards keep normal vertical touch scrolling (`touch-action: pan-y`).
 - Works identically in both **By topic** (groups + Ungrouped) and **By priority** (Active, Up next, Backlog, Someday).
-- **Hold to pick:**
-  - `pointerdown` on a compact `.board-card` starts a `400ms` timer (with subtle hold feedback class `.holding`). Moving `> 10px` (scrolling), `pointerup`, or `pointercancel` before `400ms` cancels the timer cleanly so normal scrolling is unaffected.
-  - Suppress `contextmenu` on Quick manage cards and columns on phone so mobile browsers do not open a text-selection menu during long-press.
+- Suppress `contextmenu` on Quick manage cards and columns on phone so mobile browsers do not open a text-selection menu during long-press.
+- **Hold to pick (only when `pickedId` is null):**
+  - `pointerdown` on a compact `.board-card` (not in `pendingMoves`) starts a `400ms` timer (adding `.holding` feedback). Moving `> 10px`, `pointerup`, or `pointercancel` before `400ms` cancels the timer and flushes any deferred poll render.
   - When the `400ms` hold completes, set `pickedId = item.id` and re-render.
 - **Sticky selected bar:**
-  - While `pickedId` is set, render a sticky `.board-picked-bar` at the top of the board (`position: sticky; top: 0; z-index: ...`) showing the picked card's title, status/opposite pill, and a short cue (`Tap to cancel · Hold a group to place` in topic mode, `Tap to cancel · Hold a lane to place` in priority mode).
-  - The picked card is omitted (or rendered as a muted slot) from its original column while held at the top.
+  - While `pickedId` is set, render a sticky `.board-picked-bar` pinned below the app header (`position: sticky; top: var(--nav-h, 64px); z-index: 15;` — below `#app-nav`'s `z-index: 20`) showing the picked card's title, status/opposite pill, and the cue `"Tap to cancel · Hold a group to place"` (topic) or `"Tap to cancel · Hold a lane to place"` (priority).
+  - Omit the picked card from its original column and exclude it from that column's visible `board-count` while it is held at the top.
+  - Show a subtle `"Hold to place"` badge in each column header while `pickedId` is set.
   - Tapping/clicking the pinned card once clears `pickedId` and returns it to its original column with no API call.
-  - Pressing `Escape`, toggling Quick manage off, switching `mode` (By priority ↔ By topic), switching projects, or a background refresh where `pickedId` is no longer in `data.items` clears `pickedId`.
-- **Hold to place:**
-  - While `pickedId` is set, the user can scroll freely and tap column `.board-chevron` buttons to expand or collapse columns as normal.
-  - `pointerdown` on any `section.board-lane[data-col-id]` (header or body, ignoring clicks/presses on `.board-chevron`) starts a `400ms` timer (cancelled if pointer moves `> 10px` or lifts early).
+  - Pressing `Escape`, toggling Quick manage off, switching `mode`, switching projects, or a background refresh where `pickedId` is no longer in `data.items` clears `pickedId`.
+- **Hold to place (only when `pickedId` is set):**
+  - While `pickedId` is set, holding anywhere inside a `section.board-lane[data-col-id]` (header or body, including over another card inside an expanded column, but ignoring `.board-chevron`) is **place-only** — it never starts a new pick.
+  - Capture `targetColId` and `itemId = pickedId` at `pointerdown`, and start a `400ms` timer (adding `.holding` to the target column; cancelled if pointer moves `> 10px` or lifts early).
+  - The user can scroll freely and tap `.board-chevron` to expand/collapse columns as normal while `pickedId` is set.
   - When the `400ms` hold completes:
-    - If target `colId` equals the picked item's current column, clear `pickedId` with no API call.
-    - Otherwise, clear `pickedId`, optimistically update `data.items`, call `PUT /boards/items/<id>` (`group` in topic mode with `'none'` → `null`; `lane` in priority mode), and refresh (showing `.board-error` and reverting on failure).
+    - If `targetColId` equals the captured item's current column, clear `pickedId` with no API call.
+    - Otherwise, clear `pickedId`, apply the optimistic move for the captured `itemId` (`group` with `'none'` → `null` in topic mode; `lane` in priority mode), and send `PUT /boards/items/<id>` per the reconciliation rules above.
 
 ### Non-goals & boundaries
 - Do not change `viewer/app/boards.js`, `viewer/app/routes.js`, or the `GET /boards` / `PUT /boards/items/:id` schema.
@@ -119,8 +132,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ### Validation commands
 - `node --test viewer/test/project-board.test.js`
-- `npx --prefix viewer playwright test viewer/test/app-project-board.spec.js --project=chromium`
-- `npx --prefix viewer playwright test viewer/test/app-project-board.spec.js --project=firefox`
+- `npm --prefix viewer run test:browser -- app-project-board.spec.js`
 
 ## Accepted Risks
 
@@ -136,7 +148,39 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ### Round 1 — 2026-12-02
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 0:** n/a (first round — whole Spec in scope)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | Quick manage mockups hide filter chips and show a hint line, but Spec omitted both and left active `filter` behavior undefined. | upheld | Added Quick manage filter reset (`filter = 'all'`, `managing = false`), hidden `.board-filters`, and `.board-qm-hint` strings. |
+| intent | major | Playwright validation commands omit `viewer/playwright.config.js`. | upheld | Switched to `npm --prefix viewer run test:browser -- app-project-board.spec.js`. |
+| intent | minor | Phone 400ms hold timers were not protected from 5s background poll redraws. | upheld | Extended poll deferral from `pointerdown` through completion/cancel for all desktop and phone gestures. |
+| intent | minor | Missing `touch-action: none` on desktop Quick manage cards (`>600px` touch devices). | upheld | Added `touch-action: none` at `>600px` and `touch-action: pan-y` at `<=600px`. |
+| intent | minor | Copy mismatches between mockup sample text and Spec/code. | upheld | Added explicit Copy precedence rule in Spec. |
+| intent | minor | Ambiguous whether column count includes the phone picked card. | upheld | Specified picked card is omitted from its column and excluded from `board-count`. |
+| intent | minor | Missing requirement to update `Source:` line references in `docs/guide/projects-and-tools.md`. | upheld | Required updating guide text, `Source:` line references, and `docs/guide/README.md`. |
+| mechanics | blocking | Playwright validation commands omit viewer config (`Project(s) "chromium" not found`). | upheld | Switched to `npm --prefix viewer run test:browser -- app-project-board.spec.js`. |
+| mechanics | major | While a phone card is pinned, holding another card in an expanded column matched both pick and place. | upheld | Made holding inside any column place-only while `pickedId` is set, capturing `itemId` and `targetColId` on `pointerdown`. |
+| mechanics | major | Poll deferral started only after drag threshold and lacked teardown on unmount/view switch. | upheld | Deferred poll redraws from `pointerdown` and added full teardown on unmount, mount, mode switch, and Quick manage off. |
+| mechanics | major | `top: 0` on `.board-picked-bar` collides with sticky `#app-nav` (`--nav-h`, `z-index: 20`). | upheld | Set `position: sticky; top: var(--nav-h, 64px); z-index: 15;`. |
+| mechanics | major | Phone search auto-expand conflicted with manual collapse while a card is pinned. | upheld | Added transient `searchExpanded` map that defaults matching columns open, allows chevron toggles during search, and restores `expanded` when search clears. |
+| mechanics | major | Optimistic move lacked reconciliation across background polls and concurrent moves of the same card. | upheld | Added `pendingMoves` map overlaid on renders and `.saving` lock preventing concurrent moves of the same card. |
+| mechanics | major | Network drop failing both PUT and recovery GET left stale optimistic placement in UI. | upheld | Added immediate local rollback to `prevValue` on PUT failure before best-effort refresh. |
+| mechanics | minor | Search input preservation covered background renders only, breaking live foreground typing. | upheld | Preserved `.board-search` DOM node and input focus/selection across both foreground and background renders. |
+| mechanics | minor | `docs/guide/README.md` update was conditional rather than required per `CONTRIBUTING.md`. | upheld | Made both `docs/guide/projects-and-tools.md` (with `Source:` refs) and `docs/guide/README.md` required. |
+
+### Round 2 — 2026-12-02
+
+**Changed since Round 1:**
+- Validation commands updated to `npm --prefix viewer run test:browser -- app-project-board.spec.js`.
+- Quick manage hides `.board-filters` (resetting `filter = 'all'` and `managing = false`) and displays `.board-qm-hint`.
+- Added explicit copy precedence rule and excluded picked card from its column count.
+- Added unified gesture poll deferral (from `pointerdown`), full teardown on unmount/switch, `touch-action: none` (`>600px`) / `pan-y` (`<=600px`), and `pendingMoves` optimistic reconciliation with immediate local rollback on PUT failure.
+- Made phone holds place-only while `pickedId` is set, pinned `.board-picked-bar` below `#app-nav` (`top: var(--nav-h, 64px); z-index: 15`), and added transient `searchExpanded` map for phone search expansion.
+- Extended `.board-search` input/focus preservation to both foreground and background renders.
+- Required updating `docs/guide/projects-and-tools.md` (including `Source:` refs) and `docs/guide/README.md`.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
