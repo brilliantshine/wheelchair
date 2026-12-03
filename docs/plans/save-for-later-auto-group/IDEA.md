@@ -1,6 +1,6 @@
 ---
 slug: save-for-later-auto-group
-status: draft
+status: confirmed
 mode: thorough
 created: 2026-12-03
 ---
