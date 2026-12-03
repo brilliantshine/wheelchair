@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: "claude / claude-opus-5-5"
     checks: "gpt / gpt-6-luna, gpt-6.1-terra"
+  - round: 2
+    lane: "claude / claude-opus-5-5"
+    checks: "gpt / gpt-6-luna, gpt-6.1-terra"
 ---
 
 # Completion Report — Post-verification card with Skip
@@ -85,6 +88,28 @@ Source references checked: 817
 README links checked: 108
 Errors: 0
 ```
+
+### 5. Full verification suite (`test-support/full-run.sh` on verified commit `dbc4a786b`)
+Command: `bash test-support/full-run.sh /tmp/wc-post-verify-card-45925a41fb9a/full-run-2`
+
+```text
+commit dbc4a786b2fd353bce83a6f83fd240ac685064a3
+suite viewer-browser exit 1 seconds 711
+suite viewer-node exit 0 seconds 148
+suite machine exit 0 seconds 186
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 48
+suite sudo-helper exit 0 seconds 9
+```
+
+All 10 `viewer-browser` failures were reproduced identically (same test, same error) on detached worktrees at comparison commit `8346f6b8f455a3cdf869e2e7cfdb7003343a82cf` (`origin/main`):
+- `[chromium] › test/app-asides.spec.js:51:1` (`archiving makes all aside controls read-only and hides creation controls`) — 30000ms timeout at `page.unrouteAll`
+- `[chromium] › test/app-hidden-tabs.spec.js:79:1` (`an aside poll pauses while hidden, and a closed aside is not polled on show`) — 30000ms timeout clicking `Aside 1 ·`, intercepted by `<nav class="col-list" aria-label="Threads">`
+- `[chromium] › test/app-threads.spec.js:959:5` (`phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error`) — `Expected pattern: /You picked Not quite/, Received string: " Answered"`
+- `[chromium]` & `[firefox] › test/background-rendering.spec.js:285:3` (1280px and 390px, 4 tests) — `locator('.v-group') Expected: 8, Received: 9`
+- `[firefox] › test/app-accounts.spec.js:617:3`, `625:3`, `632:3` (3 `lead waiting line` tests) — `now + 3 * HOUR` crossed midnight after 9 PM local time (`Received string: "... about Thu 12:00 AM"` vs `/about \d/`)
 
 ## Known gaps / residual risks
 
