@@ -8,6 +8,14 @@ A thread has its own worktree, a separate checkout of the project, and branch, a
 
 Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:777`, `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:44`, `protocol/app/repo-law.md:3`
 
+### What does Send now do?
+
+While a Claude, Codex, or Antigravity lead is busy on a turn, tap **Send now** on a queued message to send it into the running turn at the next step instead of waiting for the turn to end. Other queued messages stay queued until the turn finishes.
+
+Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`, so pressing Enter directly in an Antigravity session's browser terminal while it is busy also joins the running turn, matching Claude and Codex. Antigravity sessions started before this update need a restart to pick up the setting.
+
+Source: `viewer/pages/thread.js:1332`, `viewer/app/sessions.js:610`, `viewer/app/sessions.js:617`, `viewer/app/sessions.js:646`, `viewer/app/sessions.js:668`, `viewer/app/sessions.js:669`, `viewer/app/sessions.js:670`, `viewer/app/sessions.js:677`, `viewer/app/sessions.js:681`, `machine/service.js:1641`, `connectors/agy/machine.js:169`
+
 ### How does the lead choose between a small fix and a planned feature?
 
 The lead chooses based on the size and nature of the work. A small fix usually touches a couple of files and has nothing to divide among agents; the lead makes it without plan documents and checks it at the chosen verification level. Bigger work gets a card, a box with buttons, offering **Take it into planning** or **Keep talking first**.
@@ -76,4 +84,4 @@ Source: `protocol/app/mapper.md:43`, `protocol/app/mapper.md:61`, `protocol/app/
 
 When the lead is no longer live and the thread is eligible, **Restart lead** starts a replacement that picks up from the plan files and thread context. **Archive** stops the thread’s sessions and removes it from active lists. For ordinary worktrees, it attempts to commit changes, including a merge in progress, then removes the worktree if clean. It keeps worktrees with a rebase in progress or where a commit, status check or removal fails. Stopping a verifier force-removes its separate checkout without committing changes. A pending session or rebase can prevent archive from finishing; retry after resolving it. **Archive** is refused while a **Run a command** card is running or might still be starting (within 11 minutes of its latest Run attempt), leaving the thread unchanged until it finishes or its state is confirmed.
 
-Source: `viewer/pages/thread.js:1110`, `viewer/pages/thread.js:963`, `protocol/app/lead.md:1136`, `viewer/pages/thread.js:551`, `viewer/app/threads.js:367`, `viewer/app/threads.js:369`, `protocol/app/lead.md:1274`, `viewer/app/threads.js:391`, `viewer/app/threads.js:413`, `viewer/app/threads.js:426`, `viewer/app/threads.js:440`, `viewer/app/threads.js:447`, `viewer/pages/threads.js:220`, `viewer/app/views.js:40`, `machine/service.js:1725`, `machine/service.js:1727`, `machine/service.js:1730`, `machine/service.js:1791`, `machine/service.js:1813`, `machine/service.js:1816`, `machine/service.js:1820`, `machine/service.js:1825`, `machine/service.js:1828`, `machine/service.js:1831`
+Source: `viewer/pages/thread.js:1110`, `viewer/pages/thread.js:963`, `protocol/app/lead.md:1136`, `viewer/pages/thread.js:551`, `viewer/app/threads.js:367`, `viewer/app/threads.js:369`, `protocol/app/lead.md:1274`, `viewer/app/threads.js:391`, `viewer/app/threads.js:413`, `viewer/app/threads.js:426`, `viewer/app/threads.js:440`, `viewer/app/threads.js:447`, `viewer/pages/threads.js:220`, `viewer/app/views.js:40`, `machine/service.js:1729`, `machine/service.js:1731`, `machine/service.js:1734`, `machine/service.js:1795`, `machine/service.js:1817`, `machine/service.js:1820`, `machine/service.js:1824`, `machine/service.js:1829`, `machine/service.js:1832`, `machine/service.js:1835`
