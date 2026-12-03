@@ -296,6 +296,9 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Implement board search bar, Quick manage toggle, compact cards, desktop pointer drag-and-drop, phone hold-to-pick/place, optimistic move reconciliation, poll/focus protection, and CSS matching mockups | `viewer/pages/project-board.js`, `viewer/pages/views.css` | standard / gpt-6.1-terra | wc-fd891ce1f25f-worker | `node --test viewer/test/project-board.test.js`; `node --test machine/test/name-guard.test.js`; `npm --prefix viewer run test:browser -- app-project-board.spec.js` | in_progress |
+| T2 | Add Chromium+Firefox Playwright browser tests for search, poll/form focus preservation, Quick manage desktop drag, rollback, and phone hold-to-pick/place in both views | `viewer/test/app-project-board.spec.js` | standard | — | `npm --prefix viewer run test:browser -- app-project-board.spec.js` | pending |
+| T3 | Update Project board user guide, guide index, and script-remapped `Source:` line references | `docs/guide/projects-and-tools.md`, `docs/guide/README.md` | standard | — | `node --test viewer/test/project-board.test.js` | pending |
 
 ## Log
 
