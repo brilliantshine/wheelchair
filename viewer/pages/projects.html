@@ -25,26 +25,29 @@
     <div id="side-machines"></div>
   </nav>
   <main class="view home-main">
-    <div class="proj-actions"><a id="new-project-link" class="btn small primary" href="/wheelchair/app/new?setup=new">New project / Clone</a>
-      <button type="button" id="new-multi" class="small" aria-label="New multi-repo project" title="New multi-repo project">+ Multi-repo project</button></div>
-    <div class="proj-picker">
-      <span class="proj-picker-text" aria-hidden="true">Project: <strong id="picker-name">All projects</strong> <small id="picker-sub"></small></span>
-      <span class="proj-picker-caret" aria-hidden="true">⌄</span>
-      <select id="project-picker" aria-label="Project"></select>
+    <div id="proj-top" class="proj-top">
+      <div class="proj-actions"><a id="new-project-link" class="btn small primary" href="/wheelchair/app/new?setup=new">New project / Clone</a>
+        <button type="button" id="new-multi" class="small" aria-label="New multi-repo project" title="New multi-repo project">+ Multi-repo project</button></div>
+      <div class="proj-picker">
+        <span class="proj-picker-text" aria-hidden="true">Project: <strong id="picker-name">All projects</strong> <small id="picker-sub"></small></span>
+        <span class="proj-picker-caret" aria-hidden="true">⌄</span>
+        <select id="project-picker" aria-label="Project"></select>
+      </div>
+      <h1 id="all-projects-title" class="proj-all-title">All projects</h1>
+      <div id="project-head" class="proj-head" hidden>
+        <h1 id="project-name"></h1>
+        <p class="proj-path"><span id="project-path"></span> · <span id="project-machine" class="proj-machine"></span></p>
+        <div class="proj-tabs" role="tablist" aria-label="Project views">
+          <button type="button" role="tab" id="tab-work" aria-controls="panel-work" data-tab="work">Work</button>
+          <button type="button" role="tab" id="tab-board" aria-controls="panel-board" data-tab="board">Board</button>
+          <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" data-tab="settings">Settings</button>
+        </div>
+      </div>
     </div>
     <p id="error" class="v-error" hidden></p>
     <div id="moved-notice" class="proj-notice" role="status" hidden>
       <span>Project tools moved here — pick a project and open its Settings tab.</span>
       <button type="button" id="moved-dismiss" class="link" aria-label="Dismiss">✕</button>
-    </div>
-    <div id="project-head" class="proj-head" hidden>
-      <h1 id="project-name"></h1>
-      <p class="proj-path"><span id="project-path"></span> · <span id="project-machine" class="proj-machine"></span></p>
-      <div class="proj-tabs" role="tablist" aria-label="Project views">
-        <button type="button" role="tab" id="tab-work" aria-controls="panel-work" data-tab="work">Work</button>
-        <button type="button" role="tab" id="tab-board" aria-controls="panel-board" data-tab="board">Board</button>
-        <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" data-tab="settings">Settings</button>
-      </div>
     </div>
     <div id="panel-work" class="proj-work">
       <section id="group-repos" class="mr-group" aria-labelledby="group-repos-title" hidden>
