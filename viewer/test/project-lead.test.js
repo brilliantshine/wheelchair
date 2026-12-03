@@ -706,7 +706,14 @@ test('project status accepts machine and project query params', async (t) => {
   assert.equal((await byProject('hub', project)).body.thread, id);
   const settingsFile = path.join(c.state, 'settings.json');
   const current = JSON.parse(await fs.readFile(settingsFile, 'utf8'));
+  current.saved_dirs = [{ machine: 'hub', name: 'fresh', path: '/tmp/fresh' }];
   current.disconnected_projects = [{ machine: 'hub', path: project }];
   await fs.writeFile(settingsFile, JSON.stringify(current));
   assert.deepEqual((await byProject('hub', project)).body, { on: true, project: null });
+  assert.deepEqual((await byProject('hub', '/tmp/fresh')).body, {
+    on: true, project: { machine: 'hub', path: '/tmp/fresh', name: 'fresh' }, thread: null, lead_live: false,
+  });
+  const freshLead = await create(c, 'hub', '/tmp/fresh');
+  assert.equal(freshLead.status, 200, JSON.stringify(freshLead.body));
+  assert.equal((await byProject('hub', '/tmp/fresh')).body.thread, freshLead.body.thread);
 });

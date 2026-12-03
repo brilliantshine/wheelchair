@@ -52,6 +52,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 ## Personal assistant and project lead
 
 - [How do I turn them on?](assistant-and-project-lead.md#how-do-i-turn-them-on)
+- [Where do I open a project lead?](assistant-and-project-lead.md#where-do-i-open-a-project-lead)
 - [What can the personal assistant do?](assistant-and-project-lead.md#what-can-the-personal-assistant-do)
 - [What can the personal assistant not do?](assistant-and-project-lead.md#what-can-the-personal-assistant-not-do)
 - [What can a project lead do?](assistant-and-project-lead.md#what-can-a-project-lead-do)

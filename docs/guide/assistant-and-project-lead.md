@@ -4,9 +4,15 @@ These optional helpers answer in their own threads, conversations for working wi
 
 ### How do I turn them on?
 
-Turn these helpers on in **Settings → Assistant and project leads**. Turn on **Personal assistant** or **Project leads**. A project lead starts when you first message it. You can open it from its pinned row in **Threads**, or from the floating button on any of its threads or when that project is selected in **Projects**.
+Turn these helpers on in **Settings → Assistant and project leads**. Turn on **Personal assistant** or **Project leads**. A project lead starts when you first message it.
 
-Source: `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1360`, `viewer/pages/nav.js:220`
+Source: `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1360`
+
+### Where do I open a project lead?
+
+Open a project lead from its pinned row in **Threads**, or from the floating button on any of its threads or when that project is selected in **Projects**.
+
+Source: `viewer/pages/nav.js:220`, `viewer/pages/assistant-popup.js:3`
 
 ### What can the personal assistant do?
 

@@ -262,6 +262,14 @@
     }
   }
   loadPopup();
-  window.addEventListener('wc-project-change', loadPopup);
+  window.addEventListener('wc-project-change', () => {
+    if (window.WCPopup && window.__wcPopup && window.__wcPopup.lead) {
+      const next = {};
+      if (window.__wcPopup.assistant) next.assistant = window.__wcPopup.assistant;
+      window.__wcPopup = next;
+      window.WCPopup.update(next);
+    }
+    loadPopup();
+  });
   window.wcPoller(loadPopup, 30000);
 })();

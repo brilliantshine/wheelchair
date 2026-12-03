@@ -22,11 +22,28 @@ async function deleted(hub, project) { const multi = require('./multi-repo.js');
 
 async function projects(hub, registry, threads) {
   const groups = new Map();
+  const value = await settings.load(hub);
+  const multi = require('./multi-repo.js');
   for (const thread of threads) {
     if (thread.archived || special(thread) || await deleted(hub, thread.project)) continue;
     const key = await identity(hub, registry, thread.machine, thread.project);
-    const group = require('./multi-repo.js').isMultiRepoKey(thread.project) ? await settings.getMultiRepoProject(hub, require('./multi-repo.js').multiRepoId(thread.project)) : null;
+    const group = multi.isMultiRepoKey(thread.project) ? await settings.getMultiRepoProject(hub, multi.multiRepoId(thread.project)) : null;
     if (key && !groups.has(key)) groups.set(key, { machine: thread.machine, path: thread.project, name: group?.name || path.basename(thread.project) });
+  }
+  for (const dir of value.saved_dirs || []) {
+    const machine = dir.machine || 'hub';
+    const canonical = await settings.canonicalMachine(hub, machine, registry);
+    if (settings.isDisconnected(value, canonical, dir.path)) continue;
+    const key = await identity(hub, registry, machine, dir.path);
+    if (key && !groups.has(key)) groups.set(key, { machine, path: dir.path, name: dir.name || path.basename(dir.path) });
+  }
+  for (const group of value.multi_repo_projects || []) {
+    const machine = group.machine || 'hub';
+    const projectPath = multi.multiRepoKey(group.id);
+    const canonical = await settings.canonicalMachine(hub, machine, registry);
+    if (settings.isDisconnected(value, canonical, projectPath)) continue;
+    const key = await identity(hub, registry, machine, projectPath);
+    if (key && !groups.has(key)) groups.set(key, { machine, path: projectPath, name: group.name });
   }
   return groups;
 }

@@ -392,3 +392,38 @@ test('on Projects with only project leads on, the button appears only when a pro
   await page.locator('#side-projects button.side-row', { hasText: 'home' }).click();
   await expect(page.locator('.wc-asst-float')).toContainText('home lead');
 });
+
+test('on Projects a saved project with no threads offers its lead, and switching drops the old lead while loading', async ({ page }) => {
+  await make('/tmp/work/wheelchair', 'Usage page');
+  const settingsFile = path.join(ctx.state, 'settings.json');
+  const current = JSON.parse(await fs.readFile(settingsFile, 'utf8'));
+  current.saved_dirs = [{ machine: 'hub', name: 'fresh', path: '/tmp/work/fresh' }];
+  await fs.writeFile(settingsFile, JSON.stringify(current));
+  await settings({ assistant: 'on', project_leads: 'on' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  await open(page, 'projects');
+  const float = page.locator('.wc-asst-float');
+  const panel = page.locator('.wc-asst-panel');
+  await page.locator('#side-projects button.side-row', { hasText: 'wheelchair' }).click();
+  await expect(float).toContainText('wheelchair lead');
+
+  // Hold the lookup for the saved project so we can confirm the old lead is dropped immediately.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/project-lead?*', async (route) => {
+    if (route.request().url().includes('fresh')) await held;
+    await route.continue();
+  });
+
+  await page.locator('#side-projects button.side-row', { hasText: 'fresh' }).click();
+  await expect(float).toContainText('Assistant');
+  await expect(float).not.toContainText('wheelchair lead');
+
+  release();
+  await expect(float).toContainText('fresh lead');
+  await float.click();
+  await expect(panel.locator('h1')).toHaveText('fresh lead');
+  await expect(switchTo(page, 'fresh lead')).toHaveAttribute('aria-pressed', 'true');
+  await expect(switchTo(page, 'Assistant')).toHaveAttribute('aria-pressed', 'false');
+});
