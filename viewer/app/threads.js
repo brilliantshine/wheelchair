@@ -422,6 +422,7 @@ async function archive(hub, id, by) {
     return result;
   }
   for (const card of commands) if (card.state === 'starting') card.state = 'declined';
+  for (const card of thread.cards) if (card.kind === 'post_verify' && card.state === 'running' && !card.answered && !card.retracted_at) require('./cards.js').retractCard(card, 'app', 'Thread archived');
   thread.archived = true;
   thread.archived_at = new Date().toISOString();
   if (by === 'assistant') thread.archived_by = by; else delete thread.archived_by;
@@ -597,6 +598,24 @@ async function press(hub, id, cardId, input, by) {
   require('./handoff.js').refuseFrozen(hub, thread);
   const card = thread.cards.find((item) => item.id === cardId && !item.replaced);
   if (!card) throw appError(404, 'card not found');
+  const attribute = () => { if (by === 'assistant') card.answered_by = 'assistant'; else delete card.answered_by; };
+  const prefix = by === 'assistant' ? '[wc:assistant] ' : '';
+  if (card.kind === 'post_verify') {
+    if (thread.archived) throw appError(409, 'thread is archived');
+    if (input.action !== 'skip') throw appError(400, 'a post_verify card takes skip');
+    if (card.retracted_at) throw appError(422, 'this card was withdrawn');
+    if (card.answered || card.state !== 'running') throw appError(422, 'card is already answered');
+    Object.assign(card, { answered: true, state: 'skipped', answered_action: 'skip', answered_value: 'skip' });
+    attribute();
+    for (const s of thread.sessions.filter(s => s.post_verify_card === card.id)) {
+      if (s.status === 'waiting') { Object.assign(s, { live: false, status: 'stopped', ended_at: new Date().toISOString() }); delete s.pending_start; }
+      else if (s.live || s.unanswered_start) s.post_verify_cancel_pending = true;
+    }
+    const liveLead = [...thread.sessions].reverse().find(s => s.role === 'lead' && s.live);
+    if (liveLead) await require('./sessions.js').enqueue(hub, thread, liveLead.name, `${prefix}[card ${card.id}] skipped post-verification`, 'card', false, { save: false, deliver: false });
+    await hub.save(thread);
+    return { queued: Boolean(liveLead), text: 'skipped post-verification', _postVerifySkip: { cardId: card.id, deliverTo: liveLead?.name || null } };
+  }
   if (card.kind === 'command') {
     if (thread.archived) throw appError(409, 'thread is archived');
     if (by === 'assistant') throw appError(403, 'a command to run needs you');
@@ -605,8 +624,6 @@ async function press(hub, id, cardId, input, by) {
   }
   if (card.retracted_at) throw appError(422, 'this card was withdrawn');
   if (by === 'assistant' && card.kind === 'sudo') throw appError(403, 'a root command needs you');
-  const attribute = () => { if (by === 'assistant') card.answered_by = 'assistant'; else delete card.answered_by; };
-  const prefix = by === 'assistant' ? '[wc:assistant] ' : '';
   if (card.kind === 'reach') {
     if (input.action !== 'picked' || !['allow', "don't allow"].includes(input.value)) throw appError(400, 'unknown card press');
     if (card.answered) throw appError(422, 'card is already answered');

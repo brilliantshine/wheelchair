@@ -242,6 +242,7 @@ class Hub {
     let head, deadline;
     if (payload.kind === 'done') {
       const thread = await this.state.thread(payload.thread_id);
+      if (thread.cards.some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) throw appError(422, 'post-verification is still running; finish or skip it before posting done');
       if (!special(thread)) {
         const session = this.session(thread, payload.session);
         const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, ...input } = payload;
@@ -317,7 +318,18 @@ class Hub {
   async archive(id, by) { const result = await this.withThread(id, () => threads.archive(this, id, by)); if ((await this.thread(id)).archived) await require('./packages.js').memberEvent(this, id, 'archived'); return result; }
   archivedDocument(id, file) { return threads.archivedDocument(this, id, file); }
   dismiss(id, cardId) { return this.withThread(id, () => threads.dismiss(this, id, cardId)); }
-  press(id, cardId, input, by) { return this.withThread(id, () => threads.press(this, id, cardId, input, by)); }
+  async press(id, cardId, input, by) {
+    const result = await this.withThread(id, () => threads.press(this, id, cardId, input, by));
+    const skip = result._postVerifySkip;
+    if (skip) {
+      delete result._postVerifySkip;
+      setImmediate(async () => {
+        if (skip.deliverTo) await this.withThread(id, async () => { const thread = await this.thread(id); const target = thread.sessions.find(s => s.name === skip.deliverTo); if (target) await sessions.deliver(this, thread, target); }).catch(() => {});
+        await sessions.cancelPostVerifySessions(this, id, skip.cardId).catch(() => {});
+      });
+    }
+    return result;
+  }
   async expireCommands(now = Date.now()) {
     const settings = require('./settings.js');
     const expiry = (await settings.load(this)).command_expiry_minutes;
