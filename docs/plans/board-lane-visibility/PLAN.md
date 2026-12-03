@@ -1,6 +1,6 @@
 ---
 slug: board-lane-visibility
-status: implementing
+status: verifying
 created: 2026-12-02
 ---
 
@@ -281,7 +281,7 @@ Add test coverage for the new feature in the existing suites and run:
 | T1 | Hub board lane visibility storage, PUT route, thread list enrichment, API docs, and Node tests (Spec §1–2) | `viewer/app/boards.js`, `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/project-board.test.js`, `viewer/test/app-thread-list.test.js` | standard (gpt / gpt-6.1-terra) | `wc-7db665847cbc-worker` | `node --test viewer/test/project-board.test.js viewer/test/app-thread-list.test.js machine/test/name-guard.test.js` | done |
 | T2 | Projects board inline "Show in list" checkboxes, interaction/focus/poll handling, CSS, and browser tests (Spec §3) | `viewer/pages/project-board.js`, `viewer/pages/views.css`, `viewer/test/app-project-board.spec.js` | standard (gpt / gpt-6.1-terra) | `wc-7db665847cbc-worker-2` | `npm --prefix viewer run test:browser -- app-project-board.spec.js browser.spec.js` | done |
 | T3 | Threads list & sidebar board-lane visibility filtering, Needs-you Project Lead & empty state, and browser tests (Spec §4) | `viewer/pages/threads.js`, `viewer/test/app-threads.spec.js` | standard (gpt / gpt-6.1-terra) | `wc-7db665847cbc-worker-3` | `npm --prefix viewer run test:browser -- app-threads.spec.js` | done |
-| T4 | Update `docs/guide/` pages and `README.md` index, and remap shifted `Source:` line references (Spec §5) | `docs/guide/projects-and-tools.md`, `docs/guide/threads.md`, `docs/guide/stubs.md`, `docs/guide/assistant-and-project-lead.md`, `docs/guide/handoffs.md`, `docs/guide/README.md` | standard (gpt / gpt-6.1-terra) | `wc-7db665847cbc-worker-4` | Script verification of `Source:` `file:line` references + `git diff --check` | in_progress |
+| T4 | Update `docs/guide/` pages and `README.md` index, and remap shifted `Source:` line references (Spec §5) | `docs/guide/projects-and-tools.md`, `docs/guide/threads.md`, `docs/guide/stubs.md`, `docs/guide/assistant-and-project-lead.md`, `docs/guide/handoffs.md`, `docs/guide/README.md` | standard (gpt / gpt-6.1-terra) | `wc-7db665847cbc-worker-4` | Script verification of `Source:` `file:line` references + `git diff --check` | done |
 
 ## Log
 
@@ -294,3 +294,4 @@ Add test coverage for the new feature in the existing suites and run:
 - 2026-12-03 — Choice: T2, `viewer/pages/views.css`: scoped header spacing and wrapping with `:has(.board-lane-vis)` so Topic and Quick manage retain their existing layout.
 - 2026-12-03 — T2 accepted (band: scout): Projects board inline "Show in list" checkboxes, concurrent save reconciliation, focus/draft preservation, CSS, and 171/171 browser tests passing (1 existing skip).
 - 2026-12-03 — T3 accepted (band: scout): Threads list & sidebar board-lane visibility filtering, Needs-you Project Lead & empty state, 7/7 new tests + both updated stub tests passing in Chromium & Firefox (1 pre-existing Chromium phone double-tap failure confirmed present pre-T3).
+- 2026-12-03 — T4 accepted (band: scout): updated `docs/guide/` pages and `README.md`, remapped 57 shifted `Source:` line references (406 citations checked, 0 errors), `git diff --check` clean.
