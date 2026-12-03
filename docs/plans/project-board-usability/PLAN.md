@@ -296,10 +296,14 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Implement board search bar, Quick manage toggle, compact cards, desktop pointer drag-and-drop, phone hold-to-pick/place, optimistic move reconciliation, poll/focus protection, and CSS matching mockups | `viewer/pages/project-board.js`, `viewer/pages/views.css` | standard / gpt-6.1-terra | wc-fd891ce1f25f-worker | `node --test viewer/test/project-board.test.js`; `node --test machine/test/name-guard.test.js`; `npm --prefix viewer run test:browser -- app-project-board.spec.js` | in_progress |
-| T2 | Add Chromium+Firefox Playwright browser tests for search, poll/form focus preservation, Quick manage desktop drag, rollback, and phone hold-to-pick/place in both views | `viewer/test/app-project-board.spec.js` | standard | — | `npm --prefix viewer run test:browser -- app-project-board.spec.js` | pending |
-| T3 | Update Project board user guide, guide index, and script-remapped `Source:` line references | `docs/guide/projects-and-tools.md`, `docs/guide/README.md` | standard | — | `node --test viewer/test/project-board.test.js` | pending |
+| T1 | Implement board search bar, Quick manage toggle, compact cards, desktop pointer drag-and-drop, phone hold-to-pick/place, optimistic move reconciliation, poll/focus protection, and CSS matching mockups | `viewer/pages/project-board.js`, `viewer/pages/views.css` | standard / gpt-6.1-terra | wc-fd891ce1f25f-worker | `node --test viewer/test/project-board.test.js`; `node --test machine/test/name-guard.test.js`; `npm --prefix viewer run test:browser -- app-project-board.spec.js` | done |
+| T2 | Add Chromium+Firefox Playwright browser tests for search, poll/form focus preservation, Quick manage desktop drag, rollback, and phone hold-to-pick/place in both views | `viewer/test/app-project-board.spec.js` | standard / gpt-6.1-terra | wc-fd891ce1f25f-worker-2 | `npm --prefix viewer run test:browser -- app-project-board.spec.js` | in_progress |
+| T3 | Update Project board user guide, guide index, and script-remapped `Source:` line references | `docs/guide/projects-and-tools.md`, `docs/guide/README.md` | standard / gpt-6.1-terra | wc-fd891ce1f25f-worker-3 | `node --test viewer/test/project-board.test.js` | in_progress |
 
 ## Log
 
 - 2026-12-02: Created PLAN.md after IDEA.md confirmed and MAP.md landed. Checked `session leads` and messaged `wc-11c3c30baf51-lead` ("Auto-place threads into groups") to check for overlap in `boards.js` or `docs/guide/projects-and-tools.md`.
+- 2026-12-02 — Choice: T1, viewer/pages/views.css: reduced topic column minimum width to 200px to fit four columns at the 1280×800 desktop viewport.
+- 2026-12-02 — Choice: T1, viewer/pages/project-board.js: used a 12px per-frame edge-scroll increment and (clientX + 12, clientY + 12) pointer-offset ghost placement.
+- 2026-12-02 — Choice: T1, visual fixture: seeded five threads in Ungrouped and three empty groups for visual verification screenshots.
+- 2026-12-02 — T1 accepted (band: scout): implemented board search bar, Quick manage mode (desktop drag-and-drop, phone hold-to-pick/place), optimistic move reconciliation, poll/focus protection, and CSS styling matching all three agreed mockups.
