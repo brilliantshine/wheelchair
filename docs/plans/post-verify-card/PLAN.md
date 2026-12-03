@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: When you click Skip, should auto-merge still merge the pull request?
-- **Context:** Today, `viewer/app/auto-merge.js` requires a `check` card with at least one `agent: matched` step and no broken steps before auto-merging. When post-verification is skipped, no agent tried the "Check it yourself" steps.
-- **Options:**
-  1. **Leave merging to you:** Skipping post-verification accepts the thread as Done, but auto-merge does not merge that PR automatically; you merge it from the Done card's pull request link.
-  2. **Allow auto-merge to proceed:** Clicking Skip means accepting the PR without the post-check, so auto-merge proceeds if build verification passed and the PR is ready.
-- **Recommendation:** Option 1 (leave merging to you) — safer when the post-check steps were not run, while still letting the thread finish as Done immediately.
-
 ### Q3: Agree the mockups
 - **Context:** The designer is drafting mockups for the new post-verification card (running, skipped, and finished states) at mobile and desktop widths.
 - **Options:** Agree the mockups or request adjustments.
@@ -40,6 +33,7 @@ Log and is deleted from here.
 | 2 | Post-verification means the "Check it yourself" steps-only agent run. | Collin confirmed this is the step that runs without a card today. | user |
 | 3 | The post-verification card settles in place in the thread history when finished or skipped (never vanishes). | Matches every other interactive card in wheelchair (`question`, `approval`, `command`, `sudo`), keeping a clear record of whether post-verification ran or was skipped. | defaulted |
 | 4 | Post-verification ("Check it yourself") runs before the `done` card is accepted. | Collin chose to show the post-verification card (with Skip) after PR readiness and before `done`, blocking `done` while it runs; finishing normally leads to `done` + `check`, and clicking Skip stops the check and immediately accepts the thread as `done`. | user |
+| 5 | Skipping post-verification leaves merging to the user (no auto-merge). | Collin chose not to auto-merge when post-verification is skipped; the thread is accepted as Done immediately with the pull request link so he merges it himself. | user |
 
 ## Spec
 
@@ -52,8 +46,9 @@ Log and is deleted from here.
 - **Skip:** When Collin clicks **Skip** on the running `post_verify` card:
   - The hub marks the `post_verify` card as skipped (settled in place, button disabled), stops any live steps-only verifier session for the thread, and delivers the skip press to the lead.
   - Because `post_verify` is no longer running, `done` is unblocked: the lead immediately posts `done` (with no `check` card).
+  - Auto-merge does not run when post-verification is skipped (since no `check` card is posted, `auto-merge.js` is never triggered and merging is left to the user via the Done card's pull request link).
 - Quick and Skip verification modes never run post-verification and never post a `post_verify` card.
-- Remaining detail (auto-merge on Skip, exact card fields/API, multi-repo & restart semantics, mockups, and validation commands) will be folded in once Q2 and Q3 settle.
+- Remaining detail (exact card fields/API, multi-repo & restart semantics, mockups, and validation commands) will be folded in once the mockups are agreed.
 
 ## Accepted Risks
 
