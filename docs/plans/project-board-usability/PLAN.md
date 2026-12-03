@@ -297,7 +297,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Implement board search bar, Quick manage toggle, compact cards, desktop pointer drag-and-drop, phone hold-to-pick/place, optimistic move reconciliation, poll/focus protection, and CSS matching mockups | `viewer/pages/project-board.js`, `viewer/pages/views.css` | standard / gpt-6.1-terra | wc-fd891ce1f25f-worker | `node --test viewer/test/project-board.test.js`; `node --test machine/test/name-guard.test.js`; `npm --prefix viewer run test:browser -- app-project-board.spec.js` | done |
-| T2 | Add Chromium+Firefox Playwright browser tests for search, poll/form focus preservation, Quick manage desktop drag, rollback, and phone hold-to-pick/place in both views | `viewer/test/app-project-board.spec.js` | standard / gpt-6.1-terra (effort: high — escalated after t2-2 hit fails-twice guardrail) | wc-fd891ce1f25f-worker-6 | `npm --prefix viewer run test:browser -- app-project-board.spec.js` | in_progress |
+| T2 | Add Chromium+Firefox Playwright browser tests for search, poll/form focus preservation, Quick manage desktop drag, rollback, and phone hold-to-pick/place in both views | `viewer/test/app-project-board.spec.js` | standard / gpt-6.1-terra (effort: high — escalated after t2-2 hit fails-twice guardrail) | wc-fd891ce1f25f-worker-6 | `npm --prefix viewer run test:browser -- app-project-board.spec.js` | done |
 | T3 | Update Project board user guide, guide index, and script-remapped `Source:` line references | `docs/guide/projects-and-tools.md`, `docs/guide/README.md` | standard / gpt-6.1-terra | wc-fd891ce1f25f-worker-4 | `node --test viewer/test/project-board.test.js` | done |
 
 ## Log
@@ -313,3 +313,7 @@ flowchart TD
 - 2026-12-02 — Choice: T3, docs/guide/projects-and-tools.md: used line similarity to resolve five changed source lines after the exact `SequenceMatcher` remap.
 - 2026-12-02 — T3 accepted (band: scout): updated Projects Board user guide, index entry, and all 43 Board `Source:` line references without touching unrelated sections.
 - 2026-12-02 — T2 escalated (effort: high, attempt t2-3, `wc-fd891ce1f25f-worker-6`): attempt 2 (`wc-fd891ce1f25f-worker-5`) hit its fails-twice guardrail on phone fixture setup (`+ New group` vs `+ Group`) and a card-count assertion; added API fixture seeding and ghost-exclusion tips to the brief.
+- 2026-12-02 — Choice: T2, viewer/test/app-project-board.spec.js: used separate API-seeded projects per scenario to isolate state across parallel browser workers.
+- 2026-12-02 — Choice: T2, viewer/test/app-project-board.spec.js: split the search assertions into two tests so every lane and status label can be exercised independently of the count and filter fixture.
+- 2026-12-02 — Choice: T2, viewer/test/app-project-board.spec.js: used real mouse pointer events for phone holds at the phone viewport, exercising the pointer handlers in both browser engines.
+- 2026-12-02 — T2 accepted (band: scout): added Chromium+Firefox browser coverage for Project Board search, poll/form focus preservation, Quick manage toggle/hints/compact cards, desktop drag-and-drop, optimistic rollback/locking/refresh deferral, and phone search/hold-to-pick/hold-to-place/breakpoint teardown (32/32 tests passing).
