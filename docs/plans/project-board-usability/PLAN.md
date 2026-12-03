@@ -47,7 +47,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 ### Files touched
 - `viewer/pages/project-board.js` — Search bar state and filtering, Quick manage toggle, compact card rendering, desktop pointer drag-and-drop, phone hold-to-pick / hold-to-place, optimistic move reconciliation, poll/focus protection.
 - `viewer/pages/views.css` — Styling for the search bar, Quick manage switch, hint line, compact cards, drag ghost, drop-target highlight, and phone sticky selected-card bar / hold feedback.
-- `viewer/test/app-project-board.spec.js` — Playwright coverage (runs in both Chromium and Firefox via `viewer/test/firefox-specs.js`) for multi-character search typing, poll focus preservation, Quick manage toggle, desktop drag across groups and priority lanes, optimistic failure rollback, and phone hold-to-pick / hold-to-place / tap-to-cancel in both views.
+- `viewer/test/app-project-board.spec.js` — Playwright coverage (runs in both Chromium and Firefox via `viewer/test/firefox-specs.js`) for multi-character search typing, poll focus preservation, Quick manage toggle, desktop drag across groups and priority lanes (including verifying persistence across a page reload and that the other placement field is preserved), optimistic failure rollback, and phone hold-to-pick / hold-to-place / tap-to-cancel in both views (including reload persistence).
 - `docs/guide/projects-and-tools.md` and `docs/guide/README.md` — Update the Project board guide answer to cover search and Quick manage, update all affected `Source:` line references (`CONTRIBUTING.md`), and update the guide index entry in `docs/guide/README.md`.
 
 ### Search bar
@@ -59,7 +59,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
   2. group display name (`data.groups.find(g => g.id === item.group)?.name || 'Ungrouped'`)
   3. priority lane display label (`Active`, `Up next`, `Backlog`, `Someday`)
   4. displayed status label (`item.needs_you ? 'Needs you' : item.is_stub ? 'Saved for later' : item.stage`)
-- Search composes with the active opposite-dimension `filter` chip when Quick manage is OFF (an item must satisfy both `filter` and `searchQuery`).
+- Search composes with the active opposite-dimension `filter` chip when Quick manage is OFF (an item must satisfy both `filter` and `searchQuery`). After a move, active search filtering applies immediately as usual (so if a search matched only the old group/lane name, the moved card leaves the filtered view).
 - Column counts (`span.board-count`) reflect the visible items in that column (matching active filter and search, and excluding the currently picked phone card if any). Filter chips continue to show total counts per opposite dimension.
 - Empty column text reads `'No matching threads'` when `searchQuery.trim()` is non-empty, and `'No threads'` otherwise.
 - Phone expansion during search (`<=600px`): maintain a separate transient `searchExpanded` map (cleared whenever `searchQuery.trim()` changes or becomes empty). While `searchQuery.trim()` is non-empty, each column defaults to expanded if it has matching items (`items.length > 0`) and collapsed otherwise; tapping a column's `.board-chevron` toggles `searchExpanded[key]` without mutating the normal `expanded` map. Clearing search discards `searchExpanded` and restores `expanded`.
@@ -81,13 +81,13 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
   - Each column (`section.board-lane`) sets `data-col-id="<id>"` and each card (`article.board-card`) sets `data-item-id="<id>"` and `data-col-id="<id>"`.
 
 ### Gesture protection, optimistic moves, and teardown
-- **Gesture poll deferral:** Track whether any pointer gesture is active (from `pointerdown` on a Quick manage card or phone placement column through `pointerup`, `pointercancel`, `Escape`, or hold completion). While a gesture is active, background poll responses store the latest fetched `data` in memory and defer calling `render(true)` until the gesture finishes or cancels.
-- **Teardown:** Cancel all active hold timers, drag state, ghost elements, window pointer/key listeners, and `pickedId` on `unmount()`, `mount()` (project switch), `mode` switch (By priority ↔ By topic), or turning Quick manage off.
+- **Gesture poll & redraw deferral:** Track whether any pointer gesture is active (from `pointerdown` on a Quick manage card or phone placement column through `pointerup`, `pointercancel`, `Escape`, or hold completion). While a gesture is active, **all** background poll responses (both success and error) and settled `PUT` completions/errors update state in memory (`data`, `pendingMoves`, `error`) and defer calling `render()` until the active gesture ends.
+- **Teardown:** Cancel all active hold timers, drag state, auto-scroll `requestAnimationFrame` loops, ghost elements, window pointer/scroll/key listeners, and `pickedId` on `unmount()`, `mount()` (project switch), `mode` switch (By priority ↔ By topic), or turning Quick manage off.
 - **Optimistic move reconciliation:** Track in-flight moves in a `pendingMoves` map (`itemId -> { field, value, prevValue, ticket }`, cleared on `mount()`/`unmount()`).
   - Before rendering (including after any background poll `GET`), overlay `pendingMoves` onto the rendered items so a background poll cannot snap an in-flight card back to its old column.
-  - While an item has an entry in `pendingMoves`, mark its card `.saving` and ignore starting a new desktop drag or phone pick on it until its `PUT` settles (preventing overlapping out-of-order requests for the same card).
-  - On `PUT /boards/items/<id>` success: remove the entry from `pendingMoves` (if its ticket still matches) and call `refresh()`.
-  - On `PUT` failure: immediately restore `prevValue` on the item in `data.items`, remove the entry from `pendingMoves`, set `error = e.message`, and re-render immediately (so even if a subsequent `refresh()` also fails during a network drop, the card is already rolled back locally), then trigger a best-effort `refresh()`.
+  - While an item has an entry in `pendingMoves`, mark its card `.saving`, ignore starting a new desktop drag or phone pick on it, and disable its normal-mode Move/Group `<select>` dropdowns (if Quick manage is toggled off mid-save) until its `PUT` settles, preventing overlapping out-of-order writes for the same card.
+  - On `PUT /boards/items/<id>` success: write the saved placement (`field: value`) directly onto the item in `data.items` before removing the entry from `pendingMoves` (if its ticket still matches) and calling `refresh()`, so even if the follow-up `GET` fails the saved column stays displayed.
+  - On `PUT` failure: immediately restore `prevValue` on the item in `data.items`, remove the entry from `pendingMoves`, set `error = e.message`, and re-render (or defer re-render if another gesture is active, flushing as soon as it ends) so even if a subsequent `refresh()` also fails during a network drop, the card is already rolled back locally; then trigger a best-effort `refresh()`.
 
 ### Desktop drag-and-drop (`>600px`, Quick manage ON)
 - Active only when Quick manage is ON and `!window.matchMedia('(max-width: 600px)').matches`.
@@ -97,8 +97,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - While dragging:
   - The source card receives `.dragging` styling.
   - A floating `.board-drag-ghost` (`position: fixed`, `pointer-events: none`, matching the source card's width) tracks the pointer.
-  - `document.elementFromPoint(e.clientX, e.clientY)` resolves the hovered `section.board-lane[data-col-id]`; if its `data-col-id` differs from the source card's column, that column gets `.drop-target` styling.
-  - Pressing `Escape` or firing `pointercancel` aborts the drag cleanly with no API call and flushes any deferred poll render.
+  - Auto-scroll: run a `requestAnimationFrame` loop while the pointer is within `60px` of the top or bottom viewport edge, scrolling the window smoothly so wrapped topic rows and offscreen columns are reachable with both mouse and touch screens.
+  - `document.elementFromPoint(lastX, lastY)` resolves the hovered `section.board-lane[data-col-id]` on both `pointermove` and `scroll`; if its `data-col-id` differs from the source card's column, that column gets `.drop-target` styling.
+  - Pressing `Escape` or firing `pointercancel` aborts the drag cleanly with no API call and flushes any deferred render.
 - On `pointerup`:
   - Clean up ghost, `.dragging`, `.drop-target`, and window pointer/key listeners.
   - If dropped over a `section.board-lane[data-col-id]` different from the source column, apply the optimistic move (`group` with `'none'` → `null` in topic mode; `lane` in priority mode) and send `PUT /boards/items/<id>` per the reconciliation rules above.
@@ -173,6 +174,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ### Round 2 — 2026-12-02
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 1:**
 - Validation commands updated to `npm --prefix viewer run test:browser -- app-project-board.spec.js`.
 - Quick manage hides `.board-filters` (resetting `filter = 'all'` and `managing = false`) and displays `.board-qm-hint`.
@@ -181,6 +184,27 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - Made phone holds place-only while `pickedId` is set, pinned `.board-picked-bar` below `#app-nav` (`top: var(--nav-h, 64px); z-index: 15`), and added transient `searchExpanded` map for phone search expansion.
 - Extended `.board-search` input/focus preservation to both foreground and background renders.
 - Required updating `docs/guide/projects-and-tools.md` (including `Source:` refs) and `docs/guide/README.md`.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Desktop drag lacked edge auto-scroll and `scroll` drop-target re-check for offscreen wrapped topic rows. | upheld | Added `requestAnimationFrame` edge auto-scroll within 60px of top/bottom viewport edge and `elementFromPoint` re-check on `scroll`. |
+| intent | minor | Unclear whether a card moved out of a group/lane currently matched by search disappears immediately. | upheld | Stated plainly that active search filtering applies immediately after a move. |
+| intent | minor | Playwright test list did not explicitly require verifying Quick manage moves survive page reload. | upheld | Added reload persistence and other-field preservation assertions to `app-project-board.spec.js` test scope. |
+| mechanics | major | Failed save or failed poll could redraw and interrupt an active drag or phone hold on another card. | upheld | Unified gesture deferral so all poll responses (success/error) and settled PUT updates defer `render()` while any gesture is active. |
+| mechanics | major | Turning Quick manage off mid-save allowed normal `<select>` dropdowns to send a concurrent PUT for the same card. | upheld | Disabled Move/Group `<select>` controls on any card in `pendingMoves` until its PUT settles. |
+| mechanics | major | Successful PUT cleared `pendingMoves` without updating `data.items`, so a failed follow-up GET could show the old column. | upheld | Write the saved field onto `data.items` on PUT success before removing `pendingMoves` and calling `refresh()`. |
+| mechanics | major | Touch tablets `>600px` could not reach offscreen wrapped topic rows while dragging with `touch-action: none`. | upheld | Added `requestAnimationFrame` viewport-edge auto-scroll and `scroll` drop-target re-check during desktop drag. |
+| mechanics | minor | Browser coverage needed explicit reload persistence and preservation of the untouched placement field. | upheld | Added reload persistence and other-field preservation assertions to `app-project-board.spec.js` test scope. |
+
+### Round 3 — 2026-12-02
+
+**Changed since Round 2:**
+- Unified gesture deferral to cover all background poll responses (success and error) and settled PUT completions/errors while any gesture is active.
+- Disabled normal-mode Move/Group `<select>` dropdowns on cards with an entry in `pendingMoves`.
+- Updated `data.items` with the saved field on PUT success before removing `pendingMoves` and refreshing.
+- Added `requestAnimationFrame` edge auto-scroll (within 60px of top/bottom viewport edges) and `scroll` drop-target re-checking during desktop drags (`>600px`), with cleanup in teardown.
+- Clarified that active search filtering applies immediately after a move.
+- Added explicit reload-persistence and untouched-field-preservation assertions to `app-project-board.spec.js` coverage.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
