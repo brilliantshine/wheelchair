@@ -2,7 +2,11 @@
 slug: project-lead-server-stalls
 date: 2026-12-03
 implemented-by: standard / gpt-6.1-terra (T1, T2), light / gpt-6-luna (T3)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: gpt / gpt-6.1-terra, gpt-6-luna
+    verdict: PASS
 ---
 
 # Completion Report — Stop Project Leads from Stalling the Server
@@ -70,6 +74,40 @@ docs/guide/pull-requests.md: `viewer/app/hub.js:102` (prior cited line 101)
 
 All residual risks are recorded in `PLAN.md` Accepted Risks (6 rare-path entries from review rounds 3–9).
 
+## Verification and full run
+
+### Cross-family verification (round 1)
+
+- Verifier: `wc-2c7fde8ed5bd-verifier` (`claude / claude-opus-5-5`, `--not-provider gpt`), checking commit `b24e001efbd114399afd9256135b4d01abfbf1e9` against comparison/picker base `36d36010fa707ba6c8a6d412af6474cf1663c595`.
+- Verdict: `VERDICT: PASS` (0 gaps, 0 rare paths added during verification).
+- Verifier checks: Spec validation command (`194/194` pass), picker `viewer/test` 58-file command (`1009/1009` pass), picker `machine/test/name-guard.test.js` (`2/2` pass).
+
+### Pre-push full run (`test-support/full-run.sh`)
+
+Run on verified commit `b24e001efbd114399afd9256135b4d01abfbf1e9` with `TMPDIR=/var/tmp WHEELCHAIR_NODE_CONCURRENCY=3` (`/tmp` tmpfs was at 100% capacity from unrelated sessions):
+
+```text
+commit b24e001efbd114399afd9256135b4d01abfbf1e9
+suite viewer-browser exit 1 seconds 1515
+suite viewer-node exit 0 seconds 356
+suite machine exit 0 seconds 302
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 17
+suite install exit 0 seconds 40
+suite sudo-helper exit 0 seconds 10
+```
+
+All 7 non-browser suites exited 0 (`2436` passed, `47` skipped, `7` failed in `viewer-browser`). Every one of the 7 `viewer-browser` failures was confirmed already on main at comparison commit `36d36010fa707ba6c8a6d412af6474cf1663c595` in a clean detached clone with the exact same test name and error:
+
+1. `[chromium] › test/app-asides.spec.js:51:1 › archiving makes all aside controls read-only and hides creation controls` — `Test timeout of 30000ms exceeded.` / `Error: page.unrouteAll: Target page, context or browser has been closed` (`app-asides.spec.js:87:15`).
+2. `[chromium] › test/app-hidden-tabs.spec.js:79:1 › an aside poll pauses while hidden, and a closed aside is not polled on show` — `Test timeout of 30000ms exceeded.` / `<button type="button" class="group-toggle" aria-expanded="true">…</button> from <nav class="col-list" aria-label="Threads">…</nav> subtree intercepts pointer events` (`app-hidden-tabs.spec.js:94:57`).
+3. `[chromium] › test/app-threads.spec.js:959:5 › phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error` — `Expected pattern: /You picked Not quite/`, `Received string: " Answered"` (`app-threads.spec.js:968:51`).
+4. `[chromium] › test/background-rendering.spec.js:285:3 › Features groups Needs you and the stages into two panels at 1280px` — `Locator: locator('.v-group')`, `Expected: 8`, `Received: 9` (`background-rendering.spec.js:291:142`).
+5. `[chromium] › test/background-rendering.spec.js:285:3 › Features groups Needs you and the stages into two panels at 390px` — `Locator: locator('.v-group')`, `Expected: 8`, `Received: 9` (`background-rendering.spec.js:291:142`).
+6. `[firefox] › test/background-rendering.spec.js:285:3 › Features groups Needs you and the stages into two panels at 1280px` — `Locator: locator('.v-group')`, `Expected: 8`, `Received: 9` (`background-rendering.spec.js:291:142`).
+7. `[firefox] › test/background-rendering.spec.js:285:3 › Features groups Needs you and the stages into two panels at 390px` — `Locator: locator('.v-group')`, `Expected: 8`, `Received: 9` (`background-rendering.spec.js:291:142`).
+
 ## Remediation rounds
 
-None yet.
+None.
