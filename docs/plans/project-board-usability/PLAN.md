@@ -222,6 +222,22 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | mechanics | minor | Crossing the `600px` breakpoint (e.g. rotating phone) while `pickedId` is set left the card hidden with hold-to-place disabled. | upheld | Added `matchMedia('(max-width: 600px)')` change listener to teardown to cancel active gestures and clear `pickedId`. |
 | mechanics | minor | Validation list omitted `node --test machine/test/name-guard.test.js` selected by `test-map.json` for `viewer/pages/**`. | upheld | Added `node --test machine/test/name-guard.test.js` to Validation commands. |
 
+### Round 4 — 2026-12-02
+
+**Changed since Round 3:**
+- Preserved open/dirty `.board-create` and `.board-manage-panel` forms across foreground search redraws as well as background redraws.
+- Routed both Quick manage moves and normal Move/Group `<select>` moves through the same `pendingMoves` per-card lock.
+- Extended gesture redraw deferral to all settled `PUT`/`POST` mutation completions and errors (including `+ New group`).
+- Added `matchMedia('(max-width: 600px)')` change listener to teardown so crossing the responsive breakpoint cancels active gestures and clears `pickedId`.
+- Cleared `error = ''` explicitly on `PUT` success.
+- Measured desktop upward auto-scroll zone from below sticky `#app-nav` (`var(--nav-h, 64px)`).
+- Specified compact Quick manage cards show only the single status pill, and `.drop-target` columns show a dashed `.board-drop-cue` (`"Drop here to move to <column name>"`), matching the agreed desktop Quick manage mockup.
+- Added `user-select: none` (`-webkit-user-select: none`) and `-webkit-touch-callout: none` on `.quick-manage` cards and columns at `<=600px`.
+- Added `node --test machine/test/name-guard.test.js` to Validation commands.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
