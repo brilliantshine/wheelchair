@@ -720,3 +720,147 @@ test('project status accepts machine and project query params', async (t) => {
   assert.equal(freshLead.status, 200, JSON.stringify(freshLead.body));
   assert.equal((await byProject('hub', '/tmp/fresh')).body.thread, freshLead.body.thread);
 });
+
+test('scoped detail redacts URL boundaries, queue keys and the last 30 surviving chat items', async () => {
+  const { hub, local, outside, call } = await actionFixture();
+  const url = 'https://example.com/pull/1';
+  outside.pr_url = url; outside.sessions = [{ name: 'outside-session', role: 'lead' }]; await hub.save(outside);
+  local.sessions = [{ name: 'local-lead', role: 'lead' }, { name: 'outside-session', role: 'lead' }];
+  local.queues = { 'local-lead': [{ text: 'inside queue' }, { text: outside.id }], 'outside-session': [{ text: 'hidden queue' }] };
+  local.peer_log = [{ thread: local.id, text: 'inside peer' }, { thread: outside.id, text: 'outside peer' }];
+  local.imported = { history: [{ text: 'inside history' }, { text: outside.id }] };
+  await hub.save(local);
+  const good = Array.from({ length: 35 }, (_, i) => ({ type: 'human', text: `local ${i}` }));
+  hub.chat = async () => ({ items: [...good, { type: 'tool', text: 'tool' }, ...[url, `${url}/`, `${url}.`, outside.id].map(text => ({ type: 'assistant', text })), { type: 'context', text: `${url}0` }, { type: 'context', text: `${url}/files` }] });
+  const detail = await call('thread', { thread: local.id });
+  assert.deepEqual(detail.queued, ['inside queue']);
+  assert.equal(detail.recent.length, 30);
+  assert.deepEqual(detail.recent.slice(-2).map(i => i.text), [`${url}0`, `${url}/files`]);
+  assert.deepEqual(detail.peer_log.map(i => i.text), ['inside peer']);
+  assert.deepEqual(detail.imported.history.map(i => i.text), ['inside history']);
+});
+
+test('scoped reads refresh only the selected thread and reauthorize chat', async () => {
+  const { hub, local, outside, call } = await actionFixture();
+  const read = hub.readSnapshot.bind(hub), seen = [];
+  hub.readSnapshot = async (id, options) => { seen.push(id); return read(id, options); };
+  hub.chat = async id => ({ thread: { ...local, id: outside.id }, items: [] });
+  await assert.rejects(call('thread', { thread: local.id }), e => e.status === 404);
+  assert.ok(seen.includes(local.id)); assert.equal(seen.includes(outside.id), false);
+});
+
+test('legacy slash URL and cached remote status are redacted', async () => {
+  const { hub, source, local, outside, call } = await actionFixture();
+  source.machine = 'remote'; local.machine = 'remote'; outside.machine = 'hub';
+  local.last_status = `status ${outside.id}`;
+  for (const record of [source, local, outside]) await hub.save(record);
+  assert.equal((await call('thread', { thread: local.id })).last_status, null);
+  outside.pr_url = '/'; await hub.save(outside);
+  hub.chat = async () => ({ items: [{ type: 'human', text: '.' }, { type: 'human', text: 'abc' }] });
+  await assert.rejects(call('thread', { thread: local.id }), e => e.status === 404);
+});
+
+test('package scoped detail refreshes referenced sibling states and rejects exported snapshots', async () => {
+  const hub = new Hub({ stateDir: await makeDir('package-scoped-') }); await hub.state.init();
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  const coordinator = { ...emptyThread({ machine: 'hub', project }), sessions: [{ name: 'coordinator-lead', role: 'lead', live: true }], package: { items: [] } };
+  const sibling = { ...emptyThread({ machine: 'hub', project }), archived: true };
+  const member = { ...emptyThread({ machine: 'hub', project }), package_of: coordinator.id, package: { items: [{ id: 'sibling', title: 'Sibling', scope: '', needs: [], thread: sibling.id }] } };
+  for (const record of [coordinator, member, sibling]) await hub.save(record);
+  const call = () => require('../app/packages.js').dispatch(hub, { calling_session: 'coordinator-lead', action: 'thread', thread: member.id });
+  hub.chat = async () => ({ thread: member, items: [] });
+  assert.equal((await call()).package.items[0].state, 'archived');
+  const read = hub.readSnapshot.bind(hub); let reads = 0;
+  hub.readSnapshot = async (id, options) => { const snap = await read(id, options); return id === member.id && ++reads >= 2 ? { ...snap, handed_off: { at: 'now' } } : snap; };
+  await assert.rejects(call(), e => e.status === 404);
+  hub.readSnapshot = read;
+  hub.chat = async () => ({ thread: { ...member, handed_off: { at: 'now' } }, items: [] });
+  await assert.rejects(call(), e => e.status === 404);
+});
+
+test('large redaction yields to an unrelated list poll', async () => {
+  const { hub, local, outside, call } = await actionFixture();
+  local.peer_log = Array.from({ length: 12000 }, (_, i) => ({ thread: local.id, text: `local peer ${i} ${'x'.repeat(300)}` }));
+  local.imported = { history: Array.from({ length: 12000 }, (_, i) => ({ text: `history ${i}` })) };
+  local.handoff_op = { carried: { history: Array.from({ length: 12000 }, (_, i) => ({ text: `carried ${i}` })) } };
+  await hub.save(local);
+  for (let i = 0; i < 40; i++) await hub.save({ ...emptyThread({ machine: 'remote', project: `/outside/project-${i}` }), sessions: [{ name: `forbidden-session-${i}`, role: 'lead' }] });
+  for (const action of ['threads', 'thread']) {
+    let finished = false;
+    const scan = call(action, action === 'thread' ? { thread: local.id } : {}).then(result => { finished = true; return result; });
+    await new Promise(resolve => setImmediate(resolve));
+    await require('../app/routes.js').listThreads(hub, true, { include: t => t.id === outside.id });
+    assert.equal(finished, false);
+    const result = await scan;
+    assert.ok(action === 'threads' ? result.threads.some(row => row.id === local.id) : result.id === local.id);
+  }
+});
+
+test('empty redaction lists preserve ordinary content', async () => {
+  const { hub, source, local, call } = await actionFixture();
+  source.id = 's'; source.sessions[0].name = 'lead';
+  const only = [source, local]; hub.allThreads = async () => only;
+  hub.chat = async () => ({ items: [{ type: 'human', text: 'ordinary text' }] });
+  const result = await require('../app/project-lead-actions.js').dispatch(hub, { calling_session: 'lead', action: 'thread', thread: local.id });
+  assert.equal(result.recent[0].text, 'ordinary text');
+});
+
+test('scoped read returns discovered on-disk status while the thread lock is held', async () => {
+  const { execFileSync } = require('node:child_process');
+  const { hub, local, call } = await actionFixture();
+  const worktree = await makeDir('scoped-slug-');
+  execFileSync('git', ['-C', worktree, 'init'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', worktree, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-m', 'base'], { stdio: 'ignore' });
+  await fs.mkdir(path.join(worktree, 'docs/plans/new-plan'), { recursive: true });
+  await fs.writeFile(path.join(worktree, 'docs/plans/new-plan/PLAN.md'), '---\nstatus: implementing\n---\n');
+  local.worktree = worktree; local.last_status = 'approved'; await hub.save(local);
+  let release, entered; const gate = new Promise(r => { release = r; }); const inside = new Promise(r => { entered = r; });
+  const lock = hub.withThread(local.id, async () => { entered(); await gate; });
+  try {
+    await inside;
+    const detail = await Promise.race([call('thread', { thread: local.id }), new Promise((_, reject) => setTimeout(() => reject(new Error('scoped read blocked')), 2000))]);
+    assert.equal(detail.last_status, 'implementing');
+    assert.equal((await hub.state.thread(local.id)).slug, undefined);
+  } finally { release(); await lock; }
+});
+
+test('list and chat polls complete during slow project lead startup', async (t) => {
+  const http = require('node:http');
+  const c = await setup(); t.after(() => close(c));
+  let release, entered; const gate = new Promise(r => { release = r; }); const started = new Promise(r => { entered = r; });
+  const proxy = http.createServer(async (req, res) => {
+    try {
+      const chunks = []; for await (const chunk of req) chunks.push(chunk);
+      if (req.method === 'POST' && req.url === '/v1/sessions') { entered(); await gate; }
+      const response = await fetch(`http://127.0.0.1:${c.machine.port}${req.url}`, { method: req.method, headers: req.headers, ...(['GET', 'HEAD'].includes(req.method) ? {} : { body: Buffer.concat(chunks) }) });
+      res.writeHead(response.status, Object.fromEntries(response.headers)); res.end(Buffer.from(await response.arrayBuffer()));
+    } catch { res.destroy(); }
+  });
+  await new Promise(r => proxy.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise(r => proxy.close(r)));
+  await fs.writeFile(path.join(c.state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: proxy.address().port, secret: c.machine.secret } }));
+  await seed(c); const id = await enableAndCreate(c);
+  let settled = false;
+  const send = sendMessage(c, id, 'hello').finally(() => { settled = true; });
+  try {
+    await Promise.race([started, new Promise((_, reject) => setTimeout(() => reject(new Error('startup did not begin')), 5000))]);
+    const polls = await Promise.race([Promise.all([api(c, '/threads?view=list'), api(c, `/threads/${id}/chat`)]), new Promise((_, reject) => setTimeout(() => reject(new Error('poll blocked')), 2000))]);
+    assert.equal(settled, false); assert.deepEqual(polls.map(p => p.status), [200, 200]);
+    assert.ok(polls[1].body.thread.export); assert.ok(Object.hasOwn(polls[1].body.thread, 'handoff_op'));
+  } finally { release(); await send; }
+});
+
+test('HTTP list poll can finish while a large project read is scanning', async (t) => {
+  const c = await setup(); t.after(() => close(c));
+  await preferences(c, { project_leads: 'on' });
+  await seed(c, { project_lead: true, sessions: [{ name: 'project-lead-session', role: 'lead', live: true }] });
+  const history = Array.from({ length: 25000 }, (_, i) => ({ text: `history ${i} ${'x'.repeat(80)}` }));
+  await seed(c, { peer_log: history.map(item => ({ ...item, thread: 'local' })), imported: { history }, handoff_op: { carried: { history } } });
+  for (let i = 0; i < 40; i++) await seed(c, { project: `/outside/project-${i}`, sessions: [{ name: `outside-session-${i}`, role: 'lead' }] });
+  let finished = false;
+  const scan = machinePost(c, '/machine/project-lead', { calling_session: 'project-lead-session', action: 'threads' }).then(r => { finished = true; return r; });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const poll = await api(c, '/threads?view=list');
+  assert.equal(poll.status, 200); assert.equal(finished, false);
+  assert.equal((await scan).status, 200);
+});

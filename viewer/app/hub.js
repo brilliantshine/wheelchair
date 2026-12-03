@@ -48,6 +48,7 @@ class Hub {
     this.lastSeen = new Map();
     this.seenSaved = new Map();
     this.threadLocks = new Map();
+    this.backgroundOps = new Set();
     this.projectLocks = new Map();
     this.removingProjects = new Set();
     this.runningHandoffOps = new Set();
@@ -174,6 +175,12 @@ class Hub {
     this.threadLocks.set(id, retained);
     return work;
   }
+  isThreadLocked(id) { return this.threadLocks.has(id); }
+  scheduleBackground(key, id, operation) {
+    if (this.backgroundOps.has(key)) return;
+    this.backgroundOps.add(key);
+    this.withThread(id, operation).catch(() => {}).finally(() => { this.backgroundOps.delete(key); });
+  }
   withProject(key, operation) {
     const previous = this.projectLocks.get(key) || Promise.resolve();
     const work = previous.catch(() => {}).then(operation);
@@ -184,6 +191,14 @@ class Hub {
   async withChatThread(id, operation) {
     this.transcriptPending.set(id, (this.transcriptPending.get(id) || 0) + 1);
     try { return await this.withThread(id, operation); }
+    finally {
+      const remaining = this.transcriptPending.get(id) - 1;
+      if (remaining) this.transcriptPending.set(id, remaining); else this.transcriptPending.delete(id);
+    }
+  }
+  async withTranscriptRead(id, operation) {
+    this.transcriptPending.set(id, (this.transcriptPending.get(id) || 0) + 1);
+    try { return await operation(); }
     finally {
       const remaining = this.transcriptPending.get(id) - 1;
       if (remaining) this.transcriptPending.set(id, remaining); else this.transcriptPending.delete(id);
@@ -205,9 +220,15 @@ class Hub {
   }
   allThreads() { return this.state.allThreads(); }
   threadSnapshot(id) { return this.state.threadSnapshot(id); }
-  async readSnapshot(id) {
+  async readSnapshot(id, { locked = true } = {}) {
     const thread = await this.threadSnapshot(id);
-    return !thread.provider && thread.cli && thread.sessions?.length ? this.thread(id) : thread;
+    if (!thread.provider && thread.cli && thread.sessions?.length) {
+      if (locked) return this.thread(id);
+      if (!this.isThreadLocked(id)) return this.withThread(id, () => this.thread(id));
+      this.scheduleBackground(`migrate:${id}`, id, () => this.thread(id));
+      return { ...thread, provider: require('./providers.js').providerOf(thread.cli) };
+    }
+    return thread;
   }
   async call(machine, ...args) {
     const result = await this.client.call(machine, ...args);
@@ -413,20 +434,27 @@ class Hub {
     } catch { /* Keep the last successful status until the next refresh. */ }
   }
   async chat(id) {
-    // Chat can save a discovered slug, so assemble it under the thread lock.
-    const snapshot = await this.withChatThread(id, async () => {
-      const result = await chat.chat(this, id);
-      const thread = await this.readSnapshot(id);
-      const last = this.handoffStatusAt.get(id);
-      const refresh = !thread.archived && !thread.handed_off && thread.worktree && (thread.slug || thread.package) && (last === undefined || Date.now() - last >= 60_000);
-      if (refresh) this.handoffStatusAt.set(id, Date.now());
+    const assemble = async () => {
+      const { result, thread } = await chat.chatWithSnapshot(this, id);
       const reason = this.exportReason(thread, this.handoffStatus.get(id));
       result.thread.export = { ok: !reason, reason };
       result.thread.handoff_op = thread.handoff_op ? { kind: thread.handoff_op.kind, last_error: thread.handoff_op.last_error, can_cancel: !thread.handoff_op.claim_landed } : null;
-      return { result, thread, refresh };
-    });
-    require('./remote-plan.js').refresh(this, snapshot.thread);
-    if (snapshot.refresh) this.refreshHandoffStatus(snapshot.thread).catch(() => {});
+      return { result, thread };
+    };
+    let snapshot = this.runningHandoffOps.has(id) ? await this.withChatThread(id, assemble) : await this.withTranscriptRead(id, assemble);
+    if (this.runningHandoffOps.has(id)) {
+      snapshot = await this.withChatThread(id, assemble);
+    } else if (snapshot.thread.handoff_op) {
+      const latest = await this.threadSnapshot(id);
+      if (this.runningHandoffOps.has(id)) snapshot = await this.withChatThread(id, assemble);
+      else if (!latest.handoff_op || latest.handoff_op.last_error !== snapshot.thread.handoff_op.last_error || latest.handoff_op.claim_landed !== snapshot.thread.handoff_op.claim_landed) snapshot = await this.withTranscriptRead(id, assemble);
+    }
+    const thread = snapshot.thread;
+    const last = this.handoffStatusAt.get(id);
+    const refresh = !thread.archived && !thread.handed_off && thread.worktree && (thread.slug || thread.package) && (last === undefined || Date.now() - last >= 60_000);
+    if (refresh) this.handoffStatusAt.set(id, Date.now());
+    require('./remote-plan.js').refresh(this, thread);
+    if (refresh) this.refreshHandoffStatus(thread).catch(() => {});
     return snapshot.result;
   }
   features() { return views.features(this); }
