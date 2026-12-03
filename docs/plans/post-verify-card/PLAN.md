@@ -366,7 +366,7 @@ New tests to add:
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Machine synchronous relay for `post_verify` and `resolve` | `machine/service.js`, `machine/test/service.test.js` | light / gpt-6-luna | wc-45925a41fb9a-worker | `bash machine/test/run.sh` | in_progress |
+| T1 | Machine synchronous relay for `post_verify` and `resolve` | `machine/service.js`, `machine/test/service.test.js` | light / gpt-6-luna | wc-45925a41fb9a-worker | `bash machine/test/run.sh` | done |
 | T2 | Hub `post_verify` schema, `done` gate, `--post-verify` binding, Skip press, status, handoff, and core tests (`tricky`) | `viewer/app/{card,cards,wc,sessions,hub,threads,status,handoff}.js`, `viewer/test/app-post-verify.test.js` | standard / gpt-6.1-terra | wc-45925a41fb9a-worker-2 | `node --test viewer/test/app-check-card.test.js viewer/test/app-done-gate.test.js viewer/test/app-auto-merge.test.js viewer/test/app-post-verify.test.js` | done |
 | T2b | Complete hub `post_verify` integration tests (binding, deferred Skip timing, archive, auto-merge) | `viewer/test/app-post-verify.test.js` | standard / gpt-6.1-terra | wc-45925a41fb9a-worker-3 | `node --test viewer/test/app-check-card.test.js viewer/test/app-done-gate.test.js viewer/test/app-auto-merge.test.js viewer/test/app-post-verify.test.js` | in_progress |
 | T3 | Thread UI `post_verify` card, CSS, Skip press handling, and Playwright spec | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/test/app-post-verify.spec.js` | standard / gpt-6.1-terra | wc-45925a41fb9a-worker-4 | `npm --prefix viewer run test:browser -- test/app-post-verify.spec.js test/app-check-card.spec.js` | in_progress |
@@ -383,3 +383,4 @@ New tests to add:
 - 2026-12-02: Collin chose "Keep the fixes and run one more check"; Round 4 clean (intent: 0 findings; mechanics: 5 minor, all upheld and folded); added Spec Mermaid diagram, set `status: approved`, Ready check passed (`wc.js session list` ok, Codex preflight 237h remaining).
 - 2026-12-02 — Choice: T2, `viewer/app/status.js`: retained the existing amber tone when a real `needs` card is present, preserving needs priority while active `post_verify` sets `verifying` / `working: true`.
 - 2026-12-02 — T2 accepted (band: self): hub `post_verify` lifecycle, `done` gate, `--post-verify` binding, Skip press, status, handoff, and 12 core tests merged; split remaining integration test cases into T2b.
+- 2026-12-02 — T1 accepted (band: scout): synchronous relay for `post_verify` and `resolve` in `machine/service.js` plus 4 tests in `machine/test/service.test.js` (141/141 passing).
