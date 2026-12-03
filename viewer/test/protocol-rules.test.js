@@ -31,7 +31,7 @@ for (const role of ['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', 'ver
 }
 
 const roles = ['lead', 'sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'verifier', 'researcher'];
-const leadKinds = ['offer', 'idea', 'deferred', 'question', 'approval', 'needs', 'resolve', 'done', 'package_done', 'check', 'merged', 'artifact', 'file', 'stub', 'sudo', 'command', 'reach', 'permit', 'retract', 'title'];
+const leadKinds = ['offer', 'idea', 'deferred', 'question', 'approval', 'needs', 'resolve', 'post_verify', 'done', 'package_done', 'check', 'merged', 'artifact', 'file', 'stub', 'sudo', 'command', 'reach', 'permit', 'retract', 'title'];
 const sharedKinds = ['progress', 'image', 'message', 'result', 'lesson'];
 const sections = text => [...text.matchAll(/^### `([^`]+)`$/gm)].map(match => match[1]);
 
@@ -178,8 +178,8 @@ test('done and check rules preserve verification evidence', () => {
   for (const phrase of ['<that commit> <done head>', 'no surviving gap', 'fast-forward', 'latest repair cycle']) {
     assert.ok(lead.includes(phrase), phrase);
   }
-  assert.match(lead, /normal path, skip this step whenever the work cycle ran as `quick` or `skip`/);
-  assert.match(lead, /decide solely from the latest current `done` card/);
+  assert.match(lead, /For `quick` or `skip`, do not post `post_verify`/);
+  assert.match(lead, /`done.post_verify_state` of `skipped`/);
   assert.match(lead, /resuming PR readiness before `done` with no passing check result/);
   assert.match(cards, /Cannot be combined with `verified: true`/);
   assert.match(cards, /including after a PR readiness fast-forward/);
