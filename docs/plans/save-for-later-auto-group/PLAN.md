@@ -1,6 +1,6 @@
 ---
 slug: save-for-later-auto-group
-status: verifying
+status: done
 created: 2026-12-03
 ---
 
