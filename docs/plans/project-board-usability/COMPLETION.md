@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: claude / claude-opus-5-5
     checks: standard / gpt-6.1-terra (T1, T2, T3)
+  - round: 2
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1, T2, T3, R1)
 ---
 
 # Completion Report — Project board search and quick manage
@@ -110,7 +113,31 @@ Running 32 tests using 2 workers
 Built screenshots captured at the exact mockup viewports (`1280×800` desktop normal, `1280×800` desktop Quick manage, `390×844` phone Quick manage picked) and posted as `image` cards comparing against `mockup-board-desktop-normal`, `mockup-board-desktop-quick-manage`, and `mockup-board-phone-quick-manage-v2` (card IDs `6232bf1d...`, `cbd1d30a...`, `ff48b95e...`).
 
 ### 6. Pre-push full test run
-*(To be run and pasted here after verifier pass per `Test picker and full run`.)*
+
+Command: `bash test-support/full-run.sh <scratch>/full-run-logs` on verified commit `4e8f32c92b6011e3c8528e8c507056cec500d950`:
+
+```text
+commit 4e8f32c92b6011e3c8528e8c507056cec500d950
+suite viewer-browser exit 1 seconds 818
+suite viewer-node exit 0 seconds 164
+suite machine exit 0 seconds 233
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 5
+suite codex exit 0 seconds 22
+suite install exit 0 seconds 53
+suite sudo-helper exit 0 seconds 9
+```
+
+**Baseline confirmation on comparison commit (`3f02540e9a95cda39f3850cc8237e780f60aca5f`):**
+`viewer-browser` passed 2398 tests (46 skipped) and failed 7 unrelated tests. Re-running those exact 4 spec locations (`npm --prefix viewer run test:browser -- app-asides.spec.js:51 app-hidden-tabs.spec.js:79 app-threads.spec.js:959 background-rendering.spec.js:285`) against an isolated checkout of `3f02540e9a95cda39f3850cc8237e780f60aca5f` reproduced all 7 failures with the exact same errors:
+
+1. `[chromium] › test/app-asides.spec.js:51:1 › archiving makes all aside controls read-only and hides creation controls` — `Test timeout of 30000ms exceeded` (`page.unrouteAll: Target page, context or browser has been closed` at `app-asides.spec.js:87`).
+2. `[chromium] › test/app-hidden-tabs.spec.js:79:1 › an aside poll pauses while hidden, and a closed aside is not polled on show` — `Test timeout of 30000ms exceeded` (`<button type="button" class="group-toggle" aria-expanded="true">` intercepts pointer events on `Aside 1`).
+3. `[chromium] › test/app-threads.spec.js:959:5 › phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error` — `expect(locator).toHaveText(/You picked Not quite/)` failed (`Received string: " Answered"` at `app-threads.spec.js:968`).
+4. `[chromium] › test/background-rendering.spec.js:285:3 › Features groups Needs you and the stages into two panels at 1280px` — `expect(locator('.v-group')).toHaveCount(8)` failed (`Received: 9` at `background-rendering.spec.js:291`).
+5. `[chromium] › test/background-rendering.spec.js:285:3 › Features groups Needs you and the stages into two panels at 390px` — same (`Expected: 8, Received: 9` at `background-rendering.spec.js:291`).
+6. `[firefox] › test/background-rendering.spec.js:285:3 › Features groups Needs you and the stages into two panels at 1280px` — same (`Expected: 8, Received: 9` at `background-rendering.spec.js:291`).
+7. `[firefox] › test/background-rendering.spec.js:285:3 › Features groups Needs you and the stages into two panels at 390px` — same (`Expected: 8, Received: 9` at `background-rendering.spec.js:291`).
 
 ## Known gaps / residual risks
 
