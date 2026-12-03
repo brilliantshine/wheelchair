@@ -401,6 +401,8 @@
 
   function renderHead(catalog) {
     $('project-head').hidden = !selection;
+    $('all-projects-title').hidden = Boolean(selection);
+    $('proj-top').classList.toggle('has-project', Boolean(selection));
     $('moved-notice').hidden = !movedNotice;
     const work = $('panel-work');
     const settingsPanel = $('panel-settings');

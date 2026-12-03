@@ -60,12 +60,14 @@
 .proj-work { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
 
 /* One project: header, Work / Settings tabs, its settings. */
-.proj-head { min-width: 0; margin-bottom: -11px; }
-.proj-head h1 { font-size: 24px; font-weight: 600; overflow-wrap: anywhere; }
+.proj-top { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.proj-all-title { font-size: 24px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.proj-head { min-width: 0; }
+.proj-head h1 { font-size: 24px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .proj-path { margin: 4px 0 0; font: 12px/1.5 var(--mono); color: var(--dim); overflow-wrap: anywhere; }
 .proj-tabs { display: flex; gap: 2px; width: max-content; max-width: 100%; margin-top: 12px; padding: 3px; border-radius: 9px;
   background: var(--bg); border: 1px solid var(--line); }
-.view .proj-tabs button { min-width: 88px; min-height: 30px; padding: 4px 14px; border: 0; border-radius: 6px; font-size: 13px; color: var(--ink-2); }
+.view .proj-tabs button { flex: 1 1 88px; min-width: 0; min-height: 30px; padding: 4px 14px; border: 0; border-radius: 6px; font-size: 13px; color: var(--ink-2); }
 .view .proj-tabs button[aria-selected="true"] { background: var(--line); color: var(--ink); font-weight: 600; }
 .proj-head::after { content: ''; display: block; height: 1px; margin-top: 12px; background: var(--line); }
 .proj-settings { display: flex; flex-direction: column; gap: 18px; max-width: 760px; min-width: 0; }
@@ -122,6 +124,13 @@
   background-color: var(--bg);
   padding: 14px 16px;
   border-radius: 14px;
+}
+.background-active .proj-all-title {
+  background-color: var(--bg);
+  padding: 14px 16px;
+  border-radius: 14px;
+  width: fit-content;
+  max-width: 100%;
 }
 .background-active .proj-picker { background-color: var(--bg); }
 
@@ -181,11 +190,21 @@
 }
 @media (min-width: 601px) {
   .view.home-main { padding-top: 18px; }
+  .proj-top { flex-direction: row; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
+  .proj-top .proj-actions { order: 2; flex: 0 0 auto; margin-left: auto; margin-bottom: 0; }
+  .proj-top .proj-all-title { order: 1; flex: 1 1 220px; min-width: 0; }
+  .proj-top .proj-head { order: 1; flex: 1 1 280px; min-width: 0; }
+  .proj-top.has-project { border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: -11px; }
+  .proj-top .proj-head::after { display: none; }
+  .background-active .proj-top .proj-all-title { flex: 0 1 auto; }
+  .background-active .proj-top .proj-actions { padding-top: 14px; }
+  .background-active .proj-top.has-project { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
 }
 @media (max-width: 600px) {
   .home-side { display: none; }
   .home-main { gap: 20px; }
   .proj-picker { display: flex; }
+  .proj-all-title { display: none; }
   .proj-head { margin-bottom: 0; }
   .proj-head h1 { font-size: 21px; }
   .proj-tabs { width: 100%; margin-top: 18px; }
