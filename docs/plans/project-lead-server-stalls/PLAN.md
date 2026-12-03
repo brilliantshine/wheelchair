@@ -62,7 +62,11 @@ None.
       - When `locked` is `false`: if `!this.isThreadLocked(id)`, return `this.withThread(id, () => this.thread(id))` so legacy provider migration persists immediately under the lock; if `this.isThreadLocked(id)`, call `this.scheduleBackground(\`migrate:\${id}\`, id, () => this.thread(id))` and return `{ ...thread, provider: require('./providers.js').providerOf(thread.cli) }` immediately without waiting on the held lock.
     - Otherwise return `thread` (read-only snapshot, no lock).
   - Add `withTranscriptRead(id, operation)` on `Hub` that increments/decrements `this.transcriptPending` for `id` (protecting `pruneTranscripts()`) without acquiring `this.withThread(id)`. Keep `withChatThread(id, operation)` intact for existing callers/tests.
-  - Update `Hub.chat(id)` (`viewer/app/hub.js:403-419`): **preserve the full wrapper** (export eligibility, public `handoff_op` projection, `remotePlan.refresh`, and background `refreshHandoffStatus`), changing `this.withChatThread(id, async () => {` to `this.withTranscriptRead(id, async () => {`, and calling `const { result, thread } = await chat.chatWithSnapshot(this, id);` instead of `chat.chat(this, id)` + a second `this.readSnapshot(id)`. That computes `export`, `handoff_op`, `refresh`, and `remotePlan.refresh` from the **same** raw snapshot assembled by `chatWithSnapshot`, so a concurrent Undo/Advance cannot mix `handed_off` from one snapshot with `handoff_op` / `export` from another, while leaving `chat.chat(hub, id)`'s return shape untouched for direct callers (`asides.js`, `app-chat.test.js`). When `this.isThreadLocked(id)` is `true`, set `result.thread.handoff_op = null` so an actively running import/advance/undo (which holds `withThread`) is not exposed as a failed operation with Retry/Cancel controls.
+  - Update `Hub.chat(id)` (`viewer/app/hub.js:403-419`): **preserve the full wrapper** (export eligibility, public `handoff_op` projection, `remotePlan.refresh`, and background `refreshHandoffStatus`) using a side-effect-free `assemble` helper that calls `const { result, thread } = await chat.chatWithSnapshot(this, id)` and computes `export` and `handoff_op` from that same raw snapshot (leaving `chat.chat(hub, id)`'s return shape untouched for direct callers `asides.js` and `app-chat.test.js`):
+    - If `this.runningHandoffOps.has(id)` is `true` at entry, run `this.withChatThread(id, assemble)` so an active import/advance/undo keeps its existing serialized behavior (never exposing `handoff_op: null` to falsely unfreeze the browser composer, and never racing with the op).
+    - Otherwise (normal reads, including a Project Lead waking up or a thread with a genuinely failed `handoff_op` while an unrelated lock holder runs), run `this.withTranscriptRead(id, assemble)` lock-free.
+    - If the lock-free `assemble` saw a truthy `snapshot.thread.handoff_op`: if `this.runningHandoffOps.has(id)` is now `true`, re-run under `this.withChatThread(id, assemble)`; otherwise re-read `const latest = await this.threadSnapshot(id)` — if `!latest.handoff_op` (the op finished or was cancelled while transcripts were read), re-run `this.withTranscriptRead(id, assemble)` once so stale failed-op controls are never returned, and if `latest.handoff_op` is still present, project `result.thread.handoff_op` from `latest.handoff_op` so `last_error` and `can_cancel` stay current.
+    - Compute `refresh` and update `this.handoffStatusAt` once on the final `snapshot` right before calling `remotePlan.refresh` and `refreshHandoffStatus`.
 - **`viewer/app/views.js`:**
   - Export `recordSlug` from `viewer/app/views.js`.
   - In `recordSlug(hub, snapshot, slug)` (`viewer/app/views.js:64-74`):
@@ -341,12 +345,25 @@ New and updated tests to include:
 
 ### Round 7 — 2026-12-02
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 6:**
 - Spec 1: explicitly updated `cleanGroups` and `cleanItems` in `project-lead-actions.js` to `async` helpers using `Promise.all` and awaiting each `clean(...)` call before `?? '[redacted]'` and spreads.
 - Spec 2: narrowed `views.js` `readStatusLocked` guard from `record.target_pr || !record.slug` to `!record.slug` only; suppressed `result.thread.handoff_op` in `Hub.chat` while `this.isThreadLocked(id)` is true.
 - Accepted Risks: recorded pre-existing `withPeerItems` (~173ms on synthetic 12,000-item + 150-peer-entry probe) and the brief held-lock speculative-slug document link window.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Setting `handoff_op = null` whenever `isThreadLocked(id)` is true hides Retry/Cancel on a genuinely failed handoff when an unrelated lock holder (e.g. lead wake-up) runs | upheld | Replaced `isThreadLocked` suppression with `runningHandoffOps.has(id)` serialization + lock-free post-read recheck only when `thread.handoff_op` is present (Spec 2). |
+| mechanics | blocking | Setting `handoff_op = null` during an active import/advance falsely unfreezes the browser composer (`thread.js:304,610`) while the handoff holds `withThread` | upheld | When `this.runningHandoffOps.has(id)` is true, run `Hub.chat` under `this.withChatThread(id, assemble)` so active handoff ops keep their existing serialized behavior without exposing a fake `null` `handoff_op` (Spec 2). |
+| mechanics | minor | A lock-free chat poll can capture `handoff_op`, pause on transcript read, and resume after the op succeeds, returning stale Retry/Cancel controls | upheld | When lock-free `assemble` sees `snapshot.thread.handoff_op` and `!runningHandoffOps.has(id)`, re-read `threadSnapshot(id)` and re-run `assemble` if `handoff_op` is now gone, or re-project from `latest.handoff_op` if still present (Spec 2). |
+
+### Round 8 — 2026-12-02
+
+**Lanes:** pending
+
+**Changed since Round 7:**
+- Spec 2 (`Hub.chat`): replaced `isThreadLocked` `handoff_op = null` suppression with `this.runningHandoffOps.has(id)` serialization (`withChatThread` during active handoff ops, lock-free `withTranscriptRead` otherwise), plus a post-read `threadSnapshot` recheck only when a lock-free read saw `thread.handoff_op`, and moved `handoffStatusAt` timestamp updates after the final `snapshot` so `assemble` is side-effect-free.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -372,3 +389,4 @@ New and updated tests to include:
 - 2026-12-02: Round 5 triaged (5 upheld, 1 rare-path accepted-risk); unified single async `clean` with shared `sliceStart`, guarded `readStatusLocked`, and revised for Round 6.
 - 2026-12-02: Round 6 triaged (5 upheld, 2 rare-path accepted-risks); Spec revised and paused at the 3-round review budget for user choice.
 - 2026-12-02: User chose to run the check on the updated plan (budget reset); launching Round 7.
+- 2026-12-02: Round 7 triaged (3 upheld, 0 declined/downgraded); replaced `Hub.chat` `isThreadLocked` `handoff_op` suppression with `runningHandoffOps` serialization + post-read `handoff_op` recheck for Round 8.
