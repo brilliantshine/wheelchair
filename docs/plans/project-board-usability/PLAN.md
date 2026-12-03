@@ -63,7 +63,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - Column counts (`span.board-count`) reflect the visible items in that column (matching active filter and search, and excluding the currently picked phone card if any). Filter chips continue to show total counts per opposite dimension.
 - Empty column text reads `'No matching threads'` when `searchQuery.trim()` is non-empty, and `'No threads'` otherwise.
 - Phone expansion during search (`<=600px`): maintain a separate transient `searchExpanded` map (cleared whenever `searchQuery.trim()` changes or becomes empty). While `searchQuery.trim()` is non-empty, each column defaults to expanded if it has matching items (`items.length > 0`) and collapsed otherwise; tapping a column's `.board-chevron` toggles `searchExpanded[key]` without mutating the normal `expanded` map. Clearing search discards `searchExpanded` and restores `expanded`.
-- Input & focus preservation: preserve the `.board-search` DOM node (and the input's focus and `selectionStart`/`selectionEnd`) as well as any open/dirty `.board-create` or `.board-manage-panel` group form across **both** foreground (`render(false)`) and background (`render(true)`) renders while the board stays mounted for the same project, so multi-character typing, clearing search, move completions, and 5-second `wcPoller` refreshes never recreate the search input, drop characters, or wipe an unsaved group name/rename.
+- Input & focus preservation: preserve the `.board-search` DOM node (and the input's focus and `selectionStart`/`selectionEnd`) across both foreground (`render(false)`) and background (`render(true)`) renders while the board stays mounted for the same project, so multi-character typing, move completions, and 5-second `wcPoller` refreshes never recreate the search input or drop characters. Preserve open/dirty `.board-create` and `.board-manage-panel` forms on **background polls and search-driven redraws** (typing in or clearing search), while normal `mutate()` foreground redraws (group create/rename/delete) still rebuild `.board-manage-panel` cleanly as before.
 - State reset: `searchQuery` resets to `''` and `searchExpanded` clears on `mount()` (project switch) and `unmount()`.
 
 ### Quick manage switch and compact cards
@@ -81,11 +81,12 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
   - Each column (`section.board-lane`) sets `data-col-id="<id>"` and each card (`article.board-card`) sets `data-item-id="<id>"` and `data-col-id="<id>"`.
 
 ### Gesture protection, optimistic moves, and teardown
-- **Gesture poll & redraw deferral:** Track whether any pointer gesture is active (from `pointerdown` on a Quick manage card or phone placement column through `pointerup`, `pointercancel`, `Escape`, or hold completion). While a gesture is active, **all** background poll responses (both success and error) and settled `PUT`/`POST` mutation completions or errors (including `+ New group` and card moves) update state in memory (`data`, `pendingMoves`, `error`, `creating`) and defer calling `render()` until the active gesture ends.
-- **Teardown:** Cancel all active hold timers, drag state, auto-scroll `requestAnimationFrame` loops, ghost elements, window pointer/scroll/key listeners, and `pickedId` on `unmount()`, `mount()` (project switch), `mode` switch (By priority ↔ By topic), turning Quick manage off, or crossing the `600px` responsive breakpoint (`matchMedia('(max-width: 600px)')` change event).
-- **Optimistic move reconciliation:** Route **both** Quick manage moves and normal-mode Move/Group `<select>` moves through the same `pendingMoves` map (`itemId -> { field, value, prevValue, ticket }`, cleared on `mount()`/`unmount()`).
-  - Before rendering (including after any background poll `GET`), overlay `pendingMoves` onto the rendered items so a background poll cannot snap an in-flight card back to its old column.
-  - While an item has an entry in `pendingMoves`, mark its card `.saving`, ignore starting a new desktop drag or phone pick on it, and disable its normal-mode Move/Group `<select>` dropdowns until its `PUT` settles, preventing overlapping out-of-order writes for the same card across either mode transition.
+- **Gesture poll & redraw deferral:** Track whether any pointer gesture is active (from `pointerdown` on a Quick manage card or phone placement column through `pointerup`, `pointercancel`, `Escape`, or hold completion). While a gesture is active, **all** background poll responses (both success and error) and settled `mutate()` / move completions or errors (`PUT`/`POST`/`DELETE`, including group create/rename/delete and card moves) update state in memory (`data`, `pendingMoves`, `error`, `creating`) and defer calling `render()` until the active gesture ends.
+- **Teardown:** Cancel all active hold timers, drag state, auto-scroll `requestAnimationFrame` loops, ghost elements, window pointer/scroll/key listeners, and `pickedId` on `unmount()`, `mount()` (project switch), `mode` switch (By priority ↔ By topic), turning Quick manage off, or crossing the `600px` responsive breakpoint (`matchMedia('(max-width: 600px)')` change event, which also calls `render(false)` after cancelling so `.board-picked-bar` and `.board-qm-hint` update immediately).
+- **Optimistic move reconciliation:** Track in-flight card moves for **both** Quick manage moves and normal-mode Move/Group `<select>` moves in one shared `pendingMoves` map (`itemId -> { field, value, prevValue, ticket, optimistic }`, cleared on `mount()`/`unmount()`).
+  - Quick manage moves set `optimistic: true`; normal-mode `<select>` moves set `optimistic: false` (keeping existing normal-mode timing where the card moves once `PUT` settles, while still holding the per-card lock).
+  - Before rendering (including after any background poll `GET`), overlay `pendingMoves` entries with `optimistic: true` onto the rendered items so a background poll cannot snap an in-flight Quick manage card back to its old column.
+  - While an item has any entry in `pendingMoves` (whether `optimistic` is `true` or `false`), mark its card `.saving`, ignore starting a new desktop drag or phone pick on it, and disable its normal-mode Move/Group `<select>` dropdowns until its `PUT` settles, preventing overlapping out-of-order writes for the same card across either mode transition.
   - On `PUT /boards/items/<id>` success: clear `error = ''`, write the saved placement (`field: value`) directly onto the item in `data.items` before removing the entry from `pendingMoves` (if its ticket still matches), and call `refresh()`, so even if the follow-up `GET` fails the saved column stays displayed and a prior error banner does not linger.
   - On `PUT` failure: immediately restore `prevValue` on the item in `data.items`, remove the entry from `pendingMoves`, set `error = e.message`, and re-render (or defer re-render if another gesture is active, flushing as soon as it ends) so even if a subsequent `refresh()` also fails during a network drop, the card is already rolled back locally; then trigger a best-effort `refresh()`.
 
@@ -135,11 +136,13 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - `node --test viewer/test/project-board.test.js`
 - `node --test machine/test/name-guard.test.js`
 - `npm --prefix viewer run test:browser -- app-project-board.spec.js`
+- `npm --prefix viewer run test:browser -- browser.spec.js`
 
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Clearing `pendingMoves` on `unmount()` could allow a second move if the user switches Board → Work → Board and moves the same card again while the first `PUT` is still in flight and gets overtaken in the hub's write queue. | Rare path (`realism.md`): requires unmounting Board, remounting Board, fetching `GET /boards`, and issuing a second move on the exact same card all within the sub-second window before a local `PUT` enters the write queue. | 4 |
 
 ## Check Once Built
 
@@ -224,6 +227,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ### Round 4 — 2026-12-02
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 3:**
 - Preserved open/dirty `.board-create` and `.board-manage-panel` forms across foreground search redraws as well as background redraws.
 - Routed both Quick manage moves and normal Move/Group `<select>` moves through the same `pendingMoves` per-card lock.
@@ -234,6 +239,27 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - Specified compact Quick manage cards show only the single status pill, and `.drop-target` columns show a dashed `.board-drop-cue` (`"Drop here to move to <column name>"`), matching the agreed desktop Quick manage mockup.
 - Added `user-select: none` (`-webkit-user-select: none`) and `-webkit-touch-callout: none` on `.quick-manage` cards and columns at `<=600px`.
 - Added `node --test machine/test/name-guard.test.js` to Validation commands.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Preserving `.board-create`/`.board-manage-panel` on all foreground redraws freezes the Manage groups panel after rename/delete/add. | upheld | Narrowed form preservation to background polls and search-driven redraws only, leaving `mutate()` foreground redraws to rebuild the panel cleanly. |
+| intent | minor | Breakpoint change teardown cleared `pickedId` without redrawing, leaving stale picked bar and hint text until the next poll. | upheld | Specified the `matchMedia('(max-width: 600px)')` change handler calls `render(false)` after cancelling. |
+| intent | minor | Validation commands omitted `npm --prefix viewer run test:browser -- browser.spec.js` selected by `pick-tests.js` for committed mockup artifacts. | upheld | Added `npm --prefix viewer run test:browser -- browser.spec.js` to Validation commands. |
+| mechanics | major | Preserving `.board-manage-panel` on all foreground renders leaves saved rename inputs dirty against old `defaultValue`, breaking `app-project-board.spec.js:44-50`. | upheld | Narrowed form preservation to background polls and search-driven redraws only, so `mutate()` foreground redraws rebuild the panel cleanly. |
+| mechanics | major | Clearing `pendingMoves` on `unmount()` could allow a second move after a Work → Board tab switch while the first PUT is still in flight. | accepted-risk | Rare path (`realism.md`): sub-second multi-step race across tab unmount/remount/GET/second move; recorded in Accepted Risks. |
+| mechanics | minor | Gesture redraw deferral omitted group `DELETE` mutations. | upheld | Extended gesture redraw deferral to all settled `mutate()` completions and errors (`PUT`/`POST`/`DELETE`). |
+| mechanics | minor | Making normal `<select>` moves render optimistically would cause existing `app-project-board.spec.js` tests to read `boards.json` before `PUT` commits. | upheld | Normal `<select>` moves use `optimistic: false` in `pendingMoves` (holding the shared per-card lock without changing normal-mode render timing). |
+| mechanics | minor | Validation commands omitted `npm --prefix viewer run test:browser -- browser.spec.js`. | upheld | Added `npm --prefix viewer run test:browser -- browser.spec.js` to Validation commands. |
+
+### Round 5 — 2026-12-02
+
+**Changed since Round 4:**
+- Narrowed `.board-create` and `.board-manage-panel` dirty form preservation to background polls and search-driven redraws only (so `mutate()` foreground redraws rebuild `.board-manage-panel` cleanly on group create/rename/delete).
+- Kept normal-mode `<select>` moves non-optimistic (`optimistic: false` in `pendingMoves`) while still sharing the per-card in-flight lock with Quick manage moves.
+- Extended gesture redraw deferral to all settled `mutate()` completions and errors (`PUT`/`POST`/`DELETE`).
+- Made the `matchMedia('(max-width: 600px)')` breakpoint change handler call `render(false)` after cancelling gestures and clearing `pickedId`.
+- Added `npm --prefix viewer run test:browser -- browser.spec.js` to Validation commands.
+- Recorded the Board → Work → Board sub-second `unmount()` race in `## Accepted Risks`.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
