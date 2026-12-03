@@ -116,9 +116,9 @@ get buried as this file grows.
 
 - Update `protocol/app/repo-law.md`:
   - **Configured law file:** If your starting instructions (or a later `[wc:from app]` repo-law change notice) name a **configured repo law file** for a repository (either for the single repository or for a member alias in a multi-repo workspace), that path relative to the root of that checkout is the **only** law file for that repository. Do **not** fall back to `CONTRIBUTING.md`, `.github/CONTRIBUTING.md`, or `docs/CONTRIBUTING.md`.
-  - **Governing revision and named creation:** Existence and base contents are determined at the **merge-base** (the same merge-base already governing repo law; during initial planning or small-fix start before commits exist, HEAD is the merge-base). Named amendments in the plan's Spec or the user's small-fix request apply on top of the merge-base law — including creating the configured repo law file when it does not yet exist at the merge-base. For planned work before the Spec exists, once the user explicitly agrees to create the missing configured repo law file in this thread, the lead passes that explicit authorization in the **mapper's** and **designer's** briefs (and records it in `IDEA.md` / `PLAN.md`), so neither pre-Spec role blocks before planning. Once the Spec or small-fix request names that creation, downstream roles (sub-lead, worker, reviewer, verifier) do not block on its absence at the merge-base and treat that named creation as the amendment. Conversely, if the configured file exists at the merge-base and a branch deletes or modifies it without a named Spec/request edit, the merge-base law still governs and the unapproved change is a repo-law violation.
+  - **Governing revision and named creation:** Existence and base contents are determined at the **merge-base** (the same merge-base already governing repo law; during initial planning or small-fix start before commits exist, HEAD is the merge-base). Named amendments in the plan's Spec or the user's small-fix request apply on top of the merge-base law — including creating the configured repo law file when it does not yet exist at the merge-base. For planned work before the Spec exists, once the user explicitly agrees to create the missing configured repo law file in this thread, the lead passes that explicit authorization in the **mapper's** and **designer's** briefs (and records it in `IDEA.md` / `PLAN.md`), so neither pre-Spec role blocks before planning. Once the Spec or small-fix request names that creation, downstream roles (sub-lead, worker, reviewer, verifier) do not block on its absence at the merge-base and treat that named creation as the amendment. Conversely, if the configured file exists at the merge-base and a branch deletes or modifies the **resolved law file or any symlink in its resolution chain** without a named Spec/request edit (for example, editing `CLAUDE.md` when `AGENTS.md` symlinks to it, or retargeting the symlink), the merge-base law still governs and the unapproved change is a repo-law violation.
   - **Symlink containment:**
-    - For the **governing merge-base file**: verify and read it directly from the merge-base commit using literal path matching (for example `git --literal-pathspecs ls-tree <merge-base> -- <path>` and confirming the returned path equals `<path>`, never interpreting Git pathspec magic). If the entry is a regular file blob (`100644`/`100755`), read it via `git show <merge-base>:<path>`. If the entry (or any parent component) is a symlink (`120000`), follow its target within the merge-base tree (with a cycle/hop limit): allow valid in-repo symlinks (such as `AGENTS.md` -> `CLAUDE.md`) whose resolved target is a regular file blob inside the repository, and reject any symlink whose target escapes the checkout root, loops, is missing, or is not a regular file. Reading from the merge-base ensures a branch that deletes the file or replaces it with a directory or escaping symlink cannot reject or mask the governing merge-base law.
+    - For the **governing merge-base file**: resolve the configured path **one path component at a time** in the merge-base tree (resolving each symlink component before applying any following `..` segment, with a cycle/hop limit) using literal path matching and unquoted output (for example `git -c core.quotePath=false --literal-pathspecs ls-tree -z <merge-base> -- <component-path>`). If a component is a symlink (`120000`), read its target from the merge-base blob and continue resolving within the merge-base tree: allow valid in-repo symlinks (such as `AGENTS.md` -> `CLAUDE.md` or a symlinked parent directory inside the repo) whose final resolved target is a regular file blob (`100644`/`100755`) inside the repository, and reject any symlink whose target escapes the checkout root, loops, is missing, or is not a regular file. Once resolved to `<resolved-path>`, read its contents via `git show <merge-base>:<resolved-path>`. Reading from the merge-base ensures a branch that deletes the file or replaces it with a directory or escaping symlink cannot reject or mask the governing merge-base law.
     - For an **authorized on-disk amendment or named creation** in the working tree: verify that the target and every parent directory resolve via `realpath` inside the checkout root and that the target is a regular file (valid in-repo symlinks resolving inside the checkout are allowed). If the configured path (at the merge-base or in an authorized working-tree edit) escapes the checkout root, loops, or is not a regular file, refuse to read it and flag it the same way as a missing configured repo law file, naming the path and stating that it resolves outside the checkout (or is not a regular file).
   - **Missing or rejected configured file:** If a configured repo law file is missing at the governing revision (and not authorized for creation) or fails containment:
     - **Lead**: do not silently skip repo law. Tell the user plainly and post a `needs` card (or `question` card if a choice is needed) naming the repository and configured path, so they can fix the path in **Projects → Settings** (which notifies this thread automatically) or ask to create the file in this thread.
@@ -128,12 +128,13 @@ get buried as this file grows.
   - **In-flight setting change and pause-on-blocked:**
     - When a running **lead** receives a `[wc:from app] Configured repo law file ... changed to ...` notice, it adopts the updated setting immediately for that repository: if the new file is missing or rejected (and not an authorized creation), post a `needs` card and wait; if it exists and planning/Spec or build work already ran under a different law file, re-check the Spec or built work against the new law file (and reconcile any conflicts before approving, advancing, or finishing).
     - When a running **sub-lead** receives a `[wc:from app] Configured repo law file ... changed to ...` notice, it adopts the updated setting for that repository, relays the change to the lead if a build or verification is already in flight so prior judgments can be reconciled, and pauses if the new file is missing or rejected.
-    - When a **lead** receives a `BLOCKED:` / `VERDICT: BLOCKED` report (or a sub-lead relay) that a repository's configured repo law file is missing or rejected, the lead does **not** auto-restart the blocked reviewer or verifier in a loop; instead it posts a `needs` card naming the repository and path and waits for the user to fix the setting (the `[wc:from app]` notice will wake the thread) or confirm how to proceed.
+    - When a **lead** receives a `BLOCKED:` / `VERDICT: BLOCKED` report, a `blocked` result from a `mapper` or `designer`, or a sub-lead relay that a repository's configured repo law file is missing or rejected, the lead does **not** auto-restart the blocked role in a loop; instead it posts a `needs` card (or `question` card) naming the repository and path and waits for the user to fix the setting (the `[wc:from app]` notice will wake the thread) or authorize creating the file. Once resolved, the lead rebriefs and restarts the blocked `mapper` or `designer` (carrying any creation authorization in the brief) or resumes review/verification.
     - When a **sub-lead** receives a `VERDICT: BLOCKED` report from a verifier (or a blocked report from a worker) naming a missing or rejected configured repo law file, it does **not** auto-start a fresh verifier; it relays the repository and path to the lead (`message` with `asks: true`) and pauses retries until the lead tells it to resume. (If a sub-lead dies while a missing-law `needs` card is open, the lead waits until that `needs` card is resolved before starting the replacement sub-lead.)
   - **Default lookup unchanged:** When no configured repo law file is named for a repository, keep the existing lookup order unchanged: first existing file among `CONTRIBUTING.md`, `.github/CONTRIBUTING.md`, `docs/CONTRIBUTING.md`; if none exists, repo law does nothing.
   - **Steps-only exemption unchanged:** Steps-only verifier work (Check it yourself) still skips `repo-law.md` even when a custom repo law file is configured.
-- Update `protocol/app/realism.md:16`:
-  - Change `breaking the project's CONTRIBUTING.md in this change` to `breaking the project's repo law in this change`.
+- Update `protocol/app/realism.md:16` and `viewer/test/protocol-rules.test.js:87`:
+  - Change `breaking the project's CONTRIBUTING.md in this change` to `breaking the project's repo law in this change` in `protocol/app/realism.md:16`.
+  - Update the corresponding assertion in `viewer/test/protocol-rules.test.js:87` from `always.includes('CONTRIBUTING.md')` to `always.includes('repo law')`.
 - Update `protocol/app/lead.md`:
   - At the blocked-reviewer rule (`protocol/app/lead.md:489`) and blocked-verifier rule (`protocol/app/lead.md:1129`), add a brief parenthetical exception pointing to `repo-law.md` ("except a missing or rejected configured repo law file: do not auto-restart; surface it in a `needs` card per `repo-law.md`").
 - Update `protocol/app/sub-lead.md`:
@@ -198,6 +199,7 @@ get buried as this file grows.
 - Targeted validation commands (and run `node test-support/pick-tests.js --base <merge-base>` to confirm no other targeted suite was missed):
   ```bash
   node --test viewer/test/app-repo-law.test.js
+  node --test viewer/test/protocol-rules.test.js
   node --test viewer/test/app-pr-ci-wait.test.js
   node --test viewer/test/app-lessons.test.js
   node --test machine/test/name-guard.test.js
@@ -289,7 +291,7 @@ get buried as this file grows.
 
 ### Round 4 — 2026-12-02
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 3:**
 - Decision Log #4 marked superseded by #10; Decision Log #11 records user confirmation to allow in-repo symlinks.
@@ -298,6 +300,22 @@ get buried as this file grows.
 - Spec §5: updated Settings card hint to mention active thread notifications.
 - Spec §6: added `viewer/pages/views.css` to the `Source:` audit list.
 - Accepted Risks: recorded 4 rare-path items from Round 3.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Rare path: `git ls-tree` on `dir/AGENTS.md` finds no entry when `dir` is a symlink; resolution must walk one component at a time. | upheld | Updated Spec §4 to resolve paths component by component before applying `..`. |
+| mechanics | blocking | `protocol/app/realism.md:16` wording change breaks existing assertion in `viewer/test/protocol-rules.test.js:87`. | upheld | Added `viewer/test/protocol-rules.test.js:87` update to Spec §4 and added `node --test viewer/test/protocol-rules.test.js` to Spec §8. |
+| mechanics | major | Merge-base symlink resolution must walk component by component before applying `..` and use `-z` / `core.quotePath=false` for unquoted path comparisons. | upheld | Updated Spec §4 symlink containment rule with component-by-component resolution and `git -c core.quotePath=false --literal-pathspecs ls-tree -z`. |
+| mechanics | major | Amendment/diff check covers configured path but leaves edits to the resolved symlink target (e.g. `CLAUDE.md` via `AGENTS.md`) implicit. | upheld | Clarified in Spec §4 that the diff/amendment check covers both the resolved law file and every symlink in its resolution chain. |
+| mechanics | major | Lead recovery rule covers reviewers, verifiers, and sub-lead relays, but not a `blocked` result from `mapper` or `designer`. | upheld | Extended Spec §4 lead recovery rule to cover `blocked` results from `mapper` and `designer` (rebrief and restart once setting is fixed or creation is authorized). |
+
+### Round 5 — 2026-12-02
+
+**Lanes:** pending
+
+**Changed since Round 4:**
+- Spec §4 & §8: added `viewer/test/protocol-rules.test.js:87` update and test command for the `realism.md:16` wording change.
+- Spec §4: specified component-by-component merge-base symlink resolution with `git -c core.quotePath=false --literal-pathspecs ls-tree -z`, clarified that diff/amendment checks cover the resolved law file and every symlink in its chain, and extended lead recovery to `blocked` `mapper`/`designer` results.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
