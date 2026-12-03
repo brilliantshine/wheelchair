@@ -105,21 +105,37 @@ The user can dismiss any system needs card except a "Permission needed" or "Sess
 | `body` | string | yes | What is wrong or stuck and what they can do about it |
 | `items` | array of strings | no | A list that belongs with it, such as the recurring objections |
 
+### `post_verify`
+
+Start post-verification after PR readiness and before `done`. The machine relays this card
+synchronously; it is never queued. Keep its confirmed id for the steps-only verifier.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `head` | string | single-repo | Exact 40-character lowercase hex commit; forbidden on multi-repo |
+| `commits` | object | multi-repo | Every member repo alias mapped to its exact 40-character lowercase hex SHA; forbidden on single-repo |
+
+The hub assigns `state: running`, then `finished` on `resolve` or `skipped` on Skip.
+While running, it blocks `done`. Bind every steps-only verifier to this card with
+`--post-verify <card-id>`. Resolve an open card when finished; retract it when it no
+longer applies. Skip settles it and sends `[card <id>] skipped post-verification` to a
+live lead; it also works when no lead is live. See lead.md for recovery.
+
 ### `resolve`
 
 Closes a `needs` card you posted when the thing it asked for is settled, or your open
-`question` card when the user answered it in chat. It is never shown as a card of its own; its
-only effect is to mark the target answered, with your session name, the note and the time.
+`question` card when the user answered it in chat, or an open `post_verify` card when its work finishes. It is never shown as a card of its own; its
+effect is to mark the target answered, with your session name, the note and the time; a `post_verify` target also changes from `running` to `finished`. The machine relays `resolve` synchronously.
 It is not stored in the thread.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `card` | string | yes | The id of the `needs` or `question` card to close (it is in the thread state you were given, or `[card <id>]` on a press) |
+| `card` | string | yes | The id of the `needs`, `question` or `post_verify` card to close (it is in the thread state you were given, or `[card <id>]` on a press) |
 | `note` | string | yes | One line saying how it was resolved, shown on the dimmed card |
 
 Rules: only a lead may post it. The target must be an open `needs` card in your own thread
 that a lead posted, including one a previous lead posted, or an open `question` card in that
-thread. A resolved question shows "Answered in chat" and the note. It is refused (422, with
+thread, or an open `post_verify` card in that thread. A resolved question shows "Answered in chat" and the note. It is refused (422, with
 the reason) for a `needs` card the app posted itself (stuck, permission, "Sessions ended":
 those close on their own), for any other kind of card, for a card in another thread or one
 that does not exist, and for a card already answered.
@@ -161,6 +177,8 @@ the package is not finished, or with “already posted” if one was posted afte
 | `note` | string | no | Anything they must know, such as "this fix failed its check and was pushed at your request" |
 | `verification` | `quick` \| `skip` | no | `quick` only when Quick verification passed for the exact `done` head (lead.md, Verification levels); `skip` whenever verification was skipped, including after a PR readiness fast-forward. Omit for Full verification. Cannot be combined with `verified: true` |
 | `verified` | boolean | no | `true` only when the lead holds a passing check of this exact change (lead.md, Making the pull request mergeable); omitted otherwise. The app auto-merges only when every done card in the thread has it |
+
+The app refuses `done` while a `post_verify` card is running. When the latest non-retracted settled card in this cycle covers the PR heads, the hub stamps `post_verify_card` and `post_verify_state` on the stored `done`.
 
 The app accepts the card only when GitHub says this thread's pull request, at `head`, is merged or ready to merge; otherwise `card.js` fails with the reason. A `done` card is never queued, so "the app is unreachable" means try again.
 
@@ -423,7 +441,7 @@ Only a lead may retract, and any lead of the thread may retract an earlier lead'
 The hub checks these refusals in order (422):
 
 1. `no such card in this thread`: missing, in another thread, or replaced.
-2. `only a question, offer, approval, needs, sudo, command, deferred, reach, permit or progress card can be retracted`.
+2. `only a question, offer, approval, needs, sudo, command, deferred, reach, permit, progress or post_verify card can be retracted`.
 3. `a system needs card closes itself` (the user can dismiss it unless its live session is still held).
 4. `card is already answered`: including a previous retraction, resolution or press; sudo and
    command cards are checked by state instead.
