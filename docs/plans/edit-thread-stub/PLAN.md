@@ -1,6 +1,6 @@
 ---
 slug: edit-thread-stub
-status: ready-for-review
+status: approved
 created: 2026-12-02
 ---
 
@@ -38,6 +38,26 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ## Spec
 
+### Flow
+
+```mermaid
+flowchart TD
+  A["Open stub page"] --> B{"Unopened, non-package, active stub?"}
+  B -- no --> C["Show stub view without Edit"]
+  B -- yes --> D["Show stub view with Edit button"]
+  D --> E["Click Edit"]
+  E --> F["Edit title and text inline"]
+  F --> G{"Click Save or Cancel?"}
+  G -- Cancel --> D
+  G -- Save --> H{"Valid and unchanged by others?"}
+  H -- "invalid input" --> I["Show inline error and keep draft"]
+  H -- "text changed concurrently" --> J["Show latest saved version and relabel Save to overwrite"]
+  H -- "stub started, archived, or frozen" --> K["Keep draft visible read-only with Dismiss"]
+  H -- "valid and current" --> L["Save title and text, keep attachments in place, refresh page and sidebar"]
+  J --> F
+  I --> F
+```
+
 ### Mockups
 
 - `docs/plans/edit-thread-stub/artifacts/mockup-desktop-view.html` — Thread page unopened stub card in view mode with `Edit` next to `Open and start` and attachments in a muted paragraph (`1280x800`)
@@ -58,9 +78,10 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
      - Normalize `thread.context || ''` line endings (`\r\n` → `\n`) into lines.
      - If `Array.isArray(thread.stub_attachments)`:
        - `attachments` is `thread.stub_attachments.slice()`.
-       - Remove each recorded path's exact `[attached: <path>]` line from the lines array (matching once per recorded entry, scanning from the end so user-typed text earlier in the message is untouched if it happens to repeat a path), then join remaining lines with `\n`, collapse runs of 3+ newlines (`/\n{3,}/g`) to `\n\n` (so removing a middle attachment block before an `Added from` paragraph keeps clean paragraph spacing), and trim to produce `text`.
+       - If `attachments.length === 0`, return `{ text: normalizedContext.trim(), attachments: [] }` without altering internal blank lines in the user's text.
+       - Otherwise, remove each recorded path's exact `[attached: <path>]` line from the lines array (matching once per recorded entry, scanning from the end so user-typed text earlier in the message is untouched if it happens to repeat a path), collapsing only blank lines immediately adjacent to a removed attachment line down to at most one blank line (never altering unrelated blank lines inside the user's text), then join remaining lines with `\n` and trim to produce `text`.
      - Else (legacy stub created before `stub_attachments` existed):
-       - Scan lines for standalone lines matching `/^\[attached:\s+(.+)\]$/`; collect the captured trimmed path into `attachments`, join remaining lines with `\n`, collapse `/\n{3,}/g` to `\n\n`, and trim to produce `text`.
+       - Scan lines for standalone lines matching `/^\[attached:\s+(.+)\]$/`; collect each captured trimmed path into `attachments`, remove those lines (collapsing only blank lines immediately adjacent to a removed line down to at most one blank line), join remaining lines with `\n`, and trim to produce `text`.
    - Export `joinStubContext(text, attachments)`:
      - `const cleanText = String(text || '').trim();`
      - `const lines = (attachments || []).map((p) => `[attached: ${p}]`).join('\n');`
@@ -77,15 +98,15 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 1. **`updateStub(hub, id, input)` in `viewer/app/threads.js`** (exposed on `hub` in `viewer/app/hub.js` as `updateStub(id, input)` wrapped in `this.withThread(id, () => threads.updateStub(this, id, input))`):
    - Validate request fields:
      - `input` must be an object with `typeof input.title === 'string'` and `typeof input.context === 'string'`; otherwise throw `appError(400, 'title and context must be strings')`.
-     - If `input.expected_title !== undefined && typeof input.expected_title !== 'string'` or `input.expected_context !== undefined && typeof input.expected_context !== 'string'`, throw `appError(400, 'invalid expected stub state')`.
+     - If `input.expected_title !== undefined && typeof input.expected_title !== 'string'` or `input.expected_text !== undefined && typeof input.expected_text !== 'string'`, throw `appError(400, 'invalid expected stub state')`.
    - Load `thread = await hub.thread(id)` (throws `404` if unknown).
    - Check eligibility in order:
      1. `require('./handoff.js').refuseFrozen(hub, thread)` (`409` if handed off / frozen).
      2. If `thread.package_of` → throw `appError(409, 'package parts are managed by the coordinator')`.
      3. If `!isUnopenedStub(hub, thread)` → throw `appError(409, 'this thread is not an unopened stub')`.
    - Optimistic concurrency check:
-     - If `(input.expected_title !== undefined && (thread.title || '') !== input.expected_title)` or `(input.expected_context !== undefined && (thread.context || '') !== input.expected_context)`:
-       - Compute `const latest = stubParts(thread);`
+     - Compute `const latest = stubParts(thread);`
+     - Compare against `latest.text` (not raw `thread.context`) so background attachment uploads finishing while the form is open do not cause false-positive conflicts: if `(input.expected_title !== undefined && (thread.title || '') !== input.expected_title)` or `(input.expected_text !== undefined && latest.text !== input.expected_text)`:
        - Return a `409` conflict payload: `{ error: 'this stub changed while you were editing it', detail: 'this stub changed while you were editing it', conflict: true, title: thread.title || '', context: thread.context || '', stub_text: latest.text, stub_attachments: latest.attachments, updated_at: thread.updated_at }` (thrown via an error with `status: 409` and body fields, or handled cleanly in `routes.js`).
    - Validate and normalize `title`:
      - `const existingTitle = typeof thread.title === 'string' ? thread.title : '';`
@@ -111,7 +132,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 3. **API contract (`viewer/app/API.md`)**:
    - Document `PUT /threads/:id/stub` beside `POST /threads/:id/stub-attachments` and `POST /threads/:id/open`:
-     - Request: `{title:string, context:string, expected_title?:string, expected_context?:string}`
+     - Request: `{title:string, context:string, expected_title?:string, expected_text?:string}`
      - Response: `200 {title, context, stub_text, stub_attachments, updated_at}`; `400` for non-string fields, empty title, changed title >80 characters, or empty text with no attachments or `saving_files`; `404` for unknown thread; `409` for frozen/handed-off threads, package member stubs, threads that are not unopened stubs, or concurrent edits (`conflict: true` with latest `title`, `context`, `stub_text`, `stub_attachments`, `updated_at`).
    - Update `GET /threads/:id/chat` note if needed to mention `stub_text` and `stub_attachments` on stub threads.
 
@@ -132,8 +153,8 @@ Match the layout and visual treatment of the three agreed mockups (`mockup-deskt
 2. **Editable check and local state (`viewer/pages/thread.js`)**:
    - `function canEditStub(t) { return Boolean(t && t.stub && !t.sessions.length && !t.archived && !frozen() && !t.package_of); }`
    - Track local UI state:
-     - `stubEditing = false`, `stubSaving = false`, `stubEditError = ''`
-     - `stubBase = null` (`{ title, context, text, attachments }` captured when entering edit mode, used as `expected_title` / `expected_context` and to check whether the draft is dirty)
+     - `stubEditing = false`, `stubSaving = false`, `stubEditError = ''`, `stubEditGen = 0` (incremented on entering edit, cancelling, dismissing recovery, or poll exiting edit so delayed `PUT` responses cannot clobber newer UI state)
+     - `stubBase = null` (`{ title, text, attachments }` captured when entering edit mode, used as `expected_title` / `expected_text` and to check whether the draft is dirty)
      - `stubDraft = null` (`{ title, text }` updated on every `input` event)
      - `stubConflict = null` (`{ title, text, addedByPeer }` captured when Save receives a `409` with `conflict: true`)
      - `stubRecovery = null` (`{ reason, title, text }` shown read-only inside `#stub-open` when a dirty draft can no longer be saved because the stub started, archived, or froze while open)
@@ -145,7 +166,7 @@ Match the layout and visual treatment of the three agreed mockups (`mockup-deskt
    - When `Array.isArray(t.stub_attachments) && t.stub_attachments.length > 0`, render a separate muted paragraph (`<p class="dim stub-attach-list">`) listing each `[attached: <path>]` on its own line, matching `mockup-desktop-view.html`.
    - Keep parent link/PR, `saving_files` warning, and package-member notice as today.
    - When `canEditStub(t)` is true, add a secondary `Edit` button inside `.actions` beside `Open and start` (or `Start now anyway`).
-   - Clicking `Edit` sets `stubEditing = true`, clears `stubEditError`, `stubConflict`, and `stubRecovery`, captures `stubBase = { title: t.title || '', context: t.context || '', text: t.stub_text ?? (t.context || ''), attachments: Array.isArray(t.stub_attachments) ? t.stub_attachments.slice() : [] }`, initializes `stubDraft = { title: stubBase.title, text: stubBase.text }`, and calls `renderStub()`.
+   - Clicking `Edit` increments `stubEditGen`, sets `stubEditing = true`, clears `stubEditError`, `stubConflict`, and `stubRecovery`, captures `stubBase = { title: t.title || '', text: t.stub_text ?? (t.context || ''), attachments: Array.isArray(t.stub_attachments) ? t.stub_attachments.slice() : [] }`, initializes `stubDraft = { title: stubBase.title, text: stubBase.text }`, and calls `renderStub()`.
 
 4. **Edit mode (`renderStub()` when `stubEditing && canEditStub(t)`)**:
    - Renders `#stub-open` with the heading `This thread has not started` and `<form class="stub-edit-form" novalidate>`:
@@ -165,22 +186,24 @@ Match the layout and visual treatment of the three agreed mockups (`mockup-deskt
        - If `rawTitle !== stubBase.title`: collapse whitespace (`rawTitle.replace(/\s+/g, ' ').trim()`); if empty → show `Title is required` and focus `#stub-edit-title`; if length > 80 → show `Title must be 80 characters or fewer` and focus `#stub-edit-title`.
        - If `rawTitle === stubBase.title` and `!rawTitle.trim()` → show `Title is required` and focus `#stub-edit-title`.
        - If `!rawText.trim() && !stubBase.attachments.length && !t.saving_files` → show `A stub needs a message` and focus `#stub-edit-text`.
-     - Set `stubSaving = true`, disable form inputs and buttons while saving.
-     - Send `PUT` to `T + '/stub'` with `{ title: rawTitle, context: rawText, expected_title: stubBase.title, expected_context: stubBase.context }` using a `put(path, body)` helper matching `post()` (preserving status and JSON body on error).
-     - On `200`: set `stubEditing = false`, `stubSaving = false`, clear `stubEditError`, `stubConflict`, `stubBase`, `stubDraft`, clear `sigs.stub = null` and `sigs.head = null`, call `await poll(true)`, and dispatch `window.dispatchEvent(new Event('wc-threads-refresh'))`.
-     - On `409` with `body.conflict === true`: set `stubSaving = false`; compare attribution paragraph count (`/(?:^|\n\n)(?:Added from|Also came up in) "/g`) between `body.stub_text || ''` and `stubBase.text || ''` to set `addedByPeer`; set `stubConflict = { title: body.title || '', text: body.stub_text ?? (body.context || ''), addedByPeer }`; advance `stubBase = { title: body.title || '', context: body.context || '', text: body.stub_text ?? (body.context || ''), attachments: Array.isArray(body.stub_attachments) ? body.stub_attachments.slice() : [] }` so clicking `Save and overwrite` overwrites against the latest server state; clear `stubEditError` (the `.stub-conflict` notice carries the explanation); keep `stubEditing = true` and `stubDraft` intact; redraw `#stub-open`.
-     - On non-conflict `409` (stub started, archived, frozen, or package): set `stubSaving = false`, `stubEditing = false`, `stubConflict = null`; if the draft is dirty (`stubDraft.title !== stubBase.title || stubDraft.text !== stubBase.text`), set `stubRecovery = { reason: body.detail || body.error || 'This stub can no longer be edited.', title: stubDraft.title, text: stubDraft.text }`; clear `sigs.stub = null`, and call `await poll(true)`.
-     - On any other error (`400`, `5xx`, network): set `stubSaving = false`, set `stubEditError`, keep `stubEditing = true` and `stubDraft` intact, and update the inline alert without losing input.
+     - Capture `const reqGen = stubEditGen;`, set `stubSaving = true`, disable form inputs and buttons while saving.
+     - Send `PUT` to `T + '/stub'` with `{ title: rawTitle, context: rawText, expected_title: stubBase.title, expected_text: stubBase.text }` using a `put(path, body)` helper matching `post()` (preserving status and JSON body on error).
+     - On `200`: set `stubEditing = false`, `stubSaving = false`, clear `stubEditError`, `stubConflict`, `stubRecovery`, `stubBase`, `stubDraft`, clear `sigs.stub = null` and `sigs.head = null`, call `await poll(true)`, and dispatch `window.dispatchEvent(new Event('wc-threads-refresh'))` (even if `reqGen !== stubEditGen`, because the save succeeded so any recovery banner is stale).
+     - On `409` or any other error: if `reqGen !== stubEditGen` (for example, a background poll already moved the form to recovery and the user may have dismissed it), set `stubSaving = false` and ignore the stale response.
+     - On `409` with `body.conflict === true` (matching `reqGen`): set `stubSaving = false`; compare attribution paragraph count (`/(?:^|\n\n)(?:Added from|Also came up in) "/g`) between `body.stub_text || ''` and `stubBase.text || ''` to set `addedByPeer`; set `stubConflict = { title: body.title || '', text: body.stub_text ?? (body.context || ''), addedByPeer }`; advance `stubBase = { title: body.title || '', text: body.stub_text ?? (body.context || ''), attachments: Array.isArray(body.stub_attachments) ? body.stub_attachments.slice() : [] }` so clicking `Save and overwrite` overwrites against the latest server state; clear `stubEditError` (the `.stub-conflict` notice carries the explanation); keep `stubEditing = true` and `stubDraft` intact; redraw `#stub-open`.
+     - On non-conflict `409` (matching `reqGen`, stub started, archived, frozen, or package): set `stubSaving = false`, `stubEditing = false`, `stubConflict = null`; if the draft is dirty (`stubDraft.title !== stubBase.title || stubDraft.text !== stubBase.text`), set `stubRecovery = { reason: body.detail || body.error || 'This stub can no longer be edited.', title: stubDraft.title, text: stubDraft.text }`; clear `sigs.stub = null`, and call `await poll(true)`.
+     - On any other error (`400`, `5xx`, network, matching `reqGen`): set `stubSaving = false`, set `stubEditError`, keep `stubEditing = true` and `stubDraft` intact, and update the inline alert without losing input.
    - **Cancel handling**:
-     - Clicking `Cancel` clears `stubEditing = false`, `stubEditError = ''`, `stubConflict = null`, `stubBase = null`, `stubDraft = null`, `sigs.stub = null`, calls `renderStub()`, and if a conflict had been shown calls `poll(true)` so view mode reflects the latest server state.
+     - Clicking `Cancel` increments `stubEditGen`, clears `stubEditing = false`, `stubEditError = ''`, `stubConflict = null`, `stubBase = null`, `stubDraft = null`, `sigs.stub = null`, calls `renderStub()`, and if a conflict had been shown calls `poll(true)` so view mode reflects the latest server state.
 
 5. **Read-only draft recovery inside `#stub-open` (`viewer/pages/thread.js`, no `thread.html` changes)**:
    - When `stubRecovery` is non-null, `renderStub()` keeps `stubEl.hidden = false` (even after the stub starts, archives, or freezes) and renders `#stub-open` with the reason (`<p class="warn">`), read-only `Title` (`<input readonly>`) and `Text` (`<textarea readonly>`) fields populated with `stubRecovery.title` and `stubRecovery.text` so the user can select and copy their unsaved text, and a single `Dismiss` button (no `Save` button, no `Copy` button).
-   - Clicking `Dismiss` sets `stubRecovery = null`, `sigs.stub = null`, and calls `renderStub()` (which hides `#stub-open` if the stub is no longer unopened).
+   - Clicking `Dismiss` increments `stubEditGen`, sets `stubRecovery = null`, `sigs.stub = null`, and calls `renderStub()` (which hides `#stub-open` if the stub is no longer unopened).
 
 6. **Polling stability (`render()` in `viewer/pages/thread.js`)**:
    - Update the stub signature in `render()` to include `[t.stub, t.sessions.length, t.archived, frozen(), Boolean(t.package_of), t.depends_on_parent, t.ready, Boolean(t.saving_files), t.title, t.context, t.parent_pr_url, Boolean(stubRecovery)]`.
    - If `stubEditing` is true and `!canEditStub(t)` (e.g., stub was started, archived, or handed off in another tab):
+     - Increment `stubEditGen`.
      - If the draft is dirty (`stubDraft && stubBase && (stubDraft.title !== stubBase.title || stubDraft.text !== stubBase.text)`), populate `stubRecovery` with a plain reason ("This stub can no longer be edited because it was started, archived, or handed off. Your unsaved edits are below.") and the draft's `title` and `text`.
      - Set `stubEditing = false`, `stubSaving = false`, `stubEditError = ''`, `stubConflict = null`, `sigs.stub = null`, and let `renderStub()` render the read-only recovery state.
    - If `stubEditing` is true and `canEditStub(t)` is still true, or if `stubRecovery` is already rendered, skip calling `renderStub()` on background polls so the user's in-progress form inputs, focus, or text selection are never overwritten.
@@ -208,7 +231,7 @@ Per `CONTRIBUTING.md`:
 
 Targeted commands (per `AGENTS.md` — whole-suite full run is performed before push):
 - **Node API & integration tests (`viewer/test/app-edit-stub.test.js`)**:
-  - Covers `PUT /threads/:id/stub` success on saved-idea and parent-created stubs, changed title whitespace collapse and 80-char limit (400 if >80), preserving unchanged >80-char parent-stub titles verbatim, existing attachment-only stub with `title: undefined` submitting `title: ''` rejected with `400` (not `500`), `stub_attachments: []` initialized on creation so literal `[attached: ...]` text in a newly created saved-idea or parent-created stub is editable and not misclassified as a kept attachment, uploaded `stub_attachments` preserved on edit (both new stubs and legacy stubs without `stub_attachments`, including legacy upload continuation with new paths or `done: true` + `paths: []`), saved idea with uploaded attachments + `adds_to` attribution paragraph keeping `[attached: ...]` lines above `Added from` after title or text edits, empty text allowed when attachments or `saving_files` exist and rejected with `400` otherwise, `400` validation errors, `404` unknown thread, `409` guards (started, archived, handed-off/frozen, non-stub, package member), `409` optimistic concurrency conflict when an agent `adds_to` or another edit changed the stub, `openStub()` delivering the updated context (with `SAVED_IDEA`, attachments above attribution paragraphs, and `commits` intact), downstream endpoints (`GET /threads` title + context, `GET /threads?view=list` title, `GET /boards` title, `peers.js` title + summary), and historical parent `stub` card left unchanged.
+  - Covers `PUT /threads/:id/stub` success on saved-idea and parent-created stubs, changed title whitespace collapse and 80-char limit (400 if >80), preserving unchanged >80-char parent-stub titles verbatim, existing attachment-only stub with `title: undefined` submitting `title: ''` rejected with `400` (not `500`), preserving internal blank lines (3+ newlines) on a title-only edit, `stub_attachments: []` initialized on creation so literal `[attached: ...]` text in a newly created saved-idea or parent-created stub is editable and not misclassified as a kept attachment, uploaded `stub_attachments` preserved on edit (both new stubs and legacy stubs without `stub_attachments`, including legacy upload continuation with new paths or `done: true` + `paths: []`), background upload finishing while editing does NOT trigger a false `409` conflict (because `expected_text` compares `stubParts(thread).text`), saved idea with uploaded attachments + `adds_to` attribution paragraph keeping `[attached: ...]` lines above `Added from` after title or text edits, empty text allowed when attachments or `saving_files` exist and rejected with `400` otherwise, `400` validation errors, `404` unknown thread, `409` guards (started, archived, handed-off/frozen, non-stub, package member), `409` optimistic concurrency conflict when an agent `adds_to` or another edit changed the stub text, `openStub()` delivering the updated context (with `SAVED_IDEA`, attachments above attribution paragraphs, and `commits` intact), downstream endpoints (`GET /threads` title + context, `GET /threads?view=list` title, `GET /boards` title, `peers.js` title + summary), and historical parent `stub` card left unchanged.
   - Run: `node --test viewer/test/app-edit-stub.test.js viewer/test/app-new-stub.test.js`
 - **Browser end-to-end tests (`viewer/test/app-edit-stub.spec.js`)**:
   - Covers desktop (`1280x800`) and phone (`390x844`) viewports: `Edit` button shown beside `Open and start`, attachment lines rendered in a muted paragraph in view mode, inline edit form saves updated title and text across header/stub card/sidebar list immediately, background poll does not wipe unsaved edits, `Cancel` discards edits, kept-attachments note displays and preserves uploaded attachments on save, blank-title and >80-char-title inline validation alerts fire via custom handler (`novalidate`) without losing input, concurrent `adds_to` conflict shows inline `.stub-conflict` notice naming the other thread's addition and relabels Submit to `Save and overwrite` without losing draft (and `Cancel` shows the latest saved stub), opening/archiving mid-edit keeps `#stub-open` visible read-only with unsaved draft and `Dismiss`, and `Edit` is hidden for package-member stubs and after opening a stub.
@@ -218,6 +241,7 @@ Targeted commands (per `AGENTS.md` — whole-suite full run is performed before 
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| If a stub has a real uploaded file and a literal `[attached: <exact-uploaded-path>]` line also appears *after* an `Added from` / `Also came up in` attribution paragraph, `stubParts` scanning from the end removes the later duplicate line rather than the earlier upload line. | Rare path: requires an uploaded file's exact generated path to also be typed verbatim as a standalone `[attached: ...]` line after an agent attribution paragraph. | 3 |
 
 ## Check Once Built
 
@@ -272,7 +296,7 @@ Targeted commands (per `AGENTS.md` — whole-suite full run is performed before 
 
 ### Round 3 — 2026-12-02
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 2:**
 - Spec §1.1: Initialized `stub_attachments: []` on stub creation in `createThread()` and `createStub()`; seeded `thread.stub_attachments` from `stubParts(thread).attachments` in `POST /threads/:id/stub-attachments` when absent (legacy upload continuation).
@@ -283,6 +307,11 @@ Targeted commands (per `AGENTS.md` — whole-suite full run is performed before 
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Comparing `expected_context` against raw `thread.context` triggers a false-positive conflict when background file uploads finish while the edit form is open. | upheld | Switched concurrency check to `expected_text` compared against `stubParts(thread).text` (Spec §2.1, §2.3, §3.4, §6). |
+| mechanics | major | Literal `[attached: <path>]` after an attribution paragraph matching a real upload can be removed by `stubParts` scanning from the end. | accepted-risk | Rare path (requires an exact generated upload path to also be typed verbatim as a standalone `[attached: ...]` line after an attribution paragraph); logged in Accepted Risks. |
+| mechanics | major | `stubParts` globally collapses `/\n{3,}/g` even with zero attachments, altering internal blank lines on title-only edits. | downgraded | Downgraded to `minor` (collapsing extra blank lines does not lose work or block implementation) and fixed in Spec §1.2 by only removing blank lines adjacent to removed `[attached: ...]` lines. |
+| mechanics | major | Late `POST /threads/:id/stub-attachments` appends after an existing `Added from` paragraph rather than before it (`viewer/test/app-new-stub.test.js:91`). | declined | `viewer/test/app-new-stub.test.js:91-101` explicitly tests that `POST /threads/:id/stub-attachments` appends `[attached: /d]` after an `Added from` paragraph; changing that existing upload behavior is out of scope and would break existing tests. |
+| mechanics | minor | Delayed `PUT /threads/:id/stub` response can recreate a dismissed recovery panel on `409` or leave recovery visible on `200`. | upheld | Added `stubEditGen` guard in Spec §3.2–3.6 so `200` clears any stale recovery banner and stale `409`/error responses are ignored. |
 
 ## Prior Work
 
@@ -300,3 +329,4 @@ Targeted commands (per `AGENTS.md` — whole-suite full run is performed before 
 - 2026-12-02: All planning questions and Watch List items settled; mockups approved and designer stopped. Second `session leads` check showed the same two non-overlapping threads. Set `status: ready-for-review` and launched Round 1 review.
 - 2026-12-02: Triaged Round 1 (13 upheld, 1 declined with code/test evidence). Updated Spec, Decisions 7–9, and launched Round 2 review.
 - 2026-12-02: Triaged Round 2 (8 upheld). Updated Spec, Decision 10, and launched Round 3 review.
+- 2026-12-02: Triaged Round 3 (2 minor upheld, 1 downgraded to minor and fixed, 1 rare-path accepted-risk, 1 declined with test evidence — round clean). Added Spec Mermaid flow diagram and set `status: approved`.
