@@ -166,7 +166,7 @@ module.exports = {
         { path: path.join(plugin, 'mcp_config.json'), text: JSON.stringify({ mcpServers: servers }, null, 2) + '\n' },
       ] };
     }
-    return { loaded: [...c.loadedTools(Object.keys(servers).filter(name => !extras.some(extra => extra.name === name)), context.mcp, context.mount, context.replaceEntries), ...extras.filter(extra => Object.hasOwn(servers, extra.name)).map(extra => ({ name: extra.name, windows: !!extra.windows, wrapped: !!extra.wrapped, unity: !!extra.unity }))], ...(warnings.length ? { warnings } : {}), ...(toolFiles ? { toolFiles } : {}), settingsPath, settings: { trustedWorkspaces: [worktree] }, argv: ['agy', '--settings', settingsPath, ...(toolFiles ? ['--add-dir', toolFiles.dir] : []), '--dangerously-skip-permissions', ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : [])] };
+    return { loaded: [...c.loadedTools(Object.keys(servers).filter(name => !extras.some(extra => extra.name === name)), context.mcp, context.mount, context.replaceEntries), ...extras.filter(extra => Object.hasOwn(servers, extra.name)).map(extra => ({ name: extra.name, windows: !!extra.windows, wrapped: !!extra.wrapped, unity: !!extra.unity }))], ...(warnings.length ? { warnings } : {}), ...(toolFiles ? { toolFiles } : {}), settingsPath, settings: { trustedWorkspaces: [worktree], queuedMessages: 'send-immediately' }, argv: ['agy', '--settings', settingsPath, ...(toolFiles ? ['--add-dir', toolFiles.dir] : []), '--dangerously-skip-permissions', ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : [])] };
   },
   firstMessage(input, promptPath) { const first = input.brief || input.first_message || ''; return `[wc:role] Role: ${input.role}\nRead ${promptPath} before responding: it holds your role rules and card rules. Read it again only if it is no longer in your context.\n\n${first}`; },
   readyText(session, pane) { return pane.includes('? for shortcuts') && !onboarding.some(s => pane.includes(s)); },
@@ -179,14 +179,14 @@ module.exports = {
     if (raw.terminationReason === 'error' || error) return { type: /quota|rate.?limit|resource.?exhausted|429/i.test(error) ? 'limit-hit' : 'turn-failed', error: error || 'unknown' };
     return { type: 'turn-ended', conversation_id: raw.conversationId, agy_transcript: raw.transcriptPath, last_user_input: raw.lastUserInput, payload: raw };
   },
-  submitBaseline(session, pane) {
+  submitBaseline(session, pane, options = {}) {
     syntheticEndedSize.delete(session.name);
     const bound = Boolean(session.source_transcript), transcriptSize = bound ? statSize(session.source_transcript) : null;
     const extracted = extractInputBox(pane), wasBusy = isWorkingPane(pane, extracted), wasIdle = isIdleFooter(pane, extracted);
-    const inputBox = extracted ? extracted.box : null, hasPendingText = !wasBusy && extracted !== null && !isEmptyOrPlaceholder(extracted.box);
+    const inputBox = extracted ? extracted.box : null, hasPendingText = (!wasBusy || options?.midTurn === true) && extracted !== null && !isEmptyOrPlaceholder(extracted.box);
     return { bound, transcriptSize, wasBusy, wasIdle, inputBox, hasPendingText };
   },
-  submitCheck(session, pane, baseline, text) {
+  submitCheck(session, pane, baseline, text, options = {}) {
     let transcriptReadable = true;
     if (baseline.bound) {
       if (baseline.transcriptSize === null) transcriptReadable = false;
@@ -206,8 +206,14 @@ module.exports = {
         } catch { transcriptReadable = false; } finally { if (fd !== undefined) fs.closeSync(fd); }
       }
     }
-    if (!baseline.bound && session.source_transcript) return 'accepted';
-    if (baseline.wasBusy) return 'accepted';
+    if (!baseline.bound && session.source_transcript && !options?.midTurn) return 'accepted';
+    if (baseline.wasBusy) {
+      if (!options?.midTurn) return 'accepted';
+      const extracted = extractInputBox(pane);
+      if (extracted !== null && !isEmptyOrPlaceholder(extracted.box) && (baseline.hasPendingText || extracted.box !== baseline.inputBox)) return 'pending-enter';
+      if (extracted !== null && isIdleFooter(pane, extracted) && isEmptyOrPlaceholder(extracted.box) && (!baseline.bound || transcriptReadable)) return 'dropped';
+      return 'accepted';
+    }
     const extracted = extractInputBox(pane);
     if (isWorkingPane(pane, extracted)) return 'accepted';
     if (!baseline.bound && typeof text === 'string' && text.startsWith('[wc:role]') && extracted !== null && pane.split('\n').slice(0, extracted.topIdx).some(line => line.includes('> [wc:role]'))) return 'accepted';
@@ -288,7 +294,15 @@ module.exports = {
   },
   onTurnEnded(session, event) {
     if (!session.agy_conversation_id) {
-      if (!event.last_user_input?.startsWith('[wc:role]') || !event.conversation_id || !event.agy_transcript) return { ignored: true };
+      if (!event.conversation_id || !event.agy_transcript) return { ignored: true };
+      let role = event.last_user_input?.startsWith('[wc:role]');
+      if (!role) {
+        try {
+          const row = fs.readFileSync(event.agy_transcript, 'utf8').split('\n').map(line => { try { return JSON.parse(line); } catch { return null; } }).find(item => item?.type === 'USER_INPUT');
+          role = typeof row?.content === 'string' && (row.content.startsWith('[wc:role]') || row.content.startsWith('<USER_REQUEST>\n[wc:role]'));
+        } catch {}
+      }
+      if (!role) return { ignored: true };
       session.agy_conversation_id = event.conversation_id; session.source_transcript = event.agy_transcript;
     }
     if (session.agy_conversation_id !== event.conversation_id) return { ignored: true };
