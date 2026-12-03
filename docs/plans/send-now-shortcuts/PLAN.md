@@ -141,7 +141,9 @@ When the user taps **Send now** on a queued message, the hub passes `mid_turn: t
 - **Files:** `machine/test/agy-submit-recovery.test.js`, `machine/test/service.test.js`, `machine/test/accounts.test.js`, `viewer/test/app-hub.test.js`
 - **`machine/test/accounts.test.js` and `machine/test/service.test.js`**:
   - Update existing `agy` settings assertions to expect `{ trustedWorkspaces: [...], queuedMessages: 'send-immediately' }`.
-  - In `machine/test/accounts.test.js:122`, update the unbound-session `stop-tools.json` rejection test so its `transcriptPath` points to the checked-in non-role fixture `machine/test/fixtures/agy/transcript.jsonl` (avoiding dependence on the host path in `stop-tools.json`, which may exist on the host and start with `[wc:role]`), and add a positive assertion pointing `transcriptPath` at `machine/test/fixtures/agy/transcript-tools.jsonl` (whose first `USER_INPUT` starts with `<USER_REQUEST>\n[wc:role]`) verifying `onTurnEnded` binds `agy_conversation_id` and `source_transcript`.
+  - In `machine/test/accounts.test.js:122-123`, remove host-path dependence on both unbound-session tests:
+    - Update the `stop-tools.json` rejection test so its `transcriptPath` points to the checked-in non-role fixture `machine/test/fixtures/agy/transcript.jsonl` (avoiding dependence on the host path in `stop-tools.json`, which may exist on the host and start with `[wc:role]`), and add a positive fallback assertion (on a fresh `session`) pointing `transcriptPath` at `machine/test/fixtures/agy/transcript-tools.jsonl` (whose first `USER_INPUT` starts with `<USER_REQUEST>\n[wc:role]`) verifying `onTurnEnded` binds `agy_conversation_id` and `source_transcript`.
+    - Update the adjacent `stop-role.json` fast-path test (`accounts.test.js:123`) so its `transcriptPath` points to the checked-in non-role fixture `machine/test/fixtures/agy/transcript.jsonl` and expects `{ context_tokens: 9470 }`, removing its host-path dependency and proving that `lastUserInput` starting with `[wc:role]` alone authorizes binding.
   - Verify `POST /v1/sessions/:name/submit` forwards `mid_turn: true`, returns `turn_end_seq` only when `mid_turn` is true (normal submits keep exact `{ ok: true }` / `{ ok: true, duplicate: true }`), and replays the original `turn_end_seq` on a duplicate `mid_turn: true` `submit_id` retry (simulating a lost submit response).
   - Verify `hook` reserves and increments `session.turn_end_seq` before async I/O (including when a previous turn's hook is still awaiting transcript/step preparation when a `midTurn` submit presses `Enter`), persists `turn_end_seq`, and includes `turn_end_seq` in emitted `turn-ended` / `turn-failed` / `limit-hit` events.
 - **`machine/test/agy-submit-recovery.test.js`**:
@@ -242,9 +244,17 @@ Lanes: claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes
 | 1 | blocking | mechanics | `machine/test/accounts.test.js:122` asserts `onTurnEnded(session, hookEvent(raw('stop-tools.json')))` returns `{ ignored: true }`, but `stop-tools.json:13` references a host transcript path that exists on this host and starts with `[wc:role]`, so the Round 4 fallback would bind it and fail `accounts.test.js`. | upheld | Confirmed in `machine/test/accounts.test.js:122` and `machine/test/fixtures/agy/stop-tools.json:13`. Fixed in Spec §5 by pointing the rejection test's `transcriptPath` at the checked-in non-role fixture `machine/test/fixtures/agy/transcript.jsonl` and adding a positive case pointing at `machine/test/fixtures/agy/transcript-tools.jsonl`. |
 | 2 | minor | mechanics | Rare path: if first-turn `Send now` is consumed and the first `Stop` binds `source_transcript` inside the submit verification window, `baseline.bound` stays false so the empty idle composer classifies as `dropped`. | accepted-risk | Rare path per `realism.md` (requires first-turn steer consumption + full turn completion inside the ~1s verification window). Recorded in Accepted Risks. |
 
-### Round 5 — Changed since Round 4
+### Round 5
 
-- Updated Spec §5 (`machine/test/accounts.test.js:122`) so the unbound `stop-tools.json` rejection test overrides `transcriptPath` to the checked-in non-role fixture `machine/test/fixtures/agy/transcript.jsonl`, and added a positive binding test pointing `transcriptPath` at `machine/test/fixtures/agy/transcript-tools.jsonl`.
+Lanes: claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes
+
+| # | Severity | Lens | Summary | Verdict | Evidence / Action |
+|---|---|---|---|---|---|
+| 1 | blocking | mechanics | `machine/test/accounts.test.js:123` still reads `stop-role.json`'s host path and expects `{ context_tokens: 9430 }`, which returns `{}` on a clean checkout where that host path does not exist. | upheld | Confirmed in `machine/test/accounts.test.js:123`, `machine/test/fixtures/agy/stop-role.json:13`, and `machine/test/fixtures/agy/transcript.jsonl:2` (`input_tokens: 9470`). Fixed in Spec §5 by pointing the `stop-role.json` test's `transcriptPath` at `machine/test/fixtures/agy/transcript.jsonl` and expecting `{ context_tokens: 9470 }`. |
+
+### Round 6 — Changed since Round 5
+
+- Updated Spec §5 (`machine/test/accounts.test.js:123`) so the `stop-role.json` fast-path test overrides `transcriptPath` to `machine/test/fixtures/agy/transcript.jsonl` and expects `{ context_tokens: 9470 }`, removing its host-path dependency and proving `lastUserInput` alone authorizes binding.
 
 ## Prior Work
 
@@ -265,3 +275,4 @@ Lanes: claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes
 - 2026-12-02: Round 3 triaged (1 upheld major fixed, 3 rare-path accepted-risk); 3-round review budget reached, posting `needs` card for user decision.
 - 2026-12-02: User confirmed transcript fallback for Antigravity turn-1 binding (Decision #10); review budget reset, starting Round 4.
 - 2026-12-02: Round 4 triaged (1 upheld blocking fixed in Spec §5 `accounts.test.js`, 1 rare-path accepted-risk); starting Round 5.
+- 2026-12-02: Round 5 triaged (1 upheld blocking fixed in Spec §5 `accounts.test.js:123`); starting Round 6.
