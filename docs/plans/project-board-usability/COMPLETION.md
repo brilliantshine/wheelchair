@@ -2,7 +2,10 @@
 slug: project-board-usability
 date: 2026-12-02
 implemented-by: standard / gpt-6.1-terra (T1, T3), standard / gpt-6.1-terra --effort high (T2)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra (T1, T2, T3)
 ---
 
 # Completion Report — Project board search and quick manage
@@ -115,4 +118,7 @@ Built screenshots captured at the exact mockup viewports (`1280×800` desktop no
 
 ## Remediation rounds
 
-*(None yet.)*
+### Remediation 1 (`wc-fd891ce1f25f-worker-7`, `standard / gpt-6.1-terra`, commit `95211a948`)
+- **Gap addressed:** Flaky `Element is not attached to the DOM` failure in `viewer/test/app-project-board.spec.js` (`pending move locks normal controls and failed move rolls back`) caused by starting the recovery drag while the post-failure `GET /api/boards` refresh was still in flight.
+- **Fix:** Added a one-shot `gateBoardRefresh(page)` helper in `viewer/test/app-project-board.spec.js` that gates the follow-up `GET /api/boards` response and waits for the pre-refresh card DOM node to detach before starting the next gesture (applied to the failed-move rollback test and to successful moves followed by gestures without a reload).
+- **Validation:** Both `--repeat-each=10` on `pending move locks normal controls and failed move rolls back` (20/20 passed across Chromium and Firefox) and full `app-project-board.spec.js` (32/32 passed across Chromium and Firefox) passed cleanly.
