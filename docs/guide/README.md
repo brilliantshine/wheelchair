@@ -82,6 +82,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [When does a follow-up become a stub?](stubs.md#when-does-a-follow-up-become-a-stub)
 - [How do I start a thread about something left out?](stubs.md#how-do-i-start-a-thread-about-something-left-out)
 - [Can I save an idea without starting work?](stubs.md#can-i-save-an-idea-without-starting-work)
+- [Can I edit a saved stub before starting it?](stubs.md#can-i-edit-a-saved-stub-before-starting-it)
 - [Does deferred work get a follow-up automatically?](stubs.md#does-deferred-work-get-a-follow-up-automatically)
 
 ## Pull requests

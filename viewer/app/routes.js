@@ -1027,7 +1027,13 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return;
   }
   if (request.method === 'GET' && bits[2] === 'chat') {
-    return send(response, 200, await hub.chat(id));
+    const result = await hub.chat(id);
+    if (result.thread.stub) {
+      const parts = threadsModule.stubParts(result.thread);
+      result.thread.stub_text = parts.text;
+      result.thread.stub_attachments = parts.attachments;
+    }
+    return send(response, 200, result);
   }
   if (request.method === 'GET' && bits[2] === 'docs.zip' && bits.length === 3) {
     const thread = await hub.thread(id), documents = require('./documents.js'), remote = require('./remote-plan.js');
@@ -1095,13 +1101,20 @@ async function handleThreads(hub, request, response, url, bits, body) {
       const thread = await hub.thread(id);
       require('./handoff.js').refuseFrozen(hub, thread);
       if (!require('./threads.js').isUnopenedStub(hub, thread)) throw appError(409, 'this thread is not an unopened stub');
-      const lines = body.paths.map(path => `[attached: ${path}]`).join('\n');
+      if (!Array.isArray(thread.stub_attachments)) thread.stub_attachments = threadsModule.stubParts(thread).attachments;
+      const paths = body.paths.map(path => path.trim());
+      thread.stub_attachments.push(...paths);
+      const lines = paths.map(path => `[attached: ${path}]`).join('\n');
       if (lines) thread.context = [thread.context, lines].filter(Boolean).join('\n\n');
       if (body.done === true) delete thread.saving_files;
       await hub.save(thread);
       return { context: thread.context };
     });
     return send(response, 200, result);
+  }
+  if (request.method === 'PUT' && bits.length === 3 && bits[2] === 'stub') {
+    const result = await hub.updateStub(id, body);
+    return send(response, result.conflict ? 409 : 200, result);
   }
   if (request.method === 'POST' && bits[2] === 'open') {
     if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');

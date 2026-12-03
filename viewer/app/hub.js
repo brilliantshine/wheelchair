@@ -311,6 +311,7 @@ class Hub {
   createThread(input) { return threads.createThread(this, input); }
   threadBySession(name) { return threads.threadBySession(this, name); }
   createStub(parent, card) { return threads.createStub(this, parent, card); }
+  updateStub(id, input) { return this.withThread(id, () => threads.updateStub(this, id, input)); }
   openStub(id, input) { return this.withThread(id, () => threads.openStub(this, id, input)); }
   restartLead(id, by) { return this.withThread(id, () => threads.restartLead(this, id, by)); }
   async archive(id, by) { const result = await this.withThread(id, () => threads.archive(this, id, by)); if ((await this.thread(id)).archived) await require('./packages.js').memberEvent(this, id, 'archived'); return result; }
