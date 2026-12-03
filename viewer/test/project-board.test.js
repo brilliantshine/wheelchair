@@ -237,3 +237,35 @@ test('lane visibility supports multi-repo projects', async t => {
   assert.deepEqual((await api(c, '/boards/lanes/someday', { method: 'PUT', body: { project: multiProject, visible: true } })).body.visible_lanes, ['active', 'up_next', 'someday']);
   assert.deepEqual((await api(c, '/boards?project=' + encodeURIComponent(multiProject))).body.visible_lanes, ['active', 'up_next', 'someday']);
 });
+
+test('auto-only moves place eligible stubs and skip existing choices or opened threads', async t => {
+  const c = await setup(); t.after(() => close(c)); const hub = await hubFor(c);
+  const stub = () => seed(c, { stub: true, sessions: [] });
+  const eligible = await stub(), grouped = await stub(), explicit = await stub(), opened = await seed(c);
+  const group = (await boards.createGroup(hub, { project, name: 'Topic' })).group.id;
+  await boards.moveItems(hub, { project, moves: [{ thread: eligible.id, lane: 'someday' }, { thread: grouped.id, group }, { thread: explicit.id, group: null }, { thread: opened.id, lane: 'up_next' }] });
+  const move = (thread, target = 'missing') => boards.moveItems(hub, { project, moves: [{ thread: thread.id, group: target, if_auto: true }] });
+  assert.deepEqual((await move(eligible, 'Topic')).updated[0], { thread_id: eligible.id, lane: 'someday', group, group_explicit: false });
+  const file = path.join(c.state, 'boards.json');
+  for (const [thread, lane, current, groupExplicit] of [[grouped, 'backlog', group, true], [explicit, 'backlog', null, true], [opened, 'up_next', null, false]]) {
+    const before = await fs.readFile(file, 'utf8');
+    assert.deepEqual((await move(thread)).updated[0], { thread_id: thread.id, lane, group: current, group_explicit: groupExplicit, skipped: true });
+    assert.equal(await fs.readFile(file, 'utf8'), before);
+  }
+  const fresh = await stub();
+  const before = await fs.readFile(file, 'utf8');
+  await assert.rejects(move(fresh), { status: 404, message: 'group not found' });
+  assert.equal(await fs.readFile(file, 'utf8'), before);
+  await boards.deleteGroup(hub, { project, groupRef: group });
+  const noGroupsBefore = await fs.readFile(file, 'utf8');
+  assert.deepEqual((await move(fresh)).updated[0], { thread_id: fresh.id, lane: 'backlog', group: null, group_explicit: false, skipped: true });
+  assert.equal(await fs.readFile(file, 'utf8'), noGroupsBefore);
+});
+
+test('auto-only moves validate their flag and group combinations', async t => {
+  const c = await setup(); t.after(() => close(c)); const hub = await hubFor(c);
+  const thread = await seed(c, { stub: true, sessions: [] });
+  for (const fields of [{ group: 'Topic', if_auto: 'true' }, { if_auto: true }, { group: 'Topic', lane: 'active', if_auto: true }, ...[null, '', '  ', 'none', ' NoNe ', 'ungrouped', 'Ungrouped'].map(group => ({ group, if_auto: true }))]) {
+    await assert.rejects(boards.moveItems(hub, { project, moves: [{ thread: thread.id, ...fields }] }), { status: 400, message: 'invalid moves' });
+  }
+});
