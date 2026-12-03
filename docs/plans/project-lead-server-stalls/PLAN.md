@@ -1,6 +1,6 @@
 ---
 slug: project-lead-server-stalls
-status: implementing
+status: verifying
 created: 2026-12-02
 ---
 
@@ -422,7 +422,7 @@ New and updated tests to include:
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Lock-free reads, background persistence, and parallel/TTL chat (Spec 2 & 4, tricky) | `viewer/app/hub.js`, `viewer/app/views.js`, `viewer/app/routes.js`, `viewer/app/chat.js`, `viewer/test/app-snapshot.test.js`, `viewer/test/app-handoff.test.js`, `viewer/test/app-chat.test.js`, `viewer/test/app-thread-list.test.js` | standard / gpt-6.1-terra | `wc-2c7fde8ed5bd-worker-2` | `node --test viewer/test/app-snapshot.test.js viewer/test/app-handoff.test.js viewer/test/app-chat.test.js viewer/test/app-thread-list.test.js viewer/test/app-packages.test.js machine/test/name-guard.test.js` | done |
 | T2 | Pre-built async redaction and scoped Project Lead / package reads (Spec 1 & 3, tricky) | `viewer/app/project-lead-actions.js`, `viewer/app/assistant-actions.js`, `viewer/app/packages.js`, `viewer/test/project-lead.test.js`, `viewer/test/assistant.test.js`, `viewer/test/app-packages.test.js` | standard / gpt-6.1-terra | `wc-2c7fde8ed5bd-worker-3` | `node --test viewer/test/project-lead.test.js viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-thread-list.test.js viewer/test/app-snapshot.test.js viewer/test/app-handoff.test.js viewer/test/app-packages.test.js machine/test/name-guard.test.js` | done |
-| T3 | Update shifted `Source:` line citations in `docs/guide/` (Spec 5, tricky) | `docs/guide/threads.md`, `docs/guide/sudo.md`, `docs/guide/projects-and-tools.md`, `docs/guide/pull-requests.md` | light / gpt-6-luna | `wc-2c7fde8ed5bd-worker-4` | Script verification of remapped `Source:` lines against merge-base | in_progress |
+| T3 | Update shifted `Source:` line citations in `docs/guide/` (Spec 5, tricky) | `docs/guide/threads.md`, `docs/guide/sudo.md`, `docs/guide/projects-and-tools.md`, `docs/guide/pull-requests.md` | light / gpt-6-luna | `wc-2c7fde8ed5bd-worker-4` | Script verification of remapped `Source:` lines against merge-base | done |
 
 ## Log
 
@@ -444,3 +444,6 @@ New and updated tests to include:
 - 2026-12-03 — Choice: T2, `viewer/test/project-lead.test.js`: used a separate in-process concurrency test for both scoped actions and an HTTP test for the `threads` action to keep the scan observable without changing server files outside the boundary.
 - 2026-12-03 — Choice: T2, `viewer/test/project-lead.test.js`: grouped related validation cases into shared tests and reused the existing handoff snapshot consistency test.
 - 2026-12-03 — T2 accepted (band: self): pre-built async cooperative redaction, scoped `assistant-actions.js` reads, and `packages.js` `ownedHere` check merged (194/194 tests pass).
+- 2026-12-03 — Choice: T3, `docs/guide/threads.md`: the old `viewer/app/routes.js:894` citation named a blank line, so chose HEAD line 921, which invokes `listThreads` for GET thread-list requests.
+- 2026-12-03 — T3 accepted (band: self): remapped and verified all four shifted `docs/guide/` `Source:` citations against merge-base `36d36010fa707ba6c8a6d412af6474cf1663c595`.
+- 2026-12-03 — All implementation tasks complete; wrote `COMPLETION.md`, set `status: verifying`, and starting verification attempt 1.
