@@ -15,17 +15,10 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: Where should the Edit button live?
-- **Context:** Tapping a stub in the Threads list or Project board already opens the stub page without starting a lead.
-- **Options:**
-  1. On the stub page only (an Edit button inside the stub card, next to Open and start)
-  2. On the stub page and as a shortcut on Project board stub cards
-- **Recommendation:** On the stub page only — keeps list and board cards uncluttered and one tap away.
-
 ### Q3: Agree the mockups
-- **Context:** Designer is drawing the stub view and inline edit states for phone and desktop.
+- **Context:** Three static mockups have been posted: `mockup-desktop-view.html` (1280x800), `mockup-desktop-edit.html` (1280x800), and `mockup-phone-edit.html` (390x844).
 - **Options:** Approve the mockups or request revisions.
-- **Recommendation:** Review once the designer delivers them.
+- **Recommendation:** Approve if the layout and controls look right.
 
 ## Watch List
 
@@ -38,7 +31,7 @@ promoted to a Constraint or Accepted Risk, or waved off by the user.
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| 1 | 2026-12-02 | Check how `viewer/pages/thread.js` handles polling while the user has unsaved edits open in the inline stub editor, so a background poll does not wipe their typing. | no | open |
+| 1 | 2026-12-02 | Check how `viewer/pages/thread.js` handles polling while the user has unsaved edits open in the inline stub editor, so a background poll does not wipe their typing. | no | settled: `renderStub()` is driven by `sync('stub', ...)` (`viewer/pages/thread.js:2239`). While `stubEditing` is true and the thread remains an editable unopened stub, skip redrawing the form on polls; if the thread becomes opened, archived, or frozen, exit edit mode and redraw immediately. |
 | 2 | 2026-12-02 | Check how `(saved from the New thread screen)` prefix in `context` (used by `lead.md` stub rules) should be handled when editing a saved-idea stub so users don't accidentally see or corrupt internal markers. | no | settled: `SAVED_IDEA` is prepended dynamically in `openStub()` (`viewer/app/threads.js:178`), not stored in `thread.context`. |
 
 ## Decision Log
@@ -51,6 +44,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 2 | Editing a stub does not retroactively rewrite historical `stub` cards in a parent thread's chat log. | The parent thread's card is a historical record of what it emitted; the stub thread itself (header, Threads list, Project board, peer discovery, and lead start context) reflects the edits. | defaulted |
 | 3 | Verification level remains controlled by its existing header selector (`PUT /threads/:id/verification`) rather than being duplicated in the stub edit form. | Avoids two competing controls for the same field. | defaulted |
 | 4 | Unopened stubs allow editing only their title and description text; existing attached files stay untouched. | Chosen by user. Existing `[attached: ...]` lines in `context` are preserved automatically rather than exposed for accidental deletion. | user |
+| 5 | The Edit button lives only on the stub page inside `#stub-open`, next to Open and start. | Chosen by user. Keeps Threads list and Project board uncluttered and avoids touching `project-board.js`. | user |
 
 ## Spec
 
