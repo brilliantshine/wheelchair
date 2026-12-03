@@ -14,15 +14,19 @@ You can see a project's **Work**, **Board**, and **Settings** tabs. Work groups 
 
 Source: `viewer/pages/projects.html:44`, `viewer/pages/projects.html:45`, `viewer/pages/projects.html:46`, `viewer/pages/projects.html:75`, `viewer/pages/projects.html:90`, `viewer/pages/projects.html:91`, `viewer/pages/projects.html:92`, `viewer/pages/projects.html:125`, `viewer/pages/projects.html:104`, `viewer/pages/projects.html:111`, `viewer/pages/projects.html:112`, `viewer/pages/projects.html:113`
 
-### How do I use the Projects Board?
+### How do I search and manage the Projects Board?
 
 Open a project and choose **Board**. **By priority** shows Active, Up next, Backlog and Someday lanes with plain counts. **By topic** shows columns for your groups and Ungrouped. Use the group chips in the priority view or lane chips in the topic view to filter items.
 
+Search threads by title, group name (including Ungrouped), priority lane or status. Use **×** to clear the search. On a phone, columns with matches expand automatically.
+
 Create a group with **New group**; **Manage groups** lets you rename or delete one. Deleting a group leaves its items Ungrouped. Use each item's **Move** and **Group** controls to change its lane or group. On a phone, use the chevron to expand or collapse a lane or column.
+
+Turn on **Quick manage** to clear active filters and switch cards to a compact layout in both **By priority** and **By topic**. On desktop, drag a card to another lane or group to move it. On a phone, hold a card to pick it and pin it at the top. Scroll and expand columns as normal, then hold a lane or group to place it, or tap the pinned card to cancel. Turn Quick manage off to return to the normal card controls.
 
 **Open →** opens an existing thread; **Start →** starts an unopened stub. Some stubs show Open instead, including package and saving-file stubs. Threads started by the personal assistant or project lead land in Up next. Multi-repo projects have their own boards too.
 
-Source: `viewer/pages/project-board.js:3`, `viewer/pages/project-board.js:31`, `viewer/pages/project-board.js:34`, `viewer/pages/project-board.js:37`, `viewer/pages/project-board.js:42`, `viewer/pages/project-board.js:43`, `viewer/pages/project-board.js:44`, `viewer/pages/project-board.js:49`, `viewer/pages/project-board.js:50`, `viewer/pages/project-board.js:60`, `viewer/pages/project-board.js:67`, `viewer/pages/project-board.js:68`, `viewer/pages/project-board.js:76`, `viewer/pages/project-board.js:77`, `viewer/pages/project-board.js:78`, `viewer/pages/project-board.js:82`, `viewer/pages/views.css:433`, `viewer/pages/views.css:437`, `viewer/app/boards.js:93`, `viewer/app/boards.js:29`, `viewer/app/assistant-actions.js:70`, `protocol/app/project-lead.md:76`
+Source: `viewer/pages/project-board.js:3`, `viewer/pages/project-board.js:112`, `viewer/pages/project-board.js:115`, `viewer/pages/project-board.js:124`, `viewer/pages/project-board.js:129`, `viewer/pages/project-board.js:130`, `viewer/pages/project-board.js:131`, `viewer/pages/project-board.js:136`, `viewer/pages/project-board.js:137`, `viewer/pages/project-board.js:151`, `viewer/pages/project-board.js:163`, `viewer/pages/project-board.js:164`, `viewer/pages/project-board.js:175`, `viewer/pages/project-board.js:176`, `viewer/pages/project-board.js:177`, `viewer/pages/project-board.js:181`, `viewer/pages/views.css:433`, `viewer/pages/views.css:437`, `viewer/app/boards.js:93`, `viewer/app/boards.js:29`, `viewer/app/assistant-actions.js:70`, `protocol/app/project-lead.md:76`, `viewer/pages/project-board.js:28`, `viewer/pages/project-board.js:83`, `viewer/pages/project-board.js:93`, `viewer/pages/project-board.js:95`, `viewer/pages/project-board.js:96`, `viewer/pages/project-board.js:116`, `viewer/pages/project-board.js:117`, `viewer/pages/project-board.js:118`, `viewer/pages/project-board.js:120`, `viewer/pages/project-board.js:142`, `viewer/pages/project-board.js:145`, `viewer/pages/project-board.js:146`, `viewer/pages/project-board.js:155`, `viewer/pages/project-board.js:156`, `viewer/pages/project-board.js:158`, `viewer/pages/project-board.js:161`, `viewer/pages/project-board.js:169`, `viewer/pages/project-board.js:170`, `viewer/pages/views.css:458`, `viewer/pages/views.css:466`, `viewer/pages/views.css:481`
 
 ### How do I give agents tools?
 
