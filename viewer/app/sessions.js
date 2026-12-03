@@ -335,6 +335,13 @@ function sessionProject(thread) {
 }
 
 async function startSession(hub, thread, input) {
+  if (input.post_verify) {
+    const card = thread.cards.find(c => c.id === input.post_verify && c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at);
+    if (!card) {
+      if (input._waiting) { Object.assign(input._waiting, { live: false, status: 'stopped', ended_at: new Date().toISOString() }); delete input._waiting.pending_start; await hub.save(thread); return input._waiting; }
+      throw appError(422, 'that post-verification card is no longer running');
+    }
+  }
   if (!thread.assistant) await settingsStore.projectAdmission(hub, thread.machine, thread.project);
   if (thread.project_lead) await projectLead.guard(hub, thread);
   require('./handoff.js').refuseFrozen(hub, thread);
@@ -354,6 +361,7 @@ async function startSession(hub, thread, input) {
       token: crypto.randomBytes(32).toString('hex'), attempt_id: input.attempt_id || null,
       queue: [], ready: false, live: true, created_at: new Date().toISOString(),
     };
+    if (input.post_verify) waiting.post_verify_card = input.post_verify;
     if (input.round !== undefined && waiting.round === undefined) waiting.round = input.round;
     if (title) waiting.title = title;
     if (typeof input.brief === 'string') waiting.brief = input.brief;
@@ -427,6 +435,7 @@ async function startSession(hub, thread, input) {
     template_id: layers.template?.id || null,
     ...(role === 'lead' ? { style_version: settings.style_version } : {}),
   };
+  if (input.post_verify) session.post_verify_card = input.post_verify;
   if (input.round !== undefined && session.round === undefined) session.round = input.round;
   if (title) session.title = title;
   if (typeof input.brief === 'string') session.brief = input.brief;
@@ -887,9 +896,12 @@ async function sessionRequest(hub, payload) {
     const pr_ci_wait = thread.multi_repo
       ? { mode, ci_seen_repos: thread.multi_repo.repos.filter(r => settingsStore.projectCiSeenFor(config, r.path)).map(r => r.alias).sort() }
       : { mode, ci_seen: settingsStore.projectCiSeenFor(config, thread.project) };
-    return { sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait };
+    const pv = [...(thread.cards || [])].reverse().find(c => c.kind === 'post_verify' && !c.retracted_at);
+    const post_verify = pv ? { id: pv.id, state: pv.state, head: pv.head, commits: pv.commits } : null;
+    return { post_verify, sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait };
   }
   if (payload.action === 'stop') return stopSession(hub, thread, caller, payload.name);
+  if (payload.action === 'start' && payload.post_verify !== undefined && (payload.role !== 'verifier' || caller.role !== 'lead')) throw appError(422, 'post_verify is only allowed for a lead-started verifier');
   if (payload.action === 'start' && special(thread)) throw appError(403, 'the assistant starts threads, not helpers');
   if (payload.action === 'start') require('./handoff.js').refuseFrozen(hub, thread);
   if (payload.action === 'start' && payload.round !== undefined && (payload.role !== 'reviewer' || !((typeof payload.round === 'number' && Number.isInteger(payload.round)) || (typeof payload.round === 'string' && /^[0-9]+$/.test(payload.round))) || !Number.isSafeInteger(Number(payload.round)) || Number(payload.round) < 1)) throw appError(400, '--round requires a positive integer and is only allowed for reviewers');
@@ -914,6 +926,7 @@ async function sessionRequest(hub, payload) {
   }
   const started = await startSession(hub, thread, {
     role: payload.role,
+    post_verify: payload.post_verify,
     provider: payload.provider,
     not_provider: payload.not_provider,
     started_by: caller.name,
@@ -1026,7 +1039,22 @@ async function notifyEnded(hub, thread, target) {
   }
 }
 
+async function cancelPostVerifySessions(hub, threadId, cardId) {
+  await hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    for (const target of thread.sessions.filter(s => s.post_verify_card === cardId && s.post_verify_cancel_pending)) {
+      try {
+        const result = await stopManagedSession(hub, thread, target);
+        if (!result?.pending) { delete target.post_verify_cancel_pending; delete target.unanswered_start; await hub.save(thread); }
+      } catch { /* retain cancellation intent for the next sweep */ }
+    }
+  });
+}
+
 async function pollDead(hub) {
+  for (const thread of await hub.allThreads()) {
+    for (const cardId of new Set(thread.sessions.filter(s => s.post_verify_cancel_pending).map(s => s.post_verify_card))) await cancelPostVerifySessions(hub, thread.id, cardId).catch(() => {});
+  }
   const byMachine = new Map();
   for (const thread of await hub.allThreads()) {
     if (thread.archived) continue;
@@ -1135,6 +1163,7 @@ module.exports = {
   deliver,
   enqueue,
   event,
+  cancelPostVerifySessions,
   pollDead,
   retryQueues,
   retryWaiting,
