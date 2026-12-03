@@ -366,7 +366,7 @@ flowchart TD
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Hub settings store, HTTP API, prompt delivery, and Node tests (Spec §§1–3, §8) | `viewer/app/{settings,routes,sessions}.js`, `viewer/app/API.md`, `viewer/test/app-repo-law.test.js` | standard / gpt-6.1-terra | `wc-301df6540e6d-worker` | `node --test viewer/test/app-repo-law.test.js viewer/test/app-pr-ci-wait.test.js viewer/test/app-lessons.test.js` | done |
 | T2 | Protocol rules and protocol-rules test update (Spec §4) | `protocol/app/{repo-law,realism,lead,sub-lead}.md`, `viewer/test/protocol-rules.test.js` | standard / gpt-6.1-terra | `wc-301df6540e6d-worker-2` | `node --test viewer/test/protocol-rules.test.js machine/test/name-guard.test.js` | done |
-| T3 | Projects Settings UI and Playwright browser spec (Spec §5, §8) | `viewer/pages/{projects.html,projects.js,views.css}`, `viewer/test/app-repo-law.spec.js` | standard | — | `npm --prefix viewer run test:browser -- viewer/test/app-repo-law.spec.js` | pending |
+| T3 | Projects Settings UI and Playwright browser spec (Spec §5, §8) | `viewer/pages/{projects.html,projects.js,views.css}`, `viewer/test/app-repo-law.spec.js` | standard / gpt-6.1-terra | `wc-301df6540e6d-worker-3` | `npm --prefix viewer run test:browser -- viewer/test/app-repo-law.spec.js` | in_progress |
 | T4 | User Guide update and script-driven Source: line audit (Spec §6) | `docs/guide/*.md` | standard | — | script audit of `Source:` lines across `docs/guide/*.md` | pending |
 
 ## Log
