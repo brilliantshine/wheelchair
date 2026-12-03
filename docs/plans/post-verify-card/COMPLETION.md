@@ -2,7 +2,10 @@
 slug: post-verify-card
 date: 2026-12-02
 implemented-by: "light / gpt-6-luna (T1); standard / gpt-6.1-terra (T2, T2b, T3, T4, T5)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: "claude / claude-opus-5-5"
+    checks: "gpt / gpt-6-luna, gpt-6.1-terra"
 ---
 
 # Completion Report — Post-verification card with Skip
@@ -92,4 +95,7 @@ Accepted risks recorded in `PLAN.md`:
 
 ## Remediation rounds
 
-(None yet.)
+### Remediation 1
+- **Trigger:** Verification attempt 1 (`claude / claude-opus-5-5`) passed on `6fb4f091f` with 0 gaps, then `bash test-support/full-run.sh` on `6fb4f091f` failed `viewer-node` (`viewer/test/app-hub.test.js:2207`, line 2213) because that pre-existing test asserted the pre-`post_verify` `retractable` error string. (All 7 `viewer-browser` failures in `full-run-1` were reproduced identically on a detached worktree at baseline `8346f6b8f`.)
+- **Fix:** Worker R1 (`light / gpt-6-luna`, commit `4559a2c92`) updated `viewer/test/app-hub.test.js:2213` to expect `'only a question, offer, approval, needs, sudo, command, deferred, reach, permit, progress or post_verify card can be retracted'`.
+- **Validation:** Worker ran `node --test viewer/test/app-hub.test.js` (131/131 pass, exit 0); sub-lead verified `retract validates targets, removes pins and refuses stale presses` directly (1/1 pass, exit 0). Starting verification attempt 2 with picker base `6fb4f091f` and retry command `node --test viewer/test/app-hub.test.js`.
