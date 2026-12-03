@@ -76,7 +76,7 @@ async function dispatch(hub, input) {
   const source = threads.find(t => t.package && t.sessions.filter(s => s.role === 'lead' && s.live).at(-1)?.name === input.calling_session);
   if (!source) throw appError(403, "only a package's coordinator may do that");
   if (['thread', 'press', 'restart', 'archive'].includes(input.action)) {
-    const policy = { source, include: t => t.package_of === source.id, target: async id => { const target = threads.find(t => t.id === id); if (!ownedHere(target) && source.package.items.some(i => i.thread === id)) throw appError(403, 'that part is on another machine'); if (!target || target.package_of !== source.id) throw appError(403, 'that thread is not a member of this package'); if (!ownedHere(target)) throw appError(403, 'that part is on another machine'); } };
+    const policy = { source, include: t => t.package_of === source.id && ownedHere(t), target: async id => { const target = threads.find(t => t.id === id); if (!ownedHere(target) && source.package.items.some(i => i.thread === id)) throw appError(403, 'that part is on another machine'); if (!target || target.package_of !== source.id) throw appError(403, 'that thread is not a member of this package'); if (!ownedHere(target)) throw appError(403, 'that part is on another machine'); } };
     return require('./project-lead-actions.js').runPolicy(hub, input, policy);
   }
   if (input.action === 'status') {

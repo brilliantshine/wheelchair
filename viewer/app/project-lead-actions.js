@@ -1,13 +1,12 @@
 'use strict';
 
+const { performance } = require('node:perf_hooks');
 const { appError } = require('./state.js');
 const projectLead = require('./project-lead.js');
 const { special } = require('./assistant.js');
 
 // A URL prefix is not a match when the next character continues the URL.
-function containsUrl(text, url) {
-  text = text.replace(/\/$/, '');
-  url = url.replace(/\/$/, '');
+function containsTrimmedUrl(text, url) {
   let index = text.indexOf(url);
   while (index !== -1) {
     const rest = text.slice(index + url.length);
@@ -44,17 +43,34 @@ async function dispatch(hub, input) {
   for (const value of forbidden) {
     if (value === source.project || source.project.includes(value)) forbidden.delete(value);
   }
-  const containsOutside = (value) => typeof value === 'string' && [...forbidden].some((part) => typeof part === 'string' && part.length >= 8 && value.includes(part)) || typeof value === 'string' && [...outsideUrls].some((url) => containsUrl(value, url));
-  function clean(value, field) {
+  const forbiddenList = [...forbidden].filter((part) => typeof part === 'string' && part.length >= 8);
+  const outsideUrlList = [...outsideUrls].map((url) => url.replace(/\/$/, ''));
+  const containsOutside = (value) => {
+    if (typeof value !== 'string') return false;
+    const trimmed = outsideUrlList.length > 0 ? value.replace(/\/$/, '') : value;
+    return forbiddenList.some((part) => value.includes(part)) || (outsideUrlList.length > 0 && outsideUrlList.some((url) => containsTrimmedUrl(trimmed, url)));
+  };
+  let sliceStart = performance.now();
+  async function clean(value, field) {
     if (typeof value === 'string') return containsOutside(value) ? undefined : value;
-    if (Array.isArray(value)) return value.filter((item) => field !== 'cards' || !item.replaced && !item.answered && !item.retracted_at).map((item) => clean(item, field)).filter((item) => item !== undefined);
+    if (Array.isArray(value)) {
+      const result = [];
+      for (const item of value) {
+        if (performance.now() - sliceStart >= 10) { await new Promise((resolve) => setImmediate(resolve)); sliceStart = performance.now(); }
+        if (field === 'cards' && (item.replaced || item.answered || item.retracted_at)) continue;
+        const filtered = await clean(item, field);
+        if (filtered !== undefined) result.push(filtered);
+      }
+      return result;
+    }
     if (!value || typeof value !== 'object') return value;
     if (['reach', 'permit'].includes(value.kind)) return { id: value.id, kind: value.kind, text: value.kind === 'reach' ? "a request to talk to another project's lead" : "a request to push to someone else's pull request" };
     if ((value.thread && containsOutside(value.thread)) || (value.thread_id && containsOutside(value.thread_id)) || (value.to && containsOutside(value.to)) || (value.text && containsOutside(value.text))) return undefined;
     const result = {};
     for (const [name, item] of Object.entries(value)) {
+      if (performance.now() - sliceStart >= 10) { await new Promise((resolve) => setImmediate(resolve)); sliceStart = performance.now(); }
       if (containsOutside(name)) continue;
-      const filtered = clean(item, name);
+      const filtered = await clean(item, name);
       if (filtered !== undefined) result[name] = filtered;
     }
     return result;
@@ -75,17 +91,17 @@ async function dispatch(hub, input) {
   if (['board', 'board-group', 'board-move', 'save-idea'].includes(input.action)) {
     const boards = require('./boards.js');
     const scope = { machine: source.machine, project: source.project };
-    const cleanGroups = groups => groups.map(g => ({ id: g.id, name: clean(g.name) ?? '[redacted]' }));
-    const cleanItems = items => items.map(item => ({ ...clean(item), title: clean(item.title) ?? '[redacted]', package_of: item.package_of && allowed.has(item.package_of) ? item.package_of : null }));
+    const cleanGroups = async groups => Promise.all(groups.map(async g => ({ id: g.id, name: (await clean(g.name)) ?? '[redacted]' })));
+    const cleanItems = async items => Promise.all(items.map(async item => ({ ...await clean(item), title: (await clean(item.title)) ?? '[redacted]', package_of: item.package_of && allowed.has(item.package_of) ? item.package_of : null })));
     if (input.action === 'board') {
       const result = await boards.getBoard(hub, scope);
-      return { ok: true, ...result, groups: cleanGroups(result.groups), items: cleanItems(result.items) };
+      return { ok: true, ...result, groups: await cleanGroups(result.groups), items: await cleanItems(result.items) };
     }
     if (input.action === 'board-group') {
       const methods = { create: boards.createGroup, rename: boards.renameGroup, delete: boards.deleteGroup };
       if (!Object.hasOwn(methods, input.op)) throw appError(400, 'invalid group operation');
       const result = await methods[input.op](hub, { ...scope, groupRef: input.group, name: input.name });
-      return { ok: true, ...result, groups: cleanGroups(result.groups), ...(result.group ? { group: cleanGroups([result.group])[0] } : {}) };
+      return { ok: true, ...result, groups: await cleanGroups(result.groups), ...(result.group ? { group: (await cleanGroups([result.group]))[0] } : {}) };
     }
     if (input.action === 'board-move') {
       const { updated } = await boards.moveItems(hub, { ...scope, moves: input.moves, allowedIds: allowed });

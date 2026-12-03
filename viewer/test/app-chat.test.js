@@ -580,3 +580,30 @@ test('project lead auto-group turns and queued app requests stay hidden in all w
     assert.deepEqual(result.items, [], mode); assert.equal(result.queued, 0, mode);
   }
 });
+
+test('lead transcripts are fetched concurrently and retain session order', async () => {
+  const chat = require('../app/chat.js');
+  const thread = { id: 't', machine: 'm', sessions: ['first', 'second'].map(name => ({ name, role: 'lead', cli: 'claude' })), cards: [], pinned: {}, queues: {} };
+  let release, both; const gate = new Promise(r => { release = r; }); const entered = new Promise(r => { both = r; }); const seen = [];
+  const hub = { readSnapshot: async () => thread, state: { settings: async () => null }, call: async (_, route) => { const name = route.includes('first') ? 'first' : 'second'; seen.push(name); if (seen.length === 2) both(); await gate; return { data: lines([{ type: 'user', origin: { kind: 'human' }, message: { content: name } }]) }; } };
+  const pending = chat.chat(hub, 't');
+  try { await Promise.race([entered, new Promise((_, reject) => setTimeout(() => reject(new Error('reads were sequential')), 1000))]); }
+  finally { release(); }
+  assert.deepEqual((await pending).items.map(item => item.text), ['first', 'second']);
+});
+
+test('ended transcript TTL revalidates on expiry, context change, prune, and failure', async () => {
+  const { sessionChatItems } = require('../app/chat.js'); let time = 0, calls = 0, fail = false;
+  const raw = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'hello' } }]);
+  const hub = { now: () => time, call: async (_, route) => { calls++; if (fail) throw new Error('offline'); return route.includes('?') ? { unchanged: true, gen: 'g', end: 1 } : { data: raw, gen: 'g', end: 1 }; } };
+  const thread = { id: 't', machine: 'm' }; const session = { name: 'lead', cli: 'claude', live: false, ended_at: '2026-01-01' };
+  const first = await sessionChatItems(hub, thread, session); const entry = hub.transcripts.get('m/lead');
+  assert.deepEqual(Object.keys(entry).sort(), ['end', 'gen', 'hash', 'lastRead', 'parsed', 'parsedKey', 'thread'].sort());
+  time = 29999; assert.strictEqual(await sessionChatItems(hub, thread, session), first); assert.equal(calls, 1);
+  time = 30000; await sessionChatItems(hub, thread, session); assert.equal(calls, 2);
+  thread.parent_title = 'changed'; await sessionChatItems(hub, thread, session); assert.equal(calls, 3);
+  hub.transcripts.delete('m/lead'); fail = true; await sessionChatItems(hub, thread, session); assert.equal(calls, 4);
+  fail = false; await sessionChatItems(hub, thread, session); assert.equal(calls, 5);
+  time += 30000; fail = true; await sessionChatItems(hub, thread, session); assert.equal(calls, 6);
+  fail = false; await sessionChatItems(hub, thread, session); assert.equal(calls, 7);
+});
