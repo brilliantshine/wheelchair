@@ -322,6 +322,9 @@ Targeted commands (per `AGENTS.md` — whole-suite full run is performed before 
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Hub stub attachment tracking, `PUT /threads/:id/stub`, `GET /threads/:id/chat` computed fields, `API.md`, and Node tests | `viewer/app/threads.js`, `viewer/app/hub.js`, `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/app-edit-stub.test.js` | standard / gpt-6.1-terra | `wc-87566a859b83-worker` | `node --test viewer/test/app-edit-stub.test.js viewer/test/app-new-stub.test.js` | in_progress |
+| T2 | Thread page inline stub editor, sidebar refresh hook, styles matching mockups, and Playwright E2E tests | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/pages/threads.js`, `viewer/test/app-edit-stub.spec.js` | standard (pending) | — | `npm --prefix viewer run test:browser -- app-edit-stub.spec.js` | pending |
+| T3 | User guide update (`docs/guide/stubs.md`, `docs/guide/README.md`) and script-driven remap of shifted `Source:` citations | `docs/guide/` | light (pending) | — | citation check script + `git diff docs/guide/` | pending |
 
 ## Log
 
