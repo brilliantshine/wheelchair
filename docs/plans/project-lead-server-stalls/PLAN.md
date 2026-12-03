@@ -32,6 +32,7 @@ None.
 | 7 | Supersedes #4's permanent cache hit for ended sessions: use a 30-second TTL revalidation window (`WeakMap` `endedCheckedAt`) for explicitly ended sessions instead of skipping revalidation forever. | Machine transcript reads can return a kept copy while a source file is temporarily missing and later hooks can append data. A 30s TTL cuts 2s poll load 15x while still picking up late-arriving data. | review-round-1 |
 | 8 | Keep read-path persistence (`readSnapshot` legacy migration, `views.recordSlug`, `views.currentStatus`) synchronous when the thread lock is free and offload it to deduplicated background `withThread` work when `hub.isThreadLocked(id)` is true. | Preserves immediate persistence for normal unlocked reads (and existing snapshot tests) while guaranteeing that a busy thread with a newly discovered slug, changed `PLAN.md` status, or legacy provider migration never stalls `listThreads` or `chat`. | review-round-2 |
 | 9 | Keep `peer_log` on both `action: 'threads'` and `action: 'thread'` rows (preserving exact Project Lead visibility), strip `imported.history` from lean summary cleaning (it is already surfaced through `hub.chat` → `recent`), and cooperatively yield via `setImmediate` every ~10ms across row, open-card, `peer_log`, and `recent` cleaning loops. | Stripping `imported.history` removes up to 2,000 × 20 KiB imported-history strings from synchronous summary scanning without losing chat access, and cooperative 10ms `setImmediate` yields guarantee that even a large project `threads` or `thread` read never blocks Node's event loop for unrelated HTTP polls while preserving `peer_log` output unchanged. | review-round-3 |
+| 10 | Keep the full fix (lock-free thread-list and chat reads, privacy-filter scoping + cooperative yields, and ended-session polling TTL) and continue review. | User confirmed keeping lock-free chat reads rather than narrowing scope. | user |
 
 ## Spec
 
@@ -305,3 +306,4 @@ New and updated tests to include:
 - 2026-12-02: Round 1 triaged (13 upheld, 0 declined/downgraded); Spec revised for Round 2.
 - 2026-12-02: Round 2 triaged (9 upheld, 0 declined/downgraded); Spec revised for Round 3.
 - 2026-12-02: Round 3 triaged (9 upheld, 0 declined/downgraded; out-of-order transcript poll moved to Accepted Risks); Spec revised and paused at the 3-round review budget for user choice.
+- 2026-12-02: User chose to keep the full fix and run the check (budget reset); launching Round 4.
