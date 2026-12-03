@@ -366,6 +366,11 @@ New tests to add:
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Machine synchronous relay for `post_verify` and `resolve` | `machine/service.js`, `machine/test/service.test.js` | light / gpt-6-luna | wc-45925a41fb9a-worker | `bash machine/test/run.sh` | in_progress |
+| T2 | Hub `post_verify` schema, `done` gate, `--post-verify` binding, Skip press, status, handoff, and tests (`tricky`) | `viewer/app/{card,cards,wc,sessions,hub,threads,status,handoff}.js`, `viewer/test/app-post-verify.test.js` | standard / gpt-6.1-terra | wc-45925a41fb9a-worker-2 | `node --test viewer/test/app-check-card.test.js viewer/test/app-done-gate.test.js viewer/test/app-auto-merge.test.js viewer/test/app-post-verify.test.js` | in_progress |
+| T3 | Thread UI `post_verify` card, CSS, Skip press handling, and Playwright spec | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/test/app-post-verify.spec.js` | standard (TBD) | — | `npm --prefix viewer run test:browser -- test/app-post-verify.spec.js test/app-check-card.spec.js` | pending |
+| T4 | Protocol specs (`cards.md`, `cards-lead.md`, `lead.md`), `API.md`, and `protocol-rules.test.js` | `protocol/app/{cards,cards-lead,lead}.md`, `viewer/app/API.md`, `viewer/test/protocol-rules.test.js` | standard (TBD) | — | `node --test viewer/test/protocol-rules.test.js` | pending |
+| T5 | User guide updates (`docs/guide/`) and `Source:` line-number remap | `docs/guide/{review-and-verification,README,cards,pull-requests}.md` | standard (TBD) | — | Source-link check against tree | pending |
 
 ## Log
 
