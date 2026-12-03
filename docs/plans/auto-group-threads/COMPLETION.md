@@ -2,7 +2,10 @@
 slug: auto-group-threads
 date: 2026-12-02
 implemented-by: standard / gpt-6.1-terra (T1–T7; T3 and T5 brief retries on standard / gpt-6.1-terra)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: standard / gpt-6.1-terra
 ---
 
 # Completion Report — Auto-place threads into project groups
@@ -58,6 +61,36 @@ All targeted validation commands from the Spec were executed by the sub-lead aga
   - `npm --prefix viewer run test:browser -- app-thread-header-menu.spec.js`: `66/66 pass` (Chromium & Firefox, 1.2m); desktop (`1280×800`) and phone (`390×844`) screenshots posted against `mockup-thread-desktop` and `mockup-thread-phone`
 - **T6 (`viewer/test/protocol-rules.test.js`)**: `56/56 pass`, `0 fail`; rendered markdown and stage handoffs checked
 - **T7 (difflib `Source:` verification against merge-base `3f02540e9a95cda39f3850cc8237e780f60aca5f` + `git diff --check`)**: `TOTAL: 0 issues across 14 guide files`, `git diff --check` exit 0; `docs/guide/assistant-and-project-lead.md` untouched
+
+### Verification attempt 1 (`claude / claude-opus-5-5`)
+
+`VERDICT: PASS` on commit `011b24310a8cb9b547644a4258874728381f1914` (0 gaps, 0 rare paths):
+- `node --test viewer/test/project-board.test.js ... viewer/test/protocol-rules.test.js`: exit 0, 301 pass, 0 fail.
+- `bash machine/test/run.sh machine/test/board-relay.test.js machine/test/project-lead.test.js`: exit 0, 23 pass, 0 fail.
+- `npm --prefix viewer run test:browser -- app-new-thread.spec.js app-thread-header-menu.spec.js app-project-board.spec.js`: exit 0, 142 passed (Chromium & Firefox).
+
+### Pre-push full run (`test-support/full-run.sh` on `011b24310a8cb9b547644a4258874728381f1914`)
+
+```text
+commit 011b24310a8cb9b547644a4258874728381f1914
+suite viewer-browser exit 1 seconds 718
+suite viewer-node exit 0 seconds 148
+suite machine exit 0 seconds 187
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 54
+suite sudo-helper exit 0 seconds 10
+```
+
+**Failures confirmed already on main (`3f02540e9a95cda39f3850cc8237e780f60aca5f`):**
+All 7 deterministic failures in `viewer-browser` (out of 2405 passed, 46 skipped) reproduce identically (same test, same error) at comparison commit `3f02540e9a95cda39f3850cc8237e780f60aca5f`:
+1. `[chromium]` & `[firefox]` `test/background-rendering.spec.js:285:3` (1280px & 390px, 4 tests): `expect(locator('.v-group')).toHaveCount(8)` — `Expected: 8, Received: 9` (pre-existing on main after `0a8396feb` added the 9th stage).
+2. `[chromium]` `test/app-asides.spec.js:51:1`: `Test timeout of 30000ms exceeded` / `page.unrouteAll: Target page, context or browser has been closed` — reproduced identically on `3f02540e9a95cda39f3850cc8237e780f60aca5f`.
+3. `[chromium]` `test/app-hidden-tabs.spec.js:79:1`: `Test timeout of 30000ms exceeded` (`<span class="group-name">project</span>` intercepts pointer events on `Aside 1 ·`) — reproduced identically on `3f02540e9a95cda39f3850cc8237e780f60aca5f`.
+4. `[chromium]` `test/app-threads.spec.js:959:5`: `phone › S4: a double tap sends one press` (`Expected pattern: /You picked Not quite/, Received string: " Answered"`) — reproduced identically on `3f02540e9a95cda39f3850cc8237e780f60aca5f`.
+
+The 8th failure from the full run (`[chromium]` `test/background-network.spec.js:218:1`, `failed late save cannot affect a new section visit`) was a load-induced transient and passed on immediate re-run (`npm --prefix viewer run test:browser -- background-network.spec.js`).
 
 ## Known gaps / residual risks
 
