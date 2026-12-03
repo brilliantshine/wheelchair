@@ -24,7 +24,7 @@ Source: `viewer/pages/new.js:950`, `viewer/pages/new.js:956`, `viewer/pages/new.
 
 It means that part is not owned by this app on this machine. Its package link stays visible, but the coordinator cannot act on it here. The hub checks GitHub and counts the part as finished once its pull request merges. Parts on another machine do not prevent you from archiving the coordinator.
 
-Source: `viewer/app/packages.js:12`, `viewer/app/packages.js:31`, `viewer/app/packages.js:79`, `viewer/pages/threads.js:139`, `viewer/pages/threads.js:140`, `viewer/app/threads.js:363`, `viewer/app/threads.js:872`, `viewer/app/threads.js:880`
+Source: `viewer/app/packages.js:12`, `viewer/app/packages.js:31`, `viewer/app/packages.js:79`, `viewer/pages/threads.js:139`, `viewer/pages/threads.js:140`, `viewer/app/threads.js:369`, `viewer/app/threads.js:878`, `viewer/app/threads.js:886`
 
 ### What if I already have the thread?
 

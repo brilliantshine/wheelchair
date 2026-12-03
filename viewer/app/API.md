@@ -245,7 +245,7 @@ The archived and live HTML artifact routes (including their aliases) accept `dow
 - `settings` accepts optional `include_history` (boolean); lesson history is omitted by default.
 - `setting` accepts `target` and `payload`. Targets: `preferences`, `style`, `diagram-sensitivity`, `background`, `harness`, `account-add`, `account-update`, `account-remove`, `account-restore`, `balancing`, `model`, `models-heads-up`, `template-create`, `template-update`, `template-delete`, `lessons-update`, `lesson-restore`, `lesson-keep`, `lesson-waiting`. Invalid targets or payloads return 400; unauthorized assistants return 403; conflicts such as a stale background revision return 409. A partial `diagram-sensitivity` failure returns HTTP 200 with `{ok:false,error,result:{machines}}`.
 - `projects` returns machines and their available project paths and names.
-- `threads` accepts `archived`; `thread` accepts `thread` and adds open cards, lead queue text and recent chat.
+- `threads` accepts `archived`; `thread` accepts `thread` and adds open cards, lead queue text and recent chat. For unopened stubs it also returns `context` and, when files were uploaded, hub-verified `attachments` paths; policy redaction may omit either.
 - `start` accepts `machine`, `project`, `message` and optional `title`; `message` accepts `thread` and `text`.
 - `press` accepts `thread`, `card`, `press_action` and optional `value`; `restart` and `archive` accept `thread`.
 
@@ -266,3 +266,7 @@ A state directory supports one running hub writer. Tests must use independent st
 ### Updates
 
 `GET /wheelchair/api/settings/updates` returns the hub machine update status, preferences, active turns and updates revision. `POST /wheelchair/api/settings/updates/check` checks the selected channel. `POST /wheelchair/api/settings/updates/run` checks and starts an update, accepting `{ "force": true }` to confirm updating during active turns. Machine refusals retain their HTTP status and error body. Update preferences are set through `PUT /wheelchair/api/settings/preferences` as `auto_update: { enabled, channel }`, with channel `release` or `main`.
+
+### Project lead actions
+
+`POST /api/machine/project-lead` shares the `threads` and `thread` response fields described above, scoped to the project. Its `board-move` action accepts `moves` objects with `thread`, optional `lane`, `group`, and `if_auto`. When `if_auto` is true, a move requires a named group and no `lane`; it places only an unopened stub still ungrouped and not explicitly pinned, leaving `group_explicit` unset or false. It cannot use `group` set to `none` or `ungrouped`.

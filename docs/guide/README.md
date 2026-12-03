@@ -1,6 +1,6 @@
 # The wheelchair guide
 
-This guide explains what wheelchair can do and how to approach things in plain words, organised by question. Each answer ends with a `Source:` line pointing at the files it was checked against; setup and install are in the [repo README](../../README.md).
+This guide explains what wheelchair can do and how to approach things in plain words, organised by question. Each answer ends with a `Source:` line pointing at the files it was checked against; saved ideas can be grouped in the background (see [stubs and follow-ups](stubs.md#can-i-save-an-idea-without-starting-work)); setup and install are in the [repo README](../../README.md).
 
 ## Threads
 
