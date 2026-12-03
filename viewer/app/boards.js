@@ -129,7 +129,7 @@ async function moveItems(hub, { machine, project, moves, allowedIds }) {
   for (const m of moves) {
     if (allowedIds && !allowedIds.has(m.thread)) throw appError(403, 'that thread is in another project; ask your assistant');
     const t = await hub.threadSnapshot(m.thread); if (!t) throw appError(404, 'thread not found');
-    if (t.archived || special(t)) throw appError(422, 'archived or special threads cannot be placed on the board');
+    if (special(t) || (t.archived && m.if_auto !== true)) throw appError(422, 'archived or special threads cannot be placed on the board');
     if (await projectLead.identity(hub, resolved.registry, t.machine, t.project) !== resolved.identityKey) throw appError(allowedIds ? 403 : 422, allowedIds ? 'that thread is in another project; ask your assistant' : 'thread does not belong to this project');
     threads.push(t);
   }
