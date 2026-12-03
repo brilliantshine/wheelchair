@@ -364,7 +364,7 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Hub settings store, HTTP API, prompt delivery, and Node tests (Spec §§1–3, §8) | `viewer/app/{settings,routes,sessions}.js`, `viewer/app/API.md`, `viewer/test/app-repo-law.test.js` | standard / gpt-6.1-terra | `wc-301df6540e6d-worker` | `node --test viewer/test/app-repo-law.test.js viewer/test/app-pr-ci-wait.test.js viewer/test/app-lessons.test.js` | in_progress |
+| T1 | Hub settings store, HTTP API, prompt delivery, and Node tests (Spec §§1–3, §8) | `viewer/app/{settings,routes,sessions}.js`, `viewer/app/API.md`, `viewer/test/app-repo-law.test.js` | standard / gpt-6.1-terra | `wc-301df6540e6d-worker` | `node --test viewer/test/app-repo-law.test.js viewer/test/app-pr-ci-wait.test.js viewer/test/app-lessons.test.js` | done |
 | T2 | Protocol rules and protocol-rules test update (Spec §4) | `protocol/app/{repo-law,realism,lead,sub-lead}.md`, `viewer/test/protocol-rules.test.js` | standard / gpt-6.1-terra | `wc-301df6540e6d-worker-2` | `node --test viewer/test/protocol-rules.test.js machine/test/name-guard.test.js` | done |
 | T3 | Projects Settings UI and Playwright browser spec (Spec §5, §8) | `viewer/pages/{projects.html,projects.js,views.css}`, `viewer/test/app-repo-law.spec.js` | standard | — | `npm --prefix viewer run test:browser -- viewer/test/app-repo-law.spec.js` | pending |
 | T4 | User Guide update and script-driven Source: line audit (Spec §6) | `docs/guide/*.md` | standard | — | script audit of `Source:` lines across `docs/guide/*.md` | pending |
@@ -373,3 +373,6 @@ flowchart TD
 
 - 2026-12-02 — Choice: T2, `protocol/app/repo-law.md`: condensed and restructured prose paragraphs while preserving all Spec §4 rules.
 - 2026-12-02 — T2 accepted (band: scout): Updated `protocol/app/{repo-law,realism,lead,sub-lead}.md` and `viewer/test/protocol-rules.test.js`; `protocol-rules.test.js` (56/56) and `name-guard.test.js` (2/2) passed.
+- 2026-12-02 — Choice: T1, `viewer/app/routes.js`: introduced helper `matches(t)` for single-repo and multi-repo live notification matching.
+- 2026-12-02 — Choice: T1, `viewer/test/app-repo-law.test.js`: structured test helpers (`put`, mock `enqueue`/`deliver` spies) covering tests 1–11 across 9 test blocks.
+- 2026-12-02 — T1 accepted (band: scout): Implemented settings store, `PUT /settings/project-repo-law` with live thread notifications, `roleLayers`/`startSession` prompt delivery, `API.md`, and `viewer/test/app-repo-law.test.js` (9/9), `app-pr-ci-wait.test.js` (10/10), `app-lessons.test.js` (10/10).
