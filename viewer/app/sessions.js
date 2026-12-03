@@ -589,12 +589,12 @@ function session(thread, name) {
   return found;
 }
 
-async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about } = {}) {
+async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about, autoGroup = false } = {}) {
   const target = session(thread, name);
   if (require('./handoff.js').frozen(hub, thread)) return target;
   target.queue ||= [];
   thread.queues ||= {};
-  const message = { text, source, at: new Date().toISOString(), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}) };
+  const message = { text, source, at: new Date().toISOString(), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}) };
   // The thread list orders threads by when the user last wrote or pressed a card in them (see threads.js press), not by any activity.
   if (source === 'user') thread.user_at = message.at;
   if (first) target.queue.unshift(message);
@@ -623,6 +623,16 @@ function canDeliver(hub, thread, target, midTurn = false) {
 
 async function deliver(hub, thread, target, { midTurn = false } = {}) {
   if (!canDeliver(hub, thread, target, midTurn)) return false;
+  let dropped = false;
+  while (thread.project_lead && target.queue[0]?.auto_group === true && require('./project-lead.js').hasPendingUserDecision(thread)) {
+    target.queue.shift();
+    thread.queues[target.name] = target.queue;
+    dropped = true;
+  }
+  if (dropped) {
+    await hub.save(thread);
+    if (!canDeliver(hub, thread, target, midTurn)) return false;
+  }
   const next = target.queue[0];
   let submitted = next.text;
   let deliveredStyleVersion;
@@ -683,6 +693,16 @@ async function sendNow(hub, thread, at) {
   const index = (lead.queue || []).findIndex((item) => item.source === 'user' && item.at === at);
   if (index < 0) throw appError(404, 'message is no longer queued');
   if (!lead.ready || held(lead)) throw appError(409, 'the lead cannot take a message right now');
+  const restartIndex = thread.project_lead ? lead.queue.findIndex((item) => item.source === 'context' && item.text.startsWith('[wc:context restart]')) : -1;
+  if (restartIndex >= 0 && restartIndex < index) {
+    const [userMsg] = lead.queue.splice(index, 1);
+    const [restartEntry] = lead.queue.splice(restartIndex, 1);
+    lead.queue.unshift(restartEntry, userMsg);
+    thread.queues ||= {};
+    thread.queues[lead.name] = lead.queue;
+    if (!await deliver(hub, thread, lead, { midTurn: true })) return false;
+    return deliver(hub, thread, lead, { midTurn: true });
+  }
   lead.queue.unshift(...lead.queue.splice(index, 1));
   thread.queues ||= {};
   thread.queues[lead.name] = lead.queue;

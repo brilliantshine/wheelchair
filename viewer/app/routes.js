@@ -957,7 +957,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, { threads, revoke_notices });
   }
   if (bits.length === 1 && request.method === 'POST') {
-    const { _assistant_title, _initial_lane, ...browserInput } = body;
+    const { _assistant_title, _initial_lane, _skip_auto_group, ...browserInput } = body;
     const thread = await hub.createThread(browserInput);
     return send(response, 201, { ...thread, sessions: thread.sessions.map(publicSession) });
   }
@@ -1137,6 +1137,10 @@ async function handleThreads(hub, request, response, url, bits, body) {
       let lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
       if (!lead && !thread.project_lead) throw appError(409, 'no live lead');
       if (!lead) return require('./project-lead.js').message(hub, thread, String(body.text || ''));
+      if (thread.project_lead && lead.silent_wake) {
+        delete lead.silent_wake;
+        await hub.enqueue(thread, lead.name, `[wc:context restart] Thread state:\n${JSON.stringify({ thread: thread.id, title: thread.title, project_lead: true })}`, 'context', false, { save: false, deliver: false });
+      }
       await hub.enqueue(thread, lead.name, String(body.text || ''), 'user');
       return { queued: true };
     });
@@ -1153,6 +1157,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'stub-attachments') {
     if (!Array.isArray(body.paths) || body.paths.some(path => typeof path !== 'string' || !path.trim()) || (Object.hasOwn(body, 'done') && body.done !== true)) throw appError(400, 'invalid stub attachments');
+    let stubSnapshot;
     const result = await hub.withThread(id, async () => {
       const thread = await hub.thread(id);
       require('./handoff.js').refuseFrozen(hub, thread);
@@ -1162,10 +1167,13 @@ async function handleThreads(hub, request, response, url, bits, body) {
       thread.stub_attachments.push(...paths);
       const lines = paths.map(path => `[attached: ${path}]`).join('\n');
       if (lines) thread.context = [thread.context, lines].filter(Boolean).join('\n\n');
+      const shouldAutoGroup = body.done === true && thread.saving_files === true;
       if (body.done === true) delete thread.saving_files;
       await hub.save(thread);
+      if (shouldAutoGroup) stubSnapshot = structuredClone(thread);
       return { context: thread.context };
     });
+    if (stubSnapshot) require('./project-lead.js').scheduleAutoGroup(hub, stubSnapshot);
     return send(response, 200, result);
   }
   if (request.method === 'PUT' && bits.length === 3 && bits[2] === 'stub') {
