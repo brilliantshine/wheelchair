@@ -1,6 +1,6 @@
 ---
 slug: edit-thread-stub
-status: implementing
+status: verifying
 created: 2026-12-02
 ---
 
@@ -324,7 +324,7 @@ Targeted commands (per `AGENTS.md` — whole-suite full run is performed before 
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Hub stub attachment tracking, `PUT /threads/:id/stub`, `GET /threads/:id/chat` computed fields, `API.md`, and Node tests | `viewer/app/threads.js`, `viewer/app/hub.js`, `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/app-edit-stub.test.js` | standard / gpt-6.1-terra | `wc-87566a859b83-worker` | `node --test viewer/test/app-edit-stub.test.js viewer/test/app-new-stub.test.js` | done |
 | T2 | Thread page inline stub editor, sidebar refresh hook, styles matching mockups, and Playwright E2E tests | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/pages/threads.js`, `viewer/test/app-edit-stub.spec.js` | standard / gpt-6.1-terra | `wc-87566a859b83-worker-2` | `npm --prefix viewer run test:browser -- app-edit-stub.spec.js` | done |
-| T3 | User guide update (`docs/guide/stubs.md`, `docs/guide/README.md`) and script-driven remap of shifted `Source:` citations | `docs/guide/` | standard / gpt-6.1-terra | `wc-87566a859b83-worker-3` | citation check script + `git diff docs/guide/` | in_progress |
+| T3 | User guide update (`docs/guide/stubs.md`, `docs/guide/README.md`) and script-driven remap of shifted `Source:` citations | `docs/guide/` | standard / gpt-6.1-terra | `wc-87566a859b83-worker-3` | citation check script + `git diff docs/guide/` | done |
 
 ## Log
 
@@ -340,3 +340,7 @@ Targeted commands (per `AGENTS.md` — whole-suite full run is performed before 
 - 2026-12-02 — Choice: T2, `viewer/pages/thread.js`: displayed the latest conflict title as selectable bold text and latest message as a selectable pre-wrapped paragraph.
 - 2026-12-02 — Choice: T2, `viewer/pages/thread.css`: used a decorative attachment glyph in the kept-files note to match the mockup.
 - 2026-12-02 — T2 accepted (band: scout): posted 3 Built-vs-Mockup image cards, merged `wc-87566a859b83-w2`, all 7 Playwright tests in `app-edit-stub.spec.js` pass.
+- 2026-12-02 — Choice: T3, `docs/guide/stubs.md`: placed the new answer before deferred work and used the requested level-two heading, although surrounding questions use level-three headings.
+- 2026-12-02 — Choice: T3, `docs/guide/`: retained exact mechanically mapped lines for inherited citations rather than substituting different source locations.
+- 2026-12-02 — T3 accepted (band: scout): merged `wc-87566a859b83-w3`, 119 existing citations checked with 0 unremapped shifts, new guide entry and README link added.
+- 2026-12-02: All implementation tasks done; wrote `COMPLETION.md` and set `status: verifying`.
