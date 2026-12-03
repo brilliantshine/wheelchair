@@ -394,3 +394,4 @@ New tests to add:
 - 2026-12-02 — Choice: T5, `docs/guide/review-and-verification.md`: kept `## How do I skip post-verification?` at level 2 per PLAN.md §4.3.
 - 2026-12-02 — T5 accepted (band: scout): updated `docs/guide/` (`review-and-verification.md`, `README.md`, `cards.md`, `pull-requests.md`) and remapped shifted `Source:` citations across `docs/guide/*.md` (817 refs, 108 links, 0 errors).
 - 2026-12-02 — All implementation tasks done; wrote `COMPLETION.md`, set `status: verifying`, starting verification attempt 1.
+- 2026-12-02 — R1 accepted (band: scout): updated `viewer/test/app-hub.test.js:2213` expected `retractable` error message to include `post_verify` after `full-run-1` failure on `6fb4f091f`.
