@@ -100,6 +100,9 @@
   }
   let archiveAsk = false;
   let exportAsk = false;
+  let groupSaving = false;
+  let groupSeq = 0;
+  let groupError = '';
   let verifySaving = false;  // a verification change is in flight
   let verifySeq = 0;         // bumped around each change, so a poll that overlaps one never undoes it
   let verifyError = '';
@@ -348,7 +351,7 @@
       verifyError = 'Verification not changed: ' + e.message;
     }
     verifySaving = false; verifySeq++;
-    renderHead();
+    if (groupFocused()) headDirty = true; else renderHead();
     if (failed && !wideScreen.matches) setMenuOpen(true); // the reason is inside the menu
     const select = $('verification');
     const active = document.activeElement;
@@ -356,6 +359,19 @@
     verifyRefocus = false;
     // A refusal usually means the thread moved on (verifying, handed off): read it again.
     if (failed) poll();
+  }
+
+  async function setGroup(value) {
+    const t = thread(); const before = { ...t.board };
+    groupSaving = true; groupError = ''; groupSeq++;
+    t.board = { ...t.board, group: value === 'none' ? null : value, group_explicit: true };
+    renderHead();
+    try {
+      const res = await fetch(API + '/boards/items/' + encodeURIComponent(t.id), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: t.machine, project: t.project, group: value === 'none' ? null : value }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
+    } catch (e) { t.board = before; groupError = 'Group not changed: ' + e.message; }
+    groupSaving = false; groupSeq++; renderHead();
   }
 
   // ---- head ----
@@ -369,6 +385,7 @@
     if (target) target.focus({ preventScroll: true });
     return !!target && document.activeElement === target;
   }
+  function groupFocused() { return document.activeElement?.id === 'thread-group'; }
   function setMenuOpen(open) {
     if (!open && !menuOpen) return; // desktop's inline confirmations are never touched
     menuOpen = open;
@@ -376,13 +393,13 @@
     else {
       const asking = archiveAsk || exportAsk;
       archiveAsk = false; exportAsk = false;
-      if (asking) { sigs.head = null; renderHead(); return; }
+      if (asking) { sigs.head = null; if (groupFocused()) headDirty = true; else renderHead(); }
     }
     const menu = $('head-menu'); if (menu) menu.classList.toggle('menu-open', menuOpen);
     const toggle = $('head-menu-toggle'); if (toggle) toggle.setAttribute('aria-expanded', String(menuOpen));
   }
   function flushHead() {
-    if (!headDirty || pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification')) return;
+    if (!headDirty || pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification') || groupFocused()) return;
     sigs.head = null; renderHead();
   }
   headEl.addEventListener('pointerdown', () => { pointerDownInHead = true; });
@@ -457,11 +474,30 @@
       block.appendChild(chips);
     }
     headEl.appendChild(block);
+    let groupControl;
+    if (!t.archived && !special(t) && t.board?.groups?.length) {
+      const group = el('div', 'thread-group-control');
+      const label = el('label', '', 'Group'); label.htmlFor = 'thread-group';
+      const select = el('select', 'btn small'); select.id = 'thread-group'; select.dataset.headFocus = 'thread-group';
+      const option = (value, name) => { const o = el('option', '', name); o.value = value; select.appendChild(o); };
+      if (t.board.group === null && !t.board.group_explicit) option('auto', 'Auto (ungrouped)');
+      for (const g of t.board.groups) option(g.id, g.name);
+      option('none', 'Ungrouped');
+      select.value = t.board.group ?? (t.board.group_explicit ? 'none' : 'auto');
+      select.disabled = groupSaving;
+      select.addEventListener('blur', () => { if (!pointerDownInHead) setTimeout(flushHead, 0); });
+      select.addEventListener('change', () => setGroup(select.value));
+      group.append(label, select);
+      if (groupError) { const error = el('span', 'group-error', groupError); error.setAttribute('role', 'alert'); group.appendChild(error); }
+      groupControl = group;
+      if (!wideScreen.matches) headEl.appendChild(group);
+    }
     const phoneControls = el('div', 'head-phone-controls');
     phoneControls.appendChild(filesToggle);
     headEl.appendChild(phoneControls);
 
     const line = el('div', 'head-actions' + (archiveAsk ? ' asking' : '') + (menuOpen ? ' menu-open' : '')); let verifyGroup;
+    if (wideScreen.matches && groupControl) line.appendChild(groupControl);
     line.id = 'head-menu'; line.tabIndex = -1; line.dataset.headFocus = 'head-menu';
     // Badges and the PR link sit with the buttons on a wide screen, beside the title on a phone.
     const marks = wideScreen.matches ? line : titleLine;
@@ -486,7 +522,7 @@
       line.append(group, agents);
       const wrap = el('div', 'export-action' + (exportAsk ? ' asking' : ''));
       if (exportAsk) {
-        const done = () => { exportAsk = false; setMenuOpen(false); sigs.head = null; renderHead(); };
+        const done = () => { exportAsk = false; setMenuOpen(false); sigs.head = null; if (groupFocused()) headDirty = true; else renderHead(); };
         wrap.append(el('span', 'dim', 'Export and hand off? This thread stops taking work here.'),
           headControl(button('Confirm', 'primary small', async () => { try { await download(T + '/export', 'POST'); done(); await poll(); } catch (e) { done(); showError(e.message); if (!wideScreen.matches) errorEl.scrollIntoView({ block: 'nearest' }); } }), 'export-confirm'),
           headControl(button('Cancel', 'small', () => { exportAsk = false; renderHead(); }), 'export-cancel'));
@@ -2208,7 +2244,7 @@
 
   function headSignature() {
     const t = thread();
-    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded]);
+    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded]);
   }
 
   function render({ keepPlace = false } = {}) {
@@ -2232,7 +2268,7 @@
     const headSig = headSignature();
     if (sigs.head !== headSig) {
       // Redrawing would close an open Verification picker or cancel a click in #head: wait until pointer/focus settles.
-      if (!verifySaving && (pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification'))) headDirty = true;
+      if (groupFocused() || (!verifySaving && (pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification')))) headDirty = true;
       else { sigs.head = headSig; renderHead(); }
     }
     sync('files', [planRoot(t), slug(), t.archived, data.cards.filter(isArtifact), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
@@ -2296,13 +2332,13 @@
     try { return await pollInFlight; } finally { pollInFlight = null; }
   }
   async function fetchChat() {
-    const seq = verifySeq;
+    const seq = verifySeq, groupStart = groupSeq;
     try {
       const res = await fetch(T + '/chat');
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
       // Read before or during a verification change: the next poll has the newer value.
-      if (data && (verifySaving || seq !== verifySeq)) return false;
+      if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
       if (out.thread.package || out.thread.package_of) {
       if (!packageSummariesLoading) {
       packageSummariesLoading = true;
@@ -2322,6 +2358,7 @@
         if (featureResponse.ok) { const features = await featureResponse.json(); const nextStages = {}; for (const key of ['idea', 'planning', 'review', 'ready', 'building', 'verifying', 'done']) for (const f of features[key] || []) nextStages[f.id] = f.label || (key === 'ready' ? 'Ready to build' : key[0].toUpperCase() + key.slice(1)); if (JSON.stringify(packageStages) !== JSON.stringify(nextStages)) sigs.pinned = null; packageStages = nextStages; }
       } catch { /* keep the last package data; the next poll retries */ }
       }
+      if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
       data = out; showError('');
       for (const k of Object.keys(commandSending)) if (commandSending[k] === 'refreshing' || commandSending[k] === 'refreshing-stop') delete commandSending[k];
       for (const c of out.cards) if (c.kind === 'command' && !['waiting', 'starting', 'running'].includes(c.state)) delete cardErrors[c.id];

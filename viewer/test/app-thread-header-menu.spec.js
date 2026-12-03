@@ -274,3 +274,52 @@ test('phone sticky pinned block leaves no seam under the header when scrolled', 
   expect(layers.overlap).toBeGreaterThanOrEqual(0);
   expect(layers.overlap).toBeLessThanOrEqual(2);
 });
+
+test('group picker saves explicit ungrouped and group changes, and reverts errors', async ({ page }) => {
+  const made = await seed();
+  let board = { group: null, group_explicit: false, groups: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }] };
+  let fail = false; const writes = [];
+  await page.route(`**/api/threads/${made.id}/chat*`, async route => { const response = await route.fetch(); const json = await response.json(); json.thread.board = board; await route.fulfill({ response, json }); });
+  await page.route(`**/api/boards/items/${made.id}`, async route => { const body = route.request().postDataJSON(); writes.push(body); if (fail) return route.fulfill({ status: 500, json: { error: 'failed' } }); board = { ...board, group: body.group, group_explicit: true }; await route.fulfill({ json: {} }); });
+  await open(page, made.id);
+  const picker = page.locator('#thread-group'); await expect(picker).toHaveValue('auto');
+  await picker.selectOption('none'); await expect(picker).toHaveValue('none'); await expect(picker.locator('option[value=auto]')).toHaveCount(0);
+  expect(writes[0]).toMatchObject({ machine: 'hub', project: '/tmp/project', group: null });
+  await picker.selectOption('one'); await expect(picker).toHaveValue('one');
+  await page.waitForTimeout(2500); await expect(picker).toHaveValue('one');
+  fail = true; await picker.selectOption('two'); await expect(picker).toHaveValue('one'); await expect(page.locator('.group-error')).toContainText('failed');
+});
+
+test('group picker hides for empty, archived and special threads', async ({ page }) => {
+  const made = await seed(); let fields = { board: { group: null, group_explicit: false, groups: [] } };
+  await page.route(`**/api/threads/${made.id}/chat*`, async route => { const response = await route.fetch(); const json = await response.json(); Object.assign(json.thread, fields); await route.fulfill({ response, json }); });
+  await open(page, made.id); await expect(page.locator('#thread-group')).toHaveCount(0);
+  fields = { archived: true, board: { groups: [{ id: 'one', name: 'One' }] } }; await page.reload(); await expect(page.locator('#head h1')).toBeVisible(); await expect(page.locator('#thread-group')).toHaveCount(0);
+  fields = { assistant: true, board: { groups: [{ id: 'one', name: 'One' }] } }; await page.reload(); await expect(page.locator('#head h1')).toBeVisible(); await expect(page.locator('#thread-group')).toHaveCount(0);
+});
+
+test('grouped header screenshots', async ({ page }) => {
+  const made = await seed(); await overrideThread(page, made.id, { board: { group: 'board', group_explicit: true, groups: [{ id: 'board', name: 'Board & Groups' }] } });
+  for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size); await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`); await expect(page.locator('#thread-group')).toHaveValue('board');
+    await page.screenshot({ path: `/tmp/t5-thread-${size.width}.png` });
+  }
+});
+
+test('verification and export completion preserve group focus and close phone menu', async ({ page }) => {
+  const made = await seed(); let releaseVerify, releaseExport;
+  const verifyGate = new Promise(resolve => { releaseVerify = resolve; });
+  const exportGate = new Promise(resolve => { releaseExport = resolve; });
+  await overrideThread(page, made.id, { export: { ok: true }, board: { group: 'one', group_explicit: true, groups: [{ id: 'one', name: 'One' }] } });
+  await page.route(`**/api/threads/${made.id}/verification`, async route => { await verifyGate; await route.fulfill({ json: { verification: 'quick', effective_verification: 'quick', project_verification: 'full', verification_locked: false } }); });
+  await page.route(`**/api/threads/${made.id}/export`, async route => { await exportGate; await route.fulfill({ status: 200, body: '{}' }); });
+  try {
+    await open(page, made.id); await openMenu(page); await page.locator('#verification').selectOption('quick'); await toggle(page).click();
+    await page.locator('#thread-group').focus(); releaseVerify(); await expect(page.locator('#thread-group')).toBeFocused();
+    await page.waitForTimeout(200); await expect(page.locator('#thread-group')).toBeFocused();
+    await openMenu(page); await menu(page).getByRole('button', { name: 'Export', exact: true }).click();
+    await menu(page).getByRole('button', { name: 'Confirm', exact: true }).click();
+    await page.locator('#thread-group').focus(); releaseExport();
+    await expect(page.locator('#thread-group')).toBeFocused(); await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false'); await expect(menu(page)).not.toHaveClass(/menu-open/);
+  } finally { releaseVerify(); releaseExport(); }
+});
