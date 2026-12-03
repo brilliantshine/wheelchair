@@ -326,3 +326,104 @@ test('a queued answer with a start error clears the draft and shows Restart in b
   await expect(panel.locator('.wc-asst-input')).toBeEnabled();
   expect(count).toBe(2);
 });
+
+test('on Projects the pop-up offers the selected project lead and updates when switching projects', async ({ page }) => {
+  const wc = await make('/tmp/work/wheelchair', 'Usage page');
+  const home = await make('/tmp/work/home', 'Kitchen dashboard');
+  await settings({ assistant: 'on', project_leads: 'on' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  await open(page, 'projects');
+  const float = page.locator('.wc-asst-float');
+  const panel = page.locator('.wc-asst-panel');
+  await expect(float).toContainText('Assistant');
+
+  // Selecting a project switches the floating button to that project's lead with a switch to Assistant.
+  await page.locator('#side-projects button.side-row', { hasText: 'wheelchair' }).click();
+  await expect(float).toContainText('wheelchair lead');
+  await float.click();
+  await expect(panel.locator('h1')).toHaveText('wheelchair lead');
+  await expect(switchTo(page, 'wheelchair lead')).toHaveAttribute('aria-pressed', 'true');
+  await expect(switchTo(page, 'Assistant')).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(async () => (await statusOf(wc.id)).thread).toBeTruthy();
+  const wcLead = (await statusOf(wc.id)).thread;
+  await expect(panel.getByRole('link', { name: /Open thread/ })).toHaveAttribute('href', `/wheelchair/app/thread?id=${wcLead}`);
+  await panel.getByRole('button', { name: 'Close' }).click();
+
+  // Switching to another project replaces the lead conversation with the new project's lead.
+  await page.locator('#side-projects button.side-row', { hasText: 'home' }).click();
+  await expect(float).toContainText('home lead');
+  await float.click();
+  await expect(panel.locator('h1')).toHaveText('home lead');
+  await expect.poll(async () => (await statusOf(home.id)).thread).toBeTruthy();
+  const homeLead = (await statusOf(home.id)).thread;
+  expect(homeLead).not.toBe(wcLead);
+  await expect(panel.getByRole('link', { name: /Open thread/ })).toHaveAttribute('href', `/wheelchair/app/thread?id=${homeLead}`);
+  await panel.getByRole('button', { name: 'Close' }).click();
+
+  // Returning to All projects drops the project lead and leaves Assistant.
+  await page.locator('#side-projects button.side-row', { hasText: 'All projects' }).click();
+  await expect(float).toContainText('Assistant');
+  await float.click();
+  await expect(panel.locator('h1')).toHaveText('Assistant');
+  await expect(page.locator('.lead-switch')).toBeHidden();
+});
+
+test('on Projects with only project leads on, the button appears only when a project is selected', async ({ page }) => {
+  await make('/tmp/work/wheelchair', 'Usage page');
+  await make('/tmp/work/home', 'Kitchen dashboard');
+  await settings({ assistant: 'off', project_leads: 'on' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  await open(page, 'projects');
+  await expect(page.locator('#side-projects button.side-row', { hasText: 'wheelchair' })).toBeVisible();
+  await expect(page.locator('.wc-asst-float')).toHaveCount(0);
+
+  await page.locator('#side-projects button.side-row', { hasText: 'wheelchair' }).click();
+  await expect(page.locator('.wc-asst-float')).toContainText('wheelchair lead');
+  await page.locator('.wc-asst-float').click();
+  await expect(page.locator('.wc-asst-panel h1')).toHaveText('wheelchair lead');
+  await expect(page.locator('.lead-switch')).toBeHidden();
+  await page.locator('.wc-asst-panel').getByRole('button', { name: 'Close' }).click();
+
+  await page.locator('#side-projects button.side-row', { hasText: 'All projects' }).click();
+  await expect(page.locator('.wc-asst-float')).toHaveCount(0);
+
+  await page.locator('#side-projects button.side-row', { hasText: 'home' }).click();
+  await expect(page.locator('.wc-asst-float')).toContainText('home lead');
+});
+
+test('on Projects a saved project with no threads offers its lead, and switching drops the old lead while loading', async ({ page }) => {
+  await make('/tmp/work/wheelchair', 'Usage page');
+  const settingsFile = path.join(ctx.state, 'settings.json');
+  const current = JSON.parse(await fs.readFile(settingsFile, 'utf8'));
+  current.saved_dirs = [{ machine: 'hub', name: 'fresh', path: '/tmp/work/fresh' }];
+  await fs.writeFile(settingsFile, JSON.stringify(current));
+  await settings({ assistant: 'on', project_leads: 'on' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  await open(page, 'projects');
+  const float = page.locator('.wc-asst-float');
+  const panel = page.locator('.wc-asst-panel');
+  await page.locator('#side-projects button.side-row', { hasText: 'wheelchair' }).click();
+  await expect(float).toContainText('wheelchair lead');
+
+  // Hold the lookup for the saved project so we can confirm the old lead is dropped immediately.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/project-lead?*', async (route) => {
+    if (route.request().url().includes('fresh')) await held;
+    await route.continue();
+  });
+
+  await page.locator('#side-projects button.side-row', { hasText: 'fresh' }).click();
+  await expect(float).toContainText('Assistant');
+  await expect(float).not.toContainText('wheelchair lead');
+
+  release();
+  await expect(float).toContainText('fresh lead');
+  await float.click();
+  await expect(panel.locator('h1')).toHaveText('fresh lead');
+  await expect(switchTo(page, 'fresh lead')).toHaveAttribute('aria-pressed', 'true');
+  await expect(switchTo(page, 'Assistant')).toHaveAttribute('aria-pressed', 'false');
+});

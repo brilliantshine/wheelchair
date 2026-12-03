@@ -218,19 +218,30 @@
   window.wcPoller(refreshSessions, 10000);
 
   // The conversation pop-up (assistant-popup.*): the assistant when it is on, and on a project
-  // thread's page that project's lead; never the conversation whose own page this is.
-  let popupLoading = false, popupCss = false;
+  // thread's page or when a project is selected on Projects, that project's lead; never the
+  // conversation whose own page this is.
+  let popupLoading = false, popupDirty = false, popupCss = false, popupSeq = 0;
   async function loadPopup() {
-    if (popupLoading) return;
+    const seq = ++popupSeq;
+    if (popupLoading) { popupDirty = true; return; }
     popupLoading = true;
     try {
-      const here = location.pathname === '/wheelchair/app/thread' ? new URLSearchParams(location.search).get('id') || '' : null;
+      const search = new URLSearchParams(location.search);
+      const here = location.pathname === '/wheelchair/app/thread' ? search.get('id') || '' : null;
+      const selectedMachine = location.pathname === '/wheelchair/app/projects' ? search.get('machine') || '' : '';
+      const selectedProject = location.pathname === '/wheelchair/app/projects' ? search.get('project') || '' : '';
+      const leadPath = here !== null
+        ? '/project-lead?thread=' + encodeURIComponent(here)
+        : (selectedMachine && selectedProject
+          ? '/project-lead?machine=' + encodeURIComponent(selectedMachine) + '&project=' + encodeURIComponent(selectedProject)
+          : null);
       const read = async (path) => {
         const res = await fetch(API + path);
         if (!res.ok) throw new Error('http ' + res.status);
         return res.json();
       };
-      const [assistant, lead] = await Promise.all([read('/assistant'), here === null ? null : read('/project-lead?thread=' + encodeURIComponent(here))]);
+      const [assistant, lead] = await Promise.all([read('/assistant'), leadPath === null ? null : read(leadPath)]);
+      if (seq !== popupSeq) return;
       const offered = {};
       if (lead && lead.on === true && lead.project) offered.lead = { thread: lead.thread, project: lead.project };
       if (assistant && assistant.on === true && assistant.thread && assistant.thread !== here) offered.assistant = { thread: assistant.thread };
@@ -245,8 +256,20 @@
       if (!window.WCMarkdown) await load('/wheelchair/assets/pages/md.js');
       await load('/wheelchair/assets/pages/assistant-popup.js');
     } catch (e) { /* retry on the next check */ }
-    finally { popupLoading = false; }
+    finally {
+      popupLoading = false;
+      if (popupDirty) { popupDirty = false; loadPopup(); }
+    }
   }
   loadPopup();
+  window.addEventListener('wc-project-change', () => {
+    if (window.WCPopup && window.__wcPopup && window.__wcPopup.lead) {
+      const next = {};
+      if (window.__wcPopup.assistant) next.assistant = window.__wcPopup.assistant;
+      window.__wcPopup = next;
+      window.WCPopup.update(next);
+    }
+    loadPopup();
+  });
   window.wcPoller(loadPopup, 30000);
 })();

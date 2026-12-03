@@ -87,6 +87,7 @@
   const canon = (machine) => (!machine || machine === 'hub' || hubAliases.has(machine) ? 'hub' : machine);
   const machineName = (machine) => (machine === 'hub' ? hubName || 'hub' : machine);
 
+  let lastNotifiedProject = selection ? keyOf(selection.machine, selection.path) : '';
   function syncUrl() {
     const query = new URLSearchParams();
     if (selection) {
@@ -96,6 +97,11 @@
     }
     const text = query.toString();
     history.replaceState(history.state, '', location.pathname + (text ? `?${text}` : ''));
+    const nextProject = selection ? keyOf(selection.machine, selection.path) : '';
+    if (lastNotifiedProject !== nextProject) {
+      lastNotifiedProject = nextProject;
+      window.dispatchEvent(new Event('wc-project-change'));
+    }
   }
 
   function select(next) {

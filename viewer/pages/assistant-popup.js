@@ -471,12 +471,19 @@
     if (!other) destroy(); else if (cur.kind === kind) show(other); else paintChrome();
   }
 
+  function sameProject(a, b) {
+    return Boolean(a && b && a.machine === b.machine && a.path === b.path);
+  }
+
   // `offered` is nav.js's reading: { lead?: { thread, project }, assistant?: { thread } }.
   function update(offered) {
     for (const kind of ['lead', 'assistant']) {
       const next = offered[kind];
       if (!next) { delete conversations[kind]; continue; }
-      const c = conversations[kind] || (conversations[kind] = { kind, thread: null, project: null, data: null, newest: '', pending: [], draft: '', error: '', startError: '', sending: false, busy: false, ensuring: false });
+      const prev = conversations[kind];
+      const changed = kind === 'lead' && prev && !sameProject(prev.project, next.project);
+      if (changed && prev === cur && input.value !== prev.draft) setDraft(prev, input.value);
+      const c = (!changed && prev) || (conversations[kind] = { kind, thread: null, project: null, data: null, newest: '', pending: [], draft: '', error: '', startError: '', sending: false, busy: false, ensuring: false });
       c.project = next.project || null;
       if (next.thread) {
         c.thread = next.thread;

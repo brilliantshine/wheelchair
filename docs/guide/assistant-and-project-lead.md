@@ -8,6 +8,12 @@ Turn these helpers on in **Settings → Assistant and project leads**. Turn on *
 
 Source: `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1360`
 
+### Where do I open a project lead?
+
+Open a project lead from its pinned row in **Threads**, or from the floating button on any of its threads or when that project is selected in **Projects**.
+
+Source: `viewer/pages/nav.js:220`, `viewer/pages/assistant-popup.js:3`
+
 ### What can the personal assistant do?
 
 It can report on threads across projects and, when asked, start or manage threads and inspect or change supported settings. Starting a thread needs a project and machine. A message to a thread's lead, the agent guiding its work, is queued until the lead reads it.

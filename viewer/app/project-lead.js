@@ -22,11 +22,28 @@ async function deleted(hub, project) { const multi = require('./multi-repo.js');
 
 async function projects(hub, registry, threads) {
   const groups = new Map();
+  const value = await settings.load(hub);
+  const multi = require('./multi-repo.js');
   for (const thread of threads) {
     if (thread.archived || special(thread) || await deleted(hub, thread.project)) continue;
     const key = await identity(hub, registry, thread.machine, thread.project);
-    const group = require('./multi-repo.js').isMultiRepoKey(thread.project) ? await settings.getMultiRepoProject(hub, require('./multi-repo.js').multiRepoId(thread.project)) : null;
+    const group = multi.isMultiRepoKey(thread.project) ? await settings.getMultiRepoProject(hub, multi.multiRepoId(thread.project)) : null;
     if (key && !groups.has(key)) groups.set(key, { machine: thread.machine, path: thread.project, name: group?.name || path.basename(thread.project) });
+  }
+  for (const dir of value.saved_dirs || []) {
+    const machine = dir.machine || 'hub';
+    const canonical = await settings.canonicalMachine(hub, machine, registry);
+    if (settings.isDisconnected(value, canonical, dir.path)) continue;
+    const key = await identity(hub, registry, machine, dir.path);
+    if (key && !groups.has(key)) groups.set(key, { machine, path: dir.path, name: dir.name || path.basename(dir.path) });
+  }
+  for (const group of value.multi_repo_projects || []) {
+    const machine = group.machine || 'hub';
+    const projectPath = multi.multiRepoKey(group.id);
+    const canonical = await settings.canonicalMachine(hub, machine, registry);
+    if (settings.isDisconnected(value, canonical, projectPath)) continue;
+    const key = await identity(hub, registry, machine, projectPath);
+    if (key && !groups.has(key)) groups.set(key, { machine, path: projectPath, name: group.name });
   }
   return groups;
 }
@@ -69,15 +86,27 @@ function ensure(hub, { machine, path }) {
   });
 }
 
-async function status(hub, id) {
+async function status(hub, query) {
   if (!await isOn(hub)) return { on: false };
-  if (id == null) return { on: true };
-  const threads = await hub.allThreads();
-  const target = threads.find((thread) => thread.id === id);
-  if (!target || special(target)) return { on: true, project: null };
-  const registry = await hub.machines();
-  const key = await identity(hub, registry, target.machine, target.project);
-  const project = (await projects(hub, registry, threads)).get(key);
+  const opts = query && typeof query === 'object' ? query : { thread: query };
+  const hasThread = opts.thread != null;
+  const hasProject = opts.machine != null || opts.project != null;
+  if (!hasThread && !hasProject) return { on: true };
+  const [registry, threads] = await Promise.all([hub.machines(), hub.allThreads()]);
+  let machine = opts.machine;
+  let projectPath = opts.project;
+  if (hasThread) {
+    const target = threads.find((thread) => thread.id === opts.thread);
+    if (!target || special(target)) return { on: true, project: null };
+    machine = target.machine;
+    projectPath = target.project;
+  } else if (!machine || !projectPath) {
+    return { on: true, project: null };
+  }
+  const canonical = await settings.canonicalMachine(hub, machine, registry);
+  if (settings.isDisconnected(await settings.load(hub), canonical, projectPath)) return { on: true, project: null };
+  const key = await identity(hub, registry, machine, projectPath);
+  const project = key ? (await projects(hub, registry, threads)).get(key) : null;
   if (!project) return { on: true, project: null };
   const thread = await find(hub, registry, threads, key);
   return {
