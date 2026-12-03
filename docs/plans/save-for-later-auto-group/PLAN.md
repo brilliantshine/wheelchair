@@ -1,6 +1,6 @@
 ---
 slug: save-for-later-auto-group
-status: ready-for-review
+status: approved
 created: 2026-12-03
 ---
 
@@ -39,6 +39,28 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ## Spec
 
+```mermaid
+flowchart TD
+  A["User clicks Save for later with Group on Auto"] --> B{"Files attached?"}
+  B -- yes --> C["Upload files and record verified paths on stub"]
+  C --> D["Finalize stub attachments"]
+  B -- no --> E["Save stub immediately"]
+  D --> F["Return save response immediately"]
+  E --> F
+  F --> G{"Eligible, Project lead on, board has groups?"}
+  G -- no --> H["Leave stub ungrouped until opened"]
+  G -- yes --> I{"Project lead waiting on a user decision?"}
+  I -- yes --> H
+  I -- no --> J{"Project lead live?"}
+  J -- yes --> K["Queue hidden request (dropped if decision opens before turn ends)"]
+  J -- no --> L["Start or silently wake Project lead in background"]
+  L --> K
+  K --> M["Project lead reads stub text, verified attachments, and board groups"]
+  M --> N{"One existing group clearly fits?"}
+  N -- no --> H
+  N -- yes --> O["Place unopened auto-eligible stub into that group"]
+```
+
 ### 1. Atomic auto-only placement in `boards.moveItems` and `wc.js` (`viewer/app/boards.js`, `viewer/app/wc.js`)
 
 - **`viewer/app/boards.js` (`moveItems`):**
@@ -51,7 +73,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
   - Inside `change(hub, resolved.identityKey, board => ...)`:
     - For a move with `m.if_auto === true`:
       - Compute `existing = board.items[m.thread]`, `current = validGroup(board, existing?.group)`, `lane = LANES.includes(existing?.lane) ? existing.lane : defaultLane(threads[i])`.
-      - If `!board.groups.length || current !== null || existing?.group_explicit === true`: do **not** modify `board.items[m.thread]`; return `{ thread_id: m.thread, lane, group: current, group_explicit: Boolean(existing?.group_explicit), skipped: true }` in `updated`. (Do not throw 404 for unknown group when the item is already set or the board has no groups.)
+      - If `!board.groups.length || current !== null || existing?.group_explicit === true || !require('./threads.js').isUnopenedStub(hub, threads[i])`: do **not** modify `board.items[m.thread]`; return `{ thread_id: m.thread, lane, group: current, group_explicit: Boolean(existing?.group_explicit), skipped: true }` in `updated`. (Do not throw 404 for unknown group when the item is already set, already opened, or the board has no groups.)
       - Otherwise resolve `m.group` via `resolveGroup(board, m.group)`; if not found, throw 404 `group not found`.
       - Write `board.items[m.thread] = { lane, group: resolved.id, group_explicit: false }` and return `{ thread_id: m.thread, lane, group: resolved.id, group_explicit: false }` in `updated`.
     - For moves without `if_auto: true`, keep existing behavior unchanged (`group_explicit: true` whenever `group` is supplied, preserving existing `group` and `group_explicit` on lane-only moves).
@@ -69,11 +91,12 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
   - Buffer the small JSON response from `/v1/uploads` (instead of piping blindly), then send `result.status`, `content-type`, and the exact response bytes to the client unchanged.
   - When `result.status >= 200 && result.status < 300`, parse the JSON body; if `typeof parsed?.path === 'string' && parsed.path.trim()`, acquire `hub.withThread(id, ...)` **before** sending the response, re-read `current = await hub.thread(id)`, and if `require('./threads.js').isUnopenedStub(hub, current)`, append `parsed.path.trim()` to `current.uploaded_files` (deduplicated array) and `await hub.save(current)`.
   - `thread.uploaded_files` is hub-owned: never writable from `POST /threads`, `PUT /stub`, or `POST /stub-attachments`.
+  - In `viewer/app/routes.js` (`listThreads`, line 936): exclude `uploaded_files` alongside `cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index` so internal upload paths never leak through lean thread summaries (`threads` / `thread <id>`).
 - **`viewer/app/assistant-actions.js` (`action === 'thread'`, lines 60–64 on this branch):**
   - Read `const rawThread = await hub.thread(input.thread)` and compute `const unopenedStub = require('./threads.js').isUnopenedStub(hub, rawThread)` **before** redacting.
   - Redact via `const thread = policy.clean ? await policy.clean(rawThread) : rawThread` and `chat.items = policy.cleanChat ? await policy.cleanChat(chat.items) : chat.items` (`await` works for both sync `policy.clean` on this branch and async `policy.clean` once `2c7fde8ed5bd` merges; if `2c7fde8ed5bd` is merged into this branch before implementation/PR merge, compute `isUnopenedStub(hub, entry.snapshot)`, clean `entry.snapshot.context` with `await policy.clean(entry.snapshot.context)`, and clean `entry.snapshot.uploaded_files` with `await policy.clean(entry.snapshot.uploaded_files)`).
   - Derive verified attachments ONLY from `thread.uploaded_files`: `const attachments = unopenedStub && Array.isArray(thread.uploaded_files) ? thread.uploaded_files.filter((p) => typeof p === 'string' && p.trim()) : [];`.
-  - Include `...(unopenedStub && typeof thread.context === 'string' ? { context: thread.context } : {})` and `...(attachments.length ? { attachments } : {})` on the returned object.
+  - Strip `uploaded_files` from the returned thread object (so verified paths are exposed exclusively through the gated `attachments` field for unopened stubs), and include `...(unopenedStub && typeof thread.context === 'string' ? { context: thread.context } : {})` and `...(attachments.length ? { attachments } : {})` on the returned object.
   - Because `isUnopenedStub(hub, rawThread)` requires `stub === true && !sessions.length && !archived && !frozen`, already-opened former stubs and non-stub threads receive neither `context` nor `attachments`.
   - Because `attachments` comes exclusively from `thread.uploaded_files` (redacted via `policy.clean`), pasted `[attached: ...]` lines in editable `context` or unverified paths sent to `POST /stub-attachments` never appear in `attachments`.
 
@@ -84,13 +107,14 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - **`viewer/app/sessions.js` (`enqueue` and `deliver`):**
   - Extend `enqueue` options with `autoGroup = false`; when `autoGroup === true`, set `auto_group: true` on the queued message object.
   - In `deliver(hub, thread, target, { midTurn = false } = {})`: right after `if (!canDeliver(hub, thread, target, midTurn)) return false;`, while `thread.project_lead && target.queue[0]?.auto_group === true && require('./project-lead.js').hasPendingUserDecision(thread)`, shift the leading `auto_group` entry off `target.queue` (updating `thread.queues[target.name] = target.queue`), and if any entries were dropped call `await hub.save(thread)` and re-check `if (!canDeliver(hub, thread, target, midTurn)) return false;`. This guarantees that if a busy Project lead posts a `question`/`needs` card before ending its turn, queued auto-group entries are dropped instead of delivered while any non-`auto_group` message behind them still delivers normally.
+  - In `sendNow(hub, thread, at)` (lines 680–691): when `thread.project_lead`, check if there is a queued `[wc:context restart]` entry (`item.source === 'context' && item.text.startsWith('[wc:context restart]')`) at `restartIndex < index`. If so, splice both `userMsg` and `restartEntry`, unshift `[restartEntry, userMsg]` to the front of `lead.queue`, update `thread.queues[lead.name] = lead.queue`, deliver `restartEntry` first (`if (!await deliver(hub, thread, lead, { midTurn: true })) return false;`), and then deliver `userMsg` (`return deliver(hub, thread, lead, { midTurn: true });`). This ensures **Send now** on the first resumed message never jumps ahead of the `"Project lead restarted · starting fresh"` divider.
 - **`viewer/app/threads.js` (`restartLead`):**
   - Extend signature to `async function restartLead(hub, id, by, options = {})` supporting `options.silent === true` (only effective when `thread.project_lead` is true).
-  - In the ended-lead queue carry-over filter (line 339), drop stale `source === 'app'` entries from ended special-thread leads alongside `source === 'card'` (`!special(thread) || (message.source !== 'card' && message.source !== 'app')`), so a failed or waiting-then-failed background auto-group request on an ended Project lead is never replayed on a future restart.
+  - In the ended-lead queue carry-over filter (line 339), drop stale `auto_group === true` entries alongside `source === 'card'` on special threads (`!special(thread) || (message.source !== 'card' && message.auto_group !== true)`), so a failed or waiting-then-failed background auto-group request on an ended Project lead is never replayed on a future restart without affecting other `'app'` entries (such as switch/carry-on notices).
   - When `options.silent === true && thread.project_lead`:
-    - Skip enqueueing `[wc:context restart]` (`source: 'context'`), leaving no visible restart divider and triggering no "I restarted" reply in `chat.items` while only background auto-grouping runs.
-    - Mark `lead.silent_wake = true` on the new session.
-    - Still carry over non-context/non-card/non-app queued entries, clear ended lead queues, mark `"Sessions ended"` / `"The lead's turn failed"` system needs cards answered, **and explicitly call `await hub.save(thread)`** so the queue transfer, cleared ended-lead queues, `silent_wake` flag, and card updates are persisted before returning `lead`.
+    - Carry over non-context/non-card/non-auto-group queued entries, clear ended lead queues, and mark `"Sessions ended"` / `"The lead's turn failed"` system needs cards answered.
+    - If the carried-over `queued` array contains any `source === 'user'` entry: do **not** suppress the restart divider — enqueue `[wc:context restart]` (`source: 'context'`, `first: true`) as usual so the user sees `"Project lead restarted · starting fresh"` ahead of their queued message.
+    - Otherwise (no carried-over `source === 'user'` entry): skip enqueueing `[wc:context restart]`, mark `lead.silent_wake = true` on the new session, and **explicitly call `await hub.save(thread)`** so the cleared ended-lead queues, `silent_wake` flag, and card updates are persisted before returning `lead`.
 - **`viewer/app/routes.js` (`POST /wheelchair/api/threads/:id/messages`, lines 1128–1132):**
   - When a live `lead` is found and `thread.project_lead && lead.silent_wake`:
     - Clear `delete lead.silent_wake`.
@@ -113,7 +137,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
     4. **Enqueue and deliver/wake inside `hub.withThread(plThread.id, async () => { ... })`:**
        - Re-read `const current = await hub.thread(plThread.id)`.
        - Call `await guard(hub, current)` (if it throws 404/409, return `{ requested: false, reason: 'project-unavailable' }`).
-       - Re-check `const latestBoard = await boards.getThreadGroup(hub, stubThread)`: if `!latestBoard.groups.length || latestBoard.group !== null || latestBoard.group_explicit === true`, return `{ requested: false, reason: latestBoard.groups.length ? 'already-set' : 'no-groups' }`.
+       - Re-read `const latestStub = await hub.threadSnapshot(stubThread.id)`: if `!latestStub || !require('./threads.js').isUnopenedStub(hub, latestStub)`, return `{ requested: false, reason: 'not-eligible' }`.
+       - Re-check `const latestBoard = await boards.getThreadGroup(hub, latestStub)`: if `!latestBoard.groups.length || latestBoard.group !== null || latestBoard.group_explicit === true`, return `{ requested: false, reason: latestBoard.groups.length ? 'already-set' : 'no-groups' }`.
        - **Pending-user-decision guard (applies to BOTH live and stopped Project leads):**
          - If `hasPendingUserDecision(current)` is true: do **not** deliver, start, or restart; return `{ requested: false, reason: 'pending-user-decision' }`.
        - Find live lead: `const liveLead = [...current.sessions].reverse().find((item) => item.role === 'lead' && item.live)`.
@@ -132,7 +157,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
            - Return `{ requested: true, mode: first ? 'started' : 'restarted' }`.
          - In `catch (error)`:
            - Re-read `const failed = await hub.thread(current.id)`.
-           - Consolidate any non-`app` queued entries onto the latest ended lead (preserving user/card entries as in `message()`) while dropping `source === 'app'` entries from ended leads so a failed background start does not leave a stale auto-group prompt queued. Save `failed`.
+           - Consolidate any non-`auto_group` queued entries onto the latest ended lead (preserving user/card/other entries as in `message()`) while dropping `auto_group === true` entries from ended leads so a failed background start does not leave a stale auto-group prompt queued. Save `failed`.
            - Return `{ requested: false, reason: 'start-failed', error: error.message }`.
 - **No-file stub trigger (`viewer/app/threads.js` `createThread`):**
   - After `settings.withProject(...)` finishes (no project or thread lock held), when `isStub && !explicitGroup && !input._skip_auto_group && files < 1`:
@@ -181,17 +206,17 @@ node --test viewer/test/project-board.test.js viewer/test/project-lead.test.js v
 ```
 
 Required test coverage:
-- `boards.moveItems` with `if_auto: true`: places ungrouped non-explicit thread with `group_explicit: false` preserving lane; skips (no overwrite, returns `skipped: true`) when already grouped, when `group_explicit: true` (explicit Ungrouped), or when board has no groups; rejects invalid `if_auto` combinations (with `lane`, `group: null`/`'none'`/`'ungrouped'`, non-boolean) with 400.
+- `boards.moveItems` with `if_auto: true`: places ungrouped non-explicit unopened stub with `group_explicit: false` preserving lane; skips (no overwrite, returns `skipped: true`) when already grouped, when `group_explicit: true` (explicit Ungrouped), when the stub has already been opened, or when board has no groups; rejects invalid `if_auto` combinations (with `lane`, `group: null`/`'none'`/`'ungrouped'`, non-boolean) with 400.
 - `wc.js`: `project-lead board-move <id> --group <g> --if-auto` sends `if_auto: true`; a literal `--if-auto` group name after `--group` is preserved as the group name rather than parsed as the boolean flag; `--if-auto` with `--file`, `--lane`, or `--group none` fails cleanly.
-- `assistant-actions.js` (`thread <id>`) + `routes.js` (`POST /uploads`): returns `context` and hub-verified `attachments` (from `POST /uploads` → `thread.uploaded_files`) for unopened stubs; omits `context` or any `attachments` entry redacted by `policy.clean` (outside project/thread identifier or URL); does **not** include pasted `[attached: /other/secret.txt]` lines in `context` or unverified paths sent to `POST /stub-attachments` in `attachments`; does **not** return `context` or `attachments` for already-opened former stubs or non-stub threads.
+- `assistant-actions.js` (`thread <id>`, `threads`) + `routes.js` (`POST /uploads`, `listThreads`): returns `context` and hub-verified `attachments` (from `POST /uploads` → `thread.uploaded_files`) for unopened stubs; omits `uploaded_files` from `threads` and `thread <id>` summaries; omits `context` or any `attachments` entry redacted by `policy.clean` (outside project/thread identifier or URL); does **not** include pasted `[attached: /other/secret.txt]` lines in `context` or unverified paths sent to `POST /stub-attachments` in `attachments`; does **not** return `context`, `attachments`, or `uploaded_files` for already-opened former stubs or non-stub threads.
 - `project-lead.js` (`hasPendingUserDecision`, `requestAutoGroup`, `scheduleAutoGroup`, `whenIdle`) + `sessions.js` + `threads.js` + `routes.js`:
   - Auto Save for later without files triggers hidden `[wc:from app]` (`source: 'app'`, `auto_group: true`) prompt containing only `thread.id` (no raw text/group names) and authorizing read-only inspection only of verified `attachments` paths; live Project lead gets enqueued + delivered; never-started Project lead starts; stopped Project lead restarts silently (`{ silent: true }`).
   - Non-blocking save response: `POST /wheelchair/api/threads` (no-file stub) and `POST /wheelchair/api/threads/:id/stub-attachments` (`done: true`) return immediately while Project lead startup is held open (pending promise), then `whenIdle(hub)` resolves once startup finishes.
   - Pending user decision guard: (a) a **live idle** Project lead with a non-system open `question`/`needs` card or queued `source === 'card'` entry is skipped (`reason: 'pending-user-decision'`); (b) a **stopped** Project lead with a non-system open `question`/`needs` card or queued `source === 'card'` entry is skipped (`reason: 'pending-user-decision'`), while one with only a `system: true` `needs` card (e.g. `"Sessions ended"`) IS restarted silently; (c) a **busy** live Project lead that has an auto-group prompt queued and then posts an unanswered `question` card before `turn_end` drops the `auto_group` entry at delivery time in `sessions.deliver` rather than submitting it.
-  - Silent wake persistence & user-resume divider: a silent wake on a stopped Project lead with a previously queued `source: 'user'` message and an open `"Sessions ended"` system card persists the transfer (clearing the ended lead's queue and answering the system card) and delivers the queued user message **exactly once**; when the user later sends a message (`POST /messages`) to a silently-woken live Project lead, `[wc:context restart]` is enqueued ahead of the user's message and `silent_wake` is cleared so `"Project lead restarted · starting fresh"` appears before the user's message.
+  - Silent wake persistence & user-resume divider: (a) a wake on a stopped Project lead with a previously queued `source: 'user'` message and an open `"Sessions ended"` system card persists the transfer (clearing the ended lead's queue and answering the system card), enqueues `[wc:context restart]` ahead of the carried-over user message, and delivers the queued user message **exactly once**; (b) when the user later sends a message (`POST /messages`) to a silently-woken live Project lead (with no carried-over user messages), `[wc:context restart]` is enqueued ahead of the user's message and `silent_wake` is cleared so `"Project lead restarted · starting fresh"` appears before the user's message; (c) clicking **Send now** (`sessions.sendNow`) on that first resumed user message while the silently-woken Project lead is busy still delivers `[wc:context restart]` ahead of the user's message.
   - Attachment Save for later (`files >= 1`): does NOT trigger on `POST /threads`; triggers once on `POST /stub-attachments` `done: true` (`saving_files: true -> unset`); replaying `done: true` does NOT trigger a second time; attachment-only stub (`notes.txt` uploaded via `POST /uploads`) exposes the verified upload path in `project-lead thread <id>`'s `attachments` array.
   - Explicit group or explicit Ungrouped on Save for later, Project leads off, board with no groups, and `project-lead save-idea` (`_skip_auto_group: true`) do NOT trigger; browser `POST /threads` strips `_skip_auto_group`.
-  - Failure cleanup: both a synchronous start/restart throw AND a `waiting`-then-failed start drop `source === 'app'` from ended special-thread leads on subsequent restart (while preserving any pre-existing user entries), and never fail stub creation/finalization.
+  - Failure cleanup: both a synchronous start/restart throw AND a `waiting`-then-failed start drop `auto_group === true` entries from ended special-thread leads on subsequent restart (while preserving pre-existing user and non-auto-group `'app'` entries), and never fail stub creation/finalization.
   - `/chat` visibility (`chat.items` and `queued` count): for a live Project lead, a first-start Project lead, AND a silently restarted Project lead (with no subsequent user message), neither a restart divider, nor an "I restarted" reply, nor the `[wc:from app]` auto-group request or its reply appear in `chat.items`, and the `source: 'app'` entry does not increment `queued`.
 - Also review the rendered markdown for the edited `protocol/app/project-lead.md` and `protocol/app/assistant.md` files and confirm every stage/role still produces the input the next stage expects (per `CONTRIBUTING.md`).
 
@@ -249,11 +274,21 @@ Required test coverage:
 
 ### Round 3 — 2026-12-03
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 2:**
 - Added Decision #9: `routes.js:upload()` records hub-verified upload paths into `thread.uploaded_files` before responding; `assistant-actions.js` returns them as a separate `policy.clean`-redacted `attachments` array on unopened stubs; prompt and `protocol/app/project-lead.md` authorize read-only inspection only for paths in `attachments` (§2, §3, §4).
 - Added Decision #10: forwarded `options` in `Hub.enqueue`, tagged auto-group entries with `auto_group: true`, and enforced `hasPendingUserDecision(thread)` at delivery time in `sessions.deliver` to drop leading `auto_group` entries if a busy lead opened a user decision before `turn_end` (§3).
 - Added Decision #11: added explicit `await hub.save(thread)` and `lead.silent_wake = true` in the silent branch of `threads.restartLead`, and enqueued `[wc:context restart]` ahead of the user's next `POST /messages` message when `lead.silent_wake` is set (§3).
 - Expanded Validation commands to cover verified vs spoofed attachments, busy-lead question-before-turn-end delivery drop, silent-wake queue transfer persistence, and user-resume restart divider.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+| intent | minor | Silent wake that carries over an earlier queued `source: 'user'` message skips `[wc:context restart]`, leaving that user message with no `"starting fresh"` divider. | upheld | Updated `restartLead(..., { silent: true })` so if carried-over `queued` contains any `source === 'user'` entry, `[wc:context restart]` is enqueued ahead of it instead of setting `silent_wake` (§3, Validation commands). |
+| intent | minor | Ended-lead carry-over filter dropping all `source === 'app'` on special threads is broader than needed now that auto-group entries are tagged `auto_group: true`. | upheld | Narrowed the ended-lead carry-over filter and `catch` cleanup to drop `auto_group === true` rather than all `source === 'app'` entries (§3, Validation commands). |
+| mechanics | blocking | A delayed `--if-auto` move could place a stub after the user opens it while the Project lead was busy, before the stub's own lead runs `board place`. | downgraded (minor) | Placing an auto-eligible thread into a fitting group with `group_explicit: false` after opening does not lose any user decision or violate `IDEA.md` (not blocking/major). Fixed by checking `isUnopenedStub(hub, threads[i])` in `boards.moveItems` when `if_auto: true` and re-checking `isUnopenedStub` on the fresh snapshot in `requestAutoGroup` (§1, §3, Validation commands). |
+| mechanics | minor | Internal `uploaded_files` field flows through `...summary` in `routes.js:936` into `threads` and `thread <id>` summaries, including for opened former stubs. | upheld | Excluded `uploaded_files` in `routes.js:936` (`listThreads`) and stripped it from `assistant-actions.js` `thread` response so verified paths appear only in the gated `attachments` field (§2, Validation commands). |
+| mechanics | minor | Clicking **Send now** (`sessions.sendNow`) on the first resumed user message while a silently woken Project lead is busy jumps ahead of the queued `[wc:context restart]` divider. | upheld | Updated `sessions.sendNow` for Project leads to deliver any preceding queued `[wc:context restart]` entry right before the user's message (§3, Validation commands). |
 
 ## Prior Work
 
