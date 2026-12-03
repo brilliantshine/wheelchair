@@ -322,8 +322,8 @@ Targeted commands (per `AGENTS.md` — whole-suite full run is performed before 
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Hub stub attachment tracking, `PUT /threads/:id/stub`, `GET /threads/:id/chat` computed fields, `API.md`, and Node tests | `viewer/app/threads.js`, `viewer/app/hub.js`, `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/app-edit-stub.test.js` | standard / gpt-6.1-terra | `wc-87566a859b83-worker` | `node --test viewer/test/app-edit-stub.test.js viewer/test/app-new-stub.test.js` | in_progress |
-| T2 | Thread page inline stub editor, sidebar refresh hook, styles matching mockups, and Playwright E2E tests | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/pages/threads.js`, `viewer/test/app-edit-stub.spec.js` | standard (pending) | — | `npm --prefix viewer run test:browser -- app-edit-stub.spec.js` | pending |
+| T1 | Hub stub attachment tracking, `PUT /threads/:id/stub`, `GET /threads/:id/chat` computed fields, `API.md`, and Node tests | `viewer/app/threads.js`, `viewer/app/hub.js`, `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/app-edit-stub.test.js` | standard / gpt-6.1-terra | `wc-87566a859b83-worker` | `node --test viewer/test/app-edit-stub.test.js viewer/test/app-new-stub.test.js` | done |
+| T2 | Thread page inline stub editor, sidebar refresh hook, styles matching mockups, and Playwright E2E tests | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/pages/threads.js`, `viewer/test/app-edit-stub.spec.js` | standard / gpt-6.1-terra | `wc-87566a859b83-worker-2` | `npm --prefix viewer run test:browser -- app-edit-stub.spec.js` | in_progress |
 | T3 | User guide update (`docs/guide/stubs.md`, `docs/guide/README.md`) and script-driven remap of shifted `Source:` citations | `docs/guide/` | light (pending) | — | citation check script + `git diff docs/guide/` | pending |
 
 ## Log
@@ -333,3 +333,6 @@ Targeted commands (per `AGENTS.md` — whole-suite full run is performed before 
 - 2026-12-02: Triaged Round 1 (13 upheld, 1 declined with code/test evidence). Updated Spec, Decisions 7–9, and launched Round 2 review.
 - 2026-12-02: Triaged Round 2 (8 upheld). Updated Spec, Decision 10, and launched Round 3 review.
 - 2026-12-02: Triaged Round 3 (2 minor upheld, 1 downgraded to minor and fixed, 1 rare-path accepted-risk, 1 declined with test evidence — round clean). Added Spec Mermaid flow diagram and set `status: approved`.
+- 2026-12-02 — Choice: T1, `viewer/app/threads.js`: remove legacy attachment lines from the end after collecting their positions, preserving their original order while avoiding index shifts from blank-line collapse.
+- 2026-12-02 — Choice: T1, `viewer/test/app-edit-stub.test.js`: group the numbered cases into integration tests sharing isolated server fixtures, plus a focused split/join helper test.
+- 2026-12-02 — T1 accepted (band: scout): merged `wc-87566a859b83-w1`, all 16 Node tests in `app-edit-stub.test.js` and `app-new-stub.test.js` pass.
