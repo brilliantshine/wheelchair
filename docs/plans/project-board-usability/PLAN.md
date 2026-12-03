@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: What should turning on "Quick manage" do to the board?
-- **Context:** The board has two views: **By priority** (columns are Active, Up next, Backlog, Someday) and **By topic** (columns are your groups + Ungrouped). Today every card shows its title, pills, Open/Start link, and Move/Group dropdowns.
-- **Options:**
-  - `any-view-compact`: Compact draggable cards in whichever view you're in (drag between groups in By topic, or between priority lanes in By priority).
-  - `topic-only-compact`: Always switches to By topic with compact draggable cards (restoring your prior view when turned off).
-  - `keep-full-cards`: Keeps the full cards and dropdowns as they are, just adds a drag handle on each card.
-- **Recommendation:** `any-view-compact` — lets you drag between groups in By topic and also drag between priority lanes in By priority, while compact cards show more threads at once and prevent accidental clicks.
-
 ### Q2: How should Quick manage moving work on a phone screen?
 - **Context:** On desktop, columns sit side-by-side. On phone screens (<=600px), columns stack vertically and start collapsed behind chevrons.
 - **Options:**
@@ -65,10 +57,17 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 3 | Preserve search input focus and selection across 5-second background polls, and defer background poll redraws while a drag is in progress. | Prevents typing or dragging from being wiped out by `wcPoller` refreshes (`viewer/pages/project-board.js:24`). | defaulted |
 | 4 | On drop into a different column, optimistically update the card's placement in the UI, send `PUT /boards/items/:id`, and refresh; on error, show the board's error banner and restore server state. | Gives immediate visual feedback while keeping the server as the source of truth. | defaulted |
 | 5 | Update `docs/guide/projects-and-tools.md` (and `docs/guide/README.md` if wording changes) in the same change. | Required by `CONTRIBUTING.md` whenever user-facing wheelchair behavior changes. | defaulted |
+| 6 | Turning on "Quick manage" switches cards to compact draggable rows in whichever view is active (By topic drags between groups; By priority drags between priority lanes), hiding the Open/Start link and Move/Group dropdowns while Quick manage is on. | Fits more threads on screen, prevents accidental opens while grabbing cards, and supports dragging in both views. | user |
 
 ## Spec
 
-*(To be filled as Open Questions are settled.)*
+### Quick manage mode
+- A "Quick manage" toggle button/switch sits in the board toolbar (`aria-pressed="true|false"`), starting off on mount and resetting on project switch.
+- When Quick manage is ON:
+  - Cards render in a compact layout showing a drag grip indicator, thread title, and compact status/opposite-dimension pill(s); the Open/Start link and Move/Group `<select>` dropdowns are hidden so users can grab cards without accidentally opening a thread.
+  - Dragging works in whichever view is active: in **By topic**, dropping a card onto another column updates its `group` (`null` for Ungrouped); in **By priority**, dropping a card onto another column updates its `lane`.
+  - Dragging uses pointer events (movement threshold, click suppression, floating ghost preview, drop-target column highlight), sends `PUT /boards/items/:id` with optimistic UI update, and refreshes from the server (showing the error banner and reverting on failure).
+- When Quick manage is OFF, cards keep their existing full layout (Open/Start link and Move/Group dropdowns).
 
 ## Accepted Risks
 
