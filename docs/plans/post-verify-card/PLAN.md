@@ -78,31 +78,29 @@ None.
 - Add an optional `--post-verify <card-id>` flag to `wc.js session start` (passed in the start payload as `post_verify`).
 - In `viewer/app/sessions.js`:
   - **`sessionRequest` (`action === 'list'`):** Include `post_verify` in the response: the latest non-retracted `post_verify` card `{ id, state, head, commits }` (or `null` if none), and include `post_verify_card` on `publicSession(item)` when set, so the lead can recover a card id or authoritative `state` after a lost HTTP reply.
-  - **Validation on `start`, `retryWaiting`, and `resumeUnanswered`:**
+  - **Validation on `start` and `retryWaiting`:**
     - In `sessionRequest` (`action === 'start'`), when `post_verify` is supplied, require `role === 'verifier'` and starter role `'lead'` (else 422 `post_verify is only allowed for a lead-started verifier`).
     - In `startSession` (which runs inside `withThread` for both fresh starts and `retryWaiting` retries): when `input.post_verify` is supplied, verify `card` exists in `thread.cards`, has `kind === 'post_verify'`, and is still active (`state === 'running' && !answered && !retracted_at`). If not active:
       - If retrying an `_waiting` session, mark that waiting session `live: false`, `status: 'stopped'`, `ended_at: now`, delete `pending_start`, save, and return without starting it.
       - Otherwise throw 422 `that post-verification card is no longer running`.
     - Persist `post_verify_card: input.post_verify` on the session record in all states (`waiting`, `pending_start`, `failed`/`unanswered_start`, and `live`).
-    - In `resumeUnanswered`: before resuming a session with `post_verify_card`, check whether that card is still active (`state === 'running' && !answered && !retracted_at`). If it has settled, cancel it (do not resume as live) and throw 422 `that post-verification card is no longer running`.
 
-#### 1.5 Pressing Skip (`viewer/app/threads.js`, `viewer/app/sessions.js`)
-- In `press(hub, threadId, cardId, input)` (routed from `POST /threads/:id/cards/:cardId/press`):
+#### 1.5 Pressing Skip (`viewer/app/hub.js`, `viewer/app/threads.js`, `viewer/app/sessions.js`)
+- `Hub.press(id, cardId, input, by)` (`viewer/app/hub.js:320`) already holds `this.withThread(id, ...)` around `threads.press(...)`. **Do not** call `withThread` again inside `threads.press` (that would deadlock).
+- In `threads.press(hub, threadId, cardId, input)` (already running inside `Hub.press`'s `withThread` lock):
   - **Before** the shared `if (card.retracted_at)` check (alongside `card.kind === 'command'` at `threads.js:600`), handle `card.kind === 'post_verify'`:
     - If `thread.archived`, throw 409 `thread is archived`.
     - Require `input.action === 'skip'`; otherwise throw 400 `a post_verify card takes skip`.
     - If `card.retracted_at`, throw 422 `this card was withdrawn`.
     - If `card.answered || card.state !== 'running'`, throw 422 `card is already answered`.
-    - Inside `withThread`:
-      - Set `card.answered = true`, `card.state = 'skipped'`, `card.answered_action = 'skip'`, `card.answered_value = 'skip'`, call `attribute()`.
-      - Find a live lead (`[...thread.sessions].reverse().find(s => s.role === 'lead' && s.live)`). If one is live, enqueue `${prefix}[card ${card.id}] skipped post-verification` to it (source `'card'`). If no lead is live, do NOT fail — save the `skipped` state so the restarted lead will post `done` immediately on recovery.
-      - Save the thread and release `withThread`.
-    - **Outside `withThread` (async, non-blocking):** kick off `sessions.cancelPostVerifySessions(hub, threadId, card.id)` (via `setImmediate(() => ...catch(() => {}))`, never holding `withThread` across machine HTTP calls and never failing or rolling back the Skip HTTP response).
-    - Return `{ queued: Boolean(liveLead), text: 'skipped post-verification' }`.
-- **`sessions.cancelPostVerifySessions(hub, threadId, cardId)` (3-phase lock-safe cancellation):**
-  1. **Locked lookup (`withThread`):** Load fresh `thread`. Find all sessions with `s.post_verify_card === cardId && (s.live || s.unanswered_start || s.post_verify_cancel_pending)`. For any `s.status === 'waiting'` session, mark it `live: false`, `status: 'stopped'`, `ended_at: now`, delete `pending_start` and `post_verify_cancel_pending`, and save (no machine DELETE needed). For the remaining sessions that may exist on the machine, mark `s.post_verify_cancel_pending = true`, save, and collect `{ name: s.name, machine: thread.machine }`. Release `withThread`.
-  2. **Unlocked machine DELETE (outside `withThread`):** For each collected session, call `hub.call(machine, '/v1/sessions/' + encodeURIComponent(name), 'DELETE')` inside `try/catch`, recording `{ name, result, error }`.
-  3. **Locked update on fresh state (`withThread`):** Reload fresh `thread`, re-find each session by `name`. If the DELETE succeeded (`!error && !result?.pending`): mark `live: false`, `status: 'stopped'`, `ended_at: now`, delete `unanswered_start`, `post_verify_cancel_pending`, and `compacting_since`, set `compacting: false`, call `endTurn`, `refreshProjectTools`, `quiet.reset(thread, target, true)`, and save. If the DELETE returned `{ pending: true }` or errored, keep `post_verify_cancel_pending: true` so `pollDead` retries the unlocked DELETE on subsequent sweeps (clearing `post_verify_cancel_pending` once the session is no longer in `liveNames(listed)`).
+    - Set `card.answered = true`, `card.state = 'skipped'`, `card.answered_action = 'skip'`, `card.answered_value = 'skip'`, call `attribute()`.
+    - Persist cancellation intent in the **same save**: for every session bound to this card (`s.post_verify_card === card.id`), if `s.status === 'waiting'`, mark it `live: false`, `status: 'stopped'`, `ended_at: now` and delete `pending_start`; otherwise if `s.live || s.unanswered_start`, set `s.post_verify_cancel_pending = true`.
+    - Find a live lead (`[...thread.sessions].reverse().find(s => s.role === 'lead' && s.live)`). If one is live, enqueue `${prefix}[card ${card.id}] skipped post-verification` with `{ save: false, deliver: false }` (source `'card'`), so no machine HTTP call happens under the Skip lock. If no lead is live, do NOT fail — save the `skipped` state so the restarted lead will post `done` immediately on recovery.
+    - Save `thread` once and return `{ queued: Boolean(liveLead), text: 'skipped post-verification', _postVerifySkip: { cardId: card.id, deliverTo: liveLead?.name || null } }` (stripping `_postVerifySkip` before the HTTP response in `Hub.press`).
+- In `Hub.press` (after `this.withThread` releases the lock):
+  - When the result carries `_postVerifySkip`, schedule a background `setImmediate` (catching all errors so it never affects the Skip HTTP response) that:
+    1. If `deliverTo` is set, acquires `withThread`, loads fresh `thread`, and calls `sessions.deliver(hub, thread, target)` for that lead.
+    2. Calls `sessions.cancelPostVerifySessions(hub, threadId, cardId)` using the existing `withThread` + `stopManagedSession` lifecycle on fresh thread state (or clearing `post_verify_cancel_pending` once stopped, and letting `pollDead` retry any session that still has `post_verify_cancel_pending: true` after a pending/failed DELETE or hub restart).
 - In `threads.js` `archive()`:
   - Retract any open `running` `post_verify` card (`retractCard(card, 'app', 'Thread archived')`) when archiving a thread so archived threads never show a card stuck in `Post-verification running`.
 
@@ -126,7 +124,7 @@ None.
 - Add `'post_verify'` to the thread card renderer (`viewer/pages/thread.js`) and signature/hash calculation (`sigs` tracks `card.state`, `card.answered`, `card.retracted_at`, and `Boolean(pressing[card.id])`):
   - In `press()` (`viewer/pages/thread.js:1412`), handle `card.kind === 'post_verify'` explicitly instead of adding it to `once`:
     - At request start: set `pressing[card.id] = true; sigs.chat = null; sigs.pinned = null; render();` **without** mutating `card.answered`.
-    - On response: do **not** set `card.answered = true` optimistically for `post_verify`; wait for `await poll(true)` to bring back the authoritative `card.state` (`'skipped'` or `'finished'`) or `card.retracted_at`, then clear `delete pressing[card.id]` and `render()`. That way the button switches to disabled `Skipping…` immediately on click and never flashes `Finished` or re-enables before the poll lands.
+    - On response: do **not** set `card.answered = true` optimistically for `post_verify`. Call `const refreshed = await poll(true);`. Clear `delete pressing[card.id]` ONLY when `refreshed` is truthy (so a failed/skipped poll never re-enables Skip after the hub accepted it; the next normal poll clears it once the settled card arrives). If the press HTTP request itself throws: if `/already answered/.test(e.message)`, keep polling for the settled state; otherwise clear `delete pressing[card.id]`, set `cardErrors[card.id] = e.message`, and re-render so the user sees the error and can retry.
   - **Running state** (`card.state === 'running' && !card.retracted_at`):
     - Card classes: `card card-post-verify post-verify-running`.
     - Eyebrow: `<span class="post-verify-dot" aria-hidden="true"></span>Post-verification`.
@@ -164,7 +162,10 @@ None.
 #### 4.2 Lead protocol (`protocol/app/lead.md`)
 - Update Steps 1, 8, 9, **Making the pull request mergeable**, and **Step 10 (Check it yourself)** for `full` verification threads:
   - **Order:** Once PR readiness succeeds (ready or merged at the pushed head), run Step 10 (post-verification) **before** posting `done`.
-  - **Starting post-verification:** Confirm local branch tip matches the target head(s) (fast-forward if `HEAD` is an ancestor; for multi-repo, every changed repo matches its PR head and every omitted repo has zero commits ahead of its default branch). If it matches, post `post_verify` (`head` for single-repo; `commits` naming every member repo's exact SHA for multi-repo). If the post loses its reply (503/network error) or returns `422 post-verification is already running`, run `wc.js session list` to recover `post_verify.id` (reusing it if `state === 'running'` and its `head`/`commits` match). Once you have the confirmed `<card-id>`, start the fresh steps-only verifier with `--post-verify <card-id>` (`--not-provider <lead provider>` when `review_families` is `both`, else no provider flag). If `HEAD` cannot match, post no `post_verify` card; post `done` and the all-`not-tried` `check` card directly.
+  - **Starting post-verification:** Confirm local branch tip matches the target head(s) (fast-forward if `HEAD` is an ancestor; for multi-repo, every changed repo matches its PR head and every omitted repo has zero commits ahead of its default branch). First check whether a `skipped` `post_verify` card already exists for this exact `head`/`commits` (e.g., after a PR check rerun on the same head): if so, do NOT post another `post_verify` card — proceed directly to `done` with no `check` card. Otherwise, if `HEAD` matches, post `post_verify` (`head` for single-repo; `commits` naming every member repo's exact SHA for multi-repo). If the post loses its reply (503/network error) or returns `422 post-verification is already running`, run `wc.js session list` and inspect `post_verify`:
+    - If it matches this exact `head`/`commits` and `state === 'skipped'`, follow the Skip path immediately (do not repost).
+    - If it matches and `state === 'running'`, reuse its `post_verify.id`.
+    Once you have the confirmed `<card-id>`, start the fresh steps-only verifier with `--post-verify <card-id>` (`--not-provider <lead provider>` when `review_families` is `both`, else no provider flag). If `HEAD` cannot match, post no `post_verify` card; post `done` and the all-`not-tried` `check` card directly.
   - **Retries while `post_verify` is running:** Every reword-retry or failed-try replacement steps-only verifier passes the same `--post-verify <card-id>`. If `session start` is refused with `that post-verification card is no longer running`, Skip already won — stop retrying and follow the Skip path below.
   - **On `[card <id>] skipped post-verification`:** Confirm no steps-only verifier is still live (stop any bound verifier still shown in `wc.js session list`), ignore any late result from it, and if no current `done` already covers that card's `head`/`commits`, post `done` immediately (setting `verified: true` if the build/fix verification rules hold, and noting in `done.note` that post-verification was skipped) with **no** `check` card. A Skip applies strictly to the card's exact `head`/`commits` — never to a replacement head.
   - **On normal completion:** Stop the steps-only verifier and post `resolve` on the `post_verify` card (note `"Finished"`). If `resolve` fails with a lost reply (503/network error) or `422 card is already answered`, run `wc.js session list` and read `post_verify.state` before deciding:
@@ -232,6 +233,9 @@ New tests to add:
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Sub-second race where a verifier start request loses its reply before `machine/service.js` registers the session AND Collin presses Skip in that same window (`DELETE` returns 404 / `resumeUnanswered` race) | Rare path (`realism.md`): requires a lost start reply and a Skip press inside the sub-second pre-registration window; adding a new machine-level pre-registration cancellation protocol is disproportionate. | 3 |
+| Multi-repo omitted (unchanged) repository's default branch advancing in the brief gap between `post_verify` settlement and `done`, followed by a lead restart | Rare path (`realism.md`): requires an untouched repo's default branch to advance mid-settlement plus a restart; the omitted repo has no PR changes. | 3 |
+| Pre-existing Quick push-as-is `done` card that omitted `verification`, where the user later switches the completed thread to Full and the lead restarts | Rare path (`realism.md`): requires changing a completed thread's verification setting from Quick to Full and restarting; new Quick `done` cards record `verification: "quick"`. | 3 |
 
 ## Check Once Built
 
@@ -295,7 +299,7 @@ New tests to add:
 
 ### Round 3 — 2026-12-02
 
-**Lanes:** pending.
+**Lanes:** claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes.
 
 **Changed since Round 2:**
 - §1.3: Hub stamps `post_verify_card` and `post_verify_state` on `done` in `acceptCard` when a settled `post_verify` card covers that cycle.
@@ -303,6 +307,29 @@ New tests to add:
 - §1.5: Replaced `stopManagedSession` with 3-phase lock-safe `cancelPostVerifySessions` (locked lookup, unlocked DELETE, locked update on fresh state, `post_verify_cancel_pending` retry in `pollDead`), covering `waiting`, `unanswered_start`, and `live` sessions; placed `post_verify` archive guard before `card.retracted_at`.
 - §3: Added explicit `card.kind === 'post_verify'` in-flight `pressing[card.id]` handling in `press()` without mutating `card.answered`, clearing after `poll(true)`.
 - §4.2: Added `wc.js session list` recovery on lost `post_verify`/`resolve` replies; replaced hidden-verifier recovery on `finished` with all-`not-tried` `check`; tightened multi-repo and Quick/Skip `done`-without-`check` restart rules.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | 3-phase `cancelPostVerifySessions` invents a second stop path; background `withThread` + `stopManagedSession` is simpler | upheld | Simplified §1.5 background cancellation to run `withThread` + `stopManagedSession` after `Hub.press` releases the lock. |
+| intent | minor | Rare-path `resumeUnanswered` branch in §1.4 over-specifies two unlikely failures together | upheld | Removed the extra `resumeUnanswered` special case in §1.4 and recorded the sub-second unanswered-start race in Accepted Risks. |
+| mechanics | blocking | `Hub.press` already holds `withThread`; taking `withThread` inside `threads.press` deadlocks, and default `enqueue` does machine HTTP | upheld | Updated §1.5 to use `Hub.press`'s existing lock (no nested `withThread`), queue lead notification with `{ save: false, deliver: false }`, and trigger delivery + cancellation via `setImmediate` after `Hub.press` releases the lock. |
+| mechanics | major | Persist cancellation intent in the same save as `skipped` so a hub restart before `setImmediate` doesn't lose it | upheld | Persisted `post_verify_cancel_pending: true` (and stopped `waiting` sessions) in the same save as `card.state = 'skipped'` in §1.5. |
+| mechanics | major | In-flight machine start before registration vs DELETE 404 / `liveNames` | accepted-risk | Rare path (`realism.md`): sub-second window combining lost start reply and Skip press; recorded in Accepted Risks. |
+| mechanics | major | Lost-post `session list` recovery must also honor a matching `skipped` card | upheld | Added matching-`skipped` branch to §4.2 lost-post recovery. |
+| mechanics | major | Carry a settled Skip through a PR-readiness retry at the same head | upheld | Added same-head Skip reuse check in §4.2 before posting `post_verify`. |
+| mechanics | major | Multi-repo omitted repo advancing between settlement and `done` + restart | accepted-risk | Rare path (`realism.md`): untouched repo advancing mid-settlement plus restart; recorded in Accepted Risks. |
+| mechanics | major | Legacy Quick push-as-is `done` omitting `verification` switched to Full then restarted | accepted-risk | Rare path (`realism.md`): switching a completed Quick thread to Full then restarting; recorded in Accepted Risks. |
+| mechanics | minor | `poll(true)` returning false leaves stale Running card and re-enables Skip; define refused-press recovery | upheld | Updated §3 to clear `pressing[card.id]` only when `poll(true)` returns truthy or on non-already-answered press error. |
+
+### Round 4 — 2026-12-02
+
+**Lanes:** pending (paused at 3-round review budget).
+
+**Changed since Round 3:**
+- §1.4: Removed rare-path `resumeUnanswered` branch (moved to Accepted Risks).
+- §1.5: Fixed `Hub.press` lock usage (no nested `withThread`), queued lead notification with `{ save: false, deliver: false }`, persisted `post_verify_cancel_pending` in the same save as `skipped`, and moved delivery + `stopManagedSession` cancellation to `setImmediate` after `Hub.press` releases the lock.
+- §3: Cleared `pressing[card.id]` only when `poll(true)` returns truthy or on non-already-answered press error.
+- §4.2: Added same-head Skip reuse on PR-readiness retry and matching-`skipped` handling in lost-post recovery.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -323,3 +350,4 @@ New tests to add:
 - 2026-12-02: All Open Questions settled (Q1 before-done, Q2 no auto-merge on Skip, Q3 mockups agreed); designer stopped; overlap check (b) found no active overlaps; Spec finalized and `status: ready-for-review` set.
 - 2026-12-02: Round 1 triaged (16 upheld, 1 downgraded, 1 declined); all 17 counted findings folded into Spec; starting Round 2.
 - 2026-12-02: Round 2 triaged (9 upheld); all 9 findings folded into Spec; starting Round 3.
+- 2026-12-02: Round 3 triaged (7 upheld, 3 rare-path accepted-risk); all 7 fixes folded into Spec; pausing at 3-round review budget to check in with Collin via `needs` card.
