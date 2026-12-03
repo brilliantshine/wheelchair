@@ -12,7 +12,9 @@ Source: `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1360`
 
 Open a project lead from its pinned row in **Threads**, or from the floating button on any of its threads or when that project is selected in **Projects**.
 
-Source: `viewer/pages/nav.js:220`, `viewer/pages/assistant-popup.js:3`
+If all of a project’s threads are filtered out by unchecked priority groups, its pinned Project Lead row is hidden from Threads unless the lead needs you. You can still open it from the Projects page or assistant popup.
+
+Source: `viewer/pages/threads.js:222-224`, `viewer/pages/threads.js:263-278`, `viewer/pages/nav.js:220`, `viewer/pages/assistant-popup.js:3`
 
 ### What can the personal assistant do?
 
@@ -34,9 +36,9 @@ Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:76`, `pr
 
 ### Can a project lead manage the Board?
 
-Yes, when asked. It can inspect the project's Board with `wc.js project-lead board`, save an idea as an unopened stub with `save-idea` (in `backlog` by default, or with `--lane` and `--group`), move items with `board-move`, and create, rename or delete groups with `board-group create|rename|delete`. Threads it starts land in `up_next`.
+Yes, when asked. It can inspect the project's Board with `wc.js project-lead board`, save an idea as an unopened stub with `save-idea` (in `backlog` by default, or with `--lane` and `--group`), move items with `board-move`, and create, rename or delete groups with `board-group create|rename|delete`. Threads it starts land in `up_next`. Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board; you can find and open them from that board.
 
-Source: `protocol/app/project-lead.md:44`, `protocol/app/project-lead.md:57`, `protocol/app/project-lead.md:76`, `protocol/app/project-lead.md:77`, `protocol/app/project-lead.md:78`, `protocol/app/project-lead.md:79`, `protocol/app/project-lead.md:80`, `protocol/app/project-lead.md:81`, `protocol/app/project-lead.md:83`
+Source: `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:93-96`, `viewer/pages/threads.js:222-224`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `protocol/app/project-lead.md:44`, `protocol/app/project-lead.md:57`, `protocol/app/project-lead.md:76`, `protocol/app/project-lead.md:77`, `protocol/app/project-lead.md:78`, `protocol/app/project-lead.md:79`, `protocol/app/project-lead.md:80`, `protocol/app/project-lead.md:81`, `protocol/app/project-lead.md:83`
 
 ### What can a project lead not do?
 
