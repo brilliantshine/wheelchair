@@ -15,6 +15,11 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
+### Overlap with fd891ce1f25f (Project board search and quick manage): shared `viewer/app/boards.js` and `docs/guide/projects-and-tools.md`
+- **Context:** Thread `fd891ce1f25f` ("Project board search and quick manage") is planning a search bar and Quick manage drag-to-group switch on the Projects → Board tab, touching `viewer/pages/project-board.js`, `viewer/pages/views.css`, possibly `viewer/app/boards.js`, and `docs/guide/projects-and-tools.md`. Our plan also touches `viewer/app/boards.js` (tracking explicit vs auto group placement) and `docs/guide/projects-and-tools.md`.
+- **Options:** Keep the plan as it is, or leave the shared board/guide work out of this plan for a follow-up.
+- **Recommendation:** Keep the plan as it is — the two changes are complementary (board UI search/drag vs backend auto-placement and New thread / Thread pickers) and only lightly touch `boards.js` and the guide.
+
 ### Q1: Where should you be able to pick a thread's group, and should "Ungrouped" be an explicit choice?
 - **Context:** Today, the only group picker is on the Project board page. Neither the New thread screen nor the Thread page has one, and `boards.json` uses `null` for both "never placed" and "explicitly cleared".
 - **Options:**
@@ -49,7 +54,7 @@ Log and is deleted from here.
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---|---|---|---|
-| 1 | 2026-12-02 | Check overlap with thread `fd891ce1f25f` ("Project board search and quick manage") on `boards.js` / `routes.js` / `project-board.js` (messaged its lead). | no | open |
+| 1 | 2026-12-02 | Check overlap with thread `fd891ce1f25f` ("Project board search and quick manage") on `boards.js` / `routes.js` / `project-board.js` (messaged its lead). | no | promoted to Open Question (`Overlap with fd891ce1f25f`) |
 | 2 | 2026-12-02 | Decide after Q1 whether the group picker UI is trivial enough to skip a designer mockup or needs one. | no | open |
 | 3 | 2026-12-02 | Check which `docs/guide/` pages describe project boards, groups, New thread, or Project lead so they are updated per `CONTRIBUTING.md`. | no | open |
 
