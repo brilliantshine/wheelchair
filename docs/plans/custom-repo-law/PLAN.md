@@ -1,6 +1,6 @@
 ---
 slug: custom-repo-law
-status: implementing
+status: verifying
 created: 2026-12-02
 ---
 
