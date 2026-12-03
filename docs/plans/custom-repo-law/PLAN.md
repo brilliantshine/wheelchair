@@ -32,7 +32,8 @@ get buried as this file grows.
 | 7 | Scope custom repo law paths per repository (keyed by normalized repo path, never `multi:<id>`), shared between standalone projects and multi-repo member repositories. A multi-repo project's Settings tab shows one input per member repository. | Different repos in a multi-repo project often use different rules files, and per-repo keying keeps standalone and multi-repo settings in sync automatically. | user |
 | 8 | Supersedes #5 on transport mechanics: render the configured repo law line(s) inside `roleLayers()` in `viewer/app/settings.js` so they travel in the existing `role_layers` field of `POST /v1/sessions` and appear in `fullPrompt()` preview with no changes to `machine/service.js`. | Reuses the exact delivery path already used by thread verification level, keeps older machine services compatible, and guarantees `fullPrompt()` preview matches live session prompts. | defaulted |
 | 9 | Update `protocol/app/realism.md:16` from `CONTRIBUTING.md` to `repo law`, enforce symlink containment in `protocol/app/repo-law.md`, anchor existence/contents at merge-base with named-creation exception, and require leads to pause (not auto-retry) on missing/rejected repo-law `BLOCKED:` reports. | Resolves Round 1 intent and mechanics findings cleanly. | review-round-1 |
-| 10 | Have `PUT /settings/project-repo-law` send a `[wc:from app]` change notice to live `lead` and `sub-lead` sessions on affected active threads (matching `PUT /threads/:id/verification`), drop "restart the lead" wording, add `protocol/app/sub-lead.md` pause/relay rule, read merge-base blobs via git while checking on-disk containment for working-tree amendments, allow lead-authorized mapper pass-through for named creation, and capture draft identity at Save/Reset press time. | Eliminates impossible "restart a running lead" instruction, prevents mid-thread law splits across lead/sub-lead/verifier, and closes queued-save and symlink edge cases from Round 2. | review-round-2 |
+| 10 | Have `PUT /settings/project-repo-law` send a `[wc:from app]` change notice to live `lead` and `sub-lead` sessions on affected active threads (matching `PUT /threads/:id/verification`), drop "restart the lead" wording, add `protocol/app/sub-lead.md` pause/relay rule, read merge-base blobs via git while checking on-disk containment for working-tree amendments, allow lead-authorized mapper/designer pass-through for named creation, and capture draft identity at Save/Reset press time. | Eliminates impossible "restart a running lead" instruction, prevents mid-thread law splits across lead/sub-lead/verifier, and closes queued-save and symlink edge cases from Round 2. | review-round-2 |
+| 11 | Allow symlinks whose target resolves to a regular file inside the repository (e.g. `AGENTS.md` -> `CLAUDE.md`); reject only symlinks that escape the checkout, loop, or point to a non-regular file. | User confirmed on question card (`9d195009-69b8-4038-917f-eb6cf9cccc07`); matches common in-repo symlink conventions while upholding IDEA.md's non-goal of never reading outside the checkout. | user |
 
 ## Spec
 
@@ -285,6 +286,21 @@ get buried as this file grows.
 | mechanics | major | Sub-lead pause rule has no restart state if the sub-lead dies while paused on a missing-law `VERDICT: BLOCKED`. | downgraded (rare path) | Added one-line mitigation in Spec §4 (lead waits to restart a dead sub-lead until any open missing-law `needs` card is resolved) and recorded in Accepted Risks. |
 | mechanics | minor | `git ls-tree` without `--literal-pathspecs` can interpret Git pathspec magic in accepted filenames. | upheld | Required literal path matching (`git --literal-pathspecs ls-tree`) and exact returned path check in Spec §4. |
 | mechanics | minor | Guide `Source:` audit omitted `viewer/pages/views.css`. | upheld | Added `viewer/pages/views.css` to Spec §6's audit list. |
+
+### Round 4 — 2026-12-02
+
+**Lanes:** pending
+
+**Changed since Round 3:**
+- Decision Log #4 marked superseded by #10; Decision Log #11 records user confirmation to allow in-repo symlinks.
+- Spec §3: softened "immediately" to "at the next turn boundary" for `[wc:from app]` change notices.
+- Spec §4: allow in-repo symlinks at the merge-base (with hop limit and literal path matching `git --literal-pathspecs ls-tree`), extend pre-Spec named-creation brief pass-through to `designer` as well as `mapper`, and note that the lead waits to restart a dead sub-lead until any open missing-law `needs` card is resolved.
+- Spec §5: updated Settings card hint to mention active thread notifications.
+- Spec §6: added `viewer/pages/views.css` to the `Source:` audit list.
+- Accepted Risks: recorded 4 rare-path items from Round 3.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
