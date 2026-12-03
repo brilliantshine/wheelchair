@@ -370,15 +370,47 @@ test('done export supplies its PR URL and rejects a non-open PR', async () => {
   assert.equal(calls[0].pr_url, 'https://github.com/owner/repo/pull/1'); assert.equal(calls.length, 1);
 });
 
-test('chat holds the thread lock through assembly while status refresh remains outside', async () => {
-  const { hub } = await exportFixture(); let release, started; let mutationRan = false;
-  const gate = new Promise((resolve) => { release = resolve; });
-  const called = new Promise((resolve) => { started = resolve; });
-  hub.call = async (machine, route) => { if (route.split('?')[0].endsWith('/transcript')) { started(); await gate; } return {}; };
-  const reading = hub.chat(id); await called;
-  const mutation = hub.withThread(id, async () => { mutationRan = true; const thread = await hub.thread(id); thread.handed_off = { at, head: 'a'.repeat(40), stage: 'approved' }; await hub.save(thread); });
-  await new Promise((resolve) => setImmediate(resolve)); assert.equal(mutationRan, false);
-  release(); await Promise.all([reading, mutation]); assert.equal((await hub.thread(id)).handed_off.head, 'a'.repeat(40));
+test('chat permits concurrent mutation and uses one snapshot for handoff projection', async () => {
+  const { hub } = await exportFixture(); let release, started;
+  const gate = new Promise(r => { release = r; }); const called = new Promise(r => { started = r; });
+  hub.call = async (_, route) => { if (route.split('?')[0].endsWith('/transcript')) { started(); await gate; } return {}; };
+  const reading = hub.chat(id);
+  try {
+    await called;
+    await Promise.race([hub.withThread(id, async () => { const thread = await hub.thread(id); thread.handed_off = { at, head: 'a'.repeat(40), stage: 'approved' }; await hub.save(thread); }), new Promise((_, reject) => setTimeout(() => reject(new Error('mutation blocked')), 1000))]);
+  } finally { release(); }
+  const result = await reading;
+  assert.equal(result.thread.handed_off, undefined); assert.equal(result.thread.handoff_op, null);
+  assert.deepEqual(result.thread.export, { ok: !hub.exportReason({ ...(await hub.thread(id)), handed_off: undefined }, hub.handoffStatus.get(id)), reason: hub.exportReason({ ...(await hub.thread(id)), handed_off: undefined }, hub.handoffStatus.get(id)) });
+});
+
+for (const mode of ['start', 'finish', 'cancel']) test(`chat reassembles when handoff ${mode} occurs during transcript read`, async () => {
+  const { hub } = await exportFixture(); let release, started, serialized;
+  const gate = new Promise(r => { release = r; }); const called = new Promise(r => { started = r; });
+  const entered = new Promise(r => { serialized = r; });
+  const original = hub.withChatThread.bind(hub); hub.withChatThread = (key, fn) => { serialized(); return original(key, fn); };
+  const thread = await hub.thread(id);
+  if (mode !== 'start') { thread.handoff_op = { kind: 'advance', last_error: 'failed', claim_landed: false }; await hub.save(thread); }
+  let calls = 0; hub.call = async (_, route) => { if (route.split('?')[0].endsWith('/transcript') && ++calls === 1) { started(); await gate; } return {}; };
+  let refreshed = 0; hub.refreshHandoffStatus = async () => { refreshed++; };
+  const reading = hub.chat(id); let unlock; let op;
+  try {
+    await called;
+    if (mode === 'start') {
+      let acquired; const locked = new Promise(r => { acquired = r; }); const held = new Promise(r => { unlock = r; });
+      op = hub.withThread(id, async () => { acquired(); await held; }); await locked; hub.runningHandoffOps.add(id); release(); await entered;
+      assert.equal(hub.handoffStatusAt.has(id), false); hub.runningHandoffOps.delete(id); unlock(); await op;
+    } else {
+      await hub.withThread(id, async () => { const current = await hub.thread(id); delete current.handoff_op; if (mode === 'finish') current.handed_off = { at, head: 'a'.repeat(40), stage: 'approved' }; await hub.save(current); });
+      assert.equal(hub.handoffStatusAt.has(id), false); release();
+    }
+    const result = await reading;
+    assert.equal(result.thread.handoff_op, null);
+    assert.equal(Boolean(result.thread.handed_off), mode === 'finish');
+    assert.equal(result.thread.export.reason, hub.exportReason(await hub.thread(id), hub.handoffStatus.get(id)));
+    assert.equal(refreshed, mode === 'finish' ? 0 : 1);
+    assert.ok(calls >= 2);
+  } finally { hub.runningHandoffOps.delete(id); if (unlock) unlock(); release(); if (op) await op; }
 });
 
 test('handoff versions translate v1 and enforce their history labels', () => {
