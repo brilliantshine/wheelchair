@@ -1,6 +1,6 @@
 ---
 slug: custom-repo-law
-status: ready-for-review
+status: approved
 created: 2026-12-02
 ---
 
@@ -36,6 +36,20 @@ get buried as this file grows.
 | 11 | Allow symlinks whose target resolves to a regular file inside the repository (e.g. `AGENTS.md` -> `CLAUDE.md`); reject only symlinks that escape the checkout, loop, or point to a non-regular file. | User confirmed on question card (`9d195009-69b8-4038-917f-eb6cf9cccc07`); matches common in-repo symlink conventions while upholding IDEA.md's non-goal of never reading outside the checkout. | user |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A["User sets a repo law path in Projects -> Settings"] --> B{"Valid relative path inside repo?"}
+  B -- no --> C["Show error and keep draft"]
+  B -- yes --> D["Save per repository path"]
+  D --> E["Notify active leads and sub-leads on matching threads"]
+  D --> F["Include configured path in new session prompts"]
+  E --> G["Agent resolves path at merge-base"]
+  F --> G
+  G --> H{"Regular file inside repo?"}
+  H -- yes --> I["Follow as sole repo law (no CONTRIBUTING.md fallback)"]
+  H -- no --> J["Flag missing or rejected file and pause"]
+```
 
 ### 1. Settings store and path normalization (`viewer/app/settings.js`)
 
@@ -128,7 +142,7 @@ get buried as this file grows.
   - **In-flight setting change and pause-on-blocked:**
     - When a running **lead** receives a `[wc:from app] Configured repo law file ... changed to ...` notice, it adopts the updated setting immediately for that repository: if the new file is missing or rejected (and not an authorized creation), post a `needs` card and wait; if it exists and planning/Spec or build work already ran under a different law file, re-check the Spec or built work against the new law file (and reconcile any conflicts before approving, advancing, or finishing).
     - When a running **sub-lead** receives a `[wc:from app] Configured repo law file ... changed to ...` notice, it adopts the updated setting for that repository, relays the change to the lead if a build or verification is already in flight so prior judgments can be reconciled, and pauses if the new file is missing or rejected.
-    - When a **lead** receives a `BLOCKED:` / `VERDICT: BLOCKED` report, a `blocked` result from a `mapper` or `designer`, or a sub-lead relay that a repository's configured repo law file is missing or rejected, the lead does **not** auto-restart the blocked role in a loop; instead it posts a `needs` card (or `question` card) naming the repository and path and waits for the user to fix the setting (the `[wc:from app]` notice will wake the thread) or authorize creating the file. Once resolved, the lead rebriefs and restarts the blocked `mapper` or `designer` (carrying any creation authorization in the brief) or resumes review/verification.
+    - When a **lead** receives a `BLOCKED:` / `VERDICT: BLOCKED` report, a `blocked` result from a `mapper` or `designer`, or a sub-lead relay that a repository's configured repo law file is missing or rejected, the lead does **not** auto-restart the blocked role in a loop; instead it posts a `needs` card (or `question` card) naming the repository and path and waits for the user to fix the setting (the `[wc:from app]` notice will wake the thread) or — when the file is missing at the merge-base — authorize creating it. Once resolved, the lead rebriefs and restarts the blocked `mapper` or `designer` (carrying any creation authorization in the brief) or resumes review/verification.
     - When a **sub-lead** receives a `VERDICT: BLOCKED` report from a verifier (or a blocked report from a worker) naming a missing or rejected configured repo law file, it does **not** auto-start a fresh verifier; it relays the repository and path to the lead (`message` with `asks: true`) and pauses retries until the lead tells it to resume. (If a `mapper`, `designer`, or `sub-lead` dies while a missing/rejected-law `needs` card is open, the lead waits until that `needs` card is resolved before starting a replacement.)
   - **Default lookup unchanged:** When no configured repo law file is named for a repository, keep the existing lookup order unchanged: first existing file among `CONTRIBUTING.md`, `.github/CONTRIBUTING.md`, `docs/CONTRIBUTING.md`; if none exists, repo law does nothing.
   - **Steps-only exemption unchanged:** Steps-only verifier work (Check it yourself) still skips `repo-law.md` even when a custom repo law file is configured.
@@ -330,7 +344,7 @@ get buried as this file grows.
 
 ### Round 6 — 2026-12-02
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 5:**
 - Spec §4: restored `repo-law.md:30-32`'s rule-change vs routine-upkeep distinction (plus clarifying that a named amendment to a symlinked configured path covers its resolved target), scoped the "create in this thread" option strictly to missing files, and generalized the dead-role wait parenthetical to `mapper`/`designer`/`sub-lead`.
@@ -339,6 +353,7 @@ get buried as this file grows.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| mechanics | minor | Blocked-report recovery rule still offered creation for rejected paths rather than only missing-at-merge-base files. | upheld | Scoped creation authorization in §4's blocked-report recovery rule to files missing at the merge-base. |
 
 ## Prior Work
 
