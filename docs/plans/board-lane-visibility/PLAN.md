@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: Should searching in the Threads list find threads in unchecked priority groups?
-- **Context:** The Threads list has a search box for jumping to a thread by title or state.
-- **Options:**
-  - Search includes threads from unchecked priority groups.
-  - Search only searches threads in checked priority groups.
-- **Recommendation:** Search includes threads from unchecked priority groups so you can still look up a Backlog or Someday thread without switching to the Projects board.
-
 ### Q3: Agree the mockups
 - **Context:** Designer is creating desktop (1280x760) and phone (390x844) mockups of the Projects board Priority view with the "Show in threads list" checkbox on each priority group.
 - **Options:** Agree the mockups or request revisions.
@@ -42,6 +35,7 @@ Log and is deleted from here.
 | D4 | In the thread page's sidebar, always keep the currently open thread visible even if its priority group is unchecked. | Opening a Backlog/Someday thread from the Projects board should still show it selected in the sidebar. | defaulted |
 | D5 | On the Projects board, the checkbox control is excluded from phone hold-to-place gestures and background poll redraws do not clobber in-flight toggles. | Prevents accidental lane placement on phone and keeps toggling responsive during 5s polling. | defaulted |
 | D6 | Always show threads that have "Needs you" in the Threads list, even when their priority group is unchecked. | Threads waiting on a decision or permission prompt should not disappear from view. | user |
+| D7 | Searching in the Threads list includes threads from unchecked priority groups. | Hiding Backlog/Someday cuts day-to-day clutter while search remains an intentional lookup across open threads. | user |
 
 ## Spec
 
