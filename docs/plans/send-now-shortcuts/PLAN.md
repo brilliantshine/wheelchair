@@ -109,6 +109,8 @@ When the user taps **Send now** on a queued message, the hub passes `mid_turn: t
         - If `extracted !== null && !isEmptyOrPlaceholder(extracted.box) && (baseline.hasPendingText || extracted.box !== baseline.inputBox)`, return `'pending-enter'` so the machine retries `Enter` without re-pasting.
         - If `extracted !== null && isIdleFooter(pane, extracted) && isEmptyOrPlaceholder(extracted.box) && (!baseline.bound || transcriptReadable)`, return `'dropped'` so the machine re-pastes and presses `Enter` on the now-idle pane.
         - Otherwise return `'accepted'` (e.g., composer cleared while busy or pane unreadable).
+  - In `onTurnEnded(session, event)`:
+    - When `!session.agy_conversation_id`, keep the fast check `event.last_user_input?.startsWith('[wc:role]')`; if that is false and `event.conversation_id && event.agy_transcript` are present, fall back to reading the first `USER_INPUT` row from `event.agy_transcript` and binding `session.agy_conversation_id` and `session.source_transcript` if its `content` starts with `'[wc:role]'` or `'<USER_REQUEST>\n[wc:role]'`. (When a user taps **Send now** during Antigravity's very first turn and the turn consumes the steering message, the first `Stop` hook reports the steering text as `lastUserInput` rather than `[wc:role]`; without this fallback, `onTurnEnded` would ignore the `Stop` permanently and leave the session unbound.)
 - **Claude (`connectors/claude/machine.js`) and Codex (`connectors/codex/machine.js`):**
   - No code changes required (`Enter` already steers mid-turn in both CLIs; add no unnecessary `submitKeys` hook or extra `capture-pane`).
 - **Kimi and Pi:** No changes; keep existing paste + `Enter` behavior.
@@ -145,6 +147,7 @@ When the user taps **Send now** on a queued message, the hub passes `mid_turn: t
   - Mid-turn submit (`midTurn: true`) when a previous-turn `Stop` event arrives while pasted text is still in the composer does **not** short-circuit to `accepted` (both with a bound transcript and with an initially unbound transcript that `Stop` binds); it retries `Enter` on the now-idle pane, sets `turn_active = true`, and returns the updated `turn_end_seq`.
   - Mid-turn submit (`midTurn: true`) when a previous-turn `Stop` event arrives and the pasted text was dropped from the now-idle composer returns `dropped` and re-pastes + presses `Enter`.
   - Retry `pending-enter` `Enter` failure at tmux preserves `pendingPastes` so the next retry does not double-paste.
+  - First-turn `Send now` steering on Antigravity where the steering message is consumed before the first `Stop` hook arrives (so `lastUserInput` is the steering text instead of `[wc:role]`, while the transcript's first `USER_INPUT` row starts with `[wc:role]`): `onTurnEnded` still binds `agy_conversation_id` and `source_transcript` and does not ignore the completion.
   - Normal submit (`midTurn: false`) and `raw(name, 'Enter')` while `agy` is busy with text in the composer keep existing behavior (`raw` does not reset `turn_transcript_offset`, and normal submits keep exact `{ ok: true }` responses).
 - **`viewer/test/app-hub.test.js`**:
   - Verify `sendNow` sends `mid_turn: true` in `POST /v1/sessions/:name/submit`, while normal turn-end `deliver` omits `mid_turn`.
@@ -169,6 +172,9 @@ When the user taps **Send now** on a queued message, the hub passes `mid_turn: t
 |------|--------------|-------|
 | Busy-to-idle transition during `pasteSettleMs` before attempt 0 sends its key | Rare path (requires sub-second race inside 50ms settle window), and eliminated by setting `queuedMessages: 'send-immediately'` on `agy` so `Enter` works in both busy and idle states. | 1 |
 | Concurrent `persistSessions()` renames finishing out of order followed immediately by a machine restart reusing a filtered `turn_end_seq` | Rare path per `realism.md`: requires two concurrent `persistSessions()` atomic renames to complete in reverse order AND a machine service restart before the next save. | 2 |
+| Ignored late duplicate `Stop` after a synthetic idle turn-end bumping `turn_end_seq` during a normal submit's ~1s verification window | Rare path per `realism.md`: requires a synthetic idle turn-end, a delayed duplicate real `Stop`, and a normal submit inside the same ~1s window. | 3 |
+| Stale `limit-hit` arriving mid-`Send now` triggering a live account switch | Rare path per `realism.md`: requires a rate-limit event inside the sub-second window of a `Send now` click with a backup account available (and the rate-limited account would fail anyway). | 3 |
+| Lost `/submit` HTTP response followed by turn completion before retry causing a duplicate-`submit_id` retry via normal `deliver` to mark the session busy | Rare path per `realism.md` and pre-existing duplicate-submit behavior in `viewer/app/sessions.js:628-655` (not introduced by `Send now`). | 3 |
 
 ## Check Once Built
 
@@ -213,13 +219,21 @@ Lanes: claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes
 | 9 | major | mechanics | Rare path: concurrent `persistSessions()` renames finishing out of order followed by a restart could reuse a filtered `turn_end_seq`. | accepted-risk | Rare path per `realism.md` (requires concurrent out-of-order renames plus an immediate restart). Recorded in Accepted Risks. |
 | 10 | minor | mechanics | Adding `turn_end_seq` to normal (`!midTurn`) submit responses broke exact `{ ok: true }` assertions in `machine/test/agy-submit-recovery.test.js:114,122,139`. | upheld | Confirmed in `machine/test/agy-submit-recovery.test.js:114,122,139,142`. Fixed in Spec §2 by including `turn_end_seq` only on `midTurn: true` responses. |
 
-### Round 3 — Changed since Round 2
+### Round 3
 
-- Reserved `current.turn_end_seq` synchronously at the start of `hook()` before async I/O (`machine/service.js`), stored `{ turnEndSeq }` per `submitId` in `acceptedSubmits` for `midTurn` duplicate retries, and included `turn_end_seq` in `/submit` responses only when `midTurn` is true (preserving exact `{ ok: true }` for normal submits).
-- Extended `staleTurnEnd` in `viewer/app/sessions.js:event` to `turn-ended`, `turn-failed`, and `limit-hit` (including limit-carrying `turn-ended`), keeping the single existing event flow and gating only idle-making transitions on `!staleTurnEnd`.
-- Guarded `connectors/agy/machine.js:209` (`!baseline.bound && session.source_transcript`) against short-circuiting `midTurn` busy-pane verification when the first turn's `Stop` binds `source_transcript`.
-- Updated Spec §2 (`machine/API.md`) and Spec §4 (`docs/guide/threads.md`) to note that pressing Enter in an Antigravity terminal while busy joins the running turn and that already-running Antigravity sessions need a restart after upgrade.
-- Added test cases in Spec §5 for in-flight hook I/O, unbound first-turn `agy` recovery, lost-response duplicate `submit_id` replay, and stale `turn-failed`/`limit-hit`/limit-carrying `turn-ended` events.
+Lanes: claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes
+
+| # | Severity | Lens | Summary | Verdict | Evidence / Action |
+|---|---|---|---|---|---|
+| 1 | minor | intent | Rare path: reserving `turn_end_seq` before `onTurnEnded` can bump the counter on an ignored late duplicate `Stop` during a normal submit's ~1s check. | accepted-risk | Rare path per `realism.md` (requires synthetic idle turn-end + delayed duplicate real `Stop` inside a normal submit's ~1s check). Recorded in Accepted Risks. |
+| 2 | major | mechanics | Stale limit event can still schedule a live account switch after `Send now` starts fresh work. | accepted-risk | Rare path per `realism.md` (sub-second race between `limit-hit` and `Send now`, and the account is already rate-limited). Recorded in Accepted Risks. |
+| 3 | major | mechanics | Lost `/submit` response followed by turn completion before retry can cause normal `deliver` retry's duplicate ack to mark the lead busy again. | accepted-risk | Rare path per `realism.md` and pre-existing lost-response duplicate-ack behavior in `viewer/app/sessions.js:628-655`. Recorded in Accepted Risks. |
+| 4 | major | mechanics | First-turn Antigravity `Send now` consumed before the first `Stop` sets `lastUserInput` to the steering text, causing `onTurnEnded` (`!last_user_input.startsWith('[wc:role]')`) to ignore `Stop` permanently and leave the session unbound. | upheld | Confirmed in `connectors/agy/machine.js:289-293` and `machine/test/fixtures/agy/transcript-tools.jsonl:1`. Fixed in Spec §3 (`onTurnEnded` falls back to checking the first `USER_INPUT` row in `event.agy_transcript` for `[wc:role]`) and added a test case in Spec §5. |
+
+### Round 4 — Changed since Round 3
+
+- Updated `connectors/agy/machine.js:onTurnEnded` in Spec §3 so that when `!session.agy_conversation_id` and `event.last_user_input` does not start with `[wc:role]`, it falls back to checking the first `USER_INPUT` row of `event.agy_transcript` for `[wc:role]`, preventing first-turn `Send now` steering from leaving an Antigravity session permanently unbound.
+- Added a first-turn `Send now` steering test case to `machine/test/agy-submit-recovery.test.js` in Spec §5.
 
 ## Prior Work
 
@@ -237,3 +251,4 @@ Lanes: claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes
 - 2026-12-02: Q1 (steer at next step) and Q2 (per-CLI shortcuts) settled; Watch List emptied; `session leads` rechecked (no overlapping threads); Spec written and `status` set to `ready-for-review`.
 - 2026-12-02: Round 1 triaged (9 upheld, 1 rare-path accepted-risk, 1 check-once-built); Spec updated for Round 2 (Decisions #8 and #9).
 - 2026-12-02: Round 2 triaged (8 upheld, 1 downgraded to minor and fixed, 1 rare-path accepted-risk); Spec updated for Round 3.
+- 2026-12-02: Round 3 triaged (1 upheld major fixed, 3 rare-path accepted-risk); 3-round review budget reached, posting `needs` card for user decision.
