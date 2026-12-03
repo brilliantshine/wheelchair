@@ -259,6 +259,7 @@ async function main(argv) {
   const base = process.env.WHEELCHAIR_MACHINE_URL || `${origin}/v1/agent`;
   const input = group === 'git'
     ? gitRequest(operation, tail)
+    : group === 'board' ? (operation === 'groups' ? { path: '/board', body: { action: 'groups' } } : operation === 'place' && tail[0]?.trim() ? { path: '/board', body: { action: 'place', group: tail[0] } } : (() => { throw new Error('usage: wc.js board groups|place <group>'); })())
     : group === 'package' ? packageRequest(operation, tail)
     : (group === 'assistant' || group === 'project-lead')
       ? assistantRequest(operation, tail, group === 'project-lead')
@@ -270,7 +271,7 @@ async function main(argv) {
           ? winRequest(operation, tail)
       : null;
   if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead|package|session <start|stop|list|leads [--all-projects]>|screen|win …');
-  const result = (group === 'session' || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board'] : [])].includes(operation)))
+  const result = (group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board'] : [])].includes(operation)))
     ? await postSessionWithRetry(`${base}${input.path}`, token, input.body)
     : await request(`${base}${input.path}`, token, input.body);
   if (['assistant', 'project-lead', 'package'].includes(group) && (result.status < 200 || result.status >= 300)) {
