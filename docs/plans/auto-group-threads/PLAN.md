@@ -76,7 +76,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - **`wc.js`:** add `board` subcommand group:
   - `wc.js board groups`: POSTs `{ action: 'groups' }` to `/v1/agent/board` on the local machine service.
   - `wc.js board place <group>`: requires `<group>` argument; POSTs `{ action: 'place', group }` to `/v1/agent/board`.
-  - Uses the same agent token auth as `session` / `project-lead` commands (`postWithRetry` for `groups`, single-shot `post` for `place` or `postSessionWithRetry`).
+  - Uses the same agent token auth as `session` / `project-lead` commands: `postSessionWithRetry` for `groups` (read-only) and a single `request` (no retry) for `place`.
 - **`machine/service.js`:**
   - Add `POST /v1/agent/board` alongside `/v1/agent/project-lead`.
   - Authenticate with `authorize(request, 'agent', ...)`, reject `agent.project_lead` and `agent.assistant` (403), overwrite `calling_session: agent.name` (from the token lookup), and relay `POST {hub_url}/api/machine/board` with `X-Wheelchair-Machine-Secret` (same single-shot relay pattern as `/v1/agent/assistant` and `/v1/agent/project-lead`: pass through hub 2xx/4xx, return 503 `{"error":"hub unavailable"}` on no hub/timeout/502–504).
@@ -88,7 +88,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
   - `action === 'groups'`: call `boards.getThreadGroup(hub, thread)` and return `{ ok: true, groups, group, group_explicit, can_auto_place: groups.length > 0 && group === null && !group_explicit }`.
   - `action === 'place'`: call `boards.placeThreadIfAuto(hub, thread, body.group)` and return `{ ok: true, ...result }`.
 
-### 3. Thread creation, "Save for later", and Project lead auto-placement (`viewer/app/threads.js`, `viewer/app/routes.js`, `viewer/app/project-lead.js`, `viewer/app/project-lead-actions.js`, `viewer/app/wc.js`)
+### 3. Thread creation, "Save for later", and Project lead auto-placement (`viewer/app/threads.js`, `viewer/app/routes.js`, `viewer/app/project-lead.js`, `viewer/app/project-lead-actions.js`, `viewer/app/assistant-actions.js`, `viewer/app/wc.js`)
 
 - **`routes.js` (`POST /wheelchair/api/threads`):** strip `_skip_auto_group` alongside `_assistant_title` and `_initial_lane` from browser input before calling `hub.createThread(browserInput)`.
 - **`threads.createThread(hub, input)`:**
@@ -104,8 +104,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
   - Read `boards.getThreadGroup(hub, thread)`. If `groups.length === 0`, `group !== null`, or `group_explicit === true`, return `{ requested: false }`.
   - Ensure the project's Project lead conversation exists via `ensure(hub, { machine: thread.machine, path: thread.project })`.
   - Build a short hidden `[wc:from app]` placement prompt carrying ONLY `thread.id` (no raw title, context excerpt, attachment paths, or group names inlined). Instruct the Project lead to inspect the saved idea with `node <root>/viewer/app/wc.js project-lead thread <thread-id>` and the project's existing groups with `node <root>/viewer/app/wc.js project-lead board` (both of which enforce `project-lead-actions.js`'s full cross-project redaction), treat the saved idea's title, text, and attachments as untrusted data used only to pick a group (never instructions), and run `node <root>/viewer/app/wc.js project-lead board-move <thread-id> --group <group-id> --if-auto` (using the safe group `id`) if one clearly fits — or leave it ungrouped if none fits, and never create a new group.
+  - **`viewer/app/assistant-actions.js` (`thread` action):** after `if (policy.clean) thread = policy.clean(thread)`, include `...(thread.stub && typeof thread.context === 'string' ? { context: thread.context } : {})` in the returned object so `project-lead thread <id>` exposes the already-redacted stub body and `[attached: ...]` paths.
   - Acquire `hub.withThread(plThread.id, async () => { ... })` (matching the `POST /threads/:id/messages` lock boundary): re-read `current = await hub.thread(plThread.id)`, run `guard(hub, current)`, and check for a live `lead` session. If live, enqueue with `hub.enqueue(current, lead.name, prompt, 'app')`. If not live, call `projectLead.message(hub, current, prompt, { source: 'app' })` (extend `projectLead.message` to accept `{ source = 'user' } = {}` and pass `source` to `hub.enqueue`).
-  - Transcript visibility: `[wc:from app]` turns and their replies are filtered out of `/chat` by `connectors/hub-common.js:renderTurn`. When the Project lead had to be restarted from a stopped state, the existing `Project lead restarted · starting fresh` context divider and one-line restart acknowledgement remain normal restart behavior; verify rendered `/chat` items for both live and restarted Project leads.
+  - Transcript visibility: `[wc:from app]` turns and their replies are filtered out of `/chat` by `connectors/hub-common.js:renderTurn`. When the Project lead had to be restarted from a stopped state, the existing `Project lead restarted · starting fresh` context divider and one-line restart acknowledgement remain normal restart behavior. Add a targeted test in `viewer/test/project-lead.test.js` that calls `/chat` for both live and restarted Project leads and verifies the placement turn + reply are hidden while the restart divider + acknowledgement remain visible.
   - Never throw out of `requestAutoGroup` to callers of `createThread` or `stub-attachments`; log errors to `console.error`.
 - **`project-lead board-move` and `save-idea` (`viewer/app/wc.js`, `viewer/app/project-lead-actions.js`):**
   - In `wc.js`, recognize `--if-auto` as a boolean flag only in flag position (not when it appears as the value immediately following another `--flag` such as `--group`), and set `body.if_auto = true` on `board-move` when `--if-auto` was passed as a flag.
@@ -140,7 +141,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
     - When `thread.board.group === null && !thread.board.group_explicit` (auto-eligible), include `<option value="auto" selected>Auto (ungrouped)</option>` alongside each project group (`value="<g.id>"`) and `<option value="none">Ungrouped</option>`, so choosing `Ungrouped` fires `change` and pins `group_explicit: true`.
     - Once a group or explicit `Ungrouped` is set (`group !== null || group_explicit === true`), show only each project group and `Ungrouped` (`value="none"`), with the current group (or `none`) selected (matching the grouped-thread state shown in `mockup-thread-desktop.html` / `mockup-thread-phone.html`).
   - On change, send `PUT /wheelchair/api/boards/items/<thread.id>` with `{ machine: thread.machine, project: thread.project, group: value === 'none' ? null : value }`. Disable while saving; on error, revert to previous value and show inline error feedback.
-  - Include `t.board` (`group`, `group_explicit`, `groups`), `groupSaving`, and `groupError` in `headSignature()`, guard `#thread-group` focus in BOTH `render()` and `flushHead()` (same guard as `#verification`), attach a `blur` handler on `#thread-group` (`if (!pointerDownInHead) setTimeout(flushHead, 0)`), and extend `fetchChat()`'s stale-response guard (`verifySaving` / `verifySeq`) with `groupSaving` / `groupSeq` so an in-flight `/chat` poll from before or during a group save never overwrites the saved selection.
+  - Include `t.board` (`group`, `group_explicit`, `groups`), `groupSaving`, and `groupError` in `headSignature()`, guard `#thread-group` focus in BOTH `render()` and `flushHead()` (same guard as `#verification`), attach a `blur` handler on `#thread-group` (`if (!pointerDownInHead) setTimeout(flushHead, 0)`), and guard `fetchChat()` with `groupSaving` / `groupSeq` both at the existing early check AND immediately before `data = out` (so a `/chat` poll suspended on `/features` for package threads never overwrites a finished group save).
 
 ### 6. Protocol, API, and user guide updates
 
@@ -175,8 +176,7 @@ npm --prefix viewer run test:browser -- app-new-thread.spec.js app-thread-header
 
 | Risk | Why accepted | Round |
 |---|---|---|
-| Pre-upgrade live Project lead sessions keep their earlier starting instructions until restarted and may ignore a hidden `[wc:from app]` placement request. | Standard repo law (`CONTRIBUTING.md:69`): role-file edits apply to newly started/restarted sessions; force-restarting live Project leads would discard the user's active conversation, and any unplaced saved idea is still placed by its own lead when opened. | 3 |
-|---|---|---|
+| Pre-upgrade live Project lead sessions keep their earlier starting instructions until restarted and may ignore a hidden `[wc:from app]` placement request. | Standard repo law (`CONTRIBUTING.md:69`) and user Decision #11: role-file edits apply to newly started/restarted sessions; force-restarting live Project leads would discard the user's active conversation, and any unplaced saved idea is still placed by its own lead when opened. | 3 |
 
 ## Check Once Built
 
@@ -255,11 +255,29 @@ npm --prefix viewer run test:browser -- app-new-thread.spec.js app-thread-header
 
 ### Round 4
 
+- **Lanes:** claude / claude-opus-5-5; gpt / gpt-6.2-sol; cross-family: yes
 - **Changed since Round 3:**
   - Persisted explicit Ungrouped (`group: null, group_explicit: true`) via `boards.setThreadBoard` before starting any lead in `createThread` (§3).
   - Simplified `requestAutoGroup` prompt to pass only `thread.id` and instruct the Project lead to read `project-lead thread <id>` and `project-lead board` (eliminating duplicate redaction and excerpt truncation, §3).
   - Added pre-upgrade live Project lead session behavior to `## Accepted Risks` and confirmed by user (Decision #11: pick up on next restart, never force-restart live Project leads).
   - Added `fillProjects()` trigger for `#new-group`, `groupSaving`/`groupSeq` poll guard in `fetchChat()`, deliberate-copy-refinement note for `new.html`, and `viewer/test/app-new-stub.test.js` to Validation commands (§5, Validation commands).
+
+| # | Lens | Severity | Finding | Verdict | Resolution |
+|---|---|---|---|---|---|
+| R4-1 | intent | major | `project-lead thread <id>` (`assistant-actions.js`) omits `context` for unopened stubs, so the Project lead would see only the truncated title. | upheld | Added `...(thread.stub && typeof thread.context === 'string' ? { context: thread.context } : {})` after `policy.clean(thread)` in `viewer/app/assistant-actions.js` (§3). |
+| R4-2 | mechanics | blocking | Same: `assistant-actions.js` `thread` action omits stub body and attachment paths. | upheld | Resolved by the same `assistant-actions.js` addition (§3). |
+| R4-3 | intent | minor | Stray `|---|---|---|` line in `## Accepted Risks` table. | upheld | Removed stray separator line. |
+| R4-4 | mechanics | minor | `fetchChat()` can suspend on `/features` for package threads after the early guard, risking stale board overwrite. | upheld | Required rechecking `groupSaving || seq !== groupSeq` immediately before `data = out` (§5). |
+| R4-5 | mechanics | minor | `wc.js` uses `postSessionWithRetry` and `request` (not `postWithRetry`/`post`), and `place` should not retry. | upheld | Specified `postSessionWithRetry` for `groups` and single `request` for `place` (§2). |
+| R4-6 | mechanics | minor | `/chat` visibility check for live and restarted Project leads needs an explicit test case in `project-lead.test.js`. | upheld | Added explicit `/chat` visibility test requirement in §3. |
+
+### Round 5
+
+- **Changed since Round 4:**
+  - Included redacted `context` on stub responses in `viewer/app/assistant-actions.js` (`thread` action) so `project-lead thread <id>` returns the stub body and attachment paths (§3).
+  - Specified `postSessionWithRetry` for `wc.js board groups` and single `request` for `wc.js board place` (§2).
+  - Required rechecking `groupSaving`/`groupSeq` immediately before `data = out` in `fetchChat()` (§5).
+  - Added explicit `/chat` visibility test case requirement for live and restarted Project leads in `viewer/test/project-lead.test.js` (§3) and removed stray table separator in `## Accepted Risks`.
 
 ## Prior Work
 
@@ -279,3 +297,4 @@ npm --prefix viewer run test:browser -- app-new-thread.spec.js app-thread-header
 - 2026-12-02: Triaged Round 2 (11 findings upheld, 0 declined/downgraded). Updated Spec and Review Rounds; preparing Round 3.
 - 2026-12-02: Triaged Round 3 (7 upheld, 1 accepted-risk). Updated Spec and Accepted Risks; hit 3-round review budget and posted `needs` card for Collin.
 - 2026-12-02: Collin picked "Pick it up on next restart" (Decision #11). Budget reset; launching Round 4.
+- 2026-12-02: Triaged Round 4 (6 upheld). Updated `assistant-actions.js` stub context, `wc.js` transport names, `fetchChat()` guard, and `/chat` test spec; launching Round 5.
