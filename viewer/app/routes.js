@@ -86,6 +86,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
   if (bits[0] === 'boards') {
     const boards = require('./boards.js');
     if (bits.length === 1 && request.method === 'GET') return send(response, 200, await boards.getBoard(hub, { machine: url.searchParams.get('machine'), project: url.searchParams.get('project') }));
+    if (bits[1] === 'lanes' && bits.length === 3 && request.method === 'PUT') return send(response, 200, await boards.setLaneVisibility(hub, { ...body, lane: decodeURIComponent(bits[2]) }));
     if (bits[1] === 'groups' && bits.length === 2 && request.method === 'POST') return send(response, 201, await boards.createGroup(hub, body));
     if (bits[1] === 'groups' && bits.length === 3 && request.method === 'PUT') return send(response, 200, await boards.renameGroup(hub, { ...body, groupRef: decodeURIComponent(bits[2]) }));
     if (bits[1] === 'groups' && bits.length === 3 && request.method === 'DELETE') return send(response, 200, await boards.deleteGroup(hub, { machine: url.searchParams.get('machine') || body?.machine, project: url.searchParams.get('project') || body?.project, groupRef: decodeURIComponent(bits[2]) }));
@@ -924,9 +925,10 @@ async function listThreads(hub, lean = true) {
     // `?view=list` is what the pages poll: each thread's summary without its history
     // (cards, sent messages, briefs), which is most of the bytes and none of the list.
 
+    const visibility = await require('./boards.js').threadListVisibility(hub, registry, all);
     const byId = new Map(all.map(t => [t.id, t]));
     return all.map((record) => {
-      const thread = { ...record, ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
+      const thread = { ...record, ...visibility.get(record.id), ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
       delete thread._planStatus;
       if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };

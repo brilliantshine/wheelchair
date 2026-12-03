@@ -18,7 +18,9 @@ Source: `protocol/app/lead.md:577`, `protocol/app/lead.md:1087`, `viewer/app/thr
 
 Yes. Save it from the New thread screen with a message or attachment. It has no parent thread and no lead, the agent that runs a thread and talks to you, until you open it; the saved text becomes the lead's starting context. You can choose a group, leave it on **Auto** so its lead places it when you open the stub, or pick **Ungrouped** to keep it ungrouped.
 
-Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead.md:201`, `viewer/pages/new.js:913`, `viewer/pages/new.js:916`, `viewer/app/threads.js:70`, `viewer/app/threads.js:100`, `viewer/app/threads.js:113`, `viewer/app/threads.js:264`, `viewer/app/threads.js:265`
+Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board. Find and open them from that board.
+
+Source: `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:93-96`, `viewer/pages/threads.js:222-224`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead.md:201`, `viewer/pages/new.js:913`, `viewer/pages/new.js:916`, `viewer/app/threads.js:70`, `viewer/app/threads.js:100`, `viewer/app/threads.js:113`, `viewer/app/threads.js:264`, `viewer/app/threads.js:265`
 
 ## Can I edit a saved stub before starting it?
 

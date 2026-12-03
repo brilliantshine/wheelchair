@@ -217,13 +217,16 @@
     const matches = (text) => tokens.every(tok => text.toLowerCase().includes(tok));
     const assistant = threads.find((t) => t.assistant);
     const showAssistant = assistant && !showArchived && (!hasSearch || matches('personal assistant' + (needsYouOf(assistant) ? ' needs you' : '')));
-    const shown = threads.filter((t) => !t.assistant && !t.project_lead && (!t.package_of || !threads.some(x => x.id === t.package_of)) && !!t.archived === showArchived)
+    const ordinary = threads.filter((t) => !t.assistant && !t.project_lead && (!t.package_of || !threads.some(x => x.id === t.package_of)));
+    const hasAnyOpenThreads = ordinary.some(t => !t.archived);
+    const isVisibleByBoard = (t) => showArchived || hasSearch || t.show_in_threads !== false || needsYouOf(t) || t.id === currentId ||
+      (t.package && (t.package.items || []).some(i => { const m = threads.find(x => x.id === i.thread_id); return m && !m.archived && (needsYouOf(m) || m.id === currentId); }));
+    const shown = ordinary.filter((t) => !!t.archived === showArchived && isVisibleByBoard(t))
       .sort((a, b) => (sortMode === 'created' ? createdStamp(b) - createdStamp(a) || userStamp(b) - userStamp(a) : userStamp(b) - userStamp(a) || createdStamp(b) - createdStamp(a)) || String(a.id).localeCompare(String(b.id)));
     archivedBtn.setAttribute('aria-pressed', String(showArchived));
     archivedBtn.textContent = showArchived ? '\u2190 Back to threads' : 'Archived';
     listEl.textContent = '';
     emptyEl.textContent = hasSearch ? 'No matching threads.' : showArchived ? 'No archived threads.' : 'No threads yet.';
-    emptyEl.hidden = shown.length > 0 || !!showAssistant;
     if (showArchived) listEl.appendChild(el('li', 'group-label', 'Archived'));
     if (showAssistant) listEl.appendChild(conversationRow(assistant, 'assistant-row', 'Personal assistant', 'Ask it about your threads.'));
     if (onboarding && !showArchived && !hasSearch) {
@@ -263,21 +266,31 @@
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(t);
     }
-    // Two shown groups with one folder name are told apart by path, and by machine when those differ.
-    const sameName = new Map();
-    for (const [first] of groups.values()) {
-      const name = projectName(first);
-      if (!sameName.has(name)) sameName.set(name, []);
-      sameName.get(name).push(first);
-    }
     const leads = new Map();
     for (const t of threads) {
       if (!t.project_lead) continue;
       const key = projectKey(t);
       if (!leads.has(key)) leads.set(key, t);
     }
+    if (leadsOn && !showArchived && !hasSearch) {
+      for (const [key, record] of leads) {
+        if (!groups.has(key) && needsYouOf(record) && record.machine_key && (!isMulti(record) || savedGroup(record))) groups.set(key, []);
+      }
+    }
+    if (!hasSearch) {
+      emptyEl.hidden = groups.size > 0 || !!showAssistant;
+      if (!showArchived && !emptyEl.hidden && hasAnyOpenThreads) emptyEl.textContent = 'No threads in shown priority groups.';
+    }
+    // Two shown groups with one folder name are told apart by path, and by machine when those differ.
+    const sameName = new Map();
+    for (const [key, members] of groups) {
+      const first = members[0] || leads.get(key);
+      const name = projectName(first);
+      if (!sameName.has(name)) sameName.set(name, []);
+      sameName.get(name).push(first);
+    }
     const ordered = [...groups].map(([key, members]) => {
-      const first = members[0];
+      const first = members[0] || leads.get(key);
       const twins = sameName.get(projectName(first));
       const shared = twins.length > 1;
       const where = shared && !isMulti(first) ? shortHome(first.project) : projectName(first);
@@ -288,7 +301,7 @@
     ordered.sort((a, b) => {
       const labelOrder = a.label.localeCompare(b.label, undefined, { sensitivity: 'base' });
       const metric = sortMode === 'created' ? createdStamp : userStamp;
-      return (sortMode === 'project' ? 0 : Math.max(...b.members.map(metric)) - Math.max(...a.members.map(metric))) || labelOrder || a.key.localeCompare(b.key);
+      return (sortMode === 'project' ? 0 : Math.max(...(b.members.length ? b.members : [b.first]).map(metric)) - Math.max(...(a.members.length ? a.members : [a.first]).map(metric))) || labelOrder || a.key.localeCompare(b.key);
     });
     let resultCount = showAssistant ? 1 : 0;
     for (const { key, members, first, shared, where, suffix, label } of ordered) {
