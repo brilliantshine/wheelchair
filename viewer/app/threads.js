@@ -110,7 +110,10 @@ async function createThread(hub, input) {
     else if (input._initial_lane) await boards.setThreadLane(hub, thread, input._initial_lane);
     await hub.state.addProject(thread.project);
   });
-  if (isStub) return thread;
+  if (isStub) {
+    if (!explicitGroup && !input._skip_auto_group && files < 1) require('./project-lead.js').scheduleAutoGroup(hub, thread);
+    return thread;
+  }
   let lead;
   try { lead = await hub.withThread(thread.id, async () => {
     const current = await hub.thread(thread.id);
@@ -266,7 +269,7 @@ async function openStub(hub, id, input = {}) {
   return thread;
 }
 
-async function restartLead(hub, id, by) {
+async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
   if (!thread.assistant) await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
   if (by === 'assistant' && thread.archived) throw appError(409, 'this thread is archived');
@@ -336,12 +339,12 @@ async function restartLead(hub, id, by) {
   // Move, not copy: each ended lead's waiting messages go to the new lead once, and an older
   // restart's context note is dropped because the fresh one below replaces it.
   const queued = endedLeads.flatMap((session) => session.queue || [])
-    .filter((message) => message.source !== 'context' && (!special(thread) || message.source !== 'card'));
+    .filter((message) => message.source !== 'context' && (!special(thread) || (message.source !== 'card' && message.auto_group !== true)));
   for (const session of endedLeads) {
     session.queue = [];
     delete thread.queues[session.name];
   }
-  if (special(thread)) for (const card of thread.cards) {
+  if (special(thread) && !(options.silent === true && thread.project_lead)) for (const card of thread.cards) {
     if (['question', 'needs'].includes(card.kind) && !card.answered && !card.retracted_at && !card.replaced) require('./cards.js').retractCard(card, 'app', thread.project_lead ? 'The project lead restarted' : 'The assistant restarted');
   }
   // The restart is the answer to every "Sessions ended" card the dead leads left open.
@@ -350,7 +353,10 @@ async function restartLead(hub, id, by) {
   }
   lead.queue.push(...queued);
   thread.queues[lead.name] = lead.queue;
-  await hub.enqueue(thread, lead.name, context, 'context', true);
+  if (options.silent === true && thread.project_lead && !queued.some((message) => message.source === 'user')) {
+    lead.silent_wake = true;
+    await hub.save(thread);
+  } else await hub.enqueue(thread, lead.name, context, 'context', true);
   return lead;
 }
 

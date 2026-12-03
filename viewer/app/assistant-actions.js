@@ -69,6 +69,10 @@ async function run(hub, input, policy) {
     if (action === 'threads') return { threads: entries.map((e) => e.row) };
     const entry = entries.find((e) => e.row.id === input.thread);
     if (!entry) throw appError(404, 'thread not found');
+    const unopenedStub = require('./threads.js').isUnopenedStub(hub, entry.snapshot);
+    const cleanedContext = unopenedStub && typeof entry.snapshot.context === 'string' ? await cleanVal(entry.snapshot.context) : undefined;
+    const cleanedUploads = unopenedStub && Array.isArray(entry.snapshot.uploaded_files) ? await cleanVal(entry.snapshot.uploaded_files) : [];
+    const attachments = Array.isArray(cleanedUploads) ? cleanedUploads.filter((p) => typeof p === 'string' && p.trim()) : [];
     const leadSessions = (entry.snapshot.sessions || []).filter((s) => s.role === 'lead');
     const leadQueues = {};
     for (const [name, queue] of Object.entries(entry.snapshot.queues || {})) {
@@ -87,7 +91,7 @@ async function run(hub, input, policy) {
       }
       recent.reverse();
     } else recent = relevant.slice(-30);
-    return { ...entry.row, cards: entry.cleanedCards, queued, recent };
+    return { ...entry.row, ...(typeof cleanedContext === 'string' ? { context: cleanedContext } : {}), ...(attachments.length ? { attachments } : {}), cards: entry.cleanedCards, queued, recent };
   }
   if (action === 'start') {
     if (policy.start) input = { ...input, ...policy.start };

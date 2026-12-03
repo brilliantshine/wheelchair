@@ -721,6 +721,286 @@ test('project status accepts machine and project query params', async (t) => {
   assert.equal((await byProject('hub', '/tmp/fresh')).body.thread, freshLead.body.thread);
 });
 
+test('auto-group guards decisions and sends only the stub identifier to a live lead', async () => {
+  const { hub, source } = await actionFixture();
+  const pl = require('../app/project-lead.js');
+  const boards = require('../app/boards.js');
+  await boards.createGroup(hub, { machine: 'hub', project, name: 'Secret group' });
+  const stub = { ...emptyThread({ machine: 'hub', project }), stub: true, context: 'Secret idea' };
+  await hub.save(stub);
+  source.cards = [{ kind: 'question' }]; await hub.save(source);
+  assert.equal((await pl.requestAutoGroup(hub, stub)).reason, 'pending-user-decision');
+  source.cards = [{ kind: 'needs', system: true }]; await hub.save(source);
+  assert.deepEqual(await pl.requestAutoGroup(hub, stub), { requested: true, mode: 'live' });
+  const saved = await hub.thread(source.id);
+  const message = saved.sessions[0].queue[0];
+  assert.equal(message.auto_group, true); assert.equal(message.source, 'app');
+  assert.match(message.text, new RegExp(stub.id));
+  assert.doesNotMatch(message.text, /Secret idea|Secret group/);
+  assert.match(message.text, /only paths listed in `attachments` read-only/);
+});
+
+test('delivery drops blocked auto-group work and keeps the following user message', async () => {
+  const hub = new Hub({ stateDir: await makeDir('auto-group-deliver-') }); await hub.state.init();
+  const lead = { name: 'lead', role: 'lead', live: true, ready: true, turn_ended: true, queue: [{ text: 'auto', source: 'app', auto_group: true }, { text: 'hello', source: 'user' }] };
+  const record = { ...emptyThread({ machine: 'hub', project }), project_lead: true, sessions: [lead], queues: { lead: lead.queue }, cards: [{ kind: 'question' }] };
+  const submitted = []; hub.call = async (machine, route, method, body) => { submitted.push(body.text); return {}; };
+  await sessions.deliver(hub, record, lead);
+  assert.deepEqual(submitted, ['hello']);
+  assert.deepEqual(lead.queue, []);
+});
+
+test('send now submits a queued restart divider before the resumed user message', async () => {
+  const hub = new Hub({ stateDir: await makeDir('auto-group-send-now-') }); await hub.state.init();
+  const lead = { name: 'lead', role: 'lead', live: true, ready: true, queue: [{ text: '[wc:context restart] state', source: 'context' }, { text: 'hello', source: 'user', at: 'now' }] };
+  const record = { ...emptyThread({ machine: 'hub', project }), project_lead: true, sessions: [lead], queues: { lead: lead.queue } };
+  const submitted = []; hub.call = async (machine, route, method, body) => { submitted.push(body.text); return {}; };
+  assert.equal(await sessions.sendNow(hub, record, 'now'), true);
+  assert.deepEqual(submitted, ['[wc:context restart] state', 'hello']);
+});
+
+test('auto-group eligibility and pending decision cover stopped and live leads', async () => {
+  const { hub, source } = await actionFixture();
+  const pl = require('../app/project-lead.js'); const boards = require('../app/boards.js');
+  const stub = { ...emptyThread({ machine: 'hub', project }), stub: true, context: 'idea' }; await hub.save(stub);
+  assert.equal((await pl.requestAutoGroup(hub, stub)).reason, 'no-groups');
+  await boards.createGroup(hub, { machine: 'hub', project, name: 'Ideas' });
+  for (const live of [true, false]) for (const decision of [{ cards: [{ kind: 'needs' }], queues: {} }, { cards: [], queues: { lead: [{ source: 'card' }] } }]) {
+    source.sessions[0].live = live; source.cards = decision.cards; source.queues = decision.queues; await hub.save(source);
+    assert.equal((await pl.requestAutoGroup(hub, stub)).reason, 'pending-user-decision');
+  }
+  assert.equal(pl.hasPendingUserDecision({ cards: [{ kind: 'needs', system: true }], queues: {} }), false);
+  await boards.setThreadBoard(hub, stub, { lane: 'backlog', group: null, group_explicit: true });
+  assert.equal((await pl.requestAutoGroup(hub, stub)).reason, 'already-set');
+  await settings.update(hub, (value) => { value.project_leads = 'off'; });
+  assert.equal((await pl.requestAutoGroup(hub, stub)).reason, 'project-leads-off');
+});
+
+test('background auto-group tracking waits for the request to finish', async () => {
+  const { hub } = await actionFixture();
+  const pl = require('../app/project-lead.js');
+  let release; const held = new Promise((resolve) => { release = resolve; });
+  const original = hub.machines.bind(hub); hub.machines = async () => { await held; return original(); };
+  const stub = { ...emptyThread({ machine: 'hub', project }), stub: true }; await hub.save(stub);
+  pl.scheduleAutoGroup(hub, stub);
+  let idle = false; const waiting = pl.whenIdle(hub).then(() => { idle = true; });
+  await new Promise((resolve) => setImmediate(resolve)); assert.equal(idle, false);
+  release(); await waiting; assert.equal(hub._pendingAutoGroups.size, 0);
+});
+
+test('silent restart transfers user messages once and preserves non-system questions', async (t) => {
+  const c = await setup(); t.after(() => close(c)); await seed(c);
+  const id = await enableAndCreate(c);
+  await edit(c, id, record => {
+    const lead = { name: `wc-${id}-lead`, role: 'lead', live: false, queue: [{ source: 'user', text: 'waiting' }, { source: 'app', text: 'stale', auto_group: true }] };
+    record.sessions.push(lead); record.queues[lead.name] = lead.queue;
+    record.cards.push({ kind: 'needs', title: 'Sessions ended', system: true }, { kind: 'question', id: 'keep' });
+  });
+  const hub = new Hub({ stateDir: c.state });
+  await require('../app/threads.js').restartLead(hub, id, undefined, { silent: true });
+  const saved = await hub.thread(id); const lead = saved.sessions.at(-1);
+  assert.deepEqual(saved.sessions[0].queue, []);
+  assert.equal(saved.cards.find(card => card.title === 'Sessions ended').answered, true);
+  assert.equal(saved.cards.find(card => card.id === 'keep').retracted_at, undefined);
+  assert.equal(saved.sent.at(-1).source, 'context');
+  assert.deepEqual(lead.queue.map(item => item.source), ['user']);
+  assert.equal(lead.queue.filter(item => item.text === 'waiting').length, 1);
+  await event(c, id, lead.name, 'turn-ended');
+  const submits = c.machine.sessions.get(lead.name).submits;
+  assert.equal(submits.filter(text => text === 'waiting').length, 1);
+  assert.match(submits[0], /^\[wc:context restart\]/);
+  assert.equal(submits[1], 'waiting');
+});
+
+test('silent restart defers the divider until the next user message', async (t) => {
+  const c = await setup(); t.after(() => close(c)); await seed(c);
+  const id = await enableAndCreate(c);
+  await edit(c, id, record => { record.sessions.push({ name: `wc-${id}-lead`, role: 'lead', live: false, queue: [] }); });
+  const hub = new Hub({ stateDir: c.state });
+  await require('../app/threads.js').restartLead(hub, id, undefined, { silent: true });
+  let saved = await hub.thread(id); assert.equal(saved.sessions.at(-1).silent_wake, true);
+  assert.equal(saved.sessions.at(-1).queue.length, 0);
+  assert.equal((await sendMessage(c, id, 'resume')).status, 202);
+  saved = await hub.thread(id); const lead = saved.sessions.at(-1);
+  assert.equal(lead.silent_wake, undefined);
+  assert.equal(saved.sent.at(-1).source, 'context');
+  assert.deepEqual(lead.queue.map(item => item.source), ['user']);
+  const restart = saved.sent.at(-1).text;
+  c.machine.sessions.get(lead.name).transcript = [
+    { type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: restart } },
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'I restarted' }] } },
+    { type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: 'resume' } },
+  ].map(JSON.stringify).join('\n');
+  const chat = await api(c, `/threads/${id}/chat`);
+  const texts = chat.body.items.map(item => item.text);
+  assert.ok(texts.indexOf('Project lead restarted · starting fresh') >= 0);
+  assert.ok(texts.indexOf('Project lead restarted · starting fresh') < texts.indexOf('resume'));
+});
+
+test('auto-group starts a new project lead and silently restarts a stopped lead', async (t) => {
+  const c = await setup(); t.after(() => close(c)); await seed(c); await enableAndCreate(c);
+  const hub = new Hub({ stateDir: c.state }); const pl = require('../app/project-lead.js');
+  await require('../app/boards.js').createGroup(hub, { machine: 'hub', project, name: 'Ideas' });
+  const stub = await seed(c, { stub: true, context: 'private saved text' });
+  assert.deepEqual(await pl.requestAutoGroup(hub, stub), { requested: true, mode: 'started' });
+  const leadId = (await projectStatus(c, stub.id)).body.thread;
+  let saved = await hub.thread(leadId); let first = saved.sessions.at(-1);
+  assert.ok(first.queue.some(item => item.auto_group && item.text.includes(stub.id)) || saved.sent.some(item => item.text.includes(stub.id)));
+  await hub.withThread(leadId, async () => {
+    const current = await hub.thread(leadId); const lead = current.sessions.at(-1);
+    lead.live = false; lead.queue = []; current.queues[lead.name] = [];
+    current.cards.push({ kind: 'needs', title: 'Sessions ended', system: true }); await hub.save(current);
+  });
+  assert.deepEqual(await pl.requestAutoGroup(hub, stub), { requested: true, mode: 'restarted' });
+  saved = await hub.thread(leadId); first = saved.sessions.at(-1);
+  assert.equal(first.silent_wake, true);
+  assert.equal(saved.cards.find(item => item.title === 'Sessions ended').answered, true);
+  assert.ok(!first.queue.some(item => item.source === 'context'));
+});
+
+test('idle auto-group submits the hidden prompt immediately without saved content', async () => {
+  const { hub, source } = await actionFixture();
+  const pl = require('../app/project-lead.js');
+  await require('../app/boards.js').createGroup(hub, { machine: 'hub', project, name: 'Secret group' });
+  const stub = { ...emptyThread({ machine: 'hub', project }), stub: true, title: 'Secret title', context: 'Secret context' };
+  await hub.save(stub);
+  Object.assign(source.sessions[0], { ready: true, turn_ended: true, queue: [] }); await hub.save(source);
+  const submitted = []; hub.call = async (machine, route, method, body) => { submitted.push(body.text); return {}; };
+  const enqueue = hub.enqueue.bind(hub); const enqueued = [];
+  hub.enqueue = async (...args) => { enqueued.push(args); return enqueue(...args); };
+  assert.deepEqual(await pl.requestAutoGroup(hub, stub), { requested: true, mode: 'live' });
+  assert.equal(submitted.length, 1);
+  assert.match(submitted[0], /^\[wc:from app\]/);
+  assert.ok(submitted[0].includes('node <root>/viewer/app/wc.js project-lead thread ' + stub.id));
+  assert.doesNotMatch(submitted[0], /Secret title|Secret context|Secret group/);
+  assert.equal(enqueued[0][3], 'app'); assert.equal(enqueued[0][5].autoGroup, true);
+});
+
+test('a stopped project lead with an unanswered question is not restarted', async () => {
+  const { hub, source } = await actionFixture();
+  await require('../app/boards.js').createGroup(hub, { machine: 'hub', project, name: 'Ideas' });
+  const stub = { ...emptyThread({ machine: 'hub', project }), stub: true }; await hub.save(stub);
+  source.sessions[0].live = false; source.cards = [{ kind: 'question', id: 'q' }]; await hub.save(source);
+  let starts = 0; hub.call = async () => { starts++; throw new Error('unexpected start'); };
+  assert.deepEqual(await require('../app/project-lead.js').requestAutoGroup(hub, stub), { requested: false, reason: 'pending-user-decision' });
+  assert.equal(starts, 0); assert.equal((await hub.thread(source.id)).sessions.length, 1);
+});
+
+test('busy lead drops auto-group work when a question opens before turn end', async () => {
+  const { hub, source } = await actionFixture();
+  await require('../app/boards.js').createGroup(hub, { machine: 'hub', project, name: 'Ideas' });
+  const stub = { ...emptyThread({ machine: 'hub', project }), stub: true }; await hub.save(stub);
+  Object.assign(source.sessions[0], { ready: true, turn_ended: false, queue: [] }); await hub.save(source);
+  const submitted = []; hub.call = async (machine, route, method, body) => { submitted.push(body.text); return {}; };
+  await require('../app/project-lead.js').requestAutoGroup(hub, stub);
+  let saved = await hub.thread(source.id);
+  await hub.enqueue(saved, saved.sessions[0].name, 'user follow-up', 'user');
+  saved = await hub.thread(source.id); assert.deepEqual(saved.sessions[0].queue.map(x => x.source), ['app', 'user']);
+  saved.cards.push({ kind: 'question', id: 'q' }); await hub.save(saved);
+  await hub.event({ thread_id: source.id, session: saved.sessions[0].name, type: 'turn-ended' });
+  assert.deepEqual(submitted, ['user follow-up']);
+  assert.deepEqual((await hub.thread(source.id)).sessions[0].queue, []);
+});
+
+test('save-idea does not feed auto-group back to the live project lead', async () => {
+  const { hub, source, call } = await actionFixture();
+  await require('../app/boards.js').createGroup(hub, { machine: 'hub', project, name: 'Ideas' });
+  Object.assign(source.sessions[0], { ready: true, turn_ended: true, queue: [] }); await hub.save(source);
+  const submitted = []; hub.call = async (machine, route, method, body) => { if (route.startsWith('/v1/projects?')) return { checked: { ok: true, path: project } }; submitted.push(body?.text); return {}; };
+  const saved = await call('save-idea', { message: 'saved privately' }); assert.ok(saved.thread);
+  await require('../app/project-lead.js').whenIdle(hub);
+  assert.deepEqual(submitted, []);
+  assert.equal((await hub.thread(source.id)).sessions[0].queue.some(x => x.auto_group), false);
+});
+
+test('auto-group handles a stub deleted after initial eligibility', async () => {
+  const { hub } = await actionFixture();
+  await require('../app/boards.js').createGroup(hub, { machine: 'hub', project, name: 'Ideas' });
+  const stub = { ...emptyThread({ machine: 'hub', project }), stub: true }; await hub.save(stub);
+  const snapshot = hub.threadSnapshot.bind(hub);
+  hub.threadSnapshot = async id => { if (id === stub.id) throw Object.assign(new Error('gone'), { status: 404 }); return snapshot(id); };
+  assert.deepEqual(await require('../app/project-lead.js').requestAutoGroup(hub, stub), { requested: false, reason: 'not-eligible' });
+});
+
+test('failed restart removes auto-group entries and preserves other queued messages', async () => {
+  const { hub, source } = await actionFixture();
+  const threads = require('../app/threads.js'); const original = threads.restartLead;
+  await require('../app/boards.js').createGroup(hub, { machine: 'hub', project, name: 'Ideas' });
+  const stub = { ...emptyThread({ machine: 'hub', project }), stub: true }; await hub.save(stub);
+  const queue = [{ source: 'user', text: 'user' }, { source: 'app', text: 'other' }, { source: 'app', text: 'stale', auto_group: true }];
+  source.sessions[0].live = false; source.sessions[0].queue = queue; source.queues[source.sessions[0].name] = queue; await hub.save(source);
+  threads.restartLead = async () => { throw new Error('start failed'); };
+  try {
+    const result = await require('../app/project-lead.js').requestAutoGroup(hub, stub);
+    assert.equal(result.requested, false); assert.equal(result.reason, 'start-failed');
+    assert.deepEqual((await hub.thread(source.id)).sessions[0].queue.map(item => item.text), ['user', 'other']);
+  } finally { threads.restartLead = original; }
+});
+
+test('ordinary restart drops a failed waiting auto-group entry and carries other messages', async (t) => {
+  const c = await setup(); t.after(() => close(c)); await seed(c);
+  const id = await enableAndCreate(c);
+  const queue = [{ source: 'app', auto_group: true, text: 'stale auto' }, { source: 'user', text: 'waiting user' }, { source: 'app', text: 'other app' }];
+  await edit(c, id, record => {
+    const lead = { name: `wc-${id}-lead`, role: 'lead', live: false, status: 'ended', queue };
+    record.sessions.push(lead); record.queues[lead.name] = queue;
+  });
+  const hub = new Hub({ stateDir: c.state });
+  const lead = await require('../app/threads.js').restartLead(hub, id);
+  const saved = await hub.thread(id);
+  assert.deepEqual(saved.sessions.at(-1).queue.filter(item => item.source !== 'context').map(item => item.text), ['waiting user', 'other app']);
+  assert.equal(saved.sessions.at(-1).name, lead.name);
+  assert.deepEqual(saved.sessions[0].queue, []);
+});
+
+test('real auto-group lifecycle hides queued and transcript turns in all wake modes', async (t) => {
+  const c = await setup(); t.after(() => close(c)); await seed(c);
+  await preferences(c, { project_leads: 'on' });
+  const hub = new Hub({ stateDir: c.state });
+  const pl = require('../app/project-lead.js');
+  await require('../app/boards.js').createGroup(hub, { machine: 'hub', project, name: 'Ideas' });
+  const stub = await seed(c, { stub: true, context: 'saved idea' });
+  const checkChat = async id => {
+    const response = await api(c, `/threads/${id}/chat`);
+    assert.equal(response.status, 200); assert.equal(response.body.queued, 0);
+    assert.doesNotMatch(JSON.stringify(response.body.items), /Project lead restarted|I restarted|\[wc:from app\]|auto-group reply/);
+  };
+  const addTranscript = lead => {
+    const machine = c.machine.sessions.get(lead.name);
+    const prompt = machine.submits.find(text => text.startsWith('[wc:from app]'));
+    assert.ok(prompt && prompt.includes(stub.id));
+    machine.transcript = [
+      { type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: prompt } },
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'auto-group reply' }] } },
+    ].map(JSON.stringify).join('\n');
+  };
+  // First start delivers synchronously.
+  assert.equal((await pl.requestAutoGroup(hub, stub)).mode, 'started');
+  const id = (await projectStatus(c, stub.id)).body.thread;
+  let saved = await hub.thread(id); let lead = saved.sessions.at(-1);
+  await checkChat(id); addTranscript(lead); await checkChat(id);
+  // A live, busy lead retains the prompt until its turn ends.
+  await hub.withThread(id, async () => {
+    const record = await hub.thread(id); const active = record.sessions.at(-1);
+    active.turn_active = true; active.turn_ended = false; await hub.save(record);
+  });
+  assert.equal((await pl.requestAutoGroup(hub, stub)).mode, 'live');
+  saved = await hub.thread(id); lead = saved.sessions.at(-1);
+  assert.ok(lead.queue.some(item => item.source === 'app' && item.auto_group));
+  await checkChat(id);
+  c.machine.sessions.get(lead.name).submits = [];
+  await event(c, id, lead.name, 'turn-ended');
+  addTranscript(lead); await checkChat(id);
+  // End the lead without a user decision; the silent wake has no divider.
+  await hub.withThread(id, async () => {
+    const record = await hub.thread(id); const ended = record.sessions.at(-1);
+    ended.live = false; ended.status = 'ended'; ended.queue = []; record.queues[ended.name] = []; await hub.save(record);
+  });
+  assert.equal((await pl.requestAutoGroup(hub, stub)).mode, 'restarted');
+  saved = await hub.thread(id); lead = saved.sessions.at(-1);
+  await checkChat(id); addTranscript(lead); await checkChat(id);
+});
+
 test('scoped detail redacts URL boundaries, queue keys and the last 30 surviving chat items', async () => {
   const { hub, local, outside, call } = await actionFixture();
   const url = 'https://example.com/pull/1';

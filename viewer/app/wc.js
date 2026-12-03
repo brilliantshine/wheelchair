@@ -118,7 +118,14 @@ function sessionRequest(operation, tail) {
 
 function assistantRequest(operation, tail, projectLead = false) {
   if (!(projectLead ? ['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea'] : ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting']).includes(operation)) throw new Error('unsupported assistant action');
-  const args = tail.filter((x) => x !== '--archived' && x !== '--include-history');
+  let ifAuto = false;
+  const args = [];
+  for (let i = 0; i < tail.length;) {
+    if (operation === 'board-move' && ['--group', '--lane', '--file'].includes(tail[i])) {
+      args.push(tail[i++]); if (i < tail.length) args.push(tail[i++]);
+    } else if (operation === 'board-move' && tail[i] === '--if-auto') { ifAuto = true; i++; }
+    else { if (tail[i] !== '--archived' && tail[i] !== '--include-history') args.push(tail[i]); i++; }
+  }
   const parsed = flags(args);
   const body = { action: operation };
   if (operation === 'settings' && tail.includes('--include-history')) body.include_history = true;
@@ -143,14 +150,16 @@ function assistantRequest(operation, tail, projectLead = false) {
     Object.assign(body, { op }, ...(op !== 'create' ? [{ group }] : []), ...(op !== 'delete' ? [{ name: parsed.name }] : []));
   }
   if (operation === 'board-move') {
+    if (parsed.file !== undefined && ifAuto) throw new Error('board-move --if-auto cannot be used with --file');
     if (parsed.file) {
       const payload = JSON.parse(fs.readFileSync(parsed.file, 'utf8'));
       if (!payload || !Array.isArray(payload.moves)) throw new Error('board-move --file must contain a moves array');
       body.moves = payload.moves;
     } else {
       if (!parsed._[0]) throw new Error('board-move requires a thread');
+      if (ifAuto && (parsed.group === undefined || parsed.lane !== undefined || parsed.group === 'none' || parsed.group.toLowerCase() === 'ungrouped')) throw new Error('board-move --if-auto requires --group with a group name and cannot be used with --lane');
       if (parsed.lane === undefined && parsed.group === undefined) throw new Error('board-move requires --lane or --group');
-      body.moves = [{ thread: parsed._[0], ...(parsed.lane !== undefined ? { lane: parsed.lane } : {}), ...(parsed.group !== undefined ? { group: parsed.group === 'none' ? null : parsed.group } : {}) }];
+      body.moves = [{ thread: parsed._[0], ...(parsed.lane !== undefined ? { lane: parsed.lane } : {}), ...(parsed.group !== undefined ? { group: parsed.group === 'none' ? null : parsed.group } : {}), ...(ifAuto ? { if_auto: true } : {}) }];
     }
   }
   if (operation === 'save-idea') {

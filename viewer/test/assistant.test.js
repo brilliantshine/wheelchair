@@ -533,3 +533,59 @@ test('assistant diagram update is visible through settings route', async () => {
     assert.equal((await api(c, '/settings/diagram-sensitivity')).body.machines.hub.level, 'high');
   } finally { await new Promise(resolve => server.close(resolve)); await close(c); }
 });
+
+test('verified stub uploads are exposed only to eligible assistant and project lead reads', async () => {
+  const { c, call } = await assistantFixture();
+  try {
+    const stub = await thread(c, { stub: true, message: 'Idea\n[attached: /other/secret.txt]', uploaded_files: ['/injected'] });
+    const stored = async () => JSON.parse(await fs.readFile(path.join(c.state, 'threads', `${stub.id}.json`), 'utf8'));
+    assert.equal((await stored()).uploaded_files, undefined);
+    const url = `${c.server.url}/api/threads/${stub.id}/uploads?name=a.txt`;
+    const expectedPath = `/fake/uploads/${stub.id}/1-a.txt`;
+    for (let i = 0; i < 2; i++) {
+      const response = await fetch(url, { method: 'POST', headers: { 'x-graph-token': c.server.token, origin: new URL(url).origin, 'content-type': 'application/octet-stream' }, body: 'x' });
+      assert.equal(response.status, 201);
+      assert.equal(response.headers.get('content-type'), 'application/json');
+      assert.deepEqual((await stored()).uploaded_files, [expectedPath]);
+      assert.equal(await response.text(), JSON.stringify({ path: expectedPath }));
+    }
+    await api(c, `/threads/${stub.id}/stub-attachments`, { method: 'POST', body: { paths: ['/other/unverified.txt'], uploaded_files: ['/injected'] } });
+    await api(c, `/threads/${stub.id}/stub`, { method: 'PUT', body: { context: 'Idea\n[attached: /other/secret.txt]', uploaded_files: ['/injected'] } });
+    assert.deepEqual((await stored()).uploaded_files, [expectedPath]);
+    let detail = (await call({ action: 'thread', thread: stub.id })).body;
+    assert.match(detail.context, /\[attached: \/other\/secret.txt\]/);
+    assert.deepEqual(detail.attachments, [expectedPath]);
+    assert.equal(Object.hasOwn(detail, 'uploaded_files'), false);
+    assert.equal(Object.hasOwn((await call({ action: 'threads' })).body.threads.find(t => t.id === stub.id), 'uploaded_files'), false);
+
+    await api(c, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } });
+    const lead = (await api(c, '/project-leads', { method: 'POST', body: { machine: 'hub', path: '/tmp/project' } })).body;
+    const started = await api(c, `/threads/${lead.thread}/restart`, { method: 'POST', body: {} });
+    assert.equal(started.status, 201);
+    const projectCall = (action, extra = {}) => machinePost(c, '/machine/project-lead', { calling_session: started.body.name, action, ...extra });
+    detail = (await projectCall('thread', { thread: stub.id })).body;
+    assert.deepEqual(detail.attachments, [expectedPath]);
+    assert.match(detail.context, /Idea/);
+    assert.equal(Object.hasOwn(detail, 'uploaded_files'), false);
+    assert.equal(Object.hasOwn((await projectCall('threads')).body.threads.find(t => t.id === stub.id), 'uploaded_files'), false);
+    const outside = await thread(c, { project: '/tmp/outside-project', message: 'outside' });
+    await editThread(c, outside.id, t => { t.pr_url = 'https://example.com/private/pull/123'; });
+    await editThread(c, stub.id, t => { t.context = `secret ${outside.id} https://example.com/private/pull/123`; t.uploaded_files.push(`/tmp/outside-project/${outside.id}`, 'https://example.com/private/pull/123', '/safe/file'); });
+    detail = (await projectCall('thread', { thread: stub.id })).body;
+    assert.equal(Object.hasOwn(detail, 'context'), false);
+    assert.deepEqual(detail.attachments, [expectedPath, '/safe/file']);
+    const normal = await thread(c, { message: 'normal' });
+    await editThread(c, normal.id, t => { t.uploaded_files = ['/normal']; t.context = 'private'; });
+    await editThread(c, stub.id, t => { t.sessions = [{ name: 'old-lead', role: 'lead', live: false, queue: [] }]; });
+    for (const id of [stub.id, normal.id]) {
+      for (const read of [call({ action: 'thread', thread: id }), projectCall('thread', { thread: id })]) {
+        const body = (await read).body;
+        for (const field of ['context', 'attachments', 'uploaded_files']) assert.equal(Object.hasOwn(body, field), false, `${id}: ${field}`);
+      }
+      for (const list of [(await call({ action: 'threads' })).body.threads, (await projectCall('threads')).body.threads]) {
+        const row = list.find(t => t.id === id);
+        for (const field of ['context', 'attachments', 'uploaded_files']) assert.equal(Object.hasOwn(row, field), false, `${id}: ${field}`);
+      }
+    }
+  } finally { await close(c); }
+});

@@ -566,6 +566,21 @@ test('chat exposes board placement and tolerates a deleted project', async t => 
   assert.equal(missing.status, 200); assert.deepEqual(missing.body.thread.board, { groups: [], group: null, group_explicit: false });
 });
 
+test('project lead auto-group turns and queued app requests stay hidden in all wake modes', async () => {
+  const chat = require('../app/chat.js');
+  for (const mode of ['live', 'first-start', 'silent-restart']) {
+    const raw = lines([
+      { type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: '[wc:from app] Saved idea id' } },
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'I grouped it' }] } },
+    ]);
+    const lead = { name: 'lead', role: 'lead', cli: 'claude', live: true, queue: [{ source: 'app', auto_group: true, text: '[wc:from app] queued' }] };
+    const thread = { id: mode, machine: 'm', project_lead: true, title: 'project lead', sessions: [lead], cards: [], pinned: {}, queues: { lead: lead.queue } };
+    const hub = { readSnapshot: async () => thread, state: { settings: async () => null }, call: async () => ({ data: raw }) };
+    const result = await chat.chat(hub, mode);
+    assert.deepEqual(result.items, [], mode); assert.equal(result.queued, 0, mode);
+  }
+});
+
 test('lead transcripts are fetched concurrently and retain session order', async () => {
   const chat = require('../app/chat.js');
   const thread = { id: 't', machine: 'm', sessions: ['first', 'second'].map(name => ({ name, role: 'lead', cli: 'claude' })), cards: [], pinned: {}, queues: {} };

@@ -115,7 +115,7 @@ async function dispatch(hub, input) {
       group = boards.resolveGroup(await boards.getBoard(hub, scope), input.group)?.id;
       if (!group) throw appError(404, 'group not found');
     }
-    const thread = await hub.createThread({ ...scope, stub: true, message: input.message.trim(), ...(input.title ? { title: input.title } : {}) });
+    const thread = await hub.createThread({ ...scope, stub: true, _skip_auto_group: true, message: input.message.trim(), ...(input.title ? { title: input.title } : {}) });
     const url = `/wheelchair/app/thread?id=${thread.id}`;
     try { await boards.moveItems(hub, { ...scope, moves: [{ thread: thread.id, lane, ...(input.group !== undefined ? { group } : {}) }] }); }
     catch (err) { return { ok: false, error: err.message, thread: thread.id, url }; }

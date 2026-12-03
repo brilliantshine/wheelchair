@@ -238,8 +238,8 @@ class Hub {
   authenticatesMachine(request) { return this.client.authenticates(request); }
   session(thread, name) { return sessions.session(thread, name); }
   startSession(thread, input) { return sessions.startSession(this, thread, input); }
-  enqueue(thread, name, text, source, first) {
-    return sessions.enqueue(this, thread, name, text, source, first);
+  enqueue(thread, name, text, source, first, options) {
+    return sessions.enqueue(this, thread, name, text, source, first, options);
   }
   sendNow(id, at) { return this.withThread(id, async () => { const thread = await this.thread(id); handoff.refuseFrozen(this, thread); return sessions.sendNow(this, thread, String(at || '')); }); }
   deliver(thread, name, options) { return sessions.deliver(this, thread, sessions.session(thread, name), options); }

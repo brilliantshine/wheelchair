@@ -124,23 +124,32 @@ async function deleteGroup(hub, { machine, project, groupRef }) {
 }
 async function moveItems(hub, { machine, project, moves, allowedIds }) {
   const resolved = await resolveProject(hub, machine, project);
-  if (!Array.isArray(moves) || !moves.length || moves.length > 100 || moves.some(m => !m || typeof m.thread !== 'string' || !m.thread.trim() || (!Object.hasOwn(m, 'lane') && !Object.hasOwn(m, 'group')) || (Object.hasOwn(m, 'lane') && !LANES.includes(m.lane)))) throw appError(400, 'invalid moves');
+  if (!Array.isArray(moves) || !moves.length || moves.length > 100 || moves.some(m => !m || typeof m.thread !== 'string' || !m.thread.trim() || (!Object.hasOwn(m, 'lane') && !Object.hasOwn(m, 'group')) || (Object.hasOwn(m, 'lane') && !LANES.includes(m.lane)) || (Object.hasOwn(m, 'if_auto') && typeof m.if_auto !== 'boolean') || (m.if_auto === true && (!Object.hasOwn(m, 'group') || Object.hasOwn(m, 'lane') || typeof m.group !== 'string' || !m.group.trim() || ['none', 'ungrouped'].includes(m.group.trim().toLowerCase()))))) throw appError(400, 'invalid moves');
   const threads = [];
   for (const m of moves) {
     if (allowedIds && !allowedIds.has(m.thread)) throw appError(403, 'that thread is in another project; ask your assistant');
     const t = await hub.threadSnapshot(m.thread); if (!t) throw appError(404, 'thread not found');
-    if (t.archived || special(t)) throw appError(422, 'archived or special threads cannot be placed on the board');
+    if (special(t) || (t.archived && m.if_auto !== true)) throw appError(422, 'archived or special threads cannot be placed on the board');
     if (await projectLead.identity(hub, resolved.registry, t.machine, t.project) !== resolved.identityKey) throw appError(allowedIds ? 403 : 422, allowedIds ? 'that thread is in another project; ask your assistant' : 'thread does not belong to this project');
     threads.push(t);
   }
   return change(hub, resolved.identityKey, board => {
     const groups = moves.map(m => {
-      if (!Object.hasOwn(m, 'group')) return undefined;
+      if (m.if_auto === true || !Object.hasOwn(m, 'group')) return undefined;
       if (m.group === null || m.group === '' || m.group === 'none') return null;
       const group = resolveGroup(board, m.group); if (!group) throw appError(404, 'group not found'); return group.id;
     });
     const updated = moves.map((m, i) => {
       const existing = board.items[m.thread];
+      if (m.if_auto === true) {
+        const current = validGroup(board, existing?.group), lane = LANES.includes(existing?.lane) ? existing.lane : defaultLane(threads[i]);
+        if (!board.groups.length || current !== null || existing?.group_explicit === true || !require('./threads.js').isUnopenedStub(hub, threads[i])) {
+          return { thread_id: m.thread, lane, group: current, group_explicit: Boolean(existing?.group_explicit), skipped: true };
+        }
+        const group = resolveGroup(board, m.group); if (!group) throw appError(404, 'group not found');
+        board.items[m.thread] = { lane, group: group.id, group_explicit: false };
+        return { thread_id: m.thread, ...board.items[m.thread] };
+      }
       const item = { lane: m.lane ?? (LANES.includes(existing?.lane) ? existing.lane : defaultLane(threads[i])), group: groups[i] === undefined ? validGroup(board, existing?.group) : groups[i], group_explicit: groups[i] === undefined ? Boolean(existing?.group_explicit) : true };
       board.items[m.thread] = item; return { thread_id: m.thread, ...item };
     });
