@@ -1,6 +1,6 @@
 ---
 slug: post-verify-card
-status: implementing
+status: verifying
 created: 2026-12-02
 ---
 
@@ -371,7 +371,7 @@ New tests to add:
 | T2b | Complete hub `post_verify` integration tests (binding, deferred Skip timing, archive, auto-merge) | `viewer/test/app-post-verify.test.js` | standard / gpt-6.1-terra | wc-45925a41fb9a-worker-3 | `node --test viewer/test/app-check-card.test.js viewer/test/app-done-gate.test.js viewer/test/app-auto-merge.test.js viewer/test/app-post-verify.test.js` | done |
 | T3 | Thread UI `post_verify` card, CSS, Skip press handling, and Playwright spec | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/test/app-post-verify.spec.js` | standard / gpt-6.1-terra | wc-45925a41fb9a-worker-4 | `npm --prefix viewer run test:browser -- test/app-post-verify.spec.js test/app-check-card.spec.js` | done |
 | T4 | Protocol specs (`cards.md`, `cards-lead.md`, `lead.md`), `API.md`, and `protocol-rules.test.js` | `protocol/app/{cards,cards-lead,lead}.md`, `viewer/app/API.md`, `viewer/test/protocol-rules.test.js` | standard / gpt-6.1-terra | wc-45925a41fb9a-worker-5 | `node --test viewer/test/protocol-rules.test.js` | done |
-| T5 | User guide updates (`docs/guide/`) and `Source:` line-number remap | `docs/guide/` | standard / gpt-6.1-terra | wc-45925a41fb9a-worker-6 | Source-link & README anchor check against tree | in_progress |
+| T5 | User guide updates (`docs/guide/`) and `Source:` line-number remap | `docs/guide/` | standard / gpt-6.1-terra | wc-45925a41fb9a-worker-6 | Source-link & README anchor check against tree | done |
 
 ## Log
 
@@ -391,3 +391,6 @@ New tests to add:
 - 2026-12-02 — T4 accepted (band: scout): protocol specs (`cards.md`, `cards-lead.md`, `lead.md`), `API.md`, and `protocol-rules.test.js` (56/56 passing).
 - 2026-12-02 — Choice: T3, `viewer/test/app-post-verify.spec.js`: seeded card state directly and intercepted Skip via `page.route` (with `page.unrouteAll` in `afterEach`) to test the UI state transitions deterministically.
 - 2026-12-02 — T3 accepted (band: scout): thread UI `post_verify` card, CSS, Skip press handling, 4 mockup comparison screenshots posted as `image` cards, and Playwright spec (20/20 passing).
+- 2026-12-02 — Choice: T5, `docs/guide/review-and-verification.md`: kept `## How do I skip post-verification?` at level 2 per PLAN.md §4.3.
+- 2026-12-02 — T5 accepted (band: scout): updated `docs/guide/` (`review-and-verification.md`, `README.md`, `cards.md`, `pull-requests.md`) and remapped shifted `Source:` citations across `docs/guide/*.md` (817 refs, 108 links, 0 errors).
+- 2026-12-02 — All implementation tasks done; wrote `COMPLETION.md`, set `status: verifying`, starting verification attempt 1.
