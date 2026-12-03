@@ -1,6 +1,6 @@
 ---
 slug: project-lead-server-stalls
-status: ready-for-review
+status: approved
 created: 2026-12-02
 ---
 
@@ -36,6 +36,24 @@ None.
 | 11 | Stay in Thorough mode and run the check on the updated plan. | User confirmed verifying the three small fixes in PLAN.md rather than switching to Two-part mode. | user |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A["Viewer or Project Lead read arrives"] --> B{"Which path?"}
+  B -- "Thread list or chat poll" --> C{"Active handoff running?"}
+  C -- "yes (chat)" --> D["Wait for handoff lock, then assemble"]
+  C -- "no" --> E["Read cached snapshot without waiting on thread lock"]
+  E --> F{"Needs disk save (slug, status, migration)?"}
+  F -- "lock free" --> G["Save under thread lock immediately"]
+  F -- "lock busy" --> H["Return fresh value now and queue background save"]
+  E --> I["Fetch lead transcripts in parallel (30s cache for ended sessions)"]
+  B -- "Project Lead scoped read" --> J["Filter to project threads before reading snapshots"]
+  J --> K["Walk and redact using pre-built outside lists"]
+  K --> L{"10ms slice elapsed?"}
+  L -- "yes" --> M["Yield event loop to other requests, then resume"]
+  L -- "no" --> N["Return cleaned response"]
+  M --> K
+```
 
 ### 1. Pre-built cross-project redaction matcher (`viewer/app/project-lead-actions.js`)
 
@@ -198,7 +216,7 @@ New and updated tests to include:
    - Verify `recordSlug` does not save a slug if the thread's worktree changed before the lock was acquired.
 3. **`viewer/test/app-handoff.test.js`:**
    - Update line 373–381 test (`chat holds the thread lock through assembly...`) to assert the new lock-free concurrency contract: `hub.withThread(id, ...)` can run concurrently while `hub.chat(id)` is paused in transcript assembly, and `hub.chat(id)` derives `export` and `handoff_op` consistently from the same snapshot.
-   - Add tests gating a transcript read while a handoff op starts (`runningHandoffOps` becomes active mid-read), finishes, or is cancelled, verifying `Hub.chat` serializes or re-assembles cleanly from one consistent snapshot and that a discarded assembly does not consume the `handoffStatusAt` 60s refresh window.
+   - Add tests gating a transcript read while a handoff op starts (`runningHandoffOps` becomes active mid-read) or while a captured saved `handoff_op` finishes or is cancelled, verifying `Hub.chat` serializes or re-assembles cleanly from one consistent snapshot and that a discarded assembly does not consume the `handoffStatusAt` 60s refresh window.
 4. **`viewer/test/app-chat.test.js`:**
    - `chat()` fetches multiple lead sessions in parallel (preserving session order).
    - An explicitly ended lead session (`live: false, ended_at: '...'`) serves polls from cache within the 30s TTL without calling the machine (preserving `Object.keys(entry)`), and revalidates with the machine once 30s elapse (or on `parsedKey` change, cache prune, or prior failed read).
@@ -211,6 +229,8 @@ New and updated tests to include:
 | Rare path: synchronous `JSON.stringify` in `routes.js:44` (`send`) if a single project accumulates 16+ threads simultaneously carrying ~10 MiB of handoff history each (~160 MiB single JSON response). | Extreme synthetic payload size; `routes.js:44` synchronously serializes all HTTP JSON responses in the server today, and streaming JSON encoding is out of scope of `IDEA.md`. | review-round-5 |
 | Rare path: pre-existing `withPeerItems` in `chat.js:119` can take ~173ms synchronously on a synthetic 12,000-item transcript with 150 peer entries. | Pre-existing behavior shared with every browser chat poll; requires an extreme transcript + peer-log size and rewriting `withPeerItems` is outside `IDEA.md`. | review-round-6 |
 | Rare path: a held-lock chat read can advertise plan documents using a speculative discovered slug before background `recordSlug` saves it, causing a 404 if clicked during that brief lock window. | Resolves automatically once the thread lock releases and the background save completes. | review-round-6 |
+| Rare path: a lock-free chat poll that completes during an advance's preclaim/save window (before `runLocked` sets `runningHandoffOps`) or during a replacement assembly right after `Cancel` as a new advance enters `runLocked` can return pre-advance state (`handoff_op: null`). | Equivalent to polling 1ms before the advance started; the browser composer is already enabled from the prior poll, any sent message still serializes on `withThread`, and the next 2s poll picks up the new state. | review-round-9 |
+| Rare path: a package coordinator's `action: 'thread'` read that captures a member snapshot before a concurrent `export` sets `handed_off` returns that pre-export local transcript. | The read was authorized at snapshot time (identical to acquiring `withThread` 1ms before `export` today); subsequent reads immediately see `handed_off` and reject the exported member. | review-round-9 |
 
 ## Check Once Built
 
@@ -377,7 +397,7 @@ New and updated tests to include:
 
 ### Round 9 — 2026-12-02
 
-**Lanes:** pending
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 8:**
 - Spec 2 (`Hub.chat`): check `if (this.runningHandoffOps.has(id))` unconditionally after `assemble` (covering a handoff starting mid-transcript-read even when `snapshot.thread.handoff_op` was falsy), re-check `this.runningHandoffOps.has(id)` after `await this.threadSnapshot(id)`, and re-run `assemble` instead of patching `result.thread.handoff_op` when `latest.handoff_op` changed so `export` and `handoff_op` always come from one consistent snapshot.
@@ -385,6 +405,11 @@ New and updated tests to include:
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | — | No findings | — | — |
+| mechanics | blocking | `runningHandoffOps` misses an advance's preclaim/save window before `runLocked` | accepted-risk | Rare path: pre-advance state matches polling 1ms earlier; any message queues on `withThread` and the next 2s poll updates. Recorded in Accepted Risks. |
+| mechanics | blocking | Replacement assembly after `Cancel` has no second post-read `runningHandoffOps` check if a new advance enters `runLocked` mid-reassembly | accepted-risk | Rare path: requires `Cancel` followed immediately by a new `Advance` entering `runLocked` during the replacement assembly; messages still serialize on `withThread`. Recorded in Accepted Risks. |
+| mechanics | minor | Validation finish test wording did not specify starting from a snapshot that captured a saved `handoff_op` | upheld | Clarified Validation item 3 (`viewer/test/app-handoff.test.js`) to specify gating while a captured saved `handoff_op` finishes or is cancelled. |
+| mechanics | blocking | Package coordinator post-chat authorization can accept a member whose `export` sets `handed_off` after the chat snapshot was captured | accepted-risk | Rare path: read was authorized at snapshot time and returns only the pre-export local transcript (same as acquiring `withThread` 1ms before `export`); subsequent reads reject it. Recorded in Accepted Risks. |
 
 ## Prior Work
 
@@ -409,3 +434,4 @@ New and updated tests to include:
 - 2026-12-02: User chose to run the check on the updated plan (budget reset); launching Round 7.
 - 2026-12-02: Round 7 triaged (3 upheld, 0 declined/downgraded); replaced `Hub.chat` `isThreadLocked` `handoff_op` suppression with `runningHandoffOps` serialization + post-read `handoff_op` recheck for Round 8.
 - 2026-12-02: Round 8 triaged (4 upheld, 1 minor declined); tightened `Hub.chat` post-read `runningHandoffOps` checks, removed partial snapshot patching, and added `app-handoff.test.js` branch tests for Round 9.
+- 2026-12-03: Round 9 clean (0 blocking/major upheld; 1 minor upheld and resolved in Validation, 3 rare-path accepted-risks recorded). Added Spec Mermaid diagram and set `status: approved`.
