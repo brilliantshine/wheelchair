@@ -33,6 +33,7 @@ None.
 | 8 | Keep read-path persistence (`readSnapshot` legacy migration, `views.recordSlug`, `views.currentStatus`) synchronous when the thread lock is free and offload it to deduplicated background `withThread` work when `hub.isThreadLocked(id)` is true. | Preserves immediate persistence for normal unlocked reads (and existing snapshot tests) while guaranteeing that a busy thread with a newly discovered slug, changed `PLAN.md` status, or legacy provider migration never stalls `listThreads` or `chat`. | review-round-2 |
 | 9 | Keep all lean summary fields intact (including `peer_log`, `imported.history`, and `handoff_op`), and make `clean(value, field)` in `viewer/app/project-lead-actions.js` a single cooperative-yield `async` function with a `sliceStart` timer shared across the entire `dispatch()` call, yielding via `setImmediate` every ~10ms across array and object visits. | Preserves 100% of Project Lead / assistant / package coordinator data visibility, eliminates duplicate sync/async cleaning walks, and guarantees that neither nested arrays nor hundreds of short rows can starve Node's event loop for unrelated HTTP polls. | review-round-5 |
 | 10 | Keep the full fix (lock-free thread-list and chat reads, privacy-filter scoping + cooperative yields, and ended-session polling TTL) and continue review. | User confirmed keeping lock-free chat reads rather than narrowing scope. | user |
+| 11 | Stay in Thorough mode and run the check on the updated plan. | User confirmed verifying the three small fixes in PLAN.md rather than switching to Two-part mode. | user |
 
 ## Spec
 
@@ -370,3 +371,4 @@ New and updated tests to include:
 - 2026-12-02: Round 4 triaged (5 upheld, 0 declined/downgraded); Spec revised with `policy.cleanAsync`, `chatWithSnapshot`, and `packages.js` `ownedHere` check for Round 5.
 - 2026-12-02: Round 5 triaged (5 upheld, 1 rare-path accepted-risk); unified single async `clean` with shared `sliceStart`, guarded `readStatusLocked`, and revised for Round 6.
 - 2026-12-02: Round 6 triaged (5 upheld, 2 rare-path accepted-risks); Spec revised and paused at the 3-round review budget for user choice.
+- 2026-12-02: User chose to run the check on the updated plan (budget reset); launching Round 7.
