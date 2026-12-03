@@ -19,6 +19,11 @@ get buried as this file grows.
   - `live-only` — Only ask the Project lead if it is already running; leave stopped ones asleep
 - **Recommendation:** `wake` — otherwise Save for later will rarely auto-group unless you happened to chat with the Project lead recently.
 
+### Overlap with 2c7fde8ed5bd (Project lead stalling the server): shared files `viewer/app/project-lead-actions.js`, `viewer/app/assistant-actions.js`, and `viewer/app/routes.js`
+- **Context:** Thread `2c7fde8ed5bd` ("Project lead stalling the server") is currently in `verifying` (finishing its full test suite before opening a PR). It changes `policy.clean` / `policy.cleanChat` in `viewer/app/project-lead-actions.js` to be `async` (cooperative yielding), updates `action: 'thread'` in `viewer/app/assistant-actions.js` to read via `hub.readSnapshot` and `await policy.clean`, and updates `listThreads` in `viewer/app/routes.js`. Our plan also touches `viewer/app/assistant-actions.js` (`action: 'thread'` returning redacted stub `context`), `viewer/app/project-lead-actions.js` (`board-move` / `save-idea`), and `viewer/app/routes.js` (`POST /threads` and `stub-attachments`).
+- **Options:** Keep the plan as it is (we'll design our `assistant-actions.js` stub `context` redaction to work cleanly whether `policy.clean` is sync or async, or rebase once it merges), or change how we handle those shared files.
+- **Recommendation:** Keep the plan as it is (making our `policy.clean` call `await`-safe so merging is straightforward).
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
