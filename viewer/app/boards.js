@@ -13,6 +13,8 @@ const remotePlan = require('./remote-plan.js');
 const statusMod = require('./status.js');
 
 const LANES = ['active', 'up_next', 'backlog', 'someday'];
+const DEFAULT_VISIBLE_LANES = ['active', 'up_next'];
+const visibleLanesOf = board => Array.isArray(board?.visible_lanes) ? LANES.filter(l => board.visible_lanes.includes(l)) : [...DEFAULT_VISIBLE_LANES];
 const fileOf = hub => path.join(hub.state.dir, 'boards.json');
 const load = hub => readJson(fileOf(hub), { version: 1, projects: {} });
 const boardOf = (data, key) => data.projects[key] || { groups: [], items: {} };
@@ -58,7 +60,7 @@ async function getBoard(hub, { machine, project }) {
     items.push({ id: t.id, title: t.title || t.slug || t.id, lane: LANES.includes(stored?.lane) ? stored.lane : defaultLane(t), group: validGroup(board, stored?.group), group_explicit: Boolean(stored?.group_explicit), is_stub: stub, package_of: t.package_of || null, saving_files: Boolean(t.saving_files), stage: stub ? 'Saved for later' : status.needs_you ? 'Needs you' : (status.label || 'Active'), needs_you: Boolean(status.needs_you), waiting_on_parent: Boolean(t.waiting_on_parent), depends_on_parent: Boolean(t.depends_on_parent), ready: Boolean(t.ready), updated_at: t.updated_at || t.created_at || '', created_at: t.created_at || '' });
   }
   items.sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id));
-  return { machine: resolved.machine, project: resolved.project, lanes: LANES, groups: board.groups, items };
+  return { machine: resolved.machine, project: resolved.project, lanes: LANES, visible_lanes: visibleLanesOf(board), groups: board.groups, items };
 }
 async function change(hub, key, fn) {
   return hub.state.queued(fileOf(hub), async () => {
@@ -68,6 +70,32 @@ async function change(hub, key, fn) {
     await write(hub, data);
     return result;
   });
+}
+async function setLaneVisibility(hub, { machine, project, lane, visible }) {
+  const { identityKey } = await resolveProject(hub, machine, project);
+  if (!LANES.includes(lane)) throw appError(400, 'invalid lane');
+  if (typeof visible !== 'boolean') throw appError(400, 'visible must be a boolean');
+  return change(hub, identityKey, board => {
+    const next = new Set(visibleLanesOf(board));
+    if (visible) next.add(lane); else next.delete(lane);
+    board.visible_lanes = LANES.filter(l => next.has(l));
+    return { lane, visible, visible_lanes: board.visible_lanes };
+  });
+}
+async function threadListVisibility(hub, registry, threads) {
+  const data = await load(hub), keys = new Map(), result = new Map();
+  for (const t of threads) {
+    if (special(t)) continue;
+    const pair = JSON.stringify([t.machine, t.project]);
+    if (!keys.has(pair)) {
+      const deleted = multi.isMultiRepoKey(t.project) && !await settings.getMultiRepoProject(hub, multi.multiRepoId(t.project));
+      keys.set(pair, { deleted, key: deleted ? null : await projectLead.identity(hub, registry, t.machine, t.project) });
+    }
+    const { deleted, key } = keys.get(pair), board = key ? boardOf(data, key) : null;
+    const board_lane = board && LANES.includes(board.items[t.id]?.lane) ? board.items[t.id].lane : defaultLane(t);
+    result.set(t.id, { board_lane, show_in_threads: deleted || visibleLanesOf(board).includes(board_lane) });
+  }
+  return result;
 }
 async function createGroup(hub, { machine, project, name }) {
   const { identityKey } = await resolveProject(hub, machine, project); name = groupName(name);
@@ -161,4 +189,4 @@ async function setThreadLane(hub, thread, lane) {
     await change(hub, identityKey, board => { const existing = board.items[thread.id]; board.items[thread.id] = { lane, group: validGroup(board, existing?.group), group_explicit: Boolean(existing?.group_explicit) }; });
   } catch (error) { console.error('board lane:', error.message); }
 }
-module.exports = { LANES, resolveProject, resolveGroup, getBoard, getThreadGroup, placeThreadIfAuto, setThreadBoard, createGroup, renameGroup, deleteGroup, moveItems, setThreadLane };
+module.exports = { LANES, DEFAULT_VISIBLE_LANES, visibleLanesOf, setLaneVisibility, threadListVisibility, resolveProject, resolveGroup, getBoard, getThreadGroup, placeThreadIfAuto, setThreadBoard, createGroup, renameGroup, deleteGroup, moveItems, setThreadLane };
