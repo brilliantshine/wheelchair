@@ -298,7 +298,7 @@ flowchart TD
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Implement board search bar, Quick manage toggle, compact cards, desktop pointer drag-and-drop, phone hold-to-pick/place, optimistic move reconciliation, poll/focus protection, and CSS matching mockups | `viewer/pages/project-board.js`, `viewer/pages/views.css` | standard / gpt-6.1-terra | wc-fd891ce1f25f-worker | `node --test viewer/test/project-board.test.js`; `node --test machine/test/name-guard.test.js`; `npm --prefix viewer run test:browser -- app-project-board.spec.js` | done |
 | T2 | Add Chromium+Firefox Playwright browser tests for search, poll/form focus preservation, Quick manage desktop drag, rollback, and phone hold-to-pick/place in both views | `viewer/test/app-project-board.spec.js` | standard / gpt-6.1-terra | wc-fd891ce1f25f-worker-5 | `npm --prefix viewer run test:browser -- app-project-board.spec.js` | in_progress |
-| T3 | Update Project board user guide, guide index, and script-remapped `Source:` line references | `docs/guide/projects-and-tools.md`, `docs/guide/README.md` | standard / gpt-6.1-terra | wc-fd891ce1f25f-worker-4 | `node --test viewer/test/project-board.test.js` | in_progress |
+| T3 | Update Project board user guide, guide index, and script-remapped `Source:` line references | `docs/guide/projects-and-tools.md`, `docs/guide/README.md` | standard / gpt-6.1-terra | wc-fd891ce1f25f-worker-4 | `node --test viewer/test/project-board.test.js` | done |
 
 ## Log
 
@@ -309,3 +309,6 @@ flowchart TD
 - 2026-12-02 — T1 accepted (band: scout): implemented board search bar, Quick manage mode (desktop drag-and-drop, phone hold-to-pick/place), optimistic move reconciliation, poll/focus protection, and CSS styling matching all three agreed mockups.
 - 2026-12-02 — T3 sent back (band: scout): attempt 1 pruned valid pre-existing `Source:` citations from two unrelated sections of `docs/guide/projects-and-tools.md`; tightened brief to scope edits strictly to the Projects Board section and started fresh attempt `t3-2` (`wc-fd891ce1f25f-worker-4`).
 - 2026-12-02 — T2 sent back (band: scout): re-running `app-project-board.spec.js` hit a Firefox reload race where `By topic` was clicked immediately after `page.reload()` before `GET /boards` finished rendering cards; tightened brief to wait for `.board-card` count after `page.reload()` before clicking toolbar buttons and started fresh attempt `t2-2` (`wc-fd891ce1f25f-worker-5`).
+- 2026-12-02 — Choice: T3, docs/guide/projects-and-tools.md and docs/guide/README.md: updated heading and index anchor to "How do I search and manage the Projects Board?".
+- 2026-12-02 — Choice: T3, docs/guide/projects-and-tools.md: used line similarity to resolve five changed source lines after the exact `SequenceMatcher` remap.
+- 2026-12-02 — T3 accepted (band: scout): updated Projects Board user guide, index entry, and all 43 Board `Source:` line references without touching unrelated sections.
