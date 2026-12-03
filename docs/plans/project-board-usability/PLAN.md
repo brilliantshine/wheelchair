@@ -1,6 +1,6 @@
 ---
 slug: project-board-usability
-status: verifying
+status: done
 created: 2026-12-02
 ---
 
