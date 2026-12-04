@@ -37,6 +37,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D10 | Refine D9: only clear `submit_id` on a definitively pre-delivery error (409 `session is compacting` or `ECONNREFUSED`) when the entry had no `submit_id` before this attempt; preserve `submit_id` from any earlier uncertain attempt. Also exclude `[wc:assistant]` messages from take-back, keep aside `(from aside …)` suffixes intact, and persist restored uploaded-file chips across page reloads. | Fixes Round 1 findings on earlier-attempt uncertainty, assistant-forwarded messages, aside text, and reload survival of restored chips. | review-round-1 |
 | D11 | Keep `thread.taken_back` text-free (`{ id, at, taken_back_at }`) and recover lost responses via client-side `pendingRecoveries` across subsequent polls; merge cross-tab drafts and restored attachment chips against current `localStorage`; scan all lead queues in both UIs and `chatSig`; show take-back notices inline above the composer instead of the poll-cleared top error banner. | Fixes Round 2 findings on lost-response recovery, cross-tab draft/chip overwrites, notice visibility, queue/signature alignment, and not persisting withdrawn text on the hub. | review-round-2 |
 | D12 | Simplify Round 2's cross-tab draft/chip merge back to single-tab composer behavior (matching `thread.js:51-53` and `assistant-popup.js`), keep `pendingRecoveries` until an item leaves the queue or appears in `taken_back`, update/clear the inline notice on settlement, and gate **Send now** to the live lead's queue entries only. | Cuts over-engineered cross-tab draft/chip sync that drew repeated findings because the composer itself is per-tab, and fixes the in-flight poll race in lost-response recovery. | review-round-3 |
+| D13 | Confirm keeping lost-response recovery client-side (no withdrawn text saved on the hub) and keeping drafts and restored chips per-tab to match the existing composer (`card 0ce4da9a-9411-4129-b1c4-cead98460d40`). | Collin explicitly chose the simple option over storing withdrawn text on the hub or adding live cross-tab draft/chip syncing. | user |
 
 ## Spec
 
@@ -286,7 +287,8 @@ Targeted checks covering every part of this Spec:
 ### Round 4 — 2026-12-03
 
 **Changed since Round 3:**
-- Simplified cross-tab draft and attachment-chip restore back to single-tab composer behavior matching `thread.js:51-53` and `assistant-popup.js`, recording concurrent multi-tab composer editing and sub-second lost-response reload in Accepted Risks (Spec §2.4, §2.5, §3.3, D12).
+- Collin explicitly confirmed (`D13`, `card 0ce4da9a-9411-4129-b1c4-cead98460d40`) keeping lost-response recovery client-side (no withdrawn text stored on the hub) and keeping drafts and restored attachment chips per-tab to match the existing composer.
+- Simplified cross-tab draft and attachment-chip restore back to single-tab composer behavior matching `thread.js:51-53` and `assistant-popup.js`, recording concurrent multi-tab composer editing and sub-second lost-response reload in Accepted Risks (Spec §2.4, §2.5, §3.3, D12, D13).
 - Kept `pendingRecoveries` entries alive while the item remains in `waiting` (removing `rec.settled` premature deletion), and updated/cleared the inline take-back notice on every settlement outcome (Spec §2.4, §3.3).
 - Gated **Send now** to `fromLiveLead` entries only, and added `viewer/test/app-chat.test.js` and `viewer/test/app-compaction.test.js` to Spec §6.
 
@@ -307,3 +309,4 @@ Targeted checks covering every part of this Spec:
 - 2026-12-03: Triaged Round 1 (17 upheld findings fixed, 3 rare-path findings accepted). Starting Round 2.
 - 2026-12-03: Triaged Round 2 (10 upheld findings fixed). Starting Round 3.
 - 2026-12-03: Triaged Round 3 (1 upheld major, 5 upheld minor, 3 accepted-risk — 8 counted findings resolved). Hit 3-round review budget without a clean round; posting `needs` card for Collin.
+- 2026-12-03: Collin chose "Keep it simple (match the current input box)" (`D13`, `card 0ce4da9a-9411-4129-b1c4-cead98460d40`). Review budget reset; starting Round 4.
