@@ -15,11 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: Should taking back also work in the assistant and project-lead pop-up?
-- **Context:** Today the thread page (`viewer/pages/thread.js`) shows queued messages with **Send now**, while the floating pop-up (`viewer/pages/assistant-popup.js`) only shows local pending bubbles and does not render the lead queue.
-- **Options:** Thread page only (including assistant and project-lead full thread pages), or both the thread page and the floating pop-up.
-- **Recommendation:** Include the floating pop-up too, or keep it to the thread page if you prefer a smaller change.
-
 ### Q3: What happens to attached files if a taken-back message had attachments?
 - **Context:** Attached files are already uploaded to the thread before the message is queued and are stored as trailing `[attached: <path>]` lines in the queued text, not browser `File` objects.
 - **Options:** Depending on Q1, either drop the attachments (or leave the already-uploaded files as re-attachable references if restoring to the composer).
@@ -43,6 +38,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D4 | One-tap take back with no confirmation dialog, showing an in-flight state and an inline notice if the message was already delivered | Keeps the phone interaction fast; if delivery won the race, the user sees clearly that it was already sent. | defaulted |
 | D5 | Overlap with 93f730a52402: keep taking back queued messages in this plan (93f730a52402 was not yet planning or editing it — only had an open planning offer) (overlap card 75957586-3afb-4106-8f05-4e23eb0aa1d7) | Collin chose to keep the work in this thread, which already has the map and confirmed IDEA.md. | user |
 | D6 | Taking back a queued message restores its text to the composer input box (if a draft is already in the box, append the taken-back text after a blank line so nothing is lost) and saves the updated draft | Lets users fix typos or reword without losing text. | user |
+| D7 | Support taking back queued messages on both the thread page and the floating assistant/project-lead pop-up | Consistent behavior everywhere the user sends messages to a lead; the pop-up will render the lead's queued user messages with Take back too. | user |
 
 ## Spec
 
