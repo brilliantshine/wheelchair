@@ -47,14 +47,15 @@ test('git runner spawn failure resolves and Try refuses without crashing', async
   const answer = await instance.handle({ ...f.request, action: 'try' });
   assert.equal(answer.accepted, false);
 });
-test('outcome table honors only git removal warning lines', () => {
+test('outcome table honors removal warnings and signal exits', () => {
   const from = { branch: 'refs/heads/main', sha: 'a' }, to = { branch: null, sha: 'b' };
-  const result = (code, stderr = '') => ({ code, stderr: Buffer.from(stderr) });
-  assert.equal(service.judge(from, to, to, [], result(0)), 'success');
-  assert.equal(service.judge(from, to, to, [], result(1, 'error: hook')), 'warning');
-  assert.equal(service.judge(from, to, to, [], result(0, "warning: unable to unlink 'file'")), 'interrupted');
-  assert.equal(service.judge(from, to, to, [], result(0, "subject warning: unable to unlink 'file'")), 'success');
-  assert.equal(service.judge(from, to, from, [], result('killed')), 'nothing-moved');
+  const judge = (head, scan, exit, stderr = '', warning = false) => service.judgeOutcome(from, to, head, scan, exit, Buffer.from(stderr), warning);
+  assert.equal(judge(to, [], 0).outcome, 'success');
+  assert.equal(judge(to, [], 1, 'error: hook').outcome, 'warning');
+  assert.equal(judge(to, [], 0, "warning: unable to unlink 'file'", true).outcome, 'half-switched');
+  assert.equal(judge(to, [], 0, "subject warning: unable to unlink 'file'").outcome, 'success');
+  assert.equal(judge(from, [], 'killed').reason, 'git took too long');
+  assert.equal(judge(from, [], 'unknown').reason, 'An earlier switch was interrupted before moving.');
 });
 test('wayPaths uses a plain fallback for Aborting-only stderr', () => {
   assert.equal(wayPaths('Aborting\n', 1), 'Git did not switch your copy.');
@@ -158,7 +159,7 @@ test('HEAD.lock refusal is reported as interrupted and leaves HEAD.lock intact',
   const fs = require('node:fs/promises'); const path = require('node:path'); const f = await tryFixture();
   const initial = f.git('rev-parse', 'HEAD'); const lock = path.join(f.repo, '.git', 'HEAD.lock'); await fs.writeFile(lock, '');
   await f.instance.handle(f.request); const status = await f.done();
-  assert.equal(status.last.outcome, 'interrupted'); assert.equal(status.last.reason, 'A switch was interrupted. Check your copy at your computer, then press Done.');
+  assert.equal(status.last.outcome, 'half-switched'); assert.match(status.last.reason, /stopped partway/);
   assert.equal(f.git('rev-parse', 'HEAD'), initial); await fs.access(lock);
 });
 test('post-checkout hook exiting nonzero or printing error follows its exit code', async () => {
@@ -225,9 +226,9 @@ test('required smudge filter failing on a first Try records interruption across 
   const fs = require('node:fs/promises'); const path = require('node:path'); const f = await tryFixture();
   await fs.writeFile(path.join(f.agent, '.gitattributes'), 'file filter=broken\n'); f.agentGit('add', '.gitattributes'); f.agentGit('commit', '-m', 'require filter');
   f.git('config', 'filter.broken.smudge', 'exit 1'); f.git('config', 'filter.broken.required', 'true');
-  await f.instance.handle(f.request); const status = await f.done(); assert.equal(status.state, 'interrupted'); assert.equal(status.last.outcome, 'interrupted');
+  await f.instance.handle(f.request); const status = await f.done(); assert.equal(status.state, 'half'); assert.equal(status.last.outcome, 'half-switched');
   const reload = new TryService({ stateDir: f.instance.stateDir, root: f.instance.root, projects: f.instance.projects });
-  const again = await reload.handle({ ...f.request, action: 'status' }); assert.equal(again.state, 'interrupted'); assert.ok(again.earlier_branch);
+  const again = await reload.handle({ ...f.request, action: 'status' }); assert.equal(again.state, 'half'); assert.ok(again.earlier_branch);
 });
 test('folder replaced during a trial shows identity mismatch', async () => {
   const fs = require('node:fs/promises'); const path = require('node:path'); const f = await tryFixture();
@@ -264,28 +265,26 @@ test('from a detached start and back', async () => {
   await f.instance.handle(f.request); const trial = await f.done(); await f.instance.handle({ ...f.request, action: 'back', version: trial.version });
   const result = await f.done(); assert.equal(result.last.outcome, 'success'); assert.equal(f.git('rev-parse', 'HEAD'), sha); assert.equal(f.git('branch', '--show-current'), '');
 });
-test('back refused when files changed while trying, listing them, nothing deleted', async () => {
-  const fs = require('node:fs/promises'); const path = require('node:path'); const f = await tryFixture();
-  await f.instance.handle(f.request); const trial = await f.done(); await fs.writeFile(path.join(f.repo, 'mine'), 'mine');
+test('Back backs up trial files, including index and symlink bytes', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path'); const f = await tryFixture();
+  await fs.writeFile(path.join(f.repo, '.git', 'info', 'exclude'), 'protected\n'); await fs.writeFile(path.join(f.repo, 'protected'), 'safe');
+  await f.instance.handle(f.request); const trial = await f.done();
+  await fs.writeFile(path.join(f.repo, 'file'), 'edited'); await fs.writeFile(path.join(f.repo, 'staged'), 'staged'); f.git('add', 'staged');
+  await fs.writeFile(path.join(f.repo, 'mine'), 'untracked'); await fs.symlink('mine', path.join(f.repo, 'link'));
+  f.git('config', '--unset', 'user.name'); f.git('config', '--unset', 'user.email');
   await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); const result = await f.done();
-  assert.equal(result.last.outcome, 'refused'); assert.deepEqual(result.last.files, ['mine']); assert.equal(await fs.readFile(path.join(f.repo, 'mine'), 'utf8'), 'mine');
+  assert.equal(result.last.outcome, 'success'); const backup = result.last.backed_up; assert.equal(backup.files_count, 4);
+  assert.match(backup.ref, /^refs\/wheelchair\/backup\//); assert.equal(f.git('show', `${backup.ref}:file`), 'edited');
+  assert.equal(f.git('show', `${backup.ref}:staged`), 'staged'); assert.equal(f.git('show', `${backup.ref}:link`), 'mine');
+  assert.equal(f.git('show', `${backup.ref}^2:staged`), 'staged'); assert.equal(f.git('rev-parse', `${backup.ref}^1`), trial.active_commit);
+  assert.equal(await fs.readFile(path.join(f.repo, 'protected'), 'utf8'), 'safe'); await assert.rejects(fs.access(path.join(f.repo, 'mine')));
 });
-test('Back after a commit pins once across dirty refusals, then succeeds', async () => {
-  const fs = require('node:fs/promises'); const path = require('node:path'); const f = await tryFixture();
-  await f.instance.handle(f.request); let trial = await f.done();
-  await fs.writeFile(path.join(f.repo, 'file'), 'commit while trying\n'); f.git('commit', '-am', 'commit while trying');
+test('Back pins commits made while trying and backs up dirty files', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path'); const f = await tryFixture();
+  await f.instance.handle(f.request); const trial = await f.done(); await fs.writeFile(path.join(f.repo, 'file'), 'commit while trying\n'); f.git('commit', '-am', 'commit while trying');
   const commit = f.git('rev-parse', 'HEAD'); await fs.writeFile(path.join(f.repo, 'dirty'), 'keep me');
-  for (let i = 0; i < 2; i++) {
-    const reply = await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); assert.equal(reply.accepted, true);
-    trial = await f.done(); assert.equal(trial.last.outcome, 'refused'); assert.equal(await fs.readFile(path.join(f.repo, 'dirty'), 'utf8'), 'keep me');
-  }
-  let record = await f.instance.read(f.repo);
-  assert.equal(record.kept.filter(entry => f.git('rev-parse', entry.ref) === commit).length, 0);
-  await fs.unlink(path.join(f.repo, 'dirty'));
-  await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); const result = await f.done();
-  assert.equal(result.last.outcome, 'success');
-  record = await f.instance.read(f.repo);
-  assert.equal(record.kept.filter(entry => f.git('rev-parse', entry.ref) === commit).length, 1);
+  await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); const result = await f.done(); assert.equal(result.last.outcome, 'success');
+  assert.ok((await f.instance.read(f.repo)).kept.some(entry => f.git('rev-parse', entry.ref) === commit));
 });
 test('back after the return branch advanced', async () => {
   const f = await tryFixture(); await f.instance.handle(f.request); const trial = await f.done();
@@ -330,7 +329,7 @@ test('a thread that removes an ignore rule: file not counted, back succeeds, fil
 test('files appearing after back are listed', async () => {
   const fs = require('node:fs/promises'); const path = require('node:path'); const f = await tryFixture(); await f.instance.handle(f.request); const trial = await f.done();
   await fs.writeFile(path.join(f.repo, '.git', 'hooks', 'post-checkout'), '#!/bin/sh\necho hello > appeared\n', { mode: 0o755 });
-  await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); const result = await f.done(); assert.deepEqual(result.last.appeared, ['appeared']); assert.equal(result.last.appeared_count, 1); assert.equal(result.last.files, undefined);
+  await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); const result = await f.done(); assert.deepEqual(result.last.appeared, ['appeared']); assert.equal(result.last.appeared_count, 1); assert.deepEqual(result.last.files, ['appeared']);
 });
 test('a file untracked before and after Back is not in appeared', async () => {
   const fs = require('node:fs/promises'); const path = require('node:path'); const f = await tryFixture();
@@ -343,7 +342,7 @@ test('a new file in an originally ignored directory whose rule the thread remove
   const fs = require('node:fs/promises'); const path = require('node:path'); const f = await tryFixture();
   await fs.writeFile(path.join(f.repo, '.gitignore'), 'ignored/\n'); f.git('add', '.gitignore'); f.git('commit', '-m', 'ignore'); await fs.mkdir(path.join(f.repo, 'ignored')); await fs.writeFile(path.join(f.repo, 'ignored', 'old'), 'old');
   await f.instance.handle(f.request); const trial = await f.done(); await fs.writeFile(path.join(f.repo, 'ignored', 'new'), 'new');
-  await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); const result = await f.done(); assert.equal(result.last.outcome, 'refused'); assert.deepEqual(result.last.files, ['ignored/new']);
+  await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); const result = await f.done(); assert.equal(result.last.outcome, 'success'); assert.deepEqual(result.last.backed_up.files, ['ignored/new']);
 });
 test('Back refused while pending is set', async () => {
   const f = await tryFixture(); await f.instance.handle(f.request); await f.done(); const record = await f.instance.read(f.repo); record.pending = { op: 'back', from: await f.instance.head(f.repo) }; await f.instance.write(f.repo, record);
@@ -391,7 +390,7 @@ test('required smudge filter failing on Back is interrupted, files recorded and 
   await fs.writeFile(path.join(f.repo, '.git', 'info', 'exclude'), 'precious\n'); await fs.writeFile(path.join(f.repo, 'precious'), 'mine');
   await f.instance.handle(f.request); const trial = await f.done(); assert.equal(trial.state, 'trying-this');
   f.git('config', 'filter.broken.smudge', 'exit 1'); f.git('config', 'filter.broken.required', 'true');
-  await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); const result = await f.done(); assert.equal(result.state, 'interrupted'); assert.equal(result.last.outcome, 'interrupted'); assert.ok(Array.isArray(result.files)); assert.equal(await fs.readFile(path.join(f.repo, 'precious'), 'utf8'), 'mine');
+  await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); const result = await f.done(); assert.equal(result.state, 'half'); assert.equal(result.last.outcome, 'half-switched'); assert.ok(Array.isArray(result.files)); assert.equal(await fs.readFile(path.join(f.repo, 'precious'), 'utf8'), 'mine');
 });
 test('re-cloning after a completed Back allows Try', async () => {
   const fs = require('node:fs/promises'); const path = require('node:path'); const { spawnSync } = require('node:child_process'); const f = await tryFixture();
@@ -495,7 +494,7 @@ test('required smudge filter failing on a move between threads records exact int
   const fs = require('node:fs/promises'); const path = require('node:path'); const f = await tryFixture();
   f.git('switch', '-c', 'wc/abcdefabcdef'); await fs.writeFile(path.join(f.repo, '.gitattributes'), 'file filter=broken\n'); await fs.writeFile(path.join(f.repo, 'file'), 'second\n'); f.git('add', '.gitattributes', 'file'); f.git('commit', '-m', 'second'); f.git('switch', 'main');
   await f.instance.handle(f.request); await f.done(); f.git('config', 'filter.broken.smudge', 'exit 1'); f.git('config', 'filter.broken.required', 'true');
-  await f.instance.handle({ ...f.request, thread_id: 'abcdefabcdef' }); const interrupted = await f.done(); assert.equal(interrupted.state, 'interrupted'); assert.deepEqual(interrupted.files, ['file', '.gitattributes']);
+  await f.instance.handle({ ...f.request, thread_id: 'abcdefabcdef' }); const interrupted = await f.done(); assert.equal(interrupted.state, 'half'); assert.deepEqual(interrupted.files, ['file', '.gitattributes']);
   const reload = new TryService({ stateDir: f.instance.stateDir, root: f.instance.root, projects: f.instance.projects }); const again = await reload.handle({ ...f.request, action: 'status' }); assert.deepEqual(again.files, ['file', '.gitattributes']);
 });
 test('real git switch unable to unlink warning is interrupted', async () => {
@@ -504,7 +503,7 @@ test('real git switch unable to unlink warning is interrupted', async () => {
   const runGit = f.instance.runGit.bind(f.instance); let switched;
   f.instance.runGit = async (folder, args, timeout) => { const result = await runGit(folder, args, timeout); if (args.includes('switch')) switched = result; return result; };
   await fs.chmod(dir, 0o555);
-  try { await f.instance.handle(f.request); const status = await f.done(); assert.equal(switched.code, 0); assert.match(switched.stderr.toString(), /^warning: unable to unlink 'locked\/tracked'/m); assert.equal(status.state, 'interrupted'); assert.equal(status.last.outcome, 'interrupted'); assert.equal(await fs.readFile(path.join(dir, 'tracked'), 'utf8'), 'mine'); }
+  try { await f.instance.handle(f.request); const status = await f.done(); assert.equal(switched.code, 0); assert.match(switched.stderr.toString(), /^warning: unable to unlink 'locked\/tracked'/m); assert.equal(status.state, 'half'); assert.equal(status.last.outcome, 'half-switched'); assert.equal(await fs.readFile(path.join(dir, 'tracked'), 'utf8'), 'mine'); }
   finally { await fs.chmod(dir, 0o755); }
 });
 test('commit subject containing unable to unlink gives plain success', async () => {
@@ -519,7 +518,7 @@ test('hanging filter subprocess outlives deadline and its whole process group is
   const source = f.git('rev-parse', 'HEAD'); f.instance.switchTimeout = 300; f.instance.killGrace = 100; await f.instance.handle(f.request); const result = await f.done();
   const pid = Number((await fs.readFile(pidFile, 'utf8')).trim()); assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
   const cleanSource = f.git('rev-parse', 'HEAD') === source && f.git('branch', '--show-current') === 'main' && f.git('status', '--porcelain') === '';
-  assert.equal(result.last.outcome, cleanSource ? 'nothing-moved' : 'interrupted');
+  assert.equal(result.last.outcome, cleanSource ? 'nothing-moved' : 'half-switched');
 });
 test('delayed process filter failing after HEAD moved records files across reload', async () => {
   const fs = require('node:fs/promises'); const path = require('node:path'); const f = await tryFixture();
@@ -561,7 +560,7 @@ while True:
 `, { mode: 0o755 });
   f.git('config', 'filter.delay.process', filter); f.git('config', 'filter.delay.required', 'true');
   await f.instance.handle(f.request); const result = await f.done();
-  assert.equal(f.git('rev-parse', 'HEAD'), target); assert.equal(result.state, 'interrupted'); assert.ok(result.files.includes('file'));
+  assert.equal(f.git('rev-parse', 'HEAD'), target); assert.equal(result.state, 'half'); assert.ok(result.files.includes('file'));
   const reload = new TryService({ stateDir: f.instance.stateDir, root: f.instance.root, projects: f.instance.projects }); assert.deepEqual((await reload.handle({ ...f.request, action: 'status' })).files, result.files); assert.equal(await fs.readFile(path.join(f.repo, 'precious'), 'utf8'), 'mine');
 });
 test('status says nothing_new until the thread branch has commits the folder lacks', async () => {
@@ -610,4 +609,107 @@ test('unexpected status exposes the current HEAD', async () => {
   const status = await f.instance.handle({ ...f.request, action: 'status' });
   assert.equal(status.state, 'unexpected');
   assert.deepEqual(status.head, { branch: 'main', sha: f.git('rev-parse', 'HEAD') });
+});
+
+test('runSwitch journals process identity, signal exit and unlink warning', async () => {
+  const f = await tryFixture(); const record = await f.instance.read(f.repo);
+  record.pending = { op: 'try' }; const writes = []; const write = f.instance.write.bind(f.instance);
+  f.instance.write = async (folder, value) => { writes.push(JSON.parse(JSON.stringify(value))); await write(folder, value); };
+  f.instance.runGit = async (folder, args, timeout, onSpawn) => { onSpawn(process.pid); return { code: null, signal: 'SIGTERM', stderr: Buffer.from("warning: unable to unlink 'x'\n") }; };
+  const result = await f.instance.runSwitch(f.repo, record, ['--detach', 'HEAD']);
+  assert.equal(result.exit, 'killed'); assert.ok(writes.some(w => w.pending.pgid === process.pid && w.pending.pgid_start));
+  assert.equal(record.pending.exit, 'killed'); assert.equal(record.pending.unlink_warning, true); assert.equal(record.pending.pgid, undefined);
+});
+test('active Try backs up changes before updating', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path'); const f = await tryFixture();
+  await f.instance.handle(f.request); await f.done();
+  await fs.writeFile(path.join(f.agent, 'new'), 'new'); f.agentGit('add', 'new'); f.agentGit('commit', '-m', 'new');
+  await fs.writeFile(path.join(f.repo, 'file'), 'local'); await f.instance.handle(f.request); const result = await f.done();
+  assert.equal(result.last.outcome, 'success'); assert.equal(f.git('show', `${result.last.backed_up.ref}:file`), 'local');
+});
+test('backup HEAD guard refuses a moved copy without clearing', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path'); const f = await tryFixture();
+  await f.instance.handle(f.request); await f.done(); const record = await f.instance.read(f.repo);
+  await fs.writeFile(path.join(f.repo, 'file'), 'local'); const wrong = { branch: null, sha: 'wrong' };
+  const result = await f.instance.backupAndClear(f.repo, record, f.request.thread_id, new Set(), 'test', wrong);
+  assert.equal(result.reason, 'Your copy moved while backing up files.'); assert.equal(await fs.readFile(path.join(f.repo, 'file'), 'utf8'), 'local');
+});
+test('Back preflight distinguishes branch timeout from absence', async () => {
+  const f = await tryFixture(); await f.instance.handle(f.request); const trial = await f.done(); const git = f.instance.git.bind(f.instance);
+  f.instance.git = (folder, args, timeout) => args[0] === 'show-ref' ? Promise.resolve({ status: 1, error: new Error('timeout') }) : git(folder, args, timeout);
+  const reply = await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); assert.equal(reply.reason, 'Git could not check your earlier branch.');
+});
+
+test('backup journals and retires clearing around restore and rm', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path'); const f = await tryFixture();
+  await f.instance.handle(f.request); const trial = await f.done();
+  await fs.writeFile(path.join(f.repo, 'file'), 'changed'); await fs.writeFile(path.join(f.repo, 'added'), 'added'); f.git('add', 'added');
+  const writes = []; const write = f.instance.write.bind(f.instance);
+  f.instance.write = async (folder, record) => { writes.push(JSON.parse(JSON.stringify(record))); await write(folder, record); };
+  await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); assert.equal((await f.done()).last.outcome, 'success');
+  assert.ok(writes.filter(w => w.clearing?.pgid && w.clearing.pgid_start).length >= 2); assert.equal((await f.instance.read(f.repo)).clearing, null);
+});
+test('Back preserves half state if its branch disappears after detach', async () => {
+  const f = await tryFixture(); await f.instance.handle(f.request); const trial = await f.done();
+  const runSwitch = f.instance.runSwitch.bind(f.instance); let legs = 0;
+  f.instance.runSwitch = async (...args) => { const result = await runSwitch(...args); if (++legs === 1) f.git('branch', '-D', 'main'); return result; };
+  await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); const status = await f.done();
+  assert.equal(status.state, 'half'); assert.equal(status.unrecoverable, true); assert.equal(status.last.reason, 'Your earlier branch no longer exists.');
+  const record = await f.instance.read(f.repo); assert.ok(record.active.return_ref); assert.equal(legs, 1);
+});
+test('Back keeps pending when branch attach does not move', async () => {
+  const f = await tryFixture(); await f.instance.handle(f.request); const trial = await f.done();
+  const runSwitch = f.instance.runSwitch.bind(f.instance); let legs = 0;
+  f.instance.runSwitch = async (...args) => { if (++legs === 1) return runSwitch(...args); return { exit: 1, unlinkWarning: false, result: { stderr: Buffer.from('fatal: attach failed') } }; };
+  await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); const result = await f.done();
+  assert.equal(result.state, 'half'); assert.match(result.last.reason, /attach failed/); const record = await f.instance.read(f.repo); assert.ok(record.pending); assert.ok(record.active.return_ref);
+});
+test('same HEAD Try updates state without a pending write', async () => {
+  const f = await tryFixture(); f.git('switch', '--detach'); const head = await f.instance.head(f.repo), record = await f.instance.read(f.repo);
+  const writes = []; const write = f.instance.write.bind(f.instance); f.instance.write = async (folder, value) => { writes.push(JSON.parse(JSON.stringify(value))); await write(folder, value); };
+  await f.instance.performTry(f.request, f.repo, record, head, head.sha);
+  assert.equal(writes.length, 1); assert.equal(writes[0].pending, null); assert.equal(writes[0].last.outcome, 'success');
+});
+test('backup refuses unsafe directory entries before pinning', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path'); const f = await tryFixture(); await f.instance.handle(f.request); await f.done();
+  const record = await f.instance.read(f.repo), head = await f.instance.head(f.repo); await fs.mkdir(path.join(f.repo, 'unsafe'));
+  f.instance.scan = async () => [{ path: 'unsafe', untracked: true }];
+  const result = await f.instance.backupAndClear(f.repo, record, f.request.thread_id, new Set(), 'test', head);
+  assert.equal(result.reason, "These changes can't be backed up safely"); assert.equal(record.kept.length, 0); await fs.access(path.join(f.repo, 'unsafe'));
+});
+
+test('backup refuses an unmerged index and a symlink parent', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path'); const f = await tryFixture(); await f.instance.handle(f.request); await f.done();
+  const record = await f.instance.read(f.repo), head = await f.instance.head(f.repo), scan = f.instance.scan.bind(f.instance), git = f.instance.git.bind(f.instance);
+  f.instance.scan = async () => [{ kind: 'u', path: 'file', untracked: false }];
+  assert.equal((await f.instance.backupAndClear(f.repo, record, f.request.thread_id, new Set(), 'test', head)).reason, "These changes can't be backed up safely");
+  await fs.symlink(f.root, path.join(f.repo, 'parent')); f.instance.scan = async () => [{ path: 'parent/file', untracked: false }];
+  assert.equal((await f.instance.backupAndClear(f.repo, record, f.request.thread_id, new Set(), 'test', head)).reason, "These changes can't be backed up safely");
+  f.instance.scan = scan; f.instance.git = git; assert.equal(record.kept.length, 0);
+});
+test('backup keeps dirty bytes pinned when required restore filter fails', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path'); const f = await tryFixture();
+  await fs.writeFile(path.join(f.agent, '.gitattributes'), 'file filter=bad\n'); f.agentGit('add', '.gitattributes'); f.agentGit('commit', '-m', 'filter');
+  await f.instance.handle(f.request); const trial = await f.done(); await fs.writeFile(path.join(f.repo, 'file'), 'local bytes');
+  f.git('config', 'filter.bad.smudge', 'exit 1'); f.git('config', 'filter.bad.required', 'true');
+  await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); const result = await f.done();
+  assert.equal(result.last.outcome, 'refused'); assert.match(result.last.reason, /could not restore/); assert.equal(f.git('show', `${result.last.backed_up.ref}:file`), 'local bytes');
+  assert.equal(await fs.readFile(path.join(f.repo, 'file'), 'utf8'), 'local bytes');
+});
+test('Back leg one hook-created untracked files are reported', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path'); const f = await tryFixture(); await f.instance.handle(f.request); const trial = await f.done();
+  const marker = path.join(f.root, 'once'); await fs.writeFile(path.join(f.repo, '.git', 'hooks', 'post-checkout'), `#!/bin/sh\nif [ ! -f '${marker}' ]; then touch '${marker}'; echo new > appeared; fi\n`, { mode: 0o755 });
+  await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); const result = await f.done();
+  assert.equal(result.last.outcome, 'warning'); assert.deepEqual(result.last.appeared, ['appeared']); assert.equal(f.git('branch', '--show-current'), 'main');
+});
+test('Back refuses a branch moving to submodule changes between legs', async () => {
+  const f = await tryFixture(); await f.instance.handle(f.request); const trial = await f.done(); const run = f.instance.runSwitch.bind(f.instance); let legs = 0;
+  f.instance.runSwitch = async (...args) => { const result = await run(...args); if (++legs === 1) { const tree = f.git('rev-parse', 'main^{tree}'); const { spawnSync } = require('node:child_process'); const commit = spawnSync('git', ['-C', f.repo, 'commit-tree', tree, '-p', 'main', '-m', 'advanced'], { encoding: 'utf8' }).stdout.trim(); f.git('update-ref', 'refs/heads/main', commit); } return result; };
+  const changed = f.instance.gitlinkChanged.bind(f.instance); let calls = 0; f.instance.gitlinkChanged = (...args) => ++calls === 2 ? Promise.resolve(true) : changed(...args);
+  await f.instance.handle({ ...f.request, action: 'back', version: trial.version }); const status = await f.done(); assert.equal(status.state, 'half'); assert.equal(status.unrecoverable, true); assert.match(status.last.reason, /submodule changes/); assert.equal(legs, 1);
+});
+test('same HEAD Back updates state without pending write', async () => {
+  const fs = require('node:fs/promises'); const f = await tryFixture(); await f.instance.handle(f.request); await f.done(); const record = await f.instance.read(f.repo), head = await f.instance.head(f.repo);
+  record.active.return_point = head; const writes = []; const write = f.instance.write.bind(f.instance); f.instance.write = async (folder, value) => { writes.push(JSON.parse(JSON.stringify(value))); await write(folder, value); };
+  await f.instance.performBack(f.request, f.repo, record, head, head.sha); assert.equal(writes.length, 1); assert.equal(writes[0].pending, null); assert.equal(writes[0].active, null); assert.equal(writes[0].last.outcome, 'success'); await assert.rejects(fs.access(f.instance.protectedPath(f.repo)));
 });
