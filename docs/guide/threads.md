@@ -8,6 +8,26 @@ A thread has its own worktree, a separate checkout of the project, and branch, a
 
 Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:777`, `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:44`, `protocol/app/repo-law.md:3`
 
+## How do I try a thread in my own copy?
+
+In the thread's **Your copy** panel, press **Try it in my copy** to switch your copy to the thread's merged work so far. Close apps using the folder first. **Get newest** updates it when more work has been merged, and **Switch back** returns to what you had before. Anything changed while trying is backed up automatically as a saved commit before switching.
+
+If a switch is interrupted or stops partway, press **Finish** to recover your copy. It backs up leftovers if needed and, if **Switch back** stopped partway, finishes switching back to your branch.
+
+If **Finish** is hidden, fix the problem at your computer first: for example, a broken Git filter, a deleted return branch, a merge or rebase in progress, or an `index.lock` file. You can restore files from the shown backup ref if needed, then press **Done**. If **Switch back** stopped, restore or switch to your branch at your computer if needed, or press **Switch back** again after **Done**.
+
+**Saved commits** shows each saved ref, its label and date, and a file list and count when present. **Delete** removes a saved backup or commit pin.
+
+To restore backed-up files at your computer, use the shown ref in place of `<ref>`:
+
+- `git stash apply <ref>` applies the backed-up leftover changes without overwriting unrelated files on your branch. Use `git stash apply --index <ref>` to also restore staged changes.
+- `git restore --source=<ref> -- <path>` restores one working-copy file. If a file was staged and then edited, `git restore --source=<ref>^2 -- <path>` restores its staged version.
+- If a required Git filter is broken or would transform the bytes, extract raw bytes with `out=$(mktemp) && git show <ref>:<path> > "$out"`. Verify that `git show` succeeded and inspect `"$out"` before replacing `<path>`.
+
+Never run `git checkout <ref> -- .`: it would overwrite unrelated tracked files on your branch.
+
+Source: `viewer/pages/thread.js:630`, `viewer/pages/thread.js:637`, `viewer/pages/thread.js:651`, `viewer/pages/thread.js:667`, `viewer/pages/thread.js:753`, `viewer/pages/thread.js:754`, `viewer/pages/thread.js:755`, `viewer/pages/thread.js:757`, `viewer/pages/thread.js:758`, `viewer/pages/thread.js:764`, `viewer/pages/thread.js:765`, `viewer/pages/thread.js:769`, `viewer/pages/thread.js:778`, `viewer/pages/thread.js:784`, `viewer/pages/thread.js:785`, `viewer/pages/thread.js:787`, `viewer/pages/thread.js:792`, `viewer/app/routes.js:950`, `viewer/app/routes.js:981`, `machine/lib/try.js:343`, `machine/lib/try.js:349`, `machine/lib/try.js:359`, `machine/lib/try.js:369`, `machine/lib/try.js:371`, `machine/lib/try.js:398`, `machine/lib/try.js:420`, `machine/lib/try.js:448`, `machine/lib/try.js:454`, `machine/lib/try.js:527`, `machine/lib/try.js:537`, `machine/lib/try.js:541`, `machine/lib/try.js:516`, `machine/lib/try.js:538`, `machine/lib/try.js:594`, `machine/lib/try.js:597`, `machine/lib/try.js:617`, `machine/lib/try.js:250`
+
 ### How does the lead choose between a small fix and a planned feature?
 
 The lead chooses based on the size and nature of the work. A small fix usually touches a couple of files and has nothing to divide among agents; the lead makes it without plan documents and checks it at the chosen verification level. Bigger work gets a card, a box with buttons, offering **Take it into planning** or **Keep talking first**.
@@ -32,7 +52,7 @@ The Thread page header has a **Group** picker for open, non-special threads when
 
 A project's **Work** tab lists features by stage; **Settings** holds its verification default and Tools, and the project page lists machines. **Agents** lists sessions and opens their browser terminals. See [projects and tools](projects-and-tools.md) and [agents](agents-and-models.md).
 
-Source: `viewer/pages/thread.js:487`, `viewer/pages/thread.js:492`, `viewer/pages/thread.js:494`, `viewer/pages/thread.js:498`, `viewer/pages/thread.js:376`, `viewer/app/boards.js:93`, `viewer/pages/thread.html:23`, `viewer/pages/thread.html:81`, `viewer/pages/thread.css:538`, `viewer/pages/thread.css:546`, `viewer/pages/thread.css:547`, `viewer/pages/thread.css:548`, `viewer/pages/thread.css:549`, `viewer/pages/thread.css:561`, `viewer/pages/thread.js:85`, `viewer/pages/thread.js:86`, `viewer/pages/thread.js:96`, `viewer/pages/thread.js:97`, `viewer/pages/nav.js:100`, `viewer/pages/projects.js:19`, `viewer/app/status.js:9`, `viewer/app/status.js:10`, `viewer/app/status.js:11`, `viewer/pages/thread.js:414`, `viewer/pages/thread.js:419`, `viewer/pages/thread.js:483`, `viewer/pages/thread.js:508`, `viewer/pages/thread.js:512`, `viewer/pages/thread.js:523`, `viewer/pages/thread.js:535`, `viewer/pages/thread.js:664`, `viewer/pages/thread.html:90`, `viewer/pages/thread.css:262`, `viewer/pages/thread.css:264`, `viewer/pages/thread.css:292`, `viewer/pages/thread.css:331`, `viewer/pages/aside.js:63`, `viewer/pages/aside.js:68`, `viewer/pages/aside.js:84`, `viewer/pages/aside.js:96`, `viewer/pages/thread.js:867`, `viewer/pages/projects.html:37`, `viewer/pages/projects.html:44`, `viewer/pages/agents.js:159`, `viewer/pages/agents.js:177`, `viewer/pages/agents.js:271`, `viewer/pages/agents.js:34`, `viewer/pages/projects.html:90`, `viewer/pages/projects.js:280`
+Source: `viewer/pages/thread.js:487`, `viewer/pages/thread.js:492`, `viewer/pages/thread.js:494`, `viewer/pages/thread.js:498`, `viewer/pages/thread.js:376`, `viewer/app/boards.js:93`, `viewer/pages/thread.html:23`, `viewer/pages/thread.html:81`, `viewer/pages/thread.css:538`, `viewer/pages/thread.css:546`, `viewer/pages/thread.css:547`, `viewer/pages/thread.css:548`, `viewer/pages/thread.css:549`, `viewer/pages/thread.css:561`, `viewer/pages/thread.js:85`, `viewer/pages/thread.js:86`, `viewer/pages/thread.js:96`, `viewer/pages/thread.js:97`, `viewer/pages/nav.js:100`, `viewer/pages/projects.js:19`, `viewer/app/status.js:9`, `viewer/app/status.js:10`, `viewer/app/status.js:11`, `viewer/pages/thread.js:414`, `viewer/pages/thread.js:419`, `viewer/pages/thread.js:483`, `viewer/pages/thread.js:508`, `viewer/pages/thread.js:512`, `viewer/pages/thread.js:523`, `viewer/pages/thread.js:535`, `viewer/pages/thread.js:677`, `viewer/pages/thread.html:90`, `viewer/pages/thread.css:262`, `viewer/pages/thread.css:264`, `viewer/pages/thread.css:292`, `viewer/pages/thread.css:331`, `viewer/pages/aside.js:63`, `viewer/pages/aside.js:68`, `viewer/pages/aside.js:84`, `viewer/pages/aside.js:96`, `viewer/pages/thread.js:888`, `viewer/pages/projects.html:37`, `viewer/pages/projects.html:44`, `viewer/pages/agents.js:159`, `viewer/pages/agents.js:177`, `viewer/pages/agents.js:271`, `viewer/pages/agents.js:34`, `viewer/pages/projects.html:90`, `viewer/pages/projects.js:280`
 
 ### How do I collapse projects, search, or sort the thread list?
 
@@ -54,7 +74,7 @@ Source: `viewer/pages/threads.js:53`, `viewer/pages/threads.js:161`
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:452`, `viewer/pages/thread.js:2564`, `viewer/pages/app.css:112`
+Source: `viewer/pages/threads.js:452`, `viewer/pages/thread.js:2585`, `viewer/pages/app.css:112`
 
 ### What files does a planned feature leave behind?
 
@@ -76,4 +96,4 @@ Source: `protocol/app/mapper.md:43`, `protocol/app/mapper.md:61`, `protocol/app/
 
 When the lead is no longer live and the thread is eligible, **Restart lead** starts a replacement that picks up from the plan files and thread context. **Archive** stops the thread’s sessions and removes it from active lists. For ordinary worktrees, it attempts to commit changes, including a merge in progress, then removes the worktree if clean. It keeps worktrees with a rebase in progress or where a commit, status check or removal fails. Stopping a verifier force-removes its separate checkout without committing changes. A pending session or rebase can prevent archive from finishing; retry after resolving it. **Archive** is refused while a **Run a command** card is running or might still be starting (within 11 minutes of its latest Run attempt), leaving the thread unchanged until it finishes or its state is confirmed.
 
-Source: `viewer/pages/thread.js:1110`, `viewer/pages/thread.js:963`, `protocol/app/lead.md:1136`, `viewer/pages/thread.js:551`, `viewer/app/threads.js:367`, `viewer/app/threads.js:369`, `protocol/app/lead.md:1274`, `viewer/app/threads.js:391`, `viewer/app/threads.js:413`, `viewer/app/threads.js:426`, `viewer/app/threads.js:440`, `viewer/app/threads.js:447`, `viewer/pages/threads.js:220`, `viewer/app/views.js:40`, `machine/service.js:1725`, `machine/service.js:1727`, `machine/service.js:1730`, `machine/service.js:1791`, `machine/service.js:1813`, `machine/service.js:1816`, `machine/service.js:1820`, `machine/service.js:1825`, `machine/service.js:1828`, `machine/service.js:1831`
+Source: `viewer/pages/thread.js:1131`, `viewer/pages/thread.js:984`, `protocol/app/lead.md:1136`, `viewer/pages/thread.js:551`, `viewer/app/threads.js:367`, `viewer/app/threads.js:369`, `protocol/app/lead.md:1274`, `viewer/app/threads.js:391`, `viewer/app/threads.js:413`, `viewer/app/threads.js:426`, `viewer/app/threads.js:440`, `viewer/app/threads.js:447`, `viewer/pages/threads.js:220`, `viewer/app/views.js:40`, `machine/service.js:1725`, `machine/service.js:1727`, `machine/service.js:1730`, `machine/service.js:1791`, `machine/service.js:1813`, `machine/service.js:1816`, `machine/service.js:1820`, `machine/service.js:1825`, `machine/service.js:1828`, `machine/service.js:1831`
