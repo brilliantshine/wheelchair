@@ -26,6 +26,7 @@ None.
 | 3 | Reuse the agreed original mockups and skip a new design pass. | The visual fixes restore specific dimensions and controls from those mockups. | defaulted |
 | 4 | Show queued assistant card presses as status bubbles. | The existing queue controls apply to user messages. Card presses have already been recorded and follow their existing delivery rules. | defaulted |
 | 5 | Use the thread page’s import cutoff for the shared conversation read and keep the project lead’s existing scope and redaction rules. | Both roles should see the same history boundary as the user. | defaulted |
+| 6 | Apply the import cutoff only for the personal assistant. This supersedes Decision 5. | The confirmed fix concerns the personal assistant’s view of imported chats. | review-round-1 |
 
 ## Spec
 
@@ -37,7 +38,7 @@ In browser coverage, use a real-shaped card queue entry and exercise the transit
 
 ### Imported chat
 
-Filter the shared assistant thread action’s `recent` transcript at the same boundary as the thread page before applying its 30-entry limit. Include entries at the cutoff, omit earlier entries, and use the page’s existing fallback for missing or invalid timestamps. All non-imported threads keep their present history behavior. Keep the existing transcript types, authorization, and project-lead redaction. Verify both callers where they share the read, including an exact-cutoff entry and later entries after the old history is removed.
+Filter the personal assistant’s `thread` action `recent` transcript at the same boundary as the thread page before applying its 30-entry limit. Include entries at the cutoff, omit earlier entries, and use the page’s existing fallback for missing or invalid timestamps. Keep the existing transcript types and authorization. Exercise older, exact-cutoff and later entries in the personal assistant test. The project lead caller retains its existing history and redaction behavior through the shared action.
 
 ### Pop-up unread activity
 
@@ -86,6 +87,7 @@ Scope visuals to the personal assistant surfaces, including on screens shared wi
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | The shared import cutoff also changes the project lead’s history. | upheld | Scope the filter to the personal assistant caller. |
 
 ## Prior Work
 
