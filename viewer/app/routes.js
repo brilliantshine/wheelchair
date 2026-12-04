@@ -998,6 +998,10 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (bits[2] === 'try' && bits.length === 3 && ['GET', 'POST'].includes(request.method)) {
     const thread = await hub.thread(id);
     if (multiRepo.isMultiRepoThread(thread)) throw appError(422, 'Try is not supported for multi-repo threads yet');
+    if (request.method === 'POST') {
+      if (!['try', 'back', 'dismiss', 'recover', 'forget'].includes(body.action)) return send(response, 422, { error: 'Invalid action.' });
+      if (body.action === 'try' && thread.archived) return send(response, 422, { error: 'This thread is archived.' });
+    }
     const machines = await hub.state.machines();
     const local = await hub.state.resolveMachine(machines, 'hub');
     const target = await hub.state.resolveMachine(machines, thread.machine);
@@ -1026,7 +1030,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
         throw error;
       }
     };
-    if (request.method === 'GET' || (ownRoot && ['try', 'back'].includes(body.action))) {
+    if (request.method === 'GET' || (ownRoot && ['try', 'back', 'recover'].includes(body.action))) {
       const result = await call({ action: 'status', ...base });
       if (!result) return;
       const status = await statusWithTitle(result);

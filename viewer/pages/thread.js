@@ -635,33 +635,46 @@
     if (total > list.length) ul.appendChild(el('li', 'dim', 'and ' + (total - list.length) + ' more'));
     return ul;
   };
+  const canFinish = (S) => ['interrupted', 'half'].includes(S.state) && !S.unrecoverable && !S.refused && !S.index_lock;
   function copyLines(S) {
     const out = [];
     const title = S.active_thread_title || 'another thread';
     const line = (text, cls) => out.push(el('p', cls || '', text));
     if (S.state === 'mismatch') line('This folder is no longer the copy that was switched.');
     else if (S.state === 'busy') line('A switch is running.');
-    else if (S.state === 'interrupted') {
-      line('A switch was interrupted.');
+    else if (S.state === 'interrupted' || S.state === 'half') {
+      line(S.state === 'half' ? 'A switch stopped partway.' : 'A switch was interrupted.');
       if (S.files && S.files.length) out.push(plural(S.files, S.files_count || S.files.length));
       if (S.earlier_branch) line('Your copy was on ' + S.earlier_branch + ' before trying.');
-      line('Git may still be running in this folder. Check your copy at your computer, then press Done.');
+      line(canFinish(S) ? 'Press Finish to recover your copy, or check it at your computer and press Done.' : 'Check your copy at your computer, then press Done.');
+    }
+    else if (S.state === 'unexpected') {
+      line('Your copy is in an unexpected state.');
+      if (S.head) line('Git sees HEAD at ' + (S.head.branch || S.head.sha) + (S.head.branch && S.head.sha ? ' (' + S.head.sha + ')' : '') + '.');
     }
     else if (S.state === 'stale') line('You switched your copy by hand.');
     else if (S.state === 'moved') line('Your copy moved since you tried ' + title + '.');
     else if (S.state === 'trying-this') line("Your copy is showing this thread's merged work as of " + String(S.active_commit || '').slice(0, 7) + '.');
     else if (S.state === 'trying-other') line('Your copy is showing another thread: ' + (S.active_thread_title || 'another thread') + '.');
     if (S.index_lock) line((S.state === 'interrupted' ? 'Git left a lock file: ' : 'A lock file exists: ') + S.index_lock + '. At your computer, check no git is running, then delete it.');
-    if (S.refused) line(S.refused);
-    if (S.last && S.last.reason) {
+    if (S.refused && S.state !== 'mismatch') line(S.refused);
+    if (S.last) {
       const L = S.last;
-      if (L.outcome === 'success' || L.outcome === 'warning') {
+      if (!canFinish(S) && (['interrupted', 'half-switched'].includes(L.outcome) || (L.reason || '').includes('Press Finish'))) {
+        line('A switch was interrupted.', 'copy-note');
+      } else if (L.op === 'recover' && ['success', 'warning'].includes(L.outcome)) {
+        line(L.reason || 'Finished recovering your copy.', L.outcome === 'warning' ? 'copy-note' : '');
+      } else if (L.outcome === 'success' || L.outcome === 'warning') {
         // The page words what happened itself; the machine's success reason is not shown.
         const first = L.op === 'back' ? 'Switched your copy back.'
           : (L.thread_id === id ? 'Switched your copy to this thread.' : 'Switched your copy to another thread.');
         line(L.outcome === 'warning' ? first + ' ' + L.reason : first, L.outcome === 'success' ? '' : 'copy-note');
       } else {
-        line(L.reason, 'copy-note');
+        if (L.reason) line(L.reason, 'copy-note');
+      }
+      if (L.backed_up) {
+        const n = L.backed_up.files_count ?? (L.backed_up.files || []).length;
+        line('Backed up ' + n + (n === 1 ? ' file' : ' files') + (L.backed_up.label ? ' (saved as ' + L.backed_up.label + ')' : '') + '.');
       }
       if (L.files && L.files.length) out.push(plural(L.files, L.files_count || L.files.length));
       if (L.appeared && L.appeared.length) { line('These files appeared after switching back:'); out.push(plural(L.appeared, L.appeared_count || L.appeared.length)); }
@@ -671,7 +684,7 @@
   // Something in the panel needs Collin to look at it.
   function copyNeedsYou() {
     const S = copy.status;
-    return !!S && (['mismatch', 'interrupted', 'stale'].includes(S.state) || !!S.index_lock);
+    return !!S && (['mismatch', 'interrupted', 'half', 'unexpected', 'error', 'stale'].includes(S.state) || !!S.index_lock);
   }
   function copyShown() {
     const S = copy.status; const t = thread();
@@ -712,8 +725,10 @@
     if (data) keepSheetFocus(drawCopy);
   }
   function drawCopy() {
-    mountCopy();
     const t = thread(); const S = copy.status;
+    if (t.archived && copy.ask && copy.ask.type === 'try') copy.ask = null;
+    if (S && copy.ask && ((copy.ask.state && copy.ask.state !== S.state) || !(copy.ask.type === 'try' ? (copy.ask.newest ? S.newest && !S.refused && !t.archived && S.state !== 'error' : S.target_available && !S.refused && !t.archived && ['none', 'moved', 'trying-other'].includes(S.state)) : copy.ask.type === 'back' ? ['moved', 'trying-this', 'trying-other'].includes(S.state) : copy.ask.type === 'recover' ? canFinish(S) : copy.ask.type === 'dismiss' ? ['mismatch', 'stale', 'interrupted', 'half', 'unexpected'].includes(S.state) : copy.ask.type === 'forget' && S.state !== 'error' && !!(S.kept && S.kept.some(k => k.ref === copy.ask.ref))))) copy.ask = null;
+    mountCopy();
     copyEl.textContent = '';
     if (special(t)) { copyEl.hidden = true; return; }
     if (isMulti(t)) {
@@ -744,28 +759,32 @@
       const actions = el('div', 'actions');
       const st = S.state;
       const tryOk = S.target_available && !S.refused && !t.archived && ['none', 'moved', 'trying-other'].includes(st);
-      if (tryOk) actions.appendChild(copyButton('try', 'Try it in my copy', 'primary small', () => { copy.ask = { type: 'try' }; renderCopy(); }, lock));
-      if (S.newest && !S.refused && !t.archived) actions.appendChild(copyButton('newest', 'Get newest', 'primary small', () => { copy.ask = { type: 'try', newest: true }; renderCopy(); }, lock));
-      if (['moved', 'trying-this', 'trying-other'].includes(st)) actions.appendChild(copyButton('back', 'Switch back', 'small', () => { copy.ask = { type: 'back' }; renderCopy(); }, lock));
-      if (st === 'mismatch' || st === 'stale') actions.appendChild(copyButton('dismiss', 'Dismiss', 'small', () => copyWrite({ action: 'dismiss', version: S.version }), lock));
-      if (st === 'interrupted') actions.appendChild(copyButton('done', 'Done', 'primary small', () => copyWrite({ action: 'dismiss', version: S.version }), lock));
+      if (tryOk) actions.appendChild(copyButton('try', 'Try it in my copy', 'primary small', () => { copy.ask = { type: 'try', state: st }; renderCopy(); }, lock));
+      if (S.newest && !S.refused && !t.archived && st !== 'error') actions.appendChild(copyButton('newest', 'Get newest', 'primary small', () => { copy.ask = { type: 'try', newest: true, state: st }; renderCopy(); }, lock));
+      if (['moved', 'trying-this', 'trying-other'].includes(st)) actions.appendChild(copyButton('back', 'Switch back', 'small', () => { copy.ask = { type: 'back', version: S.version, state: st }; renderCopy(); }, lock));
+      if (st === 'mismatch' || st === 'stale') actions.appendChild(copyButton('dismiss', 'Dismiss', 'small', () => { copy.ask = { type: 'dismiss', version: S.version, state: st }; renderCopy(); }, lock));
+      if (canFinish(S)) actions.appendChild(copyButton('recover', 'Finish', 'small', () => { copy.ask = { type: 'recover', version: S.version, state: st }; renderCopy(); }, lock));
+      if (['interrupted', 'half', 'unexpected'].includes(st)) actions.appendChild(copyButton('done', 'Done', 'primary small', () => { copy.ask = { type: 'dismiss', version: S.version, state: st }; renderCopy(); }, lock));
       if (actions.children.length) copyEl.appendChild(actions);
     }
     if (S && copy.ask && copy.ask.type !== 'forget') {
       const box = el('div', 'copy-ask'); const a = copy.ask;
       if (a.type === 'try') {
         box.appendChild(el('p', '', (a.newest ? 'Update ' : 'Switch ') + t.project + ' on ' + t.machine + (a.newest ? " to this thread's newest merged work?" : " to this thread's work?")));
+        if (['trying-this', 'trying-other', 'moved', 'stale'].includes(S.state)) box.appendChild(el('p', 'dim', 'Anything changed while trying will be backed up first.'));
         box.appendChild(el('p', 'dim', "Close any app using the folder first. This brings in the thread's merged work so far; work agents have not yet merged into the thread is not included."));
-      } else {
+      } else if (a.type === 'back') {
         box.appendChild(el('p', '', 'Switch ' + t.project + ' on ' + t.machine + ' back to what it had before?'));
-        box.appendChild(el('p', 'dim', 'Close any app using the folder first.'));
+        box.appendChild(el('p', 'dim', 'Anything changed while trying will be backed up first. Close any app using the folder first.'));
+      } else {
+        box.appendChild(el('p', '', a.type === 'recover' ? 'Finish recovering your copy?' : 'Mark this switch as done?'));
       }
       const row = el('div', 'actions');
-      row.appendChild(copyButton('confirm', 'Confirm', 'primary small', () => { copy.ask = null; copyWrite(a.type === 'try' ? { action: 'try' } : { action: 'back', version: S.version }); }, lock));
+      row.appendChild(copyButton('confirm', 'Confirm', 'primary small', () => { copy.ask = null; if (a.type === 'try' && thread().archived) { renderCopy(); return; } copyWrite(a.type === 'try' ? { action: 'try' } : { action: a.type, version: a.version }); }, lock));
       row.appendChild(copyButton('cancel', 'Cancel', 'small', () => { copy.ask = null; renderCopy(); }));
       box.appendChild(row); copyEl.appendChild(box);
     }
-    if (S && S.kept && S.kept.length) {
+    if (S && S.state !== 'error' && S.kept && S.kept.length) {
       copyEl.appendChild(el('p', 'copy-kept-title', 'Saved commits'));
       const ul = el('ul', 'copy-kept');
       for (const k of S.kept) {
@@ -774,14 +793,15 @@
         info.appendChild(el('span', '', k.label));
         const flags = [k.at ? new Date(k.at).toLocaleDateString() : '', k.ref, k.missing ? 'missing' : '', k.old_identity ? 'in the copy that used to be here' : ''].filter(Boolean).join(' · ');
         info.appendChild(el('span', 'dim copy-kept-meta', flags));
+        if (k.files && k.files.length) info.appendChild(plural(k.files, k.files_count || k.files.length));
         li.appendChild(info);
         if (copy.ask && copy.ask.type === 'forget' && copy.ask.ref === k.ref) {
           const row = el('div', 'actions');
           row.appendChild(el('span', 'dim', 'Delete this saved commit?'));
-          row.appendChild(copyButton('confirm-delete:' + k.ref, 'Confirm delete', 'danger small', () => { copy.ask = null; copyWrite({ action: 'forget', version: S.version, kept: k.ref }); }, lock));
+          row.appendChild(copyButton('confirm-delete:' + k.ref, 'Confirm delete', 'danger small', () => { const version = copy.ask.version; copy.ask = null; copyWrite({ action: 'forget', version, kept: k.ref }); }, lock));
           row.appendChild(copyButton('cancel-delete:' + k.ref, 'Cancel', 'small', () => { copy.ask = null; renderCopy(); }));
           li.appendChild(row);
-        } else li.appendChild(copyButton('delete:' + k.ref, 'Delete', 'danger small', () => { copy.ask = { type: 'forget', ref: k.ref }; renderCopy(); }, lock));
+        } else li.appendChild(copyButton('delete:' + k.ref, 'Delete', 'danger small', () => { copy.ask = { type: 'forget', ref: k.ref, version: S.version, state: S.state }; renderCopy(); }, lock));
         ul.appendChild(li);
       }
       copyEl.appendChild(ul);
@@ -805,9 +825,9 @@
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.error || out.detail || 'http ' + res.status);
       if (seq === copy.seq) { copy.status = out; if (!quiet || copy.errorFrom === 'load') { copy.error = ''; copy.errorFrom = ''; } }
-    } catch (e) { if (seq === copy.seq) { copy.error = copyErrorText(e); copy.errorFrom = 'load'; } }
+    } catch (e) { if (seq === copy.seq && (!quiet || !copy.error) ) { copy.error = copyErrorText(e); copy.errorFrom = 'load'; } }
     finally { if (seq === copy.seq) copy.loading = false; renderCopy(); }
-    copySchedule();
+    if (seq === copy.seq) copySchedule();
   }
   function copyFresh() { if (data && isMulti(thread())) return; if (copy.started && !copy.loading && !copy.sending && !copy.timer) copyLoad(true); }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data) copyFresh(); });
@@ -820,11 +840,13 @@
   }
   async function copyWrite(body) {
     if (copy.sending) return;
+    ++copy.seq; copy.loading = false;
     copy.sending = true; copy.touched = true; copy.error = ''; copy.ask = null; renderCopy();
     let reread = false;
     try {
       const res = await fetch(T + '/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      const out = await res.json().catch(() => ({}));
+      let out;
+      try { out = await res.json(); } catch (_) { throw new TypeError('Invalid response'); }
       if (!res.ok) throw new Error(out.error || out.detail || 'http ' + res.status);
       copyTake(out.status);
       if (out.accepted === false) { copy.error = out.reason || 'That did not work.'; copy.errorFrom = 'write'; reread = true; }

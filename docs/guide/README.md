@@ -5,6 +5,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 ## Threads
 
 - [What is a thread?](threads.md#what-is-a-thread)
+- [How do I try a thread in my own copy?](threads.md#how-do-i-try-a-thread-in-my-own-copy)
 - [What does Send now do?](threads.md#what-does-send-now-do)
 - [Can I take back a queued message?](threads.md#can-i-take-back-a-queued-message)
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
