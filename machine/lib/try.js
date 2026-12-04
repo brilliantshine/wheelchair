@@ -311,6 +311,27 @@ class TryService {
     } finally { if (!retained) this.release(folder); }
   }
   listFields(entries) { const files = entries.map(entry => entry.path); return { files: files.slice(0, 50), files_count: files.length }; }
+  async restoreBlob(folder, file, saved) {
+    const abs = path.join(folder, file);
+    if (saved.mode === '120000') {
+      const target = await new Promise((resolve, reject) => {
+        const child = spawn(this.gitExecutable, ['-C', folder, 'cat-file', 'blob', saved.sha], { env: { ...process.env, LC_ALL: 'C' }, stdio: ['ignore', 'pipe', 'ignore'] });
+        const chunks = []; child.stdout.on('data', b => chunks.push(b)); child.on('error', reject);
+        child.on('close', code => code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error('Git could not read backup blob.')));
+      });
+      try { await fsp.symlink(target, abs); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+      return;
+    }
+    let handle;
+    try { handle = await fsp.open(abs, 'wx', saved.mode === '100755' ? 0o755 : 0o644); }
+    catch (error) { if (error.code === 'EEXIST') return; throw error; }
+    try {
+      await new Promise((resolve, reject) => {
+        const child = spawn(this.gitExecutable, ['-C', folder, 'cat-file', 'blob', saved.sha], { env: { ...process.env, LC_ALL: 'C' }, stdio: ['ignore', handle.fd, 'ignore'] });
+        child.on('error', reject); child.on('close', code => code === 0 ? resolve() : reject(new Error('Git could not read backup blob.')));
+      });
+    } finally { await handle.close(); }
+  }
   async backupAndClear(folder, record, threadId, protectedSet, label, expectedHead) {
     const moved = () => ({ outcome: 'refused', reason: 'Your copy moved while backing up files.' });
     const safe = entries => ({ outcome: 'refused', reason: "These changes can't be backed up safely", ...this.listFields(entries) });
@@ -392,23 +413,16 @@ class TryService {
           if (!await checkHead()) return { ...moved(), backedUp: keptEntry };
           if (JSON.stringify(await inspect(file)) !== JSON.stringify(snapshots.get(file))) continue;
           if (await command(['ls-files', '-s', '-z', '--', `:(literal)${file}`]) !== indexEntries.get(file)) continue;
+          if (!await checkHead()) return { ...moved(), backedUp: keptEntry };
           if (headFiles.has(file) || indexEntries.get(file)) {
             const saved = snapshots.get(file);
-            const savedBytes = saved?.mode === '120000' ? await fsp.readlink(path.join(folder, file), { encoding: 'buffer' }) : saved ? await fsp.readFile(path.join(folder, file)) : null;
-            if (JSON.stringify(await inspect(file)) !== JSON.stringify(saved)) continue;
-            if (!await checkHead()) return { ...moved(), backedUp: keptEntry };
             let spawned = Promise.resolve();
             const args = headFiles.has(file) ? ['restore', '--source=HEAD', '--staged', '--worktree', '--', `:(literal)${file}`] : ['rm', '-f', '--', `:(literal)${file}`];
             const result = await this.runGit(folder, args, this.switchTimeout, pid => { record.clearing = { pgid: pid, pgid_start: readProcStart(pid), started_at: Date.now() }; spawned = this.write(folder, record); });
             await spawned; record.clearing = null; await this.write(folder, record);
             if (result.code !== 0) {
               restoreFailed = true;
-              if (saved) {
-                try {
-                  if (saved.mode === '120000') await fsp.symlink(savedBytes, path.join(folder, file));
-                  else await fsp.writeFile(path.join(folder, file), savedBytes, { flag: 'wx', mode: saved.mode === '100755' ? 0o755 : 0o644 });
-                } catch (error) { if (error.code !== 'EEXIST') throw error; }
-              }
+              if (saved) await this.restoreBlob(folder, file, saved);
             }
           } else await fsp.unlink(path.join(folder, file)).catch(error => { if (error.code !== 'ENOENT') throw error; });
         }
