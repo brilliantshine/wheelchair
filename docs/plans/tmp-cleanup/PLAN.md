@@ -548,3 +548,4 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 - 2026-12-04 — Choice: T4, verifier prompt: use the existing service launch fixture in service.test.js.
 - 2026-12-04 — Choice: T4, guide: include the live Claude output exception in the cleanup answer.
 - 2026-12-04 — T4 accepted (band: self): reran all five targeted commands on the final candidate. Checked 27 guide reference changes against their baseline source text.
+- 2026-12-04 — T5 accepted (band: self): initialized cleanup in the two isolated Kimi launch fixtures. The Kimi and connector reruns passed all 35 and 9 tests respectively.
