@@ -27,6 +27,7 @@ None.
 | 4 | Show queued assistant card presses as status bubbles. | The existing queue controls apply to user messages. Card presses have already been recorded and follow their existing delivery rules. | defaulted |
 | 5 | Use the thread page’s import cutoff for the shared conversation read and keep the project lead’s existing scope and redaction rules. | Both roles should see the same history boundary as the user. | defaulted |
 | 6 | Apply the import cutoff only for the personal assistant. This supersedes Decision 5. | The confirmed fix concerns the personal assistant’s view of imported chats. | review-round-1 |
+| 7 | Use the most recent activity time within a folded peer line for marking and detecting unread activity. | Several messages can share a line whose position is set by the first message. | review-round-1 |
 
 ## Spec
 
@@ -44,6 +45,8 @@ Filter the personal assistant’s `thread` action `recent` transcript at the sam
 
 New tool steps and peer activity in the personal assistant conversation light its floating button’s unread dot using the existing seen timestamp. The dot clears when that conversation is viewed in the pop-up or on its thread page. Already seen items and the user’s own messages do not light it. Continue to include assistant replies, context and cards. On pages that offer a project lead and a personal assistant, track the selected conversation separately and preserve the project lead’s activity rules.
 
+Carry the latest activity timestamp on folded peer items from the hub alongside their first-entry `at`, which continues to determine position. Use that timestamp for the personal assistant’s unread and mark-seen calculations in both views, falling back to `at` when absent. Exercise a second event within an already-seen folded line, verify that the line stays in place and the dot relights, and verify that both views clear the dot.
+
 ### Mockups
 
 Original agreed references are under `docs/plans/personal-assistant/graphs/`. Measure the normal empty composer and closed button at these viewport sizes. Preserve responsive sizing at narrower widths, multiline composer growth, focus and keyboard access, and the phone button’s existing placement around the composer and jump-to-latest button.
@@ -54,17 +57,17 @@ Original agreed references are under `docs/plans/personal-assistant/graphs/`. Me
 | `mockup-threads-{phone,desktop}.html` | Pinned assistant row with an open Needs you item | 390 × 844 / 1280 × 800 |
 | `mockup-closed-{phone,desktop}.html` | Closed personal assistant pop-up | 390 × 844 / 1280 × 800 |
 
-- **Composer and list control.** Match the reference’s roughly 58 CSS px empty composer on phone and desktop. Hide the desktop thread-list collapse control on the personal assistant page and keep the desktop list visible there even when it was collapsed on another thread page. Leave the saved preference available to those other pages.
+- **Composer and list control.** Match the reference’s roughly 58 CSS px empty `.composer-box` on phone and desktop. Reduce padding as needed while keeping the phone send and text controls at least 44 CSS px tall. Hide the desktop thread-list collapse control on the personal assistant page and keep the desktop list visible there even when it was collapsed on another thread page. Respect the saved preference when returning to those other pages. Update the existing `app-ui.spec.js` regression to cover the assistant’s visible list with the collapsed preference set and retain the project lead’s collapse and reload checks.
 - **Pinned row.** Show a blue dot next to the amber Needs you badge on the assistant row. Keep the badge’s count and existing behavior.
 - **Closed button.** Match the reference’s roughly 129 CSS px width for the default personal assistant button at both reference sizes. Let the content size naturally when needed and preserve the current positioning rules.
 - **Desktop conversation.** Aim for a 772 CSS px maximum content width inside the 820 CSS px outer wrapper and a 14 CSS px gap between entries at the desktop breakpoint. Keep the phone conversation’s current spacing.
 
-Scope visuals to the personal assistant surfaces, including on screens shared with ordinary threads and project leads. Test the reference sizes and a regular thread or project lead where a shared rule is affected. Run geometry checks in Chromium and Firefox.
+Scope visuals using the personal assistant identity. The existing `body.assistant-thread` class also covers project leads, so use a personal-assistant-specific selector for the new thread styles. Test the reference sizes and a regular thread or project lead where a shared rule is affected. Run geometry checks in Chromium and Firefox.
 
 ### Validation
 
 - Hub read and press regressions: `node --test viewer/test/assistant.test.js viewer/test/project-lead.test.js`.
-- Pending bubble, unread activity, row state, and desktop and phone geometry: `npm --prefix viewer run test:browser -- app-assistant.spec.js app-assistant-phone.spec.js app-assistant-popup.spec.js app-threads.spec.js`. Any spec that gains geometry or touch checks belongs in `viewer/test/firefox-specs.js`.
+- Pending bubble, unread activity, row state, and desktop and phone geometry: `npm --prefix viewer run test:browser -- app-assistant.spec.js app-assistant-phone.spec.js app-assistant-popup.spec.js app-threads.spec.js app-ui.spec.js`. Any spec that gains geometry or touch checks belongs in `viewer/test/firefox-specs.js`.
 - Update the assistant user guide and its index entry for finding queued card presses and recognizing unread activity. Follow `CONTRIBUTING.md` for the guide’s source references.
 
 ## Accepted Risks
@@ -88,6 +91,9 @@ Scope visuals to the personal assistant surfaces, including on screens shared wi
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | minor | The shared import cutoff also changes the project lead’s history. | upheld | Scope the filter to the personal assistant caller. |
+| Mechanics | blocking | List collapse on the personal assistant conflicts with an existing browser test, and the shared class also applies to project leads. | upheld | Scope styles by personal assistant identity and update the assistant assertion while retaining the project lead test. |
+| Mechanics | major | New activity folded into an already-seen peer line retains the first event’s timestamp. | upheld | Carry the latest timestamp for unread and seen calculations in both assistant views. |
+| Mechanics | minor | The composer dimension could be applied to the outer wrapper or by reducing phone touch targets. | upheld | Measure `.composer-box` and retain the 44 px phone controls. |
 
 ## Prior Work
 
