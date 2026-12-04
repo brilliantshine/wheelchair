@@ -35,6 +35,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D8 | When a taken-back message had attached files, restore them as removable chips in the thread composer input bar and reuse their already-uploaded paths on resend without re-uploading | Avoids making the user re-pick and re-upload files just to fix a typo. | user |
 | D9 | Clear `submit_id` when the machine rejects a submit with 409 `session is compacting`; refuse take-back with 409 whenever a queued entry still carries `submit_id` | A 409 compacting rejection happens before tmux is touched, so the message is confirmed undelivered. Any other failed submit may have already reached the machine, so refusing take-back prevents falsely claiming a possibly-delivered message was cancelled. | defaulted |
 | D10 | Refine D9: only clear `submit_id` on a definitively pre-delivery error (409 `session is compacting` or `ECONNREFUSED`) when the entry had no `submit_id` before this attempt; preserve `submit_id` from any earlier uncertain attempt. Also exclude `[wc:assistant]` messages from take-back, keep aside `(from aside …)` suffixes intact, and persist restored uploaded-file chips across page reloads. | Fixes Round 1 findings on earlier-attempt uncertainty, assistant-forwarded messages, aside text, and reload survival of restored chips. | review-round-1 |
+| D11 | Keep `thread.taken_back` text-free (`{ id, at, taken_back_at }`) and recover lost responses via client-side `pendingRecoveries` across subsequent polls; merge cross-tab drafts and restored attachment chips against current `localStorage`; scan all lead queues in both UIs and `chatSig`; show take-back notices inline above the composer instead of the poll-cleared top error banner. | Fixes Round 2 findings on lost-response recovery, cross-tab draft/chip overwrites, notice visibility, queue/signature alignment, and not persisting withdrawn text on the hub. | review-round-2 |
 
 ## Spec
 
@@ -63,8 +64,8 @@ Files: `viewer/app/sessions.js`, `viewer/app/hub.js`, `viewer/app/routes.js`, `v
    - If not found in any lead session, throw `appError(404, 'message is no longer queued')`.
    - If the matched entry has `submit_id`, throw `appError(409, 'this message may already have been sent to the lead')`.
    - Remove the entry (`const [removed] = lead.queue.splice(index, 1)`), sync `thread.queues ||= {}; thread.queues[lead.name] = lead.queue;`.
-   - Record the take-back for cross-tab reconciliation and lost-response recovery:
-     `thread.taken_back = [...(thread.taken_back || []), { id: removed.id || null, at: removed.at, text: removed.text, taken_back_at: new Date().toISOString() }].slice(-50)`.
+   - Record the take-back for cross-tab reconciliation and lost-response recovery (without storing the withdrawn message text on the hub):
+     `thread.taken_back = [...(thread.taken_back || []), { id: removed.id || null, at: removed.at, taken_back_at: new Date().toISOString() }].slice(-50)`.
    - Save `thread` (`await hub.save(thread)`) and return `{ taken_back: true, text: removed.text }`.
    - Do not modify `thread.user_at` or `thread.sent`.
 5. **Hub wrapper, HTTP route, and API contract:**
@@ -73,14 +74,17 @@ Files: `viewer/app/sessions.js`, `viewer/app/hub.js`, `viewer/app/routes.js`, `v
    - In `viewer/app/chat.js`, include `taken_back: thread.taken_back || []` in the chat payload returned to the browser.
    - Update `viewer/app/API.md`: document `taken_back` on `GET /threads/:id/chat`, `{ queued: true, id, at }` on `POST /threads/:id/messages`, and add `POST /threads/:id/take-back`.
 
-### 2. Thread page UI (`viewer/pages/thread.js`, `viewer/pages/thread.css`)
+### 2. Thread page UI (`viewer/pages/thread.html`, `viewer/pages/thread.js`, `viewer/pages/thread.css`)
 
 1. **HTTP status propagation in `post()`:**
    - In `post(path, body)` (`viewer/pages/thread.js`), attach `err.status = res.status` to the thrown `Error` so callers can distinguish 404, 409, and transport/network errors (`err.status === undefined`).
-2. **Queued lead entries, pending, and cross-tab reconciliation:**
-   - Collect queued user entries across lead sessions: if a live lead exists, read its queue; otherwise collect entries from all ended lead sessions' queues in session order (matching `chat.js` and `takeBack`). Filter to `source === 'user'` (keeping `[wc:assistant]` bubbles visible as queued bubbles as today, but marking `canTakeBack = !thread().archived && !/^\[wc:assistant\](?:\s|$)/.test(String(q.text || ''))`).
+2. **Queued lead entries, pending, `chatSig`, and cross-tab reconciliation:**
+   - Collect queued user entries across **all** lead sessions (`leads()` — live leads first, then ended leads in session order, matching `sessions.takeBack`) so any queued user message the hub can take back is also shown in the UI. Filter to `source === 'user'` (keeping `[wc:assistant]` bubbles visible as queued bubbles as today, but marking `canTakeBack = !thread().archived && !/^\[wc:assistant\](?:\s|$)/.test(String(q.text || ''))`).
+   - Update the outer `chatSig` in `render()` (`viewer/pages/thread.js:2416`) to include all lead sessions' queues (`leads().map((s) => [s.name, s.queue])`) and `takingBack`, so queue changes on older ended leads or take-back state transitions always trigger `renderChat()`.
    - When `sendAsUser(text)` posts to `POST /threads/:id/messages`, store `{ text, seen, id: out && out.id || null, at: out && out.at || null }` in `pending`.
-   - On every poll (before pairing `pending` with `waiting`), drop any `!p.sent` entry from `pending` whose `p.id` matches an entry in `data.taken_back || []` (`tb.id && tb.id === p.id`). Do not use browser-vs-hub timestamp comparison.
+   - On every successful `fetchChat()` / poll (before pairing `pending` with `waiting`):
+     - Reconcile `pendingRecoveries` (see §2.4 below) against `data.taken_back || []` and the current `waiting` list.
+     - Drop any `!p.sent` entry from `pending` whose `p.id` matches an entry in `data.taken_back || []` (`tb.id && tb.id === p.id`). Do not use browser-vs-hub timestamp comparison.
    - When pairing `pending` with `waiting`, match by `id` first when both have `id`, falling back to `text` as today.
    - In `sendNow(at)` (`viewer/pages/thread.js`), match `pending` by `item.id` first (`p => !p.sent && item.id && p.id === item.id`), falling back to `p => !p.sent && p.text === item.text`.
 3. **Queued bubble action buttons:**
@@ -92,64 +96,77 @@ Files: `viewer/app/sessions.js`, `viewer/app/hub.js`, `viewer/app/routes.js`, `v
      - Wrap any shown action buttons (**Send now**, **Take back**) in a `.bubble-actions` flex container (`display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px;`) so they sit side by side on desktop and wrap cleanly on phone screens.
      - While `takingBack[key]` is true, **Take back** shows `"Taking back…"` and both **Take back** and **Send now** on that bubble are disabled. While `sendingNow[at]` is true, both **Send now** and **Take back** on that bubble are disabled.
      - Include `Boolean(key && takingBack[key])`, `Boolean(p.queued && p.queued.submit_id)`, and `canTakeBack` in the `add(pkey, ...)` signature.
-4. **Take-back click behavior, lost-response recovery, and notice persistence:**
-   - Maintain a local `restoredTakeBacks = new Set()` (keyed by `id || at`) so a restored message is never restored twice.
+4. **Take-back click behavior, lost-response recovery, and inline composer notice:**
+   - Add an inline `#take-back-note` element directly above `#composer` in `viewer/pages/thread.html` (styled in `thread.css` with a dismiss `×` button, `role="status"`). Manage it via `showTakeBackNote(msg)` — independent of `showError()`, so background `poll()` never clears it. Clear it automatically when the user types in `msgEl`, submits the composer, clicks Take back on another message, or clicks its dismiss button.
+   - Track `lastSyncedDraft` (initialized to `readDraft()` on load, updated in `writeDraft()` and on `window` `storage` events for `draftKey`).
+   - Maintain `restoredTakeBacks = new Set()` (keyed by `id || at`) so a message is never restored twice, and `pendingRecoveries = new Map()` (keyed by `key = q.id || q.at`, storing `{ id: q.id || null, at: q.at, text: q.text, settled: false }`).
    - Define `restoreTakenBack(rawText, key)`:
      - If `key && restoredTakeBacks.has(key)` return; if `key` add it to `restoredTakeBacks`.
-     - Parse `rawText` with `splitAttached(rawText)` into `{ text, files }`.
-     - Read the current draft from `msgEl.value || readDraft()` (so a draft saved in another tab is preserved if this tab's input was empty).
-     - If current draft `.trim()` is empty: set `nextDraft = text`. Else if `text` is non-empty: set `nextDraft = currentDraft.replace(/\s+$/, '') + '\n\n' + text`. Else keep `currentDraft`.
-     - Set `msgEl.value = nextDraft`, call `sizeMsg()`, and `writeDraft(nextDraft)`.
-     - If `!special(thread()) && files.length`, append each `path` as `{ uploaded: true, path, file, name }` (deduplicated by `path`) to `attachments`, persist restored attachment items to `localStorage` (`wc-draft-files:thread:<id>`), and call `renderAttachments()`.
+     - If `!special(thread())`, parse `rawText` with `splitAttached(rawText)` into `{ text, files }`; on special threads (which have no attachment bar), keep `{ text: rawText, files: [] }` without stripping `[attached: …]` lines.
+     - Preserve the latest cross-tab saved draft without losing local edits: let `saved = readDraft()`, `local = msgEl.value`. If `local === lastSyncedDraft`, start from `baseDraft = saved`. Else if `saved.trim() && saved !== lastSyncedDraft && saved !== local`, combine `baseDraft = saved.replace(/\s+$/, '') + '\n\n' + local`. Else `baseDraft = local`.
+     - If `baseDraft.trim()` is empty: set `nextDraft = text`. Else if `text` is non-empty: set `nextDraft = baseDraft.replace(/\s+$/, '') + '\n\n' + text`. Else keep `baseDraft`.
+     - Set `msgEl.value = nextDraft`, call `sizeMsg()`, and `writeDraft(nextDraft)` (which updates `lastSyncedDraft = nextDraft`).
+     - If `!special(thread()) && files.length`, append each `path` as `{ uploaded: true, path, file, name }` (deduplicated by `path`) to `attachments`, merge-write those restored items into `localStorage` (`wc-draft-files:thread:<id>` — reading the current stored array first and merging by `path` so another tab's restored chips are never overwritten), and call `renderAttachments()`.
      - Focus `msgEl` if `!msgEl.disabled`.
+   - Reconciling `pendingRecoveries` on every successful `fetchChat()` (using the freshly fetched `data`):
+     - For each `[key, rec]` in `pendingRecoveries`:
+       - Match `tb` in `data.taken_back || []` by `rec.id ? tb.id === rec.id : tb.at === rec.at`.
+       - If `tb` is found: delete `key` from `pendingRecoveries`, remove the matching unsent entry from `pending`, call `restoreTakenBack(rec.text, key)`, and clear `showTakeBackNote('')`.
+       - Else if `rec.settled` (the POST has finished and this poll succeeded after it): delete `key` from `pendingRecoveries` (if still in `waiting`, the POST never ran; if absent from both `waiting` and `taken_back`, it was delivered).
    - In `takeBack(q)`:
-     - Set `takingBack[key] = true`, `sigs.chat = null`, `render()`.
-     - Track `let notice = '';`.
+     - Clear `showTakeBackNote('')`, set `takingBack[key] = true`, `sigs.chat = null`, `render()`.
+     - Track `let errStatus = undefined, errMsg = '', succeeded = false;`.
      - Call `POST /threads/:id/take-back` with `{ ...(q.id ? { id: q.id } : {}), at: q.at }`.
-     - On success (`out && out.taken_back`):
-       - Remove the matching unsent entry from `pending` (by `q.id` if present, else first `!p.sent && p.text === q.text`).
-       - Call `restoreTakenBack(out.text, key)`.
+     - If `out && out.taken_back`:
+       - `succeeded = true`; remove matching unsent entry from `pending` (by `q.id` if present, else first `!p.sent && p.text === q.text`); call `restoreTakenBack(out.text || q.text, key)`.
+     - Else (e.g., 200 with truncated/empty body swallowed as `{}`):
+       - Register `pendingRecoveries.set(key, { id: q.id || null, at: q.at, text: q.text, settled: false })`.
      - On error `e`:
        - Remember `errStatus = e.status`, `errMsg = e.message`.
-       - Do not set the final notice until after `poll()` below.
+       - If `errStatus === undefined` (network drop / lost response): register `pendingRecoveries.set(key, { id: q.id || null, at: q.at, text: q.text, settled: false })`.
      - In `finally`:
-       - `delete takingBack[key]; sigs.chat = null; await poll();`
-       - After `poll()`, check `const matched = (data && data.taken_back || []).find(tb => q.id ? tb.id === q.id : tb.at === q.at && tb.text === q.text);`:
-         - If the POST failed with no HTTP status (lost response / network drop) AND `matched` is present: remove matching `pending` entry, call `restoreTakenBack(matched.text, key)`, and clear error (`showError('')`).
-         - Else if `errStatus === 404`: set `notice = matched ? 'That message was already taken back.' : 'That message was already sent to the lead.'` and call `showError(notice)` *after* `poll()` so `poll()` does not clear it.
-         - Else if an error occurred: call `showError('Could not take it back: ' + errMsg)` *after* `poll()`.
+       - `delete takingBack[key];`
+       - If `pendingRecoveries.has(key)`: mark `pendingRecoveries.get(key).settled = true`.
+       - `sigs.chat = null; const refreshed = await poll(true);` (using `force = true` so an in-flight poll never skips the post-action refresh).
+       - If `!succeeded && !restoredTakeBacks.has(key)`:
+         - If `errStatus === 404`: check `const matched = (data && data.taken_back || []).some(tb => q.id ? tb.id === q.id : tb.at === q.at);` and call `showTakeBackNote(matched ? 'That message was already taken back.' : 'That message was already sent to the lead.')`.
+         - Else if `errStatus !== undefined`: call `showTakeBackNote('Could not take it back: ' + errMsg)`.
+         - Else if `!refreshed`: keep the entry in `pendingRecoveries` so the next successful poll restores the draft if the hub committed it, and call `showTakeBackNote('Connection dropped while taking back — checking status…')`.
+         - Else if `errMsg`: call `showTakeBackNote('Could not take it back: ' + errMsg)`.
        - Call `render()`.
 5. **Coordinating composer submit with take-back and persisting restored attachment chips:**
    - In `composerEl` `submit` (`viewer/pages/thread.js:2580`), only clear `msgEl.value` when `msgEl.value === rawDraft` (so if the user took back a message while another message was uploading/sending, the restored text in `msgEl.value` is preserved).
    - Persist restored `{ uploaded: true, path, file, name }` entries in `localStorage` under `wc-draft-files:thread:<id>`:
      - On thread load (when `!special(thread()) && !thread().archived`), load valid entries from that key into `attachments` and call `renderAttachments()`.
-     - Update that key whenever a restored chip is added, removed via `×`, or submitted (removing submitted entries and clearing the key when none remain).
+     - Every write to `wc-draft-files:thread:<id>` merges against the current value in `localStorage`: adding restored chips reads current storage and unions by `path`; removing a chip via `×` or submitting uploaded chips reads current storage and filters out only the removed/submitted `path`s (removing the key when empty). This ensures two open tabs never overwrite each other's restored chips on reload.
    - In `renderAttachments()`: for an `uploaded` item, render `.attachment-chip` with `<img class="attachment-thumb">` loaded from `T + '/files/' + encodeURIComponent(item.file)` when `/^[0-9]+-[A-Za-z0-9._-]+$/.test(item.file) && /\.(png|jpe?g|gif|webp)$/i.test(item.file) && !thread().archived`, the filename label `item.name`, and the `×` remove button (`aria-label: 'Remove ' + item.name`).
    - In `composerEl` `submit`: for each item in `sending`, if `item.uploaded`, push `item.path` directly into `paths` without calling `POST /uploads`; otherwise upload the `File` as today.
 
 ### 3. Assistant & project-lead pop-up UI (`viewer/pages/assistant-popup.js`, `viewer/pages/assistant-popup.css`)
 
-1. **HTTP status propagation in `post()`:**
+1. **HTTP status propagation in `post()` and forced refresh in `poll()`:**
    - Attach `err.status = res.status` to errors thrown by `post()` in `viewer/pages/assistant-popup.js`.
+   - Support `poll(which, force = false)` using a per-conversation `c.pollInFlight` promise (matching `thread.js`'s `poll(true)`), returning `true` when the fetch succeeds and `false` otherwise, so post-action refreshes are never skipped by an already-running poll.
 2. **Queued message rendering:**
    - In `draw(c)`, read sessions from `d.thread && d.thread.sessions` (NOT `d.sessions`).
-   - Collect queued user entries across lead sessions the same way as `thread.js` (live lead if any, else all ended lead sessions in order), filtering to `source === 'user'`.
+   - Collect queued user entries across **all** lead sessions (live leads first, then ended leads in session order, matching `sessions.takeBack` and `thread.js`), filtering to `source === 'user'`.
    - Store `{ text, seen, id: out && out.id || null, at: out && out.at || null }` when pushing to `c.pending` on submit.
    - Filter `c.pending` against `d.taken_back || []` by `id` (`p.id && tb.id === p.id`) as well as `humanCounts`.
    - Pair `c.pending` with `waiting` (by `id` first, else `text`), and render unmatched `c.pending` as plain pending bubbles and each `waiting` entry as a `.wc-asst-human.wc-asst-pending` bubble with a `queued` tag (`.wc-asst-queued-tag`) and:
      - When `!d.thread.archived && !/^\[wc:assistant\](?:\s|$)/.test(String(q.text || '')) && !q.submit_id`: a **Take back** button (`.wc-asst-take-back`, disabled and labelled `"Taking back…"` while in flight).
      - When `!d.thread.archived && !/^\[wc:assistant\](?:\s|$)/.test(String(q.text || '')) && q.submit_id`: a muted `"may already be sent"` tag.
-3. **Take-back click behavior:**
-   - Track in-flight state per conversation (`c.takingBack = {}`, keyed by `q.id || q.at`) and `c.restoredTakeBacks = new Set()`.
-   - Helper `restoreTakenBack(c, rawText, key)`: guarded by `c.restoredTakeBacks`, merges `rawText` into the current draft (`(c === cur ? input.value : c.draft) || getDraft(c)`), appending after `\n\n` if non-empty, updates `c.draft` and `setDraft(c, c.draft)`, and if `c === cur`, sets `input.value = c.draft` and focuses `input`.
-   - Call `POST <threadApi(c)>/take-back` with `{ ...(q.id ? { id: q.id } : {}), at: q.at }`.
-   - Apply the same lost-response recovery and post-`poll(c)` 404/error notice logic as `thread.js` (`'That message was already taken back.'` vs `'That message was already sent.'` vs `'Could not take it back: ' + errMsg`), setting `showError(c, ...)` *after* `await poll(c)` so the refresh does not wipe the notice.
+3. **Take-back click behavior, cross-tab draft safety, lost-response recovery, and inline notice:**
+   - Track per conversation: `c.takingBack = {}` (keyed by `q.id || q.at`), `c.restoredTakeBacks = new Set()`, `c.pendingRecoveries = new Map()`, `c.lastSyncedDraft` (initialized from `getDraft(c)`, updated in `setDraft(c, ...)`), and `c.takeBackNote = ''`.
+   - Render `c.takeBackNote` in an inline notice bar directly above the pop-up input form (`.wc-asst-take-back-note`, with a dismiss `×` button, independent of `poll()`'s `showError(c, '')`), cleared automatically when the user types in `input`, sends a message, clicks Take back again, or dismisses it.
+   - Helper `restoreTakenBack(c, rawText, key)`: guarded by `c.restoredTakeBacks`, merges `rawText` safely against `saved = getDraft(c)` and `local = (c === cur ? input.value : c.draft)` using `c.lastSyncedDraft` (same rule as `thread.js`: if `local === c.lastSyncedDraft`, use `saved`; else if `saved.trim() && saved !== c.lastSyncedDraft && saved !== local`, combine `saved` + `\n\n` + `local`; else `local`), appends `rawText` after `\n\n` if non-empty, updates `c.draft`, `c.lastSyncedDraft`, and `setDraft(c, c.draft)`, and if `c === cur`, sets `input.value = c.draft` and focuses `input`.
+   - Reconcile `c.pendingRecoveries` on every successful `poll(c)` against `c.data.taken_back || []` using the exact same rules as `thread.js` (restoring `rec.text` on match and clearing `c.takeBackNote`).
+   - Call `POST <threadApi(c)>/take-back` with `{ ...(q.id ? { id: q.id } : {}), at: q.at }`, handle `out && out.taken_back`, lost/truncated responses via `c.pendingRecoveries`, and post-`await poll(c, true)` inline notices (`'That message was already taken back.'` vs `'That message was already sent.'` vs `'Could not take it back: ' + errMsg`).
 4. **Styling (`viewer/pages/assistant-popup.css`):**
-   - Style `.wc-asst-pending`, `.wc-asst-queued-tag`, and `.wc-asst-take-back` to match the pop-up's existing bubble and button styling.
+   - Style `.wc-asst-pending`, `.wc-asst-queued-tag`, `.wc-asst-take-back`, and `.wc-asst-take-back-note` to match the pop-up's existing bubble and button styling.
 
 ### 4. User guide (`docs/guide/threads.md`, `docs/guide/README.md`)
 
-- Add a `### Can I take back a queued message?` section to `docs/guide/threads.md` (right after `What does Send now do?`) explaining in plain words: tapping **Take back** on a queued message in a thread or the assistant/project-lead pop-up removes it from the queue and puts its text (and any attached files) back into the input box; if it was already delivered, the app tells you. Include accurate `Source:` file:line references.
+- Add a `### Can I take back a queued message?` section to `docs/guide/threads.md` (right after `What does Send now do?`) explaining in plain words: tapping **Take back** on a queued message removes it from the queue and puts its text back into the input box — on the thread page, any attached files also come back as removable chips (the assistant/project-lead pop-up puts the text back into its input box); if the message was already delivered, the app tells you. Include accurate `Source:` file:line references.
 - Add the matching link in `docs/guide/README.md` under `## Threads`.
 
 ### 5. Non-goals
@@ -164,6 +181,7 @@ Targeted checks covering every part of this Spec:
 
 - `node --test viewer/test/app-hub.test.js`
 - `node --test viewer/test/project-lead.test.js` (update the existing `/messages` response assertion at `:337` to verify `{ queued: true, id, at }` as well as adding project-lead take-back tests)
+- `node --test machine/test/name-guard.test.js`
 - `npm --prefix viewer run test:browser -- test/app-take-back.spec.js --project=chromium`
 - `npm --prefix viewer run test:browser -- test/app-send-now.spec.js --project=chromium`
 
@@ -213,6 +231,8 @@ Targeted checks covering every part of this Spec:
 
 ### Round 2 — 2026-12-03
 
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 1:**
 - Excluded `[wc:assistant]` messages from take-back on hub and both UIs (`isTakeBackableUserEntry`); clarified aside `(from aside …)` text stays intact (Spec §1.2, §2.2, §3.2).
 - Refined `submit_id` clearing in `deliver()` to only clear on 409 compacting or `ECONNREFUSED` when `!hadSubmitId`, and show a muted `"may already be sent"` tag when `submit_id` is set (Spec §1.3, §2.3, §3.2, D10).
@@ -223,6 +243,28 @@ Targeted checks covering every part of this Spec:
 - Preserved `msgEl.value` on composer submit when changed mid-upload, merged restored text against `msgEl.value || readDraft()`, and persisted restored uploaded-file chips under `wc-draft-files:thread:<id>` (Spec §2.4, §2.5, §3.3).
 - Fixed targeted Playwright commands to use `npm --prefix viewer run test:browser -- test/<spec> --project=chromium` and added `API.md` + `project-lead.test.js:337` updates (Spec §1.5, §6).
 - Recorded 3 rare-path findings in Accepted Risks (`review-round-1`).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | `thread.taken_back` stores and broadcasts withdrawn message `text` even though the clicking client already holds `q.text` | upheld | Dropped `text` from `thread.taken_back` (storing `{ id, at, taken_back_at }` only); lost-response recovery restores `rec.text` from client-side `pendingRecoveries` (Spec §1.4, §2.4, §3.3, D11). |
+| intent | minor | Hub `takeBack` searches all lead sessions while both UIs only scan ended leads when no live lead exists | upheld | Both UIs now collect queued user entries from all lead sessions (live first, then ended) matching `sessions.takeBack` (Spec §2.2, §3.2). |
+| intent | minor | Guide wording implied attached files come back as chips in the pop-up as well as the thread page | upheld | Clarified Spec §4 guide text to state that attached files return as removable chips on the thread page and text returns to the input box in the pop-up. |
+| intent | minor | On special threads, `splitAttached` stripped `[attached: …]` lines without adding chips | upheld | Specified running `splitAttached` only when `!special(thread())`; special threads restore `rawText` directly (Spec §2.4). |
+| mechanics | major | Lost-response recovery checked only one non-forced poll and `post()` swallowed truncated 200 bodies as `{}` | upheld | Added `pendingRecoveries` reconciled on every successful poll, forced post-action refresh (`poll(true)` in both UIs), and treated `!out.taken_back` as uncertain (Spec §2.2, §2.4, §3.1, §3.3, D11). |
+| mechanics | major | `msgEl.value \|\| readDraft()` in a tab with a nonempty stale draft could overwrite newer text saved by another tab | upheld | Track `lastSyncedDraft` (and `storage` events) in both UIs and preserve newer saved drafts alongside local edits (Spec §2.4, §3.3, D11). |
+| mechanics | major | Two open tabs taking back messages could overwrite each other's restored chips in `wc-draft-files:thread:<id>` | upheld | Merge additions, removals, and submits against current `localStorage` array by `path` (Spec §2.4, §2.5, D11). |
+| mechanics | minor | Outer `chatSig` watched only `leadSession().queue`, missing queue changes on older ended leads | upheld | Updated `chatSig` to watch `leads().map(s => [s.name, s.queue])` and `takingBack` (Spec §2.2). |
+| mechanics | minor | Take-back notice in top `#error` banner was wiped by the next 2s poll and could be scrolled off-screen | upheld | Added inline composer-adjacent take-back notice in both UIs, independent of `poll()`'s `showError('')` (Spec §2.4, §3.3, D11). |
+| mechanics | minor | Validation commands omitted `node --test machine/test/name-guard.test.js` picked by `test-map.json` | upheld | Added `node --test machine/test/name-guard.test.js` to Spec §6. |
+
+### Round 3 — 2026-12-03
+
+**Changed since Round 2:**
+- Dropped `text` from `thread.taken_back` (`{ id, at, taken_back_at }` only) and added client-side `pendingRecoveries` reconciled on every successful poll plus forced post-action `poll(true)` in both `thread.js` and `assistant-popup.js`, handling truncated 200 bodies (`!out.taken_back`) as well as network drops (Spec §1.4, §2.2, §2.4, §3.1, §3.3, D11).
+- Tracked `lastSyncedDraft` (with `storage` sync) in both UIs so restoring a taken-back message never overwrites a newer draft saved in another tab, and merge-wrote `wc-draft-files:thread:<id>` against current `localStorage` on add/remove/submit (Spec §2.4, §2.5, §3.3).
+- Collected queued user entries from all lead sessions (live first, then ended) in both UIs and updated `thread.js` `chatSig` to watch all lead queues and `takingBack` (Spec §2.2, §3.2).
+- Replaced top `#error` take-back notices with an inline composer-adjacent notice in both UIs (`#take-back-note` / `.wc-asst-take-back-note`) independent of `poll()`'s `showError('')` (Spec §2.4, §3.3, §3.4).
+- Skipped `splitAttached` on special threads, clarified guide text for thread page vs pop-up attachments, and added `node --test machine/test/name-guard.test.js` to Validation commands (Spec §2.4, §4, §6).
 
 ## Prior Work
 
@@ -239,3 +281,4 @@ Targeted checks covering every part of this Spec:
 - 2026-12-03: `IDEA.md` confirmed (`mode: thorough`). `PLAN.md` created. Checked `session leads` and found active thread `93f730a52402` ("Take back a queued message", stage `no plan`). Messaged `wc-93f730a52402-lead` and posted overlap card.
 - 2026-12-03: All Open Questions and Watch List settled. Re-checked `session leads` before `ready-for-review`: no new overlaps (`93f730a52402` still `no plan`). Wrote final Spec and set `status: ready-for-review`.
 - 2026-12-03: Triaged Round 1 (17 upheld findings fixed, 3 rare-path findings accepted). Starting Round 2.
+- 2026-12-03: Triaged Round 2 (10 upheld findings fixed). Starting Round 3.
