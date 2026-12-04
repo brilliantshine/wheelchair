@@ -15,11 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: What happens to the message's text when you take it back?
-- **Context:** Removing a queued message from the lead's queue can either discard the text or put it back in the composer input box so you can edit or resend it.
-- **Options:** Put the text back in the input box (preserving any draft already typed), or just drop the message.
-- **Recommendation:** Put the text back in the input box so a quick typo fix is one tap and you never lose what you wrote.
-
 ### Q2: Should taking back also work in the assistant and project-lead pop-up?
 - **Context:** Today the thread page (`viewer/pages/thread.js`) shows queued messages with **Send now**, while the floating pop-up (`viewer/pages/assistant-popup.js`) only shows local pending bubbles and does not render the lead queue.
 - **Options:** Thread page only (including assistant and project-lead full thread pages), or both the thread page and the floating pop-up.
@@ -47,6 +42,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D3 | Assign a unique `id` to each newly enqueued message and accept either `id` or `at` when taking back | Prevents collisions if two messages are queued within the same millisecond while remaining backward-compatible with already-queued entries. | defaulted |
 | D4 | One-tap take back with no confirmation dialog, showing an in-flight state and an inline notice if the message was already delivered | Keeps the phone interaction fast; if delivery won the race, the user sees clearly that it was already sent. | defaulted |
 | D5 | Overlap with 93f730a52402: keep taking back queued messages in this plan (93f730a52402 was not yet planning or editing it — only had an open planning offer) (overlap card 75957586-3afb-4106-8f05-4e23eb0aa1d7) | Collin chose to keep the work in this thread, which already has the map and confirmed IDEA.md. | user |
+| D6 | Taking back a queued message restores its text to the composer input box (if a draft is already in the box, append the taken-back text after a blank line so nothing is lost) and saves the updated draft | Lets users fix typos or reword without losing text. | user |
 
 ## Spec
 
