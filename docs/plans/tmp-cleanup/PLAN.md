@@ -511,7 +511,7 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Implement the three cleanup scopes and safety checks (tricky) | machine/lib/tmp-cleanup.js, machine/test/tmp-cleanup.test.js (unit tests) | Standard / gpt-6.1-terra (high) | wc-94ea48bd3e2a-worker-4 | node --test machine/test/tmp-cleanup.test.js | in_progress |
+| T1 | Implement the three cleanup scopes and safety checks (tricky) | machine/lib/tmp-cleanup.js, machine/test/tmp-cleanup.test.js (unit tests) | Standard / gpt-6.1-terra (high) | wc-94ea48bd3e2a-worker-4 | node --test machine/test/tmp-cleanup.test.js | done |
 | T2 | Add connector temp environment contract (tricky) | connectors/{contract.js,README.md,claude/machine.js} | Light / gpt-6-luna | wc-94ea48bd3e2a-worker | machine connector contract and name guard tests | done |
 | T3 | Share browser worker coordination and update scratch guidance (tricky) | test-support/browser-workers.js, test-support/test/browser-workers.test.js, protocol/app/{verifier,worker,lead,sub-lead,mapper}.md | Standard / gpt-6.1-terra | wc-94ea48bd3e2a-worker-2 | browser-workers and run-dir tests, git diff --check | done |
 | T4 | Integrate periodic cleanup and session launch, exercise the lifecycle, and update guides (tricky) | machine/service.js, machine/AGENTS.md, machine/test/{tmp-cleanup,service,remediation-r5}.test.js, docs/guide/ | Standard | — | PLAN.md validation commands 1, 2 and 5, git diff --check | pending |
@@ -539,3 +539,6 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 - 2026-12-04 — Choice: T3, mapper guidance: place the scratch note next to general command guidance.
 - 2026-12-04 — T3 accepted (band: self): browser-worker and run-dir tests passed 7 and 8 tests respectively. The protocol changes retain the comparison clone and isolated server guidance.
 - 2026-12-04 — T1 attempt 1 returned a candidate with passing unit tests, but the fixtures missed the specified large/deep cases and used synthetic records for the run-dir writer checks. The replacement brief enumerates the checks, requests readable control flow, and raises Standard effort from medium to high.
+- 2026-12-04 — Choice: T1, test-run liveness tests: scope a process.kill mock to a real tracked child to simulate its exited leader and live process group.
+- 2026-12-04 — Choice: T1, ownership tests: scope an lstatSync mock to one fixture file to simulate a foreign UID.
+- 2026-12-04 — T1 accepted (band: self): revised sweeper matches all three §1 scopes. The rerun passed 13 unit tests, including real run-dir metadata, the first-observation grace, and deep and large trees.
