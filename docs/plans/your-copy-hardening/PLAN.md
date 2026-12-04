@@ -1,6 +1,6 @@
 ---
 slug: your-copy-hardening
-status: implementing
+status: verifying
 created: 2026-12-03
 ---
 
@@ -549,7 +549,7 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 | T1c | Implement D2/D3 Finish (`recover`), orphan termination, `dismiss` guards, and full D6 budget (`tricky`) | `machine/lib/try.js`, `machine/test/try.test.js` | standard / gpt-6.1-terra | wc-5003435ae4fd-worker-6 | `bash machine/test/run.sh machine/test/try.test.js && bash machine/test/run.sh machine/test/name-guard.test.js` | done |
 | T2 | Validate hub Try route actions and archived/ownRoot guards (D13, D23) | `viewer/app/routes.js`, `viewer/test/app-try.test.js` | light / gpt-6-luna | wc-5003435ae4fd-worker-4 | `node --test viewer/test/app-try.test.js` | done |
 | T3 | Harden thread page Your copy UI (Finish, states, D9–D12, D17, D20–D23) and browser tests | `viewer/pages/thread.js`, `viewer/test/app-try.spec.js` | standard / gpt-6.1-terra | wc-5003435ae4fd-worker-3 | `npm --prefix viewer run test:browser -- test/app-try.spec.js` | done |
-| T4 | Update user guide, API contracts, and script-remapped Source: line numbers | `docs/guide/*.md`, `machine/API.md`, `viewer/app/API.md` | standard / gpt-6.1-terra | wc-5003435ae4fd-worker-7 | verify `Source:` line numbers and `docs/guide/README.md` links against final tree | in_progress |
+| T4 | Update user guide, API contracts, and script-remapped Source: line numbers | `docs/guide/*.md`, `machine/API.md`, `viewer/app/API.md` | standard / gpt-6.1-terra | wc-5003435ae4fd-worker-7 | verify `Source:` line numbers and `docs/guide/README.md` links against final tree | done |
 
 ## Log
 
@@ -576,3 +576,5 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 - 2026-12-04 — Choice: T1c, `machine/lib/try.js`: poll orphan termination every 50 ms with the second wait also capped by `killGrace`; treat timeout while resolving a thread or return branch as an error snapshot while retaining the existing return-branch diagnostic.
 - 2026-12-04 — Choice: T1c, `machine/test/try.test.js`: stub gitlink comparison for the moved-branch recovery case and use a two-second bound on the orphan child wait.
 - 2026-12-04 — T1c accepted (band: self): implemented D2/D3 `performRecover`, non-blocking orphan termination, `dismiss` guards & return-commit skip, and full D6 shared request budget + lightweight snapshots with `head: null` (105/105 `try.test.js`, 2/2 `name-guard.test.js`).
+- 2026-12-04 — Choice: T4, `docs/guide/asides-diagrams-mockups.md` and `docs/guide/sudo.md`: replaced three pre-existing unrelated Source citations discovered during line inspection with relevant current citations.
+- 2026-12-04 — T4 accepted (band: scout): added Your copy user guide entry and README link, updated `machine/API.md` and `viewer/app/API.md`, and remapped all shifted `Source:` references across `docs/guide/*.md` (891 Source refs and 107 README links verified).
