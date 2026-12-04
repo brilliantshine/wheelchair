@@ -229,11 +229,13 @@ test('refused hides the panel; an interrupted switch brings it back as needing y
   await expect(panel(page)).toContainText('main');
   await expect(panel(page)).toContainText('Git left a lock file: /tmp/project/.git/index.lock');
   await panel(page).getByRole('button', { name: 'Done' }).click();
+  await panel(page).getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect.poll(() => fake.posts.length).toBe(1);
   expect(fake.posts[0]).toEqual({ action: 'dismiss', version: 'v1' });
   fake.status = S({ state: 'stale' });
   await panel(page).getByRole('button', { name: 'Refresh' }).click();
   await panel(page).getByRole('button', { name: 'Dismiss' }).click();
+  await panel(page).getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect.poll(() => fake.posts.length).toBe(2);
 });
 
@@ -280,4 +282,144 @@ test('after Switch back on an archived thread, what happened stays shown', async
   await panel(page).getByRole('button', { name: 'Confirm' }).click();
   await expect(panel(page)).toContainText('Switched your copy back. Git reported a warning.');
   await expect(panel(page)).toContainText('These files appeared after switching back');
+});
+
+test('recovery states, Finish eligibility, and mobile attention', async ({ page }) => {
+  const fake = await setup(page, S({ state: 'interrupted' }));
+  for (const state of ['interrupted', 'half']) {
+    fake.status = S({ state, files: ['part.txt'], files_count: 3 });
+    await panel(page).getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.locator('#files-toggle')).toHaveClass(/needs-you/);
+    await expect(panel(page)).toContainText('Press Finish to recover your copy');
+    await expect(panel(page).getByRole('button', { name: 'Done' })).toBeVisible();
+    await panel(page).getByRole('button', { name: 'Finish' }).click();
+    await panel(page).getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect.poll(() => fake.posts.at(-1)?.action).toBe('recover');
+    expect(fake.posts.at(-1).version).toBe('v1');
+    for (const field of [{ unrecoverable: true }, { refused: 'Cannot recover.' }, { index_lock: '/tmp/lock' }]) {
+      fake.status = S({ state, ...field });
+      await panel(page).getByRole('button', { name: 'Refresh' }).click();
+      await expect(panel(page).getByRole('button', { name: 'Finish' })).toHaveCount(0);
+      await expect(panel(page)).toContainText('Check your copy at your computer, then press Done.');
+    }
+  }
+  fake.status = S({ state: 'unexpected', head: { branch: 'refs/heads/other', sha: 'abc123' } });
+  await panel(page).getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.locator('#files-toggle')).toHaveClass(/needs-you/);
+  await expect(panel(page)).toContainText('refs/heads/other');
+  await expect(panel(page).getByRole('button', { name: 'Done' })).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: 'Finish' })).toHaveCount(0);
+  await noOverflow(page);
+  fake.status = S({ state: 'error', refused: 'Git could not read the current commit.', kept: [{ ref: 'ref', label: 'saved' }], newest: true });
+  await panel(page).getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.locator('#files-toggle')).toHaveClass(/needs-you/);
+  await expect(panel(page)).toContainText('Git could not read the current commit.');
+  await expect(panel(page).getByRole('button')).toHaveCount(1);
+  await noOverflow(page);
+});
+
+test('backup information, recovery result, and stale instructions', async ({ page }) => {
+  const fake = await setup(page, S({ state: 'trying-other', kept: [{ ref: 'refs/backup/x', label: 'saved changes', files: ['long/path.txt'], files_count: 4 }], last: { op: 'recover', outcome: 'warning', reason: 'Recovery completed.', backed_up: { label: 'saved changes', files_count: 1 } } }));
+  await expect(panel(page)).toContainText('Recovery completed.');
+  await expect(panel(page)).toContainText('Backed up 1 file (saved as saved changes).');
+  await expect(panel(page)).toContainText('long/path.txt');
+  await expect(panel(page)).toContainText('and 3 more');
+  await noOverflow(page);
+  for (const name of ['Switch back', 'Try it in my copy']) {
+    await panel(page).getByRole('button', { name }).click();
+    await expect(panel(page)).toContainText('backed up first');
+    await expect(panel(page)).toContainText('Close any app using the folder');
+    await panel(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  }
+  fake.status = S({ state: 'trying-this', newest: true });
+  await panel(page).getByRole('button', { name: 'Refresh' }).click();
+  await panel(page).getByRole('button', { name: 'Get newest' }).click();
+  await expect(panel(page)).toContainText('backed up first');
+  await panel(page).getByRole('button', { name: 'Cancel' }).click();
+  for (const outcome of ['interrupted', 'half-switched']) {
+    fake.status = S({ last: { outcome, reason: 'A switch stopped partway. Press Finish now.' } });
+    await panel(page).getByRole('button', { name: 'Refresh' }).click();
+    await expect(panel(page)).toContainText('A switch was interrupted.');
+    await expect(panel(page)).not.toContainText('Press Finish');
+  }
+  fake.status = S({ state: 'half', unrecoverable: true, last: { outcome: 'refused', reason: 'Git could not restore some files (for example, a broken Git filter).' } });
+  await panel(page).getByRole('button', { name: 'Refresh' }).click();
+  await expect(panel(page)).toContainText('broken Git filter');
+  await noOverflow(page);
+  fake.status = S({ state: 'mismatch', refused: 'This folder is no longer the copy that was switched' });
+  await panel(page).getByRole('button', { name: 'Refresh' }).click();
+  await expect(panel(page)).toContainText('This folder is no longer the copy that was switched');
+  expect((await panel(page).innerText()).match(/This folder is no longer the copy that was switched/g)).toHaveLength(1);
+});
+
+test('confirmations retain their opening version', async ({ page }) => {
+  const fake = await setup(page, S());
+  for (const [state, name, action] of [['trying-this', 'Switch back', 'back'], ['half', 'Finish', 'recover'], ['interrupted', 'Done', 'dismiss'], ['none', 'Delete', 'forget']]) {
+    const kept = [{ ref: 'refs/backup/x', label: 'saved' }];
+    fake.status = S({ state, kept });
+    await panel(page).getByRole('button', { name: 'Refresh' }).click();
+    await panel(page).getByRole('button', { name, exact: true }).click();
+    fake.status = S({ state, version: 'v2', kept });
+    await panel(page).getByRole('button', { name: 'Refresh' }).click();
+    await panel(page).getByRole('button', { name: action === 'forget' ? 'Confirm delete' : 'Confirm', exact: true }).click();
+    await expect.poll(() => fake.posts.at(-1)?.action).toBe(action);
+    expect(fake.posts.at(-1).version).toBe('v1');
+  }
+});
+
+test('stale reads cannot override writes or leave Refresh disabled', async ({ page }) => {
+  const fake = await setup(page, S());
+  let release; let entered;
+  const gate = new Promise(r => { release = r; });
+  const started = new Promise(r => { entered = r; });
+  await page.route('**/api/threads/*/try', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    entered(); await gate; await route.fulfill({ json: S({ state: 'none' }) });
+  });
+  await panel(page).getByRole('button', { name: 'Try it in my copy' }).click();
+  await panel(page).getByRole('button', { name: 'Refresh' }).click();
+  await started;
+  fake.write = async () => ({ json: { accepted: true, status: S({ state: 'busy' }) } });
+  await panel(page).getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(panel(page)).toContainText('A switch is running.');
+  release();
+  await expect(panel(page)).toContainText('A switch is running.');
+  await expect(panel(page).getByRole('button', { name: 'Refresh' })).toBeEnabled();
+});
+
+test('quiet read preserves refusal and invalid JSON reloads', async ({ page }) => {
+  const fake = await setup(page, S());
+  fake.write = async () => { fake.abortGet = true; return { json: { accepted: false, reason: 'Keep this refusal.' } }; };
+  await panel(page).getByRole('button', { name: 'Try it in my copy' }).click();
+  await panel(page).getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(panel(page).locator('.card-error')).toHaveText('Keep this refusal.');
+  await expect.poll(() => fake.gets).toBeGreaterThan(1);
+  await expect(panel(page).locator('.card-error')).toHaveText('Keep this refusal.');
+  fake.abortGet = false;
+  fake.write = async () => ({ status: 502, contentType: 'text/html', body: '<html>bad gateway</html>' });
+  const gets = fake.gets;
+  await panel(page).getByRole('button', { name: 'Try it in my copy' }).click();
+  await panel(page).getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(panel(page).locator('.card-error')).toHaveText("Can't reach the hub.");
+  await expect.poll(() => fake.gets).toBeGreaterThan(gets);
+});
+
+test('archive closes an open Try confirmation and permits recovery actions', async ({ page }) => {
+  const fake = await setup(page, S({ state: 'trying-other' }));
+  let archived = false;
+  await page.route('**/api/threads/*/chat', async route => {
+    const response = await route.fetch(); const data = await response.json();
+    data.thread.archived = archived; await route.fulfill({ response, json: data });
+  });
+  await panel(page).getByRole('button', { name: 'Try it in my copy' }).click();
+  archived = true;
+  await expect(panel(page).getByRole('button', { name: 'Confirm', exact: true })).toHaveCount(0, { timeout: 15000 });
+  expect(fake.posts).toEqual([]);
+  for (const [state, name, action] of [['trying-this', 'Switch back', 'back'], ['half', 'Finish', 'recover'], ['unexpected', 'Done', 'dismiss'], ['none', 'Delete', 'forget']]) {
+    fake.status = S({ state, kept: [{ ref: 'refs/backup/x', label: 'saved' }] });
+    await panel(page).getByRole('button', { name: 'Refresh' }).click();
+    await panel(page).getByRole('button', { name, exact: true }).click();
+    await panel(page).getByRole('button', { name: action === 'forget' ? 'Confirm delete' : 'Confirm', exact: true }).click();
+    await expect.poll(() => fake.posts.at(-1)?.action).toBe(action);
+  }
 });
