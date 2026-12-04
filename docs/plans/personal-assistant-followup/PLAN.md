@@ -121,6 +121,11 @@ Scope visuals using the personal assistant identity. The existing `body.assistan
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
+| T1 | Imported chat cutoff and real busy-target assistant press regression (tricky) | assistant-actions.js, assistant.test.js, project-lead.test.js | Standard | — | Node assistant and project-lead tests | pending |
+| T2 | Pending press bubbles, composer, desktop list and conversation (tricky) | thread.js/css/html, app-assistant, app-assistant-phone, app-ui, firefox-specs | Standard | — | Browser assistant, phone and UI specs | pending |
+| T3 | Folded activity and unread state, closed button width (tricky) | chat.js, assistant-popup.js/css, thread seen logic and script wiring, popup and chat tests | Standard | — | Browser popup spec and targeted Node chat tests | pending |
+| T4 | Blue pinned row dot beside Needs you | threads.js and app-threads.spec.js | Standard | — | Browser threads spec | pending |
+| T5 | Guide and source references | docs/guide/ | Standard | — | Citation and link check, git diff --check | pending |
 
 ## Log
 
