@@ -337,8 +337,12 @@ test('opening a project lead starts it only on the first message', async (t) => 
   const reply = await sendMessage(c, id, 'first');
   assert.equal(reply.status, 202); assert.equal(reply.body.queued, true);
   assert.equal(typeof reply.body.id, 'string'); assert.equal(typeof reply.body.at, 'string');
-  assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: reply.body.id })).body, { taken_back: true, text: 'first' });
   assert.equal(starts(c, id).length, 1);
+  const waiting = await sendMessage(c, id, 'waiting');
+  assert.equal(waiting.status, 202);
+  const taken = await post(c, `/threads/${id}/take-back`, { id: waiting.body.id });
+  assert.equal(taken.status, 200);
+  assert.deepEqual(taken.body, { taken_back: true, text: 'waiting' });
 });
 
 test('failed starts retain queued messages in order and a later start carries them', async (t) => {

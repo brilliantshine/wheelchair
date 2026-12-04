@@ -2691,16 +2691,26 @@ test('stale limit events retain readings without ending or continuing the active
 test('message identities and take-back HTTP preserve state and legacy entries', async () => {
   await withContext(async c => {
     const made = await thread(c);
+    assert.deepEqual((await api(c, `/threads/${made.id}/chat`)).body.taken_back, []);
     const a = await api(c, `/threads/${made.id}/messages`, { method: 'POST', body: { text: 'first' } });
     const b = await api(c, `/threads/${made.id}/messages`, { method: 'POST', body: { text: '(from aside 1 on: "quote")' } });
-    assert.equal(a.status, 202); assert.equal(typeof a.body.id, 'string'); assert.equal(typeof a.body.at, 'string'); assert.notEqual(a.body.id, b.body.id);
+    assert.equal(a.status, 202); assert.equal(a.body.queued, true); assert.equal(b.status, 202); assert.equal(b.body.queued, true); assert.equal(typeof a.body.id, 'string'); assert.equal(typeof a.body.at, 'string'); assert.notEqual(a.body.id, b.body.id);
     const before = (await api(c, `/threads/${made.id}/chat`)).body.thread;
     const result = await api(c, `/threads/${made.id}/take-back`, { method: 'POST', body: { id: b.body.id } });
     assert.deepEqual(result.body, { taken_back: true, text: '(from aside 1 on: "quote")' }); assert.equal(result.status, 200);
     const after = (await api(c, `/threads/${made.id}/chat`)).body;
     assert.equal(after.thread.user_at, before.user_at); assert.deepEqual(after.thread.sent, before.sent);
     assert.deepEqual(Object.keys(after.taken_back[0]).sort(), ['at', 'id', 'taken_back_at']);
-    assert.equal((await api(c, `/threads/${made.id}/take-back`, { method: 'POST', body: { at: a.body.at } })).status, 200);
+    const file = path.join(c.state, 'threads', `${made.id}.json`);
+    const record = JSON.parse(await fs.readFile(file, 'utf8'));
+    const lead = record.sessions.find(s => s.queue.some(q => q.id === a.body.id));
+    delete lead.queue.find(q => q.id === a.body.id).id;
+    await fs.writeFile(file, JSON.stringify(record));
+    const legacy = await api(c, `/threads/${made.id}/take-back`, { method: 'POST', body: { at: a.body.at } });
+    assert.equal(legacy.status, 200); assert.deepEqual(legacy.body, { taken_back: true, text: 'first' });
+    const saved = JSON.parse(await fs.readFile(file, 'utf8'));
+    assert.deepEqual(saved.queues[lead.name], saved.sessions.find(s => s.name === lead.name).queue);
+    assert.deepEqual(saved.taken_back.at(-1).id, null);
     assert.equal((await api(c, `/threads/${made.id}/take-back`, { method: 'POST', body: { id: a.body.id } })).status, 404);
     assert.equal((await api(c, `/threads/${made.id}/take-back`, { method: 'POST', body: {} })).status, 400);
   });
@@ -2732,4 +2742,25 @@ test('submit failures retain uncertainty except an initial refused connection', 
       else assert.equal((await sessions.takeBack(h, t, { id: 'i' })).text, 'x');
     }
   } finally { settings.load = original; }
+});
+
+
+test('take-back HTTP refuses frozen, archived, ineligible and uncertain entries', async () => {
+  await withContext(async c => {
+    const made = await thread(c);
+    const file = path.join(c.state, 'threads', `${made.id}.json`);
+    const record = JSON.parse(await fs.readFile(file, 'utf8'));
+    const lead = record.sessions[0];
+    lead.queue = ['card', 'app', 'context'].map(source => ({ id: source, at: source, source, text: source }));
+    lead.queue.push({ id: 'assistant', at: 'assistant', source: 'user', text: '[wc:assistant] hello' }, { id: 'uncertain', at: 'uncertain', source: 'user', text: 'x', submit_id: 'submit' }, { id: 'eligible', at: 'eligible', source: 'user', text: 'waiting' });
+    record.queues[lead.name] = lead.queue;
+    await fs.writeFile(file, JSON.stringify(record));
+    const take = id => api(c, `/threads/${made.id}/take-back`, { method: 'POST', body: { id } });
+    for (const id of ['card', 'app', 'context', 'assistant', 'missing']) assert.equal((await take(id)).status, 404);
+    assert.equal((await take('uncertain')).status, 409);
+    record.archived = true; await fs.writeFile(file, JSON.stringify(record));
+    assert.equal((await take('eligible')).status, 409);
+    record.archived = false; record.handed_off = { at: 'now' }; await fs.writeFile(file, JSON.stringify(record));
+    assert.equal((await take('eligible')).status, 409);
+  });
 });
