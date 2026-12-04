@@ -338,7 +338,7 @@ Targeted checks covering every part of this Spec (plus `node test-support/pick-t
 | T2 | Thread page UI for taking back queued messages, attachment chips, and lost-response recovery | `viewer/pages/thread.{html,js,css}` | standard / gpt-6.1-terra | `wc-d8bc25122cde-worker-2` | `node --check viewer/pages/thread.js`, `test/app-send-now.spec.js` | done |
 | T3 | Assistant and project-lead pop-up UI for taking back queued messages | `viewer/pages/assistant-popup.{js,css}` | standard / gpt-6.1-terra | `wc-d8bc25122cde-worker-3` | `node --check viewer/pages/assistant-popup.js`, `test/app-assistant-popup.spec.js` | done |
 | T4 | End-to-end Playwright browser tests for take-back on thread page and pop-up (and update `app-send-now.spec.js` for the new `may already be sent` tag) | `viewer/test/app-take-back.spec.js`, `viewer/test/app-send-now.spec.js` | standard / gpt-6.1-terra | `wc-d8bc25122cde-worker-5` | `test/app-take-back.spec.js`, `test/app-send-now.spec.js` | in_progress |
-| T5 | User guide update and Source line remap | `docs/guide/threads.md`, `docs/guide/README.md` (and any shifted `docs/guide/*.md` Source lines) | standard / gpt-6.1-terra | `wc-d8bc25122cde-worker-6` | verify `Source:` file:line accuracy | in_progress |
+| T5 | User guide update and Source line remap | `docs/guide/threads.md`, `docs/guide/README.md` (and any shifted `docs/guide/*.md` Source lines) | standard / gpt-6.1-terra | `wc-d8bc25122cde-worker-6` | verify `Source:` file:line accuracy | done |
 
 ## Log
 
@@ -356,3 +356,5 @@ Targeted checks covering every part of this Spec (plus `node test-support/pick-t
 - 2026-12-04 — Choice: T1, sessions.js: explicitly partitioned reversed lead sessions into live then ended to enforce priority even when an ended session appears later.
 - 2026-12-04 — Choice: T1, project-lead.test.js: used a second message to exercise a live lead queue because the first is delivered during startup.
 - 2026-12-04 — T1 accepted (band: scout): hub take-back endpoint, delivery boundary, API docs, and unit tests merged; 61/61 `project-lead.test.js`, 72/72 `app-chat`/`app-compaction`/`app-handoff-restart`/`char-hub-dispatch`/`name-guard`, and 4/4 targeted `app-hub.test.js` take-back tests passed with `TMPDIR` on `/` (full `app-hub.test.js` had 3 unrelated `/tmp` ENOSPC fixture failures due to host `/tmp` being 100% full).
+- 2026-12-04 — Choice: T5, docs/guide/threads.md: matched the replaced Send now source line to `viewer/pages/thread.js:1344` by inspection because SequenceMatcher could not map changed text.
+- 2026-12-04 — T5 accepted (band: scout): user guide updated (`docs/guide/threads.md`, `docs/guide/README.md`) and all shifted `Source:` references remapped across `docs/guide/*.md` and verified.
