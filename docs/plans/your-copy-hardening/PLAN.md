@@ -545,7 +545,7 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|---|
 | T1 | Harden machine Try service (D1–D8, D16, D22, D24) and tests (`tricky`) | `machine/lib/try.js`, `machine/test/try.test.js` | standard / gpt-6.1-terra | wc-5003435ae4fd-worker | `bash machine/test/run.sh machine/test/try.test.js && bash machine/test/run.sh machine/test/name-guard.test.js` | in_progress |
-| T2 | Validate hub Try route actions and archived/ownRoot guards (D13, D23) | `viewer/app/routes.js`, `viewer/test/app-try.test.js` | light / gpt-6-luna | wc-5003435ae4fd-worker-4 | `node --test viewer/test/app-try.test.js` | in_progress |
+| T2 | Validate hub Try route actions and archived/ownRoot guards (D13, D23) | `viewer/app/routes.js`, `viewer/test/app-try.test.js` | light / gpt-6-luna | wc-5003435ae4fd-worker-4 | `node --test viewer/test/app-try.test.js` | done |
 | T3 | Harden thread page Your copy UI (Finish, states, D9–D12, D17, D20–D23) and browser tests | `viewer/pages/thread.js`, `viewer/test/app-try.spec.js` | standard / gpt-6.1-terra | wc-5003435ae4fd-worker-3 | `npm --prefix viewer run test:browser -- test/app-try.spec.js` | in_progress |
 | T4 | Update user guide, API contracts, and script-remapped Source: line numbers | `docs/guide/threads.md`, `docs/guide/README.md`, `machine/API.md`, `viewer/app/API.md` | standard / pending | — | verify `Source:` line numbers against final tree | pending |
 
@@ -564,3 +564,4 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 - 2026-12-04: Triaged Round 7 (6 findings, all upheld), updated Spec, and starting Round 8 review.
 - 2026-12-04: Triaged Round 8 (6 findings, all upheld), updated Spec, and starting Round 9 review.
 - 2026-12-04: Triaged Round 9 (clean: 0 upheld blocking/major; 2 minor upheld + 2 downgraded to minor and fixed + 3 rare-path accepted risks). Added Spec Mermaid diagram, set `status: approved`.
+- 2026-12-04 — T2 accepted (band: scout): validated hub Try route action allowlist, own-checkout recover guard, and archived try refusal (D13, D23); `node --test viewer/test/app-try.test.js` passed.
