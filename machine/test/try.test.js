@@ -913,3 +913,40 @@ test('Forget shares one request deadline across identity and ref deletion', asyn
   assert.equal(reply.status.state, 'error'); assert.ok(delTimeout !== null && delTimeout <= 50);
   assert.ok((await f.instance.read(f.repo)).kept.some(e => e.ref === keptRef));
 });
+test('Status skips optional ancestry check when request budget is below 500ms', async () => {
+  const f = await tryFixture(); const git = f.instance.git.bind(f.instance);
+  let mergeBaseCalled = false;
+  f.instance.git = (folder, args, timeout) => { if (args[0] === 'merge-base') mergeBaseCalled = true; return git(folder, args, timeout); };
+  const status = await f.instance.status(f.request, f.repo, Date.now() + 200);
+  assert.equal(mergeBaseCalled, false); assert.equal(status.state, 'none'); assert.equal(status.nothing_new, false);
+});
+test('performBack refuses cleanly if return branch disappears before detaching', async () => {
+  const f = await tryFixture(); await f.instance.handle(f.request); const trial = await f.done();
+  const record = await f.instance.read(f.repo), from = await f.instance.head(f.repo);
+  const target = f.git('rev-parse', 'main');
+  f.git('branch', '-D', 'main');
+  await f.instance.performBack(f.request, f.repo, record, from, target);
+  const after = await f.instance.read(f.repo);
+  assert.equal(after.pending, null); assert.equal(after.last.outcome, 'refused');
+  assert.equal((await f.instance.head(f.repo)).sha, from.sha);
+});
+test('Finish Back reports newly unignored protected file in appeared', async () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const f = await tryFixture();
+  fs.writeFileSync(path.join(f.repo, '.gitignore'), 'protected.txt\n'); f.git('add', '.gitignore'); f.git('commit', '-m', 'ignore protected');
+  fs.writeFileSync(path.join(f.repo, 'protected.txt'), 'mine\n');
+  await f.instance.handle(f.request); await f.done();
+  // Return branch stops ignoring protected.txt
+  const mainSha = f.git('rev-parse', 'main');
+  f.git('branch', 'tmp-unignore', mainSha);
+  const record = await f.instance.read(f.repo), from = await f.instance.head(f.repo);
+  // Create a commit on main that removes .gitignore
+  f.git('switch', 'main'); f.git('rm', '.gitignore'); f.git('commit', '-m', 'unignore'); const newMain = f.git('rev-parse', 'main');
+  f.git('switch', '--detach', mainSha);
+  record.pending = { op: 'back', thread_id: f.request.thread_id, from, mid: { branch: null, sha: mainSha }, to: { branch: 'refs/heads/main', sha: newMain }, half: true, before_paths: [] };
+  await f.instance.write(f.repo, record);
+  assert.equal((await f.instance.handle({ ...f.request, action: 'recover', version: record.version })).accepted, true);
+  const status = await f.done();
+  assert.equal(status.last.outcome, 'success');
+  assert.ok(status.last.appeared.includes('protected.txt'));
+});

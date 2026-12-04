@@ -396,6 +396,7 @@ class TryService {
             const saved = snapshots.get(file);
             const savedBytes = saved?.mode === '120000' ? await fsp.readlink(path.join(folder, file), { encoding: 'buffer' }) : saved ? await fsp.readFile(path.join(folder, file)) : null;
             if (JSON.stringify(await inspect(file)) !== JSON.stringify(saved)) continue;
+            if (!await checkHead()) return { ...moved(), backedUp: keptEntry };
             let spawned = Promise.resolve();
             const args = headFiles.has(file) ? ['restore', '--source=HEAD', '--staged', '--worktree', '--', `:(literal)${file}`] : ['rm', '-f', '--', `:(literal)${file}`];
             const result = await this.runGit(folder, args, this.switchTimeout, pid => { record.clearing = { pgid: pid, pgid_start: readProcStart(pid), started_at: Date.now() }; spawned = this.write(folder, record); });
@@ -560,7 +561,7 @@ class TryService {
         head = await this.head(folder);
         filtered = after && after.filter(entry => !entry.untracked || !protectedSet.has(entry.path));
         const judged = this.judgeOutcome(pending.mid, pending.to, head, filtered, switched.exit, switched.result.stderr, switched.unlinkWarning);
-        if (['success', 'warning'].includes(judged.outcome)) leg2After = filtered;
+        if (['success', 'warning'].includes(judged.outcome)) leg2After = after;
         else if (judged.outcome === 'nothing-moved' || switched.exit === 'killed') {
           pending.half = true; last.outcome = judged.outcome === 'nothing-moved' ? 'nothing-moved' : 'interrupted';
           last.reason = switched.exit === 'killed' ? 'git took too long' : wayPaths(switched.result.stderr, switched.exit); return;
@@ -605,7 +606,9 @@ class TryService {
     const last = { op: 'back', thread_id: input.thread_id, at: new Date().toISOString(), outcome: 'refused', reason: 'Git could not switch your copy.' };
     let pendingWritten = false;
     try {
-      const active = record.active, point = active.return_point, to = { branch: point.branch, sha: target };
+      const active = record.active, point = active.return_point;
+      if (point.branch) { const resolved = await this.resolveBranch(folder, point.branch); if (!resolved.target) throw new Error(resolved.reason); target = resolved.target; }
+      const to = { branch: point.branch, sha: target };
       const before = await this.scan(folder);
       if (before.some(e => e.submodule) || await this.gitlinkChanged(folder, from.sha, target)) throw new Error("This thread changes a submodule, which isn't supported.");
       if (!from.branch && from.sha !== active.commit) await this.keepMoved(folder, record, from);
@@ -661,7 +664,7 @@ class TryService {
     ]);
     const targetTimedOut = targetRes.error?.code === 'ETIMEDOUT', target = targetRes.status === 0 ? targetRes.stdout.trim() : null;
     // Nothing new: the thread's branch is already contained in what the folder shows (a thread with no commits of its own yet).
-    const ancestryRes = !!target && !!head?.sha ? await this.git(folder, ['merge-base', '--is-ancestor', target, head.sha], remaining()) : null;
+    const ancestryRes = !!target && !!head?.sha && remaining() >= 500 ? await this.git(folder, ['merge-base', '--is-ancestor', target, head.sha], remaining()) : null;
     const ancestryTimedOut = ancestryRes?.error?.code === 'ETIMEDOUT', nothingNew = ancestryRes?.status === 0;
     const busy = !!orphan || lock.held || generation !== lock.generation;
     const mismatch = (record.active || record.pending) && !identity?.timedOut && !this.sameIdentity(record.identity, identity);
