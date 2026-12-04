@@ -132,7 +132,7 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 
 ### Round 3 — 2026-12-04
 
-**Lanes:** providers to be recorded after start.
+**Lanes:** intent claude / claude-opus-5-5; mechanics gemini / gemini-4-neon; cross-family: yes.
 
 **Changed since Round 2:** S1 explicitly requires the same Take back guard and answered check-card rules for both agent attributions and names their server and browser checks.
 
