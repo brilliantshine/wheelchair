@@ -128,6 +128,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Machines and Windows
 
+- [How does wheelchair clean up temporary files?](machines.md#how-does-wheelchair-clean-up-temporary-files)
+
 - [How do I choose a machine for a thread?](machines.md#how-do-i-choose-a-machine-for-a-thread)
 - [What does the Ready check check?](machines.md#what-does-the-ready-check-check)
 - [Can I use a Mac?](machines.md#can-i-use-a-mac)

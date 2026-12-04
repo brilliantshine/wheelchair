@@ -6,7 +6,7 @@ Some tasks need you to run a command. A root command has administrator privilege
 
 The lead can post a Run a command card when an agent cannot run a command itself or needs your say-so. The card shows the command, what it does and why it is needed. Workers and sub-leads ask the lead to bring the request to you.
 
-Source: `protocol/app/lead.md:1066`, `protocol/app/lead.md:1068`, `protocol/app/worker.md:35`, `protocol/app/sub-lead.md:158`, `protocol/app/cards-lead.md:343`, `protocol/app/cards-lead.md:347`, `protocol/app/cards-lead.md:348`, `protocol/app/cards-lead.md:349`, `viewer/pages/thread.js:2149`, `viewer/pages/thread.js:2150`, `viewer/pages/thread.js:2153`, `viewer/pages/thread.js:2155`
+Source: `protocol/app/lead.md:1066`, `protocol/app/lead.md:1068`, `protocol/app/worker.md:38`, `protocol/app/sub-lead.md:158`, `protocol/app/cards-lead.md:343`, `protocol/app/cards-lead.md:347`, `protocol/app/cards-lead.md:348`, `protocol/app/cards-lead.md:349`, `viewer/pages/thread.js:2149`, `viewer/pages/thread.js:2150`, `viewer/pages/thread.js:2153`, `viewer/pages/thread.js:2155`
 
 ### What can I do with a Run a command card?
 
@@ -44,4 +44,4 @@ Source: `sudo-helper/AGENTS.md:3`
 
 No. The lead asks you through a sudo card instead. Agents must not run sudo themselves, and a card's command must not run a script or file an agent wrote or can edit; the card warns about editable files named in the command.
 
-Source: `protocol/app/worker.md:33`, `protocol/app/lead.md:1052`, `protocol/app/lead.md:1056`, `protocol/app/cards-lead.md:311`, `protocol/app/cards-lead.md:317`
+Source: `protocol/app/worker.md:36`, `protocol/app/lead.md:1052`, `protocol/app/lead.md:1056`, `protocol/app/cards-lead.md:311`, `protocol/app/cards-lead.md:317`

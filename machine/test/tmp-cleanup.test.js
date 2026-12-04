@@ -519,3 +519,90 @@ test('pruning at depth bound removes empty directory and preserves nonempty dire
   assert.ok(!exists(empty));
   assert.ok(exists(path.join(nonempty, 'old')));
 });
+
+test('service temp root precedence and connector launch environment', () => {
+  const { MachineService, DEFAULT_STATE } = require('../service');
+  const connectors = require('../../connectors');
+  const previous = process.env.WHEELCHAIR_TMP_ROOT;
+  const ambient = fixture(), state = fixture(), explicit = fixture();
+  process.env.WHEELCHAIR_TMP_ROOT = ambient;
+  try {
+    const service = new MachineService({ stateDir: state });
+    assert.equal(path.dirname(service.tmpCleanup.managedRoot), path.join(state, 'tmp'));
+    assert.equal(path.dirname(new MachineService({ stateDir: state, tmpRoot: explicit }).tmpCleanup.managedRoot), explicit);
+    assert.equal(path.dirname(new MachineService({ stateDir: DEFAULT_STATE }).tmpCleanup.managedRoot), ambient);
+    delete process.env.WHEELCHAIR_TMP_ROOT;
+    const real = new MachineService({ stateDir: DEFAULT_STATE });
+    if (process.platform !== 'win32') assert.equal(path.dirname(real.tmpCleanup.managedRoot), '/tmp');
+    const dir = service.tmpCleanup.ensureSessionDir('wc-env-lead');
+    for (const cli of ['claude', 'codex']) {
+      const env = Object.fromEntries(service.launchEnv({ name: 'wc-env-lead' }, connectors.machine(cli), null, dir));
+      assert.equal(env.TMPDIR, dir);
+      if (cli === 'claude') assert.equal(env.CLAUDE_CODE_TMPDIR, path.join(dir, 'claude-tmp'));
+      else assert.equal(env.CLAUDE_CODE_TMPDIR, undefined);
+    }
+    const argv = connectors.machine('codex').command({ role: 'worker' }, { name: 'wc-env-lead' }, state, {}).argv;
+    assert.deepEqual(argv.slice(1, 3), ['-s', 'workspace-write']);
+  } finally { if (previous === undefined) delete process.env.WHEELCHAIR_TMP_ROOT; else process.env.WHEELCHAIR_TMP_ROOT = previous; }
+});
+
+test('service protects starting sessions beyond grace', async () => {
+  const { MachineService } = require('../service');
+  const service = new MachineService({ stateDir: fixture(), tmpManagedGraceMs: 10 });
+  service.liveTmux = () => new Set();
+  const dir = service.tmpCleanup.ensureSessionDir('wc-slow-lead');
+  service.startingNames.set('wc-slow-lead', Promise.resolve());
+  service.sweepTmp();
+  await new Promise(resolve => setTimeout(resolve, 40));
+  service.sweepTmp();
+  assert.ok(exists(dir));
+  service.startingNames.delete('wc-slow-lead');
+  service.sweepTmp();
+  await new Promise(resolve => setTimeout(resolve, 40));
+  service.sweepTmp();
+  assert.equal(exists(dir), false);
+});
+
+test('startup sweep seeds grace and periodic timer removes dead directory and closes', async () => {
+  const { MachineService } = require('../service');
+  const service = new MachineService({ stateDir: fixture(), host: '127.0.0.1', port: 0, tmpManagedGraceMs: 120, tmpSweepMs: 25, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } });
+  service.liveTmux = () => new Set();
+  const dir = service.tmpCleanup.ensureSessionDir('wc-dead-lead');
+  const sweeps = [];
+  const sweep = service.tmpCleanup.sweep.bind(service.tmpCleanup);
+  service.tmpCleanup.sweep = args => {
+    const observation = { timer: service.tmpCleanupTimer, before: exists(dir) };
+    try { return sweep(args); }
+    finally { observation.after = exists(dir); sweeps.push(observation); }
+  };
+  await service.listen();
+  try {
+    assert.ok(sweeps.length > 0, 'startup sweep ran');
+    assert.equal(sweeps[0].timer, undefined, 'startup sweep ran before timer creation');
+    assert.equal(sweeps[0].before, true, 'directory existed at startup sweep');
+    assert.equal(sweeps[0].after, true, 'startup sweep retained directory');
+    const deadline = Date.now() + 3000;
+    while (exists(dir) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(exists(dir), false);
+  } finally { await new Promise(resolve => service.server.close(resolve)); }
+  assert.equal(service.tmpCleanupTimer._destroyed, true);
+});
+
+test('assigned Codex temp directory supports sandbox writes when usable', t => {
+  const { spawnSync } = require('node:child_process');
+  const { MachineService } = require('../service');
+  const adapter = require('../../connectors').machine('codex');
+  const root = makeTempSync('codex-sb-');
+  const service = new MachineService({ stateDir: fixture(), tmpRoot: root });
+  const dir = service.tmpCleanup.ensureSessionDir('wc-codex-worker');
+  const assigned = Object.fromEntries(service.launchEnv({ name: 'wc-codex-worker' }, adapter, null, dir)).TMPDIR;
+  assert.equal(assigned, dir);
+  const tmp = fs.realpathSync('/tmp'), actual = fs.realpathSync(dir);
+  if (!actual.startsWith(tmp + path.sep)) return t.skip('fixture outside /tmp');
+  const auth = spawnSync('codex', ['login', 'status'], { encoding: 'utf8', timeout: 10000 });
+  if (auth.error || auth.status !== 0) return t.skip('Codex unavailable or not signed in');
+  const target = path.join(assigned, 'sandbox-check');
+  const run = spawnSync('codex', ['sandbox', '-c', 'sandbox_mode="workspace-write"', '--', 'sh', '-c', 'printf ok > "$1"', 'sh', target], { encoding: 'utf8', timeout: 20000 });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(fs.readFileSync(target, 'utf8'), 'ok');
+});
