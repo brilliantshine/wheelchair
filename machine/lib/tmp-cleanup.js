@@ -423,8 +423,9 @@ function createTmpCleanup(options = {}) {
           return;
         }
         if (
+          matchesLivePrefix(name) ||
           !(
-            (/^wc-/.test(name) && !matchesLivePrefix(name)) ||
+            /^wc-/.test(name) ||
             /^[A-Za-z0-9._-]+-verifier([._-].*)?$/.test(name) ||
             /^playwright([-_.]|$)/.test(name)
           )
