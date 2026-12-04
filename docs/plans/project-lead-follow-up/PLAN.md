@@ -38,9 +38,9 @@ Use `[wc:project-lead]` as the transcript marker for instructions a project lead
 
 In the target thread, show “From your project lead” for queued and delivered messages and presses. Format a press's text as “Your project lead: <press>” in the places where the equivalent assistant press uses “Your assistant: <press>”. Set `card.answered_by` to `project-lead` on cards the project lead answered and show “by your project lead” in answer labels, including check cards and the pop-up. Personal-assistant and historical assistant-tagged entries keep their existing labels.
 
-Preserve the existing authorization actor for presses. Derive display attribution separately from the authorized project lead policy at the hub, and carry that through the common card handling. Retain all restrictions on agent presses, including project lead refusals for command, sudo, reach and permit cards. Keep existing queue transfer, user-turn bookkeeping, handoff and take-back rules. This item covers messages and card presses.
+Preserve the existing authorization actor for presses. Derive display attribution separately from the authorized project lead policy at the hub, and carry that through the common card handling. Retain all restrictions on agent presses, including project lead refusals for command, sudo, reach and permit cards. Keep existing queue transfer, user-turn bookkeeping and handoff behavior. Apply the existing assistant Take back exclusion to both transcript markers on the server and in the thread and pop-up, where those controls are offered. Apply the same answered check-card rendering rules to both agent values. This item covers messages and card presses.
 
-Validation: `node --test viewer/test/assistant.test.js viewer/test/assistant-render.test.js viewer/test/project-lead.test.js viewer/test/protocol-rules.test.js`; cover a project-lead-initiated start, a queued and delivered message, a press and its answered card, blocked card kinds, and the personal assistant comparison. Use `npm --prefix viewer run test:browser -- app-project-lead.spec.js` for the target-thread attribution.
+Validation: `node --test viewer/test/assistant.test.js viewer/test/assistant-render.test.js viewer/test/project-lead.test.js viewer/test/protocol-rules.test.js`; cover a project-lead-initiated start, a queued and delivered message, a press and its answered card, blocked card kinds, and the personal assistant comparison. Cover server rejection of Take back for a queued project lead message, with ordinary user messages still eligible. Use `npm --prefix viewer run test:browser -- app-project-lead.spec.js app-assistant-popup.spec.js` for target-thread attribution, the answered check-card label and the Take back guard in both message views.
 
 ### S2. Verify the pop-up backlog and recover after an unexpected exit (D2–D3)
 
@@ -128,6 +128,16 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | major | The project lead marker needs the same Take back guard as the assistant marker, and the check card renderer only shows the answered label for the assistant. | upheld | Apply the shared restrictions to both markers on the server and in both message views. Treat both agent values alike in check-card rendering. |
+| Mechanics | — | No findings. | — | — |
+
+### Round 3 — 2026-12-04
+
+**Lanes:** providers to be recorded after start.
+
+**Changed since Round 2:** S1 explicitly requires the same Take back guard and answered check-card rules for both agent attributions and names their server and browser checks.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
