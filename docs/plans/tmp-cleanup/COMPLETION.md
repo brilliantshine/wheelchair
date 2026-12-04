@@ -2,7 +2,10 @@
 slug: tmp-cleanup
 date: 2026-12-04
 implemented-by: "gpt-6-luna (Light), gpt-6.1-terra (Standard)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude-opus-5-5
+    checks: gpt-6-luna and gpt-6.1-terra
 ---
 
 # Completion Report — Automatic /tmp cleanup
@@ -57,4 +60,8 @@ The [plan's Accepted Risks](PLAN.md#accepted-risks) records the use of modificat
 
 ## Remediation rounds
 
-None.
+### Remediation 1
+
+Claude Opus 5.5 passed cross-family verification on `8968488a6894a898440f504a14f0daa30409507d`. The full run then exposed two Kimi tests that use a prototype-only service fixture. Both fixtures now initialize a real cleanup instance rooted in their existing test directory. The command assertion confirms that a managed Kimi session receives its assigned `TMPDIR` and that sign-in stays outside session temp isolation. See [the remediation record](REMEDIATION-1.md) and [the task report](reports/T5.md).
+
+`bash machine/test/run.sh machine/test/kimi.test.js` passed all 35 tests. The connector contract and name-guard rerun passed all 9 tests. Whitespace validation passed.
