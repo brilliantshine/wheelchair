@@ -570,3 +570,35 @@ test('status says nothing_new until the thread branch has commits the folder lac
   f.agentGit('reset', '--hard', 'main');
   assert.equal((await f.instance.handle({ ...f.request, action: 'status' })).nothing_new, true);
 });
+test('detached HEAD is distinguished from a symbolic-ref failure', async () => {
+  const f = await tryFixture();
+  f.git('switch', '--detach');
+  assert.equal((await f.instance.head(f.repo)).branch, null);
+  const original = f.instance.git.bind(f.instance);
+  f.instance.git = (folder, args, timeout) => args[0] === 'symbolic-ref'
+    ? Promise.resolve({ status: 1, stderr: 'fatal: other failure', stdout: '' })
+    : original(folder, args, timeout);
+  assert.equal(await f.instance.head(f.repo), null);
+});
+test('sequencer and resolved worktree directory are refused', async () => {
+  const fs = require('node:fs/promises'); const path = require('node:path'); const f = await tryFixture();
+  const record = await f.instance.read(f.repo);
+  await fs.mkdir(path.join(f.repo, '.git', 'sequencer'));
+  assert.match(await f.instance.folderCheck(f.repo, record), /operation in progress/);
+  await fs.rmdir(path.join(f.repo, '.git', 'sequencer'));
+  await fs.mkdir(f.instance.stateDir, { recursive: true });
+  await fs.symlink(f.root, path.join(f.instance.stateDir, 'worktrees'));
+  assert.match(await f.instance.folderCheck(f.repo, record), /agent's copy/);
+});
+test('forget checks folder identity before deleting a pin', async () => {
+  const f = await tryFixture(); const record = await f.instance.read(f.repo);
+  const ref = 'refs/wheelchair/kept/test/12345678'; f.git('update-ref', ref, 'HEAD');
+  record.identity = { folder: '/different', common_dir: '/different' };
+  record.kept = [{ ref, label: 'test', thread_id: f.request.thread_id }]; await f.instance.write(f.repo, record);
+  const result = await f.instance.handle({ ...f.request, action: 'forget', version: record.version, kept: ref });
+  assert.equal(result.accepted, false); assert.match(result.reason, /no longer the copy/);
+  assert.ok(f.git('rev-parse', '--verify', ref));
+  record.kept[0].old_identity = true; await f.instance.write(f.repo, record);
+  const old = await f.instance.handle({ ...f.request, action: 'forget', version: record.version, kept: ref });
+  assert.equal(old.ok, true); assert.ok(f.git('rev-parse', '--verify', ref));
+});
