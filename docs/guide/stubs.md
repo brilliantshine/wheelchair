@@ -24,7 +24,7 @@ Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead
 
 Yes. On an unopened stub page, press **Edit** to change its title and text. Already-attached files stay untouched. Started, archived or handed-off threads and package parts cannot be edited this way.
 
-Source: `viewer/pages/thread.js:975`, `viewer/pages/thread.js:995-996`, `viewer/pages/thread.js:1001`, `viewer/pages/thread.js:1085`, `viewer/app/threads.js:214-216`, `viewer/app/threads.js:231-236`
+Source: `viewer/pages/thread.js:996`, `viewer/pages/thread.js:1016-1017`, `viewer/pages/thread.js:1022`, `viewer/pages/thread.js:1106`, `viewer/app/threads.js:214-216`, `viewer/app/threads.js:231-236`
 
 ### Does deferred work get a follow-up automatically?
 
