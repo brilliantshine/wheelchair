@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: claude-opus-5-5
     checks: gpt-6-luna and gpt-6.1-terra
+  - round: 2
+    lane: claude-opus-5-5
+    checks: gpt-6-luna and gpt-6.1-terra
 ---
 
 # Completion Report — Automatic /tmp cleanup
@@ -65,3 +68,9 @@ The [plan's Accepted Risks](PLAN.md#accepted-risks) records the use of modificat
 Claude Opus 5.5 passed cross-family verification on `8968488a6894a898440f504a14f0daa30409507d`. The full run then exposed two Kimi tests that use a prototype-only service fixture. Both fixtures now initialize a real cleanup instance rooted in their existing test directory. The command assertion confirms that a managed Kimi session receives its assigned `TMPDIR` and that sign-in stays outside session temp isolation. See [the remediation record](REMEDIATION-1.md) and [the task report](reports/T5.md).
 
 `bash machine/test/run.sh machine/test/kimi.test.js` passed all 35 tests. The connector contract and name-guard rerun passed all 9 tests. Whitespace validation passed.
+
+### Remediation 2
+
+Claude Opus 5.5 passed cross-family verification on `682155f5ec61f805d9c16ce4ade954367bdd28a1` with all five Spec commands and the Kimi retry. The full machine suite passed. The browser suite then exposed a picture-comment coordinate mismatch that the focused baseline comparisons did not reproduce.
+
+The affected test now waits for an actionable spot layer and clicks at an element-relative offset after panning. The test still checks the exact posted coordinates and confirmation. The targeted repeat passed ten runs across Chromium and Firefox. The full spec passed 61 checks with one existing skip. See [the remediation record](REMEDIATION-2.md) and [the task report](reports/T6.md).
