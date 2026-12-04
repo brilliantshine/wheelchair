@@ -34,6 +34,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 7 | `recover` runs `backupAndClear` on any `half` or dirty `pending` switch (first Try at `from` or `to`, and any active-trial Try/Back at `from`, `mid`, or `to`), then re-judges to complete or undo. | Matches IDEA.md's goal so Finish actually recovers interrupted/half-switched Back and Try-at-target cases from the phone instead of repeating `half`. | review-round-1 |
 | 8 | When `recover` on a `try` at `to` hits a `git restore` failure (such as a broken required smudge filter on the target), safely roll back to `pending.from` with `--force --no-overwrite-ignore` after verifying the backup is pinned and only tracked files remain dirty. | Prevents Finish from repeating the same broken target filter endlessly (e.g. the delayed-smudge fixture). | review-round-2 |
 | 9 | Supersedes Decision 8: remove `git switch --force` rollback from `recover`. When `backupAndClear` cannot clear files (e.g. a broken required Git filter, unmerged index, or unsafe path), mark `pending.unrecoverable = true` (avoiding duplicate backup pins if `B^{tree}` matches the latest backup for this `pending`), hide Finish, and direct Collin to fix the issue at his computer and press Done. | `git switch --force` overrides `--no-overwrite-ignore` and can discard edits left alone by step 8; broken filters also affect Back, and stopping cleanly with Done is safer and simpler than force-switching. | review-round-3 |
+| 10 | Confirmed Decision 9 ("Back up, stop Finish, and ask for Done") for broken Git filters during `recover`. | Chosen by Collin on card `e5c7a96b-566c-423b-94ec-35221c63c2c0`; resets review budget. | user |
 
 ## Spec
 
@@ -370,7 +371,7 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 
 ### Round 4 — 2026-12-03
 
-**Lanes:** pending user decision (3-round review budget reached).
+**Lanes:** pending start.
 
 **Changed since Round 3:**
 - Superseded Decision 8 with Decision 9: removed `git switch --force` rollback from `recover`; on unrecoverable `backupAndClear` failures (`restoreFailed`, unmerged, unsafe path) for either Try or Back, set `pending.unrecoverable = true`, hide Finish, and direct Collin to Done (§1, §3, §5), reusing an existing `kept` pin if `B^{tree}` matches (§2 step 7).
@@ -398,3 +399,4 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 - 2026-12-03: Triaged Round 1 (16 findings, all upheld) and updated Spec for Round 2.
 - 2026-12-03: Triaged Round 2 (14 findings, all upheld) and updated Spec for Round 3.
 - 2026-12-03: Triaged Round 3 (10 findings, all upheld), fixed all 10 (Decision 9), and paused at 3-round review budget for user decision.
+- 2026-12-04: Collin confirmed "Back up, stop Finish, and ask for Done" (Decision 10); starting Round 4 review.
