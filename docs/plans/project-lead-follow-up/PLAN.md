@@ -165,10 +165,10 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
-| T1 | Attribute forwarded messages and card presses (S1, tricky) | Attribution server, connectors, thread/pop-up, marker protocol and S1 Node/browser tests | standard | | S1 Node and browser commands | pending |
+| T1 | Attribute forwarded messages and card presses (S1, tricky) | Attribution server, connectors, thread/pop-up, marker protocol and S1 Node/browser tests | standard / gemini-4-hydrogen | wc-7943d8c37ef7-worker | S1 Node and browser commands | in_progress |
 | T2 | Recover queued project lead messages (S2, tricky) | Recovery server, thread/pop-up and S2 Node/browser tests after T1 | standard | | S2 Node and browser commands | pending |
 | T3 | Filter other projects’ pull requests and paths (S3, tricky) | Project lead actions and project-lead Node tests after T2 | standard | | `node --test viewer/test/project-lead.test.js` | pending |
-| T4 | Compare the shipped screens with the eight mockups (S4) | Approved mockup artifacts and visual observations only | standard | | S4 browser command at both agreed viewport sizes | pending |
+| T4 | Compare the shipped screens with the eight mockups (S4) | Approved mockup artifacts and visual observations only | standard / gemini-4-hydrogen | wc-7943d8c37ef7-worker-2 | S4 browser command at both agreed viewport sizes | in_progress |
 | T5 | Update the guide and verify source references (S5) | Affected guide pages after T1–T3 | standard | | Guide anchors and source references | pending |
 
 ## Log
