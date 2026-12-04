@@ -1,6 +1,6 @@
 ---
 slug: tmp-cleanup
-status: ready-for-review
+status: approved
 created: 2026-12-04
 ---
 
@@ -53,6 +53,30 @@ This change adds automatic temporary-directory isolation and sweeping on the mac
    - stale (> 24 h) regular files and confirmed-empty stale subdirectories inside `<tmpRoot>/claude-<uid>/`.
 
 To preserve cross-session browser worker scaling once sessions have per-session `TMPDIR`, `test-support/browser-workers.js` uses a per-user shared directory on POSIX. Protocol instructions, the machine router, and the user guide (`docs/guide/machines.md`, `docs/guide/README.md`) are updated to match.
+
+```mermaid
+flowchart TD
+  A["Session launches"] --> B["Create per-session temp folder under /tmp/wc-<uid>/<hash>"]
+  B --> C["Set TMPDIR (and CLAUDE_CODE_TMPDIR to claude-tmp for Claude)"]
+
+  D["Startup & every 15 min"] --> E{"Can query live tmux sessions?"}
+  E -- no --> F["Abort sweep, delete nothing"]
+  E -- yes --> G["Scope A: managed session folders"]
+  E -- yes --> H["Scope B: stray wc-*, *-verifier*, playwright* in /tmp"]
+  E -- yes --> I["Scope C: shared /tmp/claude-<uid>"]
+
+  G --> G1{"Session still live?"}
+  G1 -- yes --> G2["Keep session files; prune >24h files in claude-tmp only"]
+  G1 -- no --> G3{"Observed dead >=60s & no live test run?"}
+  G3 -- yes --> G4["Remove dead session folder safely"]
+  G3 -- no --> G5["Keep until next sweep"]
+
+  H --> H1{"Owned, unprotected, not live prefix, all files >24h?"}
+  H1 -- yes --> H2["Remove stray folder safely"]
+  H1 -- no --> H3["Keep"]
+
+  I --> I1["Unlink >24h regular files & empty stale subdirs; keep root"]
+```
 
 ---
 
@@ -264,6 +288,8 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 | Pre-existing one-time legacy test-prefix directories in `/tmp` (e.g. `wheelchair-machine-test-*`, `aside-test-*`) and old `wheelchair-test-run-*` directories created directly in `/tmp` are not swept by Scope B once sessions use per-session `TMPDIR`. | One-time leftover only: `test-support/run-dir.js` still sweeps `/tmp` whenever any test runs outside a managed session, and future sessions keep all test runs inside their managed session folder. | review-round-5 |
 | If a tracked `group: true` child leader exits while a grandchild survives, `test-support/run-dir.js` clears the child entry from `owner.json` on leader exit and is left untouched. | Modifying `run-dir.js`'s `SIGKILL` / `waitStopped` paths adds cross-platform and PID-reuse risk outside this plan's scope; dead sessions still wait out the 60 s grace period after exit, and `hasLiveTestRun` guards all active `owner.pid` and recorded `owner.children` entries. | review-round-5 |
 | Path-based `lstatSync` checks in `safeRemoveTree` and `pruneStaleFiles` have a theoretical TOCTOU window if a local same-UID actor swaps an owned directory for a symlink mid-traversal. | Rare path: Node's built-in `node:fs` has no `openat`/`unlinkat`/`fchmodat` directory-fd APIs and `machine/` is dependency-free; `managedRoot` and `claudeRoot` are mode `0o700` owned by the service user, and sub-second same-UID symlink-swap tampering is outside normal use (`realism.md`). | review-round-7 |
+| On a case-insensitive macOS volume, a manually configured `WHEELCHAIR_FULL_RUN_LOCK` or `WHEELCHAIR_BROWSER_WORKERS_DIR` placed inside a `wc-*` folder with mismatched capitalization and a not-yet-created leaf might not match the on-disk casing during Scope B ancestor protection. | Rare path: requires macOS case-insensitive FS + custom override inside a Scope B `wc-*` prefix + mismatched casing + missing leaf + > 24 h staleness all together (`realism.md`). | review-round-10 |
+| `hasLiveTestRun` reads `owner.json` without first verifying it is an owned regular file (rather than a manually planted symlink or FIFO). | Rare path: `test-support/run-dir.js` only writes regular files via atomic rename; a symlink or FIFO named `owner.json` requires local tampering or malformed input the source never writes (`realism.md`). | review-round-10 |
 
 ## Check Once Built
 
@@ -473,6 +499,8 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| mechanics | major | On a case-insensitive macOS volume, a configured protected path with mismatched casing and a missing leaf might miss string-prefix matching against the on-disk ancestor. | accepted-risk | Rare path (`realism.md`): requires macOS case-insensitive FS + custom override under a `wc-*` prefix + mismatched casing + missing leaf + > 24 h staleness; recorded in Accepted Risks. |
+| mechanics | major | Rare path: `hasLiveTestRun` reads `owner.json` without first verifying it is an owned regular file (a planted symlink or FIFO could redirect or block). | accepted-risk | Rare path (`realism.md`): `test-support/run-dir.js` only writes regular files via atomic rename; a symlink or FIFO requires local tampering; recorded in Accepted Risks. |
 
 ## Prior Work
 
@@ -499,3 +527,4 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 - 2026-12-04: User chose periodic 15-minute sweeper only (Decision #16), dropping per-stop timers and startup follow-up timer; review budget reset, starting Round 8.
 - 2026-12-04: Round 8 triaged (intent clean; mechanics 1 major upheld for `remediation-r5.test.js`, 1 major declined for standard `run-dir.js` `makeTempSync`, 2 minor upheld); starting Round 9.
 - 2026-12-04: Round 9 triaged (intent clean; mechanics 1 blocking for `service.test.js:1201`, 1 major for `canonicalPath` missing leaf ancestor, 1 minor for clearing `WHEELCHAIR_BROWSER_WORKERS` per subcase — all upheld and fixed); starting Round 10.
+- 2026-12-04: Round 10 clean (intent clean; mechanics 2 rare-path items recorded in Accepted Risks). Added Spec Mermaid diagram, set `status: approved`, running Ready check and posting approval card.
