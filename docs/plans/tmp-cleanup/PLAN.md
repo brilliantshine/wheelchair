@@ -15,13 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: Where should per-session temporary folders live?
-- **Context:** Today `machine/service.js` does not set `TMPDIR` for sessions, so verifiers, Playwright, and tools write straight into shared `/tmp`. Giving each session its own `TMPDIR` lets `machine/service.js` delete that session's temp files as soon as the session stops (and sweep dead ones periodically).
-- **Options:**
-  1. Under `/tmp` (e.g. `/tmp/wc-tmp/<session-name>`): stays fast on RAM-backed tmpfs, works with Codex's `/tmp` sandbox without widening sandbox write permissions, and stays small because each session's folder is deleted on stop.
-  2. Under wheelchair's state folder on disk (`~/.local/state/wheelchair/tmp/<session-name>`): moves session temp data off the 14 GB `/tmp` tmpfs completely, at the cost of slower disk I/O for tests/browsers and widening Codex's sandbox write roots.
-- **Recommendation:** Under `/tmp` (`/tmp/wc-tmp/<session-name>`).
-
 ### Q2: Should the machine service also sweep stray and shared folders directly in `/tmp`?
 - **Context:** Even with a per-session `TMPDIR` (and `CLAUDE_CODE_TMPDIR` for wheelchair's Claude sessions), tools or agents that hardcode `/tmp` (e.g. `/tmp/claude-<uid>`, Playwright temp folders, stray `wc-*` or `*-verifier*` folders) can still leave files directly in `/tmp`. Note that `/tmp/claude-<uid>` is also used by manual Claude Code sessions outside wheelchair.
 - **Options:**
@@ -48,6 +41,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 | # | Decision | Rationale | Source |
 |---|----------|-----------|--------|
+| 1 | Per-session temp folders live under `/tmp` (a wheelchair-managed subfolder, e.g. `/tmp/wc-tmp/<session-name>`), deleted when the session stops and swept periodically when dead. | Keeps tests/browsers fast on tmpfs and works with Codex's `/tmp` sandbox without widening sandbox write roots; deleting on stop keeps `/tmp` small. | user |
 
 ## Spec
 
