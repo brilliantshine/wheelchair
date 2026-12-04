@@ -24,6 +24,9 @@ Never end a turn on a status `message` while work remains: only a `result`, or a
 with `asks: true`, tells your starter you are waiting. After a plain status update, keep
 working.
 
+Wheelchair sets `$TMPDIR` to a session-scoped temp folder. Create a fresh scratch folder with
+`mktemp -d "${TMPDIR:-/tmp}/wc-scratch-XXXXXX"` for test logs and temporary `--user-data-dir` / app data directories.
+
 Run each test suite with a log in a scratch directory: `<command> > <log> 2>&1; echo "exit $?"; tail -n 80 <log>`. On a non-zero exit, read failures from the log with `grep -n -A30 'not ok\|FAIL\|Error' <log>` before reporting. Never pipe a suite straight into `tail`; paste the exit line and the tail in your report.
 
 For any request to make or change a tool, read `protocol/tools.md`.

@@ -84,7 +84,7 @@ a commit without a message is refused.
   own `wc.js` and `card.js` calls and never name port 7374 as off limits. Those calls are
   always allowed; no brief can forbid them.
 - The brief file is a plain text file you write outside the repository (a scratch
-  directory), because the hub reads it when it starts the session. Put everything the
+  directory), because the hub reads it when it starts the session. Put scratch files, such as briefs and card JSONs, under `${TMPDIR:-/tmp}`. Put everything the
   session needs in it: its role rules are already in its starting instructions; include the slug,
   the paths to read, what to report, and its ownership boundary.
 - `--attempt <id>` is an id you choose once per intended session (a restart, a new review
