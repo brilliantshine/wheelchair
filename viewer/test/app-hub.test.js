@@ -2210,7 +2210,7 @@ test('retract validates targets, removes pins and refuses stale presses', async 
   assert.equal(validate('retract', { card: 'x', note: 'No longer needed' }, 'worker').ok, false);
   assert.equal(retractable({ cards: [{ id: 'p', kind: 'progress' }] }, 'p').ok, true);
   const targets = { cards: [{ id: 'x', kind: 'idea' }, { id: 's', kind: 'needs', system: true }, { id: 'a', kind: 'question', answered: true }, { id: 'r', kind: 'offer', replaced: true }] };
-  for (const [id, reason] of [['x', 'only a question, offer, approval, needs, sudo, command, deferred, reach, permit or progress card can be retracted'], ['s', 'a system needs card closes itself'], ['a', 'card is already answered'], ['r', 'no such card in this thread']]) assert.equal(retractable(targets, id).reason, reason);
+  for (const [id, reason] of [['x', 'only a question, offer, approval, needs, sudo, command, deferred, reach, permit, progress or post_verify card can be retracted'], ['s', 'a system needs card closes itself'], ['a', 'card is already answered'], ['r', 'no such card in this thread']]) assert.equal(retractable(targets, id).reason, reason);
   await withContext(async (context) => {
     const made = await thread(context); const other = await thread(context); const lead = made.sessions[0].name;
     const foreign = await openNeed(context, other);
@@ -2587,5 +2587,180 @@ test('machine board requires a live ordinary lead and respects explicit placemen
       await mutate(t => { t.sessions[0].role = 'lead'; t.sessions[0].live = true; t.archived = false; delete t.assistant; change(t); });
       assert.deepEqual(await post('groups'), { status: 403, body: { error: 'only a thread lead may do that' } });
     }
+  });
+});
+
+async function midTurnFixture(context, response = { ok: true, turn_end_seq: 7 }) {
+  const made = await thread(context);
+  const hub = new Hub({ stateDir: context.state });
+  const stored = await hub.thread(made.id);
+  const lead = stored.sessions[0];
+  lead.ready = true; lead.turn_ended = false;
+  lead.queue = [{ text: 'Steer.', source: 'user', at: 'first' }, { text: 'Later.', source: 'user', at: 'second' }];
+  stored.queues[lead.name] = lead.queue;
+  await hub.save(stored);
+  const calls = [];
+  hub.call = async (...args) => { calls.push(args); return typeof response === 'function' ? response(...args) : response; };
+  return { hub, made, lead, calls };
+}
+
+test('mid-turn submit carries its flag and normal delivery omits it', async () => {
+  await withContext(async (context) => {
+    const { hub, made, lead, calls } = await midTurnFixture(context);
+    assert.equal(await hub.sendNow(made.id, 'first'), true);
+    assert.equal(calls[0][3].mid_turn, true);
+    await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', turn_end_seq: 8 });
+    assert.equal(calls.length, 2);
+    assert.equal(Object.hasOwn(calls[1][3], 'mid_turn'), false);
+  });
+});
+
+test('stale turn end preserves updates and holds queued work until a newer end', async () => {
+  await withContext(async (context) => {
+    const { hub, made, lead, calls } = await midTurnFixture(context);
+    let stored = await hub.thread(made.id);
+    stored.cards.push({ kind: 'needs', title: "The lead's turn failed", answered: false });
+    await hub.save(stored);
+    await hub.sendNow(made.id, 'first');
+    const reading = { account: lead.account, at: new Date().toISOString(), five_hour: 12, week: 20 };
+    await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', turn_end_seq: 7, context_tokens: 123, cli_session_id: 'cli-new', codex_thread_id: 'thread-new', agy_conversation_id: 'agy-new', reading });
+    stored = await hub.thread(made.id);
+    const target = stored.sessions[0];
+    assert.equal(target.turn_ended, false);
+    assert.equal(target.context_tokens, 123);
+    assert.equal(target.cli_session_id, 'cli-new'); assert.equal(target.codex_thread_id, 'thread-new'); assert.equal(target.agy_conversation_id, 'agy-new');
+    assert.equal(stored.cards[0].answered, true);
+    assert.equal((await require('../app/usage.js').readings(hub))[lead.account].five_hour, 12);
+    assert.deepEqual(target.queue.map(x => x.text), ['Later.']); assert.equal(calls.length, 1);
+    await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', turn_end_seq: 8 });
+    assert.equal(calls.length, 2); assert.equal(calls[1][3].text, 'Later.');
+    // Report-producing sessions still route their report on a stale completion.
+    stored = await hub.thread(made.id);
+    const reviewer = { ...stored.sessions[0], name: 'reviewer-stale', role: 'reviewer', started_by: lead.name, min_turn_end_seq: 7, turn_ended: false, queue: [], finished: false };
+    stored.sessions.push(reviewer); await hub.save(stored);
+    await hub.event({ thread_id: made.id, session: reviewer.name, type: 'turn-ended', turn_end_seq: 7, 'last-assistant-message': 'Review complete.' });
+    stored = await hub.thread(made.id);
+    assert.equal(stored.sessions.find(x => x.name === reviewer.name).turn_ended, false);
+    assert.ok(stored.cards.some(x => x.kind === 'result' && x.summary === 'Review complete.'));
+    assert.ok(stored.sessions[0].queue.some(x => x.text.includes('Review complete.')));
+  });
+});
+
+test('duplicate mid-turn acknowledgement after lost response retains sequence guard', async () => {
+  await withContext(async (context) => {
+    let attempt = 0;
+    const { hub, made, lead, calls } = await midTurnFixture(context, () => { if (++attempt === 1) throw new Error('lost response'); return { ok: true, duplicate: true, turn_end_seq: 7 }; });
+    assert.equal(await hub.sendNow(made.id, 'first'), false);
+    assert.equal(await hub.sendNow(made.id, 'first'), true);
+    assert.equal(calls[0][3].submit_id, calls[1][3].submit_id);
+    assert.equal((await hub.thread(made.id)).sessions[0].min_turn_end_seq, 7);
+    await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', turn_end_seq: 7 });
+    const target = (await hub.thread(made.id)).sessions[0];
+    assert.equal(target.turn_ended, false); assert.deepEqual(target.queue.map(x => x.text), ['Later.']); assert.equal(calls.length, 2);
+  });
+});
+
+test('stale turn failure reports the error without ending the active turn', async () => {
+  await withContext(async (context) => {
+    const { hub, made, lead, calls } = await midTurnFixture(context);
+    await hub.sendNow(made.id, 'first');
+    await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-failed', turn_end_seq: 6, error: 'oops' });
+    const stored = await hub.thread(made.id);
+    assert.equal(stored.sessions[0].turn_ended, false); assert.deepEqual(stored.sessions[0].queue.map(x => x.text), ['Later.']);
+    assert.ok(stored.cards.some(x => x.title === "The lead's turn failed")); assert.equal(calls.length, 1);
+  });
+});
+
+test('stale limit events retain readings without ending or continuing the active turn', async () => {
+  for (const type of ['limit-hit', 'turn-ended']) for (const future of [true, false]) {
+    await withContext(async (context) => {
+      const { hub, made, lead, calls } = await midTurnFixture(context);
+      await hub.sendNow(made.id, 'first');
+      const limit = new Date(Date.now() + (future ? 3600000 : -3600000)).toISOString();
+      const reading = { account: lead.account, at: new Date().toISOString(), five_hour: 33, week: 44, limited_until: limit };
+      await hub.event({ thread_id: made.id, session: lead.name, type, turn_end_seq: 7, reading, ...(type === 'limit-hit' ? { limited_until: limit } : {}) });
+      const target = (await hub.thread(made.id)).sessions[0];
+      assert.equal(target.turn_ended, false); assert.equal(target.limited_until, future ? limit : undefined);
+      assert.deepEqual(target.queue.map(x => x.text), ['Later.']);
+      assert.equal(calls.filter(call => call[1].endsWith('/submit')).length, 1);
+      assert.equal((await require('../app/usage.js').readings(hub))[lead.account].five_hour, 33);
+    });
+  }
+});
+
+test('message identities and take-back HTTP preserve state and legacy entries', async () => {
+  await withContext(async c => {
+    const made = await thread(c);
+    assert.deepEqual((await api(c, `/threads/${made.id}/chat`)).body.taken_back, []);
+    const a = await api(c, `/threads/${made.id}/messages`, { method: 'POST', body: { text: 'first' } });
+    const b = await api(c, `/threads/${made.id}/messages`, { method: 'POST', body: { text: '(from aside 1 on: "quote")' } });
+    assert.equal(a.status, 202); assert.equal(a.body.queued, true); assert.equal(b.status, 202); assert.equal(b.body.queued, true); assert.equal(typeof a.body.id, 'string'); assert.equal(typeof a.body.at, 'string'); assert.notEqual(a.body.id, b.body.id);
+    const before = (await api(c, `/threads/${made.id}/chat`)).body.thread;
+    const result = await api(c, `/threads/${made.id}/take-back`, { method: 'POST', body: { id: b.body.id } });
+    assert.deepEqual(result.body, { taken_back: true, text: '(from aside 1 on: "quote")' }); assert.equal(result.status, 200);
+    const after = (await api(c, `/threads/${made.id}/chat`)).body;
+    assert.equal(after.thread.user_at, before.user_at); assert.deepEqual(after.thread.sent, before.sent);
+    assert.deepEqual(Object.keys(after.taken_back[0]).sort(), ['at', 'id', 'taken_back_at']);
+    const file = path.join(c.state, 'threads', `${made.id}.json`);
+    const record = JSON.parse(await fs.readFile(file, 'utf8'));
+    const lead = record.sessions.find(s => s.queue.some(q => q.id === a.body.id));
+    delete lead.queue.find(q => q.id === a.body.id).id;
+    await fs.writeFile(file, JSON.stringify(record));
+    const legacy = await api(c, `/threads/${made.id}/take-back`, { method: 'POST', body: { at: a.body.at } });
+    assert.equal(legacy.status, 200); assert.deepEqual(legacy.body, { taken_back: true, text: 'first' });
+    const saved = JSON.parse(await fs.readFile(file, 'utf8'));
+    assert.deepEqual(saved.queues[lead.name], saved.sessions.find(s => s.name === lead.name).queue);
+    assert.deepEqual(saved.taken_back.at(-1).id, null);
+    assert.equal((await api(c, `/threads/${made.id}/take-back`, { method: 'POST', body: { id: a.body.id } })).status, 404);
+    assert.equal((await api(c, `/threads/${made.id}/take-back`, { method: 'POST', body: {} })).status, 400);
+  });
+});
+
+test('take-back eligibility, history cap and lead priority', async () => {
+  const sessions = require('../app/sessions.js');
+  const live = { name: 'live', role: 'lead', live: true, queue: [{ id: 'same', at: 'live', source: 'user', text: 'live' }] };
+  const old = { name: 'old', role: 'lead', live: false, queue: [{ id: 'same', at: 'old', source: 'user', text: 'old' }, { at: 'legacy', source: 'user', text: 'legacy' }, ...['card', 'app', 'context', 'session'].map(source => ({ id: source, source, text: source })), { id: 'assistant', source: 'user', text: '[wc:assistant] hi' }] };
+  const t = { sessions: [live, old], queues: {}, user_at: 'unchanged', sent: [], taken_back: Array.from({ length: 50 }, (_, i) => ({ id: String(i) })) };
+  const h = { save: async () => {} };
+  assert.equal((await sessions.takeBack(h, t, { id: 'same' })).text, 'live');
+  assert.equal((await sessions.takeBack(h, t, { id: 'same' })).text, 'old');
+  assert.equal((await sessions.takeBack(h, t, { at: 'legacy' })).text, 'legacy');
+  assert.equal(t.taken_back.length, 50); assert.equal(t.taken_back.at(-1).id, null); assert.deepEqual(t.queues.old, old.queue); assert.equal(t.user_at, 'unchanged'); assert.deepEqual(t.sent, []);
+  for (const id of ['card', 'app', 'context', 'session', 'assistant', 'missing']) await assert.rejects(sessions.takeBack(h, t, { id }), { status: 404 });
+  t.archived = true; await assert.rejects(sessions.takeBack(h, t, { id: 'missing' }), { status: 409 });
+});
+
+test('submit failures retain uncertainty except an initial refused connection', async () => {
+  const sessions = require('../app/sessions.js'); const settings = require('../app/settings.js');
+  const original = settings.load; settings.load = async () => ({ style_version: 0 });
+  try {
+    for (const [error, prior, expected] of [[Object.assign(new Error('server'), { status: 500 }), false, true], [Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }), false, false], [Object.assign(new Error('refused'), { cause: { code: 'ECONNREFUSED' } }), true, true]]) {
+      const lead = { name: 'lead', role: 'lead', live: true, ready: true, turn_ended: true, queue: [{ id: 'i', at: 'a', text: 'x', source: 'user', ...(prior ? { submit_id: 'prior' } : {}) }] };
+      const t = { sessions: [lead], queues: {}, sent: [] }; const h = { save: async () => {}, call: async () => { throw error; } };
+      await sessions.deliver(h, t, lead); assert.equal(Boolean(lead.queue[0].submit_id), expected);
+      if (expected) await assert.rejects(sessions.takeBack(h, t, { id: 'i' }), { status: 409 });
+      else assert.equal((await sessions.takeBack(h, t, { id: 'i' })).text, 'x');
+    }
+  } finally { settings.load = original; }
+});
+
+
+test('take-back HTTP refuses frozen, archived, ineligible and uncertain entries', async () => {
+  await withContext(async c => {
+    const made = await thread(c);
+    const file = path.join(c.state, 'threads', `${made.id}.json`);
+    const record = JSON.parse(await fs.readFile(file, 'utf8'));
+    const lead = record.sessions[0];
+    lead.queue = ['card', 'app', 'context'].map(source => ({ id: source, at: source, source, text: source }));
+    lead.queue.push({ id: 'assistant', at: 'assistant', source: 'user', text: '[wc:assistant] hello' }, { id: 'uncertain', at: 'uncertain', source: 'user', text: 'x', submit_id: 'submit' }, { id: 'eligible', at: 'eligible', source: 'user', text: 'waiting' });
+    record.queues[lead.name] = lead.queue;
+    await fs.writeFile(file, JSON.stringify(record));
+    const take = id => api(c, `/threads/${made.id}/take-back`, { method: 'POST', body: { id } });
+    for (const id of ['card', 'app', 'context', 'assistant', 'missing']) assert.equal((await take(id)).status, 404);
+    assert.equal((await take('uncertain')).status, 409);
+    record.archived = true; await fs.writeFile(file, JSON.stringify(record));
+    assert.equal((await take('eligible')).status, 409);
+    record.archived = false; record.handed_off = { at: 'now' }; await fs.writeFile(file, JSON.stringify(record));
+    assert.equal((await take('eligible')).status, 409);
   });
 });

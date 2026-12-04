@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Hub } = require('../app/hub.js');
-const { api, card, close, event, setup, thread } = require('./helpers/app.js');
+const { api, card, close, event, machinePost, setup, thread } = require('./helpers/app.js');
 
 async function withContext(work, options = {}) {
   const context = await setup(options);
@@ -193,5 +193,151 @@ test('agent stub groups are validated and suggested without pinning', async () =
     const validate = require('../app/card.js').validate;
     assert.equal(validate('stub', { ...base, group: 'Ideas', adds_to: parent.id }, 'lead').reason, 'group cannot be used with adds_to');
     for (const group of ['none', 'UNGROUPED', 'x'.repeat(61)]) assert.equal(validate('stub', { ...base, group }, 'lead').ok, false);
+  });
+});
+
+test('file finalization schedules grouping once, while no-file saves schedule immediately', async () => {
+  await withContext(async (c) => {
+    const hub = new Hub({ stateDir: c.state });
+    await thread(c);
+    await api(c, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } });
+    await require('../app/boards.js').createGroup(hub, { machine: 'hub', project: '/tmp/project', name: 'Ideas' });
+    const first = await save(c, { message: 'first', _skip_auto_group: true });
+    assert.equal(first.status, 201);
+    const waitFor = async (predicate) => {
+      for (let i = 0; i < 100; i++) { if (await predicate()) return; await new Promise(resolve => setTimeout(resolve, 20)); }
+      assert.fail('background grouping did not finish');
+    };
+    await waitFor(() => c.machine.calls.some(call => call.path === '/v1/sessions' && call.body?.project_lead));
+    const state = await api(c, '/project-lead?thread=' + first.body.id);
+    const id = state.body.thread;
+    const before = (await hub.thread(id)).sessions.at(-1).queue.length;
+    const second = await save(c, { files: 1, title: 'notes.txt' });
+    assert.equal(second.status, 201);
+    assert.equal((await hub.thread(id)).sessions.at(-1).queue.length, before);
+    assert.equal((await attachments(c, second.body.id, { paths: [], done: true })).status, 200);
+    await waitFor(async () => (await hub.thread(id)).sessions.at(-1).queue.some(item => item.auto_group && item.text.includes(second.body.id)));
+    assert.equal((await attachments(c, second.body.id, { paths: [], done: true })).status, 200);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal((await hub.thread(id)).sessions.at(-1).queue.filter(item => item.auto_group && item.text.includes(second.body.id)).length, 1);
+  });
+});
+
+test('explicit named group does not start auto-grouping', async () => {
+  await withContext(async c => {
+    await thread(c);
+    await api(c, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } });
+    const hub = new Hub({ stateDir: c.state });
+    await require('../app/boards.js').createGroup(hub, { machine: 'hub', project: '/tmp/project', name: 'Ideas' });
+    const before = c.machine.calls.filter(call => call.path === '/v1/sessions').length;
+    const result = await save(c, { message: 'A named idea', group: 'Ideas' });
+    assert.equal(result.status, 201);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(c.machine.calls.filter(call => call.path === '/v1/sessions').length, before);
+    const board = await require('../app/boards.js').getThreadGroup(hub, await hub.thread(result.body.id));
+    assert.equal(board.group_explicit, true); assert.notEqual(board.group, null);
+  });
+});
+
+
+test('attachment-only saved idea exposes verified upload to the project lead and groups once', async () => {
+  await withContext(async c => {
+    const hub = new Hub({ stateDir: c.state }); await thread(c);
+    await api(c, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } });
+    await require('../app/boards.js').createGroup(hub, { machine: 'hub', project: '/tmp/project', name: 'Ideas' });
+    const made = await save(c, { message: '', files: 1, title: 'notes.txt' }); assert.equal(made.status, 201);
+    const url = `${c.server.url}/api/threads/${made.body.id}/uploads?name=notes.txt`;
+    const uploaded = await fetch(url, { method: 'POST', headers: { 'x-graph-token': c.server.token, origin: new URL(url).origin, 'content-type': 'application/octet-stream' }, body: 'notes' });
+    assert.equal(uploaded.status, 201); const file = await uploaded.json();
+    assert.equal((await attachments(c, made.body.id, { paths: [file.path], done: true })).status, 200);
+    const deadline = Date.now() + 5000; let lead;
+    while (Date.now() < deadline) {
+      const status = await api(c, '/project-lead?thread=' + made.body.id);
+      if (status.body.thread) { const record = await hub.thread(status.body.thread); lead = record.sessions.at(-1); if (lead?.live) break; }
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.ok(lead?.live);
+    const result = await machinePost(c, '/machine/project-lead', { calling_session: lead.name, action: 'thread', thread: made.body.id });
+    assert.equal(result.status, 200); assert.deepEqual(result.body.attachments, [file.path]);
+    assert.equal((await attachments(c, made.body.id, { paths: [], done: true })).status, 200);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const record = await hub.thread((await api(c, '/project-lead?thread=' + made.body.id)).body.thread);
+    const count = [...record.sessions.flatMap(s => s.queue || []), ...(record.sent || [])].filter(item => item.text.includes(made.body.id)).length;
+    assert.equal(count, 1);
+  });
+});
+
+// Intercept only session starts; all other machine requests reach the usual fake.
+async function startProxy(c, mode) {
+  const http = require('node:http');
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  let arrived; const entered = new Promise(resolve => { arrived = resolve; });
+  const server = http.createServer(async (req, res) => {
+    if (req.method === 'POST' && req.url === '/v1/sessions') {
+      arrived();
+      if (mode === 'hold') await gate;
+      if (mode === 'fail') { res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"error":"start failed"}'); return; }
+    }
+    const upstream = http.request({ host: '127.0.0.1', port: c.machine.port, path: req.url, method: req.method, headers: req.headers }, reply => {
+      res.writeHead(reply.statusCode, reply.headers); reply.pipe(res);
+    });
+    upstream.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end(); });
+    req.pipe(upstream);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  await fs.writeFile(path.join(c.state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: server.address().port, secret: c.machine.secret } }));
+  return { entered, release, close: () => new Promise(resolve => server.close(resolve)) };
+}
+
+async function waitUntil(predicate) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) { if (await predicate()) return; await new Promise(resolve => setTimeout(resolve, 20)); }
+  assert.fail('timed out waiting for background start');
+}
+
+async function autoGroupFixture(c) {
+  await thread(c);
+  await api(c, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } });
+  const hub = new Hub({ stateDir: c.state });
+  await require('../app/boards.js').createGroup(hub, { machine: 'hub', project: '/tmp/project', name: 'Ideas' });
+  return hub;
+}
+
+test('saving and finalizing respond while project lead HTTP startup is held', async () => {
+  for (const files of [0, 1]) await withContext(async c => {
+    const hub = await autoGroupFixture(c);
+    const stub = files ? (await save(c, { message: 'attachment idea', files })).body : null;
+    const proxy = await startProxy(c, 'hold');
+    try {
+      let settled = false;
+      const response = (files ? attachments(c, stub.id, { paths: ['/a'], done: true }) : save(c, { message: 'no-file idea', files })).then(value => { settled = true; return value; });
+      await Promise.race([proxy.entered, new Promise((_, reject) => setTimeout(() => reject(new Error('start not reached')), 5000))]);
+      const result = await Promise.race([response, new Promise((_, reject) => setTimeout(() => reject(new Error('HTTP response blocked on startup')), 5000))]);
+      assert.equal(settled, true); assert.equal(result.status, files ? 200 : 201);
+      const id = files ? stub.id : result.body.id;
+      assert.equal(c.machine.calls.some(call => call.method === 'POST' && call.path === '/v1/sessions' && call.body?.prompt_role === 'project-lead'), false);
+      proxy.release();
+      const leadId = (await api(c, '/project-lead?thread=' + id)).body.thread;
+      let lead;
+      await waitUntil(async () => { lead = (await hub.thread(leadId)).sessions.at(-1); return lead?.live && lead.status === 'ready'; });
+      await event(c, leadId, lead.name, 'turn-ended');
+      await waitUntil(() => c.machine.sessions.get(lead.name)?.submits?.some(text => text.startsWith('[wc:from app]') && text.includes(id)));
+      assert.ok((await hub.thread(leadId)).sessions.at(-1).live);
+    } finally { proxy.release(); await proxy.close(); }
+  });
+});
+
+test('failed background HTTP startup does not fail saving or finalizing a stub', async () => {
+  for (const files of [0, 1]) await withContext(async c => {
+    await autoGroupFixture(c);
+    const stub = files ? (await save(c, { message: 'attachment idea', files })).body : null;
+    const proxy = await startProxy(c, 'fail');
+    try {
+      const result = files ? await attachments(c, stub.id, { paths: ['/a'], done: true }) : await save(c, { message: 'no-file idea', files });
+      assert.equal(result.status, files ? 200 : 201);
+      await Promise.race([proxy.entered, new Promise((_, reject) => setTimeout(() => reject(new Error('failed start not reached')), 5000))]);
+    } finally { proxy.release(); await proxy.close(); }
   });
 });

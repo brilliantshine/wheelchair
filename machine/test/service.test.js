@@ -41,7 +41,7 @@ esac
 }
 async function hubServer(status = 200, { failAfterStore = false, delay = 0, answer: initialAnswer = {} } = {}) {
   const calls = []; let current = status; const delivered = new Set();
-  const allowed = { idea: ['lead'], done: ['lead'], permit: ['lead'], message: ['lead', 'sub-lead', 'worker', 'mapper'], result: ['worker', 'mapper', 'sub-lead'] };
+  const allowed = { idea: ['lead'], done: ['lead'], permit: ['lead'], post_verify: ['lead'], resolve: ['lead'], message: ['lead', 'sub-lead', 'worker', 'mapper'], result: ['worker', 'mapper', 'sub-lead'] };
   const server = http.createServer((request, response) => { let body = ''; request.on('data', c => { body += c; }); request.on('end', () => {
     let code = current; let answer = initialAnswer;
     let payload = {}; try { payload = JSON.parse(body || '{}'); } catch { /* test server records malformed payloads too */ }
@@ -373,6 +373,50 @@ test('permit is relayed synchronously and returns the hub\'s answer', async () =
     assert.equal(cards.filter(file => file.endsWith('.json')).length, 0);
   } finally { await refusedEnv.close(); await refusedHub.close(); }
 });
+for (const kind of ['post_verify', 'resolve']) {
+  test(`${kind} is never spooled when the hub is unavailable or earlier cards are waiting`, async () => {
+    const message = `the ${kind} card was not recorded; try again in a minute`;
+    const hub = await hubServer(503); const env = await service(await temp(), { config: { hub_url: hub.url } }); try {
+      await start(env);
+      const cards = path.join(env.state, 'spool', 'cards');
+      const post = () => api(env, 'POST', '/v1/agent/cards', { kind }, agentHeader('alpha'));
+      const first = await post(); assert.equal(first.status, 503); assert.match(first.body.error, new RegExp(message));
+      assert.equal((await fs.readdir(cards)).length, 0);
+      assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'idea' }, agentHeader('alpha'))).status, 202);
+      const second = await post(); assert.equal(second.status, 503); assert.match(second.body.error, new RegExp(message));
+      assert.equal((await fs.readdir(cards)).length, 1);
+    } finally { await env.close(); await hub.close(); }
+    const offline = await service(await temp()); try {
+      await start(offline);
+      const result = await api(offline, 'POST', '/v1/agent/cards', { kind }, agentHeader('alpha'));
+      assert.equal(result.status, 503); assert.match(result.body.error, new RegExp(message));
+      assert.equal((await fs.readdir(path.join(offline.state, 'spool', 'cards'))).length, 0);
+    } finally { await offline.close(); }
+  });
+  test(`${kind} is relayed synchronously and returns the hub's exact answer`, async () => {
+    const hub = await hubServer(200, { answer: { id: `${kind}-card-1`, exact: true }, delay: 100 });
+    const env = await service(await temp(), { config: { hub_url: hub.url } }); try {
+      await start(env);
+      const pending = api(env, 'POST', '/v1/agent/cards', { kind }, agentHeader('alpha'));
+      let settled = false; pending.then(() => { settled = true; }, () => { settled = true; });
+      const deadline = Date.now() + 5000;
+      while (!hub.calls.some(call => call.path.endsWith('/cards')) && !settled && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+      assert.ok(hub.calls.some(call => call.path.endsWith('/cards')));
+      assert.equal((await fs.readdir(path.join(env.state, 'spool', 'cards')).catch(() => [])).filter(file => file.endsWith('.json')).length, 0);
+      const result = await pending;
+      assert.equal(result.status, 200); assert.deepEqual(result.body, { id: `${kind}-card-1`, exact: true });
+      assert.equal(JSON.parse(hub.calls.find(call => call.path.endsWith('/cards')).body).kind, kind);
+      assert.equal((await fs.readdir(path.join(env.state, 'spool', 'cards')).catch(() => [])).filter(file => file.endsWith('.json')).length, 0);
+    } finally { await env.close(); await hub.close(); }
+    const refusedHub = await hubServer(422, { answer: { error: `${kind} exact refusal` } });
+    const refusedEnv = await service(await temp(), { config: { hub_url: refusedHub.url } }); try {
+      await start(refusedEnv);
+      const result = await api(refusedEnv, 'POST', '/v1/agent/cards', { kind }, agentHeader('alpha'));
+      assert.equal(result.status, 422); assert.deepEqual(result.body, { error: `${kind} exact refusal` });
+      assert.equal((await fs.readdir(path.join(refusedEnv.state, 'spool', 'cards')).catch(() => [])).filter(file => file.endsWith('.json')).length, 0);
+    } finally { await refusedEnv.close(); await refusedHub.close(); }
+  });
+}
 test('done waits beyond five seconds for a hub refusal', async () => {
   const hub = await hubServer(422, { delay: 6000 }); const env = await service(await temp(), { config: { hub_url: hub.url } }); try {
     await start(env);
@@ -1415,7 +1459,7 @@ test('Antigravity start, prompt polling, status and login completion', async () 
       const tmux = env.instance.tmux.bind(env.instance);
       env.instance.tmux = (args, options) => { const result = tmux(args, options); if (args[0] === 'send-keys' && args.at(-1) === 'Enter' && args[2] === 'wc-t-lead') require('node:fs').writeFileSync(env.fake.pane, require('node:fs').readFileSync(path.join(__dirname, 'fixtures/agy/working.txt'))); return result; };
       const session = await start(env, { cli: 'agy' });
-      assert.deepEqual(JSON.parse(await fs.readFile(path.join(env.state, 'settings', `${session.name}.json`))), { trustedWorkspaces: [session.worktree] });
+      assert.deepEqual(JSON.parse(await fs.readFile(path.join(env.state, 'settings', `${session.name}.json`))), { trustedWorkspaces: [session.worktree], queuedMessages: 'send-immediately' });
       assert.match(await log(env), /WHEELCHAIR_SESSION_NAME=wc-t-lead/);
       assert.ok(JSON.parse(await fs.readFile(path.join(root, '.gemini/config/hooks.json'))).wheelchair);
       await write(env.fake.pane, await fs.readFile(path.join(__dirname, 'fixtures/agy/permission-prompt.txt')));
@@ -2156,4 +2200,33 @@ test('Codex researcher receives project tools and read-only terminal in both mod
       assert.equal(env.instance.sessions[session.name].codex_mode, mode);
     }
   } finally { await env.close(); }
+});
+
+test('submit route replays mid-turn sequence and preserves normal responses', async () => {
+  const root = await temp(); const service = new MachineService({ stateDir: root, pasteSettleMs: 0 });
+  const session = { name: 'wc-test', cli: 'claude', status: 'ready', turn_end_seq: 4 }; service.sessions[session.name] = session;
+  service.tmux = () => ({ ok: true }); service.persistSessions = async () => {};
+  const secret = path.join(root, 'secret'); await fs.writeFile(secret, 'correct-secret'); service.config.secret_file = secret;
+  const server = http.createServer((req, res) => service.handle(req, res)); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const post = async body => (await fetch(`http://127.0.0.1:${server.address().port}/v1/sessions/wc-test/submit`, { method: 'POST', headers: { ...hubHeader, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+  try {
+    assert.deepEqual(await post({ text: 'x', submit_id: 'mid', mid_turn: true }), { ok: true, turn_end_seq: 4 });
+    session.turn_end_seq = 5;
+    assert.deepEqual(await post({ text: 'x', submit_id: 'mid', mid_turn: true }), { ok: true, duplicate: true, turn_end_seq: 4 });
+    assert.deepEqual(await post({ text: 'x', submit_id: 'normal' }), { ok: true });
+    assert.deepEqual(await post({ text: 'x', submit_id: 'normal' }), { ok: true, duplicate: true });
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+test('turn hooks reserve sequences before asynchronous preparation and persist them', async () => {
+  const root = await temp(); const service = new MachineService({ stateDir: root, pasteSettleMs: 0 });
+  const session = { name: 'wc-test', cli: 'claude', status: 'ready', thread_id: 't' }; service.sessions[session.name] = session;
+  let release; const wait = new Promise(resolve => { release = resolve; }); service.copyTranscript = async () => wait;
+  const events = []; service.emitEvent = async event => events.push(event); service.tmux = () => ({ ok: true });
+  const pending = service.hook(session.name, { type: 'turn-ended', transcript_path: '/transcript' });
+  assert.equal(session.turn_end_seq, 1);
+  assert.deepEqual(await service.submit(session.name, 'x', { midTurn: true }), { ok: true, turn_end_seq: 1 });
+  release(); await pending;
+  for (const type of ['turn-failed', 'limit-hit']) await service.hook(session.name, { type });
+  assert.deepEqual(events.map(e => [e.type, e.turn_end_seq]), [['turn-ended', 1], ['turn-failed', 2], ['limit-hit', 3]]);
+  assert.equal(JSON.parse(await fs.readFile(service.sessionsPath, 'utf8'))[session.name].turn_end_seq, 3);
 });

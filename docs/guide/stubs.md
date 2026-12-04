@@ -4,30 +4,34 @@ A stub is a saved starting point for another thread. It waits until you open it.
 
 ### When does a follow-up become a stub?
 
-A follow-up becomes a stub when it needs its own thread, such as a new idea during a build, a split-off feature or a later problem. Its summary carries the request, what the original thread learned, and links to relevant plans and pull requests, proposals to merge changes. No agent session starts just because the stub was created. When a lead creates a stub in a project with groups, it can place the stub in a fitting group right away. If it is left ungrouped, its own lead tries to place it when opened.
+A follow-up becomes a stub when it needs its own thread, such as a new idea during a build, a split-off feature or a later problem. Its summary carries the request, what the original thread learned, and links to relevant plans and pull requests, proposals to merge changes. The stub's own lead does not start just because the stub was created. When a lead creates a stub in a project with groups, it can place the stub in a fitting group right away. If it is left ungrouped, its own lead tries to place it when opened.
 
-Source: `protocol/app/lead.md:1065`, `protocol/app/lead.md:201`, `protocol/app/lead.md:1045`, `protocol/app/lead.md:1048`, `protocol/app/lead.md:1052`, `viewer/app/threads.js:113`
+Source: `protocol/app/lead.md:1102`, `protocol/app/lead.md:201`, `protocol/app/lead.md:1082`, `protocol/app/lead.md:1085`, `protocol/app/lead.md:1089`, `viewer/app/threads.js:113-115`
 
 ### How do I start a thread about something left out?
 
 Press **Start a thread about it** on an item in the done card, the box reporting finished work, then open the resulting stub when you want to start. A follow-up needing its parent thread's unmerged work can wait for the parent, or you can choose to start it now.
 
-Source: `protocol/app/lead.md:578`, `protocol/app/lead.md:1050`, `viewer/app/threads.js:255`, `viewer/pages/thread.js:136`
+Source: `protocol/app/lead.md:577`, `protocol/app/lead.md:1087`, `viewer/app/threads.js:258`, `viewer/pages/thread.js:155`, `viewer/pages/thread.js:1109`
 
 ### Can I save an idea without starting work?
 
-Yes. Save it from the New thread screen with a message or attachment. It has no parent thread and no lead, the agent that runs a thread and talks to you, until you open it; the saved text becomes the lead's starting context. You can choose a group, leave it on **Auto** so its lead places it when you open the stub, or pick **Ungrouped** to keep it ungrouped.
+Yes. Save it from the New thread screen with a message or attachment. It has no parent thread and no lead, the agent that runs a thread and talks to you, until you open it; the saved text becomes the lead's starting context. You can choose a group, leave it on **Auto** for automatic placement, or pick **Ungrouped** to keep it ungrouped.
 
-Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead.md:201`, `viewer/pages/new.js:913`, `viewer/pages/new.js:916`, `viewer/app/threads.js:70`, `viewer/app/threads.js:100`, `viewer/app/threads.js:113`, `viewer/app/threads.js:264`, `viewer/app/threads.js:265`
+With Project leads on and existing board groups, **Auto** asks the project lead to place the stub in a fitting existing group in the background after any files finish uploading. It starts the project lead or silently wakes it if stopped, unless it is waiting on your decision. The request and reply stay hidden from chat. It never creates a group or overrides your choice; if no group fits or the stub is not placed, its own lead can still place it when you open it.
+
+Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board. Find and open them from that board.
+
+Source: `viewer/app/project-lead.js:153-177`, `viewer/app/project-lead.js:188-211`, `viewer/app/routes.js:1171-1191`, `protocol/app/project-lead.md:47`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:93-96`, `viewer/pages/threads.js:222-224`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead.md:201`, `viewer/pages/new.js:913`, `viewer/pages/new.js:916`, `viewer/app/threads.js:70`, `viewer/app/threads.js:100`, `viewer/app/threads.js:113-115`, `viewer/app/threads.js:267`, `viewer/app/threads.js:268`
 
 ## Can I edit a saved stub before starting it?
 
 Yes. On an unopened stub page, press **Edit** to change its title and text. Already-attached files stay untouched. Started, archived or handed-off threads and package parts cannot be edited this way.
 
-Source: `viewer/pages/thread.js:996`, `viewer/pages/thread.js:1016-1017`, `viewer/pages/thread.js:1022`, `viewer/pages/thread.js:1106`, `viewer/app/threads.js:214-216`, `viewer/app/threads.js:231-236`
+Source: `viewer/pages/thread.js:1004`, `viewer/pages/thread.js:1003-1004`, `viewer/pages/thread.js:1030`, `viewer/pages/thread.js:1114`, `viewer/app/threads.js:217-219`, `viewer/app/threads.js:234-239`
 
 ### Does deferred work get a follow-up automatically?
 
 Partly. A two-part plan with deferred items creates a follow-up stub after done. A proof of concept lists deferred items on the done card but creates no automatic follow-up; use **Start a thread about it** if you want one. See [plan modes](plan-modes.md).
 
-Source: `protocol/app/lead.md:583`, `protocol/app/lead.md:589`
+Source: `protocol/app/lead.md:582`, `protocol/app/lead.md:588`

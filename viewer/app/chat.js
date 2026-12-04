@@ -42,19 +42,24 @@ async function sessionTranscript(hub, thread, session, { strict = false, timeout
   return fs.readFile(session.transcript_path, 'utf8').catch(() => '');
 }
 
+const endedCheckedAt = new WeakMap();
+const ENDED_REVALIDATE_MS = 30_000;
+
 async function sessionChatItems(hub, thread, session) {
   const key = `${thread.machine}/${session.name}`;
   const route = `/v1/sessions/${encodeURIComponent(session.name)}/transcript`;
   const store = hub.transcripts ??= new Map();
   const parsedKey = session.cli + JSON.stringify([thread.parent, thread.parent_title]);
   const now = () => hub.now ? hub.now() : Date.now();
+  const ended = session.live === false && Boolean(session.ended_at);
   try {
     const entry = store.get(key);
+    if (ended && entry && entry.parsedKey === parsedKey && endedCheckedAt.has(entry) && now() - endedCheckedAt.get(entry) < ENDED_REVALIDATE_MS) { entry.lastRead = now(); return entry.parsed; }
     const known = entry?.gen && entry.parsedKey === parsedKey ? `?known=${encodeURIComponent(`${entry.gen}:${entry.end}`)}` : '';
     let result = await hub.call(thread.machine, route + known, 'GET');
     if (result?.unchanged) {
       const current = store.get(key);
-      if (current && current.gen === result.gen && current.end === result.end) { current.lastRead = now(); return current.parsed; }
+      if (current && current.gen === result.gen && current.end === result.end) { current.lastRead = now(); if (ended) endedCheckedAt.set(current, now()); return current.parsed; }
       result = await hub.call(thread.machine, route, 'GET');
     }
     if (result?.data) {
@@ -62,7 +67,9 @@ async function sessionChatItems(hub, thread, session) {
       const current = store.get(key);
       const parsed = current?.hash === hash && current.parsedKey === parsedKey
         ? current.parsed : module.exports.transcriptItems(session.cli, result.data, thread, session.name);
-      store.set(key, { gen: result.gen, end: result.end, hash, parsedKey, parsed, lastRead: now(), thread: thread.id });
+      const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, lastRead: now(), thread: thread.id };
+      store.set(key, stored);
+      if (ended) endedCheckedAt.set(stored, now());
       return parsed;
     }
   } catch { /* the service may be down or the session unknown to it */ }
@@ -126,17 +133,19 @@ function withPeerItems(items, thread) {
   return result;
 }
 
-async function chat(hub, id) {
-  let thread = await hub.readSnapshot(id);
+async function chat(hub, id) { return (await chatWithSnapshot(hub, id)).result; }
+
+async function chatWithSnapshot(hub, id) {
+  let thread = await hub.readSnapshot(id, { locked: false });
   const views = require('./views.js');
-  if (await views.discoverSlug(thread, hub)) {
-    thread = await hub.thread(id);
-    await views.findSlug(hub, thread);
+  const slug = await views.discoverSlug(thread, hub);
+  if (slug) {
+    const persisted = await views.recordSlug(hub, structuredClone(thread), slug);
+    if (persisted) thread = await hub.readSnapshot(id, { locked: false });
+    else thread = { ...thread, slug };
   }
-  const items = [];
-  for (const session of thread.sessions.filter((item) => item.role === 'lead')) {
-    items.push(...await sessionChatItems(hub, thread, session));
-  }
+  const perSession = await Promise.all(thread.sessions.filter((item) => item.role === 'lead').map((session) => sessionChatItems(hub, thread, session)));
+  const items = perSession.flat();
   // Settings "Tool steps: Hide" drops the lead's tool calls (commands, file reads) entirely.
   const settingsStore = require('./settings.js');
   const settings = await settingsStore.load(hub);
@@ -145,11 +154,11 @@ async function chat(hub, id) {
   // The pull request each thread produced, from its latest done card, so the page can link it
   // and a stub can link the one it waits on.
   const prOf = (item) => item ? require('./handoff.js').donePr(item, { includeReplaced: true }) : null;
-  const parent = thread.parent ? await hub.readSnapshot(thread.parent).catch(() => null) : null;
+  const parent = thread.parent ? await hub.readSnapshot(thread.parent, { locked: false }).catch(() => null) : null;
   const cards = thread.cards.map((card) =>
     !card.replaced && card.kind === 'command' && card.state === 'starting' ? { ...card, starting_fresh: typeof card.starting_at === 'number' && (hub.now ? hub.now() : Date.now()) - card.starting_at < 10_000 } :
     !card.replaced && card.kind === 'needs' && card.system && require('./card.js').blockingNeeds(thread, card.id) ? { ...card, blocking: true } : card);
-  const planStatus = await views.readStatusLocked(hub, thread);
+  const planStatus = await views.currentStatus(hub, thread);
   const publicThread = {
     ...thread,
     ...(!require('./assistant.js').special(thread) ? { board: !thread.project || typeof hub.machines !== 'function' ? { groups: [], group: null, group_explicit: false } : await require('./boards.js').getThreadGroup(hub, thread) } : {}),
@@ -166,9 +175,10 @@ async function chat(hub, id) {
     ...(require('./multi-repo.js').isMultiRepoThread(parent) ? { parent_prs: require('./cards.js').currentDone(parent)?.prs } : {}),
   };
   if (require('./assistant.js').special(thread)) delete publicThread.board;
-  return {
+  const result = {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },
     asides: (thread.asides || []).map(require('./asides.js').brief),
+    taken_back: thread.taken_back || [],
     documents: await require('./documents.js').list(thread, hub),
     items: shown,
     cards: cards.filter((card) => !card.replaced),
@@ -178,6 +188,7 @@ async function chat(hub, id) {
     // are not the user's and never say the lead is busy.
     queued: Object.entries(thread.queues || {}).flatMap(([name, queue]) => { const session = (thread.sessions || []).find((item) => item.name === name); if (!session) return queue.filter((entry) => entry.source !== 'app'); return session.role === 'lead' ? queue.filter((entry) => entry.source !== 'app' && !require('./peer-log.js').heldEntry(session, entry)) : []; }).length,
   };
+  return { result, thread };
 }
 
-module.exports = { cardBubble, chat, lastAssistantText, sessionChatItems, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };
+module.exports = { cardBubble, chat, chatWithSnapshot, lastAssistantText, sessionChatItems, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };

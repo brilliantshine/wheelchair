@@ -44,24 +44,54 @@ async function run(hub, input, policy) {
     return { machines };
   }
   if (action === 'threads' || action === 'thread') {
-    const list = (await routes.listThreads(hub)).filter((t) => policy.include(t) && (action === 'thread' || input.archived || !t.archived));
-    const rows = await Promise.all(list.map(async (summary) => {
-      let thread = await hub.thread(summary.id);
-      if (policy.clean) thread = policy.clean(thread);
+    const readSnap = (id) => hub.readSnapshot ? hub.readSnapshot(id, { locked: false }) : hub.thread(id);
+    const cleanVal = async (value, field) => policy.clean ? await policy.clean(value, field) : value;
+    const include = action === 'threads' ? (t) => policy.include(t) && (input.archived || !t.archived) : (t) => t.id === input.thread && policy.include(t);
+    const list = await routes.listThreads(hub, true, { include });
+    const snapshots = await Promise.all(list.map((summary) => readSnap(summary.id)));
+    const entries = [];
+    const views = require('./views.js');
+    for (let i = 0; i < list.length; i++) {
+      const summary = list[i], snapshot = snapshots[i];
+      if (!policy.include(snapshot) || (action === 'threads' && !input.archived && snapshot.archived)) continue;
+      const openCards = (snapshot.cards || []).filter((c) => !c.replaced && !c.answered && !c.retracted_at);
+      const cleanedCards = await cleanVal(openCards, 'cards');
       const needs = [];
-      require('./views.js').addNeeds(needs, thread);
-      const { asides, ...visibleSummary } = policy.clean ? policy.clean(summary) : summary;
-      const status = thread.slug ? await require('./views.js').currentStatus(hub, thread) : summary.last_status;
-      return { ...visibleSummary, last_status: status, lead_live: thread.sessions.some((s) => s.role === 'lead' && s.live), waiting: needs.map((n) => ({ id: n.card_id, kind: n.kind, text: policy.waitingText?.(n) || n.title.split('\n')[0] })) };
-    }));
-    if (action === 'threads') return { threads: rows };
-    const row = rows.find((t) => t.id === input.thread);
-    if (!row) throw appError(404, 'thread not found');
-    let thread = await hub.thread(input.thread);
-    if (policy.clean) thread = policy.clean(thread);
+      views.addNeeds(needs, { id: snapshot.id, cards: cleanedCards });
+      const statusTarget = summary.slug && !snapshot.slug ? { ...snapshot, slug: summary.slug } : snapshot;
+      const rawStatus = statusTarget.slug ? await views.currentStatus(hub, statusTarget) : summary.last_status;
+      const status = policy.clean && typeof rawStatus === 'string' ? ((await policy.clean(rawStatus)) ?? null) : rawStatus;
+      const { asides, ...rest } = summary;
+      const visibleSummary = await cleanVal(rest);
+      const lead_live = (snapshot.sessions || []).some((s) => s.role === 'lead' && s.live);
+      entries.push({ row: { ...visibleSummary, last_status: status, lead_live, waiting: needs.map((n) => ({ id: n.card_id, kind: n.kind, text: policy.waitingText?.(n) || n.title.split('\n')[0] })) }, snapshot, cleanedCards });
+    }
+    if (action === 'threads') return { threads: entries.map((e) => e.row) };
+    const entry = entries.find((e) => e.row.id === input.thread);
+    if (!entry) throw appError(404, 'thread not found');
+    const unopenedStub = require('./threads.js').isUnopenedStub(hub, entry.snapshot);
+    const cleanedContext = unopenedStub && typeof entry.snapshot.context === 'string' ? await cleanVal(entry.snapshot.context) : undefined;
+    const cleanedUploads = unopenedStub && Array.isArray(entry.snapshot.uploaded_files) ? await cleanVal(entry.snapshot.uploaded_files) : [];
+    const attachments = Array.isArray(cleanedUploads) ? cleanedUploads.filter((p) => typeof p === 'string' && p.trim()) : [];
+    const leadSessions = (entry.snapshot.sessions || []).filter((s) => s.role === 'lead');
+    const leadQueues = {};
+    for (const [name, queue] of Object.entries(entry.snapshot.queues || {})) {
+      if (leadSessions.some((s) => s.name === name) && (!policy.clean || (await policy.clean(name)) !== undefined)) leadQueues[name] = queue;
+    }
+    const queued = policy.clean ? Object.values((await cleanVal(leadQueues)) || {}).flatMap((q) => Array.isArray(q) ? q.map((e) => e?.text).filter((t) => t !== undefined) : []) : Object.values(leadQueues).flatMap((q) => q.map((e) => e.text));
     const chat = await hub.chat(input.thread);
-    if (policy.cleanChat) chat.items = policy.cleanChat(chat.items);
-    return { ...row, cards: thread.cards.filter((c) => !c.replaced && !c.answered && !c.retracted_at), queued: Object.entries(thread.queues || {}).filter(([name]) => thread.sessions.some((s) => s.name === name && s.role === 'lead')).flatMap(([, queue]) => queue.map((entry) => entry.text)), recent: chat.items.filter((item) => ['human', 'assistant', 'context'].includes(item.type)).slice(-30) };
+    if (chat?.thread && !policy.include(chat.thread)) throw appError(404, 'thread not found');
+    const relevant = chat.items.filter((item) => ['human', 'assistant', 'context'].includes(item.type));
+    let recent;
+    if (policy.cleanChat) {
+      recent = [];
+      for (let i = relevant.length - 1; i >= 0 && recent.length < 30; i--) {
+        const cleaned = await policy.cleanChat([relevant[i]]);
+        if (Array.isArray(cleaned) && cleaned.length === 1 && ['human', 'assistant', 'context'].includes(cleaned[0]?.type)) recent.push(cleaned[0]);
+      }
+      recent.reverse();
+    } else recent = relevant.slice(-30);
+    return { ...entry.row, ...(typeof cleanedContext === 'string' ? { context: cleanedContext } : {}), ...(attachments.length ? { attachments } : {}), cards: entry.cleanedCards, queued, recent };
   }
   if (action === 'start') {
     if (policy.start) input = { ...input, ...policy.start };

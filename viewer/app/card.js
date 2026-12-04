@@ -21,6 +21,7 @@ const shown = new Set([
   'progress',
   'needs',
   'done',
+  'post_verify',
   'package_done',
   'check',
   'artifact',
@@ -46,6 +47,7 @@ const roles = {
   progress: ['lead', 'sub-lead'],
   needs: ['lead'],
   done: ['lead'],
+  post_verify: ['lead'],
   package_done: ['lead'],
   check: ['lead'],
   artifact: ['lead'],
@@ -94,6 +96,7 @@ const sudoMachineFields = {
 };
 
 const fields = {
+  post_verify: { head: v => v === undefined || (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v)), commits: v => v === undefined || (object(v) && Object.entries(v).every(([alias, sha]) => text(alias) && typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha))) },
   lesson: {
     action: (v) => ['add', 'replace', 'remove'].includes(v),
     for: (v) => ['lead', 'sub-lead', 'worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'].includes(v),
@@ -242,6 +245,7 @@ function validate(kind, card, role, options = {}) {
   for (const [key, check] of Object.entries(spec)) {
     if (!check(card[key])) return { ok: false, reason: `invalid or missing field: ${key}` };
   }
+  if (kind === 'post_verify' && ((card.head === undefined) === (card.commits === undefined))) return { ok: false, reason: 'provide exactly one of head or commits' };
   if (kind === 'done') {
     if (card.prs !== undefined && (card.pr_url !== undefined || card.head !== undefined)) return { ok: false, reason: 'provide either pr_url and head or prs' };
     if (card.prs === undefined && !text(card.pr_url)) return { ok: false, reason: 'invalid or missing field: pr_url' };
@@ -301,22 +305,22 @@ function blockingNeeds(thread, cardId) {
 function resolvable(thread, cardId, mode) {
   const target = (thread.cards || []).find((item) => item.id === cardId && !item.replaced);
   if (!target) return { ok: false, reason: 'no such card in this thread' };
-  if (target.kind !== 'needs' && !(mode === 'lead' && target.kind === 'question')) {
-    return { ok: false, reason: mode === 'lead' ? 'only a needs or question card can be resolved' : 'only a needs card can be resolved' };
+  if (target.kind !== 'needs' && !(mode === 'lead' && ['question', 'post_verify'].includes(target.kind))) {
+    return { ok: false, reason: mode === 'lead' ? 'only a needs, question or post_verify card can be resolved' : 'only a needs card can be resolved' };
   }
   if (target.kind === 'needs' && target.system && !(target.auto_merge === true && mode !== 'lead')) return { ok: false, reason: 'a system needs card closes itself' };
-  if (target.answered) return { ok: false, reason: 'card is already answered' };
+  if (target.answered || target.retracted_at) return { ok: false, reason: 'card is already answered' };
   return { ok: true, card: target };
 }
 
 function retractable(thread, cardId) {
   const target = (thread.cards || []).find((item) => item.id === cardId && !item.replaced);
   if (!target) return { ok: false, reason: 'no such card in this thread' };
-  if (!['question', 'offer', 'approval', 'needs', 'sudo', 'command', 'deferred', 'reach', 'permit', 'progress'].includes(target.kind)) {
-    return { ok: false, reason: 'only a question, offer, approval, needs, sudo, command, deferred, reach, permit or progress card can be retracted' };
+  if (!['question', 'offer', 'approval', 'needs', 'sudo', 'command', 'deferred', 'reach', 'permit', 'progress', 'post_verify'].includes(target.kind)) {
+    return { ok: false, reason: 'only a question, offer, approval, needs, sudo, command, deferred, reach, permit, progress or post_verify card can be retracted' };
   }
   if (target.kind === 'needs' && target.system) return { ok: false, reason: 'a system needs card closes itself' };
-  if (!['sudo', 'command'].includes(target.kind) && target.answered) return { ok: false, reason: 'card is already answered' };
+  if (!['sudo', 'command'].includes(target.kind) && (target.answered || target.retracted_at)) return { ok: false, reason: 'card is already answered' };
   return { ok: true, card: target };
 }
 

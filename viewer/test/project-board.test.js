@@ -193,3 +193,86 @@ test('setThreadBoard and setThreadLane preserve explicit choices and handle dele
   await boards.setThreadBoard(hub, a, { group, group_explicit: true });
   assert.deepEqual(await state(a), ['up_next', null, false]);
 });
+
+test('board visibility defaults for new and existing entries and normalizes stored values', async t => {
+  const c = await setup(); t.after(() => close(c)); const hub = await hubFor(c);
+  const read = async () => (await api(c, '/boards' + query)).body.visible_lanes;
+  assert.deepEqual(await read(), ['active', 'up_next']);
+  await boards.createGroup(hub, { project, name: 'Existing' });
+  assert.deepEqual(await read(), ['active', 'up_next']);
+  const file = path.join(c.state, 'boards.json'), data = JSON.parse(await fs.readFile(file));
+  const board = Object.values(data.projects)[0];
+  for (const value of [null, 'active']) { board.visible_lanes = value; await fs.writeFile(file, JSON.stringify(data)); assert.deepEqual(await read(), ['active', 'up_next']); }
+  board.visible_lanes = ['someday', 'active', 'someday', 'unknown']; await fs.writeFile(file, JSON.stringify(data));
+  assert.deepEqual(await read(), ['active', 'someday']);
+});
+
+test('lane visibility persists toggles including all unchecked and re-enabled', async t => {
+  const c = await setup(); t.after(() => close(c));
+  const put = (lane, visible) => api(c, '/boards/lanes/' + lane, { method: 'PUT', body: { project, visible } });
+  for (const lane of boards.LANES) assert.equal((await put(lane, false)).status, 200);
+  assert.deepEqual((await api(c, '/boards' + query)).body.visible_lanes, []);
+  assert.deepEqual((await put('backlog', true)).body, { lane: 'backlog', visible: true, visible_lanes: ['backlog'] });
+  assert.deepEqual((await api(c, '/boards' + query)).body.visible_lanes, ['backlog']);
+});
+
+test('lane visibility rejects invalid lanes and non-boolean values', async t => {
+  const c = await setup(); t.after(() => close(c));
+  for (const [lane, visible] of [['invalid', true], ['active', 'false'], ['active', null]]) {
+    assert.equal((await api(c, '/boards/lanes/' + lane, { method: 'PUT', body: { project, visible } })).status, 400);
+  }
+});
+
+test('lane visibility is isolated per project', async t => {
+  const c = await setup(); t.after(() => close(c));
+  await api(c, '/boards/lanes/active', { method: 'PUT', body: { project, visible: false } });
+  assert.deepEqual((await api(c, '/boards' + query)).body.visible_lanes, ['up_next']);
+  assert.deepEqual((await api(c, '/boards?project=' + encodeURIComponent('/other'))).body.visible_lanes, ['active', 'up_next']);
+});
+
+test('lane visibility supports multi-repo projects', async t => {
+  const c = await setup(); t.after(() => close(c)); const hub = await hubFor(c);
+  await require('../app/settings.js').createMultiRepoProject(hub, { id: 'abcd', name: 'Multi', machine: 'hub', repos: [] });
+  const multiProject = 'multi:abcd';
+  assert.deepEqual((await api(c, '/boards/lanes/someday', { method: 'PUT', body: { project: multiProject, visible: true } })).body.visible_lanes, ['active', 'up_next', 'someday']);
+  assert.deepEqual((await api(c, '/boards?project=' + encodeURIComponent(multiProject))).body.visible_lanes, ['active', 'up_next', 'someday']);
+});
+
+test('auto-only moves place eligible stubs and skip existing choices or opened threads', async t => {
+  const c = await setup(); t.after(() => close(c)); const hub = await hubFor(c);
+  const stub = () => seed(c, { stub: true, sessions: [] });
+  const eligible = await stub(), grouped = await stub(), explicit = await stub(), opened = await seed(c), archived = await seed(c, { stub: true, sessions: [], archived: true });
+  const group = (await boards.createGroup(hub, { project, name: 'Topic' })).group.id;
+  await boards.moveItems(hub, { project, moves: [{ thread: eligible.id, lane: 'someday' }, { thread: grouped.id, group }, { thread: explicit.id, group: null }, { thread: opened.id, lane: 'up_next' }] });
+  const move = (thread, target = 'missing') => boards.moveItems(hub, { project, moves: [{ thread: thread.id, group: target, if_auto: true }] });
+  assert.deepEqual((await move(eligible, 'Topic')).updated[0], { thread_id: eligible.id, lane: 'someday', group, group_explicit: false });
+  const file = path.join(c.state, 'boards.json');
+  for (const [thread, lane, current, groupExplicit] of [[grouped, 'backlog', group, true], [explicit, 'backlog', null, true], [opened, 'up_next', null, false], [archived, 'backlog', null, false]]) {
+    const before = await fs.readFile(file, 'utf8');
+    assert.deepEqual((await move(thread)).updated[0], { thread_id: thread.id, lane, group: current, group_explicit: groupExplicit, skipped: true });
+    assert.equal(await fs.readFile(file, 'utf8'), before);
+  }
+  const batched = await stub();
+  const batchRes = await boards.moveItems(hub, { project, moves: [{ thread: archived.id, group: 'Topic', if_auto: true }, { thread: batched.id, group: 'Topic', if_auto: true }] });
+  assert.deepEqual(batchRes.updated, [
+    { thread_id: archived.id, lane: 'backlog', group: null, group_explicit: false, skipped: true },
+    { thread_id: batched.id, lane: 'backlog', group, group_explicit: false },
+  ]);
+  await assert.rejects(boards.moveItems(hub, { project, moves: [{ thread: archived.id, group: 'Topic' }] }), { status: 422, message: 'archived or special threads cannot be placed on the board' });
+  const fresh = await stub();
+  const before = await fs.readFile(file, 'utf8');
+  await assert.rejects(move(fresh), { status: 404, message: 'group not found' });
+  assert.equal(await fs.readFile(file, 'utf8'), before);
+  await boards.deleteGroup(hub, { project, groupRef: group });
+  const noGroupsBefore = await fs.readFile(file, 'utf8');
+  assert.deepEqual((await move(fresh)).updated[0], { thread_id: fresh.id, lane: 'backlog', group: null, group_explicit: false, skipped: true });
+  assert.equal(await fs.readFile(file, 'utf8'), noGroupsBefore);
+});
+
+test('auto-only moves validate their flag and group combinations', async t => {
+  const c = await setup(); t.after(() => close(c)); const hub = await hubFor(c);
+  const thread = await seed(c, { stub: true, sessions: [] });
+  for (const fields of [{ group: 'Topic', if_auto: 'true' }, { if_auto: true }, { group: 'Topic', lane: 'active', if_auto: true }, ...[null, '', '  ', 'none', ' NoNe ', 'ungrouped', 'Ungrouped'].map(group => ({ group, if_auto: true }))]) {
+    await assert.rejects(boards.moveItems(hub, { project, moves: [{ thread: thread.id, ...fields }] }), { status: 400, message: 'invalid moves' });
+  }
+});

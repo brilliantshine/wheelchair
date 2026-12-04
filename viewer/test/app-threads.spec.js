@@ -18,6 +18,14 @@ async function noSideScroll(page) {
   expect(wide).toBe(false);
 }
 
+const { api } = require('./helpers/app');
+async function laneVisibility(project, lane, visible) {
+  expect((await api(ctx, '/boards/lanes/' + lane, { method: 'PUT', body: { machine: 'hub', project, visible } })).status).toBe(200);
+}
+async function place(project, id, lane) {
+  expect((await api(ctx, '/boards/items/' + id, { method: 'PUT', body: { machine: 'hub', project, lane } })).status).toBe(200);
+}
+
 let ctx; let bin;
 test.beforeAll(async () => {
   bin = await makeTemp('browser-done-gh-');
@@ -141,6 +149,7 @@ for (const [label, size] of SIZES) {
         x.parent = parent.id; x.depends_on_parent = true;
       });
 
+      await laneVisibility('/tmp/project', 'backlog', true);
       await page.goto(`${ctx.server.url}/app/threads`);
       const titles = () => page.locator('#list li .title').allTextContents();
       await expect.poll(titles).toEqual(['Fresh one', 'Waiting stub', 'Ready stub', 'Opened stub',
@@ -203,6 +212,7 @@ for (const [label, size] of SIZES) {
         t.sessions.push({ ...t.sessions[0], name: 'newer-lead', created_at: '2026-02-01T00:00:00Z', live: false });
       });
       await ctx.post(live.id, { kind: 'stub', title: 'Unopened chip stub', summary: 'Later.', depends_on_parent: false });
+      await laneVisibility('/tmp/project', 'backlog', true);
       const stored = await (await fetch(`${ctx.server.url}/api/threads?token=${ctx.server.token}`)).json();
       const liveName = stored.threads.find((t) => t.id === live.id).lead_name;
       const endedName = stored.threads.find((t) => t.id === ended.id).lead_name;
@@ -1311,5 +1321,84 @@ test.describe('threads sidebar controls', () => {
     await expect(page.locator('#list-controls')).toBeVisible();
     await page.locator('#list-search').fill('Thread'); await expect(page.locator(`#list [data-id="${t.id}"]`)).toBeVisible();
     await noSideScroll(page);
+  });
+});
+
+test.describe('board lane visibility in threads', () => {
+  const project = '/tmp/lane-project';
+  const make = title => ctx.make({ project, title, cli: 'claude' });
+  const openList = page => page.goto(`${ctx.server.url}/app/threads`);
+  test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
+
+  test('default hidden lanes omit threads, stubs, and empty project leads', async ({ page }) => {
+    await api(ctx, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } });
+    const backlog = await make('Backlog thread'); const someday = await make('Someday thread');
+    const stub = await make('Backlog stub');
+    await ctx.patch(stub.id, t => { t.stub = true; t.sessions = []; });
+    await place(project, backlog.id, 'backlog'); await place(project, someday.id, 'someday');
+    await openList(page);
+    await expect(page.locator('.group-header, .lead-row, #list li.row')).toHaveCount(0);
+    await expect(page.locator('#empty')).toHaveText('No threads in shown priority groups.');
+  });
+
+  test('lane toggles show backlog and someday and hide active', async ({ page }) => {
+    const a = await make('Active'); const b = await make('Backlog'); const c = await make('Someday');
+    await place(project, b.id, 'backlog'); await place(project, c.id, 'someday');
+    await laneVisibility(project, 'backlog', true); await laneVisibility(project, 'someday', true); await laneVisibility(project, 'active', false);
+    await openList(page);
+    await expect(page.locator(`[data-id="${a.id}"]`)).toHaveCount(0);
+    await expect(page.locator(`[data-id="${b.id}"], [data-id="${c.id}"]`)).toHaveCount(2);
+  });
+
+  test('needs you keeps hidden threads and their package visible', async ({ page }) => {
+    const direct = await make('Needs attention'); const parent = await make('Package'); const member = await make('Member');
+    await ctx.post(direct.id, { kind: 'needs', title: 'Decision', body: 'Choose.' });
+    await ctx.post(member.id, { kind: 'needs', title: 'Decision', body: 'Choose.' });
+    await ctx.patch(member.id, t => { t.package_of = parent.id; t.package_item = 'a'; });
+    await ctx.patch(parent.id, t => { t.package = { items: [{ id: 'a', title: 'Member', needs: [], thread: member.id }] }; });
+    await place(project, direct.id, 'backlog'); await place(project, parent.id, 'backlog');
+    await openList(page);
+    await expect(page.locator(`[data-id="${direct.id}"]`)).toBeVisible();
+    await expect(page.locator('.package-group')).toContainText('Package');
+    await expect(page.locator('.package-member')).toContainText('Member');
+  });
+
+  test('needs you project lead retains collapsed section and suppresses empty state', async ({ page }) => {
+    await api(ctx, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } });
+    const t = await make('Hidden'); await place(project, t.id, 'backlog');
+    const lead = await api(ctx, '/project-leads', { method: 'POST', body: { machine: 'hub', path: project } });
+    expect(lead.status).toBe(200);
+    await ctx.patch(lead.body.thread, t => { t.cards.push({ id: 'ask', kind: 'needs', title: 'Decision', body: 'Choose.', at: new Date().toISOString(), answered: false }); });
+    await openList(page);
+    await expect(page.locator('.lead-row')).toBeVisible(); await expect(page.locator('#empty')).toBeHidden();
+    await page.locator('.group-toggle').click();
+    await expect(page.locator('.group-needs')).toHaveClass(/amber/); await expect(page.locator('.lead-row')).toHaveCount(0);
+    await page.reload(); await expect(page.locator('.group-toggle')).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('.group-needs')).toBeVisible(); await expect(page.locator('#empty')).toBeHidden();
+    await page.locator('.group-toggle').click(); await expect(page.locator('.lead-row')).toBeVisible();
+  });
+
+  test('search and archived view ignore lane visibility', async ({ page }) => {
+    const hidden = await make('Hidden searchable'); const archived = await make('Archived hidden');
+    await place(project, hidden.id, 'backlog'); await place(project, archived.id, 'backlog');
+    await ctx.patch(archived.id, t => { t.archived = true; });
+    await openList(page); await page.locator('#list-search').fill('searchable');
+    await expect(page.locator(`[data-id="${hidden.id}"]`)).toBeVisible();
+    await page.locator('#list-search-clear').click(); await page.locator('#show-archived').click();
+    await expect(page.locator(`[data-id="${archived.id}"]`)).toBeVisible();
+  });
+
+  test('sidebar retains currently open thread in unchecked lane', async ({ page }) => {
+    const t = await make('Current hidden'); await place(project, t.id, 'backlog');
+    await page.goto(`${ctx.server.url}/app/thread?id=${t.id}`);
+    await expect(page.locator(`#list [data-id="${t.id}"]`)).toBeVisible();
+  });
+
+  test('empty message distinguishes filtered threads from no open threads', async ({ page }) => {
+    await openList(page); await expect(page.locator('#empty')).toHaveText('No threads yet.');
+    const t = await make('Hidden'); await place(project, t.id, 'backlog'); await page.reload();
+    await expect(page.locator('#empty')).toHaveText('No threads in shown priority groups.');
+    await ctx.patch(t.id, x => { x.archived = true; }); await page.reload();
+    await expect(page.locator('#empty')).toHaveText('No threads yet.');
   });
 });

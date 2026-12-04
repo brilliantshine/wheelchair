@@ -19,9 +19,14 @@ function collectNeeds(thread) {
   }));
 }
 
+function activePostVerify(thread) {
+  const boundary = doneBoundary(thread);
+  return (thread.cards || []).some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at && (!boundary || (Date.parse(c.created_at || c.at) || 0) > boundary.at));
+}
+
 function isWorking(thread) {
   return !thread.archived && !thread.handed_off
-    && (thread.sessions || []).some((s) => s.live && s.ready && s.turn_ended === false);
+    && (activePostVerify(thread) || (thread.sessions || []).some((s) => s.live && s.ready && s.turn_ended === false));
 }
 
 function doneBoundary(thread) {
@@ -85,7 +90,8 @@ function resolveThreadStatus(thread, planStatus) {
   const pStage = progressStage(activeProgress(thread, boundary));
   let key = null;
   let label = null;
-  if (merged) { key = 'merged'; label = 'Merged'; }
+  if (activePostVerify(thread)) { key = 'verifying'; label = 'Verifying'; }
+  else if (merged) { key = 'merged'; label = 'Merged'; }
   else if (boundary && pStage) ({ key, label } = pStage);
   else if (boundary) { key = 'done'; label = 'Done'; }
   else if (pStage?.key === 'verified') { key = 'verified'; label = 'Verified'; }

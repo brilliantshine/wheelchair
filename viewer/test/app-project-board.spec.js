@@ -74,7 +74,7 @@ test('empty project and project selection', async ({ page }) => {
   await page.locator('#side-projects button').filter({ hasText: 'All projects' }).click();
   await expect(page.getByRole('tab', { name: 'Board' })).toBeHidden();
 });
-test('stub footer actions use the thread lifecycle', async ({ page }) => {
+test('stub footer opens the thread page without starting it', async ({ page }) => {
   const normal = await ctx.make({ project: '/tmp/stubs', title: 'Normal stub' });
   const member = await ctx.make({ project: '/tmp/stubs', title: 'Package stub' });
   const uploading = await ctx.make({ project: '/tmp/stubs', title: 'Uploading stub' });
@@ -82,18 +82,26 @@ test('stub footer actions use the thread lifecycle', async ({ page }) => {
   await ctx.patch(member.id, t => { t.package_of = 'parent'; });
   await ctx.patch(uploading.id, t => { t.saving_files = true; });
   await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/projects?machine=hub&project=%2Ftmp%2Fstubs&tab=board`);
-  await expect(page.locator('.board-card').filter({ hasText: 'Normal stub' }).getByRole('button', { name: 'Start →' })).toBeVisible();
+  for (const title of ['Normal stub', 'Package stub', 'Uploading stub']) {
+    const card = page.locator('.board-card').filter({ hasText: title });
+    await expect(card.getByRole('link', { name: 'Open →' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Start →' })).toHaveCount(0);
+  }
   await page.getByRole('button', { name: '+ New group' }).click(); await page.getByLabel('New group name').fill('Ideas'); await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Ideas (0)' })).toBeVisible();
   await page.getByLabel('Set group for Normal stub').selectOption({ label: 'Ideas' });
   await expect(page.getByRole('button', { name: 'Ideas (1)' })).toBeVisible();
   await page.getByLabel('Move Normal stub to lane').selectOption({ label: 'Someday' });
   await expect(page.locator('.board-lane').last()).toContainText('Normal stub');
-  for (const title of ['Package stub', 'Uploading stub']) await expect(page.locator('.board-card').filter({ hasText: title }).getByRole('link', { name: 'Open →' })).toBeVisible();
-  await page.locator('.board-card').filter({ hasText: 'Normal stub' }).getByRole('button', { name: 'Start →' }).click();
+  await page.locator('.board-card').filter({ hasText: 'Normal stub' }).getByRole('link', { name: 'Open →' }).click();
   await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + normal.id));
-  const saved = JSON.parse(await require('node:fs/promises').readFile(require('node:path').join(ctx.state, 'boards.json'), 'utf8'));
-  expect(Object.values(saved.projects).some(p => p.items[normal.id]?.lane === 'active' && p.items[normal.id]?.group)).toBe(true);
+  await expect(page.getByRole('button', { name: 'Open and start' })).toBeVisible();
+  const beforeStart = JSON.parse(await require('node:fs/promises').readFile(require('node:path').join(ctx.state, 'boards.json'), 'utf8'));
+  expect(Object.values(beforeStart.projects).some(p => p.items[normal.id]?.lane === 'someday' && p.items[normal.id]?.group)).toBe(true);
+  await page.getByRole('button', { name: 'Open and start' }).click();
+  await expect(page.getByRole('button', { name: 'Open and start' })).toBeHidden();
+  const afterStart = JSON.parse(await require('node:fs/promises').readFile(require('node:path').join(ctx.state, 'boards.json'), 'utf8'));
+  expect(Object.values(afterStart.projects).some(p => p.items[normal.id]?.lane === 'active' && p.items[normal.id]?.group)).toBe(true);
 });
 test('multi-repo placement is persisted by the hub', async ({ page }) => {
   const fs = require('node:fs/promises'); const path = require('node:path');
@@ -340,5 +348,65 @@ test.describe('quick manage gestures', () => {
     await loadedReload(page); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'active'); await page.getByRole('button', { name: 'By topic' }).click(); await expect(card(page, first.id)).toHaveAttribute('data-col-id', group.id);
     await page.getByRole('button', { name: 'Quick manage' }).click(); await hold(page, card(page, first.id)); await page.setViewportSize({ width: 800, height: 800 });
     await expect(page.locator('.board-picked-bar')).toHaveCount(0); await expect(card(page, first.id)).toHaveCount(1);
+  });
+});
+
+test.describe('lane visibility', () => {
+  test.use({ hasTouch: true });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('priority lane visibility defaults and accessible labels', async ({ page }) => {
+    await seeded(page, 'vis-default');
+    for (const [name, checked] of [['Active', true], ['Up next', true], ['Backlog', false], ['Someday', false]]) {
+      const input = page.getByLabel(`Show ${name} in threads list`);
+      await expect(input).toBeVisible(); await expect(input).toHaveJSProperty('checked', checked);
+    }
+  });
+  test('visibility controls are absent in topic and quick manage', async ({ page }) => {
+    await seeded(page, 'vis-modes'); await page.getByRole('button', { name: 'By topic' }).click();
+    await expect(page.locator('.board-lane-vis')).toHaveCount(0); await page.getByRole('button', { name: 'By priority' }).click();
+    await page.getByRole('button', { name: 'Quick manage' }).click(); await expect(page.locator('.board-lane-vis')).toHaveCount(0);
+  });
+  test('lane visibility persists after reload', async ({ page }) => {
+    await seeded(page, 'vis-persist'); await page.getByLabel('Show Backlog in threads list').check();
+    await expect(page.getByLabel('Show Backlog in threads list')).toBeEnabled(); await loadedReload(page);
+    await expect(page.getByLabel('Show Backlog in threads list')).toBeChecked();
+  });
+  test('lane visibility saves preserve group drafts', async ({ page }) => {
+    await seeded(page, 'vis-drafts'); await page.getByRole('button', { name: 'Manage groups' }).click();
+    await page.getByRole('button', { name: '+ New group' }).click(); await page.getByLabel('Rename Orchid team').fill('Rename draft');
+    await page.getByLabel('New group name').fill('New draft'); await page.getByLabel('Show Backlog in threads list').check();
+    await expect(page.getByLabel('Show Backlog in threads list')).toBeEnabled(); await expect(page.getByLabel('New group name')).toHaveValue('New draft');
+    await page.getByLabel('Show Someday in threads list').check(); await expect(page.getByLabel('Show Someday in threads list')).toBeEnabled();
+    await expect(page.getByLabel('New group name')).toHaveValue('New draft'); await expect(page.getByLabel('Rename Orchid team')).toHaveValue('Rename draft');
+  });
+  test('keyboard visibility save restores focus only when focus is lost', async ({ page }) => {
+    await seeded(page, 'vis-focus'); let release;
+    await page.route('**/api/boards/lanes/*', async route => { await new Promise(resolve => { release = resolve; }); await route.continue(); });
+    const input = page.getByLabel('Show Backlog in threads list'); await input.focus(); await page.keyboard.press('Space');
+    await expect(input).toBeDisabled(); release(); await expect(input).toBeEnabled(); await expect(input).toBeFocused();
+    release = null; await page.keyboard.press('Space'); await expect(input).toBeDisabled(); await page.getByLabel('Search threads').focus(); release();
+    await expect(input).toBeEnabled(); await expect(page.getByLabel('Search threads')).toBeFocused();
+  });
+  test('phone checkbox does not change lane expansion', async ({ page }) => {
+    await seeded(page, 'vis-phone', true); const toggle = page.getByRole('button', { name: 'Active', exact: true });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true'); await page.getByLabel('Show Active in threads list').tap();
+    await expect(page.getByLabel('Show Active in threads list')).not.toBeChecked(); await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  });
+  test('intermediate width lane visibility remains inside headers', async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 844 }); await seeded(page, 'vis-width');
+    for (const lane of await page.locator('.board-lane').all()) {
+      expect(await lane.evaluate(n => { const a = n.getBoundingClientRect(), b = n.querySelector('.board-lane-vis').getBoundingClientRect(); return b.left >= a.left && b.right <= a.right; })).toBe(true);
+    }
+  });
+  test('stale board refresh cannot clobber concurrent lane saves', async ({ page }) => {
+    await seeded(page, 'vis-race'); let releaseGet; const puts = [];
+    await page.route('**/api/boards?*', async route => { const response = await route.fetch(); await new Promise(resolve => { releaseGet = resolve; }); await route.fulfill({ response }); }, { times: 1 });
+    await page.route('**/api/boards/lanes/*', async route => { await new Promise(resolve => puts.push(() => { resolve(); })); await route.continue(); });
+    await page.evaluate(() => { window.WCProjectBoard.refresh(); }); await expect.poll(() => !!releaseGet).toBe(true);
+    await page.getByLabel('Show Backlog in threads list').check(); await page.getByLabel('Show Someday in threads list').check();
+    await expect.poll(() => puts.length).toBe(2); releaseGet(); puts[0](); await expect(page.getByLabel('Show Backlog in threads list')).toBeEnabled();
+    puts[1](); await expect(page.getByLabel('Show Someday in threads list')).toBeEnabled();
+    await expect(page.getByLabel('Show Backlog in threads list')).toBeChecked(); await expect(page.getByLabel('Show Someday in threads list')).toBeChecked();
+    await loadedReload(page); await expect(page.getByLabel('Show Backlog in threads list')).toBeChecked(); await expect(page.getByLabel('Show Someday in threads list')).toBeChecked();
   });
 });

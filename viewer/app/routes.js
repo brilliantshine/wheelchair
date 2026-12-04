@@ -86,6 +86,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
   if (bits[0] === 'boards') {
     const boards = require('./boards.js');
     if (bits.length === 1 && request.method === 'GET') return send(response, 200, await boards.getBoard(hub, { machine: url.searchParams.get('machine'), project: url.searchParams.get('project') }));
+    if (bits[1] === 'lanes' && bits.length === 3 && request.method === 'PUT') return send(response, 200, await boards.setLaneVisibility(hub, { ...body, lane: decodeURIComponent(bits[2]) }));
     if (bits[1] === 'groups' && bits.length === 2 && request.method === 'POST') return send(response, 201, await boards.createGroup(hub, body));
     if (bits[1] === 'groups' && bits.length === 3 && request.method === 'PUT') return send(response, 200, await boards.renameGroup(hub, { ...body, groupRef: decodeURIComponent(bits[2]) }));
     if (bits[1] === 'groups' && bits.length === 3 && request.method === 'DELETE') return send(response, 200, await boards.deleteGroup(hub, { machine: url.searchParams.get('machine') || body?.machine, project: url.searchParams.get('project') || body?.project, groupRef: decodeURIComponent(bits[2]) }));
@@ -254,13 +255,22 @@ async function upload(hub, request, response, url, id) {
   const query = new URLSearchParams({ thread_id: id, name: url.searchParams.get('name') || '', vouched: '1' });
   try {
     const result = await hub.client.stream(thread.machine, `/v1/uploads?${query}`, 'POST', request);
+    const chunks = [];
+    for await (const chunk of result.body) chunks.push(Buffer.from(chunk));
+    const bytes = Buffer.concat(chunks);
+    if (result.status >= 200 && result.status < 300) {
+      let parsed;
+      try { parsed = JSON.parse(bytes.toString('utf8')); } catch {}
+      if (typeof parsed?.path === 'string' && parsed.path.trim()) await hub.withThread(id, async () => {
+        const current = await hub.thread(id);
+        if (require('./threads.js').isUnopenedStub(hub, current)) {
+          current.uploaded_files = [...new Set([...(Array.isArray(current.uploaded_files) ? current.uploaded_files : []), parsed.path.trim()])];
+          await hub.save(current);
+        }
+      });
+    }
     response.writeHead(result.status, { 'content-type': result.headers['content-type'] || 'application/json' });
-    await new Promise((resolve) => {
-      response.once('finish', resolve);
-      response.once('close', resolve);
-      result.body.on('error', () => { response.destroy(); resolve(); });
-      result.body.pipe(response);
-    });
+    response.end(bytes);
   } catch (error) {
     if (error.status || !error.machineConnection) throw error;
     if (response.headersSent) response.destroy();
@@ -452,6 +462,38 @@ async function dismissEmptyLeadNotice(hub, value) {
   if (!value.lead_tier_notice_dismissed && !settings.legacyLeadDiffs(value, await settings.models(hub)).length) value.lead_tier_notice_dismissed = true;
 }
 async function handleSettings(hub, request, response, url, bits, body) {
+  if (bits[1] === 'project-repo-law' && bits.length === 2 && request.method === 'PUT') {
+    const project = normalizeProjectPath(body?.project), parsed = settings.normalizeRepoLawPath(body?.path);
+    if (typeof project !== 'string' || !project || project.startsWith('multi:')) throw appError(400, 'invalid project path');
+    if (!parsed.ok) throw appError(400, parsed.error);
+    let before;
+    const value = await settings.update(hub, current => {
+      before = settings.projectRepoLawFor(current, project);
+      if (parsed.value === null) delete current.project_repo_law[project];
+      else Object.defineProperty(current.project_repo_law, project, { value: parsed.value, writable: true, enumerable: true, configurable: true });
+    });
+    if (before !== parsed.value) {
+      const sessionStore = require('./sessions.js');
+      const matches = t => multiRepo.isMultiRepoThread(t) ? (t.multi_repo?.repos || []).filter(r => normalizeProjectPath(r.path) === project) : normalizeProjectPath(t.project) === project ? [null] : [];
+      for (const t of await hub.allThreads()) {
+        if (special(t) || t.archived || !matches(t).length || !(t.sessions || []).some(s => s.live && ['lead', 'sub-lead'].includes(s.role))) continue;
+        await hub.withThread(t.id, async () => {
+          const thread = await hub.thread(t.id);
+          if (special(thread) || thread.archived) return;
+          const members = matches(thread), live = (thread.sessions || []).filter(s => s.live && ['lead', 'sub-lead'].includes(s.role));
+          if (!members.length || !live.length) return;
+          const target = parsed.value ? `${parsed.value} (use only this file, no fallback to CONTRIBUTING.md)` : 'default (CONTRIBUTING.md lookup)';
+          for (const member of members) {
+            const notice = member ? `[wc:from app] Configured repo law file for ${member.alias} (${project}) changed to ${target}.` : `[wc:from app] Configured repo law file changed to ${target}.`;
+            for (const session of live) await sessionStore.enqueue(hub, thread, session.name, notice, 'app', false, { save: false, deliver: false });
+          }
+          await hub.save(thread);
+          for (const session of live) try { await sessionStore.deliver(hub, thread, session); } catch { /* A stopped or unreachable session must not fail the save. */ }
+        });
+      }
+    }
+    return send(response, 200, { project, path: parsed.value, project_repo_law: value.project_repo_law });
+  }
   if (bits[1] === 'project-pr-ci-wait' && bits.length === 2 && request.method === 'PUT') {
     const project = normalizeProjectPath(body?.project), mode = body?.mode;
     if (typeof project !== 'string' || !project || !settings.PR_CI_WAIT_MODES.includes(mode)) throw appError(400, 'invalid project or PR wait mode');
@@ -872,34 +914,44 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
 }
 
 
-async function listThreads(hub, lean = true) {
-    const listed = await visible(hub, await hub.allThreads());
+async function listThreads(hub, lean = true, options = {}) {
+    const allVisible = await visible(hub, await hub.allThreads());
+    const selected = typeof options.include === 'function' ? allVisible.filter(options.include) : allVisible;
+    const ids = new Set(selected.map((thread) => thread.id));
+    for (const pkg of selected.filter((thread) => thread.package)) {
+      const members = new Set((pkg.package.items || []).map((item) => item.thread));
+      for (const thread of allVisible) if (thread.package_of === pkg.id || members.has(thread.id)) ids.add(thread.id);
+    }
+    const toRefresh = allVisible.filter((thread) => ids.has(thread.id));
     const registry = await hub.machines();
     const machineKeys = new Map();
-    for (const machine of new Set(listed.map((thread) => thread.machine))) {
+    for (const machine of new Set(toRefresh.map((thread) => thread.machine))) {
       machineKeys.set(machine, await projectLead.machineKey(hub, registry, machine) || machine);
     }
-    const all = await Promise.all(listed.map((thread) => hub.withThread(thread.id, async () => {
-      let current = await hub.readSnapshot(thread.id);
-      if (await discoverSlug(current, hub)) {
-        current = await hub.thread(thread.id);
-        await findSlug(hub, current);
+    const all = await Promise.all(toRefresh.map(async (thread) => {
+      let current = await hub.readSnapshot(thread.id, { locked: false });
+      const slug = await discoverSlug(current, hub);
+      if (slug) {
+        const persisted = await require('./views.js').recordSlug(hub, structuredClone(current), slug);
+        if (persisted) current = await hub.readSnapshot(thread.id, { locked: false });
+        else current = { ...current, slug };
       }
-      const planStatus = current.slug ? await require('./views.js').readStatusLocked(hub, current) : null;
+      const planStatus = current.slug ? await require('./views.js').currentStatus(hub, current) : null;
       return { ...thread, ...current, _planStatus: planStatus };
-    })));
+    }));
     for (const thread of all) require('./remote-plan.js').refresh(hub, thread);
     // `?view=list` is what the pages poll: each thread's summary without its history
     // (cards, sent messages, briefs), which is most of the bytes and none of the list.
 
+    const visibility = await require('./boards.js').threadListVisibility(hub, registry, all);
     const byId = new Map(all.map(t => [t.id, t]));
-    return all.map((record) => {
-      const thread = { ...record, ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
+    return selected.map(({ id }) => byId.get(id)).map((record) => {
+      const thread = { ...record, ...visibility.get(record.id), ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
       delete thread._planStatus;
       if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: require('./packages.js').itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
-      const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, ...summary } = thread;
+      const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
       const { activeProgress, doneBoundary, progressStage: stageOf } = require('./status.js');
       const pStage = stageOf(activeProgress(thread, doneBoundary(thread)));
       const progressStage = !summary.slug && pStage && ['building', 'verifying', 'verified'].includes(pStage.key) ? pStage.key : null;
@@ -914,7 +966,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, { threads, revoke_notices });
   }
   if (bits.length === 1 && request.method === 'POST') {
-    const { _assistant_title, _initial_lane, ...browserInput } = body;
+    const { _assistant_title, _initial_lane, _skip_auto_group, ...browserInput } = body;
     const thread = await hub.createThread(browserInput);
     return send(response, 201, { ...thread, sessions: thread.sessions.map(publicSession) });
   }
@@ -1098,10 +1150,18 @@ async function handleThreads(hub, request, response, url, bits, body) {
       let lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
       if (!lead && !thread.project_lead) throw appError(409, 'no live lead');
       if (!lead) return require('./project-lead.js').message(hub, thread, String(body.text || ''));
-      await hub.enqueue(thread, lead.name, String(body.text || ''), 'user');
-      return { queued: true };
+      if (thread.project_lead && lead.silent_wake) {
+        delete lead.silent_wake;
+        await hub.enqueue(thread, lead.name, `[wc:context restart] Thread state:\n${JSON.stringify({ thread: thread.id, title: thread.title, project_lead: true })}`, 'context', false, { save: false, deliver: false });
+      }
+      let message;
+      await hub.enqueue(thread, lead.name, String(body.text || ''), 'user', false, { onEnqueued: item => { message = item; } });
+      return { queued: true, id: message.id, at: message.at };
     });
     return send(response, 202, result);
+  }
+  if (request.method === 'POST' && bits[2] === 'take-back') {
+    return send(response, 200, await hub.takeBack(id, body));
   }
   if (request.method === 'POST' && bits[2] === 'send-now') {
     return send(response, 202, { sent: await hub.sendNow(id, body.at) });
@@ -1114,6 +1174,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'stub-attachments') {
     if (!Array.isArray(body.paths) || body.paths.some(path => typeof path !== 'string' || !path.trim()) || (Object.hasOwn(body, 'done') && body.done !== true)) throw appError(400, 'invalid stub attachments');
+    let stubSnapshot;
     const result = await hub.withThread(id, async () => {
       const thread = await hub.thread(id);
       require('./handoff.js').refuseFrozen(hub, thread);
@@ -1123,10 +1184,13 @@ async function handleThreads(hub, request, response, url, bits, body) {
       thread.stub_attachments.push(...paths);
       const lines = paths.map(path => `[attached: ${path}]`).join('\n');
       if (lines) thread.context = [thread.context, lines].filter(Boolean).join('\n\n');
+      const shouldAutoGroup = body.done === true && thread.saving_files === true;
       if (body.done === true) delete thread.saving_files;
       await hub.save(thread);
+      if (shouldAutoGroup) stubSnapshot = structuredClone(thread);
       return { context: thread.context };
     });
+    if (stubSnapshot) require('./project-lead.js').scheduleAutoGroup(hub, stubSnapshot);
     return send(response, 200, result);
   }
   if (request.method === 'PUT' && bits.length === 3 && bits[2] === 'stub') {

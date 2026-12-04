@@ -3,7 +3,8 @@
   const lanes = [['active', 'Active'], ['up_next', 'Up next'], ['backlog', 'Backlog'], ['someday', 'Someday']];
   let root, identity, data, seq = 0, mode = 'priority', filter = 'all', expanded = {}, creating = false, managing = false, error = '';
   let searchQuery = '', searchExpanded = {}, quick = false, pickedId = null, gesture = null, deferred = null, searchNode = null, media = null, moveTicket = 0, pickRelease = null;
-  const pendingMoves = new Map();
+  const pendingMoves = new Map(), pendingVisibility = new Map();
+  let visTicket = 0, refocusVisLane = null;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   function button(text, cls, action) { const n = el('button', cls, text); n.type = 'button'; n.addEventListener('click', action); return n; }
   async function request(path, method = 'GET', body) {
@@ -41,6 +42,34 @@
       if (!root || identity !== current || pendingMoves.get(itemId) !== entry) return;
       const saved = data.items.find(i => i.id === itemId); if (saved) saved[field] = entry.prevValue;
       pendingMoves.delete(itemId); error = e.message; redraw(false); refresh();
+    }
+  }
+  function focusVisibility(id) {
+    if (refocusVisLane !== id) return;
+    refocusVisLane = null;
+    if (document.activeElement === document.body || !document.activeElement) {
+      const input = root.querySelector(`input[data-vis-lane="${id}"]`);
+      if (input && !input.disabled) input.focus();
+    }
+  }
+  function focusin(e) { if (e.target.dataset?.visLane !== refocusVisLane) refocusVisLane = null; }
+  async function changeVisibility(id, input) {
+    if (pendingVisibility.has(id)) return;
+    if (document.activeElement === input) refocusVisLane = id;
+    const current = identity, entry = { visible: input.checked, ticket: ++visTicket };
+    seq++; pendingVisibility.set(id, entry); input.disabled = true; input.parentElement.classList.add('saving'); redraw(true);
+    try {
+      await request('/boards/lanes/' + encodeURIComponent(id), 'PUT', { ...current, visible: entry.visible });
+      if (!root || identity !== current || pendingVisibility.get(id) !== entry) return;
+      seq++;
+      const visible = new Set(Array.isArray(data.visible_lanes) ? data.visible_lanes : ['active', 'up_next']);
+      if (entry.visible) visible.add(id); else visible.delete(id);
+      data.visible_lanes = lanes.map(([lane]) => lane).filter(lane => visible.has(lane));
+      pendingVisibility.delete(id); error = ''; redraw(true); focusVisibility(id);
+      if (!pendingVisibility.size) refresh();
+    } catch (e) {
+      if (!root || identity !== current || pendingVisibility.get(id) !== entry) return;
+      pendingVisibility.delete(id); error = e.message; redraw(true); focusVisibility(id);
     }
   }
   function teardown(clearPicked = true) {
@@ -104,7 +133,8 @@
   function render(background) {
     if (!root) return;
     const focused = root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement : null;
-    const cursor = focused ? [focused.selectionStart, focused.selectionEnd] : null;
+    const focusedVisLane = root.contains(document.activeElement) ? (document.activeElement.dataset?.visLane || null) : null;
+    const cursor = focused && focused.type !== 'checkbox' && typeof focused.selectionStart === 'number' ? [focused.selectionStart, focused.selectionEnd] : null;
     const oldCreate = background && formProtected(root.querySelector('.board-create')) ? root.querySelector('.board-create') : null;
     const oldManage = background && formProtected(root.querySelector('.board-manage-panel')) ? root.querySelector('.board-manage-panel') : null;
     if (data) for (const [id, pending] of pendingMoves) { const item = data.items.find(i => i.id === id); if (item && pending.optimistic) item[pending.field] = pending.value; }
@@ -158,10 +188,18 @@
         const open = media.matches && q ? (key in searchExpanded ? searchExpanded[key] : items.length > 0) : expanded[key];
         const section = el('section', 'board-lane'); section.dataset.colId = id; section.dataset.colName = name;
         section.addEventListener('contextmenu', e => { if (quick && media.matches) e.preventDefault(); });
-        section.addEventListener('pointerdown', e => { if (quick && media.matches && pickedId && !e.target.closest('.board-chevron')) beginGesture(e, section, pickedId, id, true, true); });
+        section.addEventListener('pointerdown', e => { if (quick && media.matches && pickedId && !e.target.closest('.board-chevron, .board-lane-vis')) beginGesture(e, section, pickedId, id, true, true); });
         const head = el('div', 'board-lane-head');
         const toggleLane = button(open ? '⌄' : '›', 'board-chevron', () => { if (media.matches && q) searchExpanded[key] = !open; else expanded[key] = !open; render(false); }); toggleLane.setAttribute('aria-label', name); toggleLane.setAttribute('aria-expanded', String(open));
-        head.append(toggleLane, el('strong', '', name)); if (picked) head.append(el('span', 'board-place-badge', 'Hold to place')); head.append(el('span', 'board-count', String(items.length))); section.append(head);
+        head.append(toggleLane, el('strong', '', name)); if (picked) head.append(el('span', 'board-place-badge', 'Hold to place')); head.append(el('span', 'board-count', String(items.length)));
+        if (mode === 'priority' && !quick) {
+          const label = el('label', 'board-lane-vis' + (pendingVisibility.has(id) ? ' saving' : '')), input = el('input');
+          input.type = 'checkbox'; input.dataset.visLane = id; input.setAttribute('aria-label', `Show ${name} in threads list`);
+          input.checked = pendingVisibility.has(id) ? pendingVisibility.get(id).visible : (Array.isArray(data.visible_lanes) ? data.visible_lanes.includes(id) : (id === 'active' || id === 'up_next'));
+          input.disabled = pendingVisibility.has(id); input.addEventListener('change', () => changeVisibility(id, input));
+          label.append(input, document.createTextNode('Show in list')); head.append(label);
+        }
+        section.append(head);
         const content = el('div', 'board-lane-content' + (open ? ' expanded' : ''));
         if (!items.length) content.append(el('p', 'board-empty', q ? 'No matching threads' : 'No threads'));
         for (const item of items) {
@@ -172,8 +210,7 @@
           const meta = el('div', 'board-meta'); const status = item.needs_you ? 'Needs you' : item.is_stub ? 'Saved for later' : item.stage;
           meta.append(el('span', 'board-pill' + (item.needs_you ? ' warn' : status === 'Building' ? ' blue' : ''), status), el('span', 'board-pill', mode === 'priority' ? (data.groups.find(g => g.id === item.group)?.name || 'Ungrouped') : (lanes.find(l => l[0] === item.lane)?.[1] || item.lane))); card.append(meta);
           const foot = el('div', 'board-foot'), href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.id);
-          if (!item.is_stub || item.package_of || item.saving_files) { const a = el('a', '', 'Open →'); a.href = href; foot.append(a); }
-          else foot.append(button('Start →', 'board-start', async () => { const current = identity; try { await request('/threads/' + encodeURIComponent(item.id) + '/open', 'POST', {}); if (identity === current) location.href = href; } catch (e) { error = e.message; redraw(false); } }));
+          const a = el('a', '', 'Open →'); a.href = href; foot.append(a);
           for (const [field, label, options, value] of [['lane', 'Move', lanes, item.lane], ['group', 'Group', [['', 'Ungrouped'], ...data.groups.map(g => [g.id, g.name])], item.group || '']]) {
             const select = el('select'); select.setAttribute('aria-label', field === 'lane' ? `Move ${item.title} to lane` : `Set group for ${item.title}`);
             const placeholder = el('option', '', label + ' ▾'); placeholder.value = '__choose'; placeholder.disabled = true; placeholder.selected = true; select.append(placeholder);
@@ -187,13 +224,14 @@
       nodes.push(grid);
     }
     root.replaceChildren(...nodes);
-    if (focused && root.contains(focused)) { focused.focus(); focused.setSelectionRange(...cursor); }
+    if (focused && root.contains(focused)) { focused.focus(); if (cursor) focused.setSelectionRange(...cursor); }
+    if (focusedVisLane) { const input = root.querySelector(`input[data-vis-lane="${focusedVisLane}"]`); if (input && !input.disabled) input.focus(); }
   }
   function clearPickRelease() { if (!pickRelease) return; clearTimeout(pickRelease.timer); window.removeEventListener('pointerup', pickRelease.end, true); window.removeEventListener('pointercancel', pickRelease.end, true); pickRelease = null; }
   function armPickRelease(pointerId) { clearPickRelease(); const state = { pointerId, ended: false, timer: 0, end(e) { if (e.pointerId !== pointerId) return; state.ended = true; window.removeEventListener('pointerup', state.end, true); window.removeEventListener('pointercancel', state.end, true); state.timer = setTimeout(() => { if (pickRelease === state) pickRelease = null; }, 400); } }; pickRelease = state; window.addEventListener('pointerup', state.end, true); window.addEventListener('pointercancel', state.end, true); }
   window.WCProjectBoard = {
-    mount(container, context) { const key = JSON.stringify(context); if (root === container && identity && JSON.stringify(identity) === key) return; teardown(); if (media) media.removeEventListener('change', breakpoint); window.removeEventListener('keydown', keydown); pendingMoves.clear(); deferred = null; searchNode = null; searchQuery = ''; searchExpanded = {}; quick = false; media = matchMedia('(max-width: 600px)'); media.addEventListener('change', breakpoint); window.addEventListener('keydown', keydown); seq++; root = container; identity = context; data = null; mode = 'priority'; filter = 'all'; expanded = {}; creating = false; managing = false; error = ''; render(false); refresh(); },
+    mount(container, context) { const key = JSON.stringify(context); if (root === container && identity && JSON.stringify(identity) === key) return; teardown(); root?.removeEventListener('focusin', focusin); if (media) media.removeEventListener('change', breakpoint); window.removeEventListener('keydown', keydown); pendingMoves.clear(); pendingVisibility.clear(); visTicket = 0; refocusVisLane = null; deferred = null; searchNode = null; searchQuery = ''; searchExpanded = {}; quick = false; media = matchMedia('(max-width: 600px)'); media.addEventListener('change', breakpoint); window.addEventListener('keydown', keydown); seq++; root = container; root.addEventListener('focusin', focusin); identity = context; data = null; mode = 'priority'; filter = 'all'; expanded = {}; creating = false; managing = false; error = ''; render(false); refresh(); },
     refresh,
-    unmount() { if (!root) return; teardown(); media?.removeEventListener('change', breakpoint); window.removeEventListener('keydown', keydown); pendingMoves.clear(); deferred = null; searchNode = null; searchQuery = ''; searchExpanded = {}; quick = false; seq++; root.replaceChildren(); root.classList.remove('quick-manage'); root = null; identity = null; data = null; }
+    unmount() { if (!root) return; teardown(); root.removeEventListener('focusin', focusin); media?.removeEventListener('change', breakpoint); window.removeEventListener('keydown', keydown); pendingMoves.clear(); pendingVisibility.clear(); visTicket = 0; refocusVisLane = null; deferred = null; searchNode = null; searchQuery = ''; searchExpanded = {}; quick = false; seq++; root.replaceChildren(); root.classList.remove('quick-manage'); root = null; identity = null; data = null; }
   };
 })();

@@ -47,6 +47,9 @@
   let settings = null;      // the last accepted /settings snapshot
   let verification = {};    // path -> level, as last saved or read
   let prCiWait = {};
+  let repoLaw = {};
+  const repoLawDrafts = new Map();
+  let repoLawDraftSeq = 0;
   let ciSeen = {};
   let lastSettingsRev = null;
   const discovery = new Map(); // machine -> { seq, found, previous, due }
@@ -99,6 +102,7 @@
     history.replaceState(history.state, '', location.pathname + (text ? `?${text}` : ''));
     const nextProject = selection ? keyOf(selection.machine, selection.path) : '';
     if (lastNotifiedProject !== nextProject) {
+      repoLawDrafts.clear();
       lastNotifiedProject = nextProject;
       window.dispatchEvent(new Event('wc-project-change'));
     }
@@ -397,6 +401,8 @@
 
   function renderHead(catalog) {
     $('project-head').hidden = !selection;
+    $('all-projects-title').hidden = Boolean(selection);
+    $('proj-top').classList.toggle('has-project', Boolean(selection));
     $('moved-notice').hidden = !movedNotice;
     const work = $('panel-work');
     const settingsPanel = $('panel-settings');
@@ -644,6 +650,112 @@
   }
 
 
+  // ---- repo law file --------------------------------------------------------------------
+
+  const repoLawSaves = new Map();
+  function repoLawSaveOf(path) {
+    if (!repoLawSaves.has(path)) repoLawSaves.set(path, { queue: Promise.resolve(), ticket: 0, pending: null, text: '', bad: false });
+    return repoLawSaves.get(path);
+  }
+
+  function saveRepoLaw(key, value, submittedDraftId) {
+    const save = repoLawSaveOf(key);
+    const ticket = ++save.ticket;
+    save.pending = value;
+    save.text = '';
+    save.bad = false;
+    renderRepoLaw(buildCatalog(threadIndex()));
+    save.queue = save.queue.then(async () => {
+      if (ticket !== save.ticket) return;
+      inFlightProjectWrites += 1;
+      writeGen += 1;
+      try {
+        const response = await fetch(`${API}/settings/project-repo-law`, {
+          method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: key, path: value }),
+        }).catch(() => { throw new Error('Could not reach the hub.'); });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.detail || body.error || body.message || `http ${response.status}`);
+        if (body.project_repo_law) repoLaw = body.project_repo_law;
+        else {
+          const next = { ...repoLaw };
+          if (value === null || value === '') delete next[key];
+          else Object.defineProperty(next, key, { value, writable: true, enumerable: true, configurable: true });
+          repoLaw = next;
+        }
+        if (ticket === save.ticket) {
+          save.text = 'Saved';
+          if ((repoLawDrafts.get(key)?.id ?? null) === submittedDraftId) repoLawDrafts.delete(key);
+        }
+      } catch (e) {
+        lastSettingsRev = null;
+        if (ticket === save.ticket) { save.text = e.message; save.bad = true; }
+      } finally {
+        writeGen += 1;
+        inFlightProjectWrites -= 1;
+        if (ticket === save.ticket) save.pending = null;
+      }
+      refreshView();
+    });
+  }
+
+  function renderRepoLaw(catalog) {
+    if (!selection) return;
+    const group = selectedGroup();
+    const repos = group ? group.repos : [{ path: selection.path }];
+    const box = $('repo-law-box');
+    const signature = JSON.stringify(repos.map((r) => [normPath(r.path), r.alias, group?.primary]));
+    if (box.dataset.signature !== signature) {
+      box.replaceChildren();
+      box.dataset.signature = signature;
+      for (const repo of repos) {
+        const key = normPath(repo.path);
+        const row = el('div', 'proj-verify-row repo-law-row');
+        if (group) {
+          const title = el('div', 'proj-verify-title');
+          title.append(el('strong', '', repo.alias + (repo.alias === group.primary ? ' (primary)' : '')), el('span', 'proj-hint', key));
+          row.append(title);
+        }
+        const input = el('input', 'repo-law-input');
+        input.type = 'text';
+        input.placeholder = 'Default: CONTRIBUTING.md';
+        input.setAttribute('aria-label', group ? `Repo law file path for ${repo.alias}` : 'Repo law file path');
+        const save = el('button', '', 'Save');
+        const reset = el('button', '', 'Reset');
+        save.type = reset.type = 'button';
+        const status = el('span', 'note');
+        status.setAttribute('role', 'status');
+        input.addEventListener('input', () => {
+          repoLawDrafts.set(key, { value: input.value, id: ++repoLawDraftSeq });
+          reset.disabled = !settings || (!repoLaw[key] && !input.value);
+        });
+        const submit = (value) => saveRepoLaw(key, value, repoLawDrafts.get(key)?.id ?? null);
+        save.addEventListener('click', () => submit(input.value.trim()));
+        reset.addEventListener('click', () => submit(null));
+        input.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); submit(input.value.trim()); } });
+        row.append(input, save, reset, status);
+        box.append(row);
+      }
+    }
+    [...box.children].forEach((row, index) => {
+      const key = normPath(repos[index].path);
+      const input = row.querySelector('input');
+      const value = repoLawDrafts.get(key)?.value ?? repoLaw[key] ?? '';
+      if (input.value !== value) input.value = value;
+      input.disabled = !settings;
+      const [save, reset] = row.querySelectorAll('button');
+      save.disabled = !settings;
+      reset.disabled = !settings || (!repoLaw[key] && !value);
+      const status = row.querySelector('[role="status"]');
+      const state = repoLawSaveOf(key);
+      status.className = `note${state.bad ? ' bad' : ''}`;
+      status.textContent = state.text;
+    });
+    const others = [...new Set(catalog.list.filter((e) => e.path === selection.path && e.machine !== selection.machine).map((e) => machineName(e.machine)))];
+    const hint = group ? "Each repository's setting is shared with its standalone project settings." : (others.length ? `Shared with ${others.join(', ')} (same path).` : '');
+    $('repo-law-shared').hidden = !hint;
+    $('repo-law-shared').textContent = hint;
+  }
+
   // ---- remove project -------------------------------------------------------------------
 
   // What removing the selected project would stop and archive, as the hub counts it.
@@ -810,6 +922,7 @@
     renderWork(byId);
     renderVerification(catalog);
     renderPrCiWait(catalog);
+    renderRepoLaw(catalog);
     renderRemove(catalog);
   }
 
@@ -917,6 +1030,7 @@
     if (inFlightProjectWrites === 0 && writeGen === pollStartGen) {
       verification = next.project_verification || {};
       prCiWait = next.project_pr_ci_wait || {};
+      repoLaw = next.project_repo_law || {};
       if (next.settings_revision) lastSettingsRev = next.settings_revision;
     }
     ciSeen = next.project_ci_seen || {};

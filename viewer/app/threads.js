@@ -110,7 +110,10 @@ async function createThread(hub, input) {
     else if (input._initial_lane) await boards.setThreadLane(hub, thread, input._initial_lane);
     await hub.state.addProject(thread.project);
   });
-  if (isStub) return thread;
+  if (isStub) {
+    if (!explicitGroup && !input._skip_auto_group && files < 1) require('./project-lead.js').scheduleAutoGroup(hub, thread);
+    return thread;
+  }
   let lead;
   try { lead = await hub.withThread(thread.id, async () => {
     const current = await hub.thread(thread.id);
@@ -266,7 +269,7 @@ async function openStub(hub, id, input = {}) {
   return thread;
 }
 
-async function restartLead(hub, id, by) {
+async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
   if (!thread.assistant) await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
   if (by === 'assistant' && thread.archived) throw appError(409, 'this thread is archived');
@@ -336,12 +339,12 @@ async function restartLead(hub, id, by) {
   // Move, not copy: each ended lead's waiting messages go to the new lead once, and an older
   // restart's context note is dropped because the fresh one below replaces it.
   const queued = endedLeads.flatMap((session) => session.queue || [])
-    .filter((message) => message.source !== 'context' && (!special(thread) || message.source !== 'card'));
+    .filter((message) => message.source !== 'context' && (!special(thread) || (message.source !== 'card' && message.auto_group !== true)));
   for (const session of endedLeads) {
     session.queue = [];
     delete thread.queues[session.name];
   }
-  if (special(thread)) for (const card of thread.cards) {
+  if (special(thread) && !(options.silent === true && thread.project_lead)) for (const card of thread.cards) {
     if (['question', 'needs'].includes(card.kind) && !card.answered && !card.retracted_at && !card.replaced) require('./cards.js').retractCard(card, 'app', thread.project_lead ? 'The project lead restarted' : 'The assistant restarted');
   }
   // The restart is the answer to every "Sessions ended" card the dead leads left open.
@@ -350,7 +353,10 @@ async function restartLead(hub, id, by) {
   }
   lead.queue.push(...queued);
   thread.queues[lead.name] = lead.queue;
-  await hub.enqueue(thread, lead.name, context, 'context', true);
+  if (options.silent === true && thread.project_lead && !queued.some((message) => message.source === 'user')) {
+    lead.silent_wake = true;
+    await hub.save(thread);
+  } else await hub.enqueue(thread, lead.name, context, 'context', true);
   return lead;
 }
 
@@ -437,6 +443,7 @@ async function archive(hub, id, by) {
     return result;
   }
   for (const card of commands) if (card.state === 'starting') card.state = 'declined';
+  for (const card of thread.cards) if (card.kind === 'post_verify' && card.state === 'running' && !card.answered && !card.retracted_at) require('./cards.js').retractCard(card, 'app', 'Thread archived');
   thread.archived = true;
   thread.archived_at = new Date().toISOString();
   if (by === 'assistant') thread.archived_by = by; else delete thread.archived_by;
@@ -612,6 +619,24 @@ async function press(hub, id, cardId, input, by) {
   require('./handoff.js').refuseFrozen(hub, thread);
   const card = thread.cards.find((item) => item.id === cardId && !item.replaced);
   if (!card) throw appError(404, 'card not found');
+  const attribute = () => { if (by === 'assistant') card.answered_by = 'assistant'; else delete card.answered_by; };
+  const prefix = by === 'assistant' ? '[wc:assistant] ' : '';
+  if (card.kind === 'post_verify') {
+    if (thread.archived) throw appError(409, 'thread is archived');
+    if (input.action !== 'skip') throw appError(400, 'a post_verify card takes skip');
+    if (card.retracted_at) throw appError(422, 'this card was withdrawn');
+    if (card.answered || card.state !== 'running') throw appError(422, 'card is already answered');
+    Object.assign(card, { answered: true, state: 'skipped', answered_action: 'skip', answered_value: 'skip' });
+    attribute();
+    for (const s of thread.sessions.filter(s => s.post_verify_card === card.id)) {
+      if (s.status === 'waiting') { Object.assign(s, { live: false, status: 'stopped', ended_at: new Date().toISOString() }); delete s.pending_start; }
+      else if (s.live || s.unanswered_start) s.post_verify_cancel_pending = true;
+    }
+    const liveLead = [...thread.sessions].reverse().find(s => s.role === 'lead' && s.live);
+    if (liveLead) await require('./sessions.js').enqueue(hub, thread, liveLead.name, `${prefix}[card ${card.id}] skipped post-verification`, 'card', false, { save: false, deliver: false });
+    await hub.save(thread);
+    return { queued: Boolean(liveLead), text: 'skipped post-verification', _postVerifySkip: { cardId: card.id, deliverTo: liveLead?.name || null } };
+  }
   if (card.kind === 'command') {
     if (thread.archived) throw appError(409, 'thread is archived');
     if (by === 'assistant') throw appError(403, 'a command to run needs you');
@@ -620,8 +645,6 @@ async function press(hub, id, cardId, input, by) {
   }
   if (card.retracted_at) throw appError(422, 'this card was withdrawn');
   if (by === 'assistant' && card.kind === 'sudo') throw appError(403, 'a root command needs you');
-  const attribute = () => { if (by === 'assistant') card.answered_by = 'assistant'; else delete card.answered_by; };
-  const prefix = by === 'assistant' ? '[wc:assistant] ' : '';
   if (card.kind === 'reach') {
     if (input.action !== 'picked' || !['allow', "don't allow"].includes(input.value)) throw appError(400, 'unknown card press');
     if (card.answered) throw appError(422, 'card is already answered');
