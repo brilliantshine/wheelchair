@@ -1,6 +1,6 @@
 ---
 slug: personal-assistant-followup
-status: planning
+status: ready-for-review
 created: 2026-12-04
 ---
 
