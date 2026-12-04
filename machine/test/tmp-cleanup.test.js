@@ -244,6 +244,7 @@ test('6 stray matching, protection, depth and extra roots', () => {
     ),
   );
   write(path.join(root, 'wc-live-child/file'));
+  write(path.join(root, 'wc-a1b2c3-verifier-4/file'));
   write(path.join(root, 'wc-locked/nested/a.lock'));
   write(path.join(root, 'wc-recent/deep/file'));
   write(path.join(root, 'wc-recent-directory/marker'));
@@ -280,7 +281,7 @@ test('6 stray matching, protection, depth and extra roots', () => {
     new Date(time),
     new Date(time),
   );
-  c.sweep({ liveTmux: new Set(['wc-live']) });
+  c.sweep({ liveTmux: new Set(['wc-live', 'wc-a1b2c3-verifier-4']) });
   for (const n of names) {
     assert.ok(!exists(path.join(root, n)), n);
   }
@@ -292,6 +293,7 @@ test('6 stray matching, protection, depth and extra roots', () => {
     'wheelchair-full-run.lock',
     `wheelchair-browser-tests-${process.getuid?.() ?? 0}`,
     'wc-live-child',
+    'wc-a1b2c3-verifier-4',
     'wc-locked',
     'wc-recent',
     'wc-recent-directory',
