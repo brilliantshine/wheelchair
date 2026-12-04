@@ -424,10 +424,17 @@ test('archive closes an open Try confirmation and permits recovery actions', asy
   }
 });
 
-test('error state closes an open Finish confirmation', async ({ page }) => {
+test('error and unexpected states close an open Finish confirmation', async ({ page }) => {
   const fake = await setup(page, S({ state: 'half' }));
   await panel(page).getByRole('button', { name: 'Finish', exact: true }).click();
   await expect(panel(page).getByRole('button', { name: 'Confirm', exact: true })).toBeVisible();
+  fake.status = S({ state: 'unexpected', head: { branch: 'other', sha: 'deadbeef' } });
+  await panel(page).getByRole('button', { name: 'Refresh' }).click();
+  await expect(panel(page).getByRole('button', { name: 'Confirm', exact: true })).toHaveCount(0);
+  await expect(panel(page).getByRole('button', { name: 'Done', exact: true })).toBeVisible();
+  fake.status = S({ state: 'half' });
+  await panel(page).getByRole('button', { name: 'Refresh' }).click();
+  await panel(page).getByRole('button', { name: 'Finish', exact: true }).click();
   fake.status = S({ state: 'error', refused: 'Git did not answer in time. Try again.' });
   await panel(page).getByRole('button', { name: 'Refresh' }).click();
   await expect(panel(page)).toContainText('Git did not answer in time. Try again.');

@@ -727,7 +727,7 @@
   function drawCopy() {
     const t = thread(); const S = copy.status;
     if (t.archived && copy.ask && copy.ask.type === 'try') copy.ask = null;
-    if (S && S.state === 'error') copy.ask = null;
+    if (S && copy.ask && !(copy.ask.type === 'try' ? (copy.ask.newest ? S.newest && !S.refused && !t.archived && S.state !== 'error' : S.target_available && !S.refused && !t.archived && ['none', 'moved', 'trying-other'].includes(S.state)) : copy.ask.type === 'back' ? ['moved', 'trying-this', 'trying-other'].includes(S.state) : copy.ask.type === 'recover' ? canFinish(S) : copy.ask.type === 'dismiss' ? ['mismatch', 'stale', 'interrupted', 'half', 'unexpected'].includes(S.state) : copy.ask.type === 'forget' && S.state !== 'error' && !!(S.kept && S.kept.some(k => k.ref === copy.ask.ref)))) copy.ask = null;
     mountCopy();
     copyEl.textContent = '';
     if (special(t)) { copyEl.hidden = true; return; }

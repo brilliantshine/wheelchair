@@ -859,3 +859,44 @@ test('backup preserves non-UTF-8 symlink target bytes', async () => {
   const saved = require('node:child_process').spawnSync('git', ['-C', f.repo, 'cat-file', 'blob', `${status.last.backed_up.ref}:raw-link`]).stdout;
   assert.deepEqual(saved, target); assert.equal(fs.existsSync(path.join(f.repo, 'raw-link')), false);
 });
+test('Finish reuses an identical backup pin instead of creating a duplicate', async () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const f = await tryFixture(); await f.instance.handle(f.request); const trial = await f.done();
+  fs.writeFileSync(path.join(f.repo, 'dirty.txt'), 'same-content\n');
+  const record = await f.instance.read(f.repo), head = await f.instance.head(f.repo);
+  const first = await f.instance.backupAndClear(f.repo, record, f.request.thread_id, new Set(), 'first backup', head);
+  assert.ok(first.backedUp?.ref);
+  fs.writeFileSync(path.join(f.repo, 'dirty.txt'), 'same-content\n');
+  const second = await f.instance.backupAndClear(f.repo, record, f.request.thread_id, new Set(), 'second backup', head);
+  assert.equal(second.backedUp?.ref, first.backedUp.ref);
+  assert.equal(record.kept.filter(e => e.ref === first.backedUp.ref).length, 1);
+  assert.equal(record.kept.length, 1);
+});
+test('Status reports a timed-out target lookup as an error instead of absent', async () => {
+  const f = await tryFixture(); const git = f.instance.git.bind(f.instance);
+  f.instance.git = (folder, args, timeout) => args[0] === 'rev-parse' && String(args[3] || '').includes('refs/heads/wc/')
+    ? Promise.resolve({ status: 1, stdout: '', stderr: '', error: Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }) })
+    : git(folder, args, timeout);
+  const status = await f.instance.handle({ ...f.request, action: 'status' });
+  assert.equal(status.state, 'error');
+  assert.equal(status.refused, 'Git did not answer in time. Try again.');
+});
+test('Forget shares one request deadline across identity and ref deletion', async () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const f = await tryFixture(); await f.instance.handle(f.request); const trial = await f.done();
+  fs.writeFileSync(path.join(f.repo, 'keep.txt'), 'keep\n');
+  await f.instance.handle({ ...f.request, action: 'back', version: trial.version });
+  const afterBack = await f.done(); const keptRef = afterBack.kept[0].ref;
+  f.instance.requestBudget = 120; f.instance.metadataTimeout = 100;
+  const identity = f.instance.identity.bind(f.instance); const git = f.instance.git.bind(f.instance);
+  let delTimeout = null;
+  f.instance.identity = async (folder, timeout) => { await new Promise(r => setTimeout(r, 80)); return identity(folder, timeout); };
+  f.instance.git = async (folder, args, timeout) => {
+    if (args[0] === 'update-ref' && args[1] === '-d') { delTimeout = timeout; return { status: 1, stdout: '', stderr: '', error: Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }) }; }
+    return git(folder, args, timeout);
+  };
+  const reply = await f.instance.handle({ ...f.request, action: 'forget', version: afterBack.version, kept: keptRef });
+  assert.equal(reply.accepted, false); assert.equal(reply.reason, 'Git did not answer in time. Try again.');
+  assert.equal(reply.status.state, 'error'); assert.ok(delTimeout !== null && delTimeout <= 50);
+  assert.ok((await f.instance.read(f.repo)).kept.some(e => e.ref === keptRef));
+});

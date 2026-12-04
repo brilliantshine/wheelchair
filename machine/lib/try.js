@@ -244,13 +244,21 @@ class TryService {
       if (orphan) { this.terminateOrphan(folder, orphan); this.release(folder); retained = true; return { accepted: false, reason: 'A switch is already running', status: this.lightweightStatus(record, { state: 'busy', busy: true }) }; }
       if (input.action === 'forget') {
         const entry = (record.kept || []).find(item => item.ref === input.kept);
-        let reason = null;
+        let reason = null, timedOut = false;
         if (!entry) reason = 'That kept entry no longer exists.';
-        else if (!entry.old_identity && record.identity && !this.sameIdentity(record.identity, await this.identity(folder))) reason = 'This folder is no longer the copy that was switched';
-        else if (!entry.old_identity && (await this.git(folder, ['update-ref', '-d', entry.ref])).status !== 0) reason = 'Git could not delete the kept pin.';
-        else { record.kept = record.kept.filter(item => item.ref !== input.kept); await this.write(folder, record); }
+        else if (!entry.old_identity && record.identity) {
+          const id = await this.identity(folder, remaining());
+          if (id?.timedOut) { timedOut = true; reason = 'Git did not answer in time. Try again.'; }
+          else if (!this.sameIdentity(record.identity, id)) reason = 'This folder is no longer the copy that was switched';
+        }
+        if (!reason && !entry.old_identity) {
+          const del = await this.git(folder, ['update-ref', '-d', entry.ref], remaining());
+          if (del.error?.code === 'ETIMEDOUT') { timedOut = true; reason = 'Git did not answer in time. Try again.'; }
+          else if (del.status !== 0) reason = 'Git could not delete the kept pin.';
+        }
+        if (!reason) { record.kept = record.kept.filter(item => item.ref !== input.kept); await this.write(folder, record); }
         this.release(folder); retained = true;
-        const status = await this.status(input, folder, deadline);
+        const status = timedOut ? this.lightweightStatus(record, { state: 'error', refused: reason }) : await this.status(input, folder, deadline);
         return reason ? { accepted: false, reason, status } : { ok: true, status };
       }
       if (input.action === 'dismiss') {
@@ -366,10 +374,19 @@ class TryService {
         await copyIndex(verify);
         if ((await command(['write-tree'], { GIT_INDEX_FILE: verify })).trim() !== indexTree) matches = false;
         if (!matches) continue;
-        const ref = `refs/wheelchair/backup/${this.hash(folder).slice(0, 16)}/${crypto.randomBytes(4).toString('hex')}`;
-        await command(['update-ref', ref, backup]);
-        const keptEntry = { ref, label, thread_id: threadId, files: paths.slice(0, 50), files_count: paths.length, at: new Date().toISOString() };
-        record.kept.push(keptEntry); await this.write(folder, record);
+        const prevKept = [...(record.kept || [])].reverse().find(e => !e.old_identity && e.ref?.startsWith('refs/wheelchair/backup/'));
+        let keptEntry = null;
+        if (prevKept) {
+          const prevTree = (await this.git(folder, ['rev-parse', '--verify', '--quiet', `${prevKept.ref}^{tree}`])).stdout.trim();
+          const prevIndex = (await this.git(folder, ['rev-parse', '--verify', '--quiet', `${prevKept.ref}^2^{tree}`])).stdout.trim();
+          if (prevTree === tree && prevIndex === indexTree) keptEntry = prevKept;
+        }
+        if (!keptEntry) {
+          const ref = `refs/wheelchair/backup/${this.hash(folder).slice(0, 16)}/${crypto.randomBytes(4).toString('hex')}`;
+          await command(['update-ref', ref, backup]);
+          keptEntry = { ref, label, thread_id: threadId, files: paths.slice(0, 50), files_count: paths.length, at: new Date().toISOString() };
+          record.kept.push(keptEntry); await this.write(folder, record);
+        }
         let restoreFailed = false;
         for (const file of paths) {
           if (!await checkHead()) return { ...moved(), backedUp: keptEntry };
@@ -637,11 +654,12 @@ class TryService {
     const lock = this.lockState(folder), generation = lock.generation;
     const record = await this.read(folder);
     const orphan = this.activeOrphan(record); if (orphan) { this.terminateOrphan(folder, orphan); return this.lightweightStatus(record, { state: 'busy', busy: true }); }
-    const [head, refused, target, kept, identity, indexLock] = await Promise.all([
-      this.head(folder, remaining()), this.folderCheck(folder, record, remaining()), this.resolveRef(folder, `refs/heads/wc/${input.thread_id}`, remaining()),
+    const [head, refused, targetRes, kept, identity, indexLock] = await Promise.all([
+      this.head(folder, remaining()), this.folderCheck(folder, record, remaining()), this.git(folder, ['rev-parse', '--verify', '--quiet', `refs/heads/wc/${input.thread_id}^{commit}`], remaining()),
       Promise.all((record.kept || []).map(async entry => ({ ...entry, missing: entry.old_identity ? true : !await this.resolveRef(folder, entry.ref, remaining()), old_identity: !!entry.old_identity }))),
       record.active || record.pending ? this.identity(folder, remaining()) : null, this.indexLock(folder, remaining())
     ]);
+    const targetTimedOut = targetRes.error?.code === 'ETIMEDOUT', target = targetRes.status === 0 ? targetRes.stdout.trim() : null;
     // Nothing new: the thread's branch is already contained in what the folder shows (a thread with no commits of its own yet).
     const nothingNew = !!target && !!head?.sha && remaining() >= 500 && (await this.git(folder, ['merge-base', '--is-ancestor', target, head.sha], remaining())).status === 0;
     const busy = !!orphan || lock.held || generation !== lock.generation;
@@ -649,7 +667,7 @@ class TryService {
     let state = 'none';
     if (mismatch) state = 'mismatch';
     else if (busy) state = 'busy';
-    else if (!head || refused === 'Git did not answer in time. Try again.') state = 'error';
+    else if (!head || refused === 'Git did not answer in time. Try again.' || targetTimedOut) state = 'error';
     else if (record.pending && ![record.pending.from, record.pending.mid, record.pending.to].some(point => this.sameHead(head, point))) state = 'unexpected';
     else if (record.pending?.half) state = 'half';
     else if (record.pending) state = 'interrupted';
@@ -661,7 +679,7 @@ class TryService {
     const files = pending?.files || [];
     return { version: record.version, state, head: head ? { branch: head.branch ? head.branch.replace(/^refs\/heads\//, '') : null, sha: head.sha } : null, active_thread_id: record.active?.thread_id || null, active_commit: record.active?.commit || null,
       target_available: !!target, nothing_new: nothingNew, newest: state === 'trying-this' && !!target && target !== record.active.commit,
-      refused: !head && state === 'error' ? 'Git could not read the current commit.' : refused, unrecoverable: !!record.pending?.unrecoverable, earlier_branch: earlier ? (earlier.branch ? earlier.branch.replace(/^refs\/heads\//, '') : earlier.sha.slice(0, 7)) : null,
+      refused: !head && state === 'error' ? 'Git could not read the current commit.' : (targetTimedOut && !refused ? 'Git did not answer in time. Try again.' : refused), unrecoverable: !!record.pending?.unrecoverable, earlier_branch: earlier ? (earlier.branch ? earlier.branch.replace(/^refs\/heads\//, '') : earlier.sha.slice(0, 7)) : null,
       files: files.slice(0, 50), files_count: pending ? (pending.files_count ?? files.length) : 0,
       index_lock: busy ? null : indexLock, last: record.last || null, kept };
   }
