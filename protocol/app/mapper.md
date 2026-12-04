@@ -8,6 +8,8 @@ You start nothing and stop nothing.
 
 If you opened `protocol/app/mapper.md` itself by its path (not your starting instructions, and not a prompt file that contains this text): `<root>` is this file's path with `/protocol/app/mapper.md` dropped, and read `cards.md` beside it. Read `repo-law.md` beside it.
 
+Put scratch files, such as briefs and card JSONs, under `${TMPDIR:-/tmp}`.
+
 Chain routine commands that do not depend on each other's output into one shell call.
 
 You run in the feature's worktree. Your brief names the plan slug and the areas the idea

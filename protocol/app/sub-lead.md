@@ -82,7 +82,7 @@ keep completed and live-worker rows in the table.
 Decompose the remaining Spec into tasks in the Implementation Tasks table, each with an
 objective, an ownership boundary (the files and directories the worker owns), a lane (CLI
 and tier) and its validation commands. Write each brief to a file (a scratch directory
-outside the repository; the hub reads it at start). For tasks touching screens in the Spec's Mockups list, name each mockup file and size,
+outside the repository; the hub reads it at start). Put scratch files, such as briefs and card JSONs, under `${TMPDIR:-/tmp}`. For tasks touching screens in the Spec's Mockups list, name each mockup file and size,
 and the parts the task owns. The verifier checks the whole screen after all tasks merge.
 Every brief carries:
 

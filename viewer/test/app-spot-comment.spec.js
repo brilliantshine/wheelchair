@@ -349,8 +349,7 @@ test('the picture page sends the same format and shows Sent to the thread', asyn
   await page.mouse.move(bounds.x + bounds.width * 0.8, bounds.y + bounds.height * 0.8, { steps: 5 });
   await page.mouse.up();
   await page.getByRole('button', { name: 'Comment on a spot' }).click();
-  const r = await page.locator('.spot-layer').boundingBox();
-  await page.mouse.click(Math.ceil(r.x + 99.5), Math.ceil(r.y + 199.5));
+  await page.locator('.spot-layer').click({ position: { x: 100.5, y: 200.5 } });
   await page.locator('.spot-text').fill('Move it');
   await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
   await expect(page.locator('#spot-sent')).toBeVisible();

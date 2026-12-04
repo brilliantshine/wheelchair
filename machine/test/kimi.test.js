@@ -8,6 +8,7 @@ const path = require('node:path');
 const { makeTempSync } = require('../../test-support/run-dir');
 const kimi = require('../../connectors/kimi/machine.js');
 const { MachineService } = require('../service');
+const { createTmpCleanup } = require('../lib/tmp-cleanup');
 function fixture() {
   const dir = makeTempSync('kimi-'); fs.mkdirSync(path.join(dir, 'credentials'));
   fs.writeFileSync(path.join(dir, 'credentials', 'dummy.json'), '{}');
@@ -204,6 +205,7 @@ test('launch rechecks the executable after worktree creation and uses that path'
   try {
     process.env.PATH = `${bin}:/usr/bin:/bin`;
     const machine = Object.create(MachineService.prototype);
+    machine.tmpCleanup = createTmpCleanup({ tmpRoot: path.join(root, 'tmp') });
     Object.assign(machine, { stateDir: root, config: { host: '127.0.0.1', port: 0 }, sessions: {}, cancelledStarts: new Set(), startingNames: new Map(), startingBranches: new Set() });
     machine.persistSessions = async () => {}; machine.checkReady = async () => {};
     const input = { cli: 'kimi', role: 'worker', thread_id: 'test', token: 'token', role_prompt: 'rules' };
@@ -264,6 +266,7 @@ test('service launch and login include absolute home and executable', async () =
   try {
     process.env.PATH = `${bin}:/usr/bin:/bin`; process.env.HOME = root; process.env.KIMI_CODE_HOME = path.relative(process.cwd(), fixture());
     const machine = Object.create(MachineService.prototype);
+    machine.tmpCleanup = createTmpCleanup({ tmpRoot: path.join(root, 'tmp') });
     Object.assign(machine, { stateDir: root, config: { host: '127.0.0.1', port: 0 }, sessions: {}, logins: {}, cancelledStarts: new Set(), startingNames: new Map(), startingBranches: new Set() });
     machine.createWorktree = async () => ({ worktree: root });
     machine.persistSessions = async () => {}; machine.checkReady = async () => {};
@@ -295,6 +298,8 @@ test('service launch and login include absolute home and executable', async () =
       const executable = command.findIndex((word, i) => i > 0 && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word));
       assert.equal(command[executable], file);
     }
+    assert.ok(launch.includes(`TMPDIR=${machine.tmpCleanup.sessionDir(session.name)}`));
+    assert.ok(!login.some(word => word.startsWith('TMPDIR=')));
     assert.deepEqual(session.command, [file, '--auto']);
     assert.deepEqual(yolo.command, [file, '--yolo']);
     assert.deepEqual(login.slice(-3), [file, 'login', '--region', 'global'].slice(-3));

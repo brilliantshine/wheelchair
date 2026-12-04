@@ -48,6 +48,7 @@ const { SudoRequests } = require('./lib/sudo');
 const { CommandRequests } = require('./lib/commands');
 const { ScreenManager, screenTools } = require('./lib/screen');
 const { WinBridge } = require('./lib/win');
+const { createTmpCleanup, parsePositiveMs } = require('./lib/tmp-cleanup');
 
 const ROOT = path.resolve(__dirname, '..');
 const updateGit = require('./update-runner');
@@ -306,6 +307,24 @@ class MachineService {
     this.root = options.root || ROOT;
     this.updateOpInFlight = false;
     this.stateDir = path.resolve(options.stateDir || DEFAULT_STATE);
+    const realService = this.stateDir === path.resolve(DEFAULT_STATE);
+    let tmpRoot, extraStrayRoots = [];
+    if (options.tmpRoot !== undefined) tmpRoot = path.resolve(options.tmpRoot);
+    else if (!realService) tmpRoot = path.join(this.stateDir, 'tmp');
+    else if (process.env.WHEELCHAIR_TMP_ROOT) tmpRoot = path.resolve(process.env.WHEELCHAIR_TMP_ROOT);
+    else {
+      tmpRoot = process.platform === 'win32' ? os.tmpdir() : '/tmp';
+      if (process.platform === 'darwin' && fs.realpathSync(os.tmpdir()) !== fs.realpathSync('/tmp')) extraStrayRoots = [os.tmpdir()];
+    }
+    this.tmpCleanup = createTmpCleanup({
+      tmpRoot,
+      extraStrayRoots,
+      protectedPaths: [process.env.WHEELCHAIR_FULL_RUN_LOCK, process.env.WHEELCHAIR_BROWSER_WORKERS_DIR].filter(Boolean),
+      staleMs: options.tmpStaleMs,
+      managedGraceMs: options.tmpManagedGraceMs,
+      log: error => this.log(error),
+    });
+    this.tmpSweepMs = parsePositiveMs(options.tmpSweepMs ?? process.env.WHEELCHAIR_TMP_SWEEP_MS, 900000, 2147483647);
     this.tryService = new TryService({ stateDir: this.stateDir, root: ROOT, projects: params => this.projects(params) });
     this.projectTools = createProjectTools({ commandAsync, stateDir: this.stateDir, wsl: () => !!this.win?.detected?.kernel });
     this.projectToolsLocks = new Map();
@@ -505,6 +524,9 @@ class MachineService {
     this.archivedThreads = new Set(markers.archived || []);
     for (const m of connectors.list().filter(m => m.capabilities.versionCheck)) this.checkVersion(m.cli);
     await this.recoverFromTmux();
+    this.sweepTmp();
+    this.tmpCleanupTimer = setInterval(() => this.sweepTmp(), this.tmpSweepMs);
+    this.tmpCleanupTimer.unref();
     await this.screens.startup();
     await this.win.startup();
     this.winTimer = setInterval(() => this.win.sweep().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_WIN_SWEEP_MS || 60000));
@@ -540,6 +562,13 @@ class MachineService {
     if (/no server running|error connecting to .*\(No such file or directory\)/.test(ls.stderr)) return new Set();
     this.log(`tmux list-sessions failed: ${ls.stderr.trim() || `exit ${ls.status}`}`);
     return null;
+  }
+  sweepTmp() {
+    if (this.tmpSweeping) return;
+    this.tmpSweeping = true;
+    try { this.tmpCleanup.sweep({ liveTmux: this.liveTmux(), startingNames: new Set(this.startingNames.keys()) }); }
+    catch (error) { this.log(error); }
+    finally { this.tmpSweeping = false; }
   }
   sweepAgyTools() {
     if (!this.stateDir) return;
@@ -972,8 +1001,12 @@ class MachineService {
       if (created?.branch && input.role === 'worker') this.startingBranches.delete(created.branch);
     }
   }
-  launchEnv(session, adapter, codexHome) {
-    return [['PATH', process.env.PATH || ''], ['WHEELCHAIR_LANE', '1'], ...(adapter.sessionNameEnv ? [['WHEELCHAIR_SESSION_NAME', session.name]] : []), ...(session.primary_worktree ? [['WHEELCHAIR_PRIMARY_WORKTREE', session.primary_worktree]] : []), ...(session.repos ? [['WHEELCHAIR_REPOS', Object.keys(session.repos).join(',')]] : []), ['WHEELCHAIR_STATE_DIR', this.stateDir], ['WHEELCHAIR_MACHINE_ORIGIN', `http://${this.config.host}:${this.config.port}`], ...Object.entries(codexHome ? { ...adapter.loginEnv(session.account_dir), CODEX_HOME: codexHome } : adapter.loginEnv(session.account_dir))];
+  launchEnv(session, adapter, codexHome, sessionTmpDir) {
+    const env = [['PATH', process.env.PATH || ''], ['WHEELCHAIR_LANE', '1'], ...(adapter.sessionNameEnv ? [['WHEELCHAIR_SESSION_NAME', session.name]] : []), ...(session.primary_worktree ? [['WHEELCHAIR_PRIMARY_WORKTREE', session.primary_worktree]] : []), ...(session.repos ? [['WHEELCHAIR_REPOS', Object.keys(session.repos).join(',')]] : []), ['WHEELCHAIR_STATE_DIR', this.stateDir], ['WHEELCHAIR_MACHINE_ORIGIN', `http://${this.config.host}:${this.config.port}`], ...Object.entries(codexHome ? { ...adapter.loginEnv(session.account_dir), CODEX_HOME: codexHome } : adapter.loginEnv(session.account_dir))];
+    if (sessionTmpDir) {
+      env.push(['TMPDIR', sessionTmpDir], ...Object.entries(adapter.tmpEnv?.(sessionTmpDir) || {}));
+    }
+    return env;
   }
   async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt) {
     const worktree = created.worktree;
@@ -1270,7 +1303,8 @@ class MachineService {
         }
       } catch (error) { console.error("the key store on this machine can't be read"); }
     }
-    const env = this.launchEnv(session, adapter, codexHome);
+    const sessionTmpDir = this.tmpCleanup.ensureSessionDir(session.name);
+    const env = this.launchEnv(session, adapter, codexHome, sessionTmpDir);
     if (tools) {
       const started = Date.now();
       await this.win?.beforeLaunch(session, { windowsTools, wrappedTools });
@@ -3083,7 +3117,7 @@ class MachineService {
     this.sudoTimer.unref();
     this.commandTimer = setInterval(() => this.commands.tick().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_COMMAND_POLL_MS || process.env.WHEELCHAIR_SUDO_POLL_MS || 2000));
     this.commandTimer.unref();
-    this.server.once('close', () => { clearInterval(this.spoolTimer); clearInterval(this.pollTimer); clearInterval(this.stepsTimer); clearInterval(this.kimiTimer); clearInterval(this.trustTimer); clearInterval(this.sudoTimer); clearInterval(this.commandTimer); clearInterval(this.screenTimer); clearInterval(this.winTimer); clearInterval(this.win.healthTimer); clearInterval(this.agyToolsTimer); clearInterval(this.copyHashesTimer); this.screens.stopTimers(); for (const name of this.compactionWatchers.keys()) this.stopCompactionWatcher(name); });
+    this.server.once('close', () => { clearInterval(this.tmpCleanupTimer); clearInterval(this.spoolTimer); clearInterval(this.pollTimer); clearInterval(this.stepsTimer); clearInterval(this.kimiTimer); clearInterval(this.trustTimer); clearInterval(this.sudoTimer); clearInterval(this.commandTimer); clearInterval(this.screenTimer); clearInterval(this.winTimer); clearInterval(this.win.healthTimer); clearInterval(this.agyToolsTimer); clearInterval(this.copyHashesTimer); this.screens.stopTimers(); for (const name of this.compactionWatchers.keys()) this.stopCompactionWatcher(name); });
     process.stdout.write(`machine service listening on ${this.config.host}:${this.config.port}\n`);
     await this.drainSpool('events'); await this.drainSpool('cards');
   }
