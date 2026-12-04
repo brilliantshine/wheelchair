@@ -1,6 +1,6 @@
 ---
 slug: your-copy-hardening
-status: ready-for-review
+status: approved
 created: 2026-12-03
 ---
 
@@ -42,6 +42,23 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 The settled design, grown as decisions land. Bar: a fresh agent with no conversation
 history can implement from this section alone — behavior, boundaries, edge cases,
 non-goals, and concrete validation commands.
+
+```mermaid
+flowchart TD
+  A["User presses Switch back or Try (while trying)"] --> B{Any trial files changed?}
+  B -- no --> C["Run git switch (tracked process group)"]
+  B -- yes --> D["Verify HEAD, pin byte-exact backup commit, clear path by path"]
+  D -- "cleared cleanly" --> C
+  D -- "filter failed or files still changing" --> E["Keep backup ref and report failure"]
+  C -- "reached target cleanly" --> F["Complete switch and update status"]
+  C -- "stopped partway or interrupted" --> G["Show Finish and Done"]
+  G -- "User presses Finish" --> H["Scan folder and verify HEAD"]
+  H -- "dirty at known point" --> I["Back up and clear leftover files"]
+  I -- "filter or path cannot be cleared" --> J["Hide Finish; ask user to fix at computer and press Done"]
+  I -- "cleared cleanly" --> K["Revalidate HEAD; finish branch attach if mid-Back, then finalize"]
+  H -- "clean at known point" --> K
+  K -- "done" --> F
+```
 
 ### 1. Record schema & compatibility (`machine/lib/try.js`)
 
@@ -179,12 +196,12 @@ Status checks in this order (read-only metadata only; never runs status scan or 
        - Keep `pending` (`pending.half = true`, updated `files`/`files_count`).
        - Set `pending.unrecoverable = true` when the failure cannot be solved by pressing Finish again (`restoreFailed`, unmerged index, or unsafe path; leave `unrecoverable` unset when files simply kept changing while an app was open or HEAD moved).
        - Record `last` (`op: 'recover'`, `outcome: 'refused'`, `backed_up` if pinned, diagnostic reason naming the failure — without duplicating `'press Done'`, which the status caption already displays when `!canFinish(S)`) and return.
-     - If `backupAndClear` succeeds (or returns early on a clean scan), re-scan (now clean), clear `pending.unlink_warning`, and keep `backedUp` for `last.backed_up`.
+     - If `backupAndClear` succeeds (step 9 already verified the tree is clean), keep `backedUp` for `last.backed_up`.
   3. **Revalidate HEAD & clear clean `unlink_warning`:** re-read `headNow = await this.head(folder)` right before step 4 / step 5; if `!sameHead(headNow, head)` (HEAD moved or became unreadable during backup or re-scan), keep `record.pending` unchanged (leaving `unrecoverable` unset), record `last` (`op: 'recover'`, `outcome: 'refused'`, `backed_up` if pinned, reason `'Your copy moved while recovering.'`), write `record`, and return without attaching or deleting `return_ref`. If `pending.unlink_warning` was set and scan is now clean, clear `pending.unlink_warning`.
   4. **D5 mid-leg recovery (`pending.op === 'back'` and `pending.mid` set and `sameHead(head, pending.mid)`):**
-     - Re-resolve `pending.to.branch` distinguishing confirmed branch absence from timeout/error (`git rev-parse --verify --quiet <branch>^{commit}`):
-       - If timed out or Git errored (`res.error`): keep `pending` (`half: true`, leaving `unrecoverable` unset so Finish stays retryable), record `last` (`outcome: 'refused'`, reason `'Git could not check your earlier branch.'`), and return.
-       - If confirmed missing (`!res.error && res.status !== 0`): keep `pending` (`half: true`, `unrecoverable: true`), record `last` (`outcome: 'refused'`, reason `'Your earlier branch no longer exists.'`), and return.
+     - Re-resolve `pending.to.branch` using `this.git()` (capturing `signal` as well as `status`/`error`): check existence with `git show-ref --verify --quiet <branch>` and resolve commit SHA with `git rev-parse --verify --quiet <branch>^{commit}`:
+       - If confirmed missing (`!res.error && !res.signal && res.status === 1` from `show-ref`): keep `pending` (`half: true`, `unrecoverable: true`), record `last` (`outcome: 'refused'`, reason `'Your earlier branch no longer exists.'`), and return.
+       - If timed out, signaled, or Git returned another error: keep `pending` (`half: true`, leaving `unrecoverable` unset so Finish stays retryable), record `last` (`outcome: 'refused'`, reason `'Git could not check your earlier branch.'`), and return.
      - If `tipNow !== pending.mid.sha` and `gitlinks(pending.mid.sha, tipNow)`: keep `pending` (`half: true`, `unrecoverable: true`), record `last` (`outcome: 'refused'`, reason `'Your earlier branch moved to a commit with submodule changes.'`), and return.
      - Otherwise update `pending.to.sha = tipNow`, run leg 2 via `runSwitch(folder, record, [shortBranch])` (resets leg 1's exit, passes `--no-overwrite-ignore`, journals `pgid`), run scan, then read `head` **after** the scan, and judge leg 2 with `judgeOutcome(pending.mid, pending.to, head, filtered, exit, stderr, unlinkWarning)` using ordered `if / else if / else`:
        - **If** leg 2's outcome is `'success'` or `'warning'` (takes precedence even if `exit === 'killed'` with a clean tree at `to`): record `leg2After = after` for `appeared` computation and proceed to step 5.
@@ -209,13 +226,13 @@ Status checks in this order (read-only metadata only; never runs status scan or 
 
 - **D4 (`machine/lib/try.js`):** In `forget`, before deleting any non-`old_identity` git ref, check folder identity: if `record.identity` is set and does not match the current folder identity, refuse Forget with `"This folder is no longer the copy that was switched"`. Entries already marked `old_identity: true` still remove from `record.kept` without running git.
 - **D5 (`machine/lib/try.js`):** In `performBack`, when returning to a branch (`point.branch`):
-  1. Resolve `target = resolveRef(point.branch)` and check `gitlinks(from.sha, target)` before switching.
+  1. In `handle()` preflight and `performBack`, check `point.branch` with `git show-ref --verify --quiet <branch>` and resolve `target` via `git rev-parse --verify --quiet <branch>^{commit}` (capturing `signal` in `this.git()`): refuse with `'Your earlier branch no longer exists.'` ONLY on confirmed absence (`!res.error && !res.signal && res.status === 1`), and `'Git could not check your earlier branch.'` on timeout/signal/other Git error. Check `gitlinks(from.sha, target)` before switching.
   2. Write `pending` with `to: { branch: point.branch, sha: target }`, `mid: { branch: null, sha: target }`, and `before_paths` (raw untracked paths from pre-back scan).
   3. Leg 1: run `runSwitch(folder, record, ['--detach', target])` (includes `--no-overwrite-ignore` and process journaling), then re-read `head` and scan, and judge leg 1 via `judgeOutcome(from, mid, head, filtered, exit, stderr, unlinkWarning)`.
   4. Proceed to leg 2 **only** when leg 1's `judgeOutcome` is `'success'` or `'warning'` (`sameHead(head, mid)`, scan succeeded, no unlink warning, and either clean or `exit === 0` — allowing a `post-checkout` hook that creates an untracked file to finish in one Switch back, `machine/test/try.test.js:330`). Otherwise stop at leg 1 and handle via the standard outcome table (clearing `pending` on `nothing-moved`, or keeping `pending.half = true` at `mid`/`from` on `half-switched`/`scan-failed`).
-  5. When leg 1 succeeded at `mid`, re-resolve `point.branch` distinguishing confirmed absence from timeout/error:
-     - If timed out or Git errored (`res.error`): set `pending.half = true` (leaving `unrecoverable` unset so Finish can retry), write `last` (`outcome: 'refused'`, reason `'Git could not check your earlier branch.'`), and stop.
-     - If confirmed missing (`!res.error && res.status !== 0`): set `pending.half = true`, `pending.unrecoverable = true`, write `last` (`outcome: 'refused'`, reason `'Your earlier branch no longer exists.'`), and stop.
+  5. When leg 1 succeeded at `mid`, re-resolve `point.branch` using the same `show-ref` + `rev-parse` helper:
+     - If confirmed missing (`!res.error && !res.signal && res.status === 1`): set `pending.half = true`, `pending.unrecoverable = true`, write `last` (`outcome: 'refused'`, reason `'Your earlier branch no longer exists.'`), and stop.
+     - If timed out, signaled, or Git returned another error: set `pending.half = true` (leaving `unrecoverable` unset so Finish can retry), write `last` (`outcome: 'refused'`, reason `'Git could not check your earlier branch.'`), and stop.
      - If `tipNow !== target` and `gitlinks(target, tipNow)`: set `pending.half = true`, `pending.unrecoverable = true`, write `last` (`outcome: 'refused'`, reason `'Your earlier branch moved to a commit with submodule changes.'`), and stop (HEAD is at `pending.mid`, so Status shows `half` with `unrecoverable: true` and offers Done, never `unexpected`).
      - Otherwise update `pending.to.sha = tipNow` (if changed), run Leg 2 via `runSwitch(folder, record, [shortBranch])` (resets leg 1's exit, includes `--no-overwrite-ignore` and process journaling), then re-read `head` and scan and judge Leg 2 via `judgeOutcome(mid, to, head, filtered, exit, stderr, unlinkWarning)`:
        - Only `'success'` or `'warning'` finalizes `back`.
@@ -301,6 +318,9 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 | D18: Colliding files whose names start with a space or contain a newline display trimmed in git's "in the way" message (files themselves are preserved). | Rare corner; explicitly accepted by Collin on Q1. | planning |
 | D19: An untracked file created inside an ignored nested git repository when a thread removes its ignore rule can go unlisted on Switch back (file itself is preserved). | Rare corner; explicitly accepted by Collin on Q1. | planning |
 | D1 clear-window race: sub-second window between a path's final per-path check in backup step 8 and its restore/unlink. | Rare path (two actors modifying the exact file in the same millisecond); carried over from parent plan `45b21ec`. | planning |
+| Leg-2 branch-tip TOCTOU race: advancing `point.branch` to a commit with submodule changes during the millisecond window between `gitlinks` check and `git switch <shortBranch>`. | Rare path (concurrent branch mutation mid-switch; `git switch` still passes `--no-recurse-submodules` and post-switch check catches the SHA mismatch). | review-round-9 |
+| Manual `git checkout` during Finish's leg-2 submodule diff (`git diff --raw`) right after step 3 HEAD revalidation. | Rare path (user manually switching branches inside the same folder during an active Finish recovery). | review-round-9 |
+| Force-resetting or rebasing `point.branch` to a non-descendant commit while detached in a trial before Finish deletes `return_ref` upon reaching the branch tip. | Rare path (tampering with the return branch ref while detached in a trial; matches existing `performBack` behavior at `machine/lib/try.js:355`). | review-round-9 |
 
 ## Check Once Built
 
@@ -496,7 +516,7 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 
 ### Round 9 — 2026-12-04
 
-**Lanes:** pending start.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 8:**
 - Added post-backup/re-scan HEAD revalidation in §3 steps 3 and 4 before attaching leg 2 or finalizing/deleting `return_ref`.
@@ -506,6 +526,13 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
+| intent | minor | Switch back preflight (§4 D5 step 1) still used `resolveRef`, reporting a timeout as "Your earlier branch no longer exists." | upheld | Updated §4 D5 step 1 to use the same `show-ref` + `rev-parse` check as step 5, refusing timeouts with `'Git could not check your earlier branch.'`. |
+| intent | minor | §3 steps 2 and 3 both cleared `pending.unlink_warning`. | upheld | Cut the duplicate clear from §3 step 2; step 3 owns clearing `pending.unlink_warning`. |
+| mechanics | blocking | Leg-2 `git switch <shortBranch>` can race if `point.branch` advances to a submodule-changing commit during `gitlinks` diff. | accepted-risk | Rare path (`realism.md`: concurrent branch mutation mid-switch; `--no-recurse-submodules` is still set and post-switch check catches SHA mismatch). Recorded in Accepted Risks. |
+| mechanics | blocking | User running manual `git checkout` during Finish's leg-2 `gitlinks` diff after step 3 HEAD revalidation. | accepted-risk | Rare path (`realism.md`: manual checkout tampering mid-recovery). Recorded in Accepted Risks. |
+| mechanics | major | `rev-parse --verify --quiet` exits 128 on fatal error and `this.git()` mapped signals to status 1 without `error`, which could mark `unrecoverable` on a live branch. | downgraded | Downgraded to `minor` (worst outcome is hiding Finish and asking Collin to press Done, no data loss) and fixed in §3 step 4 & §4 D5 by using `git show-ref --verify --quiet` and capturing `signal` in `this.git()` (`!res.error && !res.signal && res.status === 1`). |
+| mechanics | major | §3 step 2 assumed its follow-up re-scan after `backupAndClear` was clean without a dirty transition. | downgraded | Downgraded to `minor` and fixed by cutting the redundant re-scan from §3 step 2 (`backupAndClear` step 9 already runs and enforces the post-clear scan; writes after step 9 are the same mid-operation race as D1's Accepted Risk). |
+| mechanics | major | Finish deletes `return_ref` on reaching `point.branch`, which could drop the original commit pin if `point.branch` was rebased/reset during the trial. | accepted-risk | Rare path (`realism.md`: force-moving/rebasing the return branch ref while detached in a trial; matches existing `performBack` behavior in `machine/lib/try.js:355`). Recorded in Accepted Risks. |
 
 ## Prior Work
 
@@ -532,3 +559,4 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 - 2026-12-04: Collin chose "Keep the fixes and run another check" (Decision 11); starting Round 7 review.
 - 2026-12-04: Triaged Round 7 (6 findings, all upheld), updated Spec, and starting Round 8 review.
 - 2026-12-04: Triaged Round 8 (6 findings, all upheld), updated Spec, and starting Round 9 review.
+- 2026-12-04: Triaged Round 9 (clean: 0 upheld blocking/major; 2 minor upheld + 2 downgraded to minor and fixed + 3 rare-path accepted risks). Added Spec Mermaid diagram, set `status: approved`.
