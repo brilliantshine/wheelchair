@@ -15,6 +15,21 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
+### Q1: Where should per-session temporary folders live?
+- **Context:** Today `machine/service.js` does not set `TMPDIR` for sessions, so verifiers, Playwright, and tools write straight into shared `/tmp`. Giving each session its own `TMPDIR` lets `machine/service.js` delete that session's temp files as soon as the session stops (and sweep dead ones periodically).
+- **Options:**
+  1. Under `/tmp` (e.g. `/tmp/wc-tmp/<session-name>`): stays fast on RAM-backed tmpfs, works with Codex's `/tmp` sandbox without widening sandbox write permissions, and stays small because each session's folder is deleted on stop.
+  2. Under wheelchair's state folder on disk (`~/.local/state/wheelchair/tmp/<session-name>`): moves session temp data off the 14 GB `/tmp` tmpfs completely, at the cost of slower disk I/O for tests/browsers and widening Codex's sandbox write roots.
+- **Recommendation:** Under `/tmp` (`/tmp/wc-tmp/<session-name>`).
+
+### Q2: Should the machine service also sweep stray and shared folders directly in `/tmp`?
+- **Context:** Even with a per-session `TMPDIR` (and `CLAUDE_CODE_TMPDIR` for wheelchair's Claude sessions), tools or agents that hardcode `/tmp` (e.g. `/tmp/claude-<uid>`, Playwright temp folders, stray `wc-*` or `*-verifier*` folders) can still leave files directly in `/tmp`. Note that `/tmp/claude-<uid>` is also used by manual Claude Code sessions outside wheelchair.
+- **Options:**
+  1. Isolate wheelchair sessions (`TMPDIR` + `CLAUDE_CODE_TMPDIR`) **and** periodically sweep stale entries (older than 24 h, owned by current user, not belonging to a live session) in `/tmp/claude-<uid>`, Playwright temp folders, and stray `wc-*` / `*-verifier*` folders in `/tmp`.
+  2. Isolate wheelchair sessions and sweep stray `wc-*` / `*-verifier*` / Playwright folders in `/tmp`, but leave `/tmp/claude-<uid>` untouched.
+  3. Only clean wheelchair's own per-session temp folders; never sweep other top-level `/tmp` entries.
+- **Recommendation:** Option 1 (isolate and sweep stale entries > 24 h old).
+
 ## Watch List
 
 Things noticed that need looking into — not yet decisions for the user. Written down the
