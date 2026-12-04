@@ -179,17 +179,19 @@ Status checks in this order (read-only metadata only; never runs status scan or 
        - Keep `pending` (`pending.half = true`, updated `files`/`files_count`).
        - Set `pending.unrecoverable = true` when the failure cannot be solved by pressing Finish again (`restoreFailed`, unmerged index, or unsafe path; leave `unrecoverable` unset when files simply kept changing while an app was open or HEAD moved).
        - Record `last` (`op: 'recover'`, `outcome: 'refused'`, `backed_up` if pinned, diagnostic reason naming the failure — without duplicating `'press Done'`, which the status caption already displays when `!canFinish(S)`) and return.
-     - If `backupAndClear` succeeds, re-scan (now clean), clear `pending.unlink_warning`, and keep `backedUp` for `last.backed_up`.
-  3. **If `pending.unlink_warning` was set and scan is now clean:** clear `pending.unlink_warning` (nothing dirty remains at `head`).
+     - If `backupAndClear` succeeds (or returns early on a clean scan), re-scan (now clean), clear `pending.unlink_warning`, and keep `backedUp` for `last.backed_up`.
+  3. **Revalidate HEAD & clear clean `unlink_warning`:** re-read `headNow = await this.head(folder)` right before step 4 / step 5; if `!sameHead(headNow, head)` (HEAD moved or became unreadable during backup or re-scan), keep `record.pending` unchanged (leaving `unrecoverable` unset), record `last` (`op: 'recover'`, `outcome: 'refused'`, `backed_up` if pinned, reason `'Your copy moved while recovering.'`), write `record`, and return without attaching or deleting `return_ref`. If `pending.unlink_warning` was set and scan is now clean, clear `pending.unlink_warning`.
   4. **D5 mid-leg recovery (`pending.op === 'back'` and `pending.mid` set and `sameHead(head, pending.mid)`):**
-     - Re-resolve `tipNow = resolveRef(pending.to.branch)`.
-     - If `!tipNow`: keep `pending` (`half: true`, `unrecoverable: true`), record `last` (`outcome: 'refused'`, reason `'Your earlier branch no longer exists.'`), and return.
+     - Re-resolve `pending.to.branch` distinguishing confirmed branch absence from timeout/error (`git rev-parse --verify --quiet <branch>^{commit}`):
+       - If timed out or Git errored (`res.error`): keep `pending` (`half: true`, leaving `unrecoverable` unset so Finish stays retryable), record `last` (`outcome: 'refused'`, reason `'Git could not check your earlier branch.'`), and return.
+       - If confirmed missing (`!res.error && res.status !== 0`): keep `pending` (`half: true`, `unrecoverable: true`), record `last` (`outcome: 'refused'`, reason `'Your earlier branch no longer exists.'`), and return.
      - If `tipNow !== pending.mid.sha` and `gitlinks(pending.mid.sha, tipNow)`: keep `pending` (`half: true`, `unrecoverable: true`), record `last` (`outcome: 'refused'`, reason `'Your earlier branch moved to a commit with submodule changes.'`), and return.
-     - Otherwise update `pending.to.sha = tipNow`, run leg 2 via `runSwitch(folder, record, [shortBranch])` (resets leg 1's exit, passes `--no-overwrite-ignore`, journals `pgid`), run scan, then read `head` **after** the scan, and judge leg 2 with `judgeOutcome(pending.mid, pending.to, head, filtered, exit, stderr, unlinkWarning)`:
-       - Proceed to step 5 **only** if leg 2's outcome is `'success'` or `'warning'` (recording `leg2After = after` for `appeared` computation).
-       - If leg 2 returned `outcome === 'nothing-moved'` (clean tree still at `mid`, e.g. an ignored file in the way) OR `exit === 'killed'` (timeout, clean or dirty): keep `pending` (`half: true`, leaving `unrecoverable` unset so Finish can be retried after moving the file or waiting), write `last` (`op: 'recover'`, `outcome: outcome === 'nothing-moved' ? 'nothing-moved' : 'interrupted'`, reason `exit === 'killed' ? 'git took too long' : wayPaths(stderr, exit)`), and return without clearing `pending`, `return_ref`, or `active`.
-       - Otherwise (`'half-switched'`, `'scan-failed'`, `'unexpected'`):
+     - Otherwise update `pending.to.sha = tipNow`, run leg 2 via `runSwitch(folder, record, [shortBranch])` (resets leg 1's exit, passes `--no-overwrite-ignore`, journals `pgid`), run scan, then read `head` **after** the scan, and judge leg 2 with `judgeOutcome(pending.mid, pending.to, head, filtered, exit, stderr, unlinkWarning)` using ordered `if / else if / else`:
+       - **If** leg 2's outcome is `'success'` or `'warning'` (takes precedence even if `exit === 'killed'` with a clean tree at `to`): record `leg2After = after` for `appeared` computation and proceed to step 5.
+       - **Else if** leg 2 returned `outcome === 'nothing-moved'` (clean tree still at `mid`, e.g. an ignored file in the way) OR `exit === 'killed'` (timeout): keep `pending` (`half: true`, leaving `unrecoverable` unset so Finish can be retried after moving the file or waiting), write `last` (`op: 'recover'`, `outcome: outcome === 'nothing-moved' ? 'nothing-moved' : 'interrupted'`, reason `exit === 'killed' ? 'git took too long' : wayPaths(stderr, exit)`), and return without clearing `pending`, `return_ref`, or `active`.
+       - **Else** (`'half-switched'`, `'scan-failed'`, `'unexpected'`):
          - Only when `head` is readable and matches `pending.mid` or `pending.to` (i.e. `'half-switched'`, never on `'unexpected'` or `'scan-failed'`) and the tree is dirty after leg 2, run `backupAndClear(folder, record, pending.thread_id, protectedSet, 'files from a stopped switch', head)` so any files left by the failed leg are backed up.
+         - Revalidate `sameHead(await this.head(folder), head)` before proceeding; if HEAD moved, keep `pending` unchanged (leaving `unrecoverable` unset), write `last` (`op: 'recover'`, `outcome: 'refused'`, `backed_up` if pinned, reason `'Your copy moved while recovering.'`), and return.
          - If `sameHead(head, pending.to)` and the tree is now clean (either the scan was already clean after an exit-0 unlink warning, or `backupAndClear` succeeded leaving a clean tree at `to`), clear `pending.unlink_warning`, keep `backedUp` (if any), and proceed to step 5 to complete Switch back.
          - Otherwise stop: update `pending` (`half: true` when `half-switched`, `unrecoverable: true` when `backupAndClear` failed unrecoverably or on nonzero non-`'killed'` leg-2 failure at `mid`, updated `files`/`files_count`), write `last` (`op: 'recover'`, `outcome: 'refused'`, `backed_up` if pinned, diagnostic failure reason without `'press Done'`), and return without deleting `return_ref` or clearing `active`.
   5. **Finalize by `head` (now clean, or leg 2 succeeded/warned):**
@@ -211,9 +213,10 @@ Status checks in this order (read-only metadata only; never runs status scan or 
   2. Write `pending` with `to: { branch: point.branch, sha: target }`, `mid: { branch: null, sha: target }`, and `before_paths` (raw untracked paths from pre-back scan).
   3. Leg 1: run `runSwitch(folder, record, ['--detach', target])` (includes `--no-overwrite-ignore` and process journaling), then re-read `head` and scan, and judge leg 1 via `judgeOutcome(from, mid, head, filtered, exit, stderr, unlinkWarning)`.
   4. Proceed to leg 2 **only** when leg 1's `judgeOutcome` is `'success'` or `'warning'` (`sameHead(head, mid)`, scan succeeded, no unlink warning, and either clean or `exit === 0` — allowing a `post-checkout` hook that creates an untracked file to finish in one Switch back, `machine/test/try.test.js:330`). Otherwise stop at leg 1 and handle via the standard outcome table (clearing `pending` on `nothing-moved`, or keeping `pending.half = true` at `mid`/`from` on `half-switched`/`scan-failed`).
-  5. When leg 1 succeeded at `mid`, re-resolve `tipNow = resolveRef(point.branch)`:
-     - If `!tipNow`: set `pending.half = true`, write `last` (`outcome: 'refused'`, reason `'Your earlier branch no longer exists.'`), and stop.
-     - If `tipNow !== target` and `gitlinks(target, tipNow)`: set `pending.half = true`, write `last` (`outcome: 'refused'`, reason `'Your earlier branch moved to a commit with submodule changes.'`), and stop (HEAD is at `pending.mid`, so Status shows `half` and offers Finish/Done, never `unexpected`).
+  5. When leg 1 succeeded at `mid`, re-resolve `point.branch` distinguishing confirmed absence from timeout/error:
+     - If timed out or Git errored (`res.error`): set `pending.half = true` (leaving `unrecoverable` unset so Finish can retry), write `last` (`outcome: 'refused'`, reason `'Git could not check your earlier branch.'`), and stop.
+     - If confirmed missing (`!res.error && res.status !== 0`): set `pending.half = true`, `pending.unrecoverable = true`, write `last` (`outcome: 'refused'`, reason `'Your earlier branch no longer exists.'`), and stop.
+     - If `tipNow !== target` and `gitlinks(target, tipNow)`: set `pending.half = true`, `pending.unrecoverable = true`, write `last` (`outcome: 'refused'`, reason `'Your earlier branch moved to a commit with submodule changes.'`), and stop (HEAD is at `pending.mid`, so Status shows `half` with `unrecoverable: true` and offers Done, never `unexpected`).
      - Otherwise update `pending.to.sha = tipNow` (if changed), run Leg 2 via `runSwitch(folder, record, [shortBranch])` (resets leg 1's exit, includes `--no-overwrite-ignore` and process journaling), then re-read `head` and scan and judge Leg 2 via `judgeOutcome(mid, to, head, filtered, exit, stderr, unlinkWarning)`:
        - Only `'success'` or `'warning'` finalizes `back`.
        - On `'nothing-moved'` at `mid`, do **not** clear `pending` (the folder is still detached at `mid`, not `from`): keep `pending` (`half: true`), preserve `active` and `return_ref`, and write `last` with `wayPaths(stderr, exit)`.
@@ -237,7 +240,7 @@ Status checks in this order (read-only metadata only; never runs status scan or 
 - **D17 (`viewer/pages/thread.js`):** Define one helper `canFinish(S) = (S.state === 'interrupted' || S.state === 'half') && !S.unrecoverable && !S.refused && !S.index_lock`. When rendering `S.last`, if `!canFinish(S)` and (`S.last.outcome` is `'interrupted'` or `'half-switched'`, or `S.last.reason` contains `'Press Finish'`), show only `'A switch was interrupted.'` instead of stale Finish instructions (preserving diagnostic refusal reasons like broken Git filters while suppressing stale Finish instructions in post-Dismiss and Done-only states).
 - **D20 (`viewer/pages/thread.js`):** In `copyLoad(quiet)`'s catch handler, if `quiet` is true and `copy.error` is already set (e.g. from a write refusal), preserve the existing `copy.error` instead of overwriting it with `"Can't reach the hub."`.
 - **D21 (`viewer/pages/thread.js`):** In `copyWrite()`, parse the response body without swallowing parse failures into `{}`: if `res.json()` throws, set `copy.error = "Can't reach the hub."` and call `copyLoad(true)` to refresh the real state.
-- **D22 (`machine/lib/try.js`):** In `head(folder)`, run `git symbolic-ref HEAD` (without `-q`) so detached HEAD exits 1 with stderr matching `/not a symbolic ref/i`. Treat `branch = null` ONLY when `!res.killed && res.code === 1 && /not a symbolic ref/i.test(res.stderr)`. On timeout, signal, or any other error, return `null` so Status reports retryable `state: 'error'` and writes refuse with `"Git could not read the current commit."`.
+- **D22 (`machine/lib/try.js`):** In `head(folder)`, run `this.git(folder, ['symbolic-ref', 'HEAD'], timeoutMs)` (without `-q`, returning `{ status, stdout, stderr, error }`) so detached HEAD exits 1 with stderr matching `/not a symbolic ref/i`. Treat `branch = null` ONLY when `!res.error && res.status === 1 && /not a symbolic ref/i.test(res.stderr)`. On timeout (`res.error?.code === 'ETIMEDOUT'`), signal, or any other error, return `null` so Status reports retryable `state: 'error'` and writes refuse with `"Git could not read the current commit."`.
 - **D23 (`viewer/pages/thread.js`, `viewer/app/routes.js`):**
   - In `viewer/pages/thread.js`: if `t.archived` is true when rendering an open `try` confirmation or when pressing Confirm for `try`, close/hide the confirmation and do not send `try` (Switch back, Finish, Dismiss, and Forget remain allowed on archived threads).
   - In `viewer/app/routes.js`: on `POST /api/threads/:id/try`, if `action === 'try'` and `thread.archived` is true, refuse with `422` (`{ error: 'This thread is archived.' }`).
@@ -285,6 +288,7 @@ Status checks in this order (read-only metadata only; never runs status scan or 
 
 Targeted test commands (full-suite run is performed before push per `AGENTS.md`):
 - `bash machine/test/run.sh machine/test/try.test.js`
+- `bash machine/test/run.sh machine/test/name-guard.test.js`
 - `node --test viewer/test/app-try.test.js`
 - `npm --prefix viewer run test:browser -- test/app-try.spec.js`
 
@@ -473,13 +477,32 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 
 ### Round 8 — 2026-12-04
 
-**Lanes:** pending start.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 7:**
 - Added `expectedHead` guard to `backupAndClear` (§2 step 0) checked before snapshotting, during verify, and before each path's restore/rm/unlink; read `head` after `scan()` in `performRecover` steps 1 and 4 (§3).
 - Switched `dismiss()`'s `merge-base --is-ancestor` to `this.git(folder, args, timeoutMs)` for a hard wall-clock `SIGKILL` cap within the 4s budget (§4 D6).
 - Required non-null `proc.pgid_start` in `groupAlive(proc)` (§3) so tokenless journals are never treated as alive or signaled.
 - Set `pending.unrecoverable = true` on `!tipNow` and `gitlinks` refusals in §3 step 4, let a clean tree at `pending.to` after leg 2 proceed directly to step 5, clarified `appeared` stays empty when cleared via `backupAndClear` (§3 step 5), and updated the §6 Done-after-stopped-Back note.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+| intent | minor | `performBack` (§4 D5 step 5) did not set `pending.unrecoverable = true` on missing branch / submodule move, unlike `performRecover` (§3 step 4). | upheld | Set `pending.unrecoverable = true` on confirmed missing branch and `gitlinks` refusals in §4 D5 step 5 as well. |
+| mechanics | blocking | Finish did not revalidate HEAD after `backupAndClear` and its follow-up scan (or early clean return) before attaching leg 2 or finalizing. | upheld | Added post-step-2 and post-leg-2-backup `sameHead(await this.head(folder), head)` revalidation in §3 steps 3 and 4 before attaching or finalizing. |
+| mechanics | major | `resolveRef` returned `null` for both missing branch and timeout, causing a transient timeout to set `pending.unrecoverable = true`. | upheld | Distinguished confirmed missing branch (`!res.error && res.status !== 0`) from timeout/error (`res.error`) in §3 step 4 and §4 D5 step 5, setting `unrecoverable` only on confirmed absence. |
+| mechanics | major | D22 checked `!res.killed && res.code === 1`, but `this.git()` returns `{ status, stdout, stderr, error }`. | upheld | Updated §4 D22 predicate to `!res.error && res.status === 1 && /not a symbolic ref/i.test(res.stderr)`. |
+| mechanics | minor | Back leg 2 reaching `to` cleanly with `exit === 'killed'` matched both `'warning'` and `exit === 'killed'` in §3 step 4. | upheld | Made §3 step 4 an explicit ordered `if / else if / else` where `'success'`/`'warning'` takes precedence over `exit === 'killed'`. |
+| mechanics | minor | §9 Validation omitted `machine/test/name-guard.test.js` selected by `test-support/test-map.json`. | upheld | Added `bash machine/test/run.sh machine/test/name-guard.test.js` to §9 Validation. |
+
+### Round 9 — 2026-12-04
+
+**Lanes:** pending start.
+
+**Changed since Round 8:**
+- Added post-backup/re-scan HEAD revalidation in §3 steps 3 and 4 before attaching leg 2 or finalizing/deleting `return_ref`.
+- Distinguished confirmed missing return branch from timeout/error in §3 step 4 and §4 D5 step 5, setting `pending.unrecoverable = true` only on confirmed branch absence or submodule move.
+- Fixed §4 D22 predicate to match `this.git()`'s `{ status, stdout, stderr, error }` shape (`!res.error && res.status === 1 && /not a symbolic ref/i.test(res.stderr)`).
+- Made §3 step 4's outcome/exit branches an explicit ordered `if / else if / else`, and added `machine/test/name-guard.test.js` to §9 Validation.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
@@ -508,3 +531,4 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 - 2026-12-04: Triaged Round 6 (8 findings, all upheld), fixed all 8, and paused at 3-round review budget for user go-ahead.
 - 2026-12-04: Collin chose "Keep the fixes and run another check" (Decision 11); starting Round 7 review.
 - 2026-12-04: Triaged Round 7 (6 findings, all upheld), updated Spec, and starting Round 8 review.
+- 2026-12-04: Triaged Round 8 (6 findings, all upheld), updated Spec, and starting Round 9 review.
