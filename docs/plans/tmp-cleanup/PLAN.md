@@ -514,7 +514,7 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 | T1 | Implement the three cleanup scopes and safety checks (tricky) | machine/lib/tmp-cleanup.js, machine/test/tmp-cleanup.test.js (unit tests) | Standard / gpt-6.1-terra (high) | wc-94ea48bd3e2a-worker-4 | node --test machine/test/tmp-cleanup.test.js | done |
 | T2 | Add connector temp environment contract (tricky) | connectors/{contract.js,README.md,claude/machine.js} | Light / gpt-6-luna | wc-94ea48bd3e2a-worker | machine connector contract and name guard tests | done |
 | T3 | Share browser worker coordination and update scratch guidance (tricky) | test-support/browser-workers.js, test-support/test/browser-workers.test.js, protocol/app/{verifier,worker,lead,sub-lead,mapper}.md | Standard / gpt-6.1-terra | wc-94ea48bd3e2a-worker-2 | browser-workers and run-dir tests, git diff --check | done |
-| T4 | Integrate periodic cleanup and session launch, exercise the lifecycle, and update guides (tricky) | machine/service.js, machine/AGENTS.md, machine/test/{tmp-cleanup,service,remediation-r5}.test.js, docs/guide/ | Standard | — | PLAN.md validation commands 1, 2 and 5, git diff --check | pending |
+| T4 | Integrate periodic cleanup and session launch, exercise the lifecycle, and update guides (tricky) | machine/service.js, machine/AGENTS.md, machine/test/{tmp-cleanup,service,remediation-r5}.test.js, docs/guide/ | Standard / gpt-6.1-terra | wc-94ea48bd3e2a-worker-5 | PLAN.md validation commands 1, 2 and 5, git diff --check | in_progress |
 
 
 ## Log
