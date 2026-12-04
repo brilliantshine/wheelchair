@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project lead conversation — phone (390×844)</title>
+<style>
+:root {
+  --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d;
+  --line: #2a2f38; --line-2: #3a3f48;
+  --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+  --accent: #5b9dd9; --accent-ink: #0e1114; --accent-line: #3a5778;
+  --accent-text: #7fb4e6; --accent-chip: #1f2b3a; --accent-vis: #5b9dd9;
+  --good: #4ea87b; --warn: #d9a441; --warn-bg: #241f15; --warn-line: #5c4a24;
+  --human: #23303f;
+  --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --nav-h: 56px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans); overflow-x: clip; }
+html { color-scheme: dark; }
+a { color: var(--accent-text); }
+h1 { margin: 0; font-size: 16px; }
+
+#app-nav {
+  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; flex-wrap: nowrap;
+  gap: 4px; min-height: 56px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line);
+}
+#app-nav a { text-decoration: none; }
+#app-nav .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); margin-right: 8px; }
+#app-nav .logo {
+  width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--accent-ink);
+  display: flex; align-items: center; justify-content: center; flex: none;
+}
+#app-nav .seg { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); }
+#app-nav .seg a {
+  padding: 6px; border-radius: 6px; color: var(--ink-2); font-size: 13px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 30px;
+}
+#app-nav .seg a[aria-current="page"] { background: var(--line); color: var(--ink); font-weight: 600; }
+#app-nav .seg .count { color: var(--dim); }
+#app-nav .seg .lbl { display: none; }
+#app-nav .needs-count {
+  margin-left: auto; color: var(--warn); font-weight: 600; font-size: 12px; padding: 5px 9px;
+  border-radius: 999px; background: var(--warn-bg); border: 1px solid var(--warn-line); white-space: nowrap;
+}
+
+.col-main { min-width: 0; display: flex; flex-direction: column; height: calc(100dvh - var(--nav-h)); }
+#head {
+  position: sticky; top: var(--nav-h); z-index: 10; background: var(--bg);
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--line);
+}
+#back { color: var(--ink-2); font-size: 24px; line-height: 1; padding: 2px 6px; text-decoration: none; }
+.head-title { flex: 1; min-width: 0; }
+.head-title h1 { font-size: 16px; font-weight: 600; }
+.meta { font: 11px var(--mono); color: var(--dim); margin-top: 2px; }
+
+#chat {
+  flex: 1; overflow: auto; padding: 18px 16px 70px; display: flex; flex-direction: column; gap: 14px;
+}
+.bubble { max-width: 90%; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.bubble.human {
+  align-self: flex-end; padding: 12px 14px; border-radius: 12px 12px 4px 12px; background: var(--human); color: var(--ink);
+}
+.lead-by { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); }
+.avatar {
+  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  color: var(--accent-text); border: 1px solid var(--accent-line); background: var(--accent-chip); font-weight: 600; font-size: 12px;
+}
+.bubble.assistant { align-self: flex-start; max-width: 90%; padding: 0; background: none; border: 0; margin-top: -6px; }
+.bubble.assistant p { margin: 0 0 8px; }
+.bubble.assistant p:last-child { margin-bottom: 0; }
+.bubble.assistant ul { margin: 4px 0 10px; padding-left: 20px; }
+.bubble.assistant li { margin: 4px 0; }
+.bubble.assistant a { color: var(--accent-text); text-decoration: underline; }
+
+#composer {
+  position: sticky; bottom: 0; z-index: 8; padding: 10px 12px 14px;
+  background: var(--bg); border-top: 1px solid var(--line);
+}
+.composer-box {
+  width: 100%; padding: 8px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--panel);
+}
+.send-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+.composer-input {
+  height: 44px; min-height: 44px; padding: 12px 4px; color: var(--dim); font-size: 14px; line-height: 20px;
+}
+.btn-send {
+  width: 44px; height: 44px; border-radius: 10px; border: 0; background: var(--accent); color: var(--accent-ink);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+
+.wc-asst-float {
+  position: fixed; right: 16px; bottom: 92px; z-index: 40; height: 46px; line-height: 20px;
+  background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 999px;
+  padding: 13px 17px; box-shadow: 0 4px 20px #0008; font-weight: 600; font-size: 13px;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.wc-asst-unread {
+  position: absolute; right: 2px; top: 1px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--warn); border: 2px solid var(--bg);
+}
+</style>
+</head>
+<body>
+<header id="app-nav">
+  <a class="brand" href="#"><span class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="27" cy="41" r="17"></circle><path d="M27 24A17 17 0 0 1 44 41"></path><path d="M10 6l4 1.5 5 22.5h26l3 17"></path><circle cx="27" cy="41" r="4" fill="currentColor" stroke="none"></circle><circle cx="51" cy="56" r="4.6" fill="currentColor" stroke="none"></circle></svg></span></a>
+  <nav class="seg" aria-label="Views">
+    <a href="#">Projects</a>
+    <a href="#" aria-current="page">Threads</a>
+    <a href="#">Agents <span class="count">5</span></a>
+    <a href="#"><span class="lbl">Settings</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></a>
+  </nav>
+  <a class="needs-count" href="#">2</a>
+</header>
+<main class="col-main">
+  <div id="head">
+    <a id="back" href="#" aria-label="Back to threads">‹</a>
+    <div class="head-title">
+      <h1>wheelchair lead</h1>
+      <div class="meta">wheelchair on hub</div>
+    </div>
+  </div>
+  <div id="chat">
+    <div class="bubble human">where do things stand?</div>
+    <div class="lead-by"><span class="avatar">L</span><span>wheelchair lead</span></div>
+    <div class="bubble assistant">
+      <p>Here’s where things stand in wheelchair.</p>
+      <ul>
+        <li><a href="#">Usage page</a> is planning and needs your decision on what to show first.</li>
+        <li><a href="#">Personal assistant</a> is in planning.</li>
+      </ul>
+      <p>The Usage page and Personal assistant both touch the viewer: the assistant’s pop-up uses the same app navigation that the Usage page sits under.</p>
+    </div>
+  </div>
+  <div id="composer">
+    <div class="composer-box">
+      <div class="send-row">
+        <div class="composer-input">Message the project lead</div>
+        <button type="button" class="btn-send" aria-label="Send"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></button>
+      </div>
+    </div>
+  </div>
+</main>
+<button type="button" class="wc-asst-float">✦ Assistant<span class="wc-asst-unread"></span></button>
+</body>
+</html>
