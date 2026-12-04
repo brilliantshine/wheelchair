@@ -31,7 +31,8 @@ test('a rejected machine submission leaves exactly one queued bubble', async ({ 
   await page.locator('.send-now').click();
   expect(await (await response).json()).toEqual({ sent: false });
   await expect(page.locator('.send-now')).toHaveText('Send now');
-  await expect(page.locator('#chat .pending .tag')).toHaveText(['queued'], { timeout: 1500 });
+  await expect(page.locator('#chat .pending')).toHaveCount(1);
+  await expect(page.locator('#chat .pending .tag')).toHaveText(['queued', 'may already be sent'], { timeout: 1500 });
 });
 test('a chat poll ahead of the send response does not leave a duplicate', async ({ page }) => {
   const { file } = await open(page, 'arrived quickly');
