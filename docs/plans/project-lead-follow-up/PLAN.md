@@ -94,7 +94,7 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 
 ### Round 1 — 2026-12-04
 
-**Lanes:** intent and mechanics, providers to be recorded after start.
+**Lanes:** intent claude / claude-opus-5-5; mechanics gemini / gemini-4-neon; cross-family: yes.
 
 **Changed since the previous round:** First review, whole Spec.
 
