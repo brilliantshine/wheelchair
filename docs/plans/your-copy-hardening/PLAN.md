@@ -92,8 +92,9 @@ Algorithm `backupAndClear(folder, record, threadId, protectedSet, label = "chang
    - Copy `<git-dir>/index` to `<tmp>/index-verify` and run `git write-tree` → confirm it equals `indexTree` (`I^{tree}`, NOT commit `I` sha).
    - If any check mismatches (an app is still writing), clean temp dir and retry from step 1 up to 3 total attempts. If still mismatched after 3 attempts, stop with `"Your copy keeps changing; close the app using it and try again"` (nothing pinned or cleared).
 7. **Pin and record BEFORE clearing:**
-   - If the newest `record.kept` entry for this `pending` (same `thread_id` and `refs/wheelchair/backup/...`) already resolves to a commit whose tree equals `workTree` (`B^{tree}`), reuse that entry instead of creating a duplicate pin.
-   - Otherwise, run `git update-ref refs/wheelchair/backup/<folderHash>/<nonce> <B>` (fail safely if this fails), append `{ ref, label, thread_id: threadId, files: paths.slice(0, 50), files_count: paths.length, at: new Date().toISOString() }` to `record.kept`, and atomically write `record` (`this.write(folder, record)`).
+   - Run `git update-ref refs/wheelchair/backup/<folderHash>/<nonce> <B>` (fail safely if this fails).
+   - Append `{ ref, label, thread_id: threadId, files: paths.slice(0, 50), files_count: paths.length, at: new Date().toISOString() }` to `record.kept`.
+   - Atomically write `record` (`this.write(folder, record)`).
 8. **Clear path by path:**
    - For each listed path, re-check immediately before clearing that:
      - its current on-disk type, mode, and `hash-object --no-filters` still match `B`, AND
@@ -113,7 +114,7 @@ Algorithm `backupAndClear(folder, record, threadId, protectedSet, label = "chang
 #### Process-group tracking, canonical `runSwitch`, & non-blocking orphan termination
 - `readProcStart(pid)`: returns a stable start token for `pid` — on Linux, field 22 (`starttime` ticks) from `/proc/<pid>/stat` (parsed after the last `)`), falling back to `ps -o lstart= -p <pid>` trimmed on macOS/other Unix; returns `null` if the process is gone or unreadable.
 - `runGit` accepts an optional `onSpawn(pid)` callback.
-- **Canonical `runSwitch(folder, record, switchArgs)` helper:** used by **every** `git switch` across `performTry`, `performBack` (leg 1 and leg 2), and `performRecover` (leg 2 and rollback):
+- **Canonical `runSwitch(folder, record, switchArgs)` helper:** used by **every** `git switch` across `performTry`, `performBack` (leg 1 and leg 2), and `performRecover` (leg 2):
   1. Always passes the full safe flags: `['-c', 'submodule.recurse=false', 'switch', '--no-guess', '--no-overwrite-ignore', '--no-recurse-submodules', ...switchArgs]`.
   2. Before spawning, clears any prior leg's `pending.exit`, `pending.unlink_warning`, `pending.pgid`, `pending.pgid_start`, `pending.started_at`, and writes `record`.
   3. In `onSpawn(pid)`, sets `pending.pgid = pid`, `pending.pgid_start = readProcStart(pid)`, `pending.started_at = Date.now()`, and writes `record` (serialized with the post-exit write so `onSpawn` can never overwrite `exit`).
@@ -149,7 +150,7 @@ Status checks in this order (read-only metadata only; never runs status scan or 
 2. `busy`: in-memory lock held OR `groupAlive(record.pending)` is true → `"A switch is running"`.
 3. `error`: `head === null` (metadata read failed or timed out) → retryable error state (`state: 'error'`, `refused: 'Git could not read the current commit.'`), offering Refresh only — never classified as `unexpected`, `stale`, or `moved`, and never offering `dismiss`.
 4. `unexpected`: `pending` is set and `head` matches none of `pending.from`, `pending.mid` (if set), or `pending.to` → `"Your copy is in an unexpected state"` (with git's view of HEAD and **Done** / `dismiss` only — no Finish).
-5. `half`: `pending` is set and `pending.half === true` → `"A switch stopped partway"` (with `pending.files` / `pending.files_count`, **Finish** and **Done** — omitting **Finish** when `pending.unrecoverable === true`).
+5. `half`: `pending` is set and `pending.half === true` → `"A switch stopped partway"` (with `pending.files` / `pending.files_count`, `unrecoverable: !!record.pending?.unrecoverable`, **Finish** and **Done** — omitting **Finish** when `unrecoverable` or `refused` is set).
 6. `interrupted`: `pending` is set (and not `unexpected` or `half`) → `"An earlier switch was interrupted"` (with **Finish** and **Done**).
 7. `stale`: `active` is set and `head.branch` is non-null → `"You switched your copy by hand"`.
 8. `moved`: `active` is set and `head.sha !== active.commit` → `"Your copy moved since you tried <thread>"`.
@@ -159,7 +160,7 @@ Status checks in this order (read-only metadata only; never runs status scan or 
 - Validated in `handle()` alongside `try`, `back`, `dismiss`, `forget`: requires `version` (checked under folder lock before anything else); forbids `kept`.
 - Preflight checks under folder lock:
   - Version matches `record.version`.
-  - Folder checks pass (identity mismatch refuses; `pending` must exist, else refuse `"There is no interrupted switch to finish."`).
+  - Folder checks pass (identity mismatch refuses; `pending` must exist, else refuse `"There is no interrupted switch to finish."`; if `pending.unrecoverable` is true, refuse `"Check your copy at your computer, then press Done."`).
   - Group not alive (if past deadline, kick off background termination and refuse `"A switch is already running"`).
   - `<git-dir>/index.lock` does not exist (else refuse with the index.lock message naming the full path).
   - `head` is readable (`head !== null`).
@@ -173,7 +174,7 @@ Status checks in this order (read-only metadata only; never runs status scan or 
        - Keep `pending` (`pending.half = true`, updated `files`/`files_count`).
        - Set `pending.unrecoverable = true` when the failure cannot be solved by pressing Finish again (`restoreFailed`, unmerged index, or unsafe path; leave `unrecoverable` unset when files simply kept changing while an app was open).
        - Record `last` (`op: 'recover'`, `outcome: 'refused'`, `backed_up` if pinned, reason naming the failure and directing Collin to check his copy at his computer and press Done when `unrecoverable` is true) and return.
-     - If `backupAndClear` succeeds, re-scan (now clean), clear `pending.unlink_warning` and `pending.unrecoverable`, and keep `backedUp` for `last.backed_up`.
+     - If `backupAndClear` succeeds, re-scan (now clean), clear `pending.unlink_warning`, and keep `backedUp` for `last.backed_up`.
   3. **If `pending.unlink_warning` was set and scan is now clean:** clear `pending.unlink_warning` (nothing dirty remains at `head`).
   4. **D5 mid-leg recovery (`pending.op === 'back'` and `pending.mid` set and `sameHead(head, pending.mid)`):**
      - Re-resolve `tipNow = resolveRef(pending.to.branch)`.
@@ -181,7 +182,7 @@ Status checks in this order (read-only metadata only; never runs status scan or 
      - If `tipNow !== pending.mid.sha` and `gitlinks(pending.mid.sha, tipNow)`: keep `pending` (`half: true`), record `last` (`outcome: 'refused'`, reason `'Your earlier branch moved to a commit with submodule changes.'`), and return.
      - Otherwise update `pending.to.sha = tipNow`, run leg 2 via `runSwitch(folder, record, [shortBranch])` (resets leg 1's exit, passes `--no-overwrite-ignore`, journals `pgid`), re-read `head` and scan, and judge leg 2 with `judgeOutcome(pending.mid, pending.to, head, filtered, exit, stderr, unlinkWarning)`:
        - Proceed to step 5 **only** if leg 2's outcome is `'success'` or `'warning'` (recording `leg2After = after` for `appeared` computation).
-       - Otherwise (`'scan-failed'`, `'half-switched'`, `'nothing-moved'`, `'unexpected'`), update `pending` (`half: true` if `half-switched`, updated `files`/`files_count`), write `last`, and return without deleting `return_ref` or clearing `active`.
+       - Otherwise (`'scan-failed'`, `'half-switched'`, `'nothing-moved'`, `'unexpected'`), update `pending` (`half: true` and `unrecoverable: true` on `half-switched` or nonzero leg-2 failure at `mid`/`to` so Finish does not loop on a broken filter; updated `files`/`files_count`), write `last` (`op: 'recover'`, `outcome: 'refused'`, reason directing Collin to check his copy at his computer and press Done), and return without deleting `return_ref` or clearing `active`.
   5. **Finalize by `head` (now clean, or leg 2 succeeded/warned):**
      - `sameHead(head, pending.to)`: complete `pending.op`:
        - `try`: set/update `record.active` (from `pending` on first Try, else update `thread_id`/`commit`), clear `pending`, write `last` (`op: 'recover'`, `outcome: backedUp || pending.exit !== 0 ? 'warning' : 'success'`, `backed_up`, reason describing completion).
@@ -206,10 +207,14 @@ Status checks in this order (read-only metadata only; never runs status scan or 
      - If `tipNow !== target` and `gitlinks(target, tipNow)`: set `pending.half = true`, write `last` (`outcome: 'refused'`, reason `'Your earlier branch moved to a commit with submodule changes.'`), and stop (HEAD is at `pending.mid`, so Status shows `half` and offers Finish/Done, never `unexpected`).
      - Otherwise update `pending.to.sha = tipNow` (if changed), run Leg 2 via `runSwitch(folder, record, [shortBranch])` (resets leg 1's exit, includes `--no-overwrite-ignore` and process journaling), then re-read `head` and scan and judge Leg 2 via `judgeOutcome(mid, to, head, filtered, exit, stderr, unlinkWarning)` before finalizing (only `'success'` or `'warning'` finalizes `back`).
 - **D6 (`machine/lib/try.js`):**
-  - Parallelize `head(folder)` (`Promise.all` for `rev-parse --verify HEAD` and `symbolic-ref HEAD`) so reading HEAD takes one git round-trip instead of two.
+  - Parallelize `head(folder)` (`Promise.all` for `rev-parse --verify HEAD` and `symbolic-ref HEAD`) and `folderCheck(folder, record)` (`Promise.all` for `rev-parse --show-toplevel`, `--is-bare-repository`, `--absolute-git-dir`, `ls-files -u`, and `identity` when `active || pending`) so each takes one git round-trip instead of sequential calls.
+  - Enforce a shared per-request deadline (default 4s budget across `status()` and `handle()` preflight, passing remaining ms to git metadata calls, and skipping the optional `nothingNew` ancestry check when `head === null` or remaining time is too short) so slow Git returns a retryable `error` state instead of exceeding the hub's 5s timeout.
   - In `handle()`, run independent read-only preflight checks (`head`, `folderCheck`, `indexLock`, ref resolution) concurrently where possible.
-  - When `try`, `back`, or `recover` is accepted in `handle()`, do NOT call `await this.status(input, folder)` before returning `{ accepted: true, status }`: build and return a lightweight busy status snapshot synchronously from the already-read `record`, `head`, and `input` (`state: 'busy'`, `busy: true`, `version: record.version`, `active_thread_id`, `target_available`, `refused: null`, `last: record.last`, `kept: record.kept || []`, etc.) before scheduling `setImmediate(...)`.
-  - Similarly, when `handle()` refuses because `!head` or a git metadata check timed out, build and return the lightweight error status snapshot synchronously (`state: 'error'`, `refused: reason`, `version: record.version`, etc.) without calling `await this.status(input, folder)` again (so a slow/timed-out git does not push the refusal past the hub's 5s timeout).
+  - Build and return a lightweight status snapshot synchronously from the already-read `record` (without calling `await this.status(input, folder)` again) on:
+    - accepted `try`, `back`, or `recover` (`state: 'busy'`, `busy: true`, `version: record.version`, `active_thread_id`, `target_available`, `refused: null`, `last: record.last`, `kept: record.kept || []`, `unrecoverable: !!record.pending?.unrecoverable`) before scheduling `setImmediate(...)`;
+    - `busy` refusals (`!this.acquire(folder)` or `groupAlive(record.pending)` → `state: 'busy'`, `busy: true`);
+    - stale-version refusals (`input.version !== record.version` → lightweight snapshot carrying `version: record.version` and `last: record.last`);
+    - `!head` or git metadata timeout refusals (`state: 'error'`, `refused: reason`).
 - **D7 (`machine/lib/try.js`):** In `performTry` and `performBack`, when `sameHead(from, to)` (same branch and same sha): after preflight checks, any Moved pinning, and any D1 `backupAndClear` (when trying), do NOT write `pending` or run a post-switch scan/judge. Update `record.active` (set/update for Try; clear + delete `return_ref` + unlink `.protected` for Back) and `record.last` (`outcome: 'success'`) in one atomic `this.write(folder, record)`.
 - **D8 (`machine/lib/try.js`):** Resolve `<stateDir>/worktrees` using `fs.realpathSync` (falling back to `path.resolve` if it does not exist yet) before checking whether `folder` lies inside the worktrees directory.
 - **D9 (`viewer/pages/thread.js`):** Capture `S.version` when opening a confirmation (`copy.ask = { kind, version: S.version, ... }`) for `back`, `recover`, `dismiss`, and `forget`. Send `copy.ask.version` when Confirm is pressed instead of reading the live `S.version`.
@@ -230,7 +235,7 @@ Status checks in this order (read-only metadata only; never runs status scan or 
 
 - **Confirmations:**
   - Switch back confirmation (and Try / Get newest confirmation when already trying) notes that anything changed while trying will be backed up first, and suggests closing any app using the folder.
-  - **Finish** (`recover`) button appears when `S.state === 'interrupted'` or (`S.state === 'half'` and `!S.unrecoverable`), alongside **Done** (`dismiss`), with a short confirmation capturing `S.version` (`D9`). Replace the old computer-only line (`viewer/pages/thread.js:640`) for `interrupted`/`half` with `'Press Finish to recover your copy, or check it at your computer and press Done.'` (or, when `S.unrecoverable` is true, `'Check your copy at your computer, then press Done.'`).
+  - **Finish** (`recover`) button appears when (`S.state === 'interrupted'` or `S.state === 'half'`) and `!S.unrecoverable` and `!S.refused` and `!S.index_lock`, alongside **Done** (`dismiss`), with a short confirmation capturing `S.version` (`D9`). Replace the old computer-only line (`viewer/pages/thread.js:640`) for `interrupted`/`half` with `'Press Finish to recover your copy, or check it at your computer and press Done.'` (or, when `S.unrecoverable` or `S.refused` is set, `'Check your copy at your computer, then press Done.'`).
   - Add `'half'`, `'unexpected'`, and `'error'` to `copyNeedsYou()` (`viewer/pages/thread.js:666`) so the Files toggle flags all recovery/error states on mobile.
   - When `S.state === 'unexpected'`, show `"Your copy is in an unexpected state"` with git's view of HEAD and **Done** (`dismiss`) only (no Finish).
   - When `S.state === 'error'`, show `S.refused` (`"Git could not read the current commit."`) and Refresh only (no Done/Finish/Try).
@@ -243,11 +248,11 @@ Status checks in this order (read-only metadata only; never runs status scan or 
 ### 6. Documentation (`docs/guide/threads.md`, `docs/guide/README.md`, `machine/API.md`, `viewer/app/API.md`)
 
 - Add a plain-language Q&A entry **"How do I try a thread in my own copy?"** to `docs/guide/threads.md` (with `Source:` pointing to `machine/lib/try.js`, `viewer/app/routes.js`, `viewer/pages/thread.js`), covering:
-  - Try, Get newest, Switch back (including automatic backup of trial leftovers), Finish for interrupted/half-switched copies, and saved commits;
-  - how to restore backed-up files at the computer using the shown ref: `git stash apply <ref>` (or `git stash apply --index <ref>` to also restore staged changes) to apply only the backed-up leftover changes without overwriting unrelated files on Collin's branch, per-path `git restore --source=<ref> -- <path>` for a single working-copy file, `git restore --source=<ref>^2 -- <path>` for a file's staged version when it was staged and then edited, and raw-byte extraction `git show <ref>:<path> > <path>` when a required Git filter is broken or would transform the bytes; never `git checkout <ref> -- .`; and note that **Delete** (`forget`) removes the saved backup.
+  - Try, Get newest, Switch back (including automatic backup of trial leftovers), Finish for interrupted/half-switched copies, what to do when Finish is hidden (for example after a broken Git filter or an in-progress Git merge/rebase: fix it at the computer, optionally restore from the shown backup ref, then press Done), and saved commits;
+  - how to restore backed-up files at the computer using the shown ref: `git stash apply <ref>` (or `git stash apply --index <ref>` to also restore staged changes) to apply only the backed-up leftover changes without overwriting unrelated files on Collin's branch, per-path `git restore --source=<ref> -- <path>` for a single working-copy file, `git restore --source=<ref>^2 -- <path>` for a file's staged version when it was staged and then edited, and raw-byte extraction to a separate file (`git show <ref>:<path> > <path>.restored`, inspect it, then replace `<path>`) when a required Git filter is broken or would transform the bytes; never `git checkout <ref> -- .`; and note that **Delete** (`forget`) removes the saved backup.
 - Link it under `## Threads` in `docs/guide/README.md`.
 - Update any existing `Source:` line references in `docs/guide/threads.md` (or other guide files) shifted by edits to `viewer/pages/thread.js` (`CONTRIBUTING.md:43`).
-- Update `machine/API.md` (around line 148) to document `recover` and the new states (`half`, `unexpected`, `error`) while retaining `action: 'status'` (which the hub sends on `POST /v1/try`), and update `viewer/app/API.md` (around line 35) to document `recover`, the new states, `422` refusal of `action: 'status'` on `POST /api/threads/:id/try`, and `422` refusal of `try` on archived threads.
+- Update `machine/API.md` (around line 148) to document `recover`, the new states (`half`, `unexpected`, `error`), and the `unrecoverable` status field while retaining `action: 'status'` (which the hub sends on `POST /v1/try`), and update `viewer/app/API.md` (around line 35) to document `recover`, the new states and `unrecoverable` field, `422` refusal of `action: 'status'` on `POST /api/threads/:id/try`, and `422` refusal of `try` on archived threads.
 
 ### 7. Where it lives
 
@@ -369,14 +374,37 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 | mechanics | minor | Guide needed a raw-byte extraction option (`git show <ref>:<path> > <path>`) when a required smudge filter is broken. | upheld | Added `git show <ref>:<path> > <path>` raw-byte extraction to §6. |
 | mechanics | minor | Dismiss could leave stale Finish/Done instructions visible because D17 only checked `last.outcome === 'interrupted'`. | upheld | Extended §4 D17 to suppress stale Finish/Done instructions for `half-switched` and any reason mentioning `Press Finish`/`press Done` when state is neither `interrupted` nor `half`. |
 
-### Round 4 — 2026-12-03
+### Round 4 — 2026-12-04
 
-**Lanes:** pending start.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 3:**
 - Superseded Decision 8 with Decision 9: removed `git switch --force` rollback from `recover`; on unrecoverable `backupAndClear` failures (`restoreFailed`, unmerged, unsafe path) for either Try or Back, set `pending.unrecoverable = true`, hide Finish, and direct Collin to Done (§1, §3, §5), reusing an existing `kept` pin if `B^{tree}` matches (§2 step 7).
 - Allowed Back leg 1 (D5) to proceed to leg 2 on `judgeOutcome` `'success'` or `'warning'` so `post-checkout` hooks creating untracked files finish in one Switch back (§4 D5).
 - Extended D17 to suppress stale Finish/Done instructions after Dismiss (§4 D17), neutralized `last.backed_up` wording (§5), and added `git show <ref>:<path> > <path>` raw-byte extraction to the guide (§6).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+| intent | minor | Machine `recover` preflight did not refuse when `pending.unrecoverable` is true, leaving only the UI to enforce it and making §2 step 7's reuse rule necessary. | upheld | Added `pending.unrecoverable` refusal in `recover` preflight (§3) and removed §2 step 7's backup-reuse rule. |
+| intent | minor | Guide did not cover the Done-only outcome when Finish is hidden after a broken Git filter. | upheld | Added the Done-only / broken-filter path to §6 user guide requirements. |
+| intent | minor | `unrecoverable` field was used by §5 UI but omitted from `status()` response and API docs. | upheld | Added `unrecoverable` to §3 Status response and §6 `machine/API.md` + `viewer/app/API.md`. |
+| intent | minor | §3 step 2 still cleared `pending.unrecoverable` on success, unreachable once preflight refuses. | upheld | Removed clearing `pending.unrecoverable` from §3 step 2. |
+| mechanics | blocking | Backup reuse in §2 step 7 compared only `B^{tree}`, risking discarding a changed staged snapshot (`I^{tree}`). | upheld | Removed the backup-reuse rule from §2 step 7 entirely (always pin a fresh nonce ref; `recover` preflight refuses `unrecoverable`). |
+| mechanics | blocking | Finish's Back leg 2 failure (e.g. broken required filter after return branch moved) left Finish available to loop. | upheld | Set `pending.unrecoverable = true` and `last` refusal directing to Done when Back leg 2 fails in `performRecover` step 4 (§3). |
+| mechanics | major | Raw extraction `git show <ref>:<path> > <path>` truncated destination before checking ref/path. | upheld | Changed §6 guide example to extract to `<path>.restored` and inspect before replacing `<path>`. |
+| mechanics | major | `folderCheck` sequential git calls, post-check `nothingNew`, and busy/stale-version refusals calling full `status()` still risked the 5s hub timeout. | upheld | Parallelized `folderCheck`, added a shared 4s per-request deadline (skipping `nothingNew` when low), and returned synchronous lightweight status on busy and stale-version refusals (§4 D6). |
+| mechanics | minor | An already-unmerged index rejected by `folderCheck` kept offering Finish on the page. | upheld | Hid Finish in §5 when `S.refused` or `S.index_lock` is set, directing Collin to check at his computer and press Done. |
+| mechanics | minor | `runSwitch` contract still mentioned recovery rollback after Decisions 9–10 removed it. | upheld | Removed "and rollback" from §3 `runSwitch`. |
+
+### Round 5 — 2026-12-04
+
+**Lanes:** pending start.
+
+**Changed since Round 4:**
+- Refused `recover` in machine preflight when `pending.unrecoverable` is true (§3), exposed `unrecoverable` in `status()` and API docs (§3, §6), removed the backup-reuse rule in §2 step 7, and removed dead `pending.unrecoverable` clearing in §3 step 2 and stale "and rollback" in §3 `runSwitch`.
+- Marked `pending.unrecoverable = true` on Back leg-2 failures in `performRecover` step 4 (§3) so Finish cannot loop on a broken filter there either.
+- Parallelized `folderCheck`, added a shared 4s per-request deadline in `status()`/`handle()`, and returned synchronous lightweight status on busy and stale-version refusals (§4 D6).
+- Hid Finish when `S.refused` or `S.index_lock` is set (§5), changed §6 raw extraction to `<path>.restored`, and added the Done-only broken-filter guidance to §6.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
@@ -400,3 +428,4 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 - 2026-12-03: Triaged Round 2 (14 findings, all upheld) and updated Spec for Round 3.
 - 2026-12-03: Triaged Round 3 (10 findings, all upheld), fixed all 10 (Decision 9), and paused at 3-round review budget for user decision.
 - 2026-12-04: Collin confirmed "Back up, stop Finish, and ask for Done" (Decision 10); starting Round 4 review.
+- 2026-12-04: Triaged Round 4 (10 findings, all upheld), simplified Spec, and starting Round 5 review.
