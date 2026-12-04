@@ -43,15 +43,15 @@ class TryService {
     const temp = `${file}.${crypto.randomBytes(8).toString('hex')}.tmp`;
     await fsp.writeFile(temp, JSON.stringify(record), { mode: 0o600 }); await fsp.rename(temp, file);
   }
-  git(folder, args) {
+  git(folder, args, timeout = this.metadataTimeout) {
     return new Promise(resolve => {
       const child = spawn(this.gitExecutable, ['-C', folder, ...args], { detached: true, env: { ...process.env, LC_ALL: 'C' }, stdio: ['ignore', 'pipe', 'pipe'] });
       let stdout = '', stderr = '', finished = false;
-      const finish = (status, error) => { if (finished) return; finished = true; clearTimeout(timer); resolve({ status, stdout, stderr, error }); };
+      const finish = (status, error, signal) => { if (finished) return; finished = true; clearTimeout(timer); resolve({ status, stdout, stderr, error, signal }); };
       child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
       child.stdout.on('data', data => { stdout += data; }); child.stderr.on('data', data => { stderr += data; });
-      const timer = setTimeout(() => { if (child.pid) { try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; } } finish(1, Object.assign(new Error('Git metadata timed out.'), { code: 'ETIMEDOUT' })); }, this.metadataTimeout);
-      child.on('error', error => finish(1, error)); child.on('close', code => finish(code ?? 1));
+      const timer = setTimeout(() => { if (child.pid) { try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; } } finish(1, Object.assign(new Error('Git metadata timed out.'), { code: 'ETIMEDOUT' })); }, timeout);
+      child.on('error', error => finish(1, error)); child.on('close', (code, signal) => finish(code ?? 1, null, signal));
     });
   }
   runGit(folder, args, timeout) {
@@ -98,9 +98,15 @@ class TryService {
     const protectedPaths = new Set((await fsp.readFile(this.protectedPath(folder)).catch(error => { if (error.code === 'ENOENT') return Buffer.alloc(0); throw error; })).toString().split('\0'));
     return entries.filter(entry => !entry.untracked || !protectedPaths.has(entry.path));
   }
-  async head(folder) {
-    const sha = await this.git(folder, ['rev-parse', '--verify', 'HEAD']); if (sha.status !== 0) return null;
-    const branch = await this.git(folder, ['symbolic-ref', '-q', 'HEAD']); return { branch: branch.status === 0 ? branch.stdout.trim() : null, sha: sha.stdout.trim() };
+  async head(folder, timeout = this.metadataTimeout) {
+    const [sha, branch] = await Promise.all([
+      this.git(folder, ['rev-parse', '--verify', 'HEAD'], timeout),
+      this.git(folder, ['symbolic-ref', 'HEAD'], timeout)
+    ]);
+    if (sha.status !== 0 || sha.error || sha.signal) return null;
+    if (branch.status === 0 && !branch.error && !branch.signal) return { branch: branch.stdout.trim(), sha: sha.stdout.trim() };
+    if (!branch.error && !branch.signal && (branch.status === 1 || branch.status === 128) && /not a symbolic ref/i.test(branch.stderr)) return { branch: null, sha: sha.stdout.trim() };
+    return null;
   }
   sameHead(a, b) { return !!a && !!b && a.branch === b.branch && a.sha === b.sha; }
   judge(from, to, head, entries, result) {
@@ -128,23 +134,23 @@ class TryService {
     const result = await this.git(folder, ['rev-parse', '--absolute-git-dir']); return result.status === 0 ? result.stdout.trim() : null;
   }
   async folderCheck(folder, record) {
-    const [top, bare] = await Promise.all([this.git(folder, ['rev-parse', '--show-toplevel']), this.git(folder, ['rev-parse', '--is-bare-repository'])]);
-    if ([top, bare].some(result => result.error?.code === 'ETIMEDOUT')) return 'Git did not answer in time. Try again.';
+    const [top, bare, dirResult, unmerged, identity] = await Promise.all([
+      this.git(folder, ['rev-parse', '--show-toplevel']), this.git(folder, ['rev-parse', '--is-bare-repository']),
+      this.git(folder, ['rev-parse', '--absolute-git-dir']), this.git(folder, ['ls-files', '-u']),
+      record.active || record.pending ? this.identity(folder) : null
+    ]);
+    if ([top, bare, dirResult, unmerged].some(result => result.error?.code === 'ETIMEDOUT') || identity?.timedOut) return 'Git did not answer in time. Try again.';
     if (top.status !== 0 || bare.stdout.trim() !== 'false' || (() => { try { return fs.realpathSync(top.stdout.trim()) !== folder; } catch { return true; } })()) return 'This folder is not the top level of a git working tree.';
     const beneath = (child, parent) => child === parent || child.startsWith(parent + path.sep);
-    if (beneath(folder, path.join(this.stateDir, 'worktrees'))) return "This folder is an agent's copy.";
+    let worktrees = path.resolve(this.stateDir, 'worktrees');
+    try { worktrees = fs.realpathSync(worktrees); } catch { /* directory may not exist yet */ }
+    if (beneath(folder, worktrees)) return "This folder is an agent's copy.";
     let root = this.root; try { root = fs.realpathSync(root); } catch { /* root may be absent in tests */ }
     if (beneath(root, folder)) return 'This folder runs wheelchair itself; switching it would swap the running app for untested code.';
-    const dirResult = await this.git(folder, ['rev-parse', '--absolute-git-dir']);
-    if (dirResult.error?.code === 'ETIMEDOUT') return 'Git did not answer in time. Try again.';
     const dir = dirResult.status === 0 ? dirResult.stdout.trim() : null;
-    if (!dir || ['MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG'].some(name => fs.existsSync(path.join(dir, name)))) return 'Git has an operation in progress. Finish it at your computer first.';
-    const unmerged = await this.git(folder, ['ls-files', '-u']);
-    if (unmerged.error?.code === 'ETIMEDOUT') return 'Git did not answer in time. Try again.';
+    if (!dir || ['MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG', 'sequencer'].some(name => fs.existsSync(path.join(dir, name)))) return 'Git has an operation in progress. Finish it at your computer first.';
     if (unmerged.stdout.trim()) return 'Git has an operation in progress. Finish it at your computer first.';
     if (record.active || record.pending) {
-      const identity = await this.identity(folder);
-      if (identity?.timedOut) return 'Git did not answer in time. Try again.';
       if (!this.sameIdentity(record.identity, identity)) return 'This folder is no longer the copy that was switched';
     }
     return null;
@@ -178,6 +184,7 @@ class TryService {
         const entry = (record.kept || []).find(item => item.ref === input.kept);
         let reason = null;
         if (!entry) reason = 'That kept entry no longer exists.';
+        else if (!entry.old_identity && record.identity && !this.sameIdentity(record.identity, await this.identity(folder))) reason = 'This folder is no longer the copy that was switched';
         else if (!entry.old_identity && (await this.git(folder, ['update-ref', '-d', entry.ref])).status !== 0) reason = 'Git could not delete the kept pin.';
         else { record.kept = record.kept.filter(item => item.ref !== input.kept); await this.write(folder, record); }
         this.release(folder); retained = true;
@@ -295,6 +302,7 @@ class TryService {
       keepReturn(); record.active = null;
     } else {
       const head = await this.head(folder);
+      if (!head) return 'Git could not read the current commit.';
       if (pending?.op === 'try' && !head?.branch && this.sameHead(head, pending.to)) {
         record.active = pending.first ? { thread_id: pending.thread_id, commit: pending.to.sha, return_point: pending.return_point, return_ref: pending.return_ref } : { ...active, thread_id: pending.thread_id, commit: pending.to.sha };
       } else if (pending?.op === 'back' && this.sameHead(head, pending.to)) {
@@ -384,16 +392,19 @@ class TryService {
     let state = 'none';
     if (mismatch) state = 'mismatch';
     else if (busy) state = 'busy';
+    else if (!head || refused === 'Git did not answer in time. Try again.') state = 'error';
+    else if (record.pending && ![record.pending.from, record.pending.mid, record.pending.to].some(point => this.sameHead(head, point))) state = 'unexpected';
+    else if (record.pending?.half) state = 'half';
     else if (record.pending) state = 'interrupted';
     else if (record.active && head?.branch) state = 'stale';
     else if (record.active && head?.sha !== record.active.commit) state = 'moved';
     else if (record.active) state = record.active.thread_id === input.thread_id ? 'trying-this' : 'trying-other';
-    const pending = state === 'interrupted' ? record.pending : null;
+    const pending = ['interrupted', 'half', 'unexpected'].includes(state) ? record.pending : null;
     const earlier = pending && (pending.return_point || record.active?.return_point || pending.from);
     const files = pending?.files || [];
-    return { version: record.version, state, active_thread_id: record.active?.thread_id || null, active_commit: record.active?.commit || null,
+    return { version: record.version, state, head: head ? { branch: head.branch ? head.branch.replace(/^refs\/heads\//, '') : null, sha: head.sha } : null, active_thread_id: record.active?.thread_id || null, active_commit: record.active?.commit || null,
       target_available: !!target, nothing_new: nothingNew, newest: state === 'trying-this' && !!target && target !== record.active.commit,
-      refused, earlier_branch: earlier ? (earlier.branch ? earlier.branch.replace(/^refs\/heads\//, '') : earlier.sha.slice(0, 7)) : null,
+      refused: !head && state === 'error' ? 'Git could not read the current commit.' : refused, unrecoverable: !!record.pending?.unrecoverable, earlier_branch: earlier ? (earlier.branch ? earlier.branch.replace(/^refs\/heads\//, '') : earlier.sha.slice(0, 7)) : null,
       files: files.slice(0, 50), files_count: pending ? (pending.files_count ?? files.length) : 0,
       index_lock: busy ? null : indexLock, last: record.last || null, kept };
   }
