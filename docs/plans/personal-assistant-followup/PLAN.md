@@ -78,6 +78,15 @@ Scope visuals to the personal assistant surfaces, including on screens shared wi
 
 ## Review Rounds
 
+### Round 1 — 2026-12-04
+
+**Lanes:** intent, Claude / claude-opus-5-5. Mechanics, Gemini / gemini-4-neon. Cross-family: yes.
+
+**Changed since the previous round:** First round, full Spec.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
