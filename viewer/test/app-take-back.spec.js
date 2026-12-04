@@ -145,7 +145,8 @@ test('assistant pop-up takes back queued messages and appends its draft', async 
   await ctx.patch(id, t => { t.sessions[0].queue = [entry('popup queued'), entry('uncertain', { submit_id: 'attempt' }), entry('[wc:assistant] internal')]; t.queues = { [t.sessions[0].name]: t.sessions[0].queue }; });
   await page.goto(ctx.server.url + '/app/threads');
   await page.locator('.wc-asst-float').click();
-  await expect(page.locator('.wc-asst-queued-tag')).toHaveCount(3);
+  await expect(page.locator('.wc-asst-pending')).toHaveCount(3);
+  await expect(page.locator('.wc-asst-queued-tag')).toHaveCount(4);
   await expect(page.locator('.wc-asst-panel')).toContainText('may already be sent');
   await expect(page.locator('.wc-asst-take-back')).toHaveCount(1);
   const input = page.getByRole('textbox', { name: 'Message the assistant' });
@@ -153,6 +154,56 @@ test('assistant pop-up takes back queued messages and appends its draft', async 
   await page.locator('.wc-asst-take-back').click();
   await expect(input).toHaveValue('draft\n\npopup queued');
   await expect(page.locator('.wc-asst-take-back')).toHaveCount(0);
+});
+
+test('assistant pop-up 404 notices distinguish sent and taken back and can be dismissed', async ({ page }) => {
+  await page.evaluate(() => fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assistant: 'on' }) }));
+  const id = await page.evaluate(async () => (await (await fetch('/wheelchair/api/assistant')).json()).thread);
+  await ctx.patch(id, t => { t.sessions[0].queue = [entry('gone')]; t.queues = { [t.sessions[0].name]: t.sessions[0].queue }; });
+  let taken = false;
+  await page.route('**/take-back', async route => {
+    if (taken) await route.fetch();
+    await route.fulfill({ status: 404, json: { error: 'gone' } });
+  });
+  await page.goto(ctx.server.url + '/app/threads');
+  await page.locator('.wc-asst-float').click();
+  await page.locator('.wc-asst-take-back').click();
+  const note = page.locator('.wc-asst-take-back-note');
+  await expect(note).toContainText('That message was already sent to the lead.');
+  await page.getByRole('textbox', { name: 'Message the assistant' }).fill('typing');
+  await expect(note).toBeHidden();
+  taken = true;
+  await page.locator('.wc-asst-take-back').click();
+  await expect(note).toContainText('That message was already taken back.');
+  await note.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(note).toBeHidden();
+});
+
+test('assistant pop-up recovers a lost take-back response', async ({ page }) => {
+  await page.evaluate(() => fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assistant: 'on' }) }));
+  const id = await page.evaluate(async () => (await (await fetch('/wheelchair/api/assistant')).json()).thread);
+  await ctx.patch(id, t => { t.sessions[0].queue = [entry('recover popup')]; t.queues = { [t.sessions[0].name]: t.sessions[0].queue }; });
+  await page.route('**/take-back', async route => { await route.fetch(); await route.fulfill({ json: {} }); });
+  await page.goto(ctx.server.url + '/app/threads');
+  await page.locator('.wc-asst-float').click();
+  const input = page.getByRole('textbox', { name: 'Message the assistant' });
+  await input.fill('draft');
+  await page.locator('.wc-asst-take-back').click();
+  await expect(input).toHaveValue('draft\n\nrecover popup');
+  await expect(page.locator('.wc-asst-take-back-note')).toContainText('Taken back — text is back in the input box.');
+});
+
+test('project-lead pop-up takes back a queued message', async ({ page }) => {
+  await page.evaluate(() => fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on' }) }));
+  const project = await ctx.make({ cli: 'claude' });
+  const lead = await ctx.make({ cli: 'claude' });
+  await ctx.patch(lead.id, t => { t.project_lead = true; t.sessions[0].queue = [entry('project queued')]; t.queues = { [t.sessions[0].name]: t.sessions[0].queue }; });
+  await page.goto(ctx.server.url + '/app/thread?id=' + project.id);
+  await page.locator('.wc-asst-float').click();
+  await expect(page.locator('.wc-asst-pending')).toContainText('project queued');
+  await page.locator('.wc-asst-take-back').click();
+  await expect(page.getByRole('textbox', { name: 'Message the project lead' })).toHaveValue('project queued');
+  await expect(page.locator('.wc-asst-pending')).toHaveCount(0);
 });
 
 test('queued actions fit desktop and phone viewports', async ({ page }) => {
