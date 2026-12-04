@@ -210,8 +210,7 @@
           const meta = el('div', 'board-meta'); const status = item.needs_you ? 'Needs you' : item.is_stub ? 'Saved for later' : item.stage;
           meta.append(el('span', 'board-pill' + (item.needs_you ? ' warn' : status === 'Building' ? ' blue' : ''), status), el('span', 'board-pill', mode === 'priority' ? (data.groups.find(g => g.id === item.group)?.name || 'Ungrouped') : (lanes.find(l => l[0] === item.lane)?.[1] || item.lane))); card.append(meta);
           const foot = el('div', 'board-foot'), href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.id);
-          if (!item.is_stub || item.package_of || item.saving_files) { const a = el('a', '', 'Open →'); a.href = href; foot.append(a); }
-          else foot.append(button('Start →', 'board-start', async () => { const current = identity; try { await request('/threads/' + encodeURIComponent(item.id) + '/open', 'POST', {}); if (identity === current) location.href = href; } catch (e) { error = e.message; redraw(false); } }));
+          const a = el('a', '', 'Open →'); a.href = href; foot.append(a);
           for (const [field, label, options, value] of [['lane', 'Move', lanes, item.lane], ['group', 'Group', [['', 'Ungrouped'], ...data.groups.map(g => [g.id, g.name])], item.group || '']]) {
             const select = el('select'); select.setAttribute('aria-label', field === 'lane' ? `Move ${item.title} to lane` : `Set group for ${item.title}`);
             const placeholder = el('option', '', label + ' ▾'); placeholder.value = '__choose'; placeholder.disabled = true; placeholder.selected = true; select.append(placeholder);
