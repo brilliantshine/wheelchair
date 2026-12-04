@@ -549,3 +549,5 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 - 2026-12-04 — Choice: T4, guide: include the live Claude output exception in the cleanup answer.
 - 2026-12-04 — T4 accepted (band: self): reran all five targeted commands on the final candidate. Checked 27 guide reference changes against their baseline source text.
 - 2026-12-04 — T5 accepted (band: self): initialized cleanup in the two isolated Kimi launch fixtures. The Kimi and connector reruns passed all 35 and 9 tests respectively.
+- 2026-12-04 — Choice: T6, picture-comment click: use element-relative offsets of 100.5 and 200.5 to keep the exact expected rounded coordinates in Chromium and Firefox.
+- 2026-12-04 — T6 accepted (band: self): the focused browser test passed all 10 repeats. The complete spec passed 61 tests with one existing skip. Trimmed whitespace from the pasted failure output.
