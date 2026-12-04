@@ -74,7 +74,7 @@ test('empty project and project selection', async ({ page }) => {
   await page.locator('#side-projects button').filter({ hasText: 'All projects' }).click();
   await expect(page.getByRole('tab', { name: 'Board' })).toBeHidden();
 });
-test('stub footer actions use the thread lifecycle', async ({ page }) => {
+test('stub footer opens the thread page without starting it', async ({ page }) => {
   const normal = await ctx.make({ project: '/tmp/stubs', title: 'Normal stub' });
   const member = await ctx.make({ project: '/tmp/stubs', title: 'Package stub' });
   const uploading = await ctx.make({ project: '/tmp/stubs', title: 'Uploading stub' });
@@ -82,18 +82,26 @@ test('stub footer actions use the thread lifecycle', async ({ page }) => {
   await ctx.patch(member.id, t => { t.package_of = 'parent'; });
   await ctx.patch(uploading.id, t => { t.saving_files = true; });
   await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/projects?machine=hub&project=%2Ftmp%2Fstubs&tab=board`);
-  await expect(page.locator('.board-card').filter({ hasText: 'Normal stub' }).getByRole('button', { name: 'Start →' })).toBeVisible();
+  for (const title of ['Normal stub', 'Package stub', 'Uploading stub']) {
+    const card = page.locator('.board-card').filter({ hasText: title });
+    await expect(card.getByRole('link', { name: 'Open →' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Start →' })).toHaveCount(0);
+  }
   await page.getByRole('button', { name: '+ New group' }).click(); await page.getByLabel('New group name').fill('Ideas'); await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Ideas (0)' })).toBeVisible();
   await page.getByLabel('Set group for Normal stub').selectOption({ label: 'Ideas' });
   await expect(page.getByRole('button', { name: 'Ideas (1)' })).toBeVisible();
   await page.getByLabel('Move Normal stub to lane').selectOption({ label: 'Someday' });
   await expect(page.locator('.board-lane').last()).toContainText('Normal stub');
-  for (const title of ['Package stub', 'Uploading stub']) await expect(page.locator('.board-card').filter({ hasText: title }).getByRole('link', { name: 'Open →' })).toBeVisible();
-  await page.locator('.board-card').filter({ hasText: 'Normal stub' }).getByRole('button', { name: 'Start →' }).click();
+  await page.locator('.board-card').filter({ hasText: 'Normal stub' }).getByRole('link', { name: 'Open →' }).click();
   await expect(page).toHaveURL(new RegExp('/app/thread\\?id=' + normal.id));
-  const saved = JSON.parse(await require('node:fs/promises').readFile(require('node:path').join(ctx.state, 'boards.json'), 'utf8'));
-  expect(Object.values(saved.projects).some(p => p.items[normal.id]?.lane === 'active' && p.items[normal.id]?.group)).toBe(true);
+  await expect(page.getByRole('button', { name: 'Open and start' })).toBeVisible();
+  const beforeStart = JSON.parse(await require('node:fs/promises').readFile(require('node:path').join(ctx.state, 'boards.json'), 'utf8'));
+  expect(Object.values(beforeStart.projects).some(p => p.items[normal.id]?.lane === 'someday' && p.items[normal.id]?.group)).toBe(true);
+  await page.getByRole('button', { name: 'Open and start' }).click();
+  await expect(page.getByRole('button', { name: 'Open and start' })).toBeHidden();
+  const afterStart = JSON.parse(await require('node:fs/promises').readFile(require('node:path').join(ctx.state, 'boards.json'), 'utf8'));
+  expect(Object.values(afterStart.projects).some(p => p.items[normal.id]?.lane === 'active' && p.items[normal.id]?.group)).toBe(true);
 });
 test('multi-repo placement is persisted by the hub', async ({ page }) => {
   const fs = require('node:fs/promises'); const path = require('node:path');
