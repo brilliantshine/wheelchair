@@ -1,6 +1,6 @@
 ---
 slug: personal-assistant-followup
-status: ready-for-review
+status: approved
 created: 2026-12-04
 ---
 
@@ -30,6 +30,15 @@ None.
 | 7 | Use the most recent activity time within a folded peer line for marking and detecting unread activity. | Several messages can share a line whose position is set by the first message. | review-round-1 |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A["The assistant presses a card"] --> B{"Is the press waiting for the lead?"}
+  B -->|Yes| C["Show the queued action in the target thread"]
+  B -->|No| D["Use the normal conversation history"]
+  C --> E["Delivery or removal clears the queued action"]
+  E --> D
+```
 
 ### Queued assistant card presses
 
