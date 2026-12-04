@@ -178,6 +178,7 @@ async function chatWithSnapshot(hub, id) {
   const result = {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },
     asides: (thread.asides || []).map(require('./asides.js').brief),
+    taken_back: thread.taken_back || [],
     documents: await require('./documents.js').list(thread, hub),
     items: shown,
     cards: cards.filter((card) => !card.replaced),

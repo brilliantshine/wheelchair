@@ -607,3 +607,12 @@ test('ended transcript TTL revalidates on expiry, context change, prune, and fai
   time += 30000; fail = true; await sessionChatItems(hub, thread, session); assert.equal(calls, 6);
   fail = false; await sessionChatItems(hub, thread, session); assert.equal(calls, 7);
 });
+
+test('chat exposes text-free take-back records and defaults to an empty list', async () => {
+  const chat = require('../app/chat.js');
+  const thread = { id: 't', machine: 'm', cards: [], pinned: {}, sessions: [], queues: {} };
+  const hub = { readSnapshot: async () => thread, state: { settings: async () => null } };
+  assert.deepEqual((await chat.chat(hub, 't')).taken_back, []);
+  thread.taken_back = [{ id: 'i', at: 'a', taken_back_at: 'b' }];
+  assert.deepEqual((await chat.chat(hub, 't')).taken_back, thread.taken_back);
+});
