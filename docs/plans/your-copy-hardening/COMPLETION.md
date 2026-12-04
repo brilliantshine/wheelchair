@@ -2,7 +2,10 @@
 slug: your-copy-hardening
 date: 2026-12-04
 implemented-by: "standard / gpt-6.1-terra (T1a, T1b, T1c, T3, T4); light / gpt-6-luna (T2)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude / claude-opus-5-5
+    checks: "standard / gpt-6.1-terra (T1a, T1b, T1c, T3, T4); light / gpt-6-luna (T2)"
 ---
 
 # Completion Report — Your copy hardening
@@ -100,6 +103,29 @@ None — this change moved no ownership and no router named a file it touched.
 ```text
 Checked 891 Source refs and 107 README links; errors=0
 ```
+
+### 5. Pre-push full run (`bash test-support/full-run.sh /tmp/wc-5003435ae4fd-fullrun`)
+
+`summary.txt`:
+
+```text
+commit a7ef1bc3d1a34772cec8010fb4a9ad24436d44de
+suite viewer-browser exit 1 seconds 716
+suite viewer-node exit 0 seconds 147
+suite machine exit 0 seconds 193
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 47
+suite sudo-helper exit 0 seconds 9
+```
+
+**`viewer-browser` failures confirmed already on `origin/main` (comparison commit `36d36010fa707ba6c8a6d412af6474cf1663c595`)** — re-ran all failed tests on both `HEAD` (`a7ef1bc3d`) and comparison commit `36d36010fa707ba6c8a6d412af6474cf1663c595`:
+- `[chromium] › test/app-asides.spec.js:51:1 › archiving makes all aside controls read-only and hides creation controls` — same error (`Test timeout of 30000ms exceeded`, `page.unrouteAll`) at `36d36010fa`.
+- `[chromium] › test/app-hidden-tabs.spec.js:79:1 › an aside poll pauses while hidden, and a closed aside is not polled on show` — same error (`locator.click: Test timeout of 30000ms exceeded`, `group-toggle` intercepts pointer events) at `36d36010fa`.
+- `[chromium] › test/app-threads.spec.js:959:5 › phone › S4: a double tap sends one press, and a card answered elsewhere shows answered with no error` — same error (`Expected pattern: /You picked Not quite/, Received string: " Answered"`) at `36d36010fa`.
+- `[chromium]` and `[firefox]` (1280px and 390px, 4 tests) `test/background-rendering.spec.js:285:3 › Features groups Needs you and the stages into two panels` — same error (`Expected: 8, Received: 9` for `.v-group`) at `36d36010fa`.
+- `[chromium] › test/app-spot-comment.spec.js:339:1 › the picture page sends the same format and shows Sent to the thread` — transient flake under full-run load; passed cleanly on immediate re-run on `HEAD` in both Chromium (`753ms`) and Firefox (`1.6s`) (`picture.js` is untouched by this branch).
 
 ## Known gaps / residual risks
 
