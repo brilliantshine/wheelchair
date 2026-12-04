@@ -727,7 +727,7 @@
   function drawCopy() {
     const t = thread(); const S = copy.status;
     if (t.archived && copy.ask && copy.ask.type === 'try') copy.ask = null;
-    if (S && copy.ask && !(copy.ask.type === 'try' ? (copy.ask.newest ? S.newest && !S.refused && !t.archived && S.state !== 'error' : S.target_available && !S.refused && !t.archived && ['none', 'moved', 'trying-other'].includes(S.state)) : copy.ask.type === 'back' ? ['moved', 'trying-this', 'trying-other'].includes(S.state) : copy.ask.type === 'recover' ? canFinish(S) : copy.ask.type === 'dismiss' ? ['mismatch', 'stale', 'interrupted', 'half', 'unexpected'].includes(S.state) : copy.ask.type === 'forget' && S.state !== 'error' && !!(S.kept && S.kept.some(k => k.ref === copy.ask.ref)))) copy.ask = null;
+    if (S && copy.ask && ((copy.ask.state && copy.ask.state !== S.state) || !(copy.ask.type === 'try' ? (copy.ask.newest ? S.newest && !S.refused && !t.archived && S.state !== 'error' : S.target_available && !S.refused && !t.archived && ['none', 'moved', 'trying-other'].includes(S.state)) : copy.ask.type === 'back' ? ['moved', 'trying-this', 'trying-other'].includes(S.state) : copy.ask.type === 'recover' ? canFinish(S) : copy.ask.type === 'dismiss' ? ['mismatch', 'stale', 'interrupted', 'half', 'unexpected'].includes(S.state) : copy.ask.type === 'forget' && S.state !== 'error' && !!(S.kept && S.kept.some(k => k.ref === copy.ask.ref))))) copy.ask = null;
     mountCopy();
     copyEl.textContent = '';
     if (special(t)) { copyEl.hidden = true; return; }
@@ -759,12 +759,12 @@
       const actions = el('div', 'actions');
       const st = S.state;
       const tryOk = S.target_available && !S.refused && !t.archived && ['none', 'moved', 'trying-other'].includes(st);
-      if (tryOk) actions.appendChild(copyButton('try', 'Try it in my copy', 'primary small', () => { copy.ask = { type: 'try' }; renderCopy(); }, lock));
-      if (S.newest && !S.refused && !t.archived && st !== 'error') actions.appendChild(copyButton('newest', 'Get newest', 'primary small', () => { copy.ask = { type: 'try', newest: true }; renderCopy(); }, lock));
-      if (['moved', 'trying-this', 'trying-other'].includes(st)) actions.appendChild(copyButton('back', 'Switch back', 'small', () => { copy.ask = { type: 'back', version: S.version }; renderCopy(); }, lock));
-      if (st === 'mismatch' || st === 'stale') actions.appendChild(copyButton('dismiss', 'Dismiss', 'small', () => { copy.ask = { type: 'dismiss', version: S.version }; renderCopy(); }, lock));
-      if (canFinish(S)) actions.appendChild(copyButton('recover', 'Finish', 'small', () => { copy.ask = { type: 'recover', version: S.version }; renderCopy(); }, lock));
-      if (['interrupted', 'half', 'unexpected'].includes(st)) actions.appendChild(copyButton('done', 'Done', 'primary small', () => { copy.ask = { type: 'dismiss', version: S.version }; renderCopy(); }, lock));
+      if (tryOk) actions.appendChild(copyButton('try', 'Try it in my copy', 'primary small', () => { copy.ask = { type: 'try', state: st }; renderCopy(); }, lock));
+      if (S.newest && !S.refused && !t.archived && st !== 'error') actions.appendChild(copyButton('newest', 'Get newest', 'primary small', () => { copy.ask = { type: 'try', newest: true, state: st }; renderCopy(); }, lock));
+      if (['moved', 'trying-this', 'trying-other'].includes(st)) actions.appendChild(copyButton('back', 'Switch back', 'small', () => { copy.ask = { type: 'back', version: S.version, state: st }; renderCopy(); }, lock));
+      if (st === 'mismatch' || st === 'stale') actions.appendChild(copyButton('dismiss', 'Dismiss', 'small', () => { copy.ask = { type: 'dismiss', version: S.version, state: st }; renderCopy(); }, lock));
+      if (canFinish(S)) actions.appendChild(copyButton('recover', 'Finish', 'small', () => { copy.ask = { type: 'recover', version: S.version, state: st }; renderCopy(); }, lock));
+      if (['interrupted', 'half', 'unexpected'].includes(st)) actions.appendChild(copyButton('done', 'Done', 'primary small', () => { copy.ask = { type: 'dismiss', version: S.version, state: st }; renderCopy(); }, lock));
       if (actions.children.length) copyEl.appendChild(actions);
     }
     if (S && copy.ask && copy.ask.type !== 'forget') {
@@ -801,7 +801,7 @@
           row.appendChild(copyButton('confirm-delete:' + k.ref, 'Confirm delete', 'danger small', () => { const version = copy.ask.version; copy.ask = null; copyWrite({ action: 'forget', version, kept: k.ref }); }, lock));
           row.appendChild(copyButton('cancel-delete:' + k.ref, 'Cancel', 'small', () => { copy.ask = null; renderCopy(); }));
           li.appendChild(row);
-        } else li.appendChild(copyButton('delete:' + k.ref, 'Delete', 'danger small', () => { copy.ask = { type: 'forget', ref: k.ref, version: S.version }; renderCopy(); }, lock));
+        } else li.appendChild(copyButton('delete:' + k.ref, 'Delete', 'danger small', () => { copy.ask = { type: 'forget', ref: k.ref, version: S.version, state: S.state }; renderCopy(); }, lock));
         ul.appendChild(li);
       }
       copyEl.appendChild(ul);

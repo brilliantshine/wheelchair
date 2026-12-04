@@ -442,3 +442,14 @@ test('error and unexpected states close an open Finish confirmation', async ({ p
   await expect(panel(page).getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
   await expect(panel(page).getByRole('button', { name: 'Refresh' })).toBeVisible();
 });
+
+test('refreshing into moved state closes an open Switch back confirmation', async ({ page }) => {
+  const fake = await setup(page, S({ state: 'trying-this' }));
+  await panel(page).getByRole('button', { name: 'Switch back', exact: true }).click();
+  await expect(panel(page).getByRole('button', { name: 'Confirm', exact: true })).toBeVisible();
+  fake.status = S({ state: 'moved' });
+  await panel(page).getByRole('button', { name: 'Refresh' }).click();
+  await expect(panel(page)).toContainText('Your copy moved since you tried');
+  await expect(panel(page).getByRole('button', { name: 'Confirm', exact: true })).toHaveCount(0);
+  await expect(panel(page).getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
+});

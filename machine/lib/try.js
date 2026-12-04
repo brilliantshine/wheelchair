@@ -256,7 +256,7 @@ class TryService {
           if (del.error?.code === 'ETIMEDOUT') { timedOut = true; reason = 'Git did not answer in time. Try again.'; }
           else if (del.status !== 0) reason = 'Git could not delete the kept pin.';
         }
-        if (!reason) { record.kept = record.kept.filter(item => item.ref !== input.kept); await this.write(folder, record); }
+        if (!reason) { record.kept = record.kept.filter(item => item.ref !== input.kept); if (record.last?.backed_up?.ref === input.kept) delete record.last.backed_up; await this.write(folder, record); }
         this.release(folder); retained = true;
         const status = timedOut ? this.lightweightStatus(record, { state: 'error', refused: reason }) : await this.status(input, folder, deadline);
         return reason ? { accepted: false, reason, status } : { ok: true, status };

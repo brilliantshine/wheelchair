@@ -950,3 +950,19 @@ test('Finish Back reports newly unignored protected file in appeared', async () 
   assert.equal(status.last.outcome, 'success');
   assert.ok(status.last.appeared.includes('protected.txt'));
 });
+test('forget clears last.backed_up when deleting the backed-up ref', async () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const f = await tryFixture();
+  await f.instance.handle(f.request); const trial = await f.done();
+  fs.writeFileSync(path.join(f.repo, 'a.txt'), 'edited during trial\n');
+  assert.equal((await f.instance.handle({ ...f.request, action: 'back', version: trial.version })).accepted, true);
+  const backed = await f.done();
+  assert.equal(backed.state, 'none');
+  assert.ok(backed.last.backed_up?.ref);
+  assert.equal(backed.kept.length, 1);
+  const res = await f.instance.handle({ ...f.request, action: 'forget', version: backed.version, kept: backed.kept[0].ref });
+  assert.equal(res.ok, true);
+  assert.equal(res.status.kept.length, 0);
+  assert.equal(res.status.last.backed_up, undefined);
+  assert.equal(res.status.last.outcome, 'success');
+});
