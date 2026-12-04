@@ -24,8 +24,9 @@ created: 2026-12-04
 | 3 | Verify the existing pop-up backlog with a reload regression check (D2). | The pop-up already reads pending user messages from the stored queue. | defaulted |
 | 4 | Draft mockups using the shared row title, Archived alignment, composer, keyboard focus, preview and link styles (D4–D6, D8–D9). | Consistent controls and clear keyboard and link affordances make the screens easier to use. | defaulted |
 | 5 | Show the current Assistant and project leads Settings category in the mockups (D7). | The switch now lives with the Personal assistant switch in a dedicated category. Check the heading and switch together at both agreed sizes. | defaulted |
-
 | 6 | Collin agreed to the eight refreshed mockups in the first version, listed below. | The screens document today's design. The follow-up changes the message behavior and filtering described below. | user |
+
+| 7 | Record project lead display attribution independently of queue kind and card authorization. | A message, a press and display credit follow different rules. A project lead keeps the same limits on which cards it can press. | review-round-1 |
 
 ## Spec
 
@@ -33,9 +34,13 @@ The [current map](MAP.md) gives the sources and test ownership for all items fro
 
 ### S1. Attribute project lead messages and card presses (D1)
 
-Give project lead messages and card presses their own stored source and transcript marker, `project-lead` and `[wc:project-lead]`. Apply it to the user instruction included when a project lead starts a thread, messages to existing threads, and the card-press instruction. In the target thread show “From your project lead” for queued messages and delivered turns. Carry attribution through queue persistence and promotion after restart, transcript rendering, and any conversational view that renders these entries. Keep the press text and card effect intact. A receiving lead treats the marker as the user's instruction passed on by a project lead, including a following card press. Update role guidance and marker documentation together. Retain all existing assistant behavior and labels for personal-assistant and historical assistant-tagged entries. Preserve the restrictions on withdrawing agent-authored turns. Restart and archive records retain their current semantics.
+Use `[wc:project-lead]` as the transcript marker for instructions a project lead includes when starting a thread, messages to existing threads, and card presses. Keep the queue's existing `source` values and semantics, including `user` for a forwarded message and `card` for a press. Read display attribution from the marker. A receiving lead treats the instruction as coming from the user through their project lead, including when a card press follows. Update role guidance and marker documentation together.
 
-Validation: `node --test viewer/test/assistant.test.js viewer/test/assistant-render.test.js viewer/test/project-lead.test.js viewer/test/protocol-rules.test.js`; cover a project-lead-initiated start, a queued and delivered message, a press, and the personal assistant comparison. Include a browser assertion for the label in the target thread.
+In the target thread, show “From your project lead” for queued and delivered messages and presses. Format a press's text as “Your project lead: <press>” in the places where the equivalent assistant press uses “Your assistant: <press>”. Set `card.answered_by` to `project-lead` on cards the project lead answered and show “by your project lead” in answer labels, including check cards and the pop-up. Personal-assistant and historical assistant-tagged entries keep their existing labels.
+
+Preserve the existing authorization actor for presses. Derive display attribution separately from the authorized project lead policy at the hub, and carry that through the common card handling. Retain all restrictions on agent presses, including project lead refusals for command, sudo, reach and permit cards. Keep existing queue transfer, user-turn bookkeeping, handoff and take-back rules. This item covers messages and card presses.
+
+Validation: `node --test viewer/test/assistant.test.js viewer/test/assistant-render.test.js viewer/test/project-lead.test.js viewer/test/protocol-rules.test.js`; cover a project-lead-initiated start, a queued and delivered message, a press and its answered card, blocked card kinds, and the personal assistant comparison. Use `npm --prefix viewer run test:browser -- app-project-lead.spec.js` for the target-thread attribution.
 
 ### S2. Verify the pop-up backlog and recover after an unexpected exit (D2–D3)
 
@@ -43,7 +48,7 @@ The pop-up already renders stored pending user entries. Add a browser regression
 
 When the hub confirms that a project lead disappeared unexpectedly, and that lead has a pending user message, try to start a replacement and carry the existing queue forward through the normal restart path. An unconfirmed machine outage, an intentional stop, disabling project leads, a background auto-group wake alone, and a queue with no pending user message do not qualify. Check eligibility under the same per-thread lock used for manual restart and sending, immediately before starting. Schedule the per-thread work outside the session polling sweep so one slow start does not block death detection on other threads. Reuse present project lead guards, placement and admission checks. The ordinary send and Restart paths still work if they reach the lock first.
 
-Persist which pending user entries have had their automatic attempt before asking the machine to start. Keep that record when the queue moves to a replacement. A replacement that dies with only previously attempted entries queued does not start a chain of replacements. A newly accepted user message can qualify for recovery after a later unexpected exit. A failed automatic start keeps the queue intact and exposes a persisted failure message in the project lead thread and its pop-up, including after reload. Clear the obsolete error when a later start succeeds. Keep the existing Restart action available after a failure. The normal slot-waiting state continues to mean a start is pending and must not trigger a competing start.
+Persist which pending user entries have had their automatic attempt before asking the machine to start. Keep that record when the queue moves to a replacement. A replacement that dies with only previously attempted entries queued does not start a chain of replacements. A newly accepted user message can qualify for recovery after a later unexpected exit. A failed automatic start keeps the queue intact and exposes a persisted failure message in the project lead thread and its pop-up, including after reload. Once an automatic recovery error has been published, replace it with the latest error if a subsequent project lead message or manual Restart fails to start a lead. Clear it when a start succeeds. Keep the existing Restart action available after a failure. The normal slot-waiting state continues to mean a start is pending and must not trigger a competing start.
 
 Validation: `node --test viewer/test/project-lead.test.js viewer/test/assistant.test.js`; cover the confirmed-dead race with queued user text, no eligible work, an overlapping user start, and failure followed by another poll or a replacement exit with the same queue. Use fake machine calls and verify the saved queue and failure state. Browser checks for both message surfaces and the reload behavior run with `npm --prefix viewer run test:browser -- app-project-lead.spec.js app-assistant-popup.spec.js`.
 
@@ -57,7 +62,7 @@ Validation: `node --test viewer/test/project-lead.test.js`; cover the deferred v
 
 ### S4. Reconcile the mockups with the app (D4–D9)
 
-Use the agreed follow-up mockups as the record of these decisions. Threads uses the shared row title weight and current centered Archived control (D4); the project lead thread uses the shared composer and divider (D5); the pop-up uses underlined links and a visible keyboard focus ring (D6); the Settings mockups show the dedicated Assistant and project leads category (D7); the desktop lead row uses the shared one-line preview (D8); the project lead reply uses ordinary underlined links (D9). These decisions update the design record. S1–S3 define the app changes. At the two agreed viewport sizes, check the real Settings category heading and toggle together. The mockup font fallback can wrap the Settings label differently.
+Use the agreed follow-up mockups as the record of these decisions. Threads uses the shared row title weight and current centered Archived control (D4); the project lead thread uses the shared composer and divider (D5); the pop-up uses underlined links and a visible keyboard focus ring in both project lead and personal assistant modes (D6); the Settings mockups show the dedicated Assistant and project leads category (D7); the desktop lead row uses the shared one-line preview (D8); the project lead reply uses ordinary underlined links (D9). These decisions update the design record. S1–S3 define the app changes. At the two agreed viewport sizes, compare the real Settings heading and toggle with the mockups and record the observed layout. The mockups document this layout, so any difference calls for a correction to the mockup record. The mockup font fallback can wrap the Settings label differently.
 
 #### Mockups
 
@@ -104,7 +109,24 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 | Intent | major | The card's own answer label also uses the assistant actor. | upheld | Store and display project lead attribution on answered cards as well as queued and delivered turns. D1 covers messages and presses; restart and archive are separate actions. |
 | Intent | minor | D6 also covered the pop-up in personal assistant mode. | upheld | State that the shared link and focus decision applies in both modes. |
 | Intent | minor | S4 does not say what to do if the Settings layout differs from the mockup. | upheld | Treat the viewport check as observational for the current visual design; correct the mockup record if the app differs. |
-| Intent | minor | D2 appears twice in Prior Work. | declined | Prior Work has one D2 row and one D7 row in the reviewed plan. |
+| Intent | minor | D2 appears twice in Prior Work. | upheld | Removed the duplicate, keeping the row with the source and reload check. |
+| Mechanics | blocking | A shared new queue source would erase the difference between messages and card presses. | upheld | Retained queue kinds and made the marker carry attribution. |
+| Mechanics | major | Answered cards and press text lack explicit attribution rules. | upheld | Defined the card field, answer label and press text. |
+| Mechanics | minor | A failed manual start can leave an older recovery error visible after reload. | upheld | Record the latest error while the recovery error is shown and clear it on success. |
+| Mechanics | minor | The target-thread browser check had no named command. | upheld | Named the project lead browser spec. |
+
+### Round 2 — 2026-12-04
+
+**Lanes:** intent and mechanics, providers to be recorded after start.
+
+**Changed since Round 1:**
+
+- S1 keeps the existing queue kinds and authorization actor, and specifies the marker, answered-card attribution, press text and validation.
+- S2 states when the recovery error is replaced or cleared.
+- S4 confirms both pop-up modes are covered and makes the Settings comparison observational. Removed the duplicate Prior Work row.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
@@ -112,7 +134,6 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 |-----------|-------|----------------------|------------|
 | D2 pop-up queue rendering | pre-existing | `viewer/pages/assistant-popup.js:115–118,232–251` | High, verify through reload |
 | D7 dedicated Settings category | pre-existing | `viewer/pages/settings.js:15,1355–1362` | High for placement, verify at agreed sizes |
-| D2 | Existing | `viewer/pages/assistant-popup.js:115–118,232–251` renders stored queued messages. | High |
 
 ## Implementation Tasks
 
