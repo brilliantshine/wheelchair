@@ -50,7 +50,7 @@
   }
   msgEl.value = readDraft();
   sizeMsg();
-  msgEl.addEventListener('input', () => { writeDraft(msgEl.value); sizeMsg(); });
+  msgEl.addEventListener('input', () => { showTakeBackNote(''); writeDraft(msgEl.value); sizeMsg(); });
   window.addEventListener('resize', sizeMsg);
 
   let data = null;
@@ -118,6 +118,9 @@
   let accountNames = null;   // account id -> name, from /settings; null until fetched
   let startError = '';       // why a project lead did not start for a message that is now queued
   const cardErrors = {};
+  const takingBack = {};
+  const restoredTakeBacks = new Set();
+  const pendingRecoveries = new Map();
   const sendingNow = {};     // queued message `at` -> true while its Send now call runs
   const declining = {};      // card id -> true while a sudo Decline call is pending
   const commandAsk = {};     // card id -> true while a command card asks "Run it now?"
@@ -232,7 +235,7 @@
   async function sendAsUser(message) {
     const seen = humanCount(message);   // counted before sending: the reply may lag the transcript
     const out = await post(T + '/messages', { text: message });
-    pending.push({ text: message, seen });
+    pending.push({ text: message, seen, id: out && out.id || null, at: out && out.at || null });
     // A project lead's message is queued even when starting its lead failed: never resent.
     startError = out.start_error || '';
     sigs.dead = null;
@@ -259,7 +262,7 @@
       body: JSON.stringify(body || {}),
     });
     const out = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
+    if (!res.ok) { const err = new Error(out.detail || out.error || 'http ' + res.status); err.status = res.status; throw err; }
     return out;
   }
 
@@ -301,6 +304,11 @@
     return planRoot(t) && s ? planRoot(t) + '/docs/plans/' + s : '';
   }
   function leads() { return thread().sessions.filter((s) => s.role === 'lead'); }
+  function waitingEntries() {
+    const sessions = leads();
+    return [...sessions.filter((s) => s.live), ...sessions.filter((s) => !s.live)]
+      .flatMap((s) => (s.queue || []).filter((q) => q.source === 'user').map((q) => ({ ...q, fromLiveLead: Boolean(s.live) })));
+  }
   function frozen() { return !!(thread().handed_off || thread().handoff_op); }
   function liveLead() { return leads().some((s) => s.live); }
   // The composer's own test for whether a message can go: the Send button and the spot-comment buttons share it.
@@ -1305,13 +1313,14 @@
     // Pair each pending bubble with the user's message still in the lead's queue, so it can be
     // sent now. One queued before this page loaded has no pending bubble and gets its own.
     const lead = leadSession();
-    const waiting = ((lead && lead.queue) || []).filter((q) => q.source === 'user');
+    const waiting = waitingEntries();
     // Pending ones already delivered (not queued) come first; the queue then shows in its own
     // order, whichever tab each message was sent from.
     const left = waiting.slice();
     const delivered = pending.filter((p) => {
       if (p.sent) return true;
-      const at = left.findIndex((q) => q.text === p.text);
+      let at = left.findIndex((q) => p.id && q.id && q.id === p.id);
+      if (at < 0) at = left.findIndex((q) => (!p.id || !q.id) && q.text === p.text);
       if (at < 0) return true;
       left.splice(at, 1);
       return false;
@@ -1324,13 +1333,18 @@
       const parts = splitAttached(shownText.text);
       const pkey = uniq('pending:' + p.text);
       const at = p.queued && p.queued.at;
-      add(pkey, JSON.stringify([p.sent, Boolean(p.queued), at, canSendNow, at && sendingNow[at]]), () => {
+      const key = p.queued && (p.queued.id || at);
+      const canTakeBack = Boolean(p.queued && !thread().archived && !/^\[wc:assistant\](?:\s|$)/.test(String(p.queued.text || '')));
+      add(pkey, JSON.stringify([p.sent, Boolean(p.queued), at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), () => {
         const b = el('div', 'bubble human pending' + (shownText.card ? ' card' : ''), parts.text);
         if (shownText.assistant) b.prepend(el('span', 'by-assistant', 'From your assistant'));
         b.appendChild(el('span', 'tag', p.sent ? 'sent' : 'queued'));
-        if (p.queued && canSendNow) {
-          b.appendChild(button(sendingNow[at] ? 'Sending…' : 'Send now', 'send-now', () => sendNow(at), Boolean(sendingNow[at])));
-        }
+        const actions = el('div', 'bubble-actions');
+        const busy = Boolean(sendingNow[at] || takingBack[key]);
+        if (p.queued && p.queued.fromLiveLead && canSendNow) actions.appendChild(button(sendingNow[at] ? 'Sending…' : 'Send now', 'send-now', () => sendNow(at), busy));
+        if (canTakeBack && !p.queued.submit_id) actions.appendChild(button(takingBack[key] ? 'Taking back…' : 'Take back', 'take-back', () => takeBack(p.queued), busy));
+        if (actions.childNodes.length) b.appendChild(actions);
+        if (canTakeBack && p.queued.submit_id) b.appendChild(el('span', 'tag', 'may already be sent'));
         return b;
       });
       if (parts.files.length) add(pkey + ':files', JSON.stringify([parts.files, thread().archived]), () => attachedRow(parts.files, true));
@@ -1389,13 +1403,67 @@
       // Keep its bubble, marked sent, until the transcript shows it. This tab's own bubble for
       // it, if any, becomes that bubble; otherwise a new one is added.
       if (item) {
-        const mine = pending.find((p) => !p.sent && p.text === item.text);
+        const mine = pending.find((p) => !p.sent && item.id && p.id === item.id) || pending.find((p) => !p.sent && p.text === item.text);
         if (mine) mine.sent = true;
         else pending.push({ text: item.text, seen, sent: true });
       }
     }
     catch (e) { showError('Could not send it now: ' + e.message); }
     finally { delete sendingNow[at]; sigs.chat = null; await poll(); }
+  }
+
+  function showTakeBackNote(msg) {
+    const note = $('take-back-note'); note.hidden = !msg;
+    $('take-back-note-text').textContent = msg;
+  }
+  $('take-back-dismiss').addEventListener('click', () => showTakeBackNote(''));
+  function removePending(q) {
+    const index = pending.findIndex((p) => !p.sent && (q.id ? p.id === q.id : p.text === q.text));
+    if (index >= 0) pending.splice(index, 1);
+  }
+  function restoreTakenBack(rawText, key) {
+    if (key && restoredTakeBacks.has(key)) return;
+    if (key) restoredTakeBacks.add(key);
+    const { text, files } = special(thread()) ? { text: rawText, files: [] } : splitAttached(rawText);
+    const baseDraft = msgEl.value;
+    const nextDraft = !baseDraft.trim() ? text : text ? baseDraft.replace(/\s+$/, '') + '\n\n' + text : baseDraft;
+    msgEl.value = nextDraft; sizeMsg(); writeDraft(nextDraft);
+    if (!special(thread()) && files.length) {
+      for (const path of files) {
+        if (attachments.some((a) => a.uploaded && a.path === path)) continue;
+        const file = path.split('/').pop();
+        attachments.push({ uploaded: true, path, file, name: file.replace(/^[0-9]+-/, '') });
+      }
+      saveDraftFiles(); renderAttachments();
+    }
+    if (!msgEl.disabled) msgEl.focus();
+  }
+  async function takeBack(q) {
+    const key = q.id || q.at;
+    showTakeBackNote(''); pendingRecoveries.delete(key);
+    takingBack[key] = true; sigs.chat = null; render();
+    let errStatus = undefined, errMsg = '', succeeded = false;
+    try {
+      const out = await post(T + '/take-back', { ...(q.id ? { id: q.id } : {}), at: q.at });
+      if (out && out.taken_back) {
+        succeeded = true; removePending(q); restoreTakenBack(out.text || q.text, key);
+      } else pendingRecoveries.set(key, { id: q.id || null, at: q.at, text: q.text });
+    } catch (e) {
+      errStatus = e.status; errMsg = e.message;
+      if (errStatus === undefined) pendingRecoveries.set(key, { id: q.id || null, at: q.at, text: q.text });
+    } finally {
+      delete takingBack[key]; sigs.chat = null;
+      const refreshed = await poll(true);
+      if (!succeeded && !restoredTakeBacks.has(key)) {
+        if (errStatus === 404) {
+          const matched = (data && data.taken_back || []).some((tb) => q.id ? tb.id === q.id : tb.at === q.at);
+          showTakeBackNote(matched ? 'That message was already taken back.' : 'That message was already sent to the lead.');
+        } else if (errStatus !== undefined) showTakeBackNote('Could not take it back: ' + errMsg);
+        else if (!refreshed) showTakeBackNote('Connection dropped while taking back — checking status…');
+        else if (pendingRecoveries.has(key)) showTakeBackNote('Still checking whether that message was taken back…');
+      }
+      render();
+    }
   }
 
   // ---- cards ----
@@ -2413,7 +2481,7 @@
     const leadNow = leadSession();
     // Text selected in the chat (for an aside) would vanish with a redraw, so the redraw waits
     // until the selection is gone; the selectionchange listener above calls render() then.
-    const chatSig = JSON.stringify([data.items, pending, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
+    const chatSig = JSON.stringify([data.items, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
     // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
     // what came before the import has to leave the chat at once.
     const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
@@ -2492,6 +2560,18 @@
       }
       if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
       data = out;
+      if (!draftFilesLoaded) loadDraftFiles();
+      const waiting = waitingEntries();
+      for (const [key, rec] of pendingRecoveries) {
+        const matched = (data.taken_back || []).some((tb) => rec.id ? tb.id === rec.id : tb.at === rec.at);
+        if (matched) {
+          pendingRecoveries.delete(key); removePending(rec); restoreTakenBack(rec.text, key);
+          showTakeBackNote('Taken back — text is back in the input box.');
+        } else if (!waiting.some((q) => rec.id ? q.id === rec.id : q.at === rec.at)) {
+          pendingRecoveries.delete(key); showTakeBackNote('That message was already sent to the lead.');
+        } else if (!takingBack[key]) showTakeBackNote('Still checking whether that message was taken back…');
+      }
+      pending = pending.filter((p) => p.sent || !(data.taken_back || []).some((tb) => tb.id && tb.id === p.id));
       for (const card of data.cards) {
         if (card.kind === 'post_verify' && (card.state !== 'running' || card.retracted_at)) { delete pressing[card.id]; delete cardErrors[card.id]; }
       }
@@ -2510,18 +2590,35 @@
   const fileInput = $('attachment-input');
   const chips = $('attachments');
   const attachmentError = $('attachment-error');
+  const DRAFT_FILES_KEY = id ? 'wc-draft-files:thread:' + id : '';
+  let draftFilesLoaded = false;
+  function saveDraftFiles() {
+    if (!DRAFT_FILES_KEY) return;
+    try { const saved = attachments.filter((a) => a.uploaded); if (saved.length) localStorage.setItem(DRAFT_FILES_KEY, JSON.stringify(saved)); else localStorage.removeItem(DRAFT_FILES_KEY); } catch (e) { /* this page only */ }
+  }
+  function loadDraftFiles() {
+    draftFilesLoaded = true;
+    if (special(thread()) || thread().archived || !DRAFT_FILES_KEY) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(DRAFT_FILES_KEY) || '[]');
+      if (Array.isArray(saved)) attachments = saved.filter((a) => a && a.uploaded === true && typeof a.path === 'string' && a.path && typeof a.file === 'string' && a.file && typeof a.name === 'string' && a.name);
+    } catch (e) { /* invalid or unavailable storage */ }
+    renderAttachments();
+  }
   function renderAttachments() {
     chips.textContent = '';
     attachments.forEach((file, i) => {
       const chip = el('span', 'attachment-chip');
-      if (/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
+      if (file.uploaded && /^[0-9]+-[A-Za-z0-9._-]+$/.test(file.file) && /\.(png|jpe?g|gif|webp)$/i.test(file.file) && !thread().archived) {
+        const img = el('img', 'attachment-thumb'); img.alt = ''; img.src = T + '/files/' + encodeURIComponent(file.file); chip.appendChild(img);
+      } else if (!file.uploaded && /^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
         // A data: URL, since the page's content policy allows data: images and not blob: ones.
         const img = el('img', 'attachment-thumb'); img.alt = ''; chip.appendChild(img);
         const reader = new FileReader(); reader.onload = () => { img.src = reader.result; }; reader.readAsDataURL(file);
       }
       const size = file.size < 1024 ? file.size + ' B' : file.size < 1048576 ? (file.size / 1024).toFixed(1) + ' KB' : (file.size / 1048576).toFixed(1) + ' MB';
-      chip.appendChild(el('span', '', file.name + ' · ' + size));
-      const remove = button('×', 'attachment-remove', () => { if (uploading) return; attachments.splice(i, 1); renderAttachments(); });
+      chip.appendChild(el('span', '', file.uploaded ? file.name : file.name + ' · ' + size));
+      const remove = button('×', 'attachment-remove', () => { if (uploading) return; attachments.splice(i, 1); saveDraftFiles(); renderAttachments(); });
       remove.disabled = uploading;
       remove.setAttribute('aria-label', 'Remove ' + file.name); chip.appendChild(remove); chips.appendChild(chip);
     });
@@ -2559,6 +2656,7 @@
   composerEl.addEventListener('drop', (ev) => { if (ev.dataTransfer.files.length) { ev.preventDefault(); if (data && data.thread && !special(data.thread)) addFiles(ev.dataTransfer.files, false); } });
   composerEl.addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    showTakeBackNote('');
     const rawDraft = msgEl.value;
     const text = rawDraft.trim();
     if (uploading || (!text && !attachments.length)) return;
@@ -2567,6 +2665,7 @@
     try {
       const paths = [];
       for (const file of sending) {
+        if (file.uploaded) { paths.push(file.path); continue; }
         let res;
         try {
           res = await fetch(T + '/uploads?name=' + encodeURIComponent(file.name), { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file });
@@ -2577,7 +2676,7 @@
       }
       const message = [text, paths.map((path) => '[attached: ' + path + ']').join('\n')].filter(Boolean).join('\n\n');
       await sendAsUser(message);
-      msgEl.value = ''; sizeMsg(); if (readDraft() === rawDraft) writeDraft(''); attachments = attachments.filter((file) => !sending.includes(file)); attachmentError.textContent = ''; renderAttachments();
+      if (msgEl.value === rawDraft) { msgEl.value = ''; sizeMsg(); if (readDraft() === rawDraft) writeDraft(''); } attachments = attachments.filter((file) => !sending.includes(file)); saveDraftFiles(); attachmentError.textContent = ''; renderAttachments();
       sigs.chat = null; await poll(); render();
     } catch (e) { showError(e.message.startsWith('Upload failed:') ? e.message : 'Message not sent: ' + e.message); }
     finally { uploading = false; renderAttachments(); render(); }
