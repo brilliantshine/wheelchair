@@ -334,8 +334,15 @@ test('opening a project lead starts it only on the first message', async (t) => 
   const id = await enableAndCreate(c);
   await api(c, `/threads/${id}`);
   assert.equal(starts(c, id).length, 0);
-  assert.deepEqual((await sendMessage(c, id, 'first')).body, { queued: true });
+  const reply = await sendMessage(c, id, 'first');
+  assert.equal(reply.status, 202); assert.equal(reply.body.queued, true);
+  assert.equal(typeof reply.body.id, 'string'); assert.equal(typeof reply.body.at, 'string');
   assert.equal(starts(c, id).length, 1);
+  const waiting = await sendMessage(c, id, 'waiting');
+  assert.equal(waiting.status, 202);
+  const taken = await post(c, `/threads/${id}/take-back`, { id: waiting.body.id });
+  assert.equal(taken.status, 200);
+  assert.deepEqual(taken.body, { taken_back: true, text: 'waiting' });
 });
 
 test('failed starts retain queued messages in order and a later start carries them', async (t) => {
@@ -344,6 +351,8 @@ test('failed starts retain queued messages in order and a later start carries th
   const first = await sendMessage(c, id, 'first');
   assert.equal(first.status, 202); assert.match(first.body.start_error, /start refused/);
   assert.deepEqual((await savedLead(c, id)).sessions.at(-1).queue.map((m) => m.text), ['first']);
+  assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: first.body.id })).body, { taken_back: true, text: 'first' });
+  await sendMessage(c, id, 'first');
   const second = await sendMessage(c, id, 'second'); assert.equal(second.status, 202);
   assert.deepEqual((await savedLead(c, id)).sessions.at(-1).queue.map((m) => m.text), ['first', 'second']);
   c.machine.startOk = true;

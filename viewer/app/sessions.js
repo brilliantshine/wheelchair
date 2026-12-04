@@ -589,12 +589,13 @@ function session(thread, name) {
   return found;
 }
 
-async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about, autoGroup = false } = {}) {
+async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about, autoGroup = false, onEnqueued } = {}) {
   const target = session(thread, name);
   if (require('./handoff.js').frozen(hub, thread)) return target;
   target.queue ||= [];
   thread.queues ||= {};
-  const message = { text, source, at: new Date().toISOString(), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}) };
+  const message = { id: crypto.randomUUID(), text, source, at: new Date().toISOString(), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}) };
+  onEnqueued?.(message);
   // The thread list orders threads by when the user last wrote or pressed a card in them (see threads.js press), not by any activity.
   if (source === 'user') thread.user_at = message.at;
   if (first) target.queue.unshift(message);
@@ -646,18 +647,21 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   }
   // Submission is the acknowledgement.  Do not discard a message or mark the session busy
   // until the machine accepted it; a transient service failure must leave it retryable.
+  const hadSubmitId = Boolean(next.submit_id);
   next.submit_id ||= crypto.randomUUID();
   try {
     const result = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`, 'POST', { text: submitted, submit_id: next.submit_id, ...(midTurn ? { mid_turn: true } : {}) }, 10_000);
     if (midTurn && Number.isInteger(result?.turn_end_seq)) target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, result.turn_end_seq);
   } catch (error) {
     if (error.status === 409 && error.message?.includes('session is compacting')) {
+      if (!hadSubmitId) delete next.submit_id;
       target.compacting = true;
       target.compacting_since = new Date().toISOString();
       delete target.delivery_error;
       await hub.save(thread);
       return false;
     }
+    if (!hadSubmitId && !error.status && (error.code === 'ECONNREFUSED' || error.cause?.code === 'ECONNREFUSED')) delete next.submit_id;
     target.delivery_error = { text: error.message || String(error), at: new Date().toISOString() };
     await hub.save(thread);
     return false;
@@ -682,6 +686,30 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   await hub.appendSent(thread, trimmed);
   await hub.save(thread);
   return true;
+}
+
+function isTakeBackableUserEntry(entry) {
+  return Boolean(entry && entry.source === 'user' && !/^\[wc:assistant\](?:\s|$)/.test(String(entry.text || '')));
+}
+
+async function takeBack(hub, thread, { id, at }) {
+  if (thread.archived) throw appError(409, 'thread is archived');
+  const msgId = typeof id === 'string' && id.trim() ? id.trim() : '';
+  const msgAt = typeof at === 'string' && at.trim() ? at.trim() : '';
+  if (!msgId && !msgAt) throw appError(400, 'missing message id or timestamp');
+  const leads = [...thread.sessions].reverse().filter(s => s.role === 'lead');
+  for (const lead of [...leads.filter(s => s.live), ...leads.filter(s => !s.live)]) {
+    const index = (lead.queue || []).findIndex(item => isTakeBackableUserEntry(item) && (msgId ? item.id === msgId : item.at === msgAt));
+    if (index < 0) continue;
+    if (lead.queue[index].submit_id) throw appError(409, 'this message may already have been sent to the lead');
+    const [removed] = lead.queue.splice(index, 1);
+    thread.queues ||= {};
+    thread.queues[lead.name] = lead.queue;
+    thread.taken_back = [...(thread.taken_back || []), { id: removed.id || null, at: removed.at, taken_back_at: new Date().toISOString() }].slice(-50);
+    await hub.save(thread);
+    return { taken_back: true, text: removed.text };
+  }
+  throw appError(404, 'message is no longer queued');
 }
 
 // The user's "Send now" on one of their queued messages: it goes to the lead at once instead of
@@ -1200,6 +1228,8 @@ module.exports = {
   applyProjectTools,
   refreshProjectTools,
   sendNow,
+  takeBack,
+  isTakeBackableUserEntry,
   releaseLimits,
   publicSession,
   newSessionName,
