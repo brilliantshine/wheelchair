@@ -35,6 +35,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 10 | Keep Scope A strictly skipping live managed session dirs (no `pruneStaleFiles` inside live sessions), superseding the live-session pruning part of Decisions #4 and #5. Rely on deletion at stop, dead-session sweeping, and Scope C for `/tmp/claude-<uid>`. | Pruning inside live managed session dirs by mtime violates IDEA's constraint "Never delete temporary files belonging to a live session" and risks deleting active test `owner.json`, browser profiles, or multi-day agent scratch files; most bloat came from dead/stopped sessions and `/tmp/claude-<uid>`. | review-round-2 |
 | 11 | Shorten `machine/test/pane-target.test.js` temp prefix and socket basename (`makeTempSync('p-')` and `t.sock`) so Unix socket paths stay well under macOS's 104-byte `sun_path` limit under `/tmp/wc-tmp-<uid>/<session-name>`. | Prevents `pane-target.test.js` from exceeding macOS's 104-byte Unix socket path limit when `TMPDIR` is a per-session folder. | review-round-2 |
 | 12 | Use a short hashed per-session directory `<tmpRoot>/wc-<uid>/<12-hex-of-normalized-name>` (superseding the `/tmp/wc-tmp-<uid>/<session-name>` path shape in Decision #3 and removing the Decision #11 edit to `pane-target.test.js`), point Claude's `CLAUDE_CODE_TMPDIR` at `<sessionDir>/claude-tmp` (pruning only stale > 24 h files inside `<sessionDir>/claude-tmp` while leaving the rest of every live session untouched), and defer stop-time removal by `managedGraceMs` (60 s) instead of deleting synchronously on `stop()`. | Hashing normalized session names to 12 hex chars keeps all Unix socket test paths (`pane-target`, `pi-login`, `code-submit`, `sudo`) well under macOS's 104-byte limit without modifying test files and supports session names containing `/` (`wc-agy/worker`). Scoping live-session 24 h pruning strictly to `<sessionDir>/claude-tmp` prevents multi-day Claude sessions from filling `/tmp` without ever touching live test runs, browser profiles, or agent scratch files. Deferring stop removal by 60 s avoids racing with `full-run.sh`'s 45 s shutdown trap. | review-round-3 |
+| 13 | Confirmed: inside a live multi-day session, prune only stale (> 24 h) files in Claude's dedicated `<sessionDir>/claude-tmp` subfolder, leaving all other files in the live session untouched. | User explicitly chose this tradeoff on the question card so multi-day leads and sub-leads don't slowly fill `/tmp` with old Claude task outputs while active tests, browser profiles, and scratch files stay untouched. | user |
 
 ## Spec
 
@@ -356,7 +357,7 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 
 ### Round 4 — 2026-12-04
 
-**Lanes:** pending user budget decision.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 3:**
 - Switched managed session directory layout to `<tmpRoot>/wc-<uid>/<12-hex>` (Decision #12), keeping all macOS Unix socket paths well under 104 bytes and supporting `/` in session names (`wc-agy/worker`).
@@ -384,3 +385,4 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 - 2026-12-04: Round 1 triaged (18 findings upheld and resolved in Spec); starting Round 2.
 - 2026-12-04: Round 2 triaged (13 findings upheld and resolved in Spec); starting Round 3.
 - 2026-12-04: Round 3 triaged (12 findings upheld and resolved in Spec, 1 rare-path accepted risk); 3-round review budget reached, posting `needs` card for Collin.
+- 2026-12-04: User confirmed pruning only `<sessionDir>/claude-tmp` after 24 h inside live sessions (Decision #13); budget reset, starting Round 4.
