@@ -544,9 +544,11 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|---|
-| T1 | Harden machine Try service (D1–D8, D16, D22, D24) and tests (`tricky`) | `machine/lib/try.js`, `machine/test/try.test.js` | standard / gpt-6.1-terra | wc-5003435ae4fd-worker | `bash machine/test/run.sh machine/test/try.test.js && bash machine/test/run.sh machine/test/name-guard.test.js` | in_progress |
+| T1a | Machine Try metadata/identity checks (D4, D8, D22, D24, parallel checks, status states & `head`) (`tricky`) | `machine/lib/try.js`, `machine/test/try.test.js` | standard / gpt-6.1-terra | wc-5003435ae4fd-worker | `bash machine/test/run.sh machine/test/try.test.js && bash machine/test/run.sh machine/test/name-guard.test.js` | done |
+| T1b | Implement D1 backup-and-clear, canonical `runSwitch`, D5 two-leg Back, D7, D16 (`tricky`) | `machine/lib/try.js`, `machine/test/try.test.js` | standard / gpt-6.1-terra | wc-5003435ae4fd-worker-5 | `bash machine/test/run.sh machine/test/try.test.js && bash machine/test/run.sh machine/test/name-guard.test.js` | in_progress |
+| T1c | Implement D2/D3 Finish (`recover`), orphan termination, `dismiss` guards, and full D6 budget (`tricky`) | `machine/lib/try.js`, `machine/test/try.test.js` | standard / pending | — | `bash machine/test/run.sh machine/test/try.test.js && bash machine/test/run.sh machine/test/name-guard.test.js` | pending |
 | T2 | Validate hub Try route actions and archived/ownRoot guards (D13, D23) | `viewer/app/routes.js`, `viewer/test/app-try.test.js` | light / gpt-6-luna | wc-5003435ae4fd-worker-4 | `node --test viewer/test/app-try.test.js` | done |
-| T3 | Harden thread page Your copy UI (Finish, states, D9–D12, D17, D20–D23) and browser tests | `viewer/pages/thread.js`, `viewer/test/app-try.spec.js` | standard / gpt-6.1-terra | wc-5003435ae4fd-worker-3 | `npm --prefix viewer run test:browser -- test/app-try.spec.js` | in_progress |
+| T3 | Harden thread page Your copy UI (Finish, states, D9–D12, D17, D20–D23) and browser tests | `viewer/pages/thread.js`, `viewer/test/app-try.spec.js` | standard / gpt-6.1-terra | wc-5003435ae4fd-worker-3 | `npm --prefix viewer run test:browser -- test/app-try.spec.js` | done |
 | T4 | Update user guide, API contracts, and script-remapped Source: line numbers | `docs/guide/threads.md`, `docs/guide/README.md`, `machine/API.md`, `viewer/app/API.md` | standard / pending | — | verify `Source:` line numbers against final tree | pending |
 
 ## Log
@@ -565,3 +567,7 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 - 2026-12-04: Triaged Round 8 (6 findings, all upheld), updated Spec, and starting Round 9 review.
 - 2026-12-04: Triaged Round 9 (clean: 0 upheld blocking/major; 2 minor upheld + 2 downgraded to minor and fixed + 3 rare-path accepted risks). Added Spec Mermaid diagram, set `status: approved`.
 - 2026-12-04 — T2 accepted (band: scout): validated hub Try route action allowlist, own-checkout recover guard, and archived try refusal (D13, D23); `node --test viewer/test/app-try.test.js` passed.
+- 2026-12-04 — Choice: T1a, `machine/lib/try.js` `head()`: accepted exit 128 for matching detached-HEAD diagnostic (`not a symbolic ref`), approved by lead.
+- 2026-12-04 — T1a accepted (band: self): split T1 after partial completion; merged D4, D8, D22, D24, parallel `head`/`folderCheck`, status states & `head` field (75/75 `try.test.js`, 2/2 `name-guard.test.js`); dispatched T1b and queued T1c for remaining machine work.
+- 2026-12-04 — Choice: T3, `viewer/pages/thread.js`: used shared `'Mark this switch as done?'` confirmation for dismiss actions and `'Finish recovering your copy?'` for Finish; formatted unexpected HEAD as `'Git sees HEAD at <branch|sha> (<sha>).'` using `S.head: { branch, sha }` (lead-approved); hid `kept` list in `error` state; guarded `copySchedule` with `seq === copy.seq`; mapped `res.json()` failure via `TypeError` to `"Can't reach the hub."`.
+- 2026-12-04 — T3 accepted (band: bigger-scout): hardened Your copy thread page UI and browser tests (52/52 Chromium + Firefox passed); posted mobile screenshot.
