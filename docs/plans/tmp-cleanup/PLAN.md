@@ -44,7 +44,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 This change adds automatic temporary-directory isolation and sweeping on the machine service:
 
-1. **Per-session temp isolation and cleanup:** every managed tmux session launched by `machine/service.js` gets its own short `TMPDIR` under `<tmpRoot>/wc-<uid>/<12-hex-key>` (derived from the tmux-normalized session name), plus any connector-supplied temp env such as Claude's `CLAUDE_CODE_TMPDIR=<sessionDir>/claude-tmp` via `adapter.tmpEnv?.(dir)`. General files inside a live session folder are never deleted; only stale (> 24 h) files inside `<sessionDir>/claude-tmp` are pruned during periodic sweeps so multi-day Claude leads/sub-leads do not accumulate GBs. When a session stops (`stop`, `stopFatal`, failed/cancelled start), removal is scheduled after `managedGraceMs` (60 s, giving `full-run.sh`'s 45 s teardown time to finish) and dead folders are also swept periodically.
+1. **Per-session temp isolation and cleanup:** every managed tmux session launched by `machine/service.js` gets its own short `TMPDIR` under `<tmpRoot>/wc-<uid>/<12-hex-key>` (derived from the tmux-normalized session name), plus any connector-supplied temp env such as Claude's `CLAUDE_CODE_TMPDIR=<sessionDir>/claude-tmp` via `adapter.tmpEnv?.(dir)`. General files inside a live session folder are never deleted; only stale (> 24 h) files inside `<sessionDir>/claude-tmp` are pruned during periodic sweeps so multi-day Claude leads/sub-leads do not accumulate GBs. When a session ends (`stop`, `stopFatal`, `archive` kill, failed/cancelled start, or an unexpected crash), removal waits at least `managedGraceMs` (60 s, giving `full-run.sh`'s 45 s teardown time to finish) before deleting the folder.
 2. **Periodic stale-leftover sweeping:** on startup and every 15 minutes, a new `machine/lib/tmp-cleanup.js` helper sweeps:
    - dead session folders under `<tmpRoot>/wc-<uid>/` (skipping live sessions and surviving test runs) and stale (> 24 h) files inside live sessions' `<sessionDir>/claude-tmp/` subdirectories,
    - stale (> 24 h) stray `wc-*`, `*-verifier*`, and `playwright*` entries directly under `<tmpRoot>` (and on macOS, also `os.tmpdir()` when running with the default real-service root and `os.tmpdir()` differs from `/tmp`), and
@@ -117,7 +117,7 @@ Used by Scope C (`claudeRoot`) and by Scope A **only** on `<liveSessionDir>/clau
   - Validates `name` via `sessionDir(name)`. Returns `null` if invalid.
   - Creates `managedRoot` with `fs.mkdirSync(managedRoot, { recursive: true, mode: 0o700 })` if `ENOENT`, then verifies `isSafeOwnedDir(managedRoot)`.
   - Creates `dir = sessionDir(name)` (`<managedRoot>/<12-hex-key>`) with `mode: 0o700` if `ENOENT`, then verifies `isSafeOwnedDir(dir)`.
-  - Records `sessionDirKey(name)` in `seenLiveKeys` (and deletes it from `firstSeenDead`).
+  - Deletes `sessionDirKey(name)` from `firstSeenDead`.
   - Returns `dir` on success, or `null` (logging the error) on any safety or filesystem failure. Never throws.
 - `removeSessionDir(name)`:
   - Validates `name` via `sessionDir(name)`. Returns `false` if invalid.
@@ -137,11 +137,11 @@ Used by Scope C (`claudeRoot`) and by Scope A **only** on `<liveSessionDir>/clau
        - If `managedRoot` does not exist, skip Scope A. If `!isSafeOwnedDir(managedRoot)`, log and skip Scope A.
        - For each entry in `managedRoot`:
          - Skip if `uid !== null && stat.uid !== uid`.
-         - If `isLiveSessionKey(entry)`: record `entry` in `seenLiveKeys`, clear it from `firstSeenDead`, and leave the session dir and all general files/scratch/tests inside it untouched; only if `stat.isDirectory()` (verified real owned directory, never a symlink) AND `isSafeOwnedDir(path.join(entryPath, 'claude-tmp'))`, run `pruneStaleFiles(path.join(entryPath, 'claude-tmp'))` so multi-day Claude sessions do not accumulate > 24 h Claude temp outputs.
+         - If `isLiveSessionKey(entry)`: clear `entry` from `firstSeenDead`, and leave the session dir and all general files/scratch/tests inside it untouched; only if `stat.isDirectory()` (verified real owned directory, never a symlink) AND `isSafeOwnedDir(path.join(entryPath, 'claude-tmp'))`, run `pruneStaleFiles(path.join(entryPath, 'claude-tmp'))` so multi-day Claude sessions do not accumulate > 24 h Claude temp outputs.
          - Otherwise (dead session):
-           - If `seenLiveKeys.has(entry)`: this is the first sweep observing a previously live session missing (covers archive kills and crashes as well as stops) — delete `entry` from `seenLiveKeys`, set `firstSeenDead.set(entry, now())`, and skip this sweep.
            - Skip if `pending.has(entry)` (stop grace timer is still running).
-           - Skip if `firstSeenDead.has(entry)` and `now() - firstSeenDead.get(entry) < managedGraceMs`.
+           - If `!firstSeenDead.has(entry)`: record `firstSeenDead.set(entry, now())` and skip this sweep (guarantees every dead session — including sessions that exited during a service restart, archive kill, or crash — gets at least `managedGraceMs` of grace after first being observed missing).
+           - Skip if `now() - firstSeenDead.get(entry) < managedGraceMs`.
            - Skip if `now() - deadManagedMtimeMs(entryPath, stat) < managedGraceMs`.
            - Skip if `stat.isDirectory() && hasLiveTestRun(entryPath)`.
            - Call `safeRemoveTree(entryPath, { skipSymlinks: false })`; if removed, delete `entry` from `firstSeenDead` and record in `removed`.
@@ -182,7 +182,7 @@ Used by Scope C (`claudeRoot`) and by Scope A **only** on `<liveSessionDir>/clau
 - **Construction:**
   - Instantiate `this.tmpCleanup = createTmpCleanup({ tmpRoot, extraStrayRoots, protectedPaths, staleMs: options.tmpStaleMs, managedGraceMs: options.tmpManagedGraceMs, log: error => this.log(error) })`.
 - **Session launch (`launchEnv`, `prepareLaunch`, `startIn`, `runSwitch`):**
-  - In `prepareLaunch` (used by both `startIn` and `runSwitch`), call `const sessionTmpDir = this.tmpCleanup.ensureSessionDir(session.name)`.
+  - In `prepareLaunch` (used by both `startIn` and `runSwitch`), cancel and delete any existing pending stop timer in `this.tmpPendingTimers` for `this.tmpCleanup.sessionDirKey(session.name)` (so a same-name retry after a cancelled start never inherits an earlier cleanup timer), then call `const sessionTmpDir = this.tmpCleanup.ensureSessionDir(session.name)`.
   - Pass `sessionTmpDir` into `launchEnv(session, adapter, codexHome, sessionTmpDir)`. At the end of `launchEnv` (after existing entries so the `WHEELCHAIR_SESSION_TOKEN` splice index at `machine/service.js:1292` is unchanged), when `sessionTmpDir` is non-null, append `['TMPDIR', sessionTmpDir]` and `...Object.entries(adapter.tmpEnv?.(sessionTmpDir) || {})`.
   - On `startIn` error/cancellation (`machine/service.js:1009-1015`), `stop(name)` (`machine/service.js:1715-1740`), `stopFatal(session)` (`machine/service.js:1322-1343`), and archive kill (`machine/service.js:2524-2537`):
     - Helper `isTmuxDead(live, name)`: returns `live !== null && !live.has(name) && !live.has(name.replace(/[.:]/g, '_'))`.
@@ -190,9 +190,9 @@ Used by Scope C (`claudeRoot`) and by Scope A **only** on `<liveSessionDir>/clau
     - Helper `scheduleSessionTmpCleanup(name)`: computes `key = this.tmpCleanup.sessionDirKey(name)` and `dir = this.tmpCleanup.sessionDir(name)`; if `dir` exists as a real owned directory, updates its mtime (`fs.utimesSync(dir, now, now)`, ignoring errors) so even a service restart honors the 60 s deadline from session exit; schedules a single `.unref()`'d timer per `key` in `this.tmpPendingTimers` (replacing any prior timer for `key`, cleared on server close) for `this.tmpCleanup.managedGraceMs` (default 60 s — safely longer than `full-run.sh`'s 45 s teardown trap). When it fires, deletes `key` from `this.tmpPendingTimers` and checks `!this.startingNames.has(name) && this.isTmuxDead(this.liveTmux(), name)` before calling `this.tmpCleanup.removeSessionDir(name)`.
 - **Startup & periodic sweep:**
   - Add `sweepTmp()` on `MachineService`: guarded by `this.tmpSweeping`; passes `{ liveTmux: this.liveTmux(), startingNames: new Set(this.startingNames.keys()), pendingKeys: new Set(this.tmpPendingTimers.keys()) }` to `this.tmpCleanup.sweep(...)` inside `try/catch`.
-  - Call `this.sweepTmp()` in `init()` after `recoverFromTmux()`.
+  - Call `this.sweepTmp()` in `init()` after `recoverFromTmux()` (sweeps stale Scope B/C leftovers immediately and seeds `firstSeenDead` for any pre-existing dead managed session dirs), and schedule a one-shot `.unref()`'d follow-up `this.tmpStartupFollowupTimer = setTimeout(() => this.sweepTmp(), this.tmpCleanup.managedGraceMs)` so dead managed dirs present at startup are cleaned once their 60 s grace elapses.
   - Register `this.tmpCleanupTimer = setInterval(() => this.sweepTmp(), parsePositiveMs(options.tmpSweepMs ?? process.env.WHEELCHAIR_TMP_SWEEP_MS, 900_000, 2_147_483_647))` and `.unref()`.
-  - Clear `this.tmpCleanupTimer` and all `this.tmpPendingTimers` in `this.server.once('close', ...)` (`machine/service.js:3086`).
+  - Clear `this.tmpCleanupTimer`, `this.tmpStartupFollowupTimer`, and all `this.tmpPendingTimers` in `this.server.once('close', ...)` (`machine/service.js:3086`).
 
 ---
 
@@ -248,14 +248,14 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
    - `ensureSessionDir` / `removeSessionDir` (creation, mode `0o700`, 12-hex hashed directory keys including session names with `/` such as `wc-agy/worker`, invalid names, symlink/wrong-UID refusal, and verifying `<tmpRoot>/wc-<uid>/<12-hex>` keeps all Unix socket paths well below macOS's 104-byte limit).
    - `hasLiveTestRun` with real `test-support/run-dir.js` records: top-level and nested custom bases (`runDir(nestedBase)`), live owner PID, live tracked child PID / process group, and conservative `true` when `maxDepth` is exceeded.
    - `safeRemoveTree`: removes owned read-only (`0o500`) directories containing read-only (`0o400`) files; preserves nested symlinks (Scopes B/C), nested `.lock` files (`skipLocks: true`), and foreign-owned files (verified UID check) and never follows symlinks.
-   - Scope A: removes dead managed session dirs older than grace period (including deep/large trees > 6 levels / > 2000 entries); keeps live tmux sessions (including `.`/`:` -> `_` normalized names and `/` names), `startingNames` (`Map` keys), `pendingKeys`, sessions first observed dead within `managedGraceMs` (crash/archive-kill grace via `seenLiveKeys` / `firstSeenDead`), and fresh dirs; leaves live session dirs and general files untouched while pruning stale (> 24 h) files inside `<liveSessionDir>/claude-tmp/` (including files > 4 levels deep, and refusing symlinked session entries); aborts completely when `liveTmux === null`.
+   - Scope A: removes dead managed session dirs once observed dead for at least `managedGraceMs` (including deep/large trees > 6 levels / > 2000 entries); keeps live tmux sessions (including `.`/`:` -> `_` normalized names and `/` names), `startingNames` (`Map` keys), `pendingKeys`, any dead dir on its first sweep (`firstSeenDead` grace covering restarts, crashes, and archive kills), and fresh dirs; leaves live session dirs and general files untouched while pruning stale (> 24 h) files inside `<liveSessionDir>/claude-tmp/` (including files > 4 levels deep, and refusing symlinked session entries); aborts completely when `liveTmux === null`.
    - Scope B: removes stale (> 24 h) `wc-*`, `<proj>-verifier*`, and `playwright*` dirs (including deep abandoned > 24 h legacy verifier clones > 6 levels / > 2000 entries when every visited file is stale and no live test run exists); keeps live `wc-*` prefix matches, recent (< 24 h) dirs, dirs with recently modified deep child files (including beyond depth 6 / 2000 entries), symlinks, configured `WHEELCHAIR_FULL_RUN_LOCK` / `WHEELCHAIR_BROWSER_WORKERS_DIR` paths **and their ancestor directories** (with canonicalized `/tmp` vs `/private/tmp` matching), top-level and nested `.lock` files, default coordination names, `wheelchair-test-run-*`, and unrelated dirs; covers `extraStrayRoots`.
    - Scope C: recursively removes stale (> 24 h) regular files (including files 7–9 levels deep) and confirmed-empty stale subdirs inside `claude-<uid>/`, preserves recent files, preserves nonempty dirs at max depth, preserves `claude-<uid>` itself, skips symlinks.
    - `MachineService` integration: isolated `stateDir` defaults `tmpRoot` to `<stateDir>/tmp` even when ambient `process.env.WHEELCHAIR_TMP_ROOT` is set (never sweeping host `/tmp`); Claude launch sets `TMPDIR` and `CLAUDE_CODE_TMPDIR=<sessionDir>/claude-tmp` via `adapter.tmpEnv`; Codex/other launches set `TMPDIR` without `CLAUDE_CODE_TMPDIR`; slow launch holding `startingNames` beyond grace period is protected; `stop()` and `stopFatal()` defer cleanup via `scheduleSessionTmpCleanup` (touching mtime and registering `pendingKeys` so a periodic sweep firing immediately after stop also honors the 60 s grace period), check normalized `liveTmux()`, and preserve the dir when `liveTmux() === null`; `init()` runs startup sweep; `tmpCleanupTimer` and pending stop timers clear cleanly on server close.
    - Codex ordinary `workspace-write` launch compatibility: unit-checks `connectors/codex/machine.js:command()` (`-s workspace-write`) and real-service `sessionTmpDir` under `/tmp`; when `codex` is installed and signed in, creates a unique `fs.mkdtempSync(path.join('/tmp', 'codex-sb-test-'))` directory (never calling `runDir('/tmp')` and outside `/tmp/wc-<uid>`, cleaned up in `finally` + `onCleanup`) and runs `codex sandbox -c sandbox_mode="workspace-write"` writing a temp file inside it (skipping cleanly when Codex is unavailable).
    - Rendered verifier prompt check: launches/renders a verifier start prompt through `MachineService` (`machine/service.js:221,959`) and asserts the written prompt file includes `${TMPDIR:-/tmp}/wc-scratch-` and retains comparison-clone and isolated-server instructions.
 2. `bash machine/test/run.sh machine/test/tmp-cleanup.test.js machine/test/service.test.js machine/test/name-guard.test.js machine/test/connectors-contract.test.js machine/test/pane-target.test.js machine/test/pi-login.test.js machine/test/code-submit.test.js machine/test/sudo.test.js`
-3. `node --test test-support/test/browser-workers.test.js` — asserts the default POSIX path via `workersDir()` (staying `/tmp/wheelchair-browser-tests-<uid>` even when `TMPDIR` varies), and exercises `decide()` using an isolated `WHEELCHAIR_BROWSER_WORKERS_DIR` inside `runDir()` with `WHEELCHAIR_BROWSER_WORKERS` cleared (including fallback to 2 workers on an unsafe/symlinked dir).
+3. `node --test test-support/test/browser-workers.test.js` — asserts the default POSIX path via `workersDir()` (staying `/tmp/wheelchair-browser-tests-<uid>` even when `TMPDIR` varies), and exercises `decide()` with `WHEELCHAIR_FULL_RUN=1`, `WHEELCHAIR_BROWSER_WORKERS` cleared, and an isolated `WHEELCHAIR_BROWSER_WORKERS_DIR` inside `runDir()` (asserting that a safe override writes a PID marker and an unsafe/symlinked dir falls back to 2 workers).
 4. `node --test test-support/test/run-dir.test.js`
 5. `node --test machine/test/folder-tools-codex-sandbox.test.js` (verifies keyed folder-tool sandbox boundaries against real Codex when installed, skips otherwise).
 
@@ -415,6 +415,23 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Overview listed only `stop`, `stopFatal`, and failed/cancelled start, omitting archive kill and unexpected crashes. | upheld | Updated Overview item 1 to list archive kill and unexpected crashes too. |
+| intent | minor | Optional simplification: drop per-stop timers and rely only on periodic sweeps (15 min latency). | declined | Kept per-stop 60 s timer (with timer cancellation on relaunch) so stopped sessions are cleaned promptly after 60 s instead of waiting up to 15 minutes; simplified `firstSeenDead` by removing `seenLiveKeys`. |
+| mechanics | blocking | Startup sweep after a machine service restart started with empty `seenLiveKeys`/`firstSeenDead`, so a session that exited during restart could be deleted immediately. | upheld | Made `firstSeenDead` apply unconditionally to every dead entry on its first Scope A observation (removing `seenLiveKeys`), plus a one-shot `managedGraceMs` follow-up sweep after `init()`. |
+| mechanics | blocking | Rare path: a same-name retry after a cancelled start could inherit an earlier pending stop timer. | upheld | Cleared any existing `this.tmpPendingTimers` entry for `key` inside `prepareLaunch`. |
+| mechanics | minor | Browser-worker validation omitted `WHEELCHAIR_FULL_RUN=1`, so `decide()` returned 2 without exercising directory validation. | upheld | Added `WHEELCHAIR_FULL_RUN=1` and a PID-marker assertion on the safe override to validation command 3. |
+
+### Round 7 — 2026-12-04
+
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+**Changed since Round 6:**
+- Applied `firstSeenDead` unconditionally to every dead entry on its first Scope A observation (removing `seenLiveKeys`) and added a one-shot `managedGraceMs` follow-up timer after `init()`, so even sessions that exited during a service restart get the full 60 s grace.
+- Cleared any pending `tmpPendingTimers` entry for `key` in `prepareLaunch` so a same-name retry cannot inherit an old stop timer.
+- Updated Overview item 1 to include archive kill and unexpected crashes; added `WHEELCHAIR_FULL_RUN=1` and a PID-marker assertion to browser-worker validation.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
@@ -436,3 +453,4 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 - 2026-12-04: User confirmed pruning only `<sessionDir>/claude-tmp` after 24 h inside live sessions (Decision #13); budget reset, starting Round 4.
 - 2026-12-04: Round 4 triaged (9 findings upheld and resolved in Spec, 1 rare-path accepted risk); starting Round 5.
 - 2026-12-04: Round 5 triaged (cut `test-support/run-dir.js` edits per Decision #14, added `seenLiveKeys`/`firstSeenDead` crash/archive grace, conservative `hasLiveTestRun` depth overflow, isolated `browser-workers` validation); starting Round 6.
+- 2026-12-04: Round 6 triaged (unconditional `firstSeenDead` grace + startup follow-up sweep, clear pending stop timer on relaunch, `WHEELCHAIR_FULL_RUN=1` in browser-worker test); starting Round 7.
