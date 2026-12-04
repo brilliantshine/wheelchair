@@ -125,13 +125,14 @@ async function message(hub, thread, text) {
     lead = { name: sessions.newSessionName(thread, 'lead'), role: 'lead', token: require('node:crypto').randomBytes(32).toString('hex'), status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [] };
     thread.sessions.push(lead);
   }
-  await hub.enqueue(thread, lead.name, text, 'user');
+  let queuedMessage;
+  await hub.enqueue(thread, lead.name, text, 'user', false, { onEnqueued: item => { queuedMessage = item; } });
   try {
     if (first) {
       const started = await require('./sessions.js').startSession(hub, thread, { role: 'lead', brief: '', tier: 'top', _waiting: lead });
       await hub.deliver(thread, started.name);
     } else await require('./threads.js').restartLead(hub, thread.id);
-    return { queued: true };
+    return { queued: true, id: queuedMessage.id, at: queuedMessage.at };
   } catch (error) {
     // A failed restart may have appended a new failed session before carrying queues.
     // Keep every waiting message on the latest lead so the thread page can show it.
@@ -145,7 +146,7 @@ async function message(hub, thread, text) {
       current.queues[latest.name] = latest.queue;
       await hub.save(current);
     }
-    return { queued: true, start_error: error.message };
+    return { queued: true, id: queuedMessage.id, at: queuedMessage.at, start_error: error.message };
   }
 }
 

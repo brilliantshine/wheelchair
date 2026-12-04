@@ -72,12 +72,13 @@
   chat.append(convo);
   const errorEl = el('div', 'wc-asst-error'); errorEl.hidden = true; errorEl.setAttribute('role', 'alert');
   const waitEl = el('div', 'wc-asst-wait'); waitEl.hidden = true; waitEl.setAttribute('role', 'status');
+  const noteEl = el('div', 'wc-asst-take-back-note'); noteEl.hidden = true; noteEl.setAttribute('role', 'status');
   const form = el('form', 'wc-asst-compose');
   const box = el('div', 'wc-asst-box');
   const input = el('textarea', 'wc-asst-input'); input.rows = 1;
   const send = el('button', 'wc-asst-send', '➜'); send.type = 'submit'; send.disabled = true; send.setAttribute('aria-label', 'Send');
   box.append(input, send); form.append(box);
-  panel.append(head, switcher, stopped, chat, errorEl, waitEl, form);
+  panel.append(head, switcher, stopped, chat, errorEl, waitEl, noteEl, form);
   document.body.append(button, shade, panel);
 
   const composer = document.getElementById('composer');
@@ -111,6 +112,11 @@
   }
 
   function leadsOf(d) { return ((d && d.thread && d.thread.sessions) || []).filter((s) => s.role === 'lead'); }
+  function waitingOf(d) {
+    const leads = leadsOf(d);
+    return [...leads.filter((s) => s.live), ...leads.filter((s) => !s.live)].flatMap((s) => (s.queue || []).filter((q) => q.source === 'user'));
+  }
+  const matches = (item, rec) => rec.id ? item.id === rec.id : item.at === rec.at;
   const liveLead = (d) => leadsOf(d).some((s) => s.live);
   const working = (d) => leadsOf(d).some((s) => s.live && s.ready && s.turn_ended === false);
 
@@ -176,7 +182,7 @@
   async function post(path, body) {
     const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
     const out = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
+    if (!res.ok) { const err = new Error(out.detail || out.error || 'http ' + res.status); err.status = res.status; throw err; }
     return out;
   }
 
@@ -194,6 +200,7 @@
     const humanCounts = new Map();
     for (const i of d.items || []) if (i.type === 'human') humanCounts.set(i.text, (humanCounts.get(i.text) || 0) + 1);
     c.pending = c.pending.filter((p, index) => {
+      if ((d.taken_back || []).some((tb) => p.id && tb.id === p.id)) return false;
       if ((humanCounts.get(p.text) || 0) <= p.seen) return true;
       for (const later of c.pending.slice(index + 1)) if (later.text === p.text) later.seen++;
       return false;
@@ -222,7 +229,26 @@
         line.append(document.createTextNode(e.item.limit ? 'Message limit reached with ' : 'Talked with '), link); if (!e.item.limit) line.append(document.createTextNode(' · ' + e.item.count + (e.item.count === 1 ? ' message' : ' messages'))); convo.append(line);
       } else if (e.card) convo.append(drawCard(c, e.card));
     }
-    for (const p of c.pending) convo.append(el('div', 'wc-asst-human', p.text));
+    const waiting = waitingOf(d), paired = new Set();
+    for (const p of c.pending) {
+      let index = p.id ? waiting.findIndex((q, i) => !paired.has(i) && q.id === p.id) : -1;
+      if (index < 0) index = waiting.findIndex((q, i) => !paired.has(i) && q.text === p.text && !(p.id && q.id));
+      if (index >= 0) paired.add(index);
+      else convo.append(el('div', 'wc-asst-human wc-asst-pending', p.text));
+    }
+    for (const q of waiting) {
+      const bubble = el('div', 'wc-asst-human wc-asst-pending', q.text);
+      bubble.append(el('span', 'wc-asst-queued-tag', 'queued'));
+      if (!d.thread.archived && !/^\[wc:assistant\](?:\s|$)/.test(String(q.text || ''))) {
+        if (q.submit_id) bubble.append(el('span', 'wc-asst-queued-tag', 'may already be sent'));
+        else {
+          const key = q.id || q.at;
+          const b = el('button', 'wc-asst-take-back', c.takingBack[key] ? 'Taking back…' : 'Take back');
+          b.type = 'button'; b.disabled = !!c.takingBack[key]; b.addEventListener('click', () => takeBack(c, q)); bubble.append(b);
+        }
+      }
+      convo.append(bubble);
+    }
     if (working(d)) {
       const w = el('div', 'wc-asst-work'); w.append(el('span', 'wc-asst-spin'), document.createTextNode(' ' + nameOf(c) + ' is thinking…'));
       w.setAttribute('role', 'status');
@@ -337,6 +363,12 @@
   function render() {
     const c = cur;
     stopped.textContent = '';
+    noteEl.textContent = ''; noteEl.hidden = !c.takeBackNote;
+    if (c.takeBackNote) {
+      noteEl.append(document.createTextNode(c.takeBackNote));
+      const dismiss = el('button', '', '×'); dismiss.type = 'button'; dismiss.setAttribute('aria-label', 'Dismiss');
+      dismiss.addEventListener('click', () => { c.takeBackNote = ''; render(); }); noteEl.append(dismiss);
+    }
     renderWait(configWait(c.data));
     if (!c.data) { stopped.hidden = true; input.disabled = false; send.disabled = true; return; }
     const live = liveLead(c.data);
@@ -357,7 +389,7 @@
     }
     const canSend = c.kind === 'lead' || live;
     input.disabled = !canSend; send.disabled = !canSend || c.sending;
-    const next = JSON.stringify([c.data.items, c.data.cards, working(c.data), c.pending, cardErrors, live, leadsOf(c.data)]);
+    const next = JSON.stringify([c.data.items, c.data.cards, working(c.data), c.pending, cardErrors, live, leadsOf(c.data), c.takingBack, c.data.taken_back]);
     if (next === sig) return;
     sig = next;
     const near = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
@@ -385,22 +417,75 @@
     }
   }
 
-  async function poll(which) {
-    const c = which && which.kind ? which : cur;
-    if (gone || !c) return;
-    if (!c.thread) { if (isOpen && c === cur) await ensure(c); return; }
-    if (c.busy) return; c.busy = true;
+  function restoreTakenBack(c, rawText, key) {
+    if (c.restoredTakeBacks.has(key)) return;
+    c.restoredTakeBacks.add(key);
+    const baseDraft = c === cur ? input.value : c.draft;
+    c.draft = baseDraft ? baseDraft + '\n\n' + rawText : rawText;
+    setDraft(c, c.draft);
+    if (c === cur) { input.value = c.draft; input.focus(); }
+  }
+  function removePending(c, rec) {
+    const index = c.pending.findIndex((p) => rec.id ? p.id === rec.id : p.text === rec.text);
+    if (index >= 0) c.pending.splice(index, 1);
+  }
+  function reconcile(c) {
+    const waiting = waitingOf(c.data), taken = c.data.taken_back || [];
+    for (const [key, rec] of c.pendingRecoveries) {
+      if (taken.some((tb) => matches(tb, rec))) {
+        c.pendingRecoveries.delete(key); removePending(c, rec); restoreTakenBack(c, rec.text, key);
+        c.takeBackNote = 'Taken back — text is back in the input box.';
+      } else if (!waiting.some((q) => matches(q, rec))) {
+        c.pendingRecoveries.delete(key); c.takeBackNote = 'That message was already sent to the lead.';
+      } else if (!c.takingBack[key]) c.takeBackNote = 'Still checking whether that message was taken back…';
+    }
+  }
+  async function takeBack(c, q) {
+    const key = q.id || q.at;
+    if (c.takingBack[key]) return;
+    c.takeBackNote = ''; c.pendingRecoveries.delete(key); c.takingBack[key] = true;
+    if (c === cur) render();
+    let failure = null, uncertain = false;
     try {
-      const res = await fetch(threadApi(c) + '/chat');
-      const out = await res.json().catch(() => ({}));
-      if (gone || conversations[c.kind] !== c) return;
-      if (res.status === 404 && (out.detail || out.error) === OFF[c.kind]) { drop(c.kind); return; }
-      if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
-      c.data = out; c.newest = newestAt(out);
-      if (isOpen && c === cur) { setSeen(c, newestAny(out)); showError(c, ''); }
-      if (c === cur) { syncDot(); if (isOpen) render(); }
-    } catch (e) { if (isOpen && !gone) showError(c, 'Could not load the ' + (c.kind === 'lead' ? 'project lead' : 'assistant') + ': ' + e.message); }
-    finally { c.busy = false; }
+      const out = await post(threadApi(c) + '/take-back', { ...(q.id ? { id: q.id } : {}), at: q.at });
+      if (out && out.taken_back) { removePending(c, q); restoreTakenBack(c, q.text, key); }
+      else uncertain = true;
+    } catch (e) { if (e.status) failure = e; else uncertain = true; }
+    if (uncertain) c.pendingRecoveries.set(key, { id: q.id, at: q.at, text: q.text });
+    const refreshed = await poll(c, true);
+    delete c.takingBack[key];
+    if (uncertain) {
+      if (!refreshed) c.takeBackNote = 'Connection dropped while taking back — checking status…';
+      else if (c.pendingRecoveries.has(key)) c.takeBackNote = 'Still checking whether that message was taken back…';
+    } else if (failure) {
+      if (failure.status === 404 && refreshed) c.takeBackNote = (c.data.taken_back || []).some((tb) => matches(tb, q)) ? 'That message was already taken back.' : 'That message was already sent to the lead.';
+      else c.takeBackNote = 'Could not take it back: ' + failure.message;
+    }
+    if (c === cur) render();
+  }
+  async function poll(which, force = false) {
+    const c = which && which.kind ? which : cur;
+    if (gone || !c) return false;
+    if (!c.thread) { if (isOpen && c === cur) await ensure(c); return false; }
+    if (c.pollInFlight) {
+      if (!force) return false;
+      await c.pollInFlight;
+      return poll(c, true);
+    }
+    c.pollInFlight = (async () => {
+      try {
+        const res = await fetch(threadApi(c) + '/chat');
+        const out = await res.json().catch(() => ({}));
+        if (gone || conversations[c.kind] !== c) return false;
+        if (res.status === 404 && (out.detail || out.error) === OFF[c.kind]) { drop(c.kind); return false; }
+        if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
+        c.data = out; c.newest = newestAt(out); reconcile(c);
+        if (isOpen && c === cur) { setSeen(c, newestAny(out)); showError(c, ''); }
+        if (c === cur) { syncDot(); if (isOpen) render(); }
+        return true;
+      } catch (e) { if (isOpen && !gone) showError(c, 'Could not load the ' + (c.kind === 'lead' ? 'project lead' : 'assistant') + ': ' + e.message); return false; }
+    })();
+    try { return await c.pollInFlight; } finally { c.pollInFlight = null; }
   }
   function startPolling() { if (poller) poller.stop(); poller = window.wcPoller(poll, isOpen ? 2000 : 10000); }
 
@@ -425,7 +510,7 @@
     if (v === '1' || v === '0') return v === '1';
     return !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   }
-  input.addEventListener('input', () => { if (cur) setDraft(cur, input.value); });
+  input.addEventListener('input', () => { if (cur) { setDraft(cur, input.value); cur.takeBackNote = ''; render(); } });
   input.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || ev.keyCode === 229 || !enterSends()) return;
     ev.preventDefault(); form.requestSubmit();
@@ -436,6 +521,7 @@
     const draft = input.value;
     const text = draft.trim();
     if (!text || send.disabled) return;
+    c.takeBackNote = ''; render();
     c.sending = true; send.disabled = true;
     try {
       const seen = (c.data.items || []).filter((i) => i.type === 'human' && i.text === text).length;
@@ -446,7 +532,7 @@
       } else if (input.value === draft) {
         input.value = ''; c.draft = ''; if (getDraft(c) === draft) setDraft(c, '');
       }
-      c.pending.push({ text, seen }); c.startError = out.start_error || ''; sig = ''; showError(c, '');
+      c.pending.push({ text, seen, id: out && out.id || null, at: out && out.at || null }); c.startError = out.start_error || ''; sig = ''; showError(c, '');
       await poll(c);
     } catch (e) { showError(c, 'Message not sent: ' + e.message); }
     finally { c.sending = false; if (!gone) render(); }
@@ -483,7 +569,7 @@
       const prev = conversations[kind];
       const changed = kind === 'lead' && prev && !sameProject(prev.project, next.project);
       if (changed && prev === cur && input.value !== prev.draft) setDraft(prev, input.value);
-      const c = (!changed && prev) || (conversations[kind] = { kind, thread: null, project: null, data: null, newest: '', pending: [], draft: '', error: '', startError: '', sending: false, busy: false, ensuring: false });
+      const c = (!changed && prev) || (conversations[kind] = { kind, thread: null, project: null, data: null, newest: '', pending: [], draft: '', error: '', startError: '', sending: false, pollInFlight: null, ensuring: false, takingBack: {}, restoredTakeBacks: new Set(), pendingRecoveries: new Map(), takeBackNote: '' });
       c.project = next.project || null;
       if (next.thread) {
         c.thread = next.thread;
