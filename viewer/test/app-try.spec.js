@@ -423,3 +423,15 @@ test('archive closes an open Try confirmation and permits recovery actions', asy
     await expect.poll(() => fake.posts.at(-1)?.action).toBe(action);
   }
 });
+
+test('error state closes an open Finish confirmation', async ({ page }) => {
+  const fake = await setup(page, S({ state: 'half' }));
+  await panel(page).getByRole('button', { name: 'Finish', exact: true }).click();
+  await expect(panel(page).getByRole('button', { name: 'Confirm', exact: true })).toBeVisible();
+  fake.status = S({ state: 'error', refused: 'Git did not answer in time. Try again.' });
+  await panel(page).getByRole('button', { name: 'Refresh' }).click();
+  await expect(panel(page)).toContainText('Git did not answer in time. Try again.');
+  await expect(panel(page).getByRole('button', { name: 'Confirm', exact: true })).toHaveCount(0);
+  await expect(panel(page).getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
+  await expect(panel(page).getByRole('button', { name: 'Refresh' })).toBeVisible();
+});

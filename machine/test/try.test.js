@@ -850,3 +850,12 @@ test('Done refuses a folder check timeout', async () => {
   f.instance.git = (folder, args, timeout) => args[0] === 'ls-files' && args[1] === '-u' ? Promise.resolve({ status: 1, stdout: '', error: Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }) }) : git(folder, args, timeout);
   const answer = await f.instance.handle({ ...f.request, action: 'dismiss', version: trial.version }); assert.equal(answer.accepted, false); assert.equal(answer.reason, 'Git did not answer in time. Try again.'); assert.equal(answer.status.state, 'error'); assert.ok((await f.instance.read(f.repo)).active);
 });
+test('backup preserves non-UTF-8 symlink target bytes', async () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const f = await tryFixture(); await f.instance.handle(f.request); const trial = await f.done();
+  const target = Buffer.from([0x62, 0xff, 0x79]); fs.symlinkSync(target, path.join(f.repo, 'raw-link'));
+  assert.equal((await f.instance.handle({ ...f.request, action: 'back', version: trial.version })).accepted, true);
+  const status = await f.done(); assert.equal(status.last.outcome, 'success'); assert.ok(status.last.backed_up?.ref);
+  const saved = require('node:child_process').spawnSync('git', ['-C', f.repo, 'cat-file', 'blob', `${status.last.backed_up.ref}:raw-link`]).stdout;
+  assert.deepEqual(saved, target); assert.equal(fs.existsSync(path.join(f.repo, 'raw-link')), false);
+});

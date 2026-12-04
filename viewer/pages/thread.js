@@ -727,6 +727,7 @@
   function drawCopy() {
     const t = thread(); const S = copy.status;
     if (t.archived && copy.ask && copy.ask.type === 'try') copy.ask = null;
+    if (S && S.state === 'error') copy.ask = null;
     mountCopy();
     copyEl.textContent = '';
     if (special(t)) { copyEl.hidden = true; return; }

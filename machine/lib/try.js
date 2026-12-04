@@ -345,7 +345,7 @@ class TryService {
         const inspect = async file => {
           const abs = path.join(folder, file); let stat;
           try { stat = await fsp.lstat(abs); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
-          if (stat.isSymbolicLink()) return { mode: '120000', sha: (await command(['hash-object', '-w', '--no-filters', '--stdin'], {}, await fsp.readlink(abs))).trim() };
+          if (stat.isSymbolicLink()) return { mode: '120000', sha: (await command(['hash-object', '-w', '--no-filters', '--stdin'], {}, await fsp.readlink(abs, { encoding: 'buffer' }))).trim() };
           if (stat.isFile()) return { mode: stat.mode & 0o111 ? '100755' : '100644', sha: (await command(['hash-object', '-w', '--no-filters', '--', abs])).trim() };
           return { unsafe: true };
         };
@@ -377,7 +377,7 @@ class TryService {
           if (await command(['ls-files', '-s', '-z', '--', `:(literal)${file}`]) !== indexEntries.get(file)) continue;
           if (headFiles.has(file) || indexEntries.get(file)) {
             const saved = snapshots.get(file);
-            const savedBytes = saved?.mode === '120000' ? await fsp.readlink(path.join(folder, file)) : saved ? await fsp.readFile(path.join(folder, file)) : null;
+            const savedBytes = saved?.mode === '120000' ? await fsp.readlink(path.join(folder, file), { encoding: 'buffer' }) : saved ? await fsp.readFile(path.join(folder, file)) : null;
             if (JSON.stringify(await inspect(file)) !== JSON.stringify(saved)) continue;
             let spawned = Promise.resolve();
             const args = headFiles.has(file) ? ['restore', '--source=HEAD', '--staged', '--worktree', '--', `:(literal)${file}`] : ['rm', '-f', '--', `:(literal)${file}`];
