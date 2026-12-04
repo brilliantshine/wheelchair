@@ -1198,7 +1198,8 @@ test('default Claude start preserves complete command and settings', async () =>
     const hook = `'${path.resolve(__dirname, '../hook.sh')}' claude 'wc-t-lead'`;
     const entry = [{ hooks: [{ type: 'command', command: hook }] }];
     assert.deepEqual(JSON.parse(await fs.readFile(settingsPath, 'utf8')), { cleanupPeriodDays: 30, promptSuggestionEnabled: false, hooks: { Stop: entry, Notification: entry, StopFailure: entry, ...Object.fromEntries(['PreToolUse', 'PostToolUse', 'PostToolUseFailure'].map(name => [name, [{ matcher: '*', hooks: [{ type: 'command', command: hook, async: true }] }]])) }, statusLine: { type: 'command', command: `'${path.resolve(__dirname, '../statusline.sh')}' claude 'wc-t-lead'` } });
-    const expected = ['env', `PATH=${process.env.PATH || ''}`, 'WHEELCHAIR_LANE=1', 'WHEELCHAIR_SESSION_TOKEN=alpha', `WHEELCHAIR_STATE_DIR=${env.state}`, `WHEELCHAIR_MACHINE_ORIGIN=http://127.0.0.1:${env.instance.config.port}`, ...session.command].map(x => `'${x}'`).join(' ');
+    const sessionTmpDir = env.instance.tmpCleanup.sessionDir('wc-t-lead');
+    const expected = ['env', `PATH=${process.env.PATH || ''}`, 'WHEELCHAIR_LANE=1', 'WHEELCHAIR_SESSION_TOKEN=alpha', `WHEELCHAIR_STATE_DIR=${env.state}`, `WHEELCHAIR_MACHINE_ORIGIN=http://127.0.0.1:${env.instance.config.port}`, `TMPDIR=${sessionTmpDir}`, `CLAUDE_CODE_TMPDIR=${path.join(sessionTmpDir, 'claude-tmp')}`, ...session.command].map(x => `'${x}'`).join(' ');
     assert.ok((await log(env)).includes(`tmux new-session -d -s wc-t-lead -x 200 -y 50 -c ${session.worktree} ${expected}`));
   } finally { await env.close(); }
 });
@@ -2229,4 +2230,16 @@ test('turn hooks reserve sequences before asynchronous preparation and persist t
   for (const type of ['turn-failed', 'limit-hit']) await service.hook(session.name, { type });
   assert.deepEqual(events.map(e => [e.type, e.turn_end_seq]), [['turn-ended', 1], ['turn-failed', 2], ['limit-hit', 3]]);
   assert.equal(JSON.parse(await fs.readFile(service.sessionsPath, 'utf8'))[session.name].turn_end_seq, 3);
+});
+
+test('verifier prompt renders scratch, comparison clone and isolated server guidance', async () => {
+  const env = await service(await temp());
+  try {
+    await start(env, { role: 'verifier' });
+    const prompt = await fs.readFile(path.join(env.state, 'prompts', 'wc-t-verifier.md'), 'utf8');
+    assert.ok(prompt.includes('${TMPDIR:-/tmp}/wc-scratch-'));
+    assert.match(prompt, /git clone --quiet/);
+    assert.match(prompt, /--cache-root/);
+    assert.match(prompt, /--state-dir/);
+  } finally { await env.close(); }
 });

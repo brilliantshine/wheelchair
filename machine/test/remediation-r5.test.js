@@ -17,7 +17,7 @@ test('prepareLaunch forwards launchContext keys without replacing service contex
   adapter.launchContext = async () => ({ marker: 1, stateDir: 'x' });
   adapter.command = (_i, _s, _w, context) => { received = context; return { argv: ['fake'] }; };
   try {
-    const service = new MachineService({ stateDir: '/tmp/r5-command-context' });
+    const service = new MachineService({ stateDir: require('../../test-support/run-dir').makeTempSync('r5-') });
     service.win = null;
     await service.prepareLaunch({ cli:'claude', role:'reviewer' }, { name:'wc-r5-reviewer', cli:'claude', token:'token' }, adapter, '/work', '/prompt', 'role', false);
     assert.equal(received.marker, 1);
