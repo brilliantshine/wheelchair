@@ -184,6 +184,8 @@ Used by Scope C (`claudeRoot`) and by Scope A **only** on `<liveSessionDir>/clau
   - Call `this.sweepTmp()` in `init()` after `recoverFromTmux()` (sweeps stale Scope B/C leftovers immediately and seeds `firstSeenDead` for any pre-existing dead managed session dirs so the next periodic sweep cleans them).
   - Register `this.tmpCleanupTimer = setInterval(() => this.sweepTmp(), parsePositiveMs(options.tmpSweepMs ?? process.env.WHEELCHAIR_TMP_SWEEP_MS, 900_000, 2_147_483_647))` and `.unref()`.
   - Clear `this.tmpCleanupTimer` in `this.server.once('close', ...)` (`machine/service.js:3086`).
+- **Existing test fixture cleanup (`machine/test/remediation-r5.test.js`):**
+  - Replace hardcoded `stateDir: '/tmp/r5-command-context'` (line 20) with `makeTempSync('r5-')` from `test-support/run-dir.js` so calling `prepareLaunch()` does not leave a persistent `/tmp/r5-command-context/tmp/...` directory behind.
 
 ---
 
@@ -232,7 +234,7 @@ Used by Scope C (`claudeRoot`) and by Scope A **only** on `<liveSessionDir>/clau
 
 ### Validation commands
 
-Targeted unit and integration tests (all test temp folders allocated via `test-support/run-dir.js`, never touching real `/tmp`):
+Targeted unit and integration tests (all test temp folders allocated via `test-support/run-dir.js`, never pointing `tmp-cleanup.js` at real `/tmp`):
 
 1. `node --test machine/test/tmp-cleanup.test.js` — new unit & service-integration tests (all temp dirs allocated via `test-support/run-dir.js`, never writing into the real `/tmp/wc-<uid>` managed root) covering:
    - `parsePositiveMs` rejecting `NaN`, `0`, `0.5`, negative, `Infinity`, and non-numeric strings, and capping values above `2_147_483_647` when `max` is supplied.
@@ -242,11 +244,11 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
    - Scope A: removes dead managed session dirs once observed dead for at least `managedGraceMs` (including deep/large trees > 6 levels / > 2000 entries); keeps live tmux sessions (including `.`/`:` -> `_` normalized names and `/` names), `startingNames` (`Map` keys), any dead dir on its first sweep (`firstSeenDead` grace covering stops, restarts, crashes, and archive kills), and fresh dirs; leaves live session dirs and general files untouched while pruning stale (> 24 h) files inside `<liveSessionDir>/claude-tmp/` (including files > 4 levels deep, and refusing symlinked session entries); aborts completely when `liveTmux === null`.
    - Scope B: removes stale (> 24 h) `wc-*`, `<proj>-verifier*`, and `playwright*` dirs (including deep abandoned > 24 h legacy verifier clones > 6 levels / > 2000 entries when every visited file is stale and no live test run exists); keeps live `wc-*` prefix matches, recent (< 24 h) dirs, dirs with recently modified deep child files (including beyond depth 6 / 2000 entries), symlinks, configured `WHEELCHAIR_FULL_RUN_LOCK` / `WHEELCHAIR_BROWSER_WORKERS_DIR` paths **and their ancestor directories** (with canonicalized `/tmp` vs `/private/tmp` matching), top-level and nested `.lock` files, default coordination names, `wheelchair-test-run-*`, and unrelated dirs; covers `extraStrayRoots`.
    - Scope C: recursively removes stale (> 24 h) regular files (including files 7–9 levels deep) and confirmed-empty stale subdirs inside `claude-<uid>/`, preserves recent files, preserves nonempty dirs at max depth, preserves `claude-<uid>` itself, skips symlinks.
-   - `MachineService` integration: isolated `stateDir` defaults `tmpRoot` to `<stateDir>/tmp` even when ambient `process.env.WHEELCHAIR_TMP_ROOT` is set (never sweeping host `/tmp`); Claude launch sets `TMPDIR` and `CLAUDE_CODE_TMPDIR=<sessionDir>/claude-tmp` via `adapter.tmpEnv`; Codex/other launches set `TMPDIR` without `CLAUDE_CODE_TMPDIR`; slow launch holding `startingNames` beyond grace period is protected; `init()` runs startup sweep (seeding `firstSeenDead` for pre-existing dead dirs without deleting them immediately, and a subsequent sweep after `managedGraceMs` removes them); `tmpCleanupTimer` clears cleanly on server close.
+   - `MachineService` integration: isolated `stateDir` defaults `tmpRoot` to `<stateDir>/tmp` even when ambient `process.env.WHEELCHAIR_TMP_ROOT` is set (never sweeping host `/tmp`); Claude launch sets `TMPDIR` and `CLAUDE_CODE_TMPDIR=<sessionDir>/claude-tmp` via `adapter.tmpEnv`; Codex/other launches set `TMPDIR` without `CLAUDE_CODE_TMPDIR`; slow launch holding `startingNames` beyond grace period is protected; with short `tmpSweepMs` and `tmpManagedGraceMs`, `init()`'s startup sweep seeds `firstSeenDead` for a pre-existing dead managed dir without deleting it immediately, and the registered periodic `tmpCleanupTimer` callback removes it automatically once the grace period elapses; `tmpCleanupTimer` clears cleanly on server close.
    - Codex ordinary `workspace-write` launch compatibility: unit-checks `connectors/codex/machine.js:command()` (`-s workspace-write`) and real-service `sessionTmpDir` under `/tmp`; allocates a fixture `tmpRoot` via `makeTempSync('codex-sb-')` from `test-support/run-dir.js` (honoring `machine/AGENTS.md`), passes it to `MachineService`, obtains the actual `TMPDIR` assigned by `launchEnv` for a Codex session, and when `codex` is installed/signed in and `fs.realpathSync(sessionTmpDir)` is under `fs.realpathSync('/tmp')`, runs `codex sandbox -c sandbox_mode="workspace-write"` writing a temp file inside that assigned `sessionTmpDir` (skipping cleanly when Codex is unavailable or the test run dir is outside `/tmp`).
    - Rendered verifier prompt check: launches/renders a verifier start prompt through `MachineService` (`machine/service.js:221,959`) and asserts the written prompt file includes `${TMPDIR:-/tmp}/wc-scratch-` and retains comparison-clone and isolated-server instructions.
-2. `bash machine/test/run.sh machine/test/tmp-cleanup.test.js machine/test/service.test.js machine/test/name-guard.test.js machine/test/connectors-contract.test.js machine/test/pane-target.test.js machine/test/pi-login.test.js machine/test/code-submit.test.js machine/test/sudo.test.js`
-3. `node --test test-support/test/browser-workers.test.js` — asserts the default POSIX path via `workersDir()` (staying `/tmp/wheelchair-browser-tests-<uid>` even when `TMPDIR` varies), and exercises `decide()` with `WHEELCHAIR_FULL_RUN=1`, `WHEELCHAIR_BROWSER_WORKERS` cleared, and an isolated `WHEELCHAIR_BROWSER_WORKERS_DIR` inside `runDir()` (asserting that a safe override writes a PID marker and an unsafe/symlinked dir falls back to 2 workers).
+2. `bash machine/test/run.sh machine/test/tmp-cleanup.test.js machine/test/service.test.js machine/test/remediation-r5.test.js machine/test/name-guard.test.js machine/test/connectors-contract.test.js machine/test/pane-target.test.js machine/test/pi-login.test.js machine/test/code-submit.test.js machine/test/sudo.test.js`
+3. `node --test test-support/test/browser-workers.test.js` — asserts the default POSIX path via `workersDir()` (staying `/tmp/wheelchair-browser-tests-<uid>` even when `TMPDIR` varies), and exercises `decide()` with `WHEELCHAIR_FULL_RUN=1`, `WHEELCHAIR_BROWSER_WORKERS` cleared, and an isolated `WHEELCHAIR_BROWSER_WORKERS_DIR` inside `runDir()` (asserting that a safe override writes a PID marker, an unsafe/symlinked dir falls back to 2 workers, and a valid owned dir made unreadable with `chmod 0o000` — restored in `finally`, skipped if root — so `liveOthers()` fails also falls back to 2 workers).
 4. `node --test test-support/test/run-dir.test.js`
 5. `node --test machine/test/folder-tools-codex-sandbox.test.js` (verifies keyed folder-tool sandbox boundaries against real Codex when installed, skips otherwise).
 
@@ -436,7 +438,22 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 
 **Changed since Round 7:**
 - Per Collin's decision (Decision #16), dropped all per-stop cleanup timers (`scheduleSessionTmpCleanup`, `removeSessionDir`, `tmpPendingTimers`, `pendingKeys`, `tmpStartupFollowupTimer`, and `stop`/`stopFatal`/`archive`/`startIn` cleanup hooks); dead managed session directories are now removed solely by the periodic 15-minute sweeper after first-observation `firstSeenDead` + `managedGraceMs` (60 s) grace.
-- Added Decision #15 (unconditional `firstSeenDead`) and Decision #16 (periodic sweeper only), recorded path-based `lstatSync` TOCTOU as a rare-path Accepted Risk, updated §4 browser-worker fallback to cover `liveOthers()` read failures too, and updated the Codex sandbox test in validation command 1 to allocate `tmpRoot` via `makeTempSync('codex-sb-')` (`test-support/run-dir.js`) and test against `MachineService`'s assigned `TMPDIR`.
+- Added Decision #15 (unconditional `firstSeenDead`), Decision #16 (periodic sweeper only), recorded path-based `lstatSync` TOCTOU as a rare-path Accepted Risk, updated §4 browser-worker fallback to cover `liveOthers()` read failures too, and updated the Codex sandbox test in validation command 1 to allocate `tmpRoot` via `makeTempSync('codex-sb-')` (`test-support/run-dir.js`) and test against `MachineService`'s assigned `TMPDIR`.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| mechanics | major | `makeTempSync('codex-sb-')` defaults to `runDir(os.tmpdir())`, which sweeps its base (`os.tmpdir()`, i.e. `/tmp` on Linux) before allocating the fixture. | declined | Standard `run-dir.js` behavior required by `machine/AGENTS.md:70` across the entire test suite (`run-dir.js` only sweeps dead `wheelchair-test-run-*` / legacy test dirs, never user files, and `tmp-cleanup.js` is only pointed at the isolated `makeTempSync` subdir). Clarified the Validation commands header wording ("never pointing `tmp-cleanup.js` at real `/tmp`"). |
+| mechanics | major | Adding `ensureSessionDir()` to `prepareLaunch()` makes `machine/test/remediation-r5.test.js:20` create a persistent tree under `/tmp/r5-command-context`. | upheld | Added `machine/test/remediation-r5.test.js` update (`makeTempSync('r5-')`) to §3 and added it to validation command 2. |
+| mechanics | minor | Startup integration check could pass via a manual sweep instead of exercising the registered periodic `tmpCleanupTimer`. | upheld | Updated validation command 1 to assert removal via the registered periodic `tmpCleanupTimer` callback with short `tmpSweepMs` / `tmpManagedGraceMs`. |
+| mechanics | minor | Browser-worker validation didn't explicitly test `liveOthers()` failing on a valid owned but unreadable directory. | upheld | Added an unreadable owned directory (`chmod 0o000`, restored in `finally`) fallback assertion to validation command 3. |
+
+### Round 9 — 2026-12-04
+
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+**Changed since Round 8:**
+- Added `machine/test/remediation-r5.test.js` fixture update (`makeTempSync('r5-')` instead of hardcoded `/tmp/r5-command-context`) in §3 and included it in validation command 2.
+- Clarified Validation commands header wording ("never pointing `tmp-cleanup.js` at real `/tmp`"); tightened validation command 1 to verify automatic removal via the registered periodic `tmpCleanupTimer` callback; added unreadable owned directory (`chmod 0o000`) fallback test to validation command 3.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -464,3 +481,4 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 - 2026-12-04: Round 6 triaged (unconditional `firstSeenDead` grace + startup follow-up sweep, clear pending stop timer on relaunch, `WHEELCHAIR_FULL_RUN=1` in browser-worker test); starting Round 7.
 - 2026-12-04: Round 7 triaged (4 findings upheld and fixed in Spec, 1 rare-path TOCTOU recorded in Accepted Risks); review budget reached, posting `needs` card for Collin.
 - 2026-12-04: User chose periodic 15-minute sweeper only (Decision #16), dropping per-stop timers and startup follow-up timer; review budget reset, starting Round 8.
+- 2026-12-04: Round 8 triaged (intent clean; mechanics 1 major upheld for `remediation-r5.test.js`, 1 major declined for standard `run-dir.js` `makeTempSync`, 2 minor upheld); starting Round 9.
