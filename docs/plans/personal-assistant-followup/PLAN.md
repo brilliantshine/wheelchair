@@ -95,6 +95,13 @@ Scope visuals using the personal assistant identity. The existing `body.assistan
 | Mechanics | major | New activity folded into an already-seen peer line retains the first event’s timestamp. | upheld | Carry the latest timestamp for unread and seen calculations in both assistant views. |
 | Mechanics | minor | The composer dimension could be applied to the outer wrapper or by reducing phone touch targets. | upheld | Measure `.composer-box` and retain the 44 px phone controls. |
 
+### Round 2 — 2026-12-04
+
+**Changed since Round 1:** Scope the import cutoff and layout to the personal assistant, track folded peer activity for unread and seen, and clarify composer geometry and browser coverage.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
