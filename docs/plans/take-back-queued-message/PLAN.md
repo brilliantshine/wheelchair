@@ -336,7 +336,7 @@ Targeted checks covering every part of this Spec (plus `node test-support/pick-t
 |---|---|---|---|---|---|---|
 | T1 | Hub queue identity, delivery boundary, take-back endpoint, API docs, and unit tests | `viewer/app/{sessions,hub,routes,chat,project-lead}.js`, `viewer/app/API.md`, `viewer/test/{app-hub,app-chat,app-compaction,app-handoff-restart,char-hub-dispatch,project-lead}.test.js` | standard / gpt-6.1-terra | `wc-d8bc25122cde-worker` | `node --test viewer/test/{app-hub,app-chat,app-compaction,app-handoff-restart,char-hub-dispatch,project-lead}.test.js` & `machine/test/name-guard.test.js` | in_progress |
 | T2 | Thread page UI for taking back queued messages, attachment chips, and lost-response recovery | `viewer/pages/thread.{html,js,css}` | standard / gpt-6.1-terra | `wc-d8bc25122cde-worker-2` | `node --check viewer/pages/thread.js`, `test/app-send-now.spec.js` | in_progress |
-| T3 | Assistant and project-lead pop-up UI for taking back queued messages | `viewer/pages/assistant-popup.{js,css}` | standard / gpt-6.1-terra | `wc-d8bc25122cde-worker-3` | `node --check viewer/pages/assistant-popup.js`, `test/app-assistant-popup.spec.js` | in_progress |
+| T3 | Assistant and project-lead pop-up UI for taking back queued messages | `viewer/pages/assistant-popup.{js,css}` | standard / gpt-6.1-terra | `wc-d8bc25122cde-worker-3` | `node --check viewer/pages/assistant-popup.js`, `test/app-assistant-popup.spec.js` | done |
 | T4 | End-to-end Playwright browser tests for take-back on thread page and pop-up | `viewer/test/app-take-back.spec.js` | standard | — | `test/app-take-back.spec.js`, `test/app-send-now.spec.js` | pending |
 | T5 | User guide update and Source line remap | `docs/guide/threads.md`, `docs/guide/README.md` (and any shifted `docs/guide/*.md` Source lines) | standard | — | verify `Source:` file:line accuracy | pending |
 
@@ -349,3 +349,5 @@ Targeted checks covering every part of this Spec (plus `node test-support/pick-t
 - 2026-12-03: Triaged Round 3 (1 upheld major, 5 upheld minor, 3 accepted-risk — 8 counted findings resolved). Hit 3-round review budget without a clean round; posting `needs` card for Collin.
 - 2026-12-03: Collin chose "Keep it simple (match the current input box)" (`D13`, `card 0ce4da9a-9411-4129-b1c4-cead98460d40`). Review budget reset; starting Round 4.
 - 2026-12-03: Round 4 clean (6 minor findings fixed, 2 rare-path findings recorded in Accepted Risks). Added Spec Mermaid diagram, set `status: approved`, ran Ready check, and posted `approval` card.
+- 2026-12-04 — Choice: T3, assistant-popup.js: when matching pending and queued entries, text fallback is used only when both entries do not have conflicting IDs.
+- 2026-12-04 — T3 accepted (band: scout): assistant and project-lead pop-up take-back UI merged; 23/23 `app-assistant-popup.spec.js` passed with `TMPDIR` on `/` (worker hit `/tmp` ENOSPC).
