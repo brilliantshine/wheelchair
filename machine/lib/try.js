@@ -605,7 +605,7 @@ class TryService {
           const ref = record.active?.return_ref || pending.return_ref;
           if (ref && (await this.git(folder, ['update-ref', '-d', ref])).status !== 0) throw new Error('Git could not delete the return pin.');
           record.active = null; await fsp.unlink(this.protectedPath(folder)).catch(error => { if (error.code !== 'ENOENT') throw error; });
-          if (leg2After) { const before = new Set(pending.before_paths || []); const appeared = leg2After.filter(entry => !before.has(entry.path)).map(entry => entry.path); if (appeared.length) { last.appeared = appeared.slice(0, 50); last.appeared_count = appeared.length; } }
+          if (leg2After) { const before = new Set(pending.before_paths || []); const appeared = leg2After.filter(entry => pending.before_paths ? !before.has(entry.path) : (!entry.untracked || !protectedSet.has(entry.path))).map(entry => entry.path); if (appeared.length) { last.appeared = appeared.slice(0, 50); last.appeared_count = appeared.length; } }
           last.outcome = 'success'; last.reason = 'Finished switching back to your branch.';
         }
         record.pending = null;
