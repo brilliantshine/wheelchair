@@ -138,6 +138,7 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | — | No findings. | — | — |
 
 ## Prior Work
 
