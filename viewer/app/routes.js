@@ -1150,10 +1150,14 @@ async function handleThreads(hub, request, response, url, bits, body) {
         delete lead.silent_wake;
         await hub.enqueue(thread, lead.name, `[wc:context restart] Thread state:\n${JSON.stringify({ thread: thread.id, title: thread.title, project_lead: true })}`, 'context', false, { save: false, deliver: false });
       }
-      await hub.enqueue(thread, lead.name, String(body.text || ''), 'user');
-      return { queued: true };
+      let message;
+      await hub.enqueue(thread, lead.name, String(body.text || ''), 'user', false, { onEnqueued: item => { message = item; } });
+      return { queued: true, id: message.id, at: message.at };
     });
     return send(response, 202, result);
+  }
+  if (request.method === 'POST' && bits[2] === 'take-back') {
+    return send(response, 200, await hub.takeBack(id, body));
   }
   if (request.method === 'POST' && bits[2] === 'send-now') {
     return send(response, 202, { sent: await hub.sendNow(id, body.at) });
