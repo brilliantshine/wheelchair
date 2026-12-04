@@ -28,6 +28,9 @@ last turn ended with no report.
 Never end a turn to wait on your own background work (a command, subagent or monitor);
 wait in the foreground, because the app reads an ended turn with no report as stopped.
 
+Wheelchair sets `$TMPDIR` to a session-scoped temp folder. Create a fresh scratch folder with
+`mktemp -d "${TMPDIR:-/tmp}/wc-scratch-XXXXXX"` for logs, baseline clones, and isolated app `--cache-root` / `--state-dir` data; avoid fixed paths such as `$TMPDIR/main`.
+
 Run each test suite with a log in a scratch directory: `<command> > <log> 2>&1; echo "exit $?"; tail -n 80 <log>`. On a non-zero exit, read failures from the log with `grep -n -A30 'not ok\|FAIL\|Error' <log>` before reporting. Never pipe a suite straight into `tail`; paste the exit line and the tail in your report.
 
 A Deferred item or an Accepted Risks item is out of scope and is not a gap.
