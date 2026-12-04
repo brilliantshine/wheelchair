@@ -1,0 +1,93 @@
+---
+slug: personal-assistant-followup
+status: planning
+created: 2026-12-04
+---
+
+# Personal assistant fixes
+
+[IDEA.md](IDEA.md) records the seven confirmed fixes. [MAP.md](MAP.md) traces them to the current app and the [original assistant plan](../personal-assistant/PLAN.md#deferred).
+
+## Open Questions
+
+None.
+
+## Watch List
+
+| # | Noticed | What needs looking into | Raised to user? | Outcome |
+|---|---------|-------------------------|-----------------|---------|
+
+## Decision Log
+
+| # | Decision | Rationale | Source |
+|---|----------|-----------|--------|
+| 1 | Use Thorough mode. | Include all seven confirmed fixes. | user |
+| 2 | Plan cross-project updates in the separate “Personal assistant thread updates” follow-up. | The seven fixes can ship independently. | idea-change |
+| 3 | Reuse the agreed original mockups and skip a new design pass. | The visual fixes restore specific dimensions and controls from those mockups. | defaulted |
+| 4 | Show queued assistant card presses as status bubbles. | The existing queue controls apply to user messages. Card presses have already been recorded and follow their existing delivery rules. | defaulted |
+| 5 | Use the thread page’s import cutoff for the shared conversation read and keep the project lead’s existing scope and redaction rules. | Both roles should see the same history boundary as the user. | defaulted |
+
+## Spec
+
+### Queued assistant card presses
+
+When the personal assistant presses a card and that press waits for the target thread’s lead, show a pending bubble in that thread’s conversation on the first refresh that includes the queue entry. Show it after reload and in queue order. Use the existing assistant card wording and attribution (for example, “Your assistant: Picked …”), and show the queued state. Use the real `source: 'card'` queue entry with the assistant card marker. Keep normal messages, other card events and existing owner controls on their current paths. The pending card bubble has no Send now or Take back button. Derive it from the queue so delivery, restart dropping the item, or another queue removal clears it. The delivered transcript supplies the normal bubble when it arrives. Keep repeated presses separate while queued and avoid keeping a pending copy after the corresponding queue entry disappears.
+
+In browser coverage, use a real-shaped card queue entry and exercise the transition to delivered plus a queue removal without delivery. Also cover an ordinary queued message and an unrelated card entry. Exercise the hub press path for a busy target so the test establishes the source and assistant marker the browser relies on. A personal assistant press targets a work thread, so this item is about the target thread page.
+
+### Imported chat
+
+Filter the shared assistant thread action’s `recent` transcript at the same boundary as the thread page before applying its 30-entry limit. Include entries at the cutoff, omit earlier entries, and use the page’s existing fallback for missing or invalid timestamps. All non-imported threads keep their present history behavior. Keep the existing transcript types, authorization, and project-lead redaction. Verify both callers where they share the read, including an exact-cutoff entry and later entries after the old history is removed.
+
+### Pop-up unread activity
+
+New tool steps and peer activity in the personal assistant conversation light its floating button’s unread dot using the existing seen timestamp. The dot clears when that conversation is viewed in the pop-up or on its thread page. Already seen items and the user’s own messages do not light it. Continue to include assistant replies, context and cards. On pages that offer a project lead and a personal assistant, track the selected conversation separately and preserve the project lead’s activity rules.
+
+### Mockups
+
+Original agreed references are under `docs/plans/personal-assistant/graphs/`. Measure the normal empty composer and closed button at these viewport sizes. Preserve responsive sizing at narrower widths, multiline composer growth, focus and keyboard access, and the phone button’s existing placement around the composer and jump-to-latest button.
+
+| Files | Screen and state | Phone / desktop |
+|-------|------------------|-----------------|
+| `mockup-thread-{phone,desktop}.html` | Assistant thread, empty composer and conversation | 390 × 844 / 1280 × 800 |
+| `mockup-threads-{phone,desktop}.html` | Pinned assistant row with an open Needs you item | 390 × 844 / 1280 × 800 |
+| `mockup-closed-{phone,desktop}.html` | Closed personal assistant pop-up | 390 × 844 / 1280 × 800 |
+
+- **Composer and list control.** Match the reference’s roughly 58 CSS px empty composer on phone and desktop. Hide the desktop thread-list collapse control on the personal assistant page and keep the desktop list visible there even when it was collapsed on another thread page. Leave the saved preference available to those other pages.
+- **Pinned row.** Show a blue dot next to the amber Needs you badge on the assistant row. Keep the badge’s count and existing behavior.
+- **Closed button.** Match the reference’s roughly 129 CSS px width for the default personal assistant button at both reference sizes. Let the content size naturally when needed and preserve the current positioning rules.
+- **Desktop conversation.** Aim for a 772 CSS px maximum content width inside the 820 CSS px outer wrapper and a 14 CSS px gap between entries at the desktop breakpoint. Keep the phone conversation’s current spacing.
+
+Scope visuals to the personal assistant surfaces, including on screens shared with ordinary threads and project leads. Test the reference sizes and a regular thread or project lead where a shared rule is affected. Run geometry checks in Chromium and Firefox.
+
+### Validation
+
+- Hub read and press regressions: `node --test viewer/test/assistant.test.js viewer/test/project-lead.test.js`.
+- Pending bubble, unread activity, row state, and desktop and phone geometry: `npm --prefix viewer run test:browser -- app-assistant.spec.js app-assistant-phone.spec.js app-assistant-popup.spec.js app-threads.spec.js`. Any spec that gains geometry or touch checks belongs in `viewer/test/firefox-specs.js`.
+- Update the assistant user guide and its index entry for finding queued card presses and recognizing unread activity. Follow `CONTRIBUTING.md` for the guide’s source references.
+
+## Accepted Risks
+
+| Risk | Why accepted | Round |
+|------|--------------|-------|
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+
+## Review Rounds
+
+## Prior Work
+
+| Spec item | State | Evidence | Confidence |
+|-----------|-------|----------|------------|
+
+## Implementation Tasks
+
+| # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
+|---|-----------|--------------------|------|------------|------------|--------|
+
+## Log
+
+- 2026-12-04 — Collin confirmed the seven fixes. Models, account details, and auto-merge shipped in PR #217. Project-tool edits remain manual under the Settings plan’s Decision 5.
