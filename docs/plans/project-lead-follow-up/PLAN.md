@@ -100,6 +100,11 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | blocking | A distinct source can bypass checks keyed to the assistant actor. | upheld | Keep authorization on the existing actor and carry project lead display attribution separately. Preserve project lead card exclusions and test them. |
+| Intent | major | The card's own answer label also uses the assistant actor. | upheld | Store and display project lead attribution on answered cards as well as queued and delivered turns. D1 covers messages and presses; restart and archive are separate actions. |
+| Intent | minor | D6 also covered the pop-up in personal assistant mode. | upheld | State that the shared link and focus decision applies in both modes. |
+| Intent | minor | S4 does not say what to do if the Settings layout differs from the mockup. | upheld | Treat the viewport check as observational for the current visual design; correct the mockup record if the app differs. |
+| Intent | minor | D2 appears twice in Prior Work. | declined | Prior Work has one D2 row and one D7 row in the reviewed plan. |
 
 ## Prior Work
 
