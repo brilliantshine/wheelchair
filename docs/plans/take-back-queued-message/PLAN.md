@@ -15,11 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Overlap with 93f730a52402 (Take back a queued message): duplicate thread for the same feature
-- **Context:** Active thread `93f730a52402` ("Take back a queued message", stage `no plan`, live lead `wc-93f730a52402-lead`) has the same title and appears to cover the same feature. Messaged its lead to check what it is doing.
-- **Options:** Keep the plan as it is in this thread, or leave taking back a queued message out of this plan (leaving it to the other thread).
-- **Recommendation:** Keep the plan as it is here (this thread already has a map and confirmed `IDEA.md`) unless you want to do the work in the other thread instead.
-
 ### Q1: What happens to the message's text when you take it back?
 - **Context:** Removing a queued message from the lead's queue can either discard the text or put it back in the composer input box so you can edit or resend it.
 - **Options:** Put the text back in the input box (preserving any draft already typed), or just drop the message.
@@ -51,6 +46,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D2 | Allow taking back any queued `source: 'user'` message regardless of whether the lead is busy, starting, switching, compacting, rate-limited, or waiting on a permission (refuse only if archived, frozen by handoff, or already delivered/uncertain) | Unlike **Send now**, taking back does not need the lead to be ready to accept input; users especially need it when a lead is stuck starting or paused. | defaulted |
 | D3 | Assign a unique `id` to each newly enqueued message and accept either `id` or `at` when taking back | Prevents collisions if two messages are queued within the same millisecond while remaining backward-compatible with already-queued entries. | defaulted |
 | D4 | One-tap take back with no confirmation dialog, showing an in-flight state and an inline notice if the message was already delivered | Keeps the phone interaction fast; if delivery won the race, the user sees clearly that it was already sent. | defaulted |
+| D5 | Overlap with 93f730a52402: keep taking back queued messages in this plan (93f730a52402 was not yet planning or editing it — only had an open planning offer) (overlap card 75957586-3afb-4106-8f05-4e23eb0aa1d7) | Collin chose to keep the work in this thread, which already has the map and confirmed IDEA.md. | user |
 
 ## Spec
 
