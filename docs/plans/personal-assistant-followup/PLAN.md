@@ -1,6 +1,6 @@
 ---
 slug: personal-assistant-followup
-status: approved
+status: implementing
 created: 2026-12-04
 ---
 
