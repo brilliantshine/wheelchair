@@ -9,6 +9,9 @@ verified-by:
   - round: 2
     lane: claude-opus-5-5
     checks: gpt-6-luna and gpt-6.1-terra
+  - round: 3
+    lane: claude-opus-5-5
+    checks: gpt-6-luna and gpt-6.1-terra
 ---
 
 # Completion Report — Automatic /tmp cleanup
@@ -74,3 +77,76 @@ Claude Opus 5.5 passed cross-family verification on `8968488a6894a898440f504a14f
 Claude Opus 5.5 passed cross-family verification on `682155f5ec61f805d9c16ce4ade954367bdd28a1` with all five Spec commands and the Kimi retry. The full machine suite passed. The browser suite then exposed a picture-comment coordinate mismatch that the focused baseline comparisons did not reproduce.
 
 The affected test now waits for an actionable spot layer and clicks at an element-relative offset after panning. The test still checks the exact posted coordinates and confirmation. The targeted repeat passed ten runs across Chromium and Firefox. The full spec passed 61 checks with one existing skip. See [the remediation record](REMEDIATION-2.md) and [the task report](reports/T6.md).
+
+## Final independent verification
+
+Claude Opus 5.5 verified `b3929ec434e569970fba3244679cba1818e9a1d4`. All five approved validation commands passed, including the real Codex sandbox write. The Kimi retry passed 35 tests. The picture-comment spec passed 61 tests with one existing Firefox touch skip. The verifier reported no gaps.
+
+## Full-run evidence
+
+The final full run met the repository's comparison-commit policy. Six suites exited 0, including the machine suite. The viewer Node and browser suites had eight failures, each reproduced with the same check and error at the comparison commit. The picture-comment interaction passed in both Chromium and Firefox in the final run.
+
+### First attempt
+
+```text
+commit 8968488a6894a898440f504a14f0daa30409507d
+suite viewer-browser exit 1 seconds 750
+suite viewer-node exit 1 seconds 189
+suite machine exit 1 seconds 184
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 5
+suite codex exit 0 seconds 21
+suite install exit 0 seconds 50
+suite sudo-helper exit 0 seconds 9
+```
+
+### Second attempt after the Kimi fixture repair
+
+```text
+commit 682155f5ec61f805d9c16ce4ade954367bdd28a1
+suite viewer-browser exit 1 seconds 811
+suite viewer-node exit 1 seconds 180
+suite machine exit 0 seconds 221
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 21
+suite install exit 0 seconds 59
+suite sudo-helper exit 0 seconds 9
+```
+
+### Final attempt after the picture-comment interaction repair
+
+```text
+commit b3929ec434e569970fba3244679cba1818e9a1d4
+suite viewer-browser exit 1 seconds 760
+suite viewer-node exit 1 seconds 209
+suite machine exit 0 seconds 188
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 20
+suite install exit 0 seconds 54
+suite sudo-helper exit 0 seconds 9
+```
+
+### Viewer failures reproduced at the comparison commit
+
+The isolated comparison checkout was `e556cd1e6a54a5677f4a64b2bfb1658e5627e387`. Each entry below matched a failing test and error in a full run. The discovery refresh failure occurred in the first full run.
+
+| Test | Baseline reproduction |
+|------|-----------------------|
+| `viewer/test/app-snapshot.test.js:76` | The captured list differed from the returned snapshot, including additional `board_lane` and `show_in_threads` fields. `node --test viewer/test/app-snapshot.test.js` exited 1 with the same comparison. |
+| `viewer/test/app-asides.spec.js:51` (Chromium) | The archive-controls check timed out after 30 seconds, followed by `page.unrouteAll: Target page, context or browser has been closed`. |
+| `viewer/test/app-hidden-tabs.spec.js:79` (Chromium) | The aside poll check timed out clicking Aside 1 because the Threads column intercepted pointer events. |
+| `viewer/test/app-threads.spec.js:969` (Chromium, phone) | The answered tag showed `Answered` where the test expected `You picked Not quite`. |
+| `viewer/test/background-rendering.spec.js:285` (Chromium and Firefox, 1280px and 390px) | All four variants found nine `.v-group` elements where the test expected eight. |
+| `viewer/test/app-views.spec.js:748` (Chromium) | The sidebar stayed on `fresh` where the test expected `retry` after the failed discovery. The first focused comparison passed. The same failure occurred once across ten baseline repetitions. |
+
+Baseline commands used the existing viewer dependencies linked into the comparison checkout.
+
+```bash
+node --test viewer/test/app-snapshot.test.js
+npm --prefix viewer run test:browser -- app-asides.spec.js app-hidden-tabs.spec.js --project=chromium
+npm --prefix viewer run test:browser -- app-threads.spec.js background-rendering.spec.js --project=chromium --grep 'S4: a double tap|Features groups Needs you'
+npm --prefix viewer run test:browser -- background-rendering.spec.js --project=firefox --grep 'Features groups Needs you'
+npm --prefix viewer run test:browser -- app-views.spec.js --project=chromium --grep 'discovery refresh rejects superseded results and retries failures' --repeat-each=10 --workers=4
+```
