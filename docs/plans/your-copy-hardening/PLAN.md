@@ -35,6 +35,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 8 | When `recover` on a `try` at `to` hits a `git restore` failure (such as a broken required smudge filter on the target), safely roll back to `pending.from` with `--force --no-overwrite-ignore` after verifying the backup is pinned and only tracked files remain dirty. | Prevents Finish from repeating the same broken target filter endlessly (e.g. the delayed-smudge fixture). | review-round-2 |
 | 9 | Supersedes Decision 8: remove `git switch --force` rollback from `recover`. When `backupAndClear` cannot clear files (e.g. a broken required Git filter, unmerged index, or unsafe path), mark `pending.unrecoverable = true` (avoiding duplicate backup pins if `B^{tree}` matches the latest backup for this `pending`), hide Finish, and direct Collin to fix the issue at his computer and press Done. | `git switch --force` overrides `--no-overwrite-ignore` and can discard edits left alone by step 8; broken filters also affect Back, and stopping cleanly with Done is safer and simpler than force-switching. | review-round-3 |
 | 10 | Confirmed Decision 9 ("Back up, stop Finish, and ask for Done") for broken Git filters during `recover`. | Chosen by Collin on card `e5c7a96b-566c-423b-94ec-35221c63c2c0`; resets review budget. | user |
+| 11 | Keep the latest crash and timeout edge-case fixes (`record.clearing`, Finish scan/unexpected-commit guards, Done timeout budget split) and continue review. | Chosen by Collin on card `deed7fb3-0159-42ce-b0ca-b050dcfa19fd`; resets review budget. | user |
 
 ## Spec
 
@@ -448,6 +449,20 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 | mechanics | minor | §3 step 4 tested for `outcome === 'killed'`, which `judgeOutcome` never returns. | upheld | Branched on `outcome === 'nothing-moved'` or `exit === 'killed'` in §3 step 4. |
 | mechanics | minor | D17's `'press Done'` match hid diagnostic broken-filter refusal reasons from `performRecover`. | upheld | Kept `performRecover` refusal reasons diagnostic without `'press Done'` (§3) and narrowed D17 to `interrupted`/`half-switched` or `'Press Finish'` (§4 D17). |
 
+### Round 7 — 2026-12-04
+
+**Lanes:** pending start.
+
+**Changed since Round 6:**
+- Added `record.clearing` (§1, §2 step 8) and `activeOrphan(record)` (§3) so `git restore`/`git rm` are journaled and terminated across service restarts during active-trial Try, Switch back, and Finish.
+- Wrapped `performRecover` in `try/catch` with explicit failure transitions for unreadable `head`, unexpected HEAD, or failed `scan()` (§3 step 1).
+- In §3 step 4 (Finish Back leg 2): restricted `backupAndClear` to readable HEAD matching `pending.mid`/`pending.to` (never `'unexpected'`/`'scan-failed'`), proceeded to step 5 when a clean tree at `pending.to` results after `backupAndClear`, and branched on `outcome === 'nothing-moved'` or `exit === 'killed'`.
+- Capped `dismiss()`'s `merge-base --is-ancestor` check in §4 D6 to reserve at least 1.5s of the 4s budget for return-pin verification/update.
+- Kept `performRecover` refusal reasons diagnostic without `'press Done'` (§3) and narrowed D17 to `interrupted`/`half-switched` or `'Press Finish'` (§4 D17); added the Switch-back-after-Done note in §6.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
@@ -470,3 +485,4 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 - 2026-12-04: Triaged Round 4 (10 findings, all upheld), simplified Spec, and starting Round 5 review.
 - 2026-12-04: Triaged Round 5 (9 findings, all upheld), updated Spec, and starting Round 6 review.
 - 2026-12-04: Triaged Round 6 (8 findings, all upheld), fixed all 8, and paused at 3-round review budget for user go-ahead.
+- 2026-12-04: Collin chose "Keep the fixes and run another check" (Decision 11); starting Round 7 review.
