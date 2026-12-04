@@ -96,6 +96,7 @@ Scope visuals using the personal assistant identity. The existing `body.assistan
 | Mechanics | minor | The composer dimension could be applied to the outer wrapper or by reducing phone touch targets. | upheld | Measure `.composer-box` and retain the 44 px phone controls. |
 
 ### Round 2 — 2026-12-04
+**Lanes:** intent, Claude / claude-opus-5-5. Mechanics, Gemini / gemini-4-neon. Cross-family: yes.
 
 **Changed since Round 1:** Scope the import cutoff and layout to the personal assistant, track folded peer activity for unread and seen, and clarify composer geometry and browser coverage.
 
