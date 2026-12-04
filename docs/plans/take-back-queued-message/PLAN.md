@@ -1,6 +1,6 @@
 ---
 slug: take-back-queued-message
-status: implementing
+status: verifying
 created: 2026-12-03
 ---
 
