@@ -402,7 +402,7 @@ class TryService {
     const pending = ['interrupted', 'half', 'unexpected'].includes(state) ? record.pending : null;
     const earlier = pending && (pending.return_point || record.active?.return_point || pending.from);
     const files = pending?.files || [];
-    return { version: record.version, state, active_thread_id: record.active?.thread_id || null, active_commit: record.active?.commit || null,
+    return { version: record.version, state, head: head ? { branch: head.branch ? head.branch.replace(/^refs\/heads\//, '') : null, sha: head.sha } : null, active_thread_id: record.active?.thread_id || null, active_commit: record.active?.commit || null,
       target_available: !!target, nothing_new: nothingNew, newest: state === 'trying-this' && !!target && target !== record.active.commit,
       refused: !head && state === 'error' ? 'Git could not read the current commit.' : refused, unrecoverable: !!record.pending?.unrecoverable, earlier_branch: earlier ? (earlier.branch ? earlier.branch.replace(/^refs\/heads\//, '') : earlier.sha.slice(0, 7)) : null,
       files: files.slice(0, 50), files_count: pending ? (pending.files_count ?? files.length) : 0,

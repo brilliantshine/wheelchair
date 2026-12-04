@@ -602,3 +602,12 @@ test('forget checks folder identity before deleting a pin', async () => {
   const old = await f.instance.handle({ ...f.request, action: 'forget', version: record.version, kept: ref });
   assert.equal(old.ok, true); assert.ok(f.git('rev-parse', '--verify', ref));
 });
+test('unexpected status exposes the current HEAD', async () => {
+  const f = await tryFixture(); const record = await f.instance.read(f.repo);
+  record.identity = await f.instance.identity(f.repo);
+  record.pending = { op: 'try', thread_id: f.request.thread_id, from: { branch: 'refs/heads/elsewhere', sha: 'a' }, to: { branch: null, sha: 'b' } };
+  await f.instance.write(f.repo, record);
+  const status = await f.instance.handle({ ...f.request, action: 'status' });
+  assert.equal(status.state, 'unexpected');
+  assert.deepEqual(status.head, { branch: 'main', sha: f.git('rev-parse', 'HEAD') });
+});
