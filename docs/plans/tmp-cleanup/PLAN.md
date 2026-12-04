@@ -512,7 +512,7 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Implement the three cleanup scopes and safety checks (tricky) | machine/lib/tmp-cleanup.js, machine/test/tmp-cleanup.test.js (unit tests) | Standard / gpt-6.1-terra | wc-94ea48bd3e2a-worker-3 | node --test machine/test/tmp-cleanup.test.js | in_progress |
-| T2 | Add connector temp environment contract (tricky) | connectors/{contract.js,README.md,claude/machine.js} | Light / gpt-6-luna | wc-94ea48bd3e2a-worker | machine connector contract and name guard tests | in_progress |
+| T2 | Add connector temp environment contract (tricky) | connectors/{contract.js,README.md,claude/machine.js} | Light / gpt-6-luna | wc-94ea48bd3e2a-worker | machine connector contract and name guard tests | done |
 | T3 | Share browser worker coordination and update scratch guidance (tricky) | test-support/browser-workers.js, test-support/test/browser-workers.test.js, protocol/app/{verifier,worker,lead,sub-lead,mapper}.md | Standard / gpt-6.1-terra | wc-94ea48bd3e2a-worker-2 | browser-workers and run-dir tests, git diff --check | in_progress |
 | T4 | Integrate periodic cleanup and session launch, exercise the lifecycle, and update guides (tricky) | machine/service.js, machine/AGENTS.md, machine/test/{tmp-cleanup,service,remediation-r5}.test.js, docs/guide/ | Standard | — | PLAN.md validation commands 1, 2 and 5, git diff --check | pending |
 
@@ -533,3 +533,4 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 - 2026-12-04: Round 8 triaged (intent clean; mechanics 1 major upheld for `remediation-r5.test.js`, 1 major declined for standard `run-dir.js` `makeTempSync`, 2 minor upheld); starting Round 9.
 - 2026-12-04: Round 9 triaged (intent clean; mechanics 1 blocking for `service.test.js:1201`, 1 major for `canonicalPath` missing leaf ancestor, 1 minor for clearing `WHEELCHAIR_BROWSER_WORKERS` per subcase — all upheld and fixed); starting Round 10.
 - 2026-12-04: Round 10 clean (intent clean; mechanics 2 rare-path items recorded in Accepted Risks). Added Spec Mermaid diagram, set `status: approved`, running Ready check and posting approval card.
+- 2026-12-04 — T2 accepted (band: self): connector hook conforms to §2; contract and tool-name guard passed 9 tests.
