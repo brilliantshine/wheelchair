@@ -335,9 +335,9 @@ Targeted checks covering every part of this Spec (plus `node test-support/pick-t
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|---|
 | T1 | Hub queue identity, delivery boundary, take-back endpoint, API docs, and unit tests | `viewer/app/{sessions,hub,routes,chat,project-lead}.js`, `viewer/app/API.md`, `viewer/test/{app-hub,app-chat,app-compaction,app-handoff-restart,char-hub-dispatch,project-lead}.test.js` | standard / gpt-6.1-terra | `wc-d8bc25122cde-worker-4` | `node --test viewer/test/{app-hub,app-chat,app-compaction,app-handoff-restart,char-hub-dispatch,project-lead}.test.js` & `machine/test/name-guard.test.js` | in_progress |
-| T2 | Thread page UI for taking back queued messages, attachment chips, and lost-response recovery | `viewer/pages/thread.{html,js,css}` | standard / gpt-6.1-terra | `wc-d8bc25122cde-worker-2` | `node --check viewer/pages/thread.js`, `test/app-send-now.spec.js` | in_progress |
+| T2 | Thread page UI for taking back queued messages, attachment chips, and lost-response recovery | `viewer/pages/thread.{html,js,css}` | standard / gpt-6.1-terra | `wc-d8bc25122cde-worker-2` | `node --check viewer/pages/thread.js`, `test/app-send-now.spec.js` | done |
 | T3 | Assistant and project-lead pop-up UI for taking back queued messages | `viewer/pages/assistant-popup.{js,css}` | standard / gpt-6.1-terra | `wc-d8bc25122cde-worker-3` | `node --check viewer/pages/assistant-popup.js`, `test/app-assistant-popup.spec.js` | done |
-| T4 | End-to-end Playwright browser tests for take-back on thread page and pop-up | `viewer/test/app-take-back.spec.js` | standard | — | `test/app-take-back.spec.js`, `test/app-send-now.spec.js` | pending |
+| T4 | End-to-end Playwright browser tests for take-back on thread page and pop-up (and update `app-send-now.spec.js` for the new `may already be sent` tag) | `viewer/test/app-take-back.spec.js`, `viewer/test/app-send-now.spec.js` | standard | — | `test/app-take-back.spec.js`, `test/app-send-now.spec.js` | pending |
 | T5 | User guide update and Source line remap | `docs/guide/threads.md`, `docs/guide/README.md` (and any shifted `docs/guide/*.md` Source lines) | standard | — | verify `Source:` file:line accuracy | pending |
 
 ## Log
@@ -351,3 +351,5 @@ Targeted checks covering every part of this Spec (plus `node test-support/pick-t
 - 2026-12-03: Round 4 clean (6 minor findings fixed, 2 rare-path findings recorded in Accepted Risks). Added Spec Mermaid diagram, set `status: approved`, ran Ready check, and posted `approval` card.
 - 2026-12-04 — Choice: T3, assistant-popup.js: when matching pending and queued entries, text fallback is used only when both entries do not have conflicting IDs.
 - 2026-12-04 — T3 accepted (band: scout): assistant and project-lead pop-up take-back UI merged; 23/23 `app-assistant-popup.spec.js` passed with `TMPDIR` on `/` (worker hit `/tmp` ENOSPC).
+- 2026-12-04 — Choice: T2, thread.css: used a sticky, composer-adjacent notice (`position: sticky; bottom: var(--composer-h, 0px)`) with an explicit `×` dismiss button for `#take-back-note`.
+- 2026-12-04 — T2 accepted (band: scout): thread page take-back UI merged; `node --check` passed and 5/6 `app-send-now.spec.js` passed (the 1 expected failure is line 34 asserting only `['queued']` before the new `may already be sent` tag on `submit_id`, deferred to T4 which owns `app-send-now.spec.js`).
