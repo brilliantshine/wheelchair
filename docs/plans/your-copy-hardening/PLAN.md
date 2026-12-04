@@ -65,7 +65,9 @@ Extend the existing shapes without breaking existing records on disk:
 
 Runs **only while trying** (`record.active` is set, during `performBack` or during `performTry` when switching from an active trial to another thread / Get newest) or during `recover` on a `pending` switch (Section 3). **Never** runs on a first Try's pre-trial dirty check (a dirty copy before trying is still refused without touching any file).
 
-Algorithm `backupAndClear(folder, record, threadId, protectedSet, label = "changes while trying thread " + threadId)`:
+Algorithm `backupAndClear(folder, record, threadId, protectedSet, label = "changes while trying thread " + threadId, expectedHead)`:
+
+0. **HEAD guard:** `expectedHead` (exact `{ branch, sha }`) is passed by every caller (`from` in `performTry`/`performBack`, and the post-scan `head` in `performRecover`). Re-read `this.head(folder)` right before step 4, during step 6 (Verify), and right before each path's restore/rm/unlink in step 8; if `head` is unreadable or `!sameHead(head, expectedHead)`, abort safely without clearing anything (`outcome: 'refused'`, reason `'Your copy moved while backing up files.'`).
 
 1. **Scan:** run the existing status scan (`git --no-optional-locks status --porcelain=v2 -z --no-renames --untracked-files=all --ignore-submodules=none`), dropping protected untracked (`?`) entries. If clean, return `{ backedUp: null }`.
 2. **Safety check (refuse before modifying anything):** refuse with `"These changes can't be backed up safely"` and `listFields(entries)` if any of the following holds:
@@ -122,9 +124,9 @@ Algorithm `backupAndClear(folder, record, threadId, protectedSet, label = "chang
   3. In `onSpawn(pid)`, sets `pending.pgid = pid`, `pending.pgid_start = readProcStart(pid)`, `pending.started_at = Date.now()`, and writes `record` (serialized with the post-exit write so `onSpawn` can never overwrite `exit`).
   4. On exit, computes `exit = (result.killed || result.code === null || result.signal) ? 'killed' : result.code` (**D16**) and `unlinkWarning = /^warning: unable to (?:unlink|rmdir) '/m.test(result.stderr?.toString() || '')`, persists `pending.exit = exit`, sets `pending.unlink_warning = true` if `unlinkWarning`, deletes `pending.pgid` and `pending.pgid_start`, and writes `record` before returning `{ result, exit, unlinkWarning }`.
 - `groupAlive(proc)` and `activeOrphan(record)`:
-  - `groupAlive(proc)` returns `false` if `!Number.isInteger(proc?.pgid) || proc.pgid <= 0`.
+  - `groupAlive(proc)` returns `false` if `!Number.isInteger(proc?.pgid) || proc.pgid <= 0 || !proc.pgid_start` (a tokenless journal is never treated as alive or signaled, preventing PID-reuse signals).
   - Checks `process.kill(-proc.pgid, 0)` (returns `false` on `ESRCH`).
-  - If `proc.pgid_start` is recorded, compares `readProcStart(proc.pgid)`: if non-null and different from `proc.pgid_start`, the PID was reused by another process (e.g. after a reboot) → return `false` and never signal it. (If leader already exited while a child remains in the group, `readProcStart(proc.pgid)` is `null` while `kill(-pgid, 0)` succeeds; treat as alive only while `Date.now() - (proc.started_at || 0)` is within a sane bound and `kill(-pgid, 0)` succeeds.)
+  - Compares `readProcStart(proc.pgid)` against `proc.pgid_start`: if non-null and different from `proc.pgid_start`, the PID was reused by another process (e.g. after a reboot) → return `false` and never signal it. (If leader already exited while a child remains in the group, `readProcStart(proc.pgid)` is `null` while `kill(-pgid, 0)` succeeds; treat as alive only while `Date.now() - (proc.started_at || 0)` is within a sane bound and `kill(-pgid, 0)` succeeds.)
   - `activeOrphan(record)` returns `record.pending` if `groupAlive(record.pending)`, else `record.clearing` if `groupAlive(record.clearing)`, else `null`. (Once a `record.clearing` process exits, `activeOrphan` returns `null` and never triggers `interrupted`/`half`.)
 - **Non-blocking orphan termination:**
   - Track a per-folder `terminating` Set in `TryService`.
@@ -169,31 +171,31 @@ Status checks in this order (read-only metadata only; never runs status scan or 
   - `head` is readable (`head !== null`).
   - `head` matches `pending.from`, `pending.mid` (if set), or `pending.to` (if elsewhere, refuse `"Your copy is in an unexpected state. Check it at your computer, then press Done."`).
 - Returns lightweight `{ accepted: true, status }` immediately (D6) and runs `performRecover(input, folder, record)` asynchronously (wrapped in `try/catch` so any unexpected error or failed scan records `last` and writes `record` cleanly):
-  1. Re-reads `head`, loads `.protected`, runs status scan. If `head === null`, `head` no longer matches `pending.from`/`mid`/`to`, or `scan()` throws: keep `record.pending` unchanged (leaving `unrecoverable` unset), record `last` (`op: 'recover'`, `outcome: 'refused'`, reason `'Your copy is in an unexpected state.'` if `head` moved elsewhere, else `'Git could not check your copy.'`), write `record`, and return.
+  1. Loads `.protected`, runs status scan, then reads `head` **after** the scan. If `scan()` throws, `head === null`, or `head` does not match `pending.from`/`mid`/`to`: keep `record.pending` unchanged (leaving `unrecoverable` unset), record `last` (`op: 'recover'`, `outcome: 'refused'`, reason `'Your copy is in an unexpected state.'` if `head` moved elsewhere, else `'Git could not check your copy.'`), write `record`, and return.
   2. **Back up and clear leftovers when dirty:** if the scan is **not clean** (and `head` is at `pending.from`, `pending.mid`, or `pending.to`):
      - Pass a recover-specific backup label: `pending.op === 'try' ? 'files from a stopped switch to thread ' + pending.thread_id : 'files from a stopped switch'`.
-     - Run `backupAndClear(folder, record, pending.thread_id, protectedSet, label)` (D1).
-     - If `backupAndClear` fails (for example `restoreFailed: true` from a broken required smudge filter, unmerged index, unsafe path, or files that keep changing):
+     - Run `backupAndClear(folder, record, pending.thread_id, protectedSet, label, head)` (D1).
+     - If `backupAndClear` fails (for example `restoreFailed: true` from a broken required smudge filter, unmerged index, unsafe path, HEAD moving mid-backup, or files that keep changing):
        - Keep `pending` (`pending.half = true`, updated `files`/`files_count`).
-       - Set `pending.unrecoverable = true` when the failure cannot be solved by pressing Finish again (`restoreFailed`, unmerged index, or unsafe path; leave `unrecoverable` unset when files simply kept changing while an app was open).
+       - Set `pending.unrecoverable = true` when the failure cannot be solved by pressing Finish again (`restoreFailed`, unmerged index, or unsafe path; leave `unrecoverable` unset when files simply kept changing while an app was open or HEAD moved).
        - Record `last` (`op: 'recover'`, `outcome: 'refused'`, `backed_up` if pinned, diagnostic reason naming the failure — without duplicating `'press Done'`, which the status caption already displays when `!canFinish(S)`) and return.
      - If `backupAndClear` succeeds, re-scan (now clean), clear `pending.unlink_warning`, and keep `backedUp` for `last.backed_up`.
   3. **If `pending.unlink_warning` was set and scan is now clean:** clear `pending.unlink_warning` (nothing dirty remains at `head`).
   4. **D5 mid-leg recovery (`pending.op === 'back'` and `pending.mid` set and `sameHead(head, pending.mid)`):**
      - Re-resolve `tipNow = resolveRef(pending.to.branch)`.
-     - If `!tipNow`: keep `pending` (`half: true`), record `last` (`outcome: 'refused'`, reason `'Your earlier branch no longer exists.'`), and return.
-     - If `tipNow !== pending.mid.sha` and `gitlinks(pending.mid.sha, tipNow)`: keep `pending` (`half: true`), record `last` (`outcome: 'refused'`, reason `'Your earlier branch moved to a commit with submodule changes.'`), and return.
-     - Otherwise update `pending.to.sha = tipNow`, run leg 2 via `runSwitch(folder, record, [shortBranch])` (resets leg 1's exit, passes `--no-overwrite-ignore`, journals `pgid`), re-read `head` and scan, and judge leg 2 with `judgeOutcome(pending.mid, pending.to, head, filtered, exit, stderr, unlinkWarning)`:
+     - If `!tipNow`: keep `pending` (`half: true`, `unrecoverable: true`), record `last` (`outcome: 'refused'`, reason `'Your earlier branch no longer exists.'`), and return.
+     - If `tipNow !== pending.mid.sha` and `gitlinks(pending.mid.sha, tipNow)`: keep `pending` (`half: true`, `unrecoverable: true`), record `last` (`outcome: 'refused'`, reason `'Your earlier branch moved to a commit with submodule changes.'`), and return.
+     - Otherwise update `pending.to.sha = tipNow`, run leg 2 via `runSwitch(folder, record, [shortBranch])` (resets leg 1's exit, passes `--no-overwrite-ignore`, journals `pgid`), run scan, then read `head` **after** the scan, and judge leg 2 with `judgeOutcome(pending.mid, pending.to, head, filtered, exit, stderr, unlinkWarning)`:
        - Proceed to step 5 **only** if leg 2's outcome is `'success'` or `'warning'` (recording `leg2After = after` for `appeared` computation).
        - If leg 2 returned `outcome === 'nothing-moved'` (clean tree still at `mid`, e.g. an ignored file in the way) OR `exit === 'killed'` (timeout, clean or dirty): keep `pending` (`half: true`, leaving `unrecoverable` unset so Finish can be retried after moving the file or waiting), write `last` (`op: 'recover'`, `outcome: outcome === 'nothing-moved' ? 'nothing-moved' : 'interrupted'`, reason `exit === 'killed' ? 'git took too long' : wayPaths(stderr, exit)`), and return without clearing `pending`, `return_ref`, or `active`.
        - Otherwise (`'half-switched'`, `'scan-failed'`, `'unexpected'`):
-         - Only when `head` is readable and matches `pending.mid` or `pending.to` (i.e. `'half-switched'`, never on `'unexpected'` or `'scan-failed'`) and the tree is dirty after leg 2, run `backupAndClear` with label `'files from a stopped switch'` so any files left by the failed leg are backed up.
-         - If `sameHead(head, pending.to)` and `backupAndClear` succeeded (leaving a clean tree at `to`, e.g. a failing `post-checkout` hook or exit-0 unlink warning), clear `pending.unlink_warning`, keep `backedUp`, and proceed to step 5 to complete Switch back.
+         - Only when `head` is readable and matches `pending.mid` or `pending.to` (i.e. `'half-switched'`, never on `'unexpected'` or `'scan-failed'`) and the tree is dirty after leg 2, run `backupAndClear(folder, record, pending.thread_id, protectedSet, 'files from a stopped switch', head)` so any files left by the failed leg are backed up.
+         - If `sameHead(head, pending.to)` and the tree is now clean (either the scan was already clean after an exit-0 unlink warning, or `backupAndClear` succeeded leaving a clean tree at `to`), clear `pending.unlink_warning`, keep `backedUp` (if any), and proceed to step 5 to complete Switch back.
          - Otherwise stop: update `pending` (`half: true` when `half-switched`, `unrecoverable: true` when `backupAndClear` failed unrecoverably or on nonzero non-`'killed'` leg-2 failure at `mid`, updated `files`/`files_count`), write `last` (`op: 'recover'`, `outcome: 'refused'`, `backed_up` if pinned, diagnostic failure reason without `'press Done'`), and return without deleting `return_ref` or clearing `active`.
   5. **Finalize by `head` (now clean, or leg 2 succeeded/warned):**
      - `sameHead(head, pending.to)`: complete `pending.op`:
        - `try`: set/update `record.active` (from `pending` on first Try, else update `thread_id`/`commit`), clear `pending`, write `last` (`op: 'recover'`, `outcome: backedUp || pending.exit !== 0 ? 'warning' : 'success'`, `backed_up`, reason describing completion).
-       - `back`: clear `record.active`, delete `return_ref`, unlink `.protected`, compute `appeared` from `leg2After` compared against `pending.before_paths` when leg 2 ran in step 4 (if `pending.before_paths` is absent on a legacy record, report all unprotected entries in `leg2After`; when `back` was already at `to` and `backupAndClear` backed up dirty files, report them in `last.backed_up` rather than `appeared`), clear `pending`, write `last` (`op: 'recover'`, `outcome: 'success'`, `backed_up`, `appeared`/`appeared_count` if non-empty, reason `'Finished switching back to your branch.'`).
+       - `back`: clear `record.active`, delete `return_ref`, unlink `.protected`, compute `appeared` from `leg2After` compared against `pending.before_paths` only when leg 2 reached step 5 via `'success'`/`'warning'` (if `pending.before_paths` is absent on a legacy record, report all unprotected entries in `leg2After`; when `back` reached `to` via `backupAndClear` — either already at `to` in step 2 or after a failed leg 2 in step 4 — report the cleared files only in `last.backed_up` and leave `appeared` empty), clear `pending`, write `last` (`op: 'recover'`, `outcome: 'success'`, `backed_up`, `appeared`/`appeared_count` if non-empty, reason `'Finished switching back to your branch.'`).
      - `sameHead(head, pending.from)`: undo `pending`:
        - Clear `pending`; on a first Try (`pending.first === true`) also delete `pending.return_ref` and unlink `.protected`.
        - Write `last` (`op: 'recover'`, `outcome: 'success'`, `backed_up`, reason: `backedUp ? 'Restored your copy and backed up the files from the stopped switch.' : 'Cleared the interrupted switch; your copy did not move.'`).
@@ -218,7 +220,7 @@ Status checks in this order (read-only metadata only; never runs status scan or 
        - On any other failure (`'half-switched'`, `'scan-failed'`, `'unexpected'`), keep `pending` (`half: true` if `half-switched`, updated `files`/`files_count`) and write `last`.
 - **D6 (`machine/lib/try.js`):**
   - Parallelize `head(folder)` (`Promise.all` for `rev-parse --verify HEAD` and `symbolic-ref HEAD`) and `folderCheck(folder, record)` (`Promise.all` for `rev-parse --show-toplevel`, `--is-bare-repository`, `--absolute-git-dir`, `ls-files -u`, and `identity` when `active || pending`) so each takes one git round-trip instead of sequential calls.
-  - Enforce a shared per-request deadline (default 4s budget across `status()`, `handle()` preflight, and `dismiss()`'s `merge-base --is-ancestor` check, passing remaining ms to git metadata calls; skip `nothingNew` when `head === null` or remaining time is low; in `dismiss()`, cap `merge-base --is-ancestor` so at least 1.5s of the 4s budget remains for return-pin verification/update, skipping the ancestry check and treating `contains = false` when less than 1.5s remains so `return_ref` is safely preserved in `kept` without timing out the HTTP response) so slow Git returns a retryable `error` state instead of exceeding the hub's 5s timeout.
+  - Enforce a shared per-request deadline (default 4s budget across `status()`, `handle()` preflight, and `dismiss()`'s `merge-base --is-ancestor` check, passing remaining ms to `this.git(folder, args, timeoutMs)` so every metadata call has a hard wall-clock `SIGKILL` cap; skip `nothingNew` when `head === null` or remaining time is low; in `dismiss()`, run `merge-base --is-ancestor` via `this.git` — not `runGit`'s 10s `killGrace` — capped to leave at least 1.5s of the 4s budget for return-pin verification/update, skipping the ancestry check and treating `contains = false` when less than 1.5s remains so `return_ref` is safely preserved in `kept` without timing out the HTTP response) so slow Git returns a retryable `error` state instead of exceeding the hub's 5s timeout.
   - In `handle()`, run independent read-only preflight checks (`head`, `folderCheck`, `indexLock`, ref resolution) concurrently where possible.
   - Build and return a lightweight status snapshot synchronously from the already-read `record` (without calling `await this.status(input, folder)` again) on:
     - accepted `try`, `back`, or `recover` (`state: 'busy'`, `busy: true`, `version: record.version`, `active_thread_id`, `target_available`, `refused: null`, `last: record.last`, `kept: record.kept || []`, `unrecoverable: !!record.pending?.unrecoverable`) before scheduling `setImmediate(...)`;
@@ -258,7 +260,7 @@ Status checks in this order (read-only metadata only; never runs status scan or 
 ### 6. Documentation (`docs/guide/threads.md`, `docs/guide/README.md`, `machine/API.md`, `viewer/app/API.md`)
 
 - Add a plain-language Q&A entry **"How do I try a thread in my own copy?"** to `docs/guide/threads.md` (with `Source:` pointing to `machine/lib/try.js`, `viewer/app/routes.js`, `viewer/pages/thread.js`), covering:
-  - Try, Get newest, Switch back (including automatic backup of trial leftovers), Finish for interrupted/half-switched copies, what to do when Finish is hidden (for example after a broken Git filter or an in-progress Git merge/rebase: fix it at the computer, optionally restore from the shown backup ref, then press Done — and if a Switch back was stopped, press Switch back again after Done), and saved commits;
+  - Try, Get newest, Switch back (including automatic backup of trial leftovers), Finish for interrupted/half-switched copies, what to do when Finish is hidden (for example after a broken Git filter, deleted return branch, or an in-progress Git merge/rebase: fix it at the computer, optionally restore from the shown backup ref, then press Done — and if a Switch back was stopped, restore or switch to your branch at the computer if needed, or press Switch back again after Done), and saved commits;
   - how to restore backed-up files at the computer using the shown ref: `git stash apply <ref>` (or `git stash apply --index <ref>` to also restore staged changes) to apply only the backed-up leftover changes without overwriting unrelated files on Collin's branch, per-path `git restore --source=<ref> -- <path>` for a single working-copy file, `git restore --source=<ref>^2 -- <path>` for a file's staged version when it was staged and then edited, and raw-byte extraction to a fresh temporary file (`out=$(mktemp) && git show <ref>:<path> > "$out"` — verify `git show` succeeded and inspect `"$out"` before replacing `<path>`) when a required Git filter is broken or would transform the bytes; never `git checkout <ref> -- .`; and note that **Delete** (`forget`) removes the saved backup.
 - Link it under `## Threads` in `docs/guide/README.md`.
 - Update any existing `Source:` line references in `docs/guide/threads.md` (or other guide files) shifted by edits to `viewer/pages/thread.js` (`CONTRIBUTING.md:43`).
@@ -451,7 +453,7 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 
 ### Round 7 — 2026-12-04
 
-**Lanes:** pending start.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 6:**
 - Added `record.clearing` (§1, §2 step 8) and `activeOrphan(record)` (§3) so `git restore`/`git rm` are journaled and terminated across service restarts during active-trial Try, Switch back, and Finish.
@@ -459,6 +461,25 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 - In §3 step 4 (Finish Back leg 2): restricted `backupAndClear` to readable HEAD matching `pending.mid`/`pending.to` (never `'unexpected'`/`'scan-failed'`), proceeded to step 5 when a clean tree at `pending.to` results after `backupAndClear`, and branched on `outcome === 'nothing-moved'` or `exit === 'killed'`.
 - Capped `dismiss()`'s `merge-base --is-ancestor` check in §4 D6 to reserve at least 1.5s of the 4s budget for return-pin verification/update.
 - Kept `performRecover` refusal reasons diagnostic without `'press Done'` (§3) and narrowed D17 to `interrupted`/`half-switched` or `'Press Finish'` (§4 D17); added the Switch-back-after-Done note in §6.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+| intent | minor | Finish leg-2 `!tipNow` and `gitlinks` refusals left `pending.unrecoverable` unset (Finish could loop), and §6's "press Switch back after Done" did not cover a deleted branch. | upheld | Set `pending.unrecoverable = true` on `!tipNow` and `gitlinks` refusals in §3 step 4 and updated the §6 guide note to mention restoring/switching at the computer if needed. |
+| intent | minor | §3 step 5's `back` rule did not clearly say `appeared` stays empty when step 4 reaches `to` via `backupAndClear`. | upheld | Clarified §3 step 5 `back` to compute `appeared` only on leg-2 `'success'`/`'warning'` and leave `appeared` empty when cleared via `backupAndClear`. |
+| mechanics | blocking | Finish checked `head` before `scan()` (up to 5 min) without revalidating HEAD after `scan()` or inside `backupAndClear`. | upheld | Read `head` after `scan()` in §3 steps 1 and 4, and added an `expectedHead` guard to `backupAndClear` (§2 step 0) checked before snapshotting, during verify, and before each path's restore/rm/unlink. |
+| mechanics | major | `dismiss()`'s `merge-base --is-ancestor` used `runGit` (`SIGTERM` + 10s `killGrace`), which could blow past the 1.5s reserve and 5s hub deadline. | upheld | Specified running `dismiss()`'s `merge-base --is-ancestor` via `this.git(folder, args, timeoutMs)` with a hard wall-clock `SIGKILL` cap (§4 D6). |
+| mechanics | major | Rare path: a tokenless `clearing`/`pending` journal (`!pgid_start`) could match a reused PGID and signal an unrelated process. | upheld | Required non-null `proc.pgid_start` in `groupAlive(proc)` (§3) so tokenless journals are never treated as alive or signaled. |
+| mechanics | minor | Back leg 2 reaching `pending.to` with a clean scan and an exit-0 unlink warning skipped both backup and step 5, requiring a second Finish press. | upheld | Updated §3 step 4 so a clean tree at `pending.to` (whether already clean or after `backupAndClear`) clears `pending.unlink_warning` and proceeds to step 5. |
+
+### Round 8 — 2026-12-04
+
+**Lanes:** pending start.
+
+**Changed since Round 7:**
+- Added `expectedHead` guard to `backupAndClear` (§2 step 0) checked before snapshotting, during verify, and before each path's restore/rm/unlink; read `head` after `scan()` in `performRecover` steps 1 and 4 (§3).
+- Switched `dismiss()`'s `merge-base --is-ancestor` to `this.git(folder, args, timeoutMs)` for a hard wall-clock `SIGKILL` cap within the 4s budget (§4 D6).
+- Required non-null `proc.pgid_start` in `groupAlive(proc)` (§3) so tokenless journals are never treated as alive or signaled.
+- Set `pending.unrecoverable = true` on `!tipNow` and `gitlinks` refusals in §3 step 4, let a clean tree at `pending.to` after leg 2 proceed directly to step 5, clarified `appeared` stays empty when cleared via `backupAndClear` (§3 step 5), and updated the §6 Done-after-stopped-Back note.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
@@ -486,3 +507,4 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 - 2026-12-04: Triaged Round 5 (9 findings, all upheld), updated Spec, and starting Round 6 review.
 - 2026-12-04: Triaged Round 6 (8 findings, all upheld), fixed all 8, and paused at 3-round review budget for user go-ahead.
 - 2026-12-04: Collin chose "Keep the fixes and run another check" (Decision 11); starting Round 7 review.
+- 2026-12-04: Triaged Round 7 (6 findings, all upheld), updated Spec, and starting Round 8 review.
