@@ -208,11 +208,10 @@ test('project-lead pop-up takes back a queued message', async ({ page }) => {
 
 test('queued actions fit desktop and phone viewports', async ({ page }) => {
   await open(page, [entry('A queued message with both actions')]);
-  for (const [name, width, height] of [['desktop', 1280, 800], ['phone', 390, 844]]) {
+  for (const [width, height] of [[1280, 800], [390, 844]]) {
     await page.setViewportSize({ width, height });
     await expect(page.locator('.send-now')).toBeVisible();
     await expect(page.locator('.take-back')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: `/home/collin/.gemini/antigravity-cli/brain/90d32d90-ccc1-4aa2-9c31-97708f4de12b/scratch/take-back-${name}.png` });
   }
 });
