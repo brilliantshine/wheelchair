@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "title": "How a project lead recovers a queued message",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/project-lead-follow-up/PLAN.md S2",
+  "explanation": "The recovery branch uses one automatic attempt for each eligible queued user message, and a failed start keeps the message available. The diagram covers crash recovery, leaving out the ordinary start on first send.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "attempt",
+      "label": "Record the attempt and start a replacement",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 280
+    },
+    {
+      "id": "deliver",
+      "label": "Carry the waiting messages to the replacement",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 560
+    },
+    {
+      "id": "error",
+      "label": "Keep the queue and show the start error",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 560
+    },
+    {
+      "id": "exit",
+      "label": "Confirm an unexpected project lead exit",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 0
+    },
+    {
+      "id": "idle",
+      "label": "Leave the queue available for a send or Restart",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 390,
+      "y": 280
+    },
+    {
+      "id": "start",
+      "label": "Did the replacement start?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 420
+    },
+    {
+      "id": "waiting",
+      "label": "Is a user message still queued and eligible?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 140
+    }
+  ],
+  "edges": [
+    {
+      "id": "attempt->start",
+      "from": "attempt",
+      "to": "start",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "exit->waiting",
+      "from": "exit",
+      "to": "waiting",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "start->deliver",
+      "from": "start",
+      "to": "deliver",
+      "label": "Yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "start->error",
+      "from": "start",
+      "to": "error",
+      "label": "No",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "waiting->attempt",
+      "from": "waiting",
+      "to": "attempt",
+      "label": "Yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "waiting->idle",
+      "from": "waiting",
+      "to": "idle",
+      "label": "No",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

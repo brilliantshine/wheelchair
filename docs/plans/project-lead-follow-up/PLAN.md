@@ -1,6 +1,6 @@
 ---
 slug: project-lead-follow-up
-status: ready-for-review
+status: approved
 created: 2026-12-04
 ---
 
@@ -51,6 +51,18 @@ When the hub confirms that a project lead disappeared unexpectedly, and that lea
 Persist which pending user entries have had their automatic attempt before asking the machine to start. Keep that record when the queue moves to a replacement. A replacement that dies with only previously attempted entries queued does not start a chain of replacements. A newly accepted user message can qualify for recovery after a later unexpected exit. A failed automatic start keeps the queue intact and exposes a persisted failure message in the project lead thread and its pop-up, including after reload. Once an automatic recovery error has been published, replace it with the latest error if a subsequent project lead message or manual Restart fails to start a lead. Clear it when a start succeeds. Keep the existing Restart action available after a failure. The normal slot-waiting state continues to mean a start is pending and must not trigger a competing start.
 
 Validation: `node --test viewer/test/project-lead.test.js viewer/test/assistant.test.js`; cover the confirmed-dead race with queued user text, no eligible work, an overlapping user start, and failure followed by another poll or a replacement exit with the same queue. Use fake machine calls and verify the saved queue and failure state. Browser checks for both message surfaces and the reload behavior run with `npm --prefix viewer run test:browser -- app-project-lead.spec.js app-assistant-popup.spec.js`.
+
+#### Recovery flow
+
+```mermaid
+flowchart TD
+  A[Confirm an unexpected project lead exit] --> B{Is a user message still queued and eligible?}
+  B -- No --> C[Leave the queue available for a send or Restart]
+  B -- Yes --> D[Record the attempt and start a replacement]
+  D --> E{Did the replacement start?}
+  E -- Yes --> F[Carry the waiting messages to the replacement]
+  E -- No --> G[Keep the queue and show the start error]
+```
 
 ### S3. Recognize references to other projects (D10–D11)
 
@@ -139,6 +151,7 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | — | No findings. | — | — |
+| Mechanics | — | No findings. | — | — |
 
 ## Prior Work
 
@@ -153,3 +166,5 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- Ready check passed on hearth. The service version matched the canonical hub checkout, the thread CLI was signed in, and Codex preflight passed.
