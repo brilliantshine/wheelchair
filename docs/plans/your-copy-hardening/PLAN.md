@@ -549,7 +549,7 @@ Targeted test commands (full-suite run is performed before push per `AGENTS.md`)
 | T1c | Implement D2/D3 Finish (`recover`), orphan termination, `dismiss` guards, and full D6 budget (`tricky`) | `machine/lib/try.js`, `machine/test/try.test.js` | standard / gpt-6.1-terra | wc-5003435ae4fd-worker-6 | `bash machine/test/run.sh machine/test/try.test.js && bash machine/test/run.sh machine/test/name-guard.test.js` | done |
 | T2 | Validate hub Try route actions and archived/ownRoot guards (D13, D23) | `viewer/app/routes.js`, `viewer/test/app-try.test.js` | light / gpt-6-luna | wc-5003435ae4fd-worker-4 | `node --test viewer/test/app-try.test.js` | done |
 | T3 | Harden thread page Your copy UI (Finish, states, D9–D12, D17, D20–D23) and browser tests | `viewer/pages/thread.js`, `viewer/test/app-try.spec.js` | standard / gpt-6.1-terra | wc-5003435ae4fd-worker-3 | `npm --prefix viewer run test:browser -- test/app-try.spec.js` | done |
-| T4 | Update user guide, API contracts, and script-remapped Source: line numbers | `docs/guide/threads.md`, `docs/guide/README.md`, `machine/API.md`, `viewer/app/API.md` | standard / pending | — | verify `Source:` line numbers against final tree | pending |
+| T4 | Update user guide, API contracts, and script-remapped Source: line numbers | `docs/guide/*.md`, `machine/API.md`, `viewer/app/API.md` | standard / gpt-6.1-terra | wc-5003435ae4fd-worker-7 | verify `Source:` line numbers and `docs/guide/README.md` links against final tree | in_progress |
 
 ## Log
 
