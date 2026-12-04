@@ -127,6 +127,7 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | The project lead marker needs the same Take back guard as the assistant marker, and the check card renderer only shows the answered label for the assistant. | upheld | Apply the shared restrictions to both markers on the server and in both message views. Treat both agent values alike in check-card rendering. |
 
 ## Prior Work
 
