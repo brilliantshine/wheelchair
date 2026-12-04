@@ -34,6 +34,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 9 | Replace raw `fs.rmSync(..., { recursive: true })` in `tmp-cleanup.js` with a bottom-up safe tree remover (`safeRemoveTree`) that checks `lstatSync`, UID ownership, and symlink policy at every node, and checks `wheelchair-test-run-*/owner.json` for live test owner/child PIDs before removing dead managed session dirs. | Prevents removing foreign-owned files or nested symlinks inside a same-user parent, and avoids deleting a dead session's temp dir while a test child process is still running. | review-round-1 |
 | 10 | Keep Scope A strictly skipping live managed session dirs (no `pruneStaleFiles` inside live sessions), superseding the live-session pruning part of Decisions #4 and #5. Rely on deletion at stop, dead-session sweeping, and Scope C for `/tmp/claude-<uid>`. | Pruning inside live managed session dirs by mtime violates IDEA's constraint "Never delete temporary files belonging to a live session" and risks deleting active test `owner.json`, browser profiles, or multi-day agent scratch files; most bloat came from dead/stopped sessions and `/tmp/claude-<uid>`. | review-round-2 |
 | 11 | Shorten `machine/test/pane-target.test.js` temp prefix and socket basename (`makeTempSync('p-')` and `t.sock`) so Unix socket paths stay well under macOS's 104-byte `sun_path` limit under `/tmp/wc-tmp-<uid>/<session-name>`. | Prevents `pane-target.test.js` from exceeding macOS's 104-byte Unix socket path limit when `TMPDIR` is a per-session folder. | review-round-2 |
+| 12 | Use a short hashed per-session directory `<tmpRoot>/wc-<uid>/<12-hex-of-normalized-name>` (superseding the `/tmp/wc-tmp-<uid>/<session-name>` path shape in Decision #3 and removing the Decision #11 edit to `pane-target.test.js`), point Claude's `CLAUDE_CODE_TMPDIR` at `<sessionDir>/claude-tmp` (pruning only stale > 24 h files inside `<sessionDir>/claude-tmp` while leaving the rest of every live session untouched), and defer stop-time removal by `managedGraceMs` (60 s) instead of deleting synchronously on `stop()`. | Hashing normalized session names to 12 hex chars keeps all Unix socket test paths (`pane-target`, `pi-login`, `code-submit`, `sudo`) well under macOS's 104-byte limit without modifying test files and supports session names containing `/` (`wc-agy/worker`). Scoping live-session 24 h pruning strictly to `<sessionDir>/claude-tmp` prevents multi-day Claude sessions from filling `/tmp` without ever touching live test runs, browser profiles, or agent scratch files. Deferring stop removal by 60 s avoids racing with `full-run.sh`'s 45 s shutdown trap. | review-round-3 |
 
 ## Spec
 
@@ -41,13 +42,13 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 This change adds automatic temporary-directory isolation and sweeping on the machine service:
 
-1. **Per-session temp isolation and cleanup:** every managed tmux session launched by `machine/service.js` gets its own `TMPDIR` (plus any connector-supplied temp env such as Claude's `CLAUDE_CODE_TMPDIR` via `adapter.tmpEnv?.(dir)`) under `<tmpRoot>/wc-tmp-<uid>/<session-name>`. Live session folders are never modified or pruned; a session's folder is deleted when the session is confirmed stopped (`stop`, `stopFatal`, failed/cancelled start) and swept periodically if dead.
+1. **Per-session temp isolation and cleanup:** every managed tmux session launched by `machine/service.js` gets its own short `TMPDIR` under `<tmpRoot>/wc-<uid>/<12-hex-key>` (derived from the tmux-normalized session name), plus any connector-supplied temp env such as Claude's `CLAUDE_CODE_TMPDIR=<sessionDir>/claude-tmp` via `adapter.tmpEnv?.(dir)`. General files inside a live session folder are never deleted; only stale (> 24 h) files inside `<sessionDir>/claude-tmp` are pruned during periodic sweeps so multi-day Claude leads/sub-leads do not accumulate GBs. When a session stops (`stop`, `stopFatal`, failed/cancelled start), removal is scheduled after `managedGraceMs` (60 s, giving `full-run.sh`'s 45 s teardown time to finish) and dead folders are also swept periodically.
 2. **Periodic stale-leftover sweeping:** on startup and every 15 minutes, a new `machine/lib/tmp-cleanup.js` helper sweeps:
-   - dead session folders under `<tmpRoot>/wc-tmp-<uid>/` (skipping live sessions and surviving test runs),
+   - dead session folders under `<tmpRoot>/wc-<uid>/` (skipping live sessions and surviving test runs) and stale (> 24 h) files inside live sessions' `<sessionDir>/claude-tmp/` subdirectories,
    - stale (> 24 h) stray `wc-*`, `*-verifier*`, and `playwright*` entries directly under `<tmpRoot>` (and on macOS, also `os.tmpdir()` when running with the default real-service root and `os.tmpdir()` differs from `/tmp`), and
    - stale (> 24 h) regular files and confirmed-empty stale subdirectories inside `<tmpRoot>/claude-<uid>/`.
 
-To preserve cross-session browser worker scaling once sessions have per-session `TMPDIR`, `test-support/browser-workers.js` uses a per-user shared directory on POSIX. `machine/test/pane-target.test.js` uses a shorter socket path so it stays within macOS's 104-byte Unix socket limit under per-session `TMPDIR`. Protocol instructions, the machine router, and the user guide (`docs/guide/machines.md`, `docs/guide/README.md`) are updated to match.
+To preserve cross-session browser worker scaling once sessions have per-session `TMPDIR`, `test-support/browser-workers.js` uses a per-user shared directory on POSIX. `test-support/run-dir.js` retains tracked process-group entries while the group is still alive even after its leader exits. Protocol instructions, the machine router, and the user guide (`docs/guide/machines.md`, `docs/guide/README.md`) are updated to match.
 
 ---
 
@@ -55,37 +56,39 @@ To preserve cross-session browser worker scaling once sessions have per-session 
 
 Dependency-free Node module exporting `createTmpCleanup(options)` and `parsePositiveMs(value, fallback)`.
 
-#### Timing parser (`parsePositiveMs(value, fallback)`)
-- Computes `const n = Math.floor(Number(value));` and returns `n` only when `Number.isFinite(n) && n >= 1` (and `value !== '' && value !== null && value !== undefined`), otherwise returns `fallback`.
-- Rejects `NaN`, `Infinity`, `<= 0`, positive fractions `< 1` (such as `0.5` which would floor to `0`), empty string, `null`, `undefined`, and non-numeric strings so a malformed env var never makes age comparisons admit fresh entries.
+#### Timing parser (`parsePositiveMs(value, fallback, max = Number.MAX_SAFE_INTEGER)`)
+- Computes `const n = Math.floor(Number(value));` and returns `Math.min(n, max)` only when `Number.isFinite(n) && n >= 1` (and `value !== '' && value !== null && value !== undefined`), otherwise returns `fallback`.
+- Rejects `NaN`, `Infinity`, `<= 0`, positive fractions `< 1` (such as `0.5` which would floor to `0`), empty string, `null`, `undefined`, and non-numeric strings. When used for `setInterval` (`tmpSweepMs`), passes `max = 2_147_483_647` (Node's 32-bit signed timer cap) so huge values never overflow to a 1 ms spin loop.
 
 #### Configuration & options
 - `tmpRoot`: `path.resolve(options.tmpRoot || process.env.WHEELCHAIR_TMP_ROOT || (process.platform === 'win32' ? os.tmpdir() : '/tmp'))`
 - `extraStrayRoots`: optional array of resolved directory paths (default `[]`). Used on macOS in real-service mode to pass `[path.resolve(os.tmpdir())]` when it differs from `tmpRoot` (resolved via `realpathSync` comparison so `/tmp` vs `/private/tmp` is not swept twice).
 - `uid`: `options.uid ?? (typeof process.getuid === 'function' ? process.getuid() : null)`
-- `managedRoot`: `path.join(tmpRoot, uid !== null ? 'wc-tmp-' + uid : 'wc-tmp')`
+- `managedRoot`: `path.join(tmpRoot, uid !== null ? 'wc-' + uid : 'wc-tmp')`
 - `claudeRoot`: `uid !== null ? path.join(tmpRoot, 'claude-' + uid) : null`
-- `managedGraceMs`: `parsePositiveMs(options.managedGraceMs, 60_000)` (60 s)
+- `managedGraceMs`: `parsePositiveMs(options.managedGraceMs, 60_000, 2_147_483_647)` (60 s)
 - `staleMs`: `parsePositiveMs(options.staleMs ?? process.env.WHEELCHAIR_TMP_STALE_MS, 86_400_000)` (24 h)
-- `protectedPaths`: optional iterable of absolute paths (e.g. configured `WHEELCHAIR_FULL_RUN_LOCK` and `WHEELCHAIR_BROWSER_WORKERS_DIR`) resolved with `path.resolve`. Scope B protects any candidate whose resolved path equals a protected path OR is an ancestor directory containing a protected path (`p === entryPath || p.startsWith(entryPath + path.sep)`).
+- `protectedPaths`: optional iterable of absolute paths (e.g. configured `WHEELCHAIR_FULL_RUN_LOCK` and `WHEELCHAIR_BROWSER_WORKERS_DIR`). Each path and each Scope B candidate is canonicalized via `canonicalPath(p)` (`fs.realpathSync(p)` when it exists, falling back to `path.resolve(p)` so `/tmp` vs `/private/tmp` aliases match on macOS). Scope B protects any candidate whose canonical path equals a protected path OR is an ancestor directory containing a protected path (`p === entryPath || p.startsWith(entryPath + path.sep)`).
 - `now`: `options.now || (() => Date.now())` (injectable clock for deterministic tests)
 - `log`: `options.log || (() => {})`
 
 #### Path, ownership, symlink & liveness safety helpers
 1. **No path traversal:** entry basenames must not be `.`, `..`, or contain `/` or `\\`, and `path.dirname(entryPath)` must equal the parent directory.
-2. **Session name validation:** `sessionDir(name)` accepts only names matching `/^wc-[A-Za-z0-9._-]+$/` (consistent with `safeName` in `machine/service.js`); any other name returns `null`.
+2. **Session directory key (`sessionDirKey(name)`):** accepts any valid `safeName` string (`typeof name === 'string' && /^[A-Za-z0-9._/-]+$/.test(name) && !name.includes('..')` — including names with `/` such as `wc-agy/worker`). Normalizes tmux punctuation (`name.replace(/[.:]/g, '_')`) and hashes with `crypto.createHash('sha256').update(normalized).digest('hex').slice(0, 12)`. `sessionDir(name)` returns `path.join(managedRoot, key)` (or `null` if invalid). This keeps `<tmpRoot>/wc-<uid>/<12-hex>` to <= 26 bytes even with a 6-digit UID, keeping all Unix socket test paths (`pane-target`, `pi-login`, `code-submit`, `sudo`) well under macOS's 104-byte `sun_path` limit without changing test files.
 3. **Root validation (`isSafeOwnedDir(dirPath)`):** uses `fs.lstatSync(dirPath)`. Returns `true` only if `stat.isDirectory()` (never a symlink) and `(uid === null || stat.uid === uid)`. If `managedRoot` or `claudeRoot` exists and fails this check, log a warning and refuse to use or sweep that root.
-4. **Safe bottom-up tree removal (`safeRemoveTree(targetPath, { skipSymlinks })`):**
+4. **Safe bottom-up tree removal (`safeRemoveTree(targetPath, { skipSymlinks, skipLocks = false })`):**
    - Never uses `fs.rmSync(..., { recursive: true })` on arbitrary trees.
    - Uses `fs.lstatSync` at every node:
      - If `uid !== null && stat.uid !== uid`: skip (return `false` = not completely removed).
      - If `stat.isSymbolicLink()`: if `skipSymlinks` is `true` (Scopes B and C), skip (return `false`); if `skipSymlinks` is `false` (Scope A `managedRoot`), unlink only the symlink with `fs.unlinkSync` without following it.
-     - If `stat.isDirectory()`: because `lstatSync` has already confirmed it is a real directory owned by `uid`, if `(stat.mode & 0o700) !== 0o700`, `fs.chmodSync(targetPath, (stat.mode & 0o777) | 0o700)` so owned read-only trees (such as `machine/lib/shared-tools.js` outputs) can be listed and emptied without ever chmodding symlinks or foreign-owned paths. Then read entries with `fs.readdirSync`; recursively call `safeRemoveTree` on each child; only if every child was removed, remove the directory with `fs.rmdirSync(targetPath)` (ignoring `ENOENT`). If any child was skipped (foreign UID or skipped symlink) or failed, leave the parent directory intact and return `false`.
+     - If `skipLocks && stat.isFile() && path.basename(targetPath).endsWith('.lock')`: skip (return `false`), protecting both top-level and nested caller-only lock files (such as `/tmp/wc-coordination/full-run.lock`) and leaving their ancestor directories intact.
+     - If `stat.isDirectory()`: because `lstatSync` has already confirmed it is a real directory owned by `uid`, if `(stat.mode & 0o700) !== 0o700`, `fs.chmodSync(targetPath, (stat.mode & 0o777) | 0o700)` so owned read-only trees (such as `machine/lib/shared-tools.js` outputs) can be listed and emptied without ever chmodding symlinks or foreign-owned paths. Then read entries with `fs.readdirSync`; recursively call `safeRemoveTree` on each child; only if every child was removed, remove the directory with `fs.rmdirSync(targetPath)` (ignoring `ENOENT`). If any child was skipped (foreign UID, skipped symlink, or skipped `.lock`) or failed, leave the parent directory intact and return `false`.
      - Otherwise (regular file / FIFO / socket): unlink with `fs.unlinkSync(targetPath)` (ignoring `ENOENT`).
 5. **Bounded recursive newest-mtime check for Scope B (`newestMtimeMs(targetPath, rootStat, { maxDepth = 6, maxEntries = 2000 })`):**
    - Used for ambiguous stray entries in Scope B. For a non-directory, returns `rootStat.mtimeMs`.
-   - Walks subdirectories up to `maxDepth` and `maxEntries` using `lstatSync` (never following symlinks). Tracks the maximum `mtimeMs` seen.
-   - If the walk hits `maxDepth` (with uninspected subdirectories remaining), hits `maxEntries`, or fails to read a subdirectory (`EACCES`, etc.), conservatively returns `now()` so the stray candidate is treated as active and skipped rather than deleted.
+   - Walks subdirectories up to `maxDepth` and `maxEntries` using `lstatSync` (never following symlinks). Tracks the maximum `mtimeMs` seen (seeded with `Math.max(rootStat.mtimeMs, rootStat.ctimeMs)`).
+   - On any directory read error (`EACCES`, etc.), conservatively returns `now()` so unreadable dirs are skipped.
+   - If the walk hits `maxDepth` or `maxEntries` without seeing any recent entry (all visited entries and the root stat are older than `staleMs`), returns the max `mtimeMs` seen rather than `now()`, AND Scope B also checks `!hasLiveTestRun(targetPath)` — so abandoned legacy verifier scratch trees containing a deep comparison clone (> 6 levels / > 2,000 entries) are still swept after 24 h instead of becoming immortal.
 6. **Dead managed-session grace check for Scope A (`deadManagedMtimeMs(dirPath, rootStat)`):**
    - Used for dead sessions inside `managedRoot` after `!isLiveSession(entry)` and `!hasLiveTestRun(entryPath)` have already ruled out liveness.
    - Starts with `Math.max(rootStat.mtimeMs, rootStat.ctimeMs)` and inspects up to 200 immediate children (depth 1, `lstatSync`, no `now()` overflow bailout) so large or deeply nested dead session trees (such as an interrupted verifier's baseline clone exceeding 2,000 entries or 6 levels) always become eligible for cleanup once `managedGraceMs` elapses.
@@ -99,7 +102,7 @@ Dependency-free Node module exporting `createTmpCleanup(options)` and `parsePosi
    - If any matched run is live, returns `true` so `removeSessionDir` and Scope A skip removing that session dir until the surviving test process/group exits.
 
 #### Stale-file pruning helper (`pruneStaleFiles(dirPath, { maxDepth = 4 })`)
-Used by Scope C (`claudeRoot`):
+Used by Scope C (`claudeRoot`) and by Scope A **only** on `<liveSessionDir>/claude-tmp` (Claude Code's own temp subdir):
 - Never deletes `dirPath` itself.
 - Walks children up to `maxDepth` using `lstatSync`:
   - Skips symlinks and entries where `uid !== null && stat.uid !== uid`.
@@ -110,38 +113,40 @@ Used by Scope C (`claudeRoot`):
 - `ensureSessionDir(name)`:
   - Validates `name` via `sessionDir(name)`. Returns `null` if invalid.
   - Creates `managedRoot` with `fs.mkdirSync(managedRoot, { recursive: true, mode: 0o700 })` if `ENOENT`, then verifies `isSafeOwnedDir(managedRoot)`.
-  - Creates `dir = path.join(managedRoot, name)` with `mode: 0o700` if `ENOENT`, then verifies `isSafeOwnedDir(dir)`.
+  - Creates `dir = sessionDir(name)` (`<managedRoot>/<12-hex-key>`) with `mode: 0o700` if `ENOENT`, then verifies `isSafeOwnedDir(dir)`.
   - Returns `dir` on success, or `null` (logging the error) on any safety or filesystem failure. Never throws.
 - `removeSessionDir(name)`:
   - Validates `name` via `sessionDir(name)`. Returns `false` if invalid.
   - Verifies `isSafeOwnedDir(managedRoot)`.
-  - Inspects `entryPath = path.join(managedRoot, name)` with `lstatSync`. If `ENOENT`, returns `false`.
+  - Inspects `entryPath = sessionDir(name)` with `lstatSync`. If `ENOENT`, returns `false`.
   - If `hasLiveTestRun(entryPath)` is `true`, skips deletion and returns `false` (periodic sweep cleans it once the test process exits).
   - Calls `safeRemoveTree(entryPath, { skipSymlinks: false })`. Catches and logs errors; never throws. Returns `true` if removed.
 - `sweep({ liveTmux, startingNames })`:
   - **Active-session guard:** `liveTmux` is a `Set<string>` of live tmux session names or `null` when tmux could not be queried. **If `liveTmux === null`, abort immediately and delete nothing**, returning `{ skipped: true, removed: [] }`.
   - `starting`: converts `startingNames instanceof Map ? new Set(startingNames.keys()) : new Set(startingNames || [])`.
-  - Helper `isLiveSession(name)`: returns `true` if `starting.has(name)` or `liveTmux.has(name)` or `liveTmux.has(name.replace(/[.:]/g, '_'))`.
-  - Helper `matchesLivePrefix(entry)`: returns `true` if `isLiveSession(entry)` or if for any `liveName` in `liveTmux` or `starting`, `entry` equals `liveName` or starts with `liveName + '-'`, `liveName + '.'`, or `liveName + '_'` (checking both raw and `.`/`:` -> `_` normalized forms).
+  - `liveKeys`: `Set<string>` of `sessionDirKey(n)` for every `n` in `liveTmux` and `starting`.
+  - Helper `isLiveSessionKey(key)`: returns `liveKeys.has(key)`.
+  - Helper `matchesLivePrefix(entry)`: returns `true` if for any `liveName` in `liveTmux` or `starting`, `entry` equals `liveName` or starts with `liveName + '-'`, `liveName + '.'`, or `liveName + '_'` (checking both raw and `.`/`:` -> `_` normalized forms).
   - Runs three scopes in order, catching and logging per-entry errors so one failure does not abort the sweep:
     1. **Scope A — Managed root (`managedRoot`):**
        - If `managedRoot` does not exist, skip Scope A. If `!isSafeOwnedDir(managedRoot)`, log and skip Scope A.
        - For each entry in `managedRoot`:
          - Skip if `uid !== null && stat.uid !== uid`.
-         - If `isLiveSession(entry)`: skip completely (`continue;`) — never delete or prune files inside a live managed session folder.
+         - If `isLiveSessionKey(entry)`: leave the session dir and all general files/scratch/tests inside it untouched; if `path.join(entryPath, 'claude-tmp')` exists and passes `isSafeOwnedDir`, run `pruneStaleFiles(path.join(entryPath, 'claude-tmp'), { maxDepth: 4 })` so multi-day Claude sessions do not accumulate > 24 h Claude temp outputs.
          - Otherwise (dead session):
            - Skip if `now() - deadManagedMtimeMs(entryPath, stat) < managedGraceMs`.
            - Skip if `stat.isDirectory() && hasLiveTestRun(entryPath)`.
            - Call `safeRemoveTree(entryPath, { skipSymlinks: false })`; if removed, record in `removed`.
     2. **Scope B — Stray leftovers directly in `tmpRoot` (and any `extraStrayRoots`):**
-       - Protected names/paths: `path.basename(managedRoot)`, `claudeRoot ? path.basename(claudeRoot) : null`, `wheelchair-full-run.lock`, `wheelchair-browser-tests`, `wheelchair-browser-tests-<uid>`, any entry starting with `wheelchair-test-run-`, any regular file ending in `.lock` (protecting per-invocation caller overrides such as `WHEELCHAIR_FULL_RUN_LOCK=/tmp/wc-custom.lock` even when not in the service's own env), and any entry whose resolved `entryPath` equals OR is an ancestor of a path in `protectedPaths` (`p === entryPath || p.startsWith(entryPath + path.sep)`).
+       - Protected names/paths: `path.basename(managedRoot)`, `claudeRoot ? path.basename(claudeRoot) : null`, `wheelchair-full-run.lock`, `wheelchair-browser-tests`, `wheelchair-browser-tests-<uid>`, any entry starting with `wheelchair-test-run-`, any regular file ending in `.lock`, and any entry whose canonical path equals OR is an ancestor of a canonical path in `protectedPaths` (`p === entryPath || p.startsWith(entryPath + path.sep)`).
        - Match an entry `name` only if it matches one of:
          - Stray wheelchair dirs: `/^wc-/` — skip if `matchesLivePrefix(name)`.
          - Stray verifier dirs: `/^[A-Za-z0-9._-]+-verifier([._-].*)?$/` (covers `wheelchair-verifier.*`, `easy-tools-verifier.*`, `<project>-verifier*`).
          - Playwright temp/cache dirs: `/^playwright([-_.]|$)/` (covers `playwright-artifacts-*`, `playwright_chromiumdev_profile-*`, `playwright_firefoxdev_profile-*`, `playwright-transform-cache-*`, etc.).
        - Skip symlinks and entries where `uid !== null && stat.uid !== uid`.
        - Skip if `now() - newestMtimeMs(entryPath, stat) < staleMs`.
-       - Call `safeRemoveTree(entryPath, { skipSymlinks: true })`; if removed, record in `removed`.
+       - Skip if `stat.isDirectory() && hasLiveTestRun(entryPath)`.
+       - Call `safeRemoveTree(entryPath, { skipSymlinks: true, skipLocks: true })`; if removed, record in `removed`.
     3. **Scope C — Shared Claude temp dir (`claudeRoot`, i.e. `<tmpRoot>/claude-<uid>`):**
        - Only runs when `claudeRoot` is non-null and `isSafeOwnedDir(claudeRoot)`. Never deletes `claudeRoot` itself.
        - Calls `pruneStaleFiles(claudeRoot, { maxDepth: 4 })`.
@@ -153,7 +158,7 @@ Used by Scope C (`claudeRoot`):
 
 - Add optional machine-half member `tmpEnv` to `connectors/contract.js` (`OPTIONAL.machine`) and document it in `connectors/README.md`:
   - Signature: `tmpEnv(dir)` returning an object of extra env vars (e.g. `{ CLAUDE_CODE_TMPDIR: dir }`) to set alongside `TMPDIR` when a session has a managed temp dir.
-- Implement `tmpEnv(dir) { return dir ? { CLAUDE_CODE_TMPDIR: dir } : {}; }` in `connectors/claude/machine.js`.
+- Implement `tmpEnv(dir) { return dir ? { CLAUDE_CODE_TMPDIR: path.join(dir, 'claude-tmp') } : {}; }` in `connectors/claude/machine.js`. (Keeping Claude Code's temp outputs in `<sessionDir>/claude-tmp` lets Scope A prune stale > 24 h Claude outputs inside multi-day sessions without touching test runs, browser profiles, or agent scratch files in `<sessionDir>`.)
 - `machine/service.js` calls `adapter.tmpEnv?.(sessionTmpDir)` with zero tool-name literals, preserving `machine/test/name-guard.test.js`.
 
 ---
@@ -171,16 +176,15 @@ Used by Scope C (`claudeRoot`):
 - **Session launch (`launchEnv`, `prepareLaunch`, `startIn`, `runSwitch`):**
   - In `prepareLaunch` (used by both `startIn` and `runSwitch`), call `const sessionTmpDir = this.tmpCleanup.ensureSessionDir(session.name)`.
   - Pass `sessionTmpDir` into `launchEnv(session, adapter, codexHome, sessionTmpDir)`. At the end of `launchEnv` (after existing entries so the `WHEELCHAIR_SESSION_TOKEN` splice index at `machine/service.js:1292` is unchanged), when `sessionTmpDir` is non-null, append `['TMPDIR', sessionTmpDir]` and `...Object.entries(adapter.tmpEnv?.(sessionTmpDir) || {})`.
-  - On `startIn` error/cancellation (`machine/service.js:1009-1015`), check `const live = this.liveTmux()`; only if `live !== null && !live.has(name) && !live.has(name.replace(/[.:]/g, '_'))`, call `this.tmpCleanup.removeSessionDir(name)`.
-- **Session stop & fatal stop:**
-  - Helper `isTmuxDead(live, name)`: returns `live !== null && !live.has(name) && !live.has(name.replace(/[.:]/g, '_'))`.
-  - In `stop(name)` (`machine/service.js:1715-1740`): after `tmux kill-session`, check `this.isTmuxDead(this.liveTmux(), name)`; only when `true`, call `this.tmpCleanup.removeSessionDir(name)`. (If `tmux` is unreachable or the session is still live, preserve the temp dir for the periodic sweeper.)
-  - In `stopFatal(session)` (`machine/service.js:1322-1343`): normalize the name check (`if (!this.isTmuxDead(live, session.name)) return { pending: true, end_reason: session.end_reason };`); after marking `stopped`, call `this.tmpCleanup.removeSessionDir(session.name)`.
+  - On `startIn` error/cancellation (`machine/service.js:1009-1015`), `stop(name)` (`machine/service.js:1715-1740`), and `stopFatal(session)` (`machine/service.js:1322-1343`):
+    - Helper `isTmuxDead(live, name)`: returns `live !== null && !live.has(name) && !live.has(name.replace(/[.:]/g, '_'))`.
+    - In `stopFatal(session)`: normalize the name check (`if (!this.isTmuxDead(live, session.name)) return { pending: true, end_reason: session.end_reason };`).
+    - Helper `scheduleSessionTmpCleanup(name)`: schedules a single `.unref()`'d timer per `sessionDirKey(name)` (tracked in `this.tmpPendingTimers` and cleared on server close) after `this.tmpCleanup.managedGraceMs` (default 60 s — safely longer than `full-run.sh`'s 45 s teardown trap). When it fires, checks `!this.startingNames.has(name) && this.isTmuxDead(this.liveTmux(), name)` before calling `this.tmpCleanup.removeSessionDir(name)`. (If tmux is unreachable, the session restarted, or a test run is still live, it preserves the dir for the periodic sweeper.)
 - **Startup & periodic sweep:**
   - Add `sweepTmp()` on `MachineService`: guarded by `this.tmpSweeping`; passes `{ liveTmux: this.liveTmux(), startingNames: new Set(this.startingNames.keys()) }` to `this.tmpCleanup.sweep(...)` inside `try/catch`.
   - Call `this.sweepTmp()` in `init()` after `recoverFromTmux()`.
-  - Register `this.tmpCleanupTimer = setInterval(() => this.sweepTmp(), parsePositiveMs(options.tmpSweepMs ?? process.env.WHEELCHAIR_TMP_SWEEP_MS, 900_000))` and `.unref()`.
-  - Clear `this.tmpCleanupTimer` in `this.server.once('close', ...)` (`machine/service.js:3086`).
+  - Register `this.tmpCleanupTimer = setInterval(() => this.sweepTmp(), parsePositiveMs(options.tmpSweepMs ?? process.env.WHEELCHAIR_TMP_SWEEP_MS, 900_000, 2_147_483_647))` and `.unref()`.
+  - Clear `this.tmpCleanupTimer` and all `this.tmpPendingTimers` in `this.server.once('close', ...)` (`machine/service.js:3086`).
 
 ---
 
@@ -195,8 +199,9 @@ Used by Scope C (`claudeRoot`):
   - If verification or registration fails (e.g. symlink or foreign-owned path), fall back safely to `workers = 2` instead of throwing out of `decide()`.
 - Export `workersDir` alongside existing exports.
 
-#### macOS Unix socket path length (`machine/test/pane-target.test.js`)
-- Update `machine/test/pane-target.test.js` to use `const root = makeTempSync('p-'), socket = path.join(root, 't.sock');` (saving 13 bytes) so tmux socket paths stay well under macOS's 104-byte `sun_path` limit when `TMPDIR` is `/tmp/wc-tmp-<uid>/<session-name>`.
+#### Tracked process-group liveness (`test-support/run-dir.js`)
+- In `trackChild(child, { group = false })` (`test-support/run-dir.js:165`): on `child.once('exit')`, if `group && process.platform !== 'win32'` and the process group `-child.pid` is still alive (`alive(-child.pid)`), retain the record in `children` / `owner.json` so both `hasLiveTestRun()` and `sweepRun()` see surviving grandchildren until the group exits or `cleanupNow()` kills `-child.pid`.
+- In `sweepRun(target)` (`test-support/run-dir.js:90-99`): when `child.group && process.platform !== 'win32'`, check `alive(-child.pid)` in addition to `alive(child.pid)` before skipping a dead leader, and wait for `-child.pid` to stop after `kill(child)`.
 
 ---
 
@@ -234,29 +239,29 @@ Used by Scope C (`claudeRoot`):
 
 Targeted unit and integration tests (all test temp folders allocated via `test-support/run-dir.js`, never touching real `/tmp`):
 
-1. `node --test machine/test/tmp-cleanup.test.js` — new unit & service-integration tests covering:
-   - `parsePositiveMs` rejecting `NaN`, `0`, `0.5` (positive fraction < 1 ms), negative, `Infinity`, and non-numeric strings (verifying invalid `WHEELCHAIR_TMP_STALE_MS` falls back to 24 h and never admits fresh entries).
-   - `ensureSessionDir` / `removeSessionDir` (creation, mode `0o700`, invalid names, symlink/wrong-UID refusal).
+1. `node --test machine/test/tmp-cleanup.test.js` — new unit & service-integration tests (all temp dirs allocated via `test-support/run-dir.js`, never writing into the real `/tmp/wc-<uid>` managed root) covering:
+   - `parsePositiveMs` rejecting `NaN`, `0`, `0.5`, negative, `Infinity`, and non-numeric strings, and capping values above `2_147_483_647` when `max` is supplied.
+   - `ensureSessionDir` / `removeSessionDir` (creation, mode `0o700`, 12-hex hashed directory keys including session names with `/` such as `wc-agy/worker`, invalid names, symlink/wrong-UID refusal, and verifying `<tmpRoot>/wc-<uid>/<12-hex>` keeps all Unix socket paths well below macOS's 104-byte limit).
    - `hasLiveTestRun` with real `test-support/run-dir.js` records: both top-level and nested custom bases (`runDir(nestedBase)`), live owner PID, and dead owner / dead group leader with a live grandchild in a `trackChild(..., { group: true })` process group.
-   - `safeRemoveTree`: removes owned read-only (`0o500`) directories containing read-only (`0o400`) files; preserves nested symlinks (Scopes B/C) and foreign-owned files (verified UID check) and never follows symlinks.
-   - Scope A: removes dead managed session dirs older than grace period (including deep/large trees > 6 levels / > 2000 entries); keeps live tmux sessions (including `.`/`:` -> `_` normalized names), `startingNames` (`Map` keys), and fresh dirs; leaves live session dirs and all files inside them completely untouched (even files > 24 h); aborts completely when `liveTmux === null`.
-   - Scope B: removes stale (> 24 h) `wc-*`, `<proj>-verifier*`, and `playwright*` dirs; keeps live `wc-*` prefix matches, recent (< 24 h) dirs, dirs with recently modified deep child files (depth > 1), symlinks, configured `WHEELCHAIR_FULL_RUN_LOCK` / `WHEELCHAIR_BROWSER_WORKERS_DIR` paths **and their ancestor directories** (e.g. `/tmp/wc-coordination/full-run.lock`), `.lock` files, default coordination names, `wheelchair-test-run-*`, and unrelated dirs; covers `extraStrayRoots`.
+   - `safeRemoveTree`: removes owned read-only (`0o500`) directories containing read-only (`0o400`) files; preserves nested symlinks (Scopes B/C), nested `.lock` files (`skipLocks: true`), and foreign-owned files (verified UID check) and never follows symlinks.
+   - Scope A: removes dead managed session dirs older than grace period (including deep/large trees > 6 levels / > 2000 entries); keeps live tmux sessions (including `.`/`:` -> `_` normalized names and `/` names), `startingNames` (`Map` keys), and fresh dirs; leaves live session dirs and general files untouched while pruning stale (> 24 h) files inside `<liveSessionDir>/claude-tmp/`; aborts completely when `liveTmux === null`.
+   - Scope B: removes stale (> 24 h) `wc-*`, `<proj>-verifier*`, and `playwright*` dirs (including deep abandoned > 24 h legacy verifier clones > 6 levels / > 2000 entries when no live test run exists); keeps live `wc-*` prefix matches, recent (< 24 h) dirs, dirs with recently modified deep child files (depth > 1), symlinks, configured `WHEELCHAIR_FULL_RUN_LOCK` / `WHEELCHAIR_BROWSER_WORKERS_DIR` paths **and their ancestor directories** (with canonicalized `/tmp` vs `/private/tmp` matching), top-level and nested `.lock` files, default coordination names, `wheelchair-test-run-*`, and unrelated dirs; covers `extraStrayRoots`.
    - Scope C: recursively removes stale (> 24 h) regular files and confirmed-empty stale subdirs inside `claude-<uid>/`, preserves recent files, preserves nonempty dirs at max depth, preserves `claude-<uid>` itself, skips symlinks.
-   - `MachineService` integration: isolated `stateDir` defaults `tmpRoot` to `<stateDir>/tmp` even when ambient `process.env.WHEELCHAIR_TMP_ROOT` is set (never sweeping host `/tmp`); Claude launch sets `TMPDIR` and `CLAUDE_CODE_TMPDIR` via `adapter.tmpEnv`; Codex/other launches set `TMPDIR` without `CLAUDE_CODE_TMPDIR`; slow launch holding `startingNames` beyond grace period is protected; `stop()` and `stopFatal()` check normalized `liveTmux()` before removing session temp dir and preserve it when `liveTmux() === null`; `init()` runs startup sweep; `tmpCleanupTimer` clears cleanly on server close.
-   - Codex sandbox compatibility: unit-checks that `connectors/codex/machine.js` grants `/tmp` write access and real-service `sessionTmpDir` lives inside `/tmp`; when `codex` is installed and signed in, runs a sandboxed Codex write to a temp file inside `/tmp/wc-tmp-<uid>/<test-session>` (cleaned up in `finally`, skipping cleanly when Codex is unavailable).
-   - Rendered verifier prompt check: renders a verifier prompt via `viewer/app/prompt.js` and asserts it includes `${TMPDIR:-/tmp}/wc-scratch-` and retains comparison-clone and isolated-server instructions.
-2. `bash machine/test/run.sh machine/test/tmp-cleanup.test.js machine/test/service.test.js machine/test/name-guard.test.js machine/test/connectors-contract.test.js`
-3. `TMPDIR=/tmp/wc-tmp-100000/wc-94ea48bd3e2a-verifier-2 node --test machine/test/pane-target.test.js` (with the directory created and removed around the test; confirms Unix socket path stays within macOS's 104-byte limit under a production-shaped `TMPDIR`).
-4. `node --test test-support/test/browser-workers.test.js` — including tests confirming `decide()` uses per-user shared dir on POSIX even when `TMPDIR` varies, respects `WHEELCHAIR_BROWSER_WORKERS_DIR`, and falls back to 2 workers on an unsafe/symlinked dir.
-5. `node --test test-support/test/run-dir.test.js`
-6. `node --test machine/test/folder-tools-codex-sandbox.test.js` (verifies keyed folder-tool sandbox boundaries against real Codex when installed, skips otherwise).
+   - `MachineService` integration: isolated `stateDir` defaults `tmpRoot` to `<stateDir>/tmp` even when ambient `process.env.WHEELCHAIR_TMP_ROOT` is set (never sweeping host `/tmp`); Claude launch sets `TMPDIR` and `CLAUDE_CODE_TMPDIR=<sessionDir>/claude-tmp` via `adapter.tmpEnv`; Codex/other launches set `TMPDIR` without `CLAUDE_CODE_TMPDIR`; slow launch holding `startingNames` beyond grace period is protected; `stop()` and `stopFatal()` defer cleanup via `scheduleSessionTmpCleanup` (respecting `managedGraceMs`), check normalized `liveTmux()`, and preserve the dir when `liveTmux() === null`; `init()` runs startup sweep; `tmpCleanupTimer` and pending stop timers clear cleanly on server close.
+   - Codex ordinary `workspace-write` launch compatibility: unit-checks `connectors/codex/machine.js:command()` (`-s workspace-write`) and real-service `sessionTmpDir` under `/tmp`; when `codex` is installed and signed in, runs `codex sandbox -c sandbox_mode="workspace-write"` writing a temp file inside a unique `runDir('/tmp')` directory (outside `/tmp/wc-<uid>`, cleaned up automatically on exit; skips cleanly when Codex is unavailable).
+   - Rendered verifier prompt check: launches/renders a verifier start prompt through `MachineService` (`machine/service.js:221,959`) and asserts the written prompt file includes `${TMPDIR:-/tmp}/wc-scratch-` and retains comparison-clone and isolated-server instructions.
+2. `bash machine/test/run.sh machine/test/tmp-cleanup.test.js machine/test/service.test.js machine/test/name-guard.test.js machine/test/connectors-contract.test.js machine/test/pane-target.test.js machine/test/pi-login.test.js machine/test/code-submit.test.js machine/test/sudo.test.js`
+3. `node --test test-support/test/browser-workers.test.js` — including tests confirming `decide()` uses per-user shared dir on POSIX even when `TMPDIR` varies, respects `WHEELCHAIR_BROWSER_WORKERS_DIR`, and falls back to 2 workers on an unsafe/symlinked dir.
+4. `node --test test-support/test/run-dir.test.js` — including a new test confirming `trackChild(..., { group: true })` retains the group record while a grandchild survives after the leader exits.
+5. `node --test machine/test/folder-tools-codex-sandbox.test.js` (verifies keyed folder-tool sandbox boundaries against real Codex when installed, skips otherwise).
 
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | Sweeping files > 24 h old inside `/tmp/claude-<uid>` and stray > 24 h `wc-*` / `*-verifier*` / `playwright*` dirs in `/tmp` relies on mtime (not open-fd inspection) for non-wheelchair manual runs. | Collin explicitly chose 24 h mtime sweeping (Decision #2) because `/tmp/claude-1000` (3.2 GB) and stray verifier/Playwright dirs filled hearth's `/tmp`; 24 h recursive mtime + live-session prefix guard is the agreed balance, and Scope C never deletes `/tmp/claude-<uid>` itself or nonempty dirs at max depth. | review-round-1 |
-| A detached non-test child process (such as a stray Playwright browser launched outside `run-dir.js`) surviving `tmux kill-session` after `stop()` could still hold open file descriptors while its dead session dir is removed. | On POSIX, unlinking preserves open fds until the process exits; any `ENOTEMPTY` race is logged and retried by the 15-minute sweeper after the 60 s grace period, and `run-dir.js` test processes are explicitly guarded via `owner.json` PID checks. | review-round-1 |
+| A detached non-test child process (such as a stray Playwright browser launched outside `run-dir.js`) surviving `tmux kill-session` after `stop()` could still hold open file descriptors while its dead session dir is removed. | On POSIX, unlinking preserves open fds until the process exits; stop-time removal is deferred by 60 s (`managedGraceMs`), any `ENOTEMPTY` race is logged and retried by the 15-minute sweeper, and `run-dir.js` test processes are explicitly guarded via `owner.json` PID/group checks. | review-round-1 |
+| Ancestor symlinks above a configured `tmpRoot` are not rejected (`lstatSync` checks `managedRoot`, `claudeRoot`, and swept entries rather than every ancestor of `tmpRoot`). | Rare path: on macOS `/tmp` itself is legitimately a symlink to `/private/tmp`, so rejecting symlinked ancestors of `tmpRoot` would break macOS; `managedRoot`, `claudeRoot`, and every swept entry are validated with `lstatSync` + UID ownership. | review-round-3 |
 
 ## Check Once Built
 
@@ -322,7 +327,7 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 
 ### Round 3 — 2026-12-04
 
-**Lanes:** pending start.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 2:**
 - Removed live-session `pruneStaleFiles` from Scope A (Decision #10) so live managed session dirs are never touched; kept `pruneStaleFiles` strictly for Scope C (`claude-<uid>`).
@@ -332,6 +337,32 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 - Extended Scope B protection to ancestor directories of `protectedPaths` and regular `.lock` files.
 - Fixed `tmpRoot` precedence so isolated `stateDir` ignores ambient `WHEELCHAIR_TMP_ROOT` unless `options.tmpRoot` is explicitly passed.
 - Added owned-directory `chmodSync(..., mode | 0o700)` inside `safeRemoveTree` after `lstatSync` + UID checks; fixed `parsePositiveMs` to reject `< 1` fractions like `0.5`; added `docs/guide/machines.md` & `docs/guide/README.md` updates, Codex sandbox `/tmp/wc-tmp-<uid>` write test, and rendered verifier prompt check.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | Long-running live Claude sessions writing to `CLAUDE_CODE_TMPDIR` inside the session dir have no > 24 h sweep once live-session pruning was removed. | upheld | Pointed `CLAUDE_CODE_TMPDIR` at `<sessionDir>/claude-tmp` (Decision #12) and scoped live-session `pruneStaleFiles` (> 24 h) strictly to `<sessionDir>/claude-tmp/`, leaving all other live-session files untouched. |
+| intent | minor | Two validation steps wrote into the real `/tmp/wc-tmp-<uid>` managed root instead of isolated `run-dir.js` folders. | upheld | Allocated all validation temp dirs via `test-support/run-dir.js` outside the real managed root. |
+| mechanics | blocking | Three other Unix socket tests (`pi-login.test.js`, `code-submit.test.js`, `sudo.test.js`) still exceed macOS's 104-byte `sun_path` limit under `/tmp/wc-tmp-<uid>/<session-name>`. | upheld | Replaced long session-name path with short 12-hex hashed key `<tmpRoot>/wc-<uid>/<12-hex>` (Decision #12, <= 26 bytes), keeping all Unix socket fixtures well under 104 bytes without modifying test files. |
+| mechanics | blocking | `test-support/run-dir.js:trackChild()` deletes a process-group record when its leader exits even if grandchildren survive. | upheld | Updated Spec §4 to retain `group: true` records in `run-dir.js` while `-child.pid` is alive and check `-child.pid` in `sweepRun()`. |
+| mechanics | blocking | Synchronous `removeSessionDir()` on `stop()` can race with `full-run.sh`'s 45 s teardown of plain-`mktemp` suites. | upheld | Replaced synchronous stop-time deletion with `scheduleSessionTmpCleanup()` deferred by `managedGraceMs` (60 s, Decision #12). |
+| mechanics | blocking | Scope B `.lock` exemption only checked top-level files and lexical `protectedPaths` missed `/tmp` vs `/private/tmp` aliases on macOS. | upheld | Added `skipLocks: true` at every depth in `safeRemoveTree` for Scope B and canonicalized `protectedPaths` / candidates via `realpathSync`. |
+| mechanics | blocking | Validation referenced non-existent `viewer/app/prompt.js` instead of `MachineService` start-prompt rendering (`machine/service.js:221,959`). | upheld | Updated validation to render the verifier start prompt via `MachineService` and assert the written prompt file contents. |
+| mechanics | blocking | Rare path: checking only the final directory with `lstatSync` leaves symlinked ancestors of `tmpRoot` unchecked. | accepted-risk | Rare path per `realism.md` (and on macOS `/tmp` is legitimately a symlink to `/private/tmp`); recorded in Accepted Risks. |
+| mechanics | major | Session name validator rejected `/` names such as `wc-agy/worker` that `safeName` accepts. | upheld | Resolved by Decision #12: `sessionDirKey` accepts all `safeName` values and hashes them to 12 hex chars. |
+| mechanics | major | Scope B's 6-level / 2,000-entry `now()` bailout left abandoned deep legacy verifier clones in `/tmp` permanently unswept. | upheld | Updated Scope B `newestMtimeMs` to return max visited mtime (not `now()`) on cap/depth when all visited entries and root stat are > `staleMs`, combined with `!hasLiveTestRun`. |
+| mechanics | major | Codex write test needs to exercise ordinary `command()` (`-s workspace-write`) policy, not only `sandboxWrapTool`. | upheld | Updated validation in `tmp-cleanup.test.js` to test `codex sandbox -c sandbox_mode="workspace-write"` with injected `TMPDIR`. |
+| mechanics | major | Validation used a fixed path and real managed root that could collide or be swept by the running service. | upheld | Same fix as intent #2: unique `run-dir.js` temp dirs outside the managed root. |
+| mechanics | minor | `parsePositiveMs` allowed sweep intervals > `2_147_483_647` ms, overflowing Node's `setInterval` to 1 ms. | upheld | Added `max` cap parameter to `parsePositiveMs` and capped `tmpSweepMs` and `managedGraceMs` at `2_147_483_647`. |
+
+### Round 4 — 2026-12-04
+
+**Lanes:** pending user budget decision.
+
+**Changed since Round 3:**
+- Switched managed session directory layout to `<tmpRoot>/wc-<uid>/<12-hex>` (Decision #12), keeping all macOS Unix socket paths well under 104 bytes and supporting `/` in session names (`wc-agy/worker`).
+- Pointed Claude's `CLAUDE_CODE_TMPDIR` at `<sessionDir>/claude-tmp` and scoped live-session 24 h pruning strictly to `<sessionDir>/claude-tmp/`.
+- Deferred stop-time cleanup by `managedGraceMs` (60 s) via `scheduleSessionTmpCleanup()` so `full-run.sh` teardown (up to 45 s) cannot race with deletion.
+- Added `run-dir.js` process-group retention on leader exit, recursive `skipLocks: true` + `realpathSync` canonicalization in Scope B, Scope B deep-clone stale eligibility, `max` timer cap in `parsePositiveMs`, and isolated `run-dir.js` fixtures for Codex `workspace-write` and `MachineService` prompt rendering checks.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -352,3 +383,4 @@ Targeted unit and integration tests (all test temp folders allocated via `test-s
 - 2026-12-04: Q1 and Q2 settled by user; Spec completed and status set to `ready-for-review`.
 - 2026-12-04: Round 1 triaged (18 findings upheld and resolved in Spec); starting Round 2.
 - 2026-12-04: Round 2 triaged (13 findings upheld and resolved in Spec); starting Round 3.
+- 2026-12-04: Round 3 triaged (12 findings upheld and resolved in Spec, 1 rare-path accepted risk); 3-round review budget reached, posting `needs` card for Collin.
