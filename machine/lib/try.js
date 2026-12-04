@@ -377,9 +377,9 @@ class TryService {
         const prevKept = [...(record.kept || [])].reverse().find(e => !e.old_identity && e.ref?.startsWith('refs/wheelchair/backup/'));
         let keptEntry = null;
         if (prevKept) {
-          const prevTree = (await this.git(folder, ['rev-parse', '--verify', '--quiet', `${prevKept.ref}^{tree}`])).stdout.trim();
-          const prevIndex = (await this.git(folder, ['rev-parse', '--verify', '--quiet', `${prevKept.ref}^2^{tree}`])).stdout.trim();
-          if (prevTree === tree && prevIndex === indexTree) keptEntry = prevKept;
+          const [prevBase, prevTree, prevIndex] = await Promise.all(['^1', '^{tree}', '^2^{tree}'].map(s => this.git(folder, ['rev-parse', '--verify', '--quiet', `${prevKept.ref}${s}`]).then(r => r.stdout.trim())));
+          if (prevBase === expectedHead.sha && prevTree === tree && prevIndex === indexTree)
+            keptEntry = prevKept;
         }
         if (!keptEntry) {
           const ref = `refs/wheelchair/backup/${this.hash(folder).slice(0, 16)}/${crypto.randomBytes(4).toString('hex')}`;
@@ -661,13 +661,15 @@ class TryService {
     ]);
     const targetTimedOut = targetRes.error?.code === 'ETIMEDOUT', target = targetRes.status === 0 ? targetRes.stdout.trim() : null;
     // Nothing new: the thread's branch is already contained in what the folder shows (a thread with no commits of its own yet).
-    const nothingNew = !!target && !!head?.sha && remaining() >= 500 && (await this.git(folder, ['merge-base', '--is-ancestor', target, head.sha], remaining())).status === 0;
+    const ancestryRes = !!target && !!head?.sha ? await this.git(folder, ['merge-base', '--is-ancestor', target, head.sha], remaining()) : null;
+    const ancestryTimedOut = ancestryRes?.error?.code === 'ETIMEDOUT', nothingNew = ancestryRes?.status === 0;
     const busy = !!orphan || lock.held || generation !== lock.generation;
     const mismatch = (record.active || record.pending) && !identity?.timedOut && !this.sameIdentity(record.identity, identity);
+    const timedOut = refused === 'Git did not answer in time. Try again.' || targetTimedOut || ancestryTimedOut;
     let state = 'none';
     if (mismatch) state = 'mismatch';
     else if (busy) state = 'busy';
-    else if (!head || refused === 'Git did not answer in time. Try again.' || targetTimedOut) state = 'error';
+    else if (!head || timedOut) state = 'error';
     else if (record.pending && ![record.pending.from, record.pending.mid, record.pending.to].some(point => this.sameHead(head, point))) state = 'unexpected';
     else if (record.pending?.half) state = 'half';
     else if (record.pending) state = 'interrupted';
@@ -679,7 +681,7 @@ class TryService {
     const files = pending?.files || [];
     return { version: record.version, state, head: head ? { branch: head.branch ? head.branch.replace(/^refs\/heads\//, '') : null, sha: head.sha } : null, active_thread_id: record.active?.thread_id || null, active_commit: record.active?.commit || null,
       target_available: !!target, nothing_new: nothingNew, newest: state === 'trying-this' && !!target && target !== record.active.commit,
-      refused: !head && state === 'error' ? 'Git could not read the current commit.' : (targetTimedOut && !refused ? 'Git did not answer in time. Try again.' : refused), unrecoverable: !!record.pending?.unrecoverable, earlier_branch: earlier ? (earlier.branch ? earlier.branch.replace(/^refs\/heads\//, '') : earlier.sha.slice(0, 7)) : null,
+      refused: !head && state === 'error' ? 'Git could not read the current commit.' : (timedOut && !refused ? 'Git did not answer in time. Try again.' : refused), unrecoverable: !!record.pending?.unrecoverable, earlier_branch: earlier ? (earlier.branch ? earlier.branch.replace(/^refs\/heads\//, '') : earlier.sha.slice(0, 7)) : null,
       files: files.slice(0, 50), files_count: pending ? (pending.files_count ?? files.length) : 0,
       index_lock: busy ? null : indexLock, last: record.last || null, kept };
   }

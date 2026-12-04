@@ -871,13 +871,26 @@ test('Finish reuses an identical backup pin instead of creating a duplicate', as
   assert.equal(second.backedUp?.ref, first.backedUp.ref);
   assert.equal(record.kept.filter(e => e.ref === first.backedUp.ref).length, 1);
   assert.equal(record.kept.length, 1);
+  // Different base HEAD with identical worktree+index must create a distinct backup ref
+  f.git('commit', '--allow-empty', '-m', 'second base');
+  const head2 = await f.instance.head(f.repo);
+  fs.writeFileSync(path.join(f.repo, 'dirty.txt'), 'same-content\n');
+  const third = await f.instance.backupAndClear(f.repo, record, f.request.thread_id, new Set(), 'third backup', head2);
+  assert.notEqual(third.backedUp?.ref, first.backedUp.ref);
+  assert.equal(record.kept.length, 2);
 });
-test('Status reports a timed-out target lookup as an error instead of absent', async () => {
+test('Status reports a timed-out target lookup or ancestry check as an error', async () => {
   const f = await tryFixture(); const git = f.instance.git.bind(f.instance);
   f.instance.git = (folder, args, timeout) => args[0] === 'rev-parse' && String(args[3] || '').includes('refs/heads/wc/')
     ? Promise.resolve({ status: 1, stdout: '', stderr: '', error: Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }) })
     : git(folder, args, timeout);
-  const status = await f.instance.handle({ ...f.request, action: 'status' });
+  let status = await f.instance.handle({ ...f.request, action: 'status' });
+  assert.equal(status.state, 'error');
+  assert.equal(status.refused, 'Git did not answer in time. Try again.');
+  f.instance.git = (folder, args, timeout) => args[0] === 'merge-base' && args[1] === '--is-ancestor'
+    ? Promise.resolve({ status: 1, stdout: '', stderr: '', error: Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }) })
+    : git(folder, args, timeout);
+  status = await f.instance.handle({ ...f.request, action: 'status' });
   assert.equal(status.state, 'error');
   assert.equal(status.refused, 'Git did not answer in time. Try again.');
 });
