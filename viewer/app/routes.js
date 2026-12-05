@@ -41,7 +41,7 @@ function send(response, status, body) {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
   });
-  response.end(JSON.stringify(body, (key, value) => ['_assistant_notices', '_assistant_notice_episodes'].includes(key) || value?.source === 'consultation' ? undefined : Array.isArray(value) ? value.filter(entry => entry?.source !== 'consultation') : value));
+  response.end(JSON.stringify(body, (key, value) => ['_assistant_notices', '_assistant_notice_episodes', '_completion_evidence', '_completion_pending'].includes(key) || value?.source === 'consultation' ? undefined : Array.isArray(value) ? value.filter(entry => entry?.source !== 'consultation') : value));
 }
 
 async function handle(hub, request, response, url, machineAuthenticated) {
@@ -951,6 +951,8 @@ async function listThreads(hub, lean = true, options = {}) {
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
       delete thread._planStatus;
       delete thread._assistant_notices;
+      delete thread._completion_evidence;
+      delete thread._completion_pending;
       delete thread._assistant_notice_episodes;
       if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: require('./packages.js').itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
@@ -1209,7 +1211,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (request.method === 'POST' && bits[2] === 'open') {
     if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
     const result = await hub.openStub(id, { start_now: body?.start_now });
-    const clean = ({ _assistant_notices, _assistant_notice_episodes, ...thread }) => ({ ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), sessions: thread.sessions.map(publicSession) });
+    const clean = ({ _assistant_notices, _assistant_notice_episodes, _completion_evidence, _completion_pending, ...thread }) => ({ ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), sessions: thread.sessions.map(publicSession) });
     return send(response, 200, result.waiting ? { ...result, thread: clean(result.thread) } : clean(result));
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'undo-handoff') return send(response, 200, await hub.undoHandoff(id));

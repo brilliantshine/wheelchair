@@ -1,7 +1,8 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
-const { collectNeeds, doneBoundary } = require('./status.js');
+const { collectNeeds, doneBoundary, activeProgress, progressStage, activePostVerify } = require('./status.js');
+const completion = require('./completion-merges.js');
 
 const reasons = {
   startup_stuck: 'Session stuck at startup', permission_prompt: 'Permission needed',
@@ -29,7 +30,26 @@ function derive(before, after, enabled, now) {
   if (before && !after.assistant && !after.project_lead && !after.archived && !after.handed_off && !old.handed_off && !old.handoff_op && !after.handoff_op && !(after.stub && !(after.sessions || []).length)) {
     const priorCards = new Set((old.cards || []).map(c => c.id));
     const done = !after.package && doneBoundary(after)?.card;
-    if (done?.id && !priorCards.has(done.id)) add(`done:${done.id}`, 'Lead posted Done');
+    const current = completion.canonical(after);
+    const mergeText = (snapshot, earlier) => {
+      const refs = snapshot.prs.map(p => p.pr_url.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/)).filter(Boolean).map(m => `${m[1]}#${m[2]}`).join(', ');
+      const base = snapshot.prs.length > 1 ? 'Pull requests merged' : 'Pull request merged';
+      if (!earlier) return base;
+      const progress = activeProgress(after);
+      const running = activePostVerify(after);
+      const stage = running ? 'Verifying' : progressStage(progress)?.label || (current ? 'Done' : null);
+      return `${base} for earlier work${refs ? ` (${refs})` : ''}${stage ? ` · ${stage} now` : ''}`;
+    };
+    for (const [identity, evidence] of Object.entries(after._completion_evidence || {})) {
+      const beforeEvidence = old._completion_evidence?.[identity];
+      if (!evidence.merged || beforeEvidence?.merged || evidence.historical) continue;
+      if (current?.identity === identity && done?.id && !priorCards.has(done.id)) continue;
+      add(`merge:${identity}`, mergeText(evidence.snapshot, current?.identity !== identity || Boolean(activeProgress(after))));
+    }
+    if (done?.id && !priorCards.has(done.id)) {
+      if (current && completion.isMerged(after, current)) add(`merge:${current.identity}`, mergeText(current, false));
+      else add(`done:${done.id}`, 'Lead posted Done');
+    }
     const previousNeeds = new Set(collectNeeds(old).map(n => n.card_id));
     const newNeeds = collectNeeds(after).filter(n => n.card_id && !previousNeeds.has(n.card_id));
     const unique = newNeeds.filter(n => {
