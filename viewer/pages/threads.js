@@ -138,7 +138,7 @@
   function packageItemStatus(item, member) {
     if (item.state === 'away') return 'On another machine';
     if (item.state === 'merged') {
-      const newerStage = member && !member.archived && member.status?.done && ['building', 'review', 'verifying', 'verified'].includes(member.status?.key);
+      const newerStage = item.owned && member && !member.archived && member.status?.done && ['building', 'review', 'verifying', 'verified'].includes(member.status?.key);
       if (!newerStage) return 'Merged';
     }
     if (item.state === 'archived') return 'Archived';
