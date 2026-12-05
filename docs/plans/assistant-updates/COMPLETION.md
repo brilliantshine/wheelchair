@@ -33,9 +33,9 @@ verified-by:
 | Full chat and popup notice display, safe links, visibility-based unread IDs | this run | `viewer/pages/nav.js:18`, `viewer/pages/thread.js:2499`, `viewer/pages/assistant-popup.js:204` | T3 Chromium and Firefox coverage of both chat views |
 | Exact project and machine lookup, available existing lead and rollout capability | this run | `viewer/app/project-lead.js:60`, `viewer/app/project-lead.js:71`, `machine/service.js:1037` | T7 identity and eligibility fixtures and T2 launch fixtures |
 | Assistant consultation-first and project scope, information-only replies | this run | `protocol/app/assistant.md:102`, `protocol/app/project-lead.md:97` | T2 protocol assertions and T4 scoped reply integration |
-| Authenticated CLI, exact matched secret identity and session/request correlation | this run | `viewer/app/wc.js:140`, `viewer/app/machine-client.js:244`, `viewer/app/consultation.js:97` | T2 CLI/relay fixtures, T7 machine matching and T4 route tests |
-| One bounded waiter and queue admission; expiry, retry and skip invalid entries | this run | `viewer/app/consultation.js:44`, `viewer/app/consultation.js:55`, `viewer/app/sessions.js:634` | T4 deadline and queue-head fixtures |
-| Cancellation at opt-out, project access revocation and target end; final HTTP serialization | this run | `viewer/app/consultation.js:25`, `viewer/app/consultation.js:29`, `viewer/app/consultation.js:125` | T4 opt-out, project revocation, delivery race and target-end fixtures |
+| Authenticated CLI, exact matched secret identity and session/request correlation | this run | `viewer/app/wc.js:140`, `viewer/app/machine-client.js:244`, `viewer/app/consultation.js:103` | T2 CLI/relay fixtures, T7 machine matching and T4 route tests |
+| One bounded waiter and queue admission; expiry, retry and skip invalid entries | this run | `viewer/app/consultation.js:50`, `viewer/app/consultation.js:61`, `viewer/app/sessions.js:634` | T4 deadline and queue-head fixtures |
+| Cancellation at opt-out, project access revocation and target end; final HTTP serialization | this run | `viewer/app/consultation.js:25`, `viewer/app/consultation.js:35`, `viewer/app/consultation.js:131` | T4 opt-out, project revocation, delivery race and target-end fixtures |
 | Public queue/sent/count filtering, transcript clipping and tool redaction | this run | `viewer/app/sessions.js:223`, `connectors/hub-common.js:84`, `connectors/codex/hub.js:22` | T2 transcript/activity tests and T4 public queue assertions |
 | Private files and marker, neutral activity and normal restart guidance | this run | `protocol/app/assistant.md:107`, `protocol/app/project-lead.md:102`, `machine/lib/steps.js:20` | T2 protocol, machine and connector tests |
 | User guide, index, routers and source citations | this run | `docs/guide/assistant-and-project-lead.md:31`, `viewer/AGENTS.md:44` | T5 heading link and source-reference audit and final remap |
@@ -189,3 +189,7 @@ The verifier checked `96ccbcb31bf2195def962d690c28e3d1ee4eef68`. Both attempt 2 
 ### Attempt 4
 
 The verifier checked `c8a901a60a5813c831c9269d85f51513a28b20b3`. The required notice, browser, consultation and machine targets passed 315, 90, 171 and 157 tests respectively. The usage-limit switch check passed 14 tests, and the exact captured Codex transcript reproduced no consultation disclosure. The adjudicated result has no outstanding normal-use gaps. The artificially delayed local rename was accepted as a rare path.
+
+### Full run on attempt 4
+
+The full run checked `d64a1835bc7530aa88ab78de1ca3477b9b188332`. Five project removal assertions failed due to the new consultation callback. T17 restores the existing removal interface and invalidates only the matching project. The starter reran all 16 removal tests and 15 focused consultation tests successfully. `REMEDIATION-4.md` records the failed full-run commit, rerun command and comparison evidence.

@@ -423,3 +423,6 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 - 2026-12-04 — Choice: T16, fixture: use the captured Codex content-wrapper format, including intervening calls, and independently tag a long uncorrelated result.
 - 2026-12-04 — T16 accepted (band: self): captured-format privacy reproduction and Codex step tests passed.
 - 2026-12-04 — Verification attempt 4: all approved targeted checks and the captured privacy reproduction passed. The remaining finding required delaying an already-started atomic rename across expiry. Accepted as a rare path after confirming the expired entry was private and never submitted.
+- 2026-12-04 — Choice: T17, project removal fixture: check machine/path scoping and cleanup after a later failure together.
+- 2026-12-04 — Choice: T17, pending discovery: retain existing admission checks for requests that have yet to resolve a project.
+- 2026-12-04 — T17 accepted (band: self): the removal path invalidates matching consultations synchronously. All 16 removal tests and 15 focused consultation tests passed.
