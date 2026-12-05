@@ -62,6 +62,32 @@ test('no alternate and other providers retain the limit hold', async () => {
   }
 });
 
+test('a delivery after an expired hold starts a new limit episode', async () => {
+  const c = await fixture('gemini', false);
+  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
+  let thread = await c.hub.thread(c.thread.id);
+  thread.sessions[0].limited_until = new Date(Date.now() - 1000).toISOString();
+  thread.sessions[0].turn_ended = true;
+  await c.hub.save(thread);
+  await sessions.enqueue(c.hub, thread, 'agent', 'ordinary message');
+  thread = await c.hub.thread(c.thread.id);
+  assert.deepEqual(c.submits, ['ordinary message']);
+  assert.equal(thread.sent.at(-1).to, 'agent');
+  assert.ok(Date.parse(thread.sent.at(-1).at) > Date.parse(thread.sessions[0].limited_until));
+  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
+  assert.equal((await c.hub.thread(c.thread.id))._assistant_notices.length, 2);
+});
+
+test('extending an expired hold without delivery stays in the same episode', async () => {
+  const c = await fixture('gemini', false);
+  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
+  const thread = await c.hub.thread(c.thread.id);
+  thread.sessions[0].limited_until = new Date(Date.now() - 1000).toISOString();
+  await c.hub.save(thread);
+  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
+  assert.equal((await c.hub.thread(c.thread.id))._assistant_notices.length, 1);
+});
+
 // Claude limit-hit never reaches report delivery; its worker case covers the switch.
 // The GPT reviewer case exercises report suppression on a limited turn-ended.
 for (const [provider, role] of [['gpt', 'worker'], ['claude', 'worker'], ['gpt', 'reviewer']]) test(`${provider} ${role} does not report a limited turn to its starter`, async () => {
