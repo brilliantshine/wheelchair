@@ -406,9 +406,9 @@ Both reviewers reported no findings.
 
 | T1 | tricky — Store weekly observations and calculate weekly reserve | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-6 | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | done |
 | T2 | tricky — Connect periodic probes and both placement paths | `viewer/app/{usage-poll,hub,sessions,balancer}.js`, `viewer/AGENTS.md`, `viewer/test/{app-balancer,app-switch,app-hub,char-hub-dispatch}.test.js` | Standard / gpt-6.1-terra (high) | wc-fcd4be3c51e4-worker-9 | S4 Node command and focused placement fixture | done |
-| T3 | tricky — Show forecast and weekly usage in Settings and guide | Settings page and two specs, agent models and Settings guides and index | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-8 | Spec browser command | in_progress |
+| T3 | tricky — Show forecast and weekly usage in Settings and guide | Settings page and two specs, agent models and Settings guides and index | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-8 | `npm --prefix viewer run test:browser -- test/app-accounts.spec.js test/app-settings.spec.js` | in_progress |
 
-| T4 | Preserve a known retry floor when another window has an unknown refill | `viewer/app/balancer.js`, `viewer/test/app-balancer.test.js` | Light | — | `node --test viewer/test/app-balancer.test.js` | pending |
+| T4 | tricky — Preserve a known retry floor when another window has an unknown refill | `viewer/app/balancer.js`, `viewer/test/app-balancer.test.js` | Light / gpt-6-luna | wc-fcd4be3c51e4-worker-10 | `node --test viewer/test/app-balancer.test.js` | in_progress |
 
 ## Log
 
