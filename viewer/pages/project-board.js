@@ -212,10 +212,12 @@
           const foot = el('div', 'board-foot'), href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.id);
           const a = el('a', '', 'Open →'); a.href = href; foot.append(a);
           for (const [field, label, options, value] of [['lane', 'Move', lanes, item.lane], ['group', 'Group', [['', 'Ungrouped'], ...data.groups.map(g => [g.id, g.name])], item.group || '']]) {
+            const control = el('div', 'board-select');
             const select = el('select'); select.setAttribute('aria-label', field === 'lane' ? `Move ${item.title} to lane` : `Set group for ${item.title}`);
-            const placeholder = el('option', '', label + ' ▾'); placeholder.value = '__choose'; placeholder.disabled = true; placeholder.selected = true; select.append(placeholder);
+            const placeholder = el('option', '', label); placeholder.value = '__choose'; placeholder.disabled = true; placeholder.selected = true; select.append(placeholder);
             for (const [v, t] of options) { const opt = el('option', '', t); opt.value = v; if (v === value) opt.textContent += ' ✓'; select.append(opt); }
-            select.value = '__choose'; select.disabled = pendingMoves.has(item.id); select.addEventListener('change', () => move(item.id, field, select.value || null, false)); foot.append(select);
+            select.value = '__choose'; select.disabled = pendingMoves.has(item.id); select.addEventListener('change', () => move(item.id, field, select.value || null, false));
+            control.append(select); foot.append(control);
           }
           card.append(foot); content.append(card);
         }
