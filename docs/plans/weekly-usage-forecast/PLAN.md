@@ -225,7 +225,7 @@ Update affected fixtures to use timestamped weekly history. Cover a five-hour bu
 
 ### Round 9 — 2026-12-05
 
-**Lanes:** Starting.
+**Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol), cross-family: no.
 
 **Changed since the last round:** Require some meaningful recent use before a forecast. Accept small forward clock skew using hub receipt. Enforce the deferred switch deadline at first machine acceptance and cover its retry behavior.
 
