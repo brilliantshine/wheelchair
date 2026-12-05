@@ -338,12 +338,15 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | tricky — Record and serve thread notices | Hub-side viewer/app except CLI; seven section 1 Node suites | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker | Section 1 Node command | in_progress |
+| T1 | tricky — Record and serve thread notices | Notice derivation, state/settings, chat, public filtering; assistant, chat and list tests | Standard, GPT gpt-6.1-terra | — | Assistant, chat and list Node tests | pending |
 | T2 | tricky — Consultation CLI, prompts and privacy | viewer/app/wc.js, machine, connectors, role prompts, protocol tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-2 | Section 2 machine command, protocol-rules | in_progress |
 | T3 | tricky — Render notices and track unread rows | viewer/pages, both assistant browser specs, Firefox list | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-3 | Section 1 browser command | in_progress |
 | T4 | tricky — Admit, deliver and cancel consultations | Hub-side viewer/app except CLI, assistant and project-lead tests; after T1 | Standard, resolving | — | Section 2 viewer Node command | pending |
 | T5 | Update the guide and source citations | docs/guide, applicable routers; after code | Standard, resolving | — | Citation comparison and diff check | pending |
+| T6 | tricky — Identify notice-producing events | System-card and waiting-start producers; hub, package, balancer and Done tests | Standard, resolving | — | Hub, package, balancer and Done Node tests | pending |
 
 ## Log
 
 - 2026-12-04. Ready check passed. The hub and thread machine answered, the machine version matched, and the configured Codex login and preflight passed. Build awaits Collin's Start building press.
+
+- 2026-12-04. T1 first attempt reported blocked after confirming the pre-change notice suites (304 passed), with no implementation diff. Split persistence from producer annotations and sent narrower briefs.
