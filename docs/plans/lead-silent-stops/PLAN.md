@@ -391,7 +391,7 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 
 ### Round 18 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent and mechanics (GPT, gpt-6.2-sol). Cross-family: no. Both requests landed on GPT.
 
 **Changed since Round 17:** Persist real-hook completion before unlinking its prepared spool file and require a fresh authenticated machine process-instance check inside the hub thread lock for an uncommitted proposal.
 
