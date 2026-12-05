@@ -834,3 +834,134 @@ test('assistant chat retains notices across hub restart while busy or stopped', 
     assert.equal(chat.items.filter(i => i.type === 'notice').length, 2);
   } finally { await close(c); }
 });
+
+test('sign-in notices: (3) initial vs later diagnosis, (12) assistant restart, (13) opt-out and public payload privacy', async (t) => {
+  const c = await setup();
+  try {
+    const balancer = require('../app/balancer.js');
+    const sessions = require('../app/sessions.js');
+    const threads = require('../app/threads.js');
+    const { Hub } = require('../app/hub.js');
+    const hub = new Hub({ stateDir: c.state });
+    const machines = await hub.machines();
+    const machineKey = Object.keys(machines)[0];
+
+    let mode = 'initial-signin';
+    t.mock.method(balancer, 'choose', async (_hub, _thread, role) => {
+      if (role !== 'lead') return { wait: { provider: null, until: new Date(Date.now() + 60000).toISOString(), reason: 'no account has room' } };
+      if (mode === 'initial-signin' || mode === 'later-signin') {
+        return {
+          wait: { provider: 'claude', until: new Date(Date.now() + 60000).toISOString(), reason: 'no claude account has room' },
+          signIn: { target: { provider: 'claude', account: 'default-claude', machine: machineKey }, disproved: false, signedIn: [] },
+        };
+      }
+      if (mode === 'generic-wait') {
+        return {
+          wait: { provider: 'claude', until: new Date(Date.now() + 60000).toISOString(), reason: 'no claude account has room' },
+          signIn: { target: null, disproved: false, signedIn: [] },
+        };
+      }
+      return {
+        provider: 'claude',
+        account: { id: 'default-claude', provider: 'claude', name: 'default' },
+        slot: 'heavy',
+      };
+    });
+
+    // (13a) Assistant opt-out: assistant off emits no sign-in notice.
+    const optedOut = threads.emptyThread({ project: '/tmp/signin-optout', machine: 'hub' });
+    await hub.save(optedOut);
+    await hub.withThread(optedOut.id, async () => {
+      await sessions.startSession(hub, await hub.thread(optedOut.id), { role: 'lead', brief: '', tier: 'top' });
+    });
+    assert.equal(((await hub.thread(optedOut.id))._assistant_notices || []).length, 0);
+
+    // Turn assistant on.
+    await api(c, '/settings/preferences', { method: 'PUT', body: { assistant: 'on' } });
+    const assistantId = (await api(c, '/assistant')).body.thread;
+
+    // (3a) Initial diagnosis replaces generic waiting notice.
+    const initialThread = threads.emptyThread({ project: '/tmp/signin-initial', machine: 'hub' });
+    await hub.save(initialThread);
+    await hub.withThread(initialThread.id, async () => {
+      await sessions.startSession(hub, await hub.thread(initialThread.id), { role: 'lead', brief: '', tier: 'top' });
+    });
+    const initialNotices = (await hub.thread(initialThread.id))._assistant_notices;
+    assert.equal(initialNotices.length, 1);
+    assert.match(initialNotices[0].text, /Settings → AI providers → Accounts → Sign in/);
+    assert.equal(initialNotices.some(n => n.text === 'Lead is waiting to start'), false);
+
+    // (3b) Later diagnosis on already-waiting thread adds its own notice.
+    mode = 'generic-wait';
+    const laterThread = threads.emptyThread({ project: '/tmp/signin-later', machine: 'hub' });
+    await hub.save(laterThread);
+    await hub.withThread(laterThread.id, async () => {
+      await sessions.startSession(hub, await hub.thread(laterThread.id), { role: 'lead', brief: '', tier: 'top' });
+    });
+    assert.deepEqual((await hub.thread(laterThread.id))._assistant_notices.map(n => n.text), ['Lead is waiting to start']);
+    mode = 'later-signin';
+    await sessions.retryWaiting(hub);
+    const laterNotices = (await hub.thread(laterThread.id))._assistant_notices;
+    assert.equal(laterNotices.length, 2);
+    assert.equal(laterNotices[0].text, 'Lead is waiting to start');
+    assert.match(laterNotices[1].text, /Settings → AI providers → Accounts → Sign in/);
+
+    // (13b) Public payload privacy: waiting_for_sign_in true (including dismissed), private sign_in_request omitted.
+    const cardId = (await hub.thread(initialThread.id)).sessions[0].sign_in_request.card_id;
+    await hub.dismiss(initialThread.id, cardId);
+    const chatRes = (await api(c, `/threads/${initialThread.id}/chat`)).body;
+    assert.equal(chatRes.thread.sessions[0].waiting_for_sign_in, true);
+    assert.equal(Object.hasOwn(chatRes.thread.sessions[0], 'sign_in_request'), false);
+    const listRes = (await api(c, '/threads')).body.threads.find(t => t.id === initialThread.id);
+    assert.equal(listRes.sessions[0].waiting_for_sign_in, true);
+    assert.equal(Object.hasOwn(listRes.sessions[0], 'sign_in_request'), false);
+    const leanRes = (await api(c, '/threads?view=list')).body.threads.find(t => t.id === initialThread.id);
+    assert.equal(Object.hasOwn(leanRes.sessions[0], 'sign_in_request'), false);
+    const agentsRes = (await api(c, '/agents')).body.leads.find(l => l.thread_id === initialThread.id);
+    assert.equal(agentsRes.session.waiting_for_sign_in, true);
+    assert.equal(Object.hasOwn(agentsRes.session, 'sign_in_request'), false);
+
+    // (12) Assistant restart preserves new waiting lead's sign-in request while retracting old cards, and emits no assistant notice.
+    await hub.withThread(assistantId, async () => {
+      const current = await hub.thread(assistantId);
+      for (const s of current.sessions.filter(s => s.live)) {
+        s.live = false; s.status = 'stopped';
+      }
+      current.cards.push({ id: 'old-q', kind: 'question', question: 'Old?', answered: false });
+      await hub.save(current);
+    });
+    mode = 'initial-signin';
+    await hub.restartLead(assistantId);
+    const afterAssistant = await hub.thread(assistantId);
+    assert.equal(afterAssistant.cards.find(x => x.id === 'old-q').retracted_note, 'The assistant restarted');
+    const newAssistantReq = afterAssistant.sessions.at(-1).sign_in_request;
+    assert.ok(newAssistantReq?.card_id);
+    assert.equal(afterAssistant.cards.find(x => x.id === newAssistantReq.card_id).retracted_at, undefined);
+    assert.equal((afterAssistant._assistant_notices || []).length, 0);
+  } finally { await close(c); }
+});
+
+test('sign-in notices: a sign-in card and another needs card in one save get their own notices, once', () => {
+  const { derive } = require('../app/assistant-notices.js');
+  const body = 'Sign in to Claude (work) on hearth in Settings → AI providers → Accounts → Sign in, then this lead starts on its own.';
+  const before = { id: 'thr-1', title: 'T', cards: [], sessions: [] };
+  const after = {
+    id: 'thr-1', title: 'T',
+    cards: [
+      { id: 'c-signin', kind: 'needs', title: 'Sign in to Claude', body, waiting_session: 'lead-1', blocker_type: 'sign_in' },
+      { id: 'c-perm', kind: 'needs', title: 'Permission needed', reason: 'permission_prompt' },
+    ],
+    sessions: [{ name: 'lead-1', role: 'lead', status: 'waiting', waiting_reason: 'no account has room' }],
+  };
+  derive(before, after, true, Date.now());
+  const texts = after._assistant_notices.map((n) => n.text);
+  assert.equal(texts.length, 2);
+  assert.ok(texts.includes(body), 'sign-in notice carries the full card body');
+  assert.ok(texts.includes('Permission needed'), 'other need has its own normal notice');
+  assert.equal(texts.includes('Lead is waiting to start'), false);
+  const first = JSON.stringify(after._assistant_notices);
+  // Retry: the same cards are already stored, so a later save adds nothing.
+  const retry = JSON.parse(JSON.stringify(after));
+  derive(after, retry, true, Date.now() + 1000);
+  assert.equal(JSON.stringify(retry._assistant_notices), first);
+});
