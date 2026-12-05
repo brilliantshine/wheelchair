@@ -406,7 +406,7 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 
 ### Round 19 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent and mechanics (GPT, gpt-6.2-sol). Cross-family: no. Both requests landed on GPT.
 
 **Changed since Round 18:** Send optional recovery proposals separately from the ordinary event spool with a bounded reverse check. Let a real hook disarm an unproposed recovery before preparation. Preserve its matched limit reading with its cursor during real-winner preparation. The user kept the live-only scope.
 
