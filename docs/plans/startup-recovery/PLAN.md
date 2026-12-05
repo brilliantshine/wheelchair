@@ -1,6 +1,6 @@
 ---
 slug: startup-recovery
-status: ready-for-review
+status: approved
 created: 2026-12-05
 ---
 
@@ -44,6 +44,14 @@ None.
 
 ## Spec
 
+```mermaid
+flowchart TD
+  A["A lead is waiting for an account"] --> B{"What do the eligible account checks show?"}
+  B -->|"Confirmed sign-out and an account with room after sign-in"| C["Name the provider, account and machine"]
+  B -->|"Capacity or unclear evidence"| D["Continue the ordinary wait"]
+  C -->|"Evidence changes or the wait ends"| E["Close the sign-in request"]
+```
+
 ### 1. Name the provider, account and machine when sign-out is confirmed
 
 - Reuse the lead’s existing provider order and pin, role tier, configured models, enabled providers, unpaused accounts and canonical target machine. Keep the scheduler’s existing login and capacity inputs. Add a separate, optional explicit login observation to connector status and to the hub’s machine-account cache. Use completed provider-specific evidence, such as a recognized signed-out result or a conclusive missing credentials check. A timeout, failed command without a recognized result, malformed result, legacy response without evidence or retry-local exclusion is unknown. Keep raw probe output out of the request and notice. Retain existing login status fields and their scheduling interpretation.
@@ -51,7 +59,7 @@ None.
 - When no account is selected, offer a sign-in request only if at least one eligible account has an installed, ready tool and all eligible accounts on ready tools are explicitly signed out. A ready account with signed-in or unknown login evidence prevents the inference. Among the confirmed signed-out candidates, use the existing capacity rule as if they had signed in. Choose the first candidate with room in existing provider preference and stable configured account order. If no candidate has room, keep the ordinary wait. Known missing or outdated fallback tools do not veto a ready sign-in path. Use the connector’s completed and successful tool check to establish readiness, and require a recognized unsupported version to classify a tool as outdated. An eligible tool with pending, failed or malformed version evidence remains unknown and blocks the diagnosis until it can be classified. Preserve existing scheduler, launch-gate and Settings warnings about tool readiness. Keep the existing generic wait and provider/model Settings reasons when there is no actionable observation.
 - Reuse the system needs card and the assistant’s existing notice settings and thread link. Name the provider, account and machine in both. Display the same registered machine label as the Accounts row, including for the local service, and keep canonical identity for matching. The needs request belongs to the waiting thread. The assistant notice retains the existing ordinary-thread eligibility rules and excludes Personal assistant and project-lead conversations. Direct users to the existing **Settings → AI providers → Accounts → Sign in** action for the pair. If two accounts under the provider share the same display name, append their existing stable account IDs to the visible Settings names and accessible action labels. Use the same qualified name for the chosen account in the request and notice. Use the existing account row state and sign-in flow. When evidence confirms sign-out for an unseeded account, the existing signed-out row is the action. This release does not create a link that forces login for an account showing signed in. An initial waiting save with the new request gives one specific notice in place of the generic waiting notice. A later sign-out adds one specific notice. While sign-in is the confirmed waiting reason, show “Waiting for sign-in” on the thread in place of the refill estimate, including after dismissal of the request. Restore the normal line when the diagnosis clears or the wait ends. Preserve the other waiting and failed or uncertain notices and the existing handling of Codex preflight refusals.
 
-**Targeted checks:** `node --test viewer/test/app-balancer.test.js viewer/test/app-usage.test.js viewer/test/app-switch.test.js viewer/test/assistant.test.js` and `node --test machine/test/service.test.js machine/test/name-guard.test.js machine/test/kimi.test.js machine/test/pi.test.js`. Cover confirmed sign-out when a ready provider can sign in, distinguish built-in defaults across providers, ready signed-out plus missing fallback, signed-out plus unknown or capacity-blocked ready account, two confirmed signed-out accounts with only one having capacity, pending or failed or malformed tool version checks, a verified outdated fallback, unseeded named accounts, failed inventory, unverified slots, and unknown or legacy probes. Assert existing scheduling and account switching remain compatible.
+**Targeted checks:** `node --test viewer/test/app-balancer.test.js viewer/test/app-usage.test.js viewer/test/app-switch.test.js viewer/test/assistant.test.js` and `node --test machine/test/service.test.js machine/test/name-guard.test.js machine/test/kimi.test.js machine/test/pi.test.js`. Cover confirmed sign-out when a ready provider can sign in, distinguish built-in defaults across providers, ready signed-out plus missing fallback, signed-out plus unknown or capacity-blocked ready account, two confirmed signed-out accounts with only one having capacity, pending, failed and malformed tool version checks, a verified outdated fallback, unseeded named accounts, failed inventory, unverified slots, and unknown or legacy probes. Assert existing scheduling and account switching remain compatible.
 
 ### 2. Keep the request current
 
@@ -221,3 +229,5 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 - 2026-12-05 — Asked Collin whether to ship confirmed sign-in instructions first and move reconnect recovery to its own thread. The current Spec is saved pending that choice.
 
 - 2026-12-05 — Collin chose to split reconnect recovery into its own thread. This thread now covers confirmed sign-in instructions and the request lifecycle.
+
+- 2026-12-05 — Ready check passed on hearth. The hub and machine responded, service versions matched, and the lead’s enabled Codex account was signed in and passed preflight. Build awaits Collin’s Start building press.
