@@ -264,7 +264,7 @@ class Hub {
   }
   retryQueues() { return sessions.retryQueues(this); }
   async acceptCard(payload) {
-    let head, deadline;
+    let head, deadline, observations;
     if (payload.kind === 'done') {
       const thread = await this.state.thread(payload.thread_id);
       if (thread.cards.some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) throw appError(422, 'post-verification is still running; finish or skip it before posting done');
@@ -292,6 +292,7 @@ class Hub {
             let results;
             try { results = await Promise.race([checks, new Promise((_, reject) => { timer = setTimeout(() => reject(appError(422, 'timed out checking pull requests on GitHub; try again')), 20000); })]); } finally { clearTimeout(timer); }
             const changed = results.pop();
+            observations = results;
             const failure = results.find(result => !result.ok);
             const missing = changed.changed.some(alias => !checked.card.prs.some(p => p.repo === alias));
             if (failure || missing) {
@@ -302,6 +303,7 @@ class Hub {
           } else {
             if (checked.card.prs) throw appError(422, 'prs is only supported on multi-repo threads');
             const result = await require('./pr-gate.js').checkPr(thread, checked.card);
+            observations = [result];
             if (!result.ok) {
               if (result.has_checks) await require('./settings.js').recordProjectCiSeen(this, [thread.project]).catch(() => {});
               throw appError(422, result.reason);
@@ -314,7 +316,7 @@ class Hub {
       if (deadline) {
         if (Date.now() >= deadline) throw appError(422, 'timed out checking pull requests on GitHub; try again');
       }
-      return cards.acceptCard(this, payload, head, deadline);
+      return cards.acceptCard(this, payload, head, deadline, observations);
     });
     if (result.kind === 'done' && !result[cards.REPLAY]) await require('./packages.js').memberEvent(this, payload.thread_id, 'done');
     if (!result.targetThread) return head && result.kind === 'done' && !result[cards.REPLAY] ? { id: result.id, kind: 'done', head: result.head } : result;

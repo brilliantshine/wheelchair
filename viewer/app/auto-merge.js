@@ -7,6 +7,8 @@ const { judgePr } = require('./pr-gate.js');
 const { currentDone, addCard } = require('./cards.js');
 const settings = require('./settings.js');
 const { special } = require('./assistant.js');
+const { isMerged } = require('./status.js');
+const completions = require('./completion-merges.js');
 const timing = { retryMs: 20000, waitMs: 120000, mergeTimeoutMs: 60000 };
 const runsByHub = new WeakMap();
 const allRuns = new Set();
@@ -27,7 +29,7 @@ async function attempt(hub, threadId, checkCardId) {
     if (special(thread) || (await settings.load(hub)).auto_merge !== 'on') return;
     const check = thread.cards.find(c => c.id === checkCardId && c.kind === 'check');
     const done = currentDone(thread);
-    if (!check || !done || ['quick', 'skip'].includes(done.verification) || check.head !== done.head) return;
+    if (!check || !done || ['quick', 'skip'].includes(done.verification) || check.head !== done.head || isMerged(thread)) return;
     if (thread.target_pr && done.pr_url === thread.target_pr.url) return;
     const head = done.head;
     if (thread.auto_merge_attempts?.[head]) return;
@@ -39,11 +41,12 @@ async function attempt(hub, threadId, checkCardId) {
     else if (!check.steps.some(s => s.agent === 'matched')) reason = 'no agent could try any of the Check it yourself steps';
     thread.auto_merge_attempts ||= {};
     const at = new Date().toISOString();
+    const completion = done.prs ? completions.canonical(thread)?.identity : undefined;
     if (reason) {
-      const record = thread.auto_merge_attempts[head] = { at, outcome: 'held', reason, ...(done.prs ? { merged: [], prs: done.prs } : {}) };
-      if (!thread.cards.some(c => c.kind === 'merged' && c.pr_url === done.pr_url)) record.card = notice(thread, head, reason, 'held').id;
+      const record = thread.auto_merge_attempts[head] = { at, outcome: 'held', reason, ...(done.prs ? { merged: [], prs: done.prs, completion_identity: completion } : {}) };
+      record.card = notice(thread, head, reason, 'held').id;
     } else {
-      thread.auto_merge_attempts[head] = { at, outcome: 'started', ...(done.prs ? { merged: [], prs: done.prs } : {}) };
+      thread.auto_merge_attempts[head] = { at, outcome: 'started', ...(done.prs ? { merged: [], prs: done.prs, completion_identity: completion } : {}) };
       context = { thread, done, head, url: done.pr_url };
     }
     await hub.save(thread);
@@ -105,7 +108,7 @@ async function attempt(hub, threadId, checkCardId) {
     const fresh = await hub.thread(threadId);
     const record = fresh.auto_merge_attempts[head] = { ...fresh.auto_merge_attempts[head], at: new Date().toISOString(), outcome, reason, ...(branchDeleted === undefined ? {} : { branch_deleted: branchDeleted }) };
     const latest = currentDone(fresh);
-    if (['not-ready', 'failed', 'unknown'].includes(outcome) && !fresh.cards.some(c => c.kind === 'merged' && c.pr_url === url) && (!latest || latest.head === head)) record.card = notice(fresh, head, reason, outcome).id;
+    if (['not-ready', 'failed', 'unknown'].includes(outcome) && !isMerged(fresh) && (!latest || latest.head === head)) record.card = notice(fresh, head, reason, outcome).id;
     await hub.save(fresh);
   });
   if (outcome === 'merged') hub.triggerMergePoll().catch(() => {});
@@ -126,12 +129,22 @@ async function viewMulti(entry) {
 function multiNotice(thread, head, text) {
   return addCard(thread, { kind: 'needs', title: 'Not merged automatically', body: text, auto_merge: true, auto_merge_head: head }, { system: true });
 }
+function attemptConfirmed(thread, attempt) {
+  const sameMembers = snapshot => snapshot?.usable && snapshot.prs.length === attempt.prs?.length &&
+    snapshot.prs.every(p => attempt.prs.some(a => a.repo === p.repo && a.pr_url === p.pr_url && a.head === p.head));
+  const entries = attempt.completion_identity
+    ? [thread._completion_evidence?.[attempt.completion_identity]]
+    : Object.values(thread._completion_evidence || {});
+  return entries.some(e => e && (!attempt.completion_identity || e.snapshot?.identity === attempt.completion_identity) &&
+    sameMembers(e.snapshot) && e.merged && completions.match(e.snapshot, e.observations).merged);
+}
 async function recordMulti(hub, id, head, changes, noticeText) {
   await hub.withThread(id, async () => {
     const thread = await hub.thread(id);
     const record = thread.auto_merge_attempts[head];
     Object.assign(record, changes, { at: new Date().toISOString() });
-    if (noticeText) record.card = multiNotice(thread, head, noticeText).id;
+    const latest = currentDone(thread);
+    if (noticeText && !attemptConfirmed(thread, record) && (!latest || latest.head !== head || !isMerged(thread))) record.card = multiNotice(thread, head, noticeText).id;
     await hub.save(thread);
   });
   if (changes.outcome === 'merged') hub.triggerMergePoll().catch(() => {});

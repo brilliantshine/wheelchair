@@ -4,6 +4,7 @@
 const fs = require('node:fs/promises');
 const { createHash } = require('node:crypto');
 const { publicSession } = require('./sessions.js');
+const { privateFields: privateCompletionFields } = require('./completion-merges.js');
 
 const connectors = require('../../connectors');
 const { textOf, unwrap, stripStyleTrailer, cardBubble } = require('../../connectors/hub-common');
@@ -89,7 +90,7 @@ function lastAssistantText(cli, raw, turnId, entryId) {
 function shownPins(thread) {
   const built = thread.cards.some((card) => card.kind === 'approval' && card.answered_action === 'start-building');
   return Object.values(thread.pinned).filter((card) => {
-    if (card.kind === 'progress') { const { activeProgress, doneBoundary, isMerged } = require('./status.js'); const boundary = doneBoundary(thread); if (!activeProgress(thread, boundary) || isMerged(thread, boundary)) return false; }
+    if (card.kind === 'progress') { const { activeProgress, doneBoundary } = require('./status.js'); if (!activeProgress(thread, doneBoundary(thread))) return false; }
     if (card.kind === 'offer') return !thread.cards.find((item) => item.id === card.id)?.answered;
     if (card.kind === 'idea') return !built;
     return true;
@@ -186,6 +187,7 @@ async function chatWithSnapshot(hub, id) {
   publicThread.sent = (thread.sent || []).filter(entry => entry.source !== 'consultation');
   delete publicThread._assistant_notices;
   delete publicThread._assistant_notice_episodes;
+  for (const field of privateCompletionFields) delete publicThread[field];
   if (require('./assistant.js').special(thread)) delete publicThread.board;
   const result = {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },

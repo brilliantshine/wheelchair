@@ -635,3 +635,20 @@ test('chat exposes text-free take-back records and defaults to an empty list', a
   thread.taken_back = [{ id: 'i', at: 'a', taken_back_at: 'b' }];
   assert.deepEqual((await chat.chat(hub, 't')).taken_back, thread.taken_back);
 });
+
+test('chat keeps newer progress pinned when an earlier completion merges', async () => {
+  const chat = require('../app/chat.js');
+  const done = { id: 'd', kind: 'done', pr_url: 'https://github.com/o/r/pull/1', at: '2026-01-01T00:00:00Z' };
+  const progress = { id: 'p', kind: 'progress', stage: 'verify', phase: 'clean', at: '2026-01-02T00:00:00Z' };
+  const thread = {
+    id: 't', machine: 'm', cards: [done, progress], pinned: { progress }, sessions: [], queues: {},
+    merge_noticed_url: done.pr_url, _completion_evidence: { private: true }, _completion_pending: [{ private: true }],
+    _completion_sweeps: { private: true }, _completion_pr_reports: { private: true },
+  };
+  const hub = { readSnapshot: async () => thread, state: { settings: async () => null } };
+  const result = await chat.chat(hub, 't');
+  assert.deepEqual(result.pinned.map(c => c.id), ['p']);
+  assert.doesNotMatch(JSON.stringify(result.thread), /_completion_/);
+  progress.retracted_at = '2026-01-03T00:00:00Z';
+  assert.deepEqual((await chat.chat(hub, 't')).pinned, []);
+});

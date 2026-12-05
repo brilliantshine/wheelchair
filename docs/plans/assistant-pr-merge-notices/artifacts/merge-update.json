@@ -1,0 +1,179 @@
+{
+  "schema": 1,
+  "title": "When the assistant reports a merge",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/assistant-pr-merge-notices/PLAN.md, completion evidence and assistant updates",
+  "explanation": "Follow the pull requests marked Done to see which work each update describes. Even after a newer Done arrives, the assistant can still report an earlier merge. The picture covers individual threads.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "accepted",
+      "label": "Lead posts Done",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 238,
+      "y": 0
+    },
+    {
+      "id": "check",
+      "label": "Have all the pull requests merged at the commits marked Done?",
+      "kind": "decision",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 238,
+      "y": 140
+    },
+    {
+      "id": "merged",
+      "label": "Show one merge update for that completion",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 176,
+      "y": 700
+    },
+    {
+      "id": "newer",
+      "label": "Keep any newer work visible",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 176,
+      "y": 840
+    },
+    {
+      "id": "poll",
+      "label": "Check GitHub again for this completion",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 168,
+      "y": 560
+    },
+    {
+      "id": "ready",
+      "label": "Show a work-ready update",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 108,
+      "y": 280
+    },
+    {
+      "id": "replacement",
+      "label": "A newer Done arrives before the merge check finishes",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 420
+    }
+  ],
+  "edges": [
+    {
+      "id": "accepted-check",
+      "from": "accepted",
+      "to": "check",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "check-merged",
+      "from": "check",
+      "to": "merged",
+      "label": "Yes, at Done",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "check-ready",
+      "from": "check",
+      "to": "ready",
+      "label": "Still waiting",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "merged-newer",
+      "from": "merged",
+      "to": "newer",
+      "label": "If newer work is underway",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "poll-merged",
+      "from": "poll",
+      "to": "merged",
+      "label": "All matching PRs merged",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "ready-poll",
+      "from": "ready",
+      "to": "poll",
+      "label": "After Done",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "ready-replacement",
+      "from": "ready",
+      "to": "replacement",
+      "label": "If another Done arrives first",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "replacement-merged",
+      "from": "replacement",
+      "to": "merged",
+      "label": "If it proves the earlier merge",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "replacement-poll",
+      "from": "replacement",
+      "to": "poll",
+      "label": "Otherwise keep checking the earlier PRs",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

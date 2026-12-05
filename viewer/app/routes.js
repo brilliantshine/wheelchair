@@ -20,6 +20,7 @@ const threadsModule = require('./threads.js');
 const { guard, special, visible } = require('./assistant.js');
 const projectLead = require('./project-lead.js');
 const multiRepo = require('./multi-repo.js');
+const { privateFields: privateCompletionFields } = require('./completion-merges.js');
 const UPLOAD_LIMIT = 25 * 1024 * 1024;
 const HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox";
 const HTML_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-security-policy': HTML_CSP };
@@ -41,7 +42,10 @@ function send(response, status, body) {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
   });
-  response.end(JSON.stringify(body, (key, value) => ['_assistant_notices', '_assistant_notice_episodes'].includes(key) || value?.source === 'consultation' ? undefined : Array.isArray(value) ? value.filter(entry => entry?.source !== 'consultation') : value));
+  response.end(JSON.stringify(body, (key, value) => {
+    if (privateCompletionFields.has(key) || key === '_assistant_notices' || key === '_assistant_notice_episodes' || value?.source === 'consultation') return undefined;
+    return Array.isArray(value) ? value.filter(entry => entry?.source !== 'consultation') : value;
+  }));
 }
 
 async function handle(hub, request, response, url, machineAuthenticated) {
@@ -951,6 +955,7 @@ async function listThreads(hub, lean = true, options = {}) {
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
       delete thread._planStatus;
       delete thread._assistant_notices;
+      for (const field of privateCompletionFields) delete thread[field];
       delete thread._assistant_notice_episodes;
       if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: require('./packages.js').itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
