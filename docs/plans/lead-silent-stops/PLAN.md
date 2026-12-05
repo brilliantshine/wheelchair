@@ -181,7 +181,7 @@ Targeted validation before handoff: `node --test viewer/test/app-quiet.test.js v
 
 ### Round 5 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent and mechanics (GPT, gpt-6.2-sol). Cross-family: no. Both requests landed on GPT.
 
 **Changed since Round 4:** Existing actionable cards and all required handoff outcomes are covered. Private continuations can publish a matching reply or settle through workflow evidence. Claude tool-only turns can recover. Startup preserves first input and unresolved launches. Typed consent links atomically to its card, and live and offline hooks share a delivery ID.
 
