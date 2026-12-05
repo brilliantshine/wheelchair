@@ -3418,3 +3418,53 @@ test('sign-in requests: unavailable target clears despite unknown fallback, whil
     }
   });
 });
+
+test('sign-in requests: capacity loss clears the target despite an unknown fallback and can recur', async () => {
+  await withContext(async (context) => {
+    const sessions = require('../app/sessions.js');
+    const settings = require('../app/settings.js');
+    const threads = require('../app/threads.js');
+    const usage = require('../app/usage.js');
+    const hub = new Hub({ stateDir: context.state });
+    await settings.update(hub, s => { s.lead_order = ['claude', 'gpt']; });
+    const status = context.machine.status;
+    const evidence = (gptTool) => {
+      status.claude = { installed: true, logged_in: false, tool_observation: 'ready' };
+      status.codex = { installed: true, logged_in: false, tool_observation: gptTool };
+      status.accounts = [
+        { id: 'default-claude', cli: 'claude', login_observation: 'signed_out' },
+        { id: 'default-gpt', cli: 'codex', login_observation: 'signed_out' },
+      ];
+      usage.clearCache(hub);
+    };
+    const retry = async (id) => hub.withThread(id, async () => {
+      const current = await hub.thread(id);
+      await sessions.startSession(hub, current, { ...current.sessions[0].pending_start, _waiting: current.sessions[0] });
+    });
+    evidence('ready');
+    const record = threads.emptyThread({ project: '/tmp/signin-capacity', machine: 'hub' });
+    await hub.save(record);
+    await hub.withThread(record.id, async () => sessions.startSession(hub, await hub.thread(record.id), { role: 'lead', brief: '', tier: 'top' }));
+    let stored = await hub.thread(record.id);
+    const cardId = stored.sessions[0].sign_in_request.card_id;
+    evidence('failed');
+    await retry(record.id);
+    stored = await hub.thread(record.id);
+    assert.equal(stored.sessions[0].sign_in_request.card_id, cardId);
+    assert.equal(sessions.publicSession(stored.sessions[0]).waiting_for_sign_in, true);
+    await usage.record(hub, { account: 'default-claude', at: new Date().toISOString(), week: { used: 100, resets_at: new Date(Date.now() + 3600000).toISOString() } });
+    usage.clearCache(hub);
+    await retry(record.id);
+    stored = await hub.thread(record.id);
+    assert.equal(stored.sessions[0].sign_in_request, undefined);
+    assert.equal(stored.cards.find(c => c.id === cardId).answered, true);
+    assert.equal(sessions.publicSession(stored.sessions[0]).waiting_for_sign_in, undefined);
+    assert.equal(sessions.publicSession(stored.sessions[0]).waiting_reason, 'no account has room');
+    await usage.record(hub, { account: 'default-claude', at: new Date(Date.now() + 1000).toISOString(), week: { used: 0, resets_at: new Date(Date.now() + 3600000).toISOString() } });
+    evidence('ready');
+    await retry(record.id);
+    stored = await hub.thread(record.id);
+    assert.equal(stored.sessions[0].sign_in_request.account, 'default-claude');
+    assert.notEqual(stored.sessions[0].sign_in_request.card_id, cardId);
+  });
+});

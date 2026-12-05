@@ -159,6 +159,7 @@ test('Spec 1: signed-in capacity-blocked ready account disproves diagnosis and p
     target: null,
     disproved: true,
     signedIn: ['default-gpt'],
+    unavailable: ['default-gpt'],
   });
 });
 
@@ -181,6 +182,7 @@ test('Spec 1: signedIn tracks conclusive evidence even when tool temporarily bec
     target: null,
     disproved: false,
     signedIn: ['default-gpt'],
+    unavailable: ['default-gpt'],
   });
 });
 
@@ -207,6 +209,7 @@ test('Spec 1: two confirmed signed-out accounts with only one having capacity pi
     target: { provider: 'claude', account: 'claude-two', machine: 'hub' },
     disproved: false,
     signedIn: [],
+    unavailable: ['default-claude'],
   });
 
   const noneWithRoom = await setupFixture({
@@ -234,6 +237,7 @@ test('Spec 1: two confirmed signed-out accounts with only one having capacity pi
     target: null,
     disproved: true,
     signedIn: [],
+    unavailable: ['default-claude', 'claude-two'],
   });
 });
 
