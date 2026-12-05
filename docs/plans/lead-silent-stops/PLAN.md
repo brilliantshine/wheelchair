@@ -454,7 +454,7 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 
 ### Round 21 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
 
 **Changed since Round 20:** Allocate a real hook's sequence before arbitration, gate session-level effects on its current generation, keep the same live proposal retryable when its reply is lost, and align the restart fixture with nonwaiting acquisition.
 
