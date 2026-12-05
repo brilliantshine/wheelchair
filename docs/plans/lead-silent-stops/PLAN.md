@@ -42,6 +42,7 @@ Empty. W1 settled in D6.
 | D20 | Follow through on user-authored saved ideas and account for the existing terminal paths after PR readiness. | The entry point or verification outcome should not make the app forget actionable work. | review-round-3 |
 | D21 | Match visible outcomes to their exact reply and require terminal evidence for structured work that ends without a normal completion card. | Progress alone can neither complete a reply nor end the workflow. | review-round-3 |
 | D22 | Persist the full approved start request before dispatch and prepare an already-spooled hook under its existing identity. | The process can restart before either live call returns. | review-round-3 |
+| D23 | Keep automatic chat follow-through, build and PR follow-through, and Claude/Codex missed-hook recovery in one release. | Collin chose the full plan over shipping chat follow-through first. | user |
 
 ## Spec
 
@@ -153,6 +154,15 @@ Targeted validation before handoff: `node --test viewer/test/app-quiet.test.js v
 | Mechanics | major | A new PR state can invalidate the specific action the user approved. | upheld | Same issue as the intent finding. Require fresh consent when the offered action changes. |
 | Mechanics | major | An already-spooled raw hook can replay after its prepared completion. | upheld | Reuse and replace the original raw entry using its delivery ID before processing later hooks. |
 
+### Round 4 — 2026-12-05
+
+**Lanes:** to be recorded from the start receipts.
+
+**Changed since Round 3:** The user kept the full scope. Consent on existing sessions and a changed PR route, saved New thread inputs, terminal workflow outcomes, exact public reply evidence, full-mode checks without a steps cycle, pre-dispatch start persistence, and raw-hook replay identity are specified.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
@@ -169,3 +179,4 @@ Targeted validation before handoff: `node --test viewer/test/app-quiet.test.js v
 - 2026-12-05 Collin replaced both proposed UI controls with automatic follow-through. The earlier mockups are superseded.
 - 2026-12-05 Collin asked for a card at the end of a report-only investigation whenever it finds a fix worth offering. Added D10 after the first review started. The pre-change opinions can still inform the rest of the design. Review D10 before approval.
 - 2026-12-05 Paused before further review at the review budget. The Spec contains the settled changes from Round 3.
+- 2026-12-05 Collin chose to keep the full plan. Review budget reset.
