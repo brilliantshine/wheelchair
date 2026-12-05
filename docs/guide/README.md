@@ -41,7 +41,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What does an approval card do?](cards.md#what-does-an-approval-card-do)
 - [What does Needs you mean?](cards.md#what-does-needs-you-mean)
 - [What are sudo reach and permit cards?](cards.md#what-are-sudo-reach-and-permit-cards)
-- [What does choice for you mean on the progress line?](cards.md#what-does-choice-for-you-mean-on-the-progress-line)
+- [What does choice for you mean on the progress line?](cards.md#what-does-choice-for-you-mean-on-the-progress-line) Includes keeping newer progress visible after an earlier merge.
 - [Can I see which build tasks are done?](cards.md#can-i-see-which-build-tasks-are-done) Includes how to read In progress.
 - [What do done check and merged cards tell me?](cards.md#what-do-done-check-and-merged-cards-tell-me)
 
@@ -60,7 +60,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Where do I open a project lead?](assistant-and-project-lead.md#where-do-i-open-a-project-lead)
 - [What can the personal assistant do?](assistant-and-project-lead.md#what-can-the-personal-assistant-do)
 - [What can the personal assistant not do?](assistant-and-project-lead.md#what-can-the-personal-assistant-not-do)
-- [What automatic notices does the assistant show?](assistant-and-project-lead.md#what-automatic-notices-does-the-assistant-show)
+- [What automatic notices does the assistant show?](assistant-and-project-lead.md#what-automatic-notices-does-the-assistant-show) Includes work-ready and pull request merge notices.
 - [When does the assistant consult a project lead?](assistant-and-project-lead.md#when-does-the-assistant-consult-a-project-lead)
 - [What happens when a card press from the assistant is queued?](assistant-and-project-lead.md#what-happens-when-a-card-press-from-the-assistant-is-queued)
 - [How do I know the assistant has something new?](assistant-and-project-lead.md#how-do-i-know-the-assistant-has-something-new)
@@ -103,8 +103,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 - [How many pull requests does a thread make?](pull-requests.md#how-many-pull-requests-does-a-thread-make)
 - [How do I turn on automatic merging?](pull-requests.md#how-do-i-turn-on-automatic-merging)
-- [When does the app try to merge?](pull-requests.md#when-does-the-app-try-to-merge)
-- [When does the app tell me it cannot merge automatically?](pull-requests.md#when-does-the-app-tell-me-it-cannot-merge-automatically)
+- [When does the app try to merge?](pull-requests.md#when-does-the-app-try-to-merge) Includes a Check after a confirmed merge.
+- [When does the app tell me it cannot merge automatically?](pull-requests.md#when-does-the-app-tell-me-it-cannot-merge-automatically) Includes how held needs are resolved.
 - [What does the app wait for on GitHub?](pull-requests.md#what-does-the-app-wait-for-on-github)
 - [What happens when a project has several pull requests?](pull-requests.md#what-happens-when-a-project-has-several-pull-requests)
 - [What if I find a problem after done?](pull-requests.md#what-if-i-find-a-problem-after-done)

@@ -191,3 +191,29 @@ test('member chip waits for coordinator summary before deciding ownership', asyn
   release();
   await expect(chip).toHaveJSProperty('tagName', 'A');
 });
+
+test('local package rows prefer newer canonical verification over a previous merge', async ({ page }) => {
+  const parent = await ctx.make({ title: 'Verification package' });
+  const checking = await ctx.make({ title: 'Checking part' });
+  const clean = await ctx.make({ title: 'Verified part' });
+  for (const member of [checking, clean]) await ctx.patch(member.id, t => { t.package_of = parent.id; t.merge_noticed_url = 'https://github.com/o/r/pull/1'; });
+  await ctx.patch(parent.id, t => { t.package = { items: [
+    { id:'a', title:'Checking part', needs:[], thread:checking.id, merged_url:'https://github.com/o/r/pull/1' },
+    { id:'b', title:'Verified part', needs:[], thread:clean.id, merged_url:'https://github.com/o/r/pull/2' },
+  ] }; });
+  // Isolate rendering from the completion-status implementation owned by T1.
+  await page.route('**/wheelchair/api/threads?view=list', async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const t of body.threads) {
+      if (t.id === checking.id) t.status = { key:'verifying', label:'Verifying' };
+      if (t.id === clean.id) t.status = { key:'verified', label:'Verified' };
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/threads`);
+  await expect(page.locator('.package-group .package-count')).toHaveText('2 of 2 done');
+  await expect(page.locator('.package-member').filter({hasText:'Checking part'}).locator('.sub')).toHaveText('Verifying');
+  await expect(page.locator('.package-member').filter({hasText:'Verified part'}).locator('.sub')).toHaveText('Verified');
+  if (process.env.WC_SCREENS_DIR) await page.screenshot({path:`${process.env.WC_SCREENS_DIR}/newer-verification.png`});
+});
