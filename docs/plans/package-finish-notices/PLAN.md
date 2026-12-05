@@ -251,7 +251,6 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-
 | T1 | Current member completion, verification withdrawal and closing-card submission (tricky) | viewer/app/{package-completion,status,cards,card}.js, viewer/test/app-merged.test.js | Standard / gemini-4-hydrogen | wc-882f95dd5cf9-worker | node --test viewer/test/app-merged.test.js | done |
 | T2 | Durable reconciliation, owned package states, first-start admission and assistant finish notices (tricky) | viewer/app/{packages,state,hub,assistant-notices,chat}.js, viewer/test/{assistant,app-chat,app-thread-list}.test.js | Standard / gemini-4-hydrogen | wc-882f95dd5cf9-worker-2 | node --test viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-thread-list.test.js | in_progress |
 | T3 | Archive dispatch, restart and linked-stub visibility and guards (tricky) | viewer/app/{threads,routes,boards,project-lead-actions,sessions}.js | Standard / gemini-4-hydrogen | wc-882f95dd5cf9-worker-3 | node --test viewer/test/app-handoff-restart.test.js | in_progress |
