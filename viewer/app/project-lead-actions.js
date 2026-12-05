@@ -77,6 +77,14 @@ async function dispatch(hub, input) {
     forbidden.delete(thread.project);
     if (!isRootPath(path) && !allowedPaths.has(path)) outsidePaths.add(path);
   }
+  for (const [projectKey, project] of await projectLead.projects(hub, registry, threads)) {
+    if (!isPathLike(project.path)) continue;
+    const path = matchPath(project.path);
+    if (isRootPath(path)) continue;
+    if (projectKey === key) allowedPaths.add(path);
+    else if (!allowedPaths.has(path)) outsidePaths.add(path);
+  }
+  for (const path of allowedPaths) outsidePaths.delete(path);
   for (const value of forbidden) {
     if (value === source.project || source.project.includes(value)) forbidden.delete(value);
   }
