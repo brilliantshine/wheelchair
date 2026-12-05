@@ -78,7 +78,7 @@ None.
 
 ### Round 1 — 2026-12-05
 
-**Lanes** — Pending placement.
+**Lanes** — Claude / claude-opus-5-5 (intent), Antigravity / gemini-4-neon (mechanics), cross-family yes.
 
 **Changed since Round 0** — First round, whole Spec in scope.
 
