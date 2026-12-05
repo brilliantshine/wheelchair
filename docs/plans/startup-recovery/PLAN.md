@@ -186,6 +186,8 @@ The Codex refresh design and its accepted risk are in this plan at commit `c5042
 
 ### Round 7 — 2026-12-05
 
+**Lanes** — Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family, no.
+
 **Changed since Round 6** — The idea and Spec now cover confirmed sign-in instructions and their lifecycle. Reconnect and launch changes moved to their own thread. Review the narrower Spec across sign-out evidence, the request lifecycle, notice behavior and the existing Settings action.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
