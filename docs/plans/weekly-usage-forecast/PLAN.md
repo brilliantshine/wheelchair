@@ -406,7 +406,7 @@ Both reviewers reported no findings.
 
 | T1 | tricky — Store weekly observations and calculate weekly reserve | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-6 | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | done |
 | T2 | tricky — Connect periodic probes and both placement paths | `viewer/app/{usage-poll,hub,sessions,balancer}.js`, `viewer/AGENTS.md`, `viewer/test/{app-balancer,app-switch,app-hub,char-hub-dispatch}.test.js` | Standard / gpt-6.1-terra (high) | wc-fcd4be3c51e4-worker-9 | S4 Node command and focused placement fixture | done |
-| T3 | tricky — Show forecast and weekly usage in Settings and guide | Settings page and two specs, agent models and Settings guides and index | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-8 | `npm --prefix viewer run test:browser -- test/app-accounts.spec.js test/app-settings.spec.js` | in_progress |
+| T3 | tricky — Show forecast and weekly usage in Settings and guide | Settings page and two specs, agent models and Settings guides and index | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-8 | `npm --prefix viewer run test:browser -- test/app-accounts.spec.js test/app-settings.spec.js` | done |
 
 | T4 | tricky — Preserve a known retry floor when another window has an unknown refill | `viewer/app/balancer.js`, `viewer/test/app-balancer.test.js` | Light / gpt-6-luna | wc-fcd4be3c51e4-worker-10 | `node --test viewer/test/app-balancer.test.js` | in_progress |
 
@@ -429,3 +429,7 @@ Both reviewers reported no findings.
 - 2026-12-05 — Choice: T2, app-balancer.test.js and app-switch.test.js: Use a 30% reserve and evenly spaced historical observations, assert the forecast premise, and give the switch control the same initial provider hold.
 - 2026-12-05 — T2 accepted (band: self): 275 tests passed in both scratch integrations with T1 in the checkout that the nested Git fixture clones. The passing placement case uses the same hard limit in the forecast and no-evidence scenarios.
 - 2026-12-05 — During integration, found that the legacy unknown-reset fallback masked the known retry time when the new reset-less weekly reading and a known account hold both blocked placement. Added T4 for S1’s later-active-expiry rule.
+- 2026-12-05 — Choice: T3, settings.js: Put the raw snapshot timestamp beside the five-hour value when a separate weekly value is supplied.
+- 2026-12-05 — Choice: T3, app-accounts.spec.js: Use a persisted 60%-used reading and five observations to exercise the real hub, with route fixtures for null and legacy response compatibility.
+- 2026-12-05 — Choice: T3, app-settings.spec.js: Verify the account card and table against present, null and absent weekly fields in one test.
+- 2026-12-05 — T3 accepted (band: self): The worker’s final two-spec gate passed 386 checks with two skipped. My two-spec rerun passed 386 checks, and my follow-up on the final warning wording passed all ten matching Chromium and Firefox cases.
