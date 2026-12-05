@@ -1,6 +1,6 @@
 ---
 slug: weekly-usage-forecast
-status: ready-for-review
+status: approved
 created: 2026-12-04
 ---
 
@@ -58,6 +58,23 @@ None.
 | 35 | Keep the latest reported probe window separately from timed samples, and carry no new weekly value on a limit-only write. | A provider can report useful weekly usage without a refill date. A limit event does not observe a new percentage. | review-round-16 |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  probe[Check provider usage periodically] --> history[Keep the last day of timed weekly readings]
+  probe --> latest[Use the freshest reported weekly reading]
+  current[Receive a weekly reading from an agent] --> latest
+  history --> evidence{Do readings show sustained use?}
+  evidence -- Enough evidence --> rate[Cap the pace using recent usage]
+  evidence -- Too little evidence --> reserve[Compare current capacity with the reserve]
+  latest --> reserve
+  latest --> usage[Show weekly usage in Settings]
+  latest --> warning[Warn if usage may run out before refill]
+  rate --> warning
+  latest --> placement[Check reserve and leave limits when choosing an account]
+  rate --> placement
+  reserve --> placement
+```
 
 ### S1. Collect weekly observations independently of current readings
 
@@ -375,6 +392,8 @@ Run the other file-specific test-picker commands for the implementation's files.
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 
+Both reviewers reported no findings.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
@@ -386,3 +405,5 @@ Run the other file-specific test-picker commands for the implementation's files.
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- Ready check passed on the hub machine. The service version matched the hub checkout and Codex preflight passed.
