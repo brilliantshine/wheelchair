@@ -26,7 +26,9 @@ function watchers(thread) {
     const candidate = snapshot(thread, cards[i], i);
     if (candidate.usable && candidate.identity !== current?.identity) return [candidate];
   }
-  if (thread.imported?.pr_url) return [snapshot(thread, thread.imported, -1, true)].filter(s => s.usable);
+  if (thread.imported?.pr_url && (!current || thread.imported.stage == null)) {
+    return [snapshot(thread, thread.imported, -1, true)].filter(s => s.usable);
+  }
   return [];
 }
 function pending(thread) { return thread._completion_pending || []; }
@@ -85,8 +87,7 @@ function scopedObservations(thread, s, observations = []) {
     if (old?.state === 'MERGED') {
       return [{ ...old, ...(fresh?.state === 'MERGED' && !old.head && fresh.head ? { head: fresh.head } : {}) }];
     }
-    const o = fresh;
-    return o ? [{ pr_url: o.pr_url, state: o.state, ...(o.head === undefined ? {} : { head: o.head }) }] : [];
+    return fresh ? [{ pr_url: fresh.pr_url, state: fresh.state, ...(fresh.head === undefined ? {} : { head: fresh.head }) }] : [];
   });
 }
 function record(thread, s, observations) {
@@ -97,7 +98,7 @@ function record(thread, s, observations) {
   const prior = evidence(thread, s);
   if (prior?.merged && sameSnapshot(prior.snapshot, s)) return prior;
   thread._completion_evidence ||= {};
-  thread._completion_evidence[s.identity] = { snapshot: s, observations: observations.filter(o => s.prs.some(p => p.pr_url === o.pr_url)).map(({ pr_url, state, head }) => ({ pr_url, state, ...(head === undefined ? {} : { head }) })), ...result, historical: result.merged && historicalCard(thread, s) };
+  thread._completion_evidence[s.identity] = { snapshot: s, observations, ...result, historical: result.merged && historicalCard(thread, s) };
   if (queued && (result.merged || result.anyMismatch)) thread._completion_pending = pending(thread).filter(p => !sameSnapshot(p, s));
   return result;
 }
