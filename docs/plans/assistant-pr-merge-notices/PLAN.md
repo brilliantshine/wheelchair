@@ -161,7 +161,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
-| T1 | tricky — Accept and persist completion evidence, attribute historical merges and derive assistant updates | Completion helper, status, Done card/gate, assistant notice derivation and corresponding Node tests and public filters | Standard (hub selects model) | — | Done gate, status and assistant tests | pending |
+| T1 | tricky — Accept and persist completion evidence, attribute historical merges and derive assistant updates | Completion helper, status, Done card/gate, assistant notice derivation and corresponding Node tests and public filters | Standard Kimi (kimi-code/kimi-for-coding) | wc-b614c16d6c5f-worker | Done gate, status and assistant tests | in_progress |
 | T2 | tricky — Poll current and earlier completions, preserve PR-level callbacks and guard auto-merge | Merge sweep and auto-merge modules, merged/multi-repo/auto-merge/package Node tests | Standard (hub selects model) | — | Sweep, package, auto-merge, handoff, CI and name-guard tests | pending |
 | T3 | Show newer work in chat and Threads, and document merge behavior | Chat pins, Threads view/row, router and guide/protocol updates, chat/list tests and package browser spec | Standard (hub selects model) | — | Chat, Threads list, protocol and package browser tests | pending |
 
