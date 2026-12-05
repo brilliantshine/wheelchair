@@ -1267,7 +1267,7 @@ test('consultation machine authentication binds a unique canonical identity', as
   assert.equal(await client.authenticates(request('one')), true);
 });
 
-test('consultation routes exchange a scoped hidden turn and reject a duplicate reply', async (t) => {
+test('consultation routes exchange a scoped hidden turn from a legacy assistant and reject a duplicate reply', async (t) => {
   const c = await setup(); t.after(() => close(c));
   await fs.writeFile(path.join(c.state, 'settings.json'), JSON.stringify({ assistant: 'on', project_leads: 'on' }));
   await fs.writeFile(path.join(c.state, 'machine.json'), JSON.stringify({ host: '127.0.0.1', port: c.machine.port }));
@@ -1278,6 +1278,7 @@ test('consultation routes exchange a scoped hidden turn and reject a duplicate r
   c.machine.sessions.set('lead-consult', { name: 'lead-consult', thread_id: lead.id });
   const input = { action: 'consult', calling_session: 'assistant-consult', thread: ordinary.id, text: 'Scoped question' };
   assert.equal((await api(c, '/machine/assistant', { method: 'POST', secret: 'other-secret', body: input })).status, 403);
+  await edit(c, source.id, (record) => { record.cli = 'codex'; delete record.provider; });
   const pending = machinePost(c, '/machine/assistant', input);
   const until = Date.now() + 5000;
   while (!c.machine.calls.some(call => call.path.endsWith('/lead-consult/submit')) && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 20));
@@ -1291,6 +1292,8 @@ test('consultation routes exchange a scoped hidden turn and reject a duplicate r
   assert.equal((await machinePost(c, '/machine/project-lead', { ...reply, calling_session: 'wrong-lead' })).status, 403);
   assert.equal((await machinePost(c, '/machine/project-lead', reply)).status, 200);
   assert.deepEqual((await pending).body, { status: 'answered', answer: 'Scoped answer' });
+  const assistantRecord = JSON.parse(await fs.readFile(path.join(c.state, 'threads', source.id + '.json'), 'utf8'));
+  assert.equal(assistantRecord.provider, undefined);
   assert.equal((await machinePost(c, '/machine/project-lead', reply)).status, 409);
   const visible = await api(c, `/threads/${lead.id}/chat`);
   assert.doesNotMatch(JSON.stringify(visible.body), /Scoped question|Scoped answer/);
@@ -1300,7 +1303,6 @@ test('consultation routes exchange a scoped hidden turn and reject a duplicate r
   await fs.writeFile(path.join(c.state, 'machines.json'), JSON.stringify(registry));
   assert.equal((await machinePost(c, '/machine/assistant', input)).status, 403);
   assert.equal((await machinePost(c, '/machine/project-lead', reply)).status, 403);
-  assert.ok(source.id);
 });
 
 async function consultationFixture(t, timeout = 1000) {

@@ -122,7 +122,8 @@ async function submit(hub, thread, target, entry, payload) {
   await hub.state.withSettingsLock(async () => {
     const request = hub.consultations.get(entry.request_id);
     const value = await settings.load(hub);
-    const source = request && await hub.thread(request.source).catch(() => null);
+    // The hub's thread read can save a provider migration under this same lock.
+    const source = request && await hub.state.thread(request.source).catch(() => null);
     const newest = request && await stillNewest(hub, request, value);
     if (!newest || !hub.consultations.has(request.id) || source?.sessions.filter(s => s.live && s.role === 'lead').at(-1)?.name !== request.assistant || Date.now() >= request.deadline || request.target.id !== thread.id || request.lead !== target.name || !target.live || latestLead(thread)?.name !== target.name || !eligible(hub, request, value)) {
       if (request) finish(hub, request, { status: Date.now() >= request.deadline ? 'timed_out' : 'unavailable' });
