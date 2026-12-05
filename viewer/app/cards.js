@@ -281,8 +281,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     }
 
     if (checked.card.kind === 'package_done') {
-      if (!thread.package?.finished_at) throw appError(422, 'this package is not finished');
-      if (require('./packages.js').hasClosing(thread)) throw appError(422, 'already posted');
+      if (!thread.package?.finished_at) throw appError(422, 'this package is not finished; refresh package status');
       if (checked.card.finished_at !== thread.package.finished_at) throw appError(422, 'package finish has changed; refresh package status and try again');
       pendingClosing = checked.card.finished_at;
     }
