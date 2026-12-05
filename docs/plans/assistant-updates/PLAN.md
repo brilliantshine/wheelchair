@@ -298,7 +298,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 
 ### Round 12 — 2026-12-04
 
-**Lanes** Intent and mechanics, with provider details recorded after launch.
+**Lanes** Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family review unavailable.
 
 **Changed since Round 11** Notices for changes to recorded Settings blockers, notice-ID unread handling, and skipping expired consultations without delaying the user's messages. Added coverage for machine identity and the retry producer.
 
