@@ -1,7 +1,7 @@
 'use strict';
 
 const { performance } = require('node:perf_hooks');
-const { appError } = require('./state.js');
+const { appError, normalizeProjectPath } = require('./state.js');
 const projectLead = require('./project-lead.js');
 const { special } = require('./assistant.js');
 
@@ -17,10 +17,20 @@ function containsTrimmedUrl(text, url) {
 }
 
 const isPathLike = (value) => typeof value === 'string' && /^(?:\/|[A-Za-z]:[\\/])/.test(value);
-const trimPath = (value) => value.length > 1 ? value.replace(/[\\/]+$/, '') : value;
-// A path ends at a component boundary, not inside a longer name.
-const pathEndsAt = (text, end) => end >= text.length || !/^(?:[A-Za-z0-9_\-]|\.[A-Za-z0-9_\-])/.test(text.slice(end, end + 2));
-const pathStartsAt = (text, index) => index === 0 || !/[A-Za-z0-9_.\-]/.test(text[index - 1]);
+// Same trailing-slash rule as project identity, plus a trailing backslash on Windows-style paths for matching.
+const matchPath = (value) => normalizeProjectPath(value).replace(/(?<=.)\\+$/, '');
+const isRootPath = (value) => value === '/' || /^[A-Za-z]:$/.test(value);
+// Characters that can continue a path component (a leading dot also marks a relative path). Slashes, whitespace, quotes, brackets and
+// sentence punctuation do not, so Markdown and prose around a path end it.
+const NAME_BEFORE = /(?:[\p{L}\p{N}\p{M}_+@~.-])$/u;
+const NAME_AFTER = /^[\p{L}\p{N}\p{M}_+@~-]/u;
+// A path ends at a component boundary, not inside a longer name. A dot continues the name only before another name character.
+function pathEndsAt(text, end) {
+  if (end >= text.length) return true;
+  const rest = text.slice(end, end + 4);
+  return !(NAME_AFTER.test(rest) || (rest[0] === '.' && NAME_AFTER.test(rest.slice(1))));
+}
+const pathStartsAt = (text, index) => index === 0 || !NAME_BEFORE.test(text.slice(Math.max(0, index - 2), index));
 
 // GitHub pull request links compare by host, owner, repo and number.
 const GITHUB_PR = /https?:\/\/(?:www\.)?github\.com\/([^\/\s?#()<>\[\]"']+)\/([^\/\s?#()<>\[\]"']+)\/pull\/(\d+)/gi;
@@ -29,7 +39,7 @@ function githubPrKeys(text) {
   for (const match of text.matchAll(GITHUB_PR)) {
     const rest = text.slice(match.index + match[0].length);
     if (/^(?:[A-Za-z0-9_%\-]|\.[A-Za-z0-9])/.test(rest)) continue;
-    keys.push(`${match[1]}/${match[2]}#${Number(match[3])}`.toLowerCase());
+    keys.push(`${match[1]}/${match[2]}#${match[3].replace(/^0+(?=\d)/, '')}`.toLowerCase());
   }
   return keys;
 }
@@ -59,13 +69,13 @@ async function dispatch(hub, input) {
     }
   }
   const allowedProjects = threads.filter((t) => allowed.has(t.id)).map((t) => t.project).filter((p) => typeof p === 'string' && p);
-  const allowedPaths = new Set([source.project, ...allowedProjects].filter(isPathLike).map(trimPath));
+  const allowedPaths = new Set([source.project, ...allowedProjects].filter(isPathLike).map(matchPath).filter((p) => !isRootPath(p)));
   const outsidePaths = new Set();
   for (const thread of outside) {
     if (!isPathLike(thread.project)) continue;
-    const path = trimPath(thread.project);
+    const path = matchPath(thread.project);
     forbidden.delete(thread.project);
-    if (path.length >= 8 && !allowedPaths.has(path)) outsidePaths.add(path);
+    if (!isRootPath(path) && !allowedPaths.has(path)) outsidePaths.add(path);
   }
   for (const value of forbidden) {
     if (value === source.project || source.project.includes(value)) forbidden.delete(value);
