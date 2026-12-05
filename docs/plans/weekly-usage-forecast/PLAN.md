@@ -189,7 +189,7 @@ Update affected fixtures to use timestamped weekly history. Cover a five-hour bu
 
 ### Round 7 — 2026-12-05
 
-**Lanes:** Starting.
+**Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol), cross-family: no.
 
 **Changed since the last round:** Use measured rates with a three-hour cap, as confirmed by Collin. Recheck live switches held by forecast reserve. Validate aging evidence separately from refill transitions, and isolate the forecast-only notification dot.
 
