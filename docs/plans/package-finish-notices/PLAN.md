@@ -1,6 +1,6 @@
 ---
 slug: package-finish-notices
-status: ready-for-review
+status: approved
 created: 2026-12-05
 ---
 
@@ -37,10 +37,10 @@ created: 2026-12-05
 
 - Use a single owned-member check in package item status, finish recompute, opening dependent items, and coordinator archive admission. Start with the current Done/import boundary and use Pull request merge notices' current-boundary merge result, including its legacy handling. Reject unscoped PR-level URL markers as evidence for package admission. Keep any attributable legacy fallback that the shared helper accepts. Treat unretracted active progress newer than the boundary as open work through build, verifying and verified. Use the shared active-progress check and use persisted card order to settle equal timestamps if the prerequisite does not already do so. An unretracted post-verification card newer than the current Done/import boundary is also open work, whether running, finished, or skipped. Resolving or skipping a check for new work leaves it open until the replacement Done is accepted. A same-head rerun with no active newer progress is a recheck of existing work and does not reopen the package. Compare the accepted single head, or the full repository commit map on the settled post-verification attached to the current multi-repo Done, including omitted repositories. If the Done names all repositories, its PR heads can supply the full map. Require a positive full match. With an omitted repository lacking baseline evidence, the settled check stays open unless a replacement Done is accepted or the lead withdraws it after confirming no pending work. While newer work is open, show an open stage in package views even if a previous merge remains visible in ordinary thread history. For a settled check with no newer progress use “Awaiting Done” in the existing stage label. Retracting newer work restores the underlying completion only when no other newer work remains. When the user drops reopened work, allow the member lead to retract a finished or skipped post-verification card that is newer than the last Done and is unbound to any accepted Done. Use the existing retract card and reason, keep Finished or Skipped visible on the withdrawn card alongside the existing withdrawal reason, and leave other answered cards and cards bound to an accepted Done under the existing rules. Document this lead action in the post-verification and retract rules.
 - Keep archive eligibility for archived members and carried outcomes for away members. Archived-only is enough for package finish and coordinator archive and still does not satisfy a dependency that requires a merged member. Dependencies block admission of new work while reopened, and existing opened work keeps running.
-- Use the first accepted start as the admission point. For a not-yet-linked item, prepare its local stub, then validate the current confirmed roadmap, coordinator stop/archive state and prerequisites in the same serialized coordinator write that links the stub to the roadmap. Persist the link before provider selection, preflight or machine session calls. The link records admission even if startup then waits or fails. A member save committed before that write affects admission. If the prerequisite reopens after admission, leave the admitted part alone and block other unopened dependents. An existing linked part whose startup was interrupted or failed can retry through Open or Restart without rechecking prerequisites or waiting for confirmation of a newer roadmap revision. Continue enforcing coordinator stop/archive, member archive and ownership admission. Update the coordinator restart instructions to try admitted parts first even if a prerequisite reopened, and to wait on prerequisites only for unlinked items. Existing saved roadmap links continue to count as past admissions.
+- Use the first accepted start as the admission point. For a not-yet-linked item, keep the quick prerequisite check before preparing a local stub, then validate the current confirmed roadmap, coordinator stop/archive state and prerequisites in the same serialized coordinator write that links the stub to the roadmap. Persist the link before provider selection, preflight or machine session calls. The link records admission even if startup then waits or fails. A member save committed before that write affects admission. If the prerequisite reopens after admission, leave the admitted part alone and block other unopened dependents. An existing linked part whose startup was interrupted or failed can retry through Open or Restart without rechecking prerequisites or waiting for confirmation of a newer roadmap revision. Continue enforcing coordinator stop/archive, member archive and ownership admission. Update the coordinator restart instructions to try admitted parts first even if a prerequisite reopened, and to wait on prerequisites only for unlinked items. Existing saved roadmap links continue to count as past admissions.
 - Keep coordinator Open, roadmap edits, stop and archive ordered by the coordinator lock, acquired before any member lock. A linked, unarchived member that has not merged blocks coordinator archive even if its session is still waiting, failed, or absent. An unlinked stub left by refused admission or interruption does not block archive, appear as a current package member, or show on the project Board. Require the coordinator's current item link at every entry point that starts a package stub or acts on it for the coordinator. Retain the unlinked record's package ownership so it cannot bypass the package gate. An item without a saved link remains editable and droppable. Reuse the existing coordinator start retry for a linked stub where startup never began.
 
-- For a package member, a replacement multi-repo Done that binds a newer settled check for reopened work gets a new boundary even if its visible Done fields match the previous card. Preserve replay by delivery and for a retry that would bind the same check. A check proven to be a same-commit rerun leaves the current replay behavior alone. Update the lead rules so a package member with a settled check for new work posts the replacement Done even when the prior card names the same PR heads.
+- For a package member, a replacement multi-repo Done that binds a newer settled check for reopened work gets a new boundary even if its visible Done fields match the previous card. Preserve replay by delivery and for a retry that would bind the same check. A check that meets the same-commit rerun rule above, including no active newer progress, leaves the current replay behavior alone. Update the lead rules so a package member with a settled check for new work posts the replacement Done even when the prior card names the same PR heads.
 
 ### 2. Reconcile the coordinator from saved state
 
@@ -54,6 +54,17 @@ created: 2026-12-05
 - In the existing notice derivation, use the coordinator as the source and its newly set `finished_at` as the identity. Use “Package finished” or “Package stopped” when the coordinator already has the stop flag. Keep the existing stop behavior, including a stop with unopened items producing no finish transition on its own. The closing card adds no notice. A reopened package finishing again gets a fresh timestamp and notice.
 - Keep the existing opt-in, notice history, deduplication, chat links, unread behavior, and privacy. Admit the notice in the serialized write that sets the finish timestamp. Enabling the assistant, restarting the hub, replaying a save, closing the package, or archiving an already finished package creates no duplicate or historical notice. Leave individual or package-member Done notices and coordinator requests on their existing paths.
 - Update the assistant, Threads Archive and Review and verification guide answers and their index entries, including the source references affected by the change. Update the canonical coordinator rules for newly eligible work and for archive admission using current evidence for owned members and carried outcomes for away members.
+
+The coordinator reads the saved member state when it reconciles. An open member keeps the package open. When the confirmed roadmap qualifies, the same write records the finish and, when enabled, the assistant notice.
+
+```mermaid
+flowchart TD
+  A["Member opens new work, posts Done, merges, or withdraws progress"] --> B["Wheelchair checks the current Done and any newer work"]
+  B --> C{"Is the roadmap confirmed and every part merged or archived?"}
+  C -- No --> D["The package remains open"]
+  C -- Yes --> E["Wheelchair records the package finish"]
+  E --> F["The personal assistant shows one notice if enabled"]
+```
 
 ### Validation
 
@@ -226,6 +237,9 @@ created: 2026-12-05
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+
+| Intent | minor | A same-head check can still follow reopened progress. | upheld | Use the rerun rule that also requires no active newer progress. |
+| Intent | minor | A refused Open could repeatedly prepare an unused stub. | upheld | Keep the early prerequisite check before creating a stub. |
 
 ## Prior Work
 
