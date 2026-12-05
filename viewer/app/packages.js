@@ -84,6 +84,13 @@ function pkgWriteSnapshot(pkg) {
   });
 }
 
+function conflictingMerge(thread) {
+  if (!thread) return false;
+  const snapshot = completion.canonical(thread);
+  const evidence = completion.evidence(thread, snapshot);
+  return Boolean(completion.sameSnapshot(evidence?.snapshot, snapshot) && (evidence.conflict || evidence.anyMismatch));
+}
+
 function prepareThreadWrite(previous, thread) {
   if (!thread) return;
   if (thread.package_of || previous?.package_of) {
@@ -97,10 +104,8 @@ function prepareThreadWrite(previous, thread) {
     const nextItem = thread.package_item || null;
     const prevComp = previous ? memberCompletion(previous) : { merged: false, reopened: false, stage: null, signature: null };
     const nextComp = memberCompletion(thread);
-    const prevCanonical = previous ? completion.canonical(previous) : null;
-    const prevConflict = Boolean(prevCanonical && completion.evidence(previous, prevCanonical)?.conflict);
-    const nextCanonical = completion.canonical(thread);
-    const nextConflict = Boolean(nextCanonical && completion.evidence(thread, nextCanonical)?.conflict);
+    const prevConflict = conflictingMerge(previous);
+    const nextConflict = conflictingMerge(thread);
     const relevantChanged = !previous
       || prevOwned !== nextOwned
       || prevArch !== nextArch
@@ -228,8 +233,7 @@ function staleStamp(coordinator, map, finishedAt, states, confirmed) {
     const comp = memberCompletion(m);
     if (comp.signature) signatures[m.id] = comp.signature;
     if (m.archived) continue;
-    const canonical = completion.canonical(m);
-    const conflict = Boolean(canonical && completion.evidence(m, canonical)?.conflict);
+    const conflict = conflictingMerge(m);
     const boundary = status.doneBoundary(m);
     const withdrawn = (m.cards || []).some(c => c.retracted_at && timeOf(c) > stampMs
       && (c.kind === 'progress' || (c.kind === 'post_verify' && !isSameHeadMatch(m, boundary, c))));
@@ -354,9 +358,7 @@ async function reconcileInto(hub, coordinator, { startup }) {
         const m = s.thread_id && map.get(s.thread_id);
         if (!ownedHere(m)) return false;
         const comp = memberCompletion(m);
-        const canonical = completion.canonical(m);
-        const conflict = Boolean(canonical && completion.evidence(m, canonical)?.conflict);
-        return !comp.reopened && !conflict && Boolean(comp.signature) && comp.signature === retained.signatures?.[m.id];
+        return !comp.reopened && !conflictingMerge(m) && Boolean(comp.signature) && comp.signature === retained.signatures?.[m.id];
       });
     if (!canRetain && retained) {
       retained = null;
