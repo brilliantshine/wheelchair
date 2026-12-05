@@ -227,7 +227,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 
 ### Round 8 — 2026-12-04
 
-**Lanes** Intent and mechanics, with provider details recorded after launch.
+**Lanes** Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family review unavailable.
 
 **Changed since Round 7** Project-scoped consultation text and scratch-file redaction, sign-in request cleanup and initial signed-out reason, and an explicit retry path for an unreachable machine before launch.
 
