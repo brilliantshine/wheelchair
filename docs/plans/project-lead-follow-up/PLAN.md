@@ -166,7 +166,7 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 | T1 | Attribute forwarded messages and card presses (S1, tricky) | Attribution server, connectors, thread/pop-up, marker protocol and S1 Node/browser tests | standard / claude-sonnet-5-5 (retry, high effort) | wc-7943d8c37ef7-worker-3 | S1 Node and browser commands | done |
-| T2 | Recover queued project lead messages (S2, tricky) | Recovery server, thread/pop-up and S2 Node/browser tests after T1 | standard / claude-sonnet-5-5 | wc-7943d8c37ef7-worker-4 | S2 Node and browser commands | in_progress |
+| T2 | Recover queued project lead messages (S2, tricky) | Recovery server, thread/pop-up and S2 Node/browser tests after T1 | standard / claude-sonnet-5-5 (retry, high effort) | wc-7943d8c37ef7-worker-5 | S2 Node and browser commands | in_progress |
 | T3 | Filter other projects’ pull requests and paths (S3, tricky) | Project lead actions and project-lead Node tests after T2 | standard | | `node --test viewer/test/project-lead.test.js` | pending |
 | T4 | Compare the shipped screens with the eight mockups (S4) | Approved mockup artifacts and visual observations only | standard / gemini-4-hydrogen | wc-7943d8c37ef7-worker-2 | S4 browser command at both agreed viewport sizes | done |
 | T5 | Update the guide and verify source references (S5) | Affected guide pages after T1–T3 | standard | | Guide anchors and source references | pending |
@@ -179,3 +179,4 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 - 2026-12-04 — Choice: T1, card presses: carry attribution on the common press input and honor it only under the existing assistant actor.
 - 2026-12-04 — Choice: T1, popup backlog: strip and label the project-lead marker, keep historical assistant queue text, and display the attribution above the message and queued tag.
 - 2026-12-04 — T1 accepted (band: self): verified 147 Node and 64 browser tests after the pop-up fix.
+- 2026-12-04 — T2 attempt 1 reviewed (band: self). A second sweep could wait on the recovering thread, deferred machine-start failure could evade persisted error handling, and a local error could mask the latest saved error. Rebriefed all three on Standard with high effort.
