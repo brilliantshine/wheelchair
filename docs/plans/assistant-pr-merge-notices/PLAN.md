@@ -88,6 +88,8 @@ None.
 
 ### Round 2 — 2026-12-05
 
+**Lanes** GPT gpt-6.2-sol (intent), GPT gpt-6.2-sol (mechanics). Cross-family: no.
+
 **Changed since Round 1** Required observed heads for legacy Done records with saved heads, scoped legacy lookup and duplicate suppression, terminal conflicts, current stage wording, guide and protocol updates, targeted validation.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
