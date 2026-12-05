@@ -450,6 +450,16 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 | Mechanics | major | A stale winner can still clear permission or apply account switch effects. | upheld | Apply session effects only to the matching generation. Keep account observations ordered by time. |
 | Mechanics | major | Lost retryable response can retire an otherwise eligible proposal. | upheld | Keep the same live proposal retryable and use durable acceptance to deduplicate. |
 | Mechanics | minor | The restart fixture queued a proposal despite the nonwaiting lock rule. | upheld | Test the immediate retryable response and a fresh check after restart. |
+| Intent | minor | Validation contradicted the nonwaiting lock rule. | declined | Duplicate of this round's mechanics finding. The revised test requires an immediate retryable result and a new process check after restart. |
+
+### Round 21 — 2026-12-05
+
+**Lanes:** to be recorded from the start receipts.
+
+**Changed since Round 20:** Allocate a real hook's sequence before arbitration, gate session-level effects on its current generation, keep the same live proposal retryable when its reply is lost, and align the restart fixture with nonwaiting acquisition.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
