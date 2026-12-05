@@ -75,7 +75,7 @@ Update affected fixtures to use timestamped weekly history. Cover a five-hour bu
 
 ### Round 1 — 2026-12-04
 
-**Lanes:** Starting.
+**Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol), cross-family: no.
 
 **Changed since the last round:** First round, whole Spec in scope.
 
