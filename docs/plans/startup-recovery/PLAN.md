@@ -233,8 +233,8 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T13 | Close a sign-in request after known capacity loss | Hub diagnosis and lifecycle tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-19 | Focused lifecycle and diagnosis tests | done |
 | T14 | Qualify Kimi credential storage and optional TOML validation | Kimi connector and tests | Standard / gpt-6.1-terra (high) | wc-9979df47138b-worker-23 | Kimi and connector tests with both Python modes | done |
 | T15 | Require guaranteed directory isolation for named slot evidence | Claude capability, registry and focused tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-22 | Connector and viewer diagnosis tests | done |
-| T16 | Require complete recognized Kimi credential configuration | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-25 | Kimi and connector tests | in_progress |
-| T17 | Preserve literal account names in the assistant pop-up | Assistant pop-up browser renderer and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-24 | Assistant pop-up browser checks | in_progress |
+| T16 | Require complete recognized Kimi credential configuration | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-25 | Kimi and connector tests | done |
+| T17 | Preserve literal account names in the assistant pop-up | Assistant pop-up browser renderer and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-24 | Assistant pop-up browser checks | done |
 
 ## Log
 
@@ -318,3 +318,8 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 - 2026-12-05 — T14 accepted (band: scout): verified supported and unsupported credential configurations, and independently reran 47 tests with standard TOML validation and 39 with a missing-module shim.
 
 - 2026-12-05 — Verification attempt 5 confirmed the previous fixes and found incomplete or alternate Kimi authentication and a second sign-in card renderer in the assistant pop-up. Dispatched the corresponding scoped fixes.
+
+- 2026-12-05 — Choice: T16, Kimi credential evidence: recognize the complete supported managed provider and OAuth shape. An empty managed provider can indicate absence, while a populated record without complete OAuth credentials remains unknown.
+- 2026-12-05 — T16 accepted (band: scout): verified both reported inputs, documented credentials and legacy fields. Independently reran 48 machine and connector tests and two focused tests with a missing-module shim.
+- 2026-12-05 — Choice: T17, popup fixture: seed both a sign-in needs card and an ordinary Markdown card through the existing hub payload to check literal account and machine text alongside ordinary rendering.
+- 2026-12-05 — T17 accepted (band: scout): independently confirmed the literal sign-in body and ordinary Markdown behavior in Chromium and Firefox.
