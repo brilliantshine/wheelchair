@@ -31,7 +31,8 @@ test('idle probes all and only supported tools, including live Antigravity and K
   liveHub.machines = hub.machines; liveHub.call = hub.call;
   liveHub.allThreads = async () => [{ sessions: tools.map(([p]) => ({ live: true, account: `default-${p}` })) }];
   calls.length = 0; await poll.pollIdle(liveHub);
-  assert.deepEqual(calls, [{ account: 'default-gemini', cli: 'agy', dir: null }, { account: 'default-kimi', cli: 'kimi', dir: null }]);
+  // Weekly observation does not wait for idleness: every live account is probed, but only the ones the existing rule allows publish a current reading.
+  assert.deepEqual(calls, tools.map(([p, cli]) => ({ account: `default-${p}`, cli, dir: null })).filter((c) => c.account !== 'default-openrouter'));
   assert.deepEqual(Object.keys(await usage.readings(liveHub)).sort(), ['default-gemini', 'default-kimi']);
 
   const retryHub = new Hub({ stateDir: await makeTemp('char-hub-retry-') }); await retryHub.state.init();
@@ -256,4 +257,123 @@ test('switch placement runs preflight only for GPT', async () => {
     assert.equal((await chooseSwitch(hub, { machine: 'hub' }, { provider, role: 'lead' })).account.id, `default-${provider}`);
     assert.deepEqual(calls, provider === 'gpt' ? ['/v1/status', '/v1/preflight'] : ['/v1/status'], provider);
   }
+});
+
+// Weekly probe cadence, publication and write guards, against a fake provider with controlled time.
+async function pollFixture(t, { live = [], reply, extra = false } = {}) {
+  const hub = new Hub({ stateDir: await makeTemp('char-hub-weekly-') }); await hub.state.init();
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  let liveNow = live;
+  hub.allThreads = async () => [{ sessions: liveNow.map((account) => ({ live: true, account })) }];
+  const calls = [];
+  const state = { hook: null, reply };
+  hub.call = async (_m, route, _method, body) => {
+    if (route === '/v1/status') return { codex: { installed: true }, claude: { installed: true }, accounts: [{ id: 'default-gpt', cli: 'codex', logged_in: true }, { id: 'gpt-extra', cli: 'codex', logged_in: true }, { id: 'default-claude', cli: 'claude', logged_in: true }] };
+    if (route === '/v1/usage') { calls.push(body.account); if (state.hook) await state.hook(); return { reading: { account: body.account, ...state.reply(body.account) } }; }
+    throw Error(route);
+  };
+  await settings.update(hub, (s) => { s.accounts.find((a) => a.id === 'default-claude').paused = true; if (extra) { s.accounts.find((a) => a.id === 'default-gpt').paused = true; s.accounts.push({ id: 'gpt-extra', provider: 'gpt', name: 'Extra', plan: 'unknown', weight: 1, paused: false }); } });
+  return { hub, calls, state, setLive: (next) => { liveNow = next; } };
+}
+const iso = (ms) => new Date(ms).toISOString();
+
+test('five-hour-only events on a live Codex account cannot delay weekly probes or replace the snapshot', async (t) => {
+  const T0 = Date.now(); t.mock.timers.enable({ apis: ['Date'], now: T0 });
+  const f = await pollFixture(t, { live: ['default-gpt'], reply: () => ({ five_hour: { used: 77, resets_at: iso(T0 + 3600000) }, week: { used: 40, resets_at: iso(T0 + 20 * 3600000) } }) });
+  const event = (at) => usage.record(f.hub, { account: 'default-gpt', at: iso(at), machine: 'event-machine', five_hour: { used: 30, resets_at: iso(T0 + 3600000) }, week: null });
+  await event(T0);
+  await poll.pollIdle(f.hub);
+  assert.deepEqual(f.calls, ['default-gpt']);
+  let state = await usage.probeState(f.hub);
+  assert.equal(state.latestWeeklyProbeAt['default-gpt'], iso(T0));
+  assert.equal(state.readings['default-gpt'].five_hour.used, 30); assert.equal(state.readings['default-gpt'].machine, 'event-machine');
+  // Inside the interval: the weekly probe is recent and attempts are throttled.
+  t.mock.timers.setTime(T0 + 5 * 60000); await event(T0 + 5 * 60000); await poll.pollIdle(f.hub);
+  assert.equal(f.calls.length, 1);
+  // Past the interval the current reading is still fresh (five-hour events keep arriving) but the weekly probe is stale.
+  t.mock.timers.setTime(T0 + 10 * 60000); await event(T0 + 10 * 60000); await poll.pollIdle(f.hub);
+  assert.equal(f.calls.length, 2);
+  state = await usage.probeState(f.hub);
+  assert.equal(state.latestWeeklyProbeAt['default-gpt'], iso(T0 + 10 * 60000));
+  assert.equal(state.readings['default-gpt'].five_hour.used, 30); assert.equal(state.readings['default-gpt'].at, iso(T0 + 10 * 60000));
+});
+
+test('a probe whose account is paused or deleted during the request writes nothing', async (t) => {
+  for (const change of ['pause', 'delete']) {
+    const f = await pollFixture(t, { extra: true, reply: () => ({ week: { used: 40, resets_at: iso(Date.now() + 20 * 3600000) }, limited_until: iso(Date.now() + 3600000) }) });
+    f.state.hook = () => settings.update(f.hub, (s) => { if (change === 'pause') s.accounts.find((a) => a.id === 'gpt-extra').paused = true; else s.accounts = s.accounts.filter((a) => a.id !== 'gpt-extra'); });
+    await poll.pollIdle(f.hub);
+    assert.deepEqual(f.calls, ['gpt-extra']);
+    const placement = await usage.placementReadings(f.hub);
+    assert.deepEqual((await usage.probeState(f.hub)).latestWeeklyProbeAt, {}); assert.deepEqual((await usage.probeState(f.hub)).readings, {}); assert.equal(placement['gpt-extra'], undefined);
+  }
+});
+
+test('a probe racing a newer snapshot keeps it even when its machine clock is slow', async (t) => {
+  const f = await pollFixture(t, { reply: () => ({ five_hour: { used: 5, resets_at: null }, week: { used: 40, resets_at: iso(Date.now() + 20 * 3600000) } }) });
+  const launched = Date.now();
+  const racing = { account: 'default-gpt', at: iso(launched - 5 * 60000), machine: 'slow-machine', five_hour: { used: 61, resets_at: null }, week: { used: 63, resets_at: null } };
+  await usage.record(f.hub, { account: 'default-gpt', at: iso(launched - 20 * 60000), machine: 'hub', five_hour: { used: 2, resets_at: null }, week: { used: 10, resets_at: null } });
+  f.state.hook = () => usage.record(f.hub, racing);
+  await poll.pollIdle(f.hub);
+  const state = await usage.probeState(f.hub);
+  assert.deepEqual(state.readings['default-gpt'], racing);
+  assert.ok(state.latestWeeklyProbeAt['default-gpt']);
+  // Without a race the same probe publishes its current window.
+  const quiet = await pollFixture(t, { reply: f.state.reply });
+  await poll.pollIdle(quiet.hub);
+  assert.equal((await usage.readings(quiet.hub))['default-gpt'].five_hour.used, 5);
+});
+
+test('a probe launched where publication is disallowed stays forecast-only, and one that becomes live stays so too', async (t) => {
+  const reply = () => ({ five_hour: { used: 5, resets_at: null }, week: { used: 40, resets_at: iso(Date.now() + 20 * 3600000) } });
+  const launchedLive = await pollFixture(t, { live: ['default-gpt'], reply });
+  launchedLive.state.hook = async () => launchedLive.setLive([]);
+  await poll.pollIdle(launchedLive.hub);
+  assert.equal((await usage.readings(launchedLive.hub))['default-gpt'], undefined);
+  assert.ok((await usage.probeState(launchedLive.hub)).latestWeeklyProbeAt['default-gpt']);
+  const becameLive = await pollFixture(t, { reply });
+  becameLive.state.hook = async () => becameLive.setLive(['default-gpt']);
+  await poll.pollIdle(becameLive.hub);
+  assert.equal((await usage.readings(becameLive.hub))['default-gpt'], undefined);
+  assert.ok((await usage.probeState(becameLive.hub)).latestWeeklyProbeAt['default-gpt']);
+});
+
+test('fallback captures a fresh snapshot and hub time immediately before its request', async (t) => {
+  const now = Date.now(); t.mock.timers.enable({ apis: ['Date'], now });
+  const hub = new Hub({ stateDir: await makeTemp('char-hub-fallback-') }); await hub.state.init();
+  hub.machines = async () => ({ hub: { name: 'hub' }, second: { name: 'second' } });
+  hub.allThreads = async () => [];
+  await settings.update(hub, s => { for (const account of s.accounts) account.paused = account.id !== 'default-kimi'; });
+  const calls = [];
+  hub.call = async (machine, route) => {
+    if (route === '/v1/status') return { kimi: { installed: true }, accounts: [{ id: 'default-kimi', cli: 'kimi', logged_in: true }] };
+    calls.push(machine);
+    if (machine === 'hub') {
+      t.mock.timers.setTime(now + 60000);
+      await usage.record(hub, { account: 'default-kimi', at: iso(now + 30000), five_hour: { used: 31, resets_at: null } });
+      throw Error('first machine failed');
+    }
+    return { reading: { account: 'default-kimi', five_hour: { used: 44, resets_at: null }, week: { used: 20, resets_at: iso(now + 3600000) } } };
+  };
+  await poll.pollIdle(hub);
+  assert.deepEqual(calls, ['hub', 'second']);
+  const state = await usage.probeState(hub);
+  assert.equal(state.readings['default-kimi'].five_hour.used, 44);
+  assert.equal(state.readings['default-kimi'].at, iso(now + 60000));
+  assert.equal(state.latestWeeklyProbeAt['default-kimi'], iso(now + 60000));
+});
+
+test('newer weekly usage from another machine crosses the leave threshold', async (t) => {
+  const now = Date.now(), at = ms => new Date(ms).toISOString();
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const hub = new Hub({ stateDir: await makeTemp('char-hub-cross-machine-') }); await hub.state.init();
+  const reset = at(now + 3600000);
+  await usage.record(hub, { account: 'default-gpt', machine: 'first', at: at(now - 60000), week: { used: 88, resets_at: reset } }, { receivedAt: at(now - 60000) });
+  await usage.record(hub, { account: 'default-gpt', machine: 'second', at: at(now), week: { used: 92, resets_at: reset } }, { receivedAt: at(now) });
+  const placed = await usage.placementReadings(hub);
+  const config = await settings.load(hub);
+  const ranked = usage.rank(config.accounts.filter(a => a.id === 'default-gpt'), placed, { hub: { reachable: true, accounts: { 'default-gpt': true } } }, config, 'hub', now);
+  assert.equal(placed['default-gpt'].week.used, 92);
+  assert.equal(ranked[0].reason, `skipped: under the ${config.leave}% left for you`);
 });
