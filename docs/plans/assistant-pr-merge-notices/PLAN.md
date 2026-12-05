@@ -164,7 +164,7 @@ flowchart TD
 | T2 | tricky — Poll current and earlier completions and preserve PR-level callbacks | Merge sweep module and merged/multi-repo/package Node tests, except auto-merge integration fixtures | Standard (hub selects model) | — | Sweep, package, handoff, CI and name-guard tests | pending |
 | T3 | Show newer work in chat and Threads, and document merge behavior | Chat pins, Threads view/row, router and guide/protocol updates, chat/list tests and package browser spec | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-5 | Chat, Threads list, protocol and package browser tests | in_progress |
 
-| T4 | tricky — Use current completion evidence in auto-merge | Auto-merge module and tests, including its integration fixtures in the multi-repo suite after T2 | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-6 | Auto-merge tests | in_progress |
+| T4 | tricky — Use current completion evidence in auto-merge | Auto-merge module and tests, including its integration fixtures in the multi-repo suite after T2 | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-6 | Auto-merge tests | done |
 
 ## Log
 
@@ -174,3 +174,5 @@ flowchart TD
 - Collin chose Keep watching. The review budget resets with that decision.
 - Ready check on 2026-12-05. The lead is live and ready, the machine successfully started reviewer sessions through the hub, and Codex preflight passed. The app rechecks readiness on Start building.
 - T1, T3 and T4's initial Kimi sessions each hit the provider's five-hour quota before editing. Requested continuation through the hub, then replaced the unavailable sessions on their existing branches, excluding Kimi for retries.
+- 2026-12-05 — Choice: T4, fixtures: Used actual sweep responses with observed heads for late and in-flight Checks, with a separate reused-URL held-need regression.
+- 2026-12-05 — T4 accepted (band: self): Re-ran auto-merge and multi-repo tests on the worker tip, 57 passed. The final guard keeps the existing held notice for a partially merged attempt when a newer Done has a different head; the integrated sweep fixtures still require a re-run.
