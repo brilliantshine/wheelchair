@@ -93,7 +93,7 @@ None.
 
 ### Round 2 — 2026-12-05
 
-**Lanes** — Pending placement.
+**Lanes** — Claude / claude-opus-5-5 (intent), Antigravity / gemini-4-neon (mechanics), cross-family yes.
 
 **Changed since Round 1** — Counts and the nav badge, individual finished tiles, provider coverage wording, and an explicit signal when tracking is lost.
 
