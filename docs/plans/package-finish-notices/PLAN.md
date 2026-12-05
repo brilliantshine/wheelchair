@@ -10,6 +10,10 @@ created: 2026-12-05
 
 ## Open Questions
 
+### Q2. Keep cross-hub handoff here or split it into a follow-up?
+
+The package notice, dependency and archive checks, and restart recovery can go ahead while a separate follow-up handles evidence for members who move between hubs. The earlier decision to wait before moving a coordinator with reopened work applies wherever handoff is built.
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
