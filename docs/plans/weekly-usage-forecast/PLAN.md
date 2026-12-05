@@ -368,7 +368,7 @@ Run the other file-specific test-picker commands for the implementation's files.
 
 ### Round 17 — 2026-12-05
 
-**Lanes:** Starting.
+**Lanes:** intent (Claude / claude-opus-5-5), mechanics (Antigravity / gemini-4-neon), cross-family: yes.
 
 **Changed since the last round:** Preserve a reset-less probe window without making it a timed sample. Select the latest weekly value before applying expiry. Keep limit-only writes from promoting an old reading.
 
