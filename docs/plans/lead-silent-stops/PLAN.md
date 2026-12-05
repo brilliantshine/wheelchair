@@ -336,7 +336,7 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 
 ### Round 14 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent and mechanics (GPT, gpt-6.2-sol). Cross-family: no. The hub could not place an alternate provider.
 
 **Changed since Round 13:** Guard live and raw-spooled hooks before machine-side effects when the hub may have already applied recovery. Give proposals a typed outcome and test durable duplicate protection after both services restart. Narrow the guarantee to already-applied recovery.
 
