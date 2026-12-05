@@ -252,6 +252,12 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
+| T1 | Current member completion, verification withdrawal and closing-card submission (tricky) | viewer/app/{package-completion,status,cards,card}.js, viewer/test/app-merged.test.js | Standard | | node --test viewer/test/app-merged.test.js | pending |
+| T2 | Durable reconciliation, owned package states, first-start admission and assistant finish notices (tricky) | viewer/app/{packages,state,hub,assistant-notices}.js, viewer/test/{assistant,app-chat,app-thread-list}.test.js | Standard | | node --test viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-thread-list.test.js | pending |
+| T3 | Archive dispatch, restart and linked-stub visibility and guards (tricky) | viewer/app/{threads,routes,boards,project-lead-actions}.js | Standard | | node --test viewer/test/app-handoff-restart.test.js | pending |
+| T4 | Machine relay, browser display, coordinator and lead rules | machine/service.js, machine/test/{service,name-guard}.test.js, protocol/app/{coordinator,lead,cards-lead}.md, viewer/pages/, viewer/test/{protocol-rules.test.js,app-packages.spec.js,app-post-verify.spec.js} | Standard | | node --test viewer/test/protocol-rules.test.js machine/test/name-guard.test.js machine/test/service.test.js; npm --prefix viewer run test:browser -- app-packages.spec.js app-post-verify.spec.js | pending |
+| T5 | Exercise package recovery and admission and update the guide | viewer/test/app-packages.test.js, docs/guide/ | Standard | | node --test viewer/test/app-packages.test.js | pending |
+
 ## Log
 
 - 2026-12-05: Ready check passed. The hub and machine service answered on the same installed commit, the thread's GPT login is available, and Codex preflight passed.
