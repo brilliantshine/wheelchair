@@ -105,4 +105,3 @@ The comparison tree `fa073ec815d6dca839bf80b7d9cdac625a4e2d44` reproduced the ph
 None from implementation acceptance.
 
 ## Remediation rounds
-
