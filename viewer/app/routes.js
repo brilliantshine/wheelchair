@@ -44,7 +44,7 @@ function send(response, status, body) {
     'cache-control': 'no-store',
   });
   response.end(JSON.stringify(body, (key, value) => {
-    if (privateCompletionFields.has(key) || packages.privateFields?.has(key) || key === '_assistant_notices' || key === '_assistant_notice_episodes' || value?.source === 'consultation') return undefined;
+    if (privateCompletionFields.has(key) || packages.privateFields.has(key) || key === '_assistant_notices' || key === '_assistant_notice_episodes' || value?.source === 'consultation') return undefined;
     return Array.isArray(value) ? value.filter(entry => entry?.source !== 'consultation') : value;
   }));
 }
@@ -956,12 +956,11 @@ async function listThreads(hub, lean = true, options = {}) {
     const packages = require('./packages.js');
     return selected.map(({ id }) => byId.get(id)).map((record) => {
       const thread = { ...record, ...visibility.get(record.id), ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
-      const planStatus = thread._planStatus;
-      const status = require('./status.js').resolveThreadStatus(thread, planStatus);
+      const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
       delete thread._planStatus;
       delete thread._assistant_notices;
       for (const field of privateCompletionFields) delete thread[field];
-      for (const field of packages.privateFields || []) delete thread[field];
+      for (const field of packages.privateFields) delete thread[field];
       delete thread._assistant_notice_episodes;
       if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: packages.itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
@@ -969,8 +968,7 @@ async function listThreads(hub, lean = true, options = {}) {
       const { activeProgress, doneBoundary, progressStage: stageOf } = require('./status.js');
       const pStage = stageOf(activeProgress(thread, doneBoundary(thread)));
       const progressStage = !summary.slug && pStage && ['building', 'verifying', 'verified'].includes(pStage.key) ? pStage.key : null;
-      const packageStage = thread.package_of && typeof packages.memberStage === 'function' ? packages.memberStage(thread, planStatus) : undefined;
-      return { ...summary, status, ...(packageStage !== undefined ? { package_stage: packageStage } : {}), handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
+      return { ...summary, status, handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
     });
 }
 
@@ -1226,7 +1224,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       delete copy._assistant_notices;
       delete copy._assistant_notice_episodes;
       for (const field of privateCompletionFields) delete copy[field];
-      for (const field of require('./packages.js').privateFields || []) delete copy[field];
+      for (const field of require('./packages.js').privateFields) delete copy[field];
       return copy;
     };
     return send(response, 200, result.waiting ? { ...result, thread: clean(result.thread) } : clean(result));

@@ -427,7 +427,7 @@ async function archive(hub, id, by) {
         throw appError(409, 'parts are still running: archive or merge them first');
       }
       const fullyEligible = thread.package.rev === thread.package.confirmed_rev && states.length > 0 && states.every(i => ['merged', 'archived'].includes(i.state));
-      if ((thread.package.finished_at || fullyEligible) && !packages.hasClosing(thread)) {
+      if (fullyEligible && (!packages.effectiveFinishedAt(thread, map) || !packages.hasClosing(thread))) {
         throw appError(409, "the coordinator hasn't posted its closing summary yet");
       }
       archivePromise = hub.call(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
@@ -1054,6 +1054,7 @@ module.exports = {
   openStub,
   isUnopenedStub,
   isUnlinkedPackageStub,
+  assertPackageMemberStartAllowed,
   stubParts,
   joinStubContext,
   updateStub,

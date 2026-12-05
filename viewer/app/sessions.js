@@ -1187,19 +1187,29 @@ async function pollDead(hub) {
 }
 
 async function retryWaiting(hub) {
-  const waiting = (await hub.allThreads()).flatMap((t) => t.sessions.filter((s) => s.live && s.status === 'waiting').map((s) => ({ thread: t.id, name: s.name, at: s.created_at }))).sort((a, b) => a.at.localeCompare(b.at));
+  const packages = require('./packages.js');
+  const threads = await hub.allThreads();
+  const byId = new Map(threads.map((t) => [t.id, t]));
+  const waiting = threads.flatMap((t) => t.sessions.filter((s) => s.live && s.status === 'waiting').map((s) => ({ thread: t.id, name: s.name, role: s.role, package_of: t.package_of || null, at: s.created_at }))).sort((a, b) => a.at.localeCompare(b.at));
   for (const item of waiting) {
-    await hub.withThread(item.thread, async () => {
+    const runMember = () => hub.withThread(item.thread, async () => {
       const thread = await hub.thread(item.thread);
       const target = thread.sessions.find((s) => s.name === item.name && s.live && s.status === 'waiting');
       if (target) {
+        if (target.role === 'lead' && thread.package_of) {
+          if (thread.archived) throw appError(409, 'this thread is archived');
+          await require('./threads.js').assertPackageMemberStartAllowed(hub, thread);
+        }
         let started;
         try { started = await startSession(hub, thread, { ...target.pending_start, _waiting: target }); }
         catch (error) { await projectLead.waitingStart(hub, thread.id, item.name, error).catch(() => {}); throw error; }
         await projectLead.waitingStart(hub, thread.id, item.name, null);
         if (thread.imported && started.role === 'lead' && started.status !== 'waiting') await deliver(hub, thread, started);
       }
-    }).catch(() => {});
+    });
+    const coordinator = item.role === 'lead' && item.package_of ? byId.get(item.package_of) : null;
+    const run = packages.ownedHere(coordinator) ? () => hub.withThread(item.package_of, runMember) : runMember;
+    await run().catch(() => {});
   }
 }
 async function releaseLimits(hub) {
