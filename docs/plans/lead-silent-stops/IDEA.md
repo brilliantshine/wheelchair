@@ -9,7 +9,7 @@ created: 2026-12-05
 
 ## What we're building
 
-Wheelchair should recover a missed turn-end notification after a normal chat send to a lead in an already-linked Claude or Codex session. It should do so when the session record shows that same turn finished.
+Wheelchair should recover a missed turn-end notification after a normal chat send to a lead in an already-linked Claude or Codex session. It should do so while the hub and machine services stay running and the session record shows that same turn finished.
 
 ## Why — the problem
 
@@ -18,14 +18,14 @@ An agent can finish a turn while Wheelchair still shows it as working. Messages 
 ## What good looks like
 
 - An eligible finished chat turn releases queued messages even when its usual notification is missing.
-- A delayed notification or service restart cannot end a newer turn or deliver the same completion twice.
+- A delayed notification cannot end a newer turn or apply a recovery already recorded, including when it arrives after a restart.
 - Work continues normally while the agent is still busy, waiting for permission, or between steps.
 
 ## Not doing
 
 Automatic lead follow-through after a turn that Wheelchair has already recognized moved to the independent **Automatic lead follow-through** thread. That thread includes investigating read-only problem reports, asking before fixing them, and carrying chat, build, and PR work forward. Its source is the [pre-split plan](PLAN.md#decision-log) at commit `e3b65be0218a89c153ffb7a6c0349beabc390777`.
 
-Startup briefs, Send now, browser-terminal turns, and agent-only messages are outside this first release.
+Startup briefs, Send now, browser-terminal turns, agent-only messages, and resuming an interrupted recovery after a service restart are outside this first release.
 
 ## Constraints
 

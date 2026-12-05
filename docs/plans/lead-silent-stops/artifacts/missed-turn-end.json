@@ -3,7 +3,7 @@
   "title": "When Wheelchair can recover a missed turn end",
   "source": "plan-proposal",
   "source_detail": "Lead silent stops plan, missed turn-end decision",
-  "explanation": "Follow [the recovery path](#recovery) to see when Wheelchair can release queued messages. The picture covers normal chat sends to already-linked Claude and Codex leads and leaves out startup, Send now, and browser-terminal input.",
+  "explanation": "Follow [the recovery path](#recovery) to see when Wheelchair can release queued messages. The picture covers normal chat sends with both services running and leaves out startup, Send now, browser-terminal input, and recovery after a restart.",
   "groups": [
     {
       "id": "recovery",
