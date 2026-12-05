@@ -321,7 +321,7 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 
 ### Round 13 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent and mechanics (GPT, gpt-6.2-sol). Cross-family: no. The hub could not place an alternate provider.
 
 **Changed since Round 12:** Recover only after an acknowledged ordinary chat send and while both services remain running. Remove interrupted-input and readiness recovery, durable dispatch and overlap journals, custom paste retries, and uncertain-input UI. Keep completed-turn deduplication and disarm inference around excluded input.
 
