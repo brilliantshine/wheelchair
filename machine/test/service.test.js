@@ -2375,7 +2375,8 @@ test('status reports explicit login_observation, tool_observation and account_in
     assert.equal(byId('default-claude').login_observation, 'signed_in');
     assert.equal(byId('default-gpt').login_observation, 'signed_in');
     assert.equal(byId('default-gemini').login_observation, 'signed_in');
-    assert.equal(byId('default-kimi').login_observation, 'signed_out');
+    assert.equal('login_observation' in byId('default-kimi'), false);
+    assert.equal(byId('default-kimi').logged_in, false);
     assert.equal(byId('default-openrouter').login_observation, 'signed_out');
 
     // Codex API key sign-in form.

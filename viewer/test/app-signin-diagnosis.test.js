@@ -3,6 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const fs = require('node:fs');
+const kimi = require('../../connectors/kimi/machine.js');
 const { makeTempSync } = require('../../test-support/run-dir.js');
 require('./helpers/isolate-models.js');
 process.env.WHEELCHAIR_MODELS = path.join(makeTempSync('signin-diag-models-'), 'models');
@@ -302,6 +304,53 @@ test('Spec 1: unseeded named account isolation, failed inventory, and unverified
     },
   });
   assert.equal((await choose(unverified, { machine: 'hub' }, 'lead')).signIn, undefined);
+});
+
+test('Kimi guidance uses missing named slot evidence, not existing credentials', async () => {
+  const accounts = [{ id: 'named-kimi', provider: 'kimi', name: 'Named', plan: 'unknown', weight: 1, paused: false }];
+  const changes = { lead_order: ['kimi'], accounts, retired_accounts: ['default-kimi'] };
+  const tool = { installed: true, logged_in: false, tool_observation: 'ready' };
+  const base = `default_model = "kimi-code/k3"
+[providers."managed:kimi-code"]
+type = "kimi"
+api_key = ""
+base_url = "https://api.kimi.ai/coding/v1"
+[providers."managed:kimi-code".oauth]
+key = "oauth/missing"
+oauth_host = "https://auth.kimi.ai"
+[models."kimi-code/k3"]
+provider = "managed:kimi-code"
+model = "k3"
+`;
+  for (const config of [base, base.replace('key = "oauth/missing"', 'storage = "file"\nkey = "oauth/missing"') + 'api_key = "synthetic-model-key"\n']) {
+    const dir = makeTempSync('kimi-diagnosis-');
+    fs.writeFileSync(path.join(dir, 'config.toml'), config);
+    const evidence = kimi.loginStatus(dir);
+    assert.deepEqual(evidence, { logged_in: false, authenticated: false });
+    const hub = await setupFixture({ changes, status: { kimi: tool, accounts: [{ id: 'named-kimi', cli: 'kimi', ...evidence }], account_inventory: { complete: true, slots: ['named-kimi'] } } });
+    const result = await choose(hub, { machine: 'hub' }, 'lead');
+    assert.equal(result.wait.reason, 'no kimi account has room');
+    assert.equal(result.signIn, undefined);
+  }
+  const defaultUnknown = await setupFixture({
+    changes: { lead_order: ['kimi'], accounts },
+    status: { kimi: tool, accounts: [], account_inventory: { complete: true, slots: [] } },
+  });
+  const defaultResult = await choose(defaultUnknown, { machine: 'hub' }, 'lead');
+  assert.equal(defaultResult.wait.reason, 'no kimi account has room');
+  assert.equal(defaultResult.signIn, undefined);
+
+  for (const [inventory, expected] of [
+    [{ complete: true, slots: [] }, true],
+    [{ complete: true, slots: ['named-kimi'] }, false],
+    [{ complete: false, slots: [] }, false],
+  ]) {
+    const hub = await setupFixture({ changes, status: { kimi: tool, accounts: [], account_inventory: inventory } });
+    const result = await choose(hub, { machine: 'hub' }, 'lead');
+    assert.ok(result.wait);
+    if (expected) assert.deepEqual(result.signIn, { target: { provider: 'kimi', account: 'named-kimi', machine: 'hub' }, disproved: false, signedIn: [] });
+    else assert.equal(result.signIn, undefined);
+  }
 });
 
 test('Spec 1: legacy status, non-lead roles, and retry-local preflight exclusions do not fabricate observations', async () => {
