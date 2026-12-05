@@ -208,7 +208,7 @@ Update affected fixtures to use timestamped weekly history. Cover a five-hour bu
 
 ### Round 8 — 2026-12-05
 
-**Lanes:** Starting.
+**Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol), cross-family: no.
 
 **Changed since the last round:** Apply one provider-wide three-hour cap using the evaluation time. Exclude future-dated observations from history. Give original-limit expiry precedence over a deferred switch, update the guide, and pin the cap boundary in validation.
 
