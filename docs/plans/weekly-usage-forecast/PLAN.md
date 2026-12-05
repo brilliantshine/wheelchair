@@ -404,7 +404,7 @@ Both reviewers reported no findings.
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
-| T1 | tricky — Store weekly observations and calculate weekly reserve | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / claude-sonnet-5-5 | wc-fcd4be3c51e4-worker-5 | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | in_progress |
+| T1 | tricky — Store weekly observations and calculate weekly reserve | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-6 | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | in_progress |
 | T2 | tricky — Connect periodic probes and both placement paths | `viewer/app/{usage-poll,hub,sessions,balancer}.js`, `viewer/AGENTS.md`, `viewer/test/{app-balancer,app-switch,app-hub,char-hub-dispatch}.test.js` | Standard / claude-sonnet-5-5 | wc-fcd4be3c51e4-worker-3 | Spec Node command | in_progress |
 | T3 | tricky — Show forecast and weekly usage in Settings and guide | Settings page and two specs, agent models and Settings guides and index | Standard / claude-sonnet-5-5 | wc-fcd4be3c51e4-worker-4 | Spec browser command | in_progress |
 
@@ -413,3 +413,4 @@ Both reviewers reported no findings.
 - Ready check passed on the hub machine. The service version matched the hub checkout and Codex preflight passed.
 
 - 2026-12-05 — T1 and T3 reached Gemini's provider quota before committing. Replaced the sessions at Standard on Claude, retaining their isolated worktrees and draft changes.
+- 2026-12-05 — T1 hit the Claude weekly quota before reporting. Resumed the isolated checkout with the GPT Standard lane.
