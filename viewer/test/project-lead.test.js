@@ -1309,6 +1309,27 @@ test('consultation deadline includes a held target lock and never enqueues after
   assert.equal(machine.calls.some(call => call.path.endsWith('/submit')), false);
 });
 
+test('consultation deadline prevents persistence while the settings lock is held', async (t) => {
+  const { hub, target, ordinary, machine } = await consultationFixture(t, 200);
+  target.sessions[0].ready = true; await hub.save(target);
+  let release, entered;
+  const locked = new Promise(resolve => { entered = resolve; });
+  let hold;
+  const enqueue = hub.enqueue.bind(hub);
+  hub.enqueue = async (...args) => {
+    hold = hub.state.withSettingsLock(async () => { entered(); await new Promise(resolve => { release = resolve; }); });
+    await locked;
+    return enqueue(...args);
+  };
+  const pending = require('../app/consultation.js').consult(hub, { calling_session: 'assistant-test', thread: ordinary.id, text: 'private' }, 'hub');
+  await locked;
+  assert.deepEqual(await pending, { status: 'timed_out' });
+  release(); await hold;
+  await hub.withThread(target.id, async () => {});
+  assert.deepEqual((await hub.thread(target.id)).sessions[0].queue, []);
+  assert.equal(machine.calls.some(call => call.path.endsWith('/submit')), false);
+});
+
 test('consultation checks expiry again after final project eligibility lookup', async (t) => {
   for (const action of ['submit', 'reply']) {
     const { hub, target, ordinary, machine } = await consultationFixture(t);

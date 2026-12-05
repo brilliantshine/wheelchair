@@ -146,17 +146,20 @@ class State {
     return normalizeThread(thread);
   }
 
-  async save(thread) {
+  async save(thread, { shouldCommit } = {}) {
     const file = this.threadPath(thread.id);
     return this.queued(file, async () => {
       const previous = await readJson(file, null);
-      await this.withSettingsLock(async () => {
+      const committed = await this.withSettingsLock(async () => {
         const settings = await this.settings(null);
+        if (shouldCommit && !(await shouldCommit(settings))) return false;
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         thread.updated_at = new Date().toISOString();
         await atomicWrite(file, json(thread));
         this.afterThreadWrite?.(thread);
+        return true;
       });
+      if (!committed) return null;
       this.threadCache.delete(file);
       return thread;
     });
