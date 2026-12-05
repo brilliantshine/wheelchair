@@ -49,6 +49,7 @@ const { CommandRequests } = require('./lib/commands');
 const { ScreenManager, screenTools } = require('./lib/screen');
 const { WinBridge } = require('./lib/win');
 const { createTmpCleanup, parsePositiveMs } = require('./lib/tmp-cleanup');
+const { buildProgress } = require('./lib/build-progress');
 
 const ROOT = path.resolve(__dirname, '..');
 const updateGit = require('./update-runner');
@@ -2200,6 +2201,26 @@ class MachineService {
     if (operation === 'revert') result = run('git', [...gitIdentityArgs(cwd), 'revert', ...args]);
     if (operation === 'push') result = run('git', ['push', ...args]);
     if (operation === 'pr') result = run('gh', ['pr', 'create', ...args]);
+    if (result.ok && operation === 'commit' && session.role === 'sub-lead'
+        && cwd === path.resolve(session.primary_worktree || session.worktree)) {
+      const paths = input.paths.map(item => path.relative(cwd, path.resolve(cwd, String(item))).split(path.sep).join('/'));
+      const plans = [...new Set(paths.filter(file => /^docs\/plans\/[^/]+\/PLAN\.md$/.test(file)))];
+      if (plans.length === 1) {
+        const plan = run('git', ['show', `HEAD:${plans[0]}`]);
+        const progress = plan.ok && buildProgress(plan.stdout);
+        if (progress === null) result.stderr += '\nBuild progress needs a valid Implementation Tasks table in PLAN.md.\n';
+        if (progress) {
+          try {
+            await this.spool('cards', { kind: 'progress', stage: 'build', ...progress, machines: [],
+              choice_waiting: false, session: session.name, thread_id: session.thread_id });
+            this.drainSpool('cards').catch(error => this.log(error));
+          } catch (error) {
+            // The commit already succeeded. Surface a delivery failure without inviting a retry of the commit.
+            result.stderr += `\nCould not queue build progress: ${error.message}\n`;
+          }
+        }
+      }
+    }
     return { ok: result.ok, status: result.status, stdout: result.stdout, stderr: result.stderr };
   }
   async forwardSession(agent, input) {

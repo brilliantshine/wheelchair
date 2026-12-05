@@ -6,7 +6,7 @@ A thread is a place to describe work and follow it through to a pull request, a 
 
 A thread has its own worktree, a separate checkout of the project, and branch, a separate line of changes. Choose a project and machine and describe your request. A project with several repositories has a checkout for each; see [multi-repo projects](multi-repo.md). When the project has board groups, choose a **Group** on the New thread screen: **Auto (let lead pick)** is the default, or choose a group or **Ungrouped**.
 
-Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:806`, `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:44`, `protocol/app/repo-law.md:3`
+Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:807`, `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:44`, `protocol/app/repo-law.md:3`
 
 
 ## How do I try a thread in my own copy?
@@ -35,7 +35,7 @@ While a Claude, Codex, or Antigravity lead is busy on a turn, tap **Send now** o
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`, so pressing Enter directly in an Antigravity session's browser terminal while it is busy also joins the running turn, matching Claude and Codex. Antigravity sessions started before this update need a restart to pick up the setting.
 
-Source: `viewer/pages/thread.js:1405`, `viewer/app/sessions.js:624`, `viewer/app/sessions.js:628`, `viewer/app/sessions.js:656`, `viewer/app/sessions.js:658`, `viewer/app/sessions.js:719`, `viewer/app/sessions.js:722`, `viewer/app/sessions.js:742`, `viewer/app/sessions.js:806`, `machine/service.js:1676`, `connectors/agy/machine.js:169`
+Source: `viewer/pages/thread.js:1405`, `viewer/app/sessions.js:624`, `viewer/app/sessions.js:628`, `viewer/app/sessions.js:656`, `viewer/app/sessions.js:658`, `viewer/app/sessions.js:719`, `viewer/app/sessions.js:722`, `viewer/app/sessions.js:742`, `viewer/app/sessions.js:806`, `machine/service.js:1677`, `connectors/agy/machine.js:169`
 
 ### Can I take back a queued message?
 
@@ -43,7 +43,7 @@ Tap **Take back** on a queued message to remove it from the queue and put its te
 
 If the message was already delivered, the app tells you. If delivery already started and may have reached the lead, it shows **may already be sent** instead.
 
-Source: `viewer/pages/thread.js:1406`, `viewer/app/sessions.js:709`, `viewer/app/sessions.js:714`, `viewer/pages/thread.js:1488`, `viewer/pages/thread.js:1491`, `viewer/pages/thread.js:1496`, `viewer/pages/thread.js:1498`, `viewer/pages/thread.js:2705`, `viewer/pages/assistant-popup.js:448`, `viewer/pages/assistant-popup.js:450`, `viewer/pages/thread.js:1521`, `viewer/pages/assistant-popup.js:485`, `viewer/pages/thread.js:1408`, `viewer/pages/assistant-popup.js:262`
+Source: `viewer/pages/thread.js:1406`, `viewer/app/sessions.js:709`, `viewer/app/sessions.js:714`, `viewer/pages/thread.js:1488`, `viewer/pages/thread.js:1491`, `viewer/pages/thread.js:1496`, `viewer/pages/thread.js:1498`, `viewer/pages/thread.js:2707`, `viewer/pages/assistant-popup.js:448`, `viewer/pages/assistant-popup.js:450`, `viewer/pages/thread.js:1521`, `viewer/pages/assistant-popup.js:485`, `viewer/pages/thread.js:1408`, `viewer/pages/assistant-popup.js:262`
 
 ### How do I copy a code block from chat?
 
@@ -99,7 +99,7 @@ Source: `viewer/pages/threads.js:53`, `viewer/pages/threads.js:161`
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:473`, `viewer/pages/thread.js:2788`, `viewer/pages/app.css:123`
+Source: `viewer/pages/threads.js:473`, `viewer/pages/thread.js:2790`, `viewer/pages/app.css:123`
 
 ### What files does a planned feature leave behind?
 
@@ -115,10 +115,10 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:293`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:87`, `protocol/templates/PLAN.md:124`, `protocol/app/lead.md:1249`, `protocol/app/sub-lead.md:284`, `protocol/app/sub-lead.md:286`, `protocol/app/sub-lead.md:383`, `protocol/app/lead.md:298`, `protocol/app/lead.md:320`, `protocol/app/lead.md:496`, `protocol/app/lead.md:531`, `protocol/app/sub-lead.md:289`, `protocol/app/lead.md:572`, `protocol/app/lead.md:176`, `protocol/app/sub-lead.md:264`
+Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:293`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:87`, `protocol/templates/PLAN.md:124`, `protocol/app/lead.md:1249`, `protocol/app/sub-lead.md:285`, `protocol/app/sub-lead.md:287`, `protocol/app/sub-lead.md:384`, `protocol/app/lead.md:298`, `protocol/app/lead.md:320`, `protocol/app/lead.md:496`, `protocol/app/lead.md:531`, `protocol/app/sub-lead.md:290`, `protocol/app/lead.md:572`, `protocol/app/lead.md:176`, `protocol/app/sub-lead.md:265`
 
 ### What if the lead stops or I am finished with a thread?
 
 When the lead is no longer live and the thread is eligible, **Restart lead** starts a replacement that picks up from the plan files and thread context. **Archive** stops the thread’s sessions and removes it from active lists. For ordinary worktrees, it attempts to commit changes, including a merge in progress, then removes the worktree if clean. It keeps worktrees with a rebase in progress or where a commit, status check or removal fails. Stopping a verifier force-removes its separate checkout without committing changes. A pending session or rebase can prevent archive from finishing; retry after resolving it. **Archive** is refused while a **Run a command** card is running or might still be starting (within 11 minutes of its latest Run attempt), leaving the thread unchanged until it finishes or its state is confirmed.
 
-Source: `viewer/pages/thread.js:1167`, `viewer/pages/thread.js:1017`, `protocol/app/lead.md:1173`, `viewer/pages/thread.js:583`, `viewer/app/threads.js:373`, `viewer/app/threads.js:375`, `protocol/app/lead.md:1311`, `viewer/app/threads.js:397`, `viewer/app/threads.js:419`, `viewer/app/threads.js:432`, `viewer/app/threads.js:447`, `viewer/app/threads.js:454`, `viewer/pages/threads.js:220`, `viewer/app/views.js:40`, `machine/service.js:1764`, `machine/service.js:1766`, `machine/service.js:1769`, `machine/service.js:1830`, `machine/service.js:1852`, `machine/service.js:1855`, `machine/service.js:1859`, `machine/service.js:1864`, `machine/service.js:1867`, `machine/service.js:1870`
+Source: `viewer/pages/thread.js:1167`, `viewer/pages/thread.js:1017`, `protocol/app/lead.md:1173`, `viewer/pages/thread.js:583`, `viewer/app/threads.js:373`, `viewer/app/threads.js:375`, `protocol/app/lead.md:1311`, `viewer/app/threads.js:397`, `viewer/app/threads.js:419`, `viewer/app/threads.js:432`, `viewer/app/threads.js:447`, `viewer/app/threads.js:454`, `viewer/pages/threads.js:220`, `viewer/app/views.js:40`, `machine/service.js:1765`, `machine/service.js:1767`, `machine/service.js:1770`, `machine/service.js:1831`, `machine/service.js:1853`, `machine/service.js:1856`, `machine/service.js:1860`, `machine/service.js:1865`, `machine/service.js:1868`, `machine/service.js:1871`

@@ -41,7 +41,7 @@ esac
 }
 async function hubServer(status = 200, { failAfterStore = false, delay = 0, answer: initialAnswer = {} } = {}) {
   const calls = []; let current = status; const delivered = new Set();
-  const allowed = { idea: ['lead'], done: ['lead'], permit: ['lead'], post_verify: ['lead'], resolve: ['lead'], message: ['lead', 'sub-lead', 'worker', 'mapper'], result: ['worker', 'mapper', 'sub-lead'] };
+  const allowed = { idea: ['lead'], done: ['lead'], permit: ['lead'], post_verify: ['lead'], resolve: ['lead'], message: ['lead', 'sub-lead', 'worker', 'mapper'], result: ['worker', 'mapper', 'sub-lead'], progress: ['sub-lead', 'lead'] };
   const server = http.createServer((request, response) => { let body = ''; request.on('data', c => { body += c; }); request.on('end', () => {
     let code = current; let answer = initialAnswer;
     let payload = {}; try { payload = JSON.parse(body || '{}'); } catch { /* test server records malformed payloads too */ }
@@ -600,6 +600,61 @@ test('git commit completes a resolved merge and refuses remaining conflicts', as
 });
 test('git commit refuses no paths', async () => {
   const env = await service(await temp()); try { await start(env); const result = await api(env, 'POST', '/v1/agent/git', { operation: 'commit' }, { 'x-wheelchair-session-token': 'alpha' }); assert.equal(result.status, 400); } finally { await env.close(); }
+});
+test('sub-lead plan commits publish build progress without a separate card post', async () => {
+  const root = await temp();
+  const hub = await hubServer();
+  const env = await service(root, { realGit: true, config: { hub_url: hub.url } });
+  try {
+    const { worktree } = await startedWorktree(env, root, 'build-progress');
+    const first = await start(env, { role: 'sub-lead', thread_id: 'build-progress', worktree, token: 'build-first' });
+    const plan = 'docs/plans/example/PLAN.md';
+    const posts = () => hub.calls.filter(call => call.path.endsWith('/cards') && call.status === 200).map(call => JSON.parse(call.body));
+    const save = async (token, statuses, { stage = 'implementing', owner = first.name } = {}) => {
+      const rows = statuses.map((status, i) => `| T${i + 1} | Task ${i + 1} | ${owner} | ${status} |`);
+      await write(path.join(worktree, plan), [
+        `status: ${stage}`, '', '## Implementation Tasks', '', '| # | Objective | Session id | Status |',
+        '|---|---|---|---|', ...rows, '', '## Log', '',
+      ].join('\n'));
+      const response = await api(env, 'POST', '/v1/agent/git',
+        { operation: 'commit', paths: [plan], message: 'Update implementation tasks' }, agentHeader(token));
+      assert.equal(response.body.ok, true, response.body.stderr);
+      await env.instance.drainSpool('cards');
+    };
+    const dispatched = Array(7).fill('in_progress');
+    await save('build-first', dispatched);
+    assert.equal(posts().at(-1).done, 0);
+    assert.deepEqual(posts().at(-1).tasks.map(task => task.status), dispatched);
+
+    await save('build-first', dispatched, { owner: 'replacement-worker' });
+    assert.equal(posts().at(-1).done, 0);
+    git(['-C', worktree, 'switch', '-c', 'worker-result']);
+    await write(path.join(worktree, 'worker-result.txt'), 'worker result\n');
+    git(['-C', worktree, 'add', 'worker-result.txt']);
+    git(['-C', worktree, 'commit', '-m', 'Worker result']);
+    git(['-C', worktree, 'switch', '-']);
+    const merged = await api(env, 'POST', '/v1/agent/git', { operation: 'merge', args: ['worker-result'] }, agentHeader('build-first'));
+    assert.equal(merged.body.ok, true);
+    assert.equal(posts().at(-1).done, 0);
+
+    await api(env, 'DELETE', `/v1/sessions/${first.name}`, undefined, hubHeader);
+    const restarted = await start(env, { role: 'sub-lead', name: 'wc-build-progress-sub-lead-2',
+      thread_id: 'build-progress', worktree, token: 'build-restarted' });
+    const reconciled = ['done', 'done', 'done', 'done', 'done', 'pending', 'in_progress'];
+    hub.setStatus(503);
+    await save('build-restarted', reconciled, { owner: restarted.name });
+    assert.equal(posts().at(-1).done, 0);
+    hub.setStatus(200);
+    await env.instance.drainSpool('cards');
+    const updated = posts().at(-1);
+    assert.equal(updated.session, restarted.name);
+    assert.equal(updated.done, 5);
+    assert.equal(updated.total, 7);
+    assert.deepEqual(updated.tasks.map(task => task.status), reconciled);
+
+    await save('build-restarted', reconciled, { stage: 'verifying' });
+    assert.equal(posts().at(-1).delivery_id, updated.delivery_id);
+  } finally { await env.close(); await hub.close(); }
 });
 test('a verifier gets its own detached worktree at the lead\'s unpushed commit', async () => {
   const root = await temp(); const env = await service(root, { realGit: true }); try {
