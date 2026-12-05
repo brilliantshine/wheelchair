@@ -44,7 +44,7 @@ If sign-in is confirmed when an ordinary thread first starts waiting, the assist
 
 Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archive, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
 
-Source: `viewer/app/assistant-notices.js:6-16`, `viewer/app/assistant-notices.js:18-64`, `viewer/app/balancer.js:32-78`, `viewer/app/usage.js:74-112`, `viewer/app/settings.js:674-679`, `viewer/app/settings.js:689`, `viewer/pages/settings.js:2277`, `viewer/pages/settings.js:2449-2467`, `viewer/pages/thread.js:2464-2490`, `viewer/app/state.js:160`, `viewer/app/state.js:182`, `viewer/app/chat.js:155-160`, `viewer/pages/nav.js:28-34`
+Source: `viewer/app/assistant-notices.js:18-75`, `viewer/app/balancer.js:44-78`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-119`, `viewer/app/sessions.js:361-386`, `viewer/pages/settings.js:2459-2467`, `viewer/pages/thread.js:2467`, `viewer/app/state.js:158-164`, `viewer/app/state.js:182-186`, `viewer/app/chat.js:155-160`, `viewer/pages/nav.js:28-34`
 
 ### When does the assistant consult a project lead?
 
@@ -106,7 +106,7 @@ When wheelchair confirms that a project lead ended on its own and you have a mes
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/sessions.js:1183`, `viewer/app/project-lead.js:245-256`, `viewer/app/project-lead.js:259-280`, `viewer/app/threads.js:340-355`, `viewer/app/assistant-notices.js:29`, `viewer/app/balancer.js:32-78`, `viewer/pages/thread.js:2467`, `viewer/pages/settings.js:2449-2467`
+Source: `viewer/app/sessions.js:1194`, `viewer/app/project-lead.js:245-256`, `viewer/app/project-lead.js:259-280`, `viewer/app/threads.js:347-350`, `viewer/app/assistant-notices.js:29`, `viewer/app/signin-requests.js:91-105`, `viewer/pages/thread.js:2467`, `viewer/pages/settings.js:2467`
 
 ### Where do I see a failed start, and how do I restart?
 
