@@ -217,7 +217,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Connector login and tool observations, slot inventory | connectors/, machine status, machine API and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-12 | Spec machine Node suites and connector contract | in_progress |
+| T1 | Connector login and tool observations, slot inventory | connectors/, machine status, machine API and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-12 | Spec machine Node suites and connector contract | done |
 | T2 | Lead eligibility and diagnosis from machine evidence (tricky) | viewer/app/balancer.js, viewer/app/usage.js, app-usage and selection fixtures | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-3 | Spec selection, usage and switch Node suites | done |
 | T3 | Persist and reconcile sign-in requests and notices (tricky) | Hub session transitions, restart cleanup, notices, public projection and lifecycle Node tests | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-9 | Spec hub lifecycle Node suites | done |
 | T4 | Match the request in Accounts and show the thread waiting line | Settings account labels, thread and Settings pages, browser specs | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-10 | Spec Settings and Threads browser suites | done |
@@ -258,3 +258,8 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 - 2026-12-05 — Choice: T3, persistence and notices: store the occurrence privately on the waiting session, project a public boolean, and use the card body for its own assistant notice. Apply terminal cleanup in both thread write paths.
 - 2026-12-05 — Choice: T3, retry reconciliation: preserve the existing retry when Settings checks cannot complete, and close a stale target observed removed, paused or disabled during selection.
 - 2026-12-05 — T3 accepted (band: self): checked the reworked diff and independently reran 331 hub lifecycle tests with T2 and T4 integrated, including real balancer evidence, notice separation and special-thread restart.
+
+- 2026-12-05 — Choice: T1, connector contract: declare isolated managed credential slots through an optional manifest field, and recognize complete versions through a connector hook where existing version gates do not apply.
+- 2026-12-05 — Choice: T1, probe observations: retain the legacy status fields, accept shell lookup exit 1 or 127 as confirmed absence, and treat malformed output or unverified credentials as unknown. Match recognized Antigravity model output and Codex credential-mode output without forwarding their contents.
+- 2026-12-05 — Choice: T1, fixture evidence: use synthetic masked values and empty shell lookup shims to assert that only the explicit observation appears.
+- 2026-12-05 — T1 accepted (band: bigger-scout): reviewed the corrected machine evidence paths and independently reran 210 passing machine tests and connector registry validation. An earlier run hit a loopback port collision in an archive fixture and the isolated rerun passed.
