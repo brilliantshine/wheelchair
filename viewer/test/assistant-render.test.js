@@ -8,12 +8,18 @@ const at = '2026-01-01T00:00:00Z';
 const reply = { type: 'assistant', text: 'Reply', at };
 const render = (human) => renderTurn({ human, at, replies: [reply] }, {});
 
-test('assistant messages and presses retain attribution after style stripping', () => {
+test('assistant and project-lead messages and presses retain attribution after style stripping', () => {
   assert.deepEqual(render('[wc:assistant] Hello\n\n[wc:style]\nstyle'), [
     { type: 'human', text: 'Hello', by: 'assistant', at }, reply,
   ]);
   assert.deepEqual(render('[wc:assistant] [card abc] picked: B'), [
     { type: 'human', text: 'Your assistant: Picked B', card: true, by: 'assistant', at }, reply,
+  ]);
+  assert.deepEqual(render('[wc:project-lead] Hello\n\n[wc:style]\nstyle'), [
+    { type: 'human', text: 'Hello', by: 'project-lead', at }, reply,
+  ]);
+  assert.deepEqual(render('[wc:project-lead] [card abc] picked: B'), [
+    { type: 'human', text: 'Your project lead: Picked B', card: true, by: 'project-lead', at }, reply,
   ]);
 });
 

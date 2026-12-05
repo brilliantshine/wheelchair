@@ -210,7 +210,7 @@
         const lines = String(e.item.text || '').split('\n'); const files = [];
         if (!e.item.card) while (lines.length) { const m = /^\[attached: (.+)\]$/.exec(lines[lines.length - 1]); if (!m) { if (files.length && !lines[lines.length - 1].trim()) { lines.pop(); continue; } break; } files.unshift(m[1]); lines.pop(); }
         const bubble = el('div', 'wc-asst-human' + (e.item.card ? ' wc-asst-press' : ''), e.item.card ? e.item.text : lines.join('\n').trim());
-        if (e.item.by === 'assistant') bubble.prepend(el('span', 'wc-asst-tag', 'From your assistant')); if (bubble.textContent) convo.append(bubble);
+        if (e.item.by === 'assistant' || e.item.by === 'project-lead') bubble.prepend(el('span', 'wc-asst-tag', e.item.by === 'project-lead' ? 'From your project lead' : 'From your assistant')); if (bubble.textContent) convo.append(bubble);
         for (const path of files) { const name = path.split('/').pop(); const label = name.replace(/^[0-9]+-/, ''); const valid = /^[0-9]+-[A-Za-z0-9._-]+$/.test(name) && !d.thread.archived;
           const link = el(valid ? 'a' : 'span', 'wc-asst-file', valid && /\.(png|jpe?g|gif|webp)$/i.test(name) ? undefined : label); if (valid) { link.href = threadApi(c) + '/files/' + encodeURIComponent(name); link.target = '_blank'; link.rel = 'noopener'; if (/\.(png|jpe?g|gif|webp)$/i.test(name)) { const img = el('img', 'wc-asst-image'); img.src = link.href; img.alt = label; img.loading = 'lazy'; link.append(img); } else link.setAttribute('download', label); } convo.append(link); }
 
@@ -237,9 +237,11 @@
       else convo.append(el('div', 'wc-asst-human wc-asst-pending', p.text));
     }
     for (const q of waiting) {
-      const bubble = el('div', 'wc-asst-human wc-asst-pending', q.text);
+      const fromProjectLead = /^\[wc:project-lead\](?:\s|$)/.test(String(q.text || ''));
+      const bubble = el('div', 'wc-asst-human wc-asst-pending', fromProjectLead ? String(q.text).replace(/^\[wc:project-lead\]\s*/, '') : q.text);
+      if (fromProjectLead) bubble.prepend(el('span', 'wc-asst-tag', 'From your project lead'));
       bubble.append(el('span', 'wc-asst-queued-tag', 'queued'));
-      if (!d.thread.archived && !/^\[wc:assistant\](?:\s|$)/.test(String(q.text || ''))) {
+      if (!d.thread.archived && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(q.text || ''))) {
         if (q.submit_id) bubble.append(el('span', 'wc-asst-queued-tag', 'may already be sent'));
         else {
           const key = q.id || q.at;
@@ -292,7 +294,7 @@
         sendAnswer.addEventListener('click', () => { sendAnswer.disabled = true; press(c, card, 'answered', answer.value.trim()); });
         row.append(answer, sendAnswer); box.append(row);
       }
-      if (card.answered && !card.retracted_at) { const label = card.resolved_by ? 'Answered in chat' + (card.resolved_note ? ' · ' + card.resolved_note : '') : card.answered_action === 'answered' ? 'You answered: ' + card.answered_value : card.answered_value != null ? 'You picked ' + card.answered_value : 'Answered'; box.append(el('p', '', label + (card.answered_by === 'assistant' ? ' · by your assistant' : ''))); }
+      if (card.answered && !card.retracted_at) { const label = card.resolved_by ? 'Answered in chat' + (card.resolved_note ? ' · ' + card.resolved_note : '') : card.answered_action === 'answered' ? 'You answered: ' + card.answered_value : card.answered_value != null ? 'You picked ' + card.answered_value : 'Answered'; const by = card.answered_by === 'project-lead' ? ' · by your project lead' : card.answered_by === 'assistant' ? ' · by your assistant' : ''; box.append(el('p', '', label + by)); }
     } else if (card.kind === 'needs') {
       eyebrow('NEEDS YOU');
       box.append(el('h3', '', card.title || ''));
