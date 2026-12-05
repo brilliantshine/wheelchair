@@ -346,7 +346,7 @@ function gate() { let release, entered; const waiting = new Promise(r => { relea
 test('idle poll probes eligible accounts in order and records the selected machine', async () => {
   const { c, hub } = await pollSetup();
   try {
-    await settings.update(hub, s => { s.accounts.push({ ...account, id: 'signed-out' }, { ...account, id: 'live' }, { ...account, id: 'paused', paused: true }); });
+    await settings.update(hub, s => { s.accounts.push({ ...account, id: 'signed-out' }, { ...account, id: 'live', paused: true }, { ...account, id: 'paused', paused: true }); });
     c.machine.status.agy = { installed: true, logged_in: true };
     c.machine.status.pi = { installed: true, logged_in: true };
     c.machine.status.accounts.push({ id: 'live', cli: 'claude', logged_in: true }, { id: 'paused', cli: 'claude', logged_in: true }, { id: 'default-gemini', cli: 'agy', logged_in: true }, { id: 'default-openrouter', cli: 'pi', logged_in: true });
