@@ -23,7 +23,7 @@ Collin has to check the package to find out whether it finished. A member can re
 
 ## Not doing
 
-The parent work covers notices for individual and package-member threads, new requests from the coordinator, and project lead consultation. Already opened members keep running under the existing rules.
+The parent work covers notices for individual and package-member threads, new requests from the coordinator, and project lead consultation. Already opened members keep running under the existing rules. The package handoff follow-up covers moving coordinators and members between hubs, including waiting before moving a coordinator with reopened work.
 
 ## Constraints
 
