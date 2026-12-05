@@ -1,6 +1,6 @@
 ---
 slug: package-finish-notices
-status: implementing
+status: verifying
 created: 2026-12-05
 ---
 
