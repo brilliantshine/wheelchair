@@ -219,7 +219,7 @@ function refreshProjectTools(thread) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, unanswered_start: unanswered, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, ...value } = session;
   return value;
 }
 
@@ -1110,7 +1110,12 @@ async function cancelPostVerifySessions(hub, threadId, cardId) {
 }
 
 async function pollDead(hub) {
+  // A thread whose automatic recovery is starting a lead holds its lock for the whole (possibly
+  // slow) start. The sweep leaves it for the next one rather than queue behind it and hold up
+  // every later thread.
+  const recovering = (id) => hub._recoveries?.has(id);
   for (const thread of await hub.allThreads()) {
+    if (recovering(thread.id)) continue;
     for (const cardId of new Set(thread.sessions.filter(s => s.post_verify_cancel_pending).map(s => s.post_verify_card))) await cancelPostVerifySessions(hub, thread.id, cardId).catch(() => {});
   }
   const byMachine = new Map();
@@ -1131,6 +1136,7 @@ async function pollDead(hub) {
       item.live && item.status !== 'waiting' && !live.has(item.name)
     ));
     for (const listedThread of threads) {
+      if (recovering(listedThread.id)) continue;
       await hub.withThread(listedThread.id, async () => {
         const thread = await hub.thread(listedThread.id);
         let changed = false;
@@ -1153,7 +1159,9 @@ async function pollDead(hub) {
           if (changed) await hub.save(thread);
           return;
         }
+        const recover = [];
         for (const target of missing(thread, fresh)) {
+          if (thread.project_lead && target.role === 'lead') recover.push(thread.id);
           target.end_reason = confirming.find((item) => item.name === target.name)?.end_reason;
           target.ended_at = new Date().toISOString();
           endTurn(target, target.ended_at);
@@ -1166,6 +1174,8 @@ async function pollDead(hub) {
           await notifyEnded(hub, thread, target);
         }
         if (changed) await hub.save(thread);
+        // Detached from this sweep: the start may be slow and runs under its own lock turn.
+        if (recover.length) projectLead.scheduleRecovery(hub, thread.id);
       });
     }
   }
@@ -1178,7 +1188,10 @@ async function retryWaiting(hub) {
       const thread = await hub.thread(item.thread);
       const target = thread.sessions.find((s) => s.name === item.name && s.live && s.status === 'waiting');
       if (target) {
-        const started = await startSession(hub, thread, { ...target.pending_start, _waiting: target });
+        let started;
+        try { started = await startSession(hub, thread, { ...target.pending_start, _waiting: target }); }
+        catch (error) { await projectLead.waitingStart(hub, thread.id, item.name, error).catch(() => {}); throw error; }
+        await projectLead.waitingStart(hub, thread.id, item.name, null);
         if (thread.imported && started.role === 'lead' && started.status !== 'waiting') await deliver(hub, thread, started);
       }
     }).catch(() => {});
