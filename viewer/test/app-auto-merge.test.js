@@ -188,7 +188,7 @@ test('finishing respects concurrent merged, newer done, and unrelated cards', as
 });
 
 test('pollMerged closes open auto-merge notices', async () => {
-  const f = await fixture(`printf '{"state":"MERGED"}'`);
+  const f = await fixture(`printf '%s' '${view('CLEAN', 'MERGED')}'`);
   try {
     const t = await f.hub.thread('one'); t.cards.push({ ...needs }); await f.hub.save(t);
     await f.hub.pollMerged(); const fresh = await f.hub.thread('one');
