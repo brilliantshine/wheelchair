@@ -408,7 +408,7 @@ Both reviewers reported no findings.
 | T3 | tricky — Show forecast and weekly usage in Settings and guide | Settings page and two specs, agent models and Settings guides and index | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-8 | `npm --prefix viewer run test:browser -- test/app-accounts.spec.js test/app-settings.spec.js` | done |
 | T4 | tricky — Preserve a known retry floor when another window has an unknown refill | `viewer/app/balancer.js`, `viewer/test/app-balancer.test.js` | Light / gpt-6-luna | wc-fcd4be3c51e4-worker-10 | `node --test viewer/test/app-balancer.test.js` | done |
 | T5 | tricky — End a forecast series at a changed known probe reset | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-11 | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | done |
-| T6 | tricky — Keep superseded probe evidence out after live-window expiry | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-12 | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | in_progress |
+| T6 | tricky — Keep superseded probe evidence out after live-window expiry | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-12 | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | done |
 
 ## Log
 
@@ -440,3 +440,5 @@ Both reviewers reported no findings.
 - 2026-12-05 — Choice: T5, app-usage.test.js: Use two equally weighted accounts, with the second at 90% usage and an 80-hour refill, to make reserve release observable.
 - 2026-12-05 — T5 accepted (band: self): 45 targeted checks passed. The independent reset fixture went from a 20% reserve hold with stale evidence to zero pace and eligibility after the changed expired reset. The arithmetic oracle still matched all 250 histories.
 - 2026-12-05 — Verification attempt 2 confirmed the changed-probe-reset fix with 276 Node and 386 browser passes. It separately found that expiry of a conflicting live report can revive older evidence with fixed headroom and refill. The recorded-time correction preserves fresh, post-refill timed evidence.
+- 2026-12-05 — Choice: T6, app-usage.test.js: Exercise fresh post-refill observations and an already expired live window in one fixture. Use weekly values of 48% and 76% to hold provider headroom at 38% across the conflicting live reset.
+- 2026-12-05 — T6 accepted (band: self): 47 targeted checks passed. The verifier's prior failing reproduction now stays at 38% headroom with the same refill, no forecast warning, and no reserve hold before or after live-window expiry. The changed-probe-reset regression and 250-history oracle still pass.
