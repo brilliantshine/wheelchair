@@ -44,9 +44,9 @@
   try { showArchived = sessionStorage.getItem(ARCHIVED_KEY) === '1'; } catch (e) { /* off */ }
   const currentId = new URLSearchParams(location.search).get('id') || '';
   const STAGE = {
-    idea: 'Idea', planning: 'Planning', review: 'Review', ready: 'Ready to build', building: 'Building', verifying: 'Verifying', awaiting_done: 'Awaiting Done', done: 'Done',
+    idea: 'Idea', planning: 'Planning', review: 'Review', ready: 'Ready to build', building: 'Building', verifying: 'Verifying', done: 'Done',
   };
-  const PACKAGE_STAGE = { ...STAGE, verified: 'Verified', merged: 'Merged' };
+  const PACKAGE_STAGE = { ...STAGE, verified: 'Verified', awaiting_done: 'Awaiting Done', merged: 'Merged' };
   const QUICK_STAGE = { building: 'Building', verifying: 'Verifying', verified: 'Verified' };
   const PROVIDER_LABEL = Object.fromEntries((window.WHEELCHAIR_TOOLS || []).map((t) => [t.provider, t.label]));
   let threads = [];

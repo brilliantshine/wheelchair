@@ -2641,7 +2641,7 @@
       }
       try {
         const featureResponse = await fetch(API + '/features');
-        if (featureResponse.ok) { const features = await featureResponse.json(); const nextStages = {}; for (const key of ['idea', 'planning', 'review', 'ready', 'building', 'verifying', 'awaiting_done', 'done']) for (const f of features[key] || []) nextStages[f.id] = f.label || (key === 'ready' ? 'Ready to build' : key === 'awaiting_done' ? 'Awaiting Done' : key[0].toUpperCase() + key.slice(1)); if (JSON.stringify(packageStages) !== JSON.stringify(nextStages)) sigs.pinned = null; packageStages = nextStages; }
+        if (featureResponse.ok) { const features = await featureResponse.json(); const nextStages = {}; for (const key of ['idea', 'planning', 'review', 'ready', 'building', 'verifying', 'done']) for (const f of features[key] || []) nextStages[f.id] = f.label || (key === 'ready' ? 'Ready to build' : key[0].toUpperCase() + key.slice(1)); if (JSON.stringify(packageStages) !== JSON.stringify(nextStages)) sigs.pinned = null; packageStages = nextStages; }
       } catch { /* keep the last package data; the next poll retries */ }
       }
       if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
