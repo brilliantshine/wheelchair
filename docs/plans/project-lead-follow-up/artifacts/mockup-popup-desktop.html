@@ -101,11 +101,15 @@ ul#list li.row.current { background: var(--panel-2); color: var(--ink); }
 .bg-head { padding: 14px 24px; border-bottom: 1px solid var(--line); }
 .bg-head h1 { margin: 0; font-size: 16px; }
 .bg-head .meta { font: 11px var(--mono); color: var(--dim); margin-top: 3px; }
-.bg-chat { flex: 1; padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+.bg-actions { display: flex; gap: 8px; margin-top: 10px; }
+.bg-actions button, .bg-actions select { padding: 6px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink-2); font: 12px var(--sans); }
+.bg-notice { padding: 14px 24px 0; color: var(--dim); font-size: 12px; }
+.bg-chat { flex: 1; padding: 14px 24px 24px; display: flex; flex-direction: column; gap: 14px; }
 .bg-card { border: 1px solid var(--warn-line); background: var(--warn-tint); border-radius: 10px; padding: 16px; }
 .bg-card small { color: var(--warn); letter-spacing: .06em; font-weight: 600; }
 .bg-card h3 { margin: 6px 0; font-size: 16px; }
 .bg-card .opt { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--accent); background: #1a2230; border-radius: 8px; }
+.bg-answer { display: block; width: 100%; height: 59px; margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; resize: none; }
 .bg-card .opt.plain { border-color: var(--line); background: var(--bg); }
 .bg-compose { padding: 14px 24px 18px; border-top: 1px solid var(--line); }
 .bg-box { padding: 14px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel); color: var(--dim); }
@@ -211,13 +215,18 @@ ul#list li.row.current { background: var(--panel-2); color: var(--ink); }
     <button type="button" class="list-archived">Archived</button>
   </nav>
   <main class="col-main">
-    <div class="bg-head"><h1>Usage page</h1><div class="meta">wheelchair · lead · Claude · hub</div></div>
+    <div class="bg-head"><h1>Usage page</h1><div class="meta">wheelchair · lead · Claude · hub</div><div class="bg-actions"><button>Open in terminal</button><select aria-label="Verification"><option>Verification: Full (default)</option></select><button>Agents</button><button disabled>Export</button><button>Archive</button></div></div>
+    <div class="bg-notice">Not at a stopping point: export after the idea is confirmed, once the plan is approved, or when work is done.</div>
     <div class="bg-chat">
+      <div style="color:var(--dim);font-size:12px">Ⓛ &nbsp; Lambda</div>
       <div class="bg-card">
         <small>QUESTION</small>
-        <h3>What should the page show first?</h3>
+        <h3>What should the Usage page show first?</h3>
+        <div style="font-size:12px;color:var(--dim)">Usage plan</div>
         <div class="opt"><strong>A · Weekly allowance</strong> · leaning<div style="font-size:12px;color:var(--dim)">Shows remaining budget first.</div></div>
-        <div class="opt plain"><strong>B · Per-machine breakdown</strong><div style="font-size:12px;color:var(--dim)">Shows machine status first.</div></div>
+        <div class="opt plain"><strong>B · Per-machine breakdown</strong><div style="font-size:12px;color:var(--dim)">Shows usage by machine.</div></div>
+        <div style="font-size:12px;color:var(--dim);margin-top:6px">Why the lean: Decide what you see first.</div>
+        <textarea class="bg-answer" aria-label="Answer" placeholder="Or answer in your own words"></textarea>
       </div>
     </div>
     <div class="bg-compose"><div class="bg-box">Message the lead</div></div>
