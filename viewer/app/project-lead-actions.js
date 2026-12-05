@@ -16,6 +16,24 @@ function containsTrimmedUrl(text, url) {
   return false;
 }
 
+const isPathLike = (value) => typeof value === 'string' && /^(?:\/|[A-Za-z]:[\\/])/.test(value);
+const trimPath = (value) => value.length > 1 ? value.replace(/[\\/]+$/, '') : value;
+// A path ends at a component boundary, not inside a longer name.
+const pathEndsAt = (text, end) => end >= text.length || !/^(?:[A-Za-z0-9_\-]|\.[A-Za-z0-9_\-])/.test(text.slice(end, end + 2));
+const pathStartsAt = (text, index) => index === 0 || !/[A-Za-z0-9_.\-]/.test(text[index - 1]);
+
+// GitHub pull request links compare by host, owner, repo and number.
+const GITHUB_PR = /https?:\/\/(?:www\.)?github\.com\/([^\/\s?#()<>\[\]"']+)\/([^\/\s?#()<>\[\]"']+)\/pull\/(\d+)/gi;
+function githubPrKeys(text) {
+  const keys = [];
+  for (const match of text.matchAll(GITHUB_PR)) {
+    const rest = text.slice(match.index + match[0].length);
+    if (/^(?:[A-Za-z0-9_%\-]|\.[A-Za-z0-9])/.test(rest)) continue;
+    keys.push(`${match[1]}/${match[2]}#${Number(match[3])}`.toLowerCase());
+  }
+  return keys;
+}
+
 async function dispatch(hub, input) {
   const threads = await hub.allThreads();
   const source = threads.find((thread) => thread.project_lead &&
@@ -40,15 +58,48 @@ async function dispatch(hub, input) {
       for (const value of [entry.text, entry.session]) if (value) forbidden.add(value);
     }
   }
+  const allowedProjects = threads.filter((t) => allowed.has(t.id)).map((t) => t.project).filter((p) => typeof p === 'string' && p);
+  const allowedPaths = new Set([source.project, ...allowedProjects].filter(isPathLike).map(trimPath));
+  const outsidePaths = new Set();
+  for (const thread of outside) {
+    if (!isPathLike(thread.project)) continue;
+    const path = trimPath(thread.project);
+    forbidden.delete(thread.project);
+    if (path.length >= 8 && !allowedPaths.has(path)) outsidePaths.add(path);
+  }
   for (const value of forbidden) {
     if (value === source.project || source.project.includes(value)) forbidden.delete(value);
   }
   const forbiddenList = [...forbidden].filter((part) => typeof part === 'string' && part.length >= 8);
-  const outsideUrlList = [...outsideUrls].map((url) => url.replace(/\/$/, ''));
+  const knownPaths = [...new Set([...allowedPaths, ...outsidePaths])].sort((a, b) => b.length - a.length);
+  const githubKeys = new Set();
+  const legacyUrls = [];
+  for (const url of outsideUrls) {
+    const keys = githubPrKeys(url);
+    if (keys.length === 1 && /^https?:\/\/(?:www\.)?github\.com\//i.test(url)) keys.forEach((key) => githubKeys.add(key));
+    else legacyUrls.push(url.replace(/\/$/, ''));
+  }
+  const referencesOutsidePath = (value) => {
+    for (const path of outsidePaths) {
+      let index = value.indexOf(path);
+      while (index !== -1) {
+        if (pathStartsAt(value, index) && pathEndsAt(value, index + path.length)) {
+          const owner = knownPaths.find((known) => value.startsWith(known, index) && pathEndsAt(value, index + known.length));
+          if (owner && outsidePaths.has(owner)) return true;
+        }
+        index = value.indexOf(path, index + 1);
+      }
+    }
+    return false;
+  };
   const containsOutside = (value) => {
     if (typeof value !== 'string') return false;
-    const trimmed = outsideUrlList.length > 0 ? value.replace(/\/$/, '') : value;
-    return forbiddenList.some((part) => value.includes(part)) || (outsideUrlList.length > 0 && outsideUrlList.some((url) => containsTrimmedUrl(trimmed, url)));
+    if (forbiddenList.some((part) => value.includes(part))) return true;
+    if (outsidePaths.size > 0 && referencesOutsidePath(value)) return true;
+    if (githubKeys.size > 0 && githubPrKeys(value).some((key) => githubKeys.has(key))) return true;
+    if (legacyUrls.length === 0) return false;
+    const trimmed = value.replace(/\/$/, '');
+    return legacyUrls.some((url) => containsTrimmedUrl(trimmed, url));
   };
   let sliceStart = performance.now();
   async function clean(value, field) {
