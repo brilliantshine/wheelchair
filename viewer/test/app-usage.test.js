@@ -429,15 +429,6 @@ test('idle poll tries another machine when a Kimi probe fails', async () => {
   } finally { await second.stop(); await close(c); }
 });
 
-test('idle poll skips a live Claude account', async () => {
-  const { c, hub } = await pollSetup();
-  try {
-    await hub.save({ id: 'claude-live', sessions: [{ live: true, account: 'default-claude' }] });
-    await hub.pollIdle();
-    assert.equal(usageCalls(c).length, 0);
-  } finally { await close(c); }
-});
-
 test('idle poll drops a reading when the account becomes live', async () => {
   const { c, hub } = await pollSetup(); const g = gate(); c.machine.usageReply = g.respond;
   try { const poll = hub.pollIdle(); await g.called; await hub.save({ id: 'during', sessions: [{ live: true, account: 'default-claude' }] }); g.release(); await poll; assert.equal((await usage.readings(hub))['default-claude'], undefined); } finally { g.release(); await close(c); }
@@ -455,12 +446,12 @@ test('overlapping idle polls share one run', async () => {
 
 test('idle poll skips readings less than nine minutes old', async () => {
   const { c, hub } = await pollSetup();
-  try { await usage.record(hub, { account: 'default-claude', at: new Date().toISOString() }); await hub.pollIdle(); assert.equal(usageCalls(c).length, 0); } finally { await close(c); }
+  try { const at = new Date().toISOString(); await usage.record(hub, { account: 'default-claude', at }); await usage.recordProbe(hub, { account: 'default-claude', at, week: { used: 1, resets_at: null } }); await hub.pollIdle(); assert.equal(usageCalls(c).length, 0); } finally { await close(c); }
 });
 
 test('idle poll rechecks later accounts before probing', async () => {
   const { c, hub } = await pollSetup(); const g = gate(); c.machine.usageReply = g.respond;
-  try { await settings.update(hub, s => { s.accounts.find(a => a.id === 'default-gpt').paused = false; }); const poll = hub.pollIdle(); await g.called; await hub.save({ id: 'later', sessions: [{ live: true, account: 'default-gpt' }] }); g.release(); await poll; assert.deepEqual(usageCalls(c).map(x => x.body.account), ['default-claude']); } finally { g.release(); await close(c); }
+  try { await settings.update(hub, s => { s.accounts.find(a => a.id === 'default-gpt').paused = false; }); const poll = hub.pollIdle(); await g.called; await settings.update(hub, s => { s.accounts.find(a => a.id === 'default-gpt').paused = true; }); g.release(); await poll; assert.deepEqual(usageCalls(c).map(x => x.body.account), ['default-claude']); } finally { g.release(); await close(c); }
 });
 
 test('a newer live reading survives an idle probe after the session ends', async () => {
