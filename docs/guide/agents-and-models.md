@@ -18,13 +18,13 @@ Source: `connectors/claude/manifest.js:7`, `connectors/codex/manifest.js:6`, `co
 
 The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching: the app can move a running session to another available Claude account.
 
-Source: `viewer/app/balancer.js:164`, `viewer/app/balancer.js:207`, `viewer/app/sessions.js:835`, `connectors/registry.json:24`, `viewer/app/balancer.js:195`
+Source: `viewer/app/balancer.js:166`, `viewer/app/balancer.js:209`, `viewer/app/sessions.js:840`, `connectors/registry.json:24`, `viewer/app/balancer.js:197`
 
 ### How are models chosen?
 
 The app chooses a model using the job's tier, provider order and available accounts on the thread's machine. A tier is a model level: **Light**, **Standard**, **Heavy** or **Critical**. Settings maps models to tiers and sets role preferences; the thread lead stays with its chosen provider.
 
-Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1289`, `viewer/pages/settings.js:1314`, `viewer/app/balancer.js:129`, `viewer/app/balancer.js:207`, `viewer/app/balancer.js:164`, `viewer/pages/settings.js:1325`, `viewer/app/settings.js:31`, `viewer/app/balancer.js:162`
+Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1289`, `viewer/pages/settings.js:1314`, `viewer/app/balancer.js:131`, `viewer/app/balancer.js:209`, `viewer/app/balancer.js:166`, `viewer/pages/settings.js:1325`, `viewer/app/settings.js:31`, `viewer/app/balancer.js:164`
 
 ### Where can I see agents and their terminals?
 
