@@ -94,6 +94,33 @@ test('archiving redraws an open image card without reloading', async ({ page }) 
   await expect(img).toHaveCount(0);
 });
 
+test('reopening a thread reuses its downloaded image', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  const dir = path.join(ctx.machine.uploadsDir, made.id);
+  const file = path.join(dir, '1-shot.png');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(file, png);
+  await ctx.post(made.id, { kind: 'image', path: file, title: 'Screenshot' });
+  const threadUrl = `${ctx.server.url}/app/thread?id=${made.id}`;
+  const img = page.getByRole('img', { name: 'Screenshot' });
+  const transferred = () => img.evaluate((node) => performance.getEntriesByName(node.src).at(-1)?.transferSize);
+
+  await page.goto(threadUrl);
+  await expect.poll(() => img.evaluate((node) => node.naturalWidth)).toBeGreaterThan(0);
+  await expect.poll(transferred).toBeGreaterThan(0);
+
+  await page.goto(`${ctx.server.url}/app/threads`);
+  await page.goto(threadUrl);
+  await expect.poll(() => img.evaluate((node) => node.naturalWidth)).toBeGreaterThan(0);
+  await expect.poll(transferred).toBe(0);
+
+  const direct = await img.evaluate(async (node) => {
+    const response = await fetch(node.src);
+    return { status: response.status, cache: response.headers.get('cache-control') };
+  });
+  expect(direct).toEqual({ status: 200, cache: 'no-store' });
+});
+
 test('attachments stay fixed during upload and are sent in order', async ({ page }) => {
   const made = await ctx.make({ cli: 'claude' });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);

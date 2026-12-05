@@ -1083,6 +1083,12 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const result = await hub.client.stream(thread.machine, `/v1/uploads/${encodeURIComponent(id)}/${encodeURIComponent(file)}`, 'GET');
     const headers = {};
     for (const key of ['content-type', 'content-disposition', 'x-content-type-options']) if (result.headers[key]) headers[key] = result.headers[key];
+    // Reuse previews on thread navigation without caching direct file opens or downloads.
+    const cachePreview = result.status === 200 && headers['content-type']?.startsWith('image/')
+      && !thread.archived && !special(thread) && request.headers['sec-fetch-dest'] === 'image'
+      && !url.searchParams.has('token');
+    headers['cache-control'] = cachePreview ? 'private, max-age=300, must-revalidate' : 'no-store';
+    headers.vary = 'Cookie, Sec-Fetch-Dest';
     response.writeHead(result.status, headers);
     result.body.on('error', () => response.destroy());
     result.body.pipe(response);
