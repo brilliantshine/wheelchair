@@ -2,7 +2,10 @@
 slug: weekly-usage-forecast
 date: 2026-12-05
 implemented-by: "Standard Gemini 4 Hydrogen, Standard Claude Sonnet 5.5, Standard GPT-6.1 Terra, Light GPT-6 Luna"
-verified-by: []
+verified-by:
+  - round: 4
+    lane: GPT / gpt-6.2-sol
+    checks: weekly observation, conservative forecast, placement, and Settings
 ---
 
 # Completion Report — Weekly usage forecast
@@ -86,3 +89,38 @@ At `07c67d5dcbdf01c0aeaf6533ee5df4908a374209`, the verifier confirmed both previ
 The lead approved a timing-only ceiling. [REMEDIATION-3.md](REMEDIATION-3.md) records the decision. `viewer/app/usage.js:170` compares the cap at the latest eligible increase with the caps at newer measured bounds that just lost eligibility. Only still-eligible intervals contribute to the calculation. The regression at `viewer/test/app-usage.test.js:723` covers both clock-only failures, an exact positive lower cap and a later eligible increase restoring the estimate.
 
 I independently reran all 48 task checks. Both verifier replays kept the warning and reserve clear and the same account available to starts and immediate switches. A separate deterministic check covered 16,000 fixed-horizon clock steps across 500 histories, including 186 positive forecasts, with no increase in rate or risk. The 250-history arithmetic check matched the original calculation on unaffected histories.
+
+### Attempt 4
+
+The independent verifier returned PASS for `3b136e40b626b5a944ff0d079bddfd85d7914000`. It reproduced the two earlier failures on the previous checked commit and confirmed that both placement paths remain eligible across both clock-only replays. A positive fixture measured a 1.00 percentage-point-per-hour timing-only ceiling, down from 3.625 at the older anchor alone. A later eligible increase restored a 2.67 point-per-hour estimate. The expired-probe-reset and live-window-expiry regressions passed again.
+
+```text
+Spec Node: 279 passed, 0 failed
+Spec browser (Chromium and Firefox): 386 passed, 2 skipped
+Viewer picker: 341 passed, 0 failed
+Machine picker: 2 passed, 0 failed
+```
+
+### Full repository run
+
+
+```text
+commit 3b136e40b626b5a944ff0d079bddfd85d7914000
+suite viewer-browser exit 1 seconds 892
+suite viewer-node exit 1 seconds 288
+suite machine exit 0 seconds 219
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 5
+suite codex exit 0 seconds 22
+suite install exit 0 seconds 58
+suite sudo-helper exit 0 seconds 9
+```
+
+Six suites exited successfully. Viewer Node passed 1,576 tests and had one baseline failure. Viewer browser passed 2,585 tests, skipped 47, and had seven baseline failures. All eight failures were reproduced in the same tests at comparison commit `a27a79c547f2768373a19427550df3dfb6420288`.
+
+- `viewer/test/app-snapshot.test.js`, “list matches the captured response without rereading unchanged files”: the assertion diagnostic is byte-for-byte identical on main and the checked commit. Both responses contain the existing `board_lane` and `show_in_threads` fields compared with the older snapshot fixture.
+- Chromium `viewer/test/app-asides.spec.js`, “archiving makes all aside controls read-only and hides creation controls”: the main rerun reproduced the 30-second Playwright test timeout and the same `page.unrouteAll: Target page, context or browser has been closed` teardown error. The two error-detail sections matched exactly.
+- Chromium `viewer/test/app-hidden-tabs.spec.js`, “an aside poll pauses while hidden, and a closed aside is not polled on show”: main timed out on the same `getByRole('button', { name: /Aside 1 ·/ })` click, with the Threads navigation group toggle intercepting pointer events in both runs.
+- Chromium `viewer/test/app-threads.spec.js`, phone “S4: a double tap sends one press, and a card answered elsewhere shows answered with no error”: both builds expected `You picked Not quite` and received `Answered` in the same five-second locator assertion.
+- Chromium `viewer/test/background-rendering.spec.js`, Features stage panel at 1280px and 390px: each matching main rerun found nine `.v-group` elements where the fixture expects eight.
+- Firefox `viewer/test/background-rendering.spec.js`, Features stage panel at both widths: both matching main reruns reproduced the same nine-versus-eight `.v-group` assertion.
