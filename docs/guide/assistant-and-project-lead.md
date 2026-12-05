@@ -38,7 +38,7 @@ With **Personal assistant** on, the app records short notices about ordinary pro
 
 A lead that needs sign-in shows **Waiting for sign-in** in its thread. The request names the provider, account, and the machine as it appears in Settings. Follow **Settings → AI providers → Accounts → Sign in** for that account and machine. If two accounts under a provider share a name, Settings and the request show their stable account IDs in parentheses.
 
-Wheelchair asks for sign-in when it has finished checking the eligible tools and confirmed that every eligible account on a ready tool is signed out. The account it names has room to run after sign-in. A confirmed missing credential slot also counts for named accounts with separate credentials.
+Wheelchair asks for sign-in when it has finished checking the eligible tools and confirmed that every eligible account on a ready tool is signed out. The account it names has room to run after sign-in. A confirmed missing credential slot also counts for named accounts with separate credentials. For Kimi, this is the only evidence that can trigger a sign-in request. Existing Kimi setups with unknown credentials keep the usual waiting status when no request has been established.
 
 If sign-in is confirmed when an ordinary thread first starts waiting, the assistant's waiting notice includes these instructions. If sign-out is confirmed later, the assistant adds a specific notice. Retries and restarts keep the same request. Dismissing it closes the card, and the wait line still shows the reason. A temporary check failure keeps the existing occurrence. When the blocker clears, the thread returns to its usual status and a later sign-out can create a new request.
 
