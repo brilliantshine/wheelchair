@@ -102,8 +102,33 @@ function codexOverrides(mcp, { wsl = false, mount = '/mnt', replaceEntries = {},
   }
   return { args, tooLarge, warnings };
 }
+function internalAgentSource(session) {
+  if (typeof session.codex_thread_id !== 'string' || !session.codex_thread_id) return null;
+  const root = path.resolve(session.account_dir || usual(), 'sessions');
+  const candidate = parts => Array.isArray(parts) && parts.length === 4 && /^\d{4}$/.test(parts[0]) && /^\d{2}$/.test(parts[1]) && /^\d{2}$/.test(parts[2]) && /^rollout-[A-Za-z0-9T:_-]+\.jsonl$/.test(parts[3]);
+  const iso = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
+  return {
+    root, depth: 4, candidate,
+    identify(row, parts) {
+      if (!candidate(parts) || row?.type !== 'session_meta') return null;
+      const meta = row.payload, spawn = meta?.source?.subagent?.thread_spawn;
+      const id = meta?.id;
+      if (!spawn || typeof spawn !== 'object' || spawn.parent_thread_id !== session.codex_thread_id || typeof id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(id) || !parts[3].endsWith(`-${id}.jsonl`)) return null;
+      const at = iso(row.timestamp); if (!at) return null;
+      const label = [spawn.agent_nickname, spawn.agent_role].find(value => typeof value === 'string' && value.trim() && value.length <= 80 && !/[\x00-\x1f\x7f]/.test(value));
+      return { child_id: id, ...(label ? { label } : {}), at };
+    },
+    evidence(row) {
+      if (row?.type !== 'event_msg' || !['task_started', 'task_complete', 'turn_aborted'].includes(row.payload?.type)) return null;
+      const at = iso(row.timestamp), run_id = row.payload.turn_id;
+      if (!at || typeof run_id !== 'string' || !run_id) return null;
+      return { state: row.payload.type === 'task_started' ? 'working' : 'finished', at, run_id };
+    }
+  };
+}
 const lastAside = text => text.split('\n').map(x => x.trim()).filter(Boolean).pop();
 module.exports = {
+  internalAgentSource,
   recognizePane: text => text.includes('Codex'),
 
   asideMessage: (i, prompt, message) => i.mode === 'fork' ? `${prompt}\n\n${message}` : message,
