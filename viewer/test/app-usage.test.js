@@ -625,12 +625,18 @@ test('forecast cap gates, shared boundaries, late spikes and refill rollover', a
   // A late spike is capped by the earlier range; a crossing interval cannot enter it.
   assert.ok(Math.abs((await evaluate([[-9, 0], [-8, 4, -5], [-4, 6, -2], [-1, 56]])).pace - 0.02 / 3) < 1e-12);
   assert.equal((await evaluate([[-9, 0], [-8, 4, -5], [-3.5, 6, -2], [-1, 8]])).pace, 0);
+  // A shared boundary alone does not supply the required 30-minute separation.
+  assert.equal((await evaluate([[-11, 0], [-10, 4, -5], [-4, 6], [-1, 8]])).pace, 0);
   // Shared endpoints are included when other intervals provide the required separation.
   const adjacent = [[-10, 0], [-9, 4, -7], [-6, 6], [-4, 8], [-3, 10], [-2, 12], [-1, 14]];
   assert.ok((await evaluate(adjacent)).pace > 0);
   // An expired live window with a different reset cannot veto the fresh probe series.
   const old = { at: iso(-0.5), week: { used: 99, resets_at: iso(-0.25) } };
   assert.ok((await evaluate(points, { current_weekly: { a: old } })).pace > 0);
+  const olderExpired = { at: iso(-10), week: { used: 99, resets_at: iso(-9) } };
+  const rollover = await evaluate(points, { current_weekly: { a: olderExpired } });
+  assert.ok(rollover.pace > 0);
+  assert.equal(rollover.first_refill, reset);
   assert.equal((await evaluate(points, { current_weekly: { a: { ...old, week: { used: 99, resets_at: iso(10) } } } })).pace, 0);
 });
 
