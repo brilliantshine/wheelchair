@@ -728,3 +728,10 @@ test('Kimi login_observation validates credentials and rejects malformed TOML or
   } finally { process.env.PATH = oldPath; process.env.HOME = oldHome; }
   void t;
 });
+
+test('Kimi requires strict semver only for explicit version evidence', () => {
+  for (const value of ['2.6.3', 'kimi, version v2.6.4-rc.1+build.02', '2.6.2']) assert.ok(kimi.kimiVersionStatus({ output: value }, { logged_in: true }).tool_observation, value);
+  for (const value of ['2.06.2', '2.6.3-01', '2.6.3-rc..1', '2.6.3+', '2.6.3+build.', '2.6.3 trailing']) assert.equal(kimi.kimiVersionStatus({ output: value }, { logged_in: true }).tool_observation, undefined, value);
+  const legacy = kimi.kimiVersionStatus({ output: '2.06.2' }, { logged_in: true });
+  assert.equal(legacy.version, '2.06.2'); assert.equal(legacy.logged_in, false); assert.match(legacy.problem, /found 2\.06\.2/);
+});

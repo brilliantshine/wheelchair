@@ -119,7 +119,8 @@ module.exports = {
   },
   usageFrom(raw) { if (!raw?.rate_limits) return null; const window = w => w && typeof w.used_percentage === 'number' ? { used: w.used_percentage, resets_at: c.iso(w.resets_at) } : null; const five_hour = window(raw.rate_limits.five_hour), week = window(raw.rate_limits.seven_day); return five_hour || week ? { at: new Date().toISOString(), five_hour, week } : null; },
   versionObservation(r) {
-    return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)? \(Claude Code\)$/.test((r?.stdout || '').trim()) ? 'ready' : null;
+    const match = (r?.stdout || '').trim().match(/^(.*) \(Claude Code\)$/);
+    return match && c.strictSemver(match[1]) ? 'ready' : null;
   },
   loginStatus(dir) {
     return c.status('claude', ['auth', 'status'], loginEnv(dir), (out, r) => {

@@ -345,7 +345,8 @@ module.exports = {
   },
   loginDone(pane) { return pane.includes('? for shortcuts') && !pane.includes('Welcome to Antigravity CLI!') && !onboarding.some(s => pane.includes(s)); },
   versionObservation(r) {
-    return /^Antigravity \d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test((r?.stdout || '').trim()) ? 'ready' : null;
+    const match = (r?.stdout || '').trim().match(/^(?:Antigravity )?(.*)$/);
+    return match && c.strictSemver(match[1]) ? 'ready' : null;
   },
   loginStatus() {
     return c.status('agy', ['models'], {}, (out, r) => {
