@@ -112,8 +112,13 @@ test('assistant actions authenticate, list, send, press, restart and archive', a
     assert.ok(Array.isArray(detail.body.recent));
     const pressed = await call(assistant, { action: 'press', thread: normal.id, card: question.body.id, press_action: 'picked', value: 'Yes' });
     assert.equal(pressed.body.ok, true);
+    assert.equal(pressed.body.result.queued, true);
     const after = (await api(c, `/threads/${normal.id}/chat`)).body;
     assert.equal(after.cards.find((x) => x.id === question.body.id).answered_by, 'assistant');
+    const cardQueue = after.thread.sessions[0].queue.filter((x) => x.source === 'card');
+    assert.equal(cardQueue.length, 1);
+    assert.equal(cardQueue[0].text, `[wc:assistant] [card ${question.body.id}] picked: Yes`);
+    assert.equal(after.thread.sessions[0].queue.some((x) => x.source === 'user' && x.text.includes(`[card ${question.body.id}]`)), false);
     assert.ok((await call(assistant, { action: 'thread', thread: normal.id })).body.queued.some((s) => s.startsWith(`[wc:assistant] [card ${question.body.id}]`)));
     const created = await call(assistant, { action: 'start', project: '/tmp/project', machine: 'hub', message: 'A useful title\nDetails' });
     assert.equal(created.body.ok, true);
@@ -375,6 +380,55 @@ test('assistant recent filters before applying the 30 item limit', async () => {
   try {
     const result = await require('../app/assistant-actions.js').dispatch(hub, { calling_session: 'lead', action: 'thread', thread: 'target' });
     assert.deepEqual(result.recent.map((item) => item.text), ['user', 'reply']);
+  } finally { routes.listThreads = originalList; helpers.isOn = originalOn; }
+});
+
+test('assistant recent filters at imported.at before the 30 item limit with timestamp fallbacks', async () => {
+  const routes = require('../app/routes.js');
+  const helpers = require('../app/assistant.js');
+  const originalList = routes.listThreads, originalOn = helpers.isOn;
+  const cutoff = '2026-04-01T12:00:00.000Z';
+  const target = { id: 'target', sessions: [], cards: [], queues: {}, imported: { at: cutoff } };
+  routes.listThreads = async () => [target]; helpers.isOn = async () => true;
+  const older = Array.from({ length: 35 }, (_, i) => ({
+    type: ['human', 'assistant', 'context'][i % 3],
+    at: `2026-04-01T11:${String(i).padStart(2, '0')}:00.000Z`,
+    text: `older-${i}`,
+  }));
+  let items = [
+    ...older,
+    { type: 'context', at: cutoff, text: 'exact' },
+    { type: 'human', at: '2026-04-01T12:05:00.000Z', text: 'later' },
+    { type: 'assistant', text: 'missing-at' },
+    { type: 'human', at: 'not-a-date', text: 'invalid-at' },
+    { type: 'tool', at: '2026-04-01T12:06:00.000Z', text: 'ignored-tool' },
+  ];
+  const hub = {
+    allThreads: async () => [{ assistant: true, id: 'assistant', sessions: [{ role: 'lead', live: true, name: 'lead' }] }],
+    thread: async () => target,
+    chat: async () => ({ thread: target, items }),
+  };
+  try {
+    const dispatch = require('../app/assistant-actions.js').dispatch;
+    const filtered = await dispatch(hub, { calling_session: 'lead', action: 'thread', thread: 'target' });
+    assert.deepEqual(filtered.recent.map((item) => item.text), ['exact', 'later', 'missing-at', 'invalid-at']);
+
+    items = [
+      ...older,
+      { type: 'context', at: cutoff, text: 'exact' },
+      ...Array.from({ length: 30 }, (_, i) => ({ type: 'human', at: `2026-04-01T13:${String(i).padStart(2, '0')}:00.000Z`, text: `later-${i}` })),
+    ];
+    const limited = await dispatch(hub, { calling_session: 'lead', action: 'thread', thread: 'target' });
+    assert.equal(limited.recent.length, 30);
+    assert.equal(limited.recent[0].text, 'later-0');
+    assert.equal(limited.recent.at(-1).text, 'later-29');
+
+    target.imported = { at: 'invalid-cutoff' };
+    items = [...older, { type: 'human', at: '2026-04-01T12:05:00.000Z', text: 'later' }];
+    const invalidCutoff = await dispatch(hub, { calling_session: 'lead', action: 'thread', thread: 'target' });
+    assert.equal(invalidCutoff.recent.length, 30);
+    assert.equal(invalidCutoff.recent[0].text, 'older-6');
+    assert.equal(invalidCutoff.recent.at(-1).text, 'later');
   } finally { routes.listThreads = originalList; helpers.isOn = originalOn; }
 });
 

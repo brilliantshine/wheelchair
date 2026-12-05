@@ -132,16 +132,25 @@
     waitEl.hidden = !text;
   }
 
-  // The newest thing the user did not write: the lead's text, context and cards.
-  function newestAt(d) {
+  // When an item last had activity: a folded peer line keeps its first entry's `at` for its place
+  // and carries the newest entry's time as `last_at`.
+  // Only the personal assistant uses the folded time; the project lead keeps each item's own `at`.
+  const activityAt = (i, kind) => (kind === 'assistant' && i.type === 'peer' && i.last_at && i.last_at > i.at ? i.last_at : i.at) || '';
+  // The newest thing the user did not write: the lead's text, context and cards. The assistant's dot
+  // also counts its tool steps and peer lines; the project lead's does not.
+  function newestAt(d, kind) {
     let best = '';
-    for (const i of d.items || []) if ((i.type === 'assistant' || i.type === 'context') && i.at > best) best = i.at;
+    for (const i of d.items || []) {
+      const counts = i.type === 'assistant' || i.type === 'context' || (kind === 'assistant' && (i.type === 'tool' || i.type === 'peer'));
+      const at = counts ? activityAt(i, kind) : '';
+      if (at > best) best = at;
+    }
     for (const c of d.cards || []) { const at = c.at || c.created_at || ''; if (at > best) best = at; }
     return best;
   }
-  function newestAny(d) {
-    let best = newestAt(d);
-    for (const i of d.items || []) if (i.at > best) best = i.at;
+  function newestAny(d, kind) {
+    let best = newestAt(d, kind);
+    for (const i of d.items || []) { const at = activityAt(i, kind); if (at > best) best = at; }
     return best;
   }
   function syncDot() {
@@ -154,6 +163,7 @@
     const name = nameOf(cur);
     const label = cur.kind === 'lead' ? 'Message the project lead' : 'Message the assistant';
     buttonText.textContent = '✦\u00a0 ' + name;
+    button.dataset.kind = cur.kind;
     heading.textContent = name;
     meta.textContent = 'Same conversation as your ' + (cur.kind === 'lead' ? 'project lead' : 'assistant') + ' thread';
     panel.setAttribute('aria-label', name);
@@ -175,7 +185,7 @@
     showError(c, c.error);
     paintChrome();
     render();
-    if (isOpen) { if (c.data) { setSeen(c, newestAny(c.data)); syncDot(); } chat.scrollTop = chat.scrollHeight; }
+    if (isOpen) { if (c.data) { setSeen(c, newestAny(c.data, c.kind)); syncDot(); } chat.scrollTop = chat.scrollHeight; }
     poll();
   }
 
@@ -479,8 +489,8 @@
         if (gone || conversations[c.kind] !== c) return false;
         if (res.status === 404 && (out.detail || out.error) === OFF[c.kind]) { drop(c.kind); return false; }
         if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
-        c.data = out; c.newest = newestAt(out); reconcile(c);
-        if (isOpen && c === cur) { setSeen(c, newestAny(out)); showError(c, ''); }
+        c.data = out; c.newest = newestAt(out, c.kind); reconcile(c);
+        if (isOpen && c === cur) { setSeen(c, newestAny(out, c.kind)); showError(c, ''); }
         if (c === cur) { syncDot(); if (isOpen) render(); }
         return true;
       } catch (e) { if (isOpen && !gone) showError(c, 'Could not load the ' + (c.kind === 'lead' ? 'project lead' : 'assistant') + ': ' + e.message); return false; }
@@ -492,7 +502,7 @@
   function open() {
     isOpen = true; panel.hidden = false; button.hidden = true;
     shade.hidden = false;
-    if (cur.data) { setSeen(cur, newestAny(cur.data)); syncDot(); sig = ''; render(); chat.scrollTop = chat.scrollHeight; }
+    if (cur.data) { setSeen(cur, newestAny(cur.data, cur.kind)); syncDot(); sig = ''; render(); chat.scrollTop = chat.scrollHeight; }
     poll(); startPolling(); input.focus();
   }
   function shut() {

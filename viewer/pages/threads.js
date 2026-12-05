@@ -183,8 +183,8 @@
     const top = el('div', 'top');
     const n = t ? (t.status ? (typeof t.status.needs_count === 'number' ? t.status.needs_count : t.status.needs_you) : waiting[t.id]) : 0;
     const preview = t ? previewOf(t.id).text : '';
-    // A project lead's dot stays grey until it has something to say.
-    const colour = n ? 'amber' : cls === 'assistant-row' || preview ? 'blue' : '';
+    // The assistant's dot is always blue; a project lead's turns amber when it needs you and stays grey until it has something to say.
+    const colour = cls === 'assistant-row' ? 'blue' : n ? 'amber' : preview ? 'blue' : '';
     top.appendChild(el('span', 'dotmark ' + colour));
     const a = el('a', 'row-link title', label);
     a.href = t ? '/wheelchair/app/thread?id=' + encodeURIComponent(t.id) : '#';

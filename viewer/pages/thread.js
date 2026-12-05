@@ -81,21 +81,42 @@
       edge.classList.add('touch-reveal');
     }
   });
-  for (const [btnId, cls, key, label] of [
-    ['list-collapse', 'list-collapsed', 'wheelchair.listCollapsed', 'the thread list'],
-    ['side-collapse', 'side-collapsed', 'wheelchair.sideCollapsed', 'the files panel'],
-  ]) {
-    const btn = $(btnId);
+  let cachedThread = null;
+  try {
+    const cached = JSON.parse(sessionStorage.getItem('wheelchair.threadList') || 'null');
+    if (cached && Array.isArray(cached.threads)) cachedThread = cached.threads.find((t) => t.id === id) || null;
+  } catch (e) { /* no cache */ }
+  let isPersonalAssistant = Boolean(cachedThread && cachedThread.assistant);
+  if (isPersonalAssistant) document.body.classList.add('personal-assistant-thread', 'assistant-thread');
+  let listCollapsed = false;
+  try { listCollapsed = localStorage.getItem('wheelchair.listCollapsed') === '1'; } catch (e) { /* stays open */ }
+  const applyListCollapsed = (shut) => {
+    const btn = $('list-collapse');
+    shellEl.classList.toggle('list-collapsed', shut);
+    btn.setAttribute('aria-expanded', String(!shut));
+    btn.title = (shut ? 'Show ' : 'Hide ') + 'the thread list'; btn.setAttribute('aria-label', btn.title);
+  };
+  applyListCollapsed(isPersonalAssistant ? false : listCollapsed);
+  $('list-collapse').addEventListener('click', () => {
+    if (isPersonalAssistant) return;
+    listCollapsed = !shellEl.classList.contains('list-collapsed');
+    applyListCollapsed(listCollapsed);
+    try { localStorage.setItem('wheelchair.listCollapsed', listCollapsed ? '1' : '0'); } catch (e) { /* this page only */ }
+    clearEdgeReveal();
+    if (!listCollapsed) window.dispatchEvent(new Event('resize'));
+  });
+  {
+    const btn = $('side-collapse');
     const apply = (shut) => {
-      shellEl.classList.toggle(cls, shut);
+      shellEl.classList.toggle('side-collapsed', shut);
       btn.setAttribute('aria-expanded', String(!shut));
-      btn.title = (shut ? 'Show ' : 'Hide ') + label; btn.setAttribute('aria-label', btn.title);
+      btn.title = (shut ? 'Show ' : 'Hide ') + 'the files panel'; btn.setAttribute('aria-label', btn.title);
     };
-    let shut = false; try { shut = localStorage.getItem(key) === '1'; } catch (e) { /* stays open */ }
+    let shut = false; try { shut = localStorage.getItem('wheelchair.sideCollapsed') === '1'; } catch (e) { /* stays open */ }
     apply(shut);
     btn.addEventListener('click', () => {
-      const next = !shellEl.classList.contains(cls); apply(next);
-      try { localStorage.setItem(key, next ? '1' : '0'); } catch (e) { /* this page only */ }
+      const next = !shellEl.classList.contains('side-collapsed'); apply(next);
+      try { localStorage.setItem('wheelchair.sideCollapsed', next ? '1' : '0'); } catch (e) { /* this page only */ }
       clearEdgeReveal();
       if (!next) window.dispatchEvent(new Event('resize'));
     });
@@ -304,10 +325,13 @@
     return planRoot(t) && s ? planRoot(t) + '/docs/plans/' + s : '';
   }
   function leads() { return thread().sessions.filter((s) => s.role === 'lead'); }
+  function isAssistantCardQueueEntry(q) {
+    return Boolean(q && q.source === 'card' && pendingText(q.text).card);
+  }
   function waitingEntries() {
     const sessions = leads();
     return [...sessions.filter((s) => s.live), ...sessions.filter((s) => !s.live)]
-      .flatMap((s) => (s.queue || []).filter((q) => q.source === 'user').map((q) => ({ ...q, fromLiveLead: Boolean(s.live) })));
+      .flatMap((s) => (s.queue || []).filter((q) => q.source === 'user' || isAssistantCardQueueEntry(q)).map((q) => ({ ...q, fromLiveLead: Boolean(s.live) })));
   }
   function frozen() { return !!(thread().handed_off || thread().handoff_op); }
   function liveLead() { return leads().some((s) => s.live); }
@@ -1337,8 +1361,9 @@
     const lead = leadSession();
     const waiting = waitingEntries();
     // Pending ones already delivered (not queued) come first; the queue then shows in its own
-    // order, whichever tab each message was sent from.
-    const left = waiting.slice();
+    // order, whichever tab each message was sent from. Card queue entries derive directly from
+    // the server queue and never enter the local user-send reconciliation path.
+    const left = waiting.filter((q) => q.source === 'user');
     const delivered = pending.filter((p) => {
       if (p.sent) return true;
       let at = left.findIndex((q) => p.id && q.id && q.id === p.id);
@@ -1356,14 +1381,15 @@
       const pkey = uniq('pending:' + p.text);
       const at = p.queued && p.queued.at;
       const key = p.queued && (p.queued.id || at);
-      const canTakeBack = Boolean(p.queued && !thread().archived && !/^\[wc:assistant\](?:\s|$)/.test(String(p.queued.text || '')));
-      add(pkey, JSON.stringify([p.sent, Boolean(p.queued), at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), () => {
+      const isCardQueue = Boolean(p.queued && p.queued.source === 'card');
+      const canTakeBack = Boolean(p.queued && !isCardQueue && !thread().archived && !/^\[wc:assistant\](?:\s|$)/.test(String(p.queued.text || '')));
+      add(pkey, JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), () => {
         const b = el('div', 'bubble human pending' + (shownText.card ? ' card' : ''), parts.text);
         if (shownText.assistant) b.prepend(el('span', 'by-assistant', 'From your assistant'));
         b.appendChild(el('span', 'tag', p.sent ? 'sent' : 'queued'));
         const actions = el('div', 'bubble-actions');
         const busy = Boolean(sendingNow[at] || takingBack[key]);
-        if (p.queued && p.queued.fromLiveLead && canSendNow) actions.appendChild(button(sendingNow[at] ? 'Sending…' : 'Send now', 'send-now', () => sendNow(at), busy));
+        if (p.queued && !isCardQueue && p.queued.fromLiveLead && canSendNow) actions.appendChild(button(sendingNow[at] ? 'Sending…' : 'Send now', 'send-now', () => sendNow(at), busy));
         if (canTakeBack && !p.queued.submit_id) actions.appendChild(button(takingBack[key] ? 'Taking back…' : 'Take back', 'take-back', () => takeBack(p.queued), busy));
         if (actions.childNodes.length) b.appendChild(actions);
         if (canTakeBack && p.queued.submit_id) b.appendChild(el('span', 'tag', 'may already be sent'));
@@ -2477,7 +2503,13 @@
     sync('copy', [t.archived, t.project, t.machine, isMulti(t) && [t.multi_repo.name, filesCount()]], renderCopy);
     const wasSpecial = document.body.classList.contains('assistant-thread');
     const isSpecial = special(t);
+    const nextPersonalAssistant = Boolean(t.assistant);
     document.body.classList.toggle('assistant-thread', isSpecial);
+    document.body.classList.toggle('personal-assistant-thread', nextPersonalAssistant);
+    if (nextPersonalAssistant !== isPersonalAssistant) {
+      isPersonalAssistant = nextPersonalAssistant;
+      applyListCollapsed(isPersonalAssistant ? false : listCollapsed);
+    }
     if (wasSpecial !== isSpecial) sizeMsg();
     document.title = titleOf(t) + ' - thread';
     const headSig = headSignature();
@@ -2534,7 +2566,7 @@
 
   // The newest chat item this page has shown, for the pop-up's unread dot. Only moves forward.
   function rememberSeen() {
-    const newest = [...data.items.map((i) => i.at), ...data.cards.map((c) => c.at || c.created_at)].filter((x) => Number.isFinite(Date.parse(x))).sort((a, b) => Date.parse(a) - Date.parse(b)).pop();
+    const newest = [...data.items.map((i) => (thread().assistant && i.type === 'peer' && Date.parse(i.last_at) > Date.parse(i.at) ? i.last_at : i.at)), ...data.cards.map((c) => c.at || c.created_at)].filter((x) => Number.isFinite(Date.parse(x))).sort((a, b) => Date.parse(a) - Date.parse(b)).pop();
     if (!newest) return;
     try {
       const key = 'wc-seen:' + id;   // the pop-up reads the same key
