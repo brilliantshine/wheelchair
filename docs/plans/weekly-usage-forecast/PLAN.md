@@ -408,7 +408,7 @@ Both reviewers reported no findings.
 | T3 | tricky — Show forecast and weekly usage in Settings and guide | Settings page and two specs, agent models and Settings guides and index | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-8 | `npm --prefix viewer run test:browser -- test/app-accounts.spec.js test/app-settings.spec.js` | done |
 | T4 | tricky — Preserve a known retry floor when another window has an unknown refill | `viewer/app/balancer.js`, `viewer/test/app-balancer.test.js` | Light / gpt-6-luna | wc-fcd4be3c51e4-worker-10 | `node --test viewer/test/app-balancer.test.js` | done |
 | T5 | tricky — End a forecast series at a changed known probe reset | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-11 | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | done |
-| T6 | tricky — Keep superseded probe evidence out after live-window expiry | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard | — | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | pending |
+| T6 | tricky — Keep superseded probe evidence out after live-window expiry | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-12 | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | in_progress |
 
 ## Log
 
