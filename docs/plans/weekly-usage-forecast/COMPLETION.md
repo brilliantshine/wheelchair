@@ -66,3 +66,9 @@ Independent arithmetic checks matched exhaustive interval-pair calculations acro
 Time bounds come from actual provider probes. Forecast availability depends on receiving enough weekly observations from signed-in, reachable accounts. Automatic retry of a forecast-held switch belongs to the dependent follow-up.
 
 ## Remediation rounds
+
+### Attempt 1
+
+The verifier at `65da964892a8056fa8e6588dfcbc8f2203b28fc1` found that a newer probe with a different already-expired reset could preserve the previous series. `viewer/app/usage.js:301` now retires those timed samples while retaining the latest reported weekly observation. The regression in `viewer/test/app-usage.test.js:661` exercises the stale reserve with another account supplying a future refill. The prior implementation failed it with positive pace. The fixed implementation independently passed all 45 targeted checks, and the separate reproduction returned zero pace and no forecast hold.
+
+The initial Claude verifier request resolved to GPT / gpt-6.2-sol. Its 275 Node cases, 386 browser checks and 14 file-specific machine checks passed before reporting the reset gap.
