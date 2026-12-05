@@ -1,6 +1,7 @@
 # Verification attempt 1 remediation
 
-Checked commit: `65da964892a8056fa8e6588dfcbc8f2203b28fc1`  
+Checked commit: `65da964892a8056fa8e6588dfcbc8f2203b28fc1`
+
 Verifier: GPT / gpt-6.2-sol.
 
 ## Gap
