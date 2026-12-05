@@ -1,6 +1,6 @@
 ---
 slug: assistant-pr-merge-notices
-status: verifying
+status: done
 created: 2026-12-05
 ---
 
