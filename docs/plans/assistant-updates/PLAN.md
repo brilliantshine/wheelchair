@@ -337,13 +337,14 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky — Record and serve thread notices | Notice derivation, state/settings, chat, public filtering; assistant, chat and list tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-4 | Assistant, chat and list Node tests | in_progress |
+| T1 | tricky — Record and serve thread notices | Notice derivation, state/settings, chat, public filtering; assistant, chat and list tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-4 | Assistant, chat and list Node tests | done |
 | T2 | tricky — Consultation CLI, prompts and privacy | viewer/app/wc.js, machine, connectors, role prompts, protocol tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-2 | Section 2 machine command, protocol-rules | done |
 | T3 | tricky — Render notices and track unread rows | viewer/pages, both assistant browser specs, Firefox list | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-3 | Section 1 browser command | in_progress |
 | T4 | tricky — Admit, deliver and cancel consultations | Hub queue, waiter, revocation and route integration; after T1, T6 and T7 | Standard, resolving | — | Section 2 viewer Node command | pending |
 | T5 | Update the guide and source citations | docs/guide, applicable routers; after code | Standard, resolving | — | Citation comparison and diff check | pending |
 | T6 | tricky — Identify notice-producing events | System-card and waiting-start producers; hub, package, balancer and Done tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-5 | Hub, package, balancer and Done Node tests | in_progress |
 | T7 | tricky — Resolve exact existing lead and machine identity | viewer/app/project-lead.js and machine-client.js, project-lead tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-6 | Project-lead Node tests | in_progress |
+| T8 | tricky — Finish notice boundaries and integration tests | viewer/app/assistant-notices.js, viewer/test/assistant.test.js | Standard, resolving | — | Assistant, chat and list Node tests | pending |
 
 ## Log
 
@@ -356,3 +357,9 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 - 2026-12-04 — Choice: T2, capability test: simulate a legacy record by removing the flag from a launched fixture.
 - 2026-12-04 — Choice: T2, test organization: add project-lead relay coverage and a Codex privacy fixture for intervening tools and clipping.
 - 2026-12-04 — T2 accepted (band: self): consultation CLI, prompt and role-scoped privacy landed. Starter reproduced the machine and protocol passes (156 and 57 tests).
+- 2026-12-04 — Choice: T1, notice identity: hash the source thread and transition identity with SHA-256.
+- 2026-12-04 — Choice: T1, notice text: use short fixed labels for waits, system needs and usage pauses.
+- 2026-12-04 — Choice: T1, replay and episode state: use a private per-source map.
+- 2026-12-04 — Choice: T1, public output: strip the internal fields recursively from route JSON.
+- 2026-12-04 — Choice: T1, test fixtures: use direct State writes for concurrency and an isolated hub for public chat.
+- 2026-12-04 — T1 persistence accepted (band: self): source-write storage and chat projection landed. Starter reproduced 74 passing tests. T8 owns remaining exclusion and pause boundaries and missing restart and busy/stopped fixtures.
