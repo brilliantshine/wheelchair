@@ -125,7 +125,9 @@ function prepareThreadWrite(previous, thread) {
     const supersededMerged = prevComp.merged && nextComp.merged && signatureChanged;
     const newlyReopened = !prevComp.reopened && nextComp.reopened;
     const hadUntrackedReopen = prevComp.reopened && !previous?._package_reconcile?.seq;
-    const newConflict = !prevConflict && nextConflict;
+    // Archive-only satisfaction survives a later PR observation. A member losing
+    // an accepted merge still goes through transitionedOut, including after archive.
+    const newConflict = !prevConflict && nextConflict && !(prevArch && nextArch);
     const materialSignature = Boolean(prevComp.signature && nextComp.signature && prevComp.signature !== nextComp.signature);
     const ownershipOrArchiveLost = (prevOwned && !nextOwned) || (prevArch && !nextArch) || (prevPkg && prevPkg !== nextPkg);
     if (prevComp.merged && !nextComp.merged) {
