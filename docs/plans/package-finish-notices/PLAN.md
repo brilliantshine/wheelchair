@@ -220,6 +220,7 @@ created: 2026-12-05
 | Mechanics | minor | The validation command omits the machine relay test file. | upheld | Include the targeted machine test file. |
 
 ### Round 10 — 2026-12-05
+**Lanes:** Intent Claude / claude-opus-5-5. Mechanics Gemini / gemini-4-neon. Cross-family: yes.
 
 **Changed since Round 9:** Saved starts are retried after restart without rechecking prerequisites. Unadmitted stubs stay off the Board. A replacement multi-repo Done binds a newer settled check for new work. Targeted relay validation names the machine test file.
 
