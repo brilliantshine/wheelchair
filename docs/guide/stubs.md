@@ -22,7 +22,7 @@ With Project leads on and existing board groups, **Auto** asks the project lead 
 
 Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board. Find and open them from that board.
 
-Source: `viewer/app/project-lead.js:153-177`, `viewer/app/project-lead.js:188-211`, `viewer/app/routes.js:1175-1195`, `protocol/app/project-lead.md:47`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:93-96`, `viewer/pages/threads.js:222-224`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead.md:201`, `viewer/pages/new.js:913`, `viewer/pages/new.js:916`, `viewer/app/threads.js:70`, `viewer/app/threads.js:100`, `viewer/app/threads.js:113-115`, `viewer/app/threads.js:267`, `viewer/app/threads.js:268`
+Source: `viewer/app/project-lead.js:253-277`, `viewer/app/project-lead.js:288-312`, `viewer/app/routes.js:1175-1195`, `protocol/app/project-lead.md:47`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:93-96`, `viewer/pages/threads.js:222-224`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead.md:201`, `viewer/pages/new.js:913`, `viewer/pages/new.js:916`, `viewer/app/threads.js:70`, `viewer/app/threads.js:100`, `viewer/app/threads.js:113-115`, `viewer/app/threads.js:267`, `viewer/app/threads.js:268`
 
 ## Can I edit a saved stub before starting it?
 

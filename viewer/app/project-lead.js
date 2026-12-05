@@ -132,6 +132,7 @@ async function message(hub, thread, text) {
       const started = await require('./sessions.js').startSession(hub, thread, { role: 'lead', brief: '', tier: 'top', _waiting: lead });
       await hub.deliver(thread, started.name);
     } else await require('./threads.js').restartLead(hub, thread.id);
+    await recordStart(hub, thread.id, null);
     return { queued: true, id: queuedMessage.id, at: queuedMessage.at };
   } catch (error) {
     // A failed restart may have appended a new failed session before carrying queues.
@@ -146,8 +147,107 @@ async function message(hub, thread, text) {
       current.queues[latest.name] = latest.queue;
       await hub.save(current);
     }
+    await recordStart(hub, thread.id, error);
     return { queued: true, id: queuedMessage.id, at: queuedMessage.at, start_error: error.message };
   }
+}
+
+// The caller holds the thread lock. The failure message is persisted on the thread so the
+// thread page and pop-up show it after a reload. A failure only replaces an error that was
+// already published (the automatic recovery publishes the first one); a start that really
+// succeeded clears it. A lead still waiting for a slot is pending: it neither fails nor clears.
+async function recordStart(hub, threadId, error, { publish = false } = {}) {
+  const thread = await hub.thread(threadId);
+  if (error) {
+    if (!publish && !thread.lead_start_error) return;
+    thread.lead_start_error = { message: error.message, at: new Date().toISOString() };
+  } else if (!thread.lead_start_error || thread.sessions.some((item) => item.role === 'lead' && item.live && item.status === 'waiting')) return;
+  else delete thread.lead_start_error;
+  await hub.save(thread);
+}
+
+// The slot-waiting retry finished one attempt for a project lead's waiting start (error is null
+// when it did not throw). An automatic recovery that waited still owns its one attempted start:
+// a failure is published and ends the waiting lead so the poll never repeats it, and a start
+// that worked clears the published error. An ordinary waiting start only replaces or clears
+// an error that was already published. The caller holds the thread lock.
+async function waitingStart(hub, threadId, name, error) {
+  const thread = await hub.thread(threadId);
+  const target = thread.project_lead && thread.sessions.find((item) => item.name === name);
+  if (!target) return;
+  const automatic = target.recovery_start === true;
+  if (!error && target.status === 'waiting') return;
+  delete target.recovery_start;
+  if (automatic && error && target.live && target.status === 'waiting') {
+    // An automatic recovery refused before the machine call has spent its attempt.
+    Object.assign(target, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
+    delete target.pending_start; delete target.waiting_until; delete target.waiting_reason; delete target.waiting_provider;
+  }
+  await hub.save(thread);
+  await recordStart(hub, threadId, error, { publish: automatic });
+}
+
+// Keep every waiting message on the latest ended lead after a failed start.
+function consolidateQueues(thread) {
+  const ended = thread.sessions.filter((item) => item.role === 'lead' && !item.live);
+  const latest = ended.at(-1);
+  if (!latest) return;
+  const queued = ended.flatMap((item) => item.queue || []);
+  for (const item of ended) { item.queue = []; delete thread.queues?.[item.name]; }
+  latest.queue = queued;
+  thread.queues ||= {};
+  thread.queues[latest.name] = latest.queue;
+}
+
+// Called by the session poll after the hub confirmed a project lead ended unexpectedly.
+// The work runs detached, one chain per thread, so a slow start never delays the poll.
+function scheduleRecovery(hub, threadId) {
+  hub._recoveries ||= new Map();
+  const running = hub._recoveries.get(threadId);
+  if (running) { running.again = true; return; }
+  const state = { again: false, done: null };
+  state.done = (async () => {
+    do {
+      state.again = false;
+      try { await recover(hub, threadId); } catch (error) { console.error('project-lead recovery:', error.message); }
+    } while (state.again && !hub.closed);
+  })().finally(() => hub._recoveries.delete(threadId));
+  hub._recoveries.set(threadId, state);
+}
+
+async function recover(hub, threadId) {
+  return hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    if (!thread.project_lead || thread.archived || thread.stop_pending) return { started: false, reason: 'not-eligible' };
+    try { await guard(hub, thread); } catch { return { started: false, reason: 'not-eligible' }; }
+    const leads = thread.sessions.filter((item) => item.role === 'lead');
+    // A live lead includes one still waiting for a slot: its start is pending, not failed.
+    // Only a lead the poll ended counts; a stopped or failed one is not an unexpected exit.
+    if (!leads.length || leads.some((item) => item.live) || leads.at(-1).status !== 'ended') return { started: false, reason: 'not-eligible' };
+    const fresh = leads.filter((item) => !item.live).flatMap((item) => item.queue || []).filter((item) => item.source === 'user' && item.recovery_attempted !== true);
+    if (!fresh.length) return { started: false, reason: 'no-new-user-message' };
+    // Record the attempt before the machine call, so a crash or failure never repeats it.
+    for (const item of fresh) item.recovery_attempted = true;
+    await hub.save(thread);
+    try {
+      const lead = await require('./threads.js').restartLead(hub, threadId);
+      if (lead.status === 'waiting') {
+        // Waiting for a slot is pending; the retry that finally starts it settles this attempt.
+        const current = await hub.thread(threadId);
+        const waiting = current.sessions.find((item) => item.name === lead.name);
+        if (waiting) { waiting.recovery_start = true; await hub.save(current); }
+        return { started: false, reason: 'waiting' };
+      }
+    } catch (error) {
+      const failed = await hub.thread(threadId);
+      consolidateQueues(failed);
+      failed.lead_start_error = { message: error.message, at: new Date().toISOString() };
+      await hub.save(failed);
+      return { started: false, reason: 'start-failed', error: error.message };
+    }
+    await recordStart(hub, threadId, null);
+    return { started: true };
+  });
 }
 
 function hasPendingUserDecision(thread) {
@@ -160,7 +260,7 @@ function scheduleAutoGroup(hub, stubThread) {
   hub._pendingAutoGroups.add(work);
 }
 
-async function whenIdle(hub) { await Promise.allSettled([...(hub._pendingAutoGroups || [])]); }
+async function whenIdle(hub) { await Promise.allSettled([...(hub._pendingAutoGroups || []), ...[...(hub._recoveries?.values() || [])].map((state) => state.done)]); }
 
 async function requestAutoGroup(hub, stubThread) {
   const threads = require('./threads.js');
@@ -207,6 +307,7 @@ async function requestAutoGroup(hub, stubThread) {
         const updated = await hub.thread(current.id);
         await hub.enqueue(updated, restarted.name, prompt, 'app', false, { autoGroup: true, deliver: restarted.status !== 'waiting' });
       }
+      await recordStart(hub, current.id, null);
       return { requested: true, mode: first ? 'started' : 'restarted' };
     } catch (error) {
       const failed = await hub.thread(current.id);
@@ -287,4 +388,4 @@ async function inboundRefusal(hub) {
   return `a project lead takes messages only from ${(await settings.load(hub)).user_name || 'the user'}`;
 }
 
-module.exports = { hasPendingUserDecision, requestAutoGroup, scheduleAutoGroup, whenIdle, deleted, stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, inboundRefusal };
+module.exports = { recordStart, waitingStart, recover, scheduleRecovery, hasPendingUserDecision, requestAutoGroup, scheduleAutoGroup, whenIdle, deleted, stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, inboundRefusal };

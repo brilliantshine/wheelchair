@@ -427,3 +427,178 @@ test('on Projects a saved project with no threads offers its lead, and switching
   await expect(switchTo(page, 'fresh lead')).toHaveAttribute('aria-pressed', 'true');
   await expect(switchTo(page, 'Assistant')).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('target thread renders project-lead attribution for queued/delivered turns, check cards, and take-back guard', async ({ page }) => {
+  const made = await make('/tmp/work/wheelchair', 'Target thread');
+  const t1 = '2026-01-01T00:00:00.000Z';
+  const t2 = '2026-01-01T00:01:00.000Z';
+  const t3 = '2026-01-01T00:02:00.000Z';
+  await ctx.timedTranscript(made.id, [
+    ['human', '[wc:project-lead] delivered lead msg', t1],
+    ['assistant', 'Got the lead message', t1],
+    ['human', '[wc:project-lead] [card q1] picked: Option A', t2],
+    ['assistant', 'Noted Option A', t2],
+    ['human', '[wc:assistant] delivered asst msg', t3],
+    ['assistant', 'Got the assistant message', t3],
+  ]);
+  await ctx.patch(made.id, (t) => {
+    const queue = [
+      { id: 'q-pl', source: 'user', at: '2030-01-01T00:00:00.000Z', text: '[wc:project-lead] queued lead msg' },
+      { id: 'q-pl-press', source: 'card', at: '2030-01-01T00:00:01.000Z', text: '[wc:project-lead] [card q2] picked: Option B' },
+      { id: 'q-user', source: 'user', at: '2030-01-01T00:00:02.000Z', text: 'ordinary queued msg' },
+      { id: 'q-other-card', source: 'card', at: '2030-01-01T00:00:03.000Z', text: '[card q3] private card entry' },
+      { id: 'q-assistant-card', source: 'card', at: '2030-01-01T00:00:04.000Z', text: '[wc:assistant] [card q4] picked: Option C' },
+    ];
+    t.sessions[0].queue = queue;
+    t.queues = { [t.sessions[0].name]: queue };
+    t.cards.push(
+      { id: 'q1', kind: 'question', question: 'PL question?', options: [{ id: 'a', label: 'Option A', consequence: 'A' }], answered: true, answered_action: 'picked', answered_value: 'Option A', answered_by: 'project-lead', at: t1 },
+      { id: 'check-pl', kind: 'check', update: 'PL check card', steps: [], answered: true, answered_by: 'project-lead', at: t2 },
+      { id: 'check-asst', kind: 'check', update: 'Asst check card', steps: [], answered: true, answered_by: 'assistant', at: t3 },
+    );
+  });
+
+  const chat = (await api(ctx, '/threads/' + made.id + '/chat')).body;
+  expect(chat.thread.sessions.flatMap((s) => s.queue || []).find((q) => q.id === 'q-pl-press').source).toBe('card');
+  await thread(page, made.id);
+  const deliveredLead = page.locator('#chat .bubble.human:not(.pending)', { hasText: 'delivered lead msg' });
+  await expect(deliveredLead.locator('.by-assistant')).toHaveText('From your project lead');
+  const deliveredPress = page.locator('#chat .bubble.human:not(.pending)', { hasText: 'Picked Option A' });
+  await expect(deliveredPress.locator('.by-assistant')).toHaveText('From your project lead');
+  await expect(deliveredPress).toContainText('Your project lead: Picked Option A');
+  const deliveredAsst = page.locator('#chat .bubble.human:not(.pending)', { hasText: 'delivered asst msg' });
+  await expect(deliveredAsst.locator('.by-assistant')).toHaveText('From your assistant');
+
+  const queuedPl = page.locator('#chat .bubble.human.pending', { hasText: 'queued lead msg' });
+  await expect(queuedPl.locator('.by-assistant')).toHaveText('From your project lead');
+  await expect(queuedPl.locator('.take-back')).toHaveCount(0);
+  const queuedPlPress = page.locator('#chat .bubble.human.pending', { hasText: 'Picked Option B' });
+  await expect(queuedPlPress.locator('.by-assistant')).toHaveText('From your project lead');
+  await expect(queuedPlPress).toContainText('Your project lead: Picked Option B');
+  await expect(queuedPlPress.locator('.bubble-actions button')).toHaveCount(0);
+
+  const queuedUser = page.locator('#chat .bubble.human.pending', { hasText: 'ordinary queued msg' });
+  await expect(queuedUser.locator('.take-back')).toHaveCount(1);
+  const queuedAssistantPress = page.locator('#chat .bubble.human.pending', { hasText: 'Picked Option C' });
+  await expect(queuedAssistantPress.locator('.by-assistant')).toHaveText('From your assistant');
+  await expect(queuedAssistantPress).toContainText('Your assistant: Picked Option C');
+  await expect(queuedAssistantPress.locator('.bubble-actions button')).toHaveCount(0);
+  await expect(page.locator('#chat .bubble.human.pending')).toHaveText([
+    /queued lead msg/, /Picked Option B/, /ordinary queued msg/, /Picked Option C/,
+  ]);
+  await expect(page.locator('#chat')).not.toContainText('private card entry');
+
+  await expect(page.locator('#chat')).not.toContainText('[wc:project-lead]');
+  await expect(page.locator('.card', { hasText: 'PL question?' }).locator('.answered-tag')).toContainText('by your project lead');
+  await expect(page.locator('.card', { hasText: 'PL check card' })).toContainText('by your project lead');
+  await expect(page.locator('.card', { hasText: 'Asst check card' })).toContainText('by your assistant');
+});
+
+// A message the hub accepted while its lead was down stays in the durable queue: the thread page
+// and the pop-up each show it once through a reload, and once it is delivered it is the
+// transcript's line alone.
+test('an accepted queued message shows once on both surfaces through a reload and its delivery', async ({ page }) => {
+  const usage = await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+  ctx.machine.startOk = false;
+  const text = 'queued through reload';
+
+  await thread(page, id);
+  await page.locator('#msg').fill(text);
+  await page.locator('#send').click();
+  await expect(page.locator('.bubble.human.pending', { hasText: text })).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('#dead')).toBeVisible();
+  await expect(page.locator('.bubble.human', { hasText: text })).toHaveCount(1);
+  await expect(page.locator('.bubble.human.pending', { hasText: text })).toHaveCount(1);
+
+  await thread(page, usage.id);
+  await page.locator('.wc-asst-float').click();
+  let panel = page.locator('.wc-asst-panel');
+  await expect(panel.locator('.wc-asst-pending', { hasText: text })).toHaveCount(1);
+  await page.reload();
+  await page.locator('.wc-asst-float').click();
+  panel = page.locator('.wc-asst-panel');
+  await expect(panel.locator('.wc-asst-pending', { hasText: text })).toHaveCount(1);
+  await expect(panel.locator('.wc-asst-human', { hasText: text })).toHaveCount(1);
+
+  // Delivery: the queue empties and the transcript carries the line.
+  await ctx.timedTranscript(id, [['human', text, '2026-01-01T00:00:00.000Z'], ['assistant', 'Got it', '2026-01-01T00:00:01.000Z']]);
+  await ctx.patch(id, (t) => { t.queues = {}; for (const s of t.sessions) s.queue = []; });
+  await expect(panel.locator('.wc-asst-human', { hasText: text })).toHaveCount(1);
+  await expect(panel.locator('.wc-asst-pending')).toHaveCount(0);
+  await thread(page, id);
+  await expect(page.locator('.bubble.human', { hasText: text })).toHaveCount(1);
+  await expect(page.locator('.bubble.human.pending')).toHaveCount(0);
+});
+
+// The hub keeps the recovery error on the lead's record, so a reload shows it, Restart stays
+// available, and a start that works clears it.
+test('a recovery start error shows in the lead thread and the pop-up after a reload, with Restart', async ({ page }) => {
+  const usage = await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+  const message = 'recovery could not start the lead';
+  await ctx.patch(id, (t) => {
+    const queue = [{ id: 'w1', source: 'user', at: '2030-01-01T00:00:00.000Z', text: 'waiting for a lead' }];
+    t.sessions.push({ name: `wc-${id}-lead`, role: 'lead', live: false, ready: false, status: 'failed', created_at: '2030-01-01T00:00:00.000Z', cli: 'claude', queue });
+    t.queues = { [`wc-${id}-lead`]: queue };
+    t.lead_start_error = { message, at: '2030-01-01T00:00:01.000Z' };
+  });
+
+  await thread(page, id);
+  await page.reload();
+  await expect(page.locator('#dead')).toContainText(message);
+  await expect(page.locator('#dead').getByRole('button', { name: 'Restart lead' })).toBeVisible();
+  await expect(page.locator('.bubble.human.pending', { hasText: 'waiting for a lead' })).toHaveCount(1);
+
+  await thread(page, usage.id);
+  await page.reload();
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  await expect(panel.locator('.wc-asst-stopped')).toContainText(message);
+  await expect(panel.getByRole('button', { name: 'Restart' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Restart' }).click();
+  await expect(panel.locator('.wc-asst-stopped')).toBeHidden();
+  expect((await api(ctx, `/threads/${id}/chat`)).body.thread.lead_start_error).toBeUndefined();
+});
+
+// A tab keeps the start error from its own failed send; when the hub then publishes a newer one
+// (another surface, or the automatic recovery), the persisted one is what both surfaces show.
+test('a newer published start error replaces a tab\'s own older one on the thread page and the pop-up', async ({ page }) => {
+  const usage = await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+  ctx.machine.startOk = false;
+  const published = 'newer failure published by the hub';
+
+  await thread(page, id);
+  await page.locator('#msg').fill('first try');
+  await page.locator('#send').click();
+  await expect(page.locator('#dead .dead-error')).toContainText('Could not start the lead:');
+  const older = (await page.locator('#dead .dead-error').textContent()).replace('Could not start the lead: ', '');
+  expect(older).not.toContain(published);
+  await ctx.patch(id, (t) => { t.lead_start_error = { message: published, at: '2030-01-01T00:00:05.000Z' }; });
+  await expect(page.locator('#dead .dead-error')).toContainText(published, { timeout: 15000 });
+  await expect(page.locator('#dead .dead-error')).not.toContainText(older);
+  await page.reload();
+  await expect(page.locator('#dead .dead-error')).toContainText(published);
+
+  // The pop-up: its own failed send, then the hub's newer published error.
+  await ctx.patch(id, (t) => { delete t.lead_start_error; for (const s of t.sessions) s.queue = []; t.queues = {}; });
+  await thread(page, usage.id);
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  await panel.locator('.wc-asst-input').fill('second try');
+  await panel.getByRole('button', { name: 'Send' }).click();
+  await expect(panel.locator('.wc-asst-stopped')).toContainText('Could not start the lead:');
+  const popupOlder = (await panel.locator('.wc-asst-start-error').textContent()).replace('Could not start the lead: ', '');
+  expect(popupOlder).not.toContain(published);
+  await ctx.patch(id, (t) => { t.lead_start_error = { message: published, at: '2030-01-01T00:00:09.000Z' }; });
+  await expect(panel.locator('.wc-asst-stopped')).toContainText(published, { timeout: 15000 });
+  await expect(panel.locator('.wc-asst-stopped')).not.toContainText(popupOlder);
+  await page.reload();
+  await page.locator('.wc-asst-float').click();
+  await expect(page.locator('.wc-asst-panel .wc-asst-stopped')).toContainText(published);
+});

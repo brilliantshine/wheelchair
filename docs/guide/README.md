@@ -64,6 +64,10 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What can a project lead do?](assistant-and-project-lead.md#what-can-a-project-lead-do)
 - [Can a project lead manage the Board?](assistant-and-project-lead.md#can-a-project-lead-manage-the-board)
 - [What can a project lead not do?](assistant-and-project-lead.md#what-can-a-project-lead-not-do)
+- [How do I tell a message from my project lead from one I typed?](assistant-and-project-lead.md#how-do-i-tell-a-message-from-my-project-lead-from-one-i-typed)
+- [What happens to my message while the project lead is not running?](assistant-and-project-lead.md#what-happens-to-my-message-while-the-project-lead-is-not-running)
+- [What happens if a project lead stops unexpectedly?](assistant-and-project-lead.md#what-happens-if-a-project-lead-stops-unexpectedly)
+- [Where do I see a failed start, and how do I restart?](assistant-and-project-lead.md#where-do-i-see-a-failed-start-and-how-do-i-restart)
 
 ## Projects and tools
 

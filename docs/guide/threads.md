@@ -35,7 +35,7 @@ While a Claude, Codex, or Antigravity lead is busy on a turn, tap **Send now** o
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`, so pressing Enter directly in an Antigravity session's browser terminal while it is busy also joins the running turn, matching Claude and Codex. Antigravity sessions started before this update need a restart to pick up the setting.
 
-Source: `viewer/pages/thread.js:1392`, `viewer/app/sessions.js:621`, `viewer/app/sessions.js:625`, `viewer/app/sessions.js:653`, `viewer/app/sessions.js:654`, `viewer/app/sessions.js:715`, `viewer/app/sessions.js:718`, `viewer/app/sessions.js:738`, `viewer/app/sessions.js:802`, `machine/service.js:1675`, `connectors/agy/machine.js:169`
+Source: `viewer/pages/thread.js:1403`, `viewer/app/sessions.js:621`, `viewer/app/sessions.js:625`, `viewer/app/sessions.js:653`, `viewer/app/sessions.js:654`, `viewer/app/sessions.js:715`, `viewer/app/sessions.js:718`, `viewer/app/sessions.js:738`, `viewer/app/sessions.js:802`, `machine/service.js:1675`, `connectors/agy/machine.js:169`
 
 ### Can I take back a queued message?
 
@@ -43,7 +43,7 @@ Tap **Take back** on a queued message to remove it from the queue and put its te
 
 If the message was already delivered, the app tells you. If delivery already started and may have reached the lead, it shows **may already be sent** instead.
 
-Source: `viewer/pages/thread.js:1393`, `viewer/app/sessions.js:705`, `viewer/app/sessions.js:710`, `viewer/pages/thread.js:1475`, `viewer/pages/thread.js:1478`, `viewer/pages/thread.js:1483`, `viewer/pages/thread.js:1485`, `viewer/pages/thread.js:2675`, `viewer/pages/assistant-popup.js:434`, `viewer/pages/assistant-popup.js:436`, `viewer/pages/thread.js:1508`, `viewer/pages/assistant-popup.js:471`, `viewer/pages/thread.js:1395`, `viewer/pages/assistant-popup.js:253`
+Source: `viewer/pages/thread.js:1404`, `viewer/app/sessions.js:705`, `viewer/app/sessions.js:710`, `viewer/pages/thread.js:1486`, `viewer/pages/thread.js:1489`, `viewer/pages/thread.js:1494`, `viewer/pages/thread.js:1496`, `viewer/pages/thread.js:2687`, `viewer/pages/assistant-popup.js:439`, `viewer/pages/assistant-popup.js:441`, `viewer/pages/thread.js:1519`, `viewer/pages/assistant-popup.js:476`, `viewer/pages/thread.js:1406`, `viewer/pages/assistant-popup.js:255`
 
 ### How does the lead choose between a small fix and a planned feature?
 
@@ -93,7 +93,7 @@ Source: `viewer/pages/threads.js:53`, `viewer/pages/threads.js:161`
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:465`, `viewer/pages/thread.js:2758`, `viewer/pages/app.css:112`
+Source: `viewer/pages/threads.js:465`, `viewer/pages/thread.js:2770`, `viewer/pages/app.css:112`
 
 ### What files does a planned feature leave behind?
 
@@ -115,4 +115,4 @@ Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/
 
 When the lead is no longer live and the thread is eligible, **Restart lead** starts a replacement that picks up from the plan files and thread context. **Archive** stops the thread’s sessions and removes it from active lists. For ordinary worktrees, it attempts to commit changes, including a merge in progress, then removes the worktree if clean. It keeps worktrees with a rebase in progress or where a commit, status check or removal fails. Stopping a verifier force-removes its separate checkout without committing changes. A pending session or rebase can prevent archive from finishing; retry after resolving it. **Archive** is refused while a **Run a command** card is running or might still be starting (within 11 minutes of its latest Run attempt), leaving the thread unchanged until it finishes or its state is confirmed.
 
-Source: `viewer/pages/thread.js:1164`, `viewer/pages/thread.js:1017`, `protocol/app/lead.md:1173`, `viewer/pages/thread.js:583`, `viewer/app/threads.js:373`, `viewer/app/threads.js:375`, `protocol/app/lead.md:1311`, `viewer/app/threads.js:397`, `viewer/app/threads.js:419`, `viewer/app/threads.js:432`, `viewer/app/threads.js:447`, `viewer/app/threads.js:454`, `viewer/pages/threads.js:220`, `viewer/app/views.js:40`, `machine/service.js:1763`, `machine/service.js:1765`, `machine/service.js:1768`, `machine/service.js:1829`, `machine/service.js:1851`, `machine/service.js:1854`, `machine/service.js:1858`, `machine/service.js:1863`, `machine/service.js:1866`, `machine/service.js:1869`
+Source: `viewer/pages/thread.js:1167`, `viewer/pages/thread.js:1017`, `protocol/app/lead.md:1173`, `viewer/pages/thread.js:583`, `viewer/app/threads.js:373`, `viewer/app/threads.js:375`, `protocol/app/lead.md:1311`, `viewer/app/threads.js:397`, `viewer/app/threads.js:419`, `viewer/app/threads.js:432`, `viewer/app/threads.js:447`, `viewer/app/threads.js:454`, `viewer/pages/threads.js:220`, `viewer/app/views.js:40`, `machine/service.js:1763`, `machine/service.js:1765`, `machine/service.js:1768`, `machine/service.js:1829`, `machine/service.js:1851`, `machine/service.js:1854`, `machine/service.js:1858`, `machine/service.js:1863`, `machine/service.js:1866`, `machine/service.js:1869`

@@ -204,3 +204,16 @@ test('full run follows passing verifiers and retries prior failures', () => {
   assert.match(verifier, /starter runs the full run on the same commit after verifiers pass/);
   assert.match(verifier, /failing test\s+file\(s\) or suite command the starter's brief explicitly names from a prior failed check/);
 });
+
+test('project-lead attribution marker and labels are documented across lead, cards and project-lead', () => {
+  const lead = read('lead');
+  const cards = read('cards');
+  const projectLead = read('project-lead');
+  assert.ok(lead.includes('`[wc:project-lead]`'));
+  assert.ok(cards.includes('`[wc:project-lead]`'));
+  assert.ok(cards.includes('From your project lead'));
+  assert.ok(cards.includes('Your project lead: <press>'));
+  assert.ok(projectLead.includes('From your project lead'));
+  assert.ok(projectLead.includes('Your project lead: <press>'));
+  assert.ok(projectLead.includes('by your project lead'));
+});
