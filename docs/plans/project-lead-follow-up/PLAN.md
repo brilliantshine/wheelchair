@@ -171,7 +171,7 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 | T4 | Compare the shipped screens with the eight mockups (S4) | Approved mockup artifacts and visual observations only | standard / gemini-4-hydrogen | wc-7943d8c37ef7-worker-2 | S4 browser command at both agreed viewport sizes | done |
 | T5 | Update the guide and verify source references (S5) | Affected guide pages after T1–T2 | standard / claude-sonnet-5-5 | wc-7943d8c37ef7-worker-8 | Guide anchors and source references | in_progress |
 
-| T6 | Add project filtering regression cases (S3, tricky) | `viewer/test/project-lead.test.js` after T2 and T3 | standard | | `node --test viewer/test/project-lead.test.js` | pending |
+| T6 | Add project filtering regression cases (S3, tricky) | `viewer/test/project-lead.test.js` after T2 and T3 | standard / gpt-6.1-terra | wc-7943d8c37ef7-worker-10 | `node --test viewer/test/project-lead.test.js` | in_progress |
 
 ## Log
 
