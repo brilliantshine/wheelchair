@@ -217,10 +217,10 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Connector login and tool observations, slot inventory | connectors/, machine status, machine API and tests | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-6 | Spec machine Node suites and connector contract | in_progress |
+| T1 | Connector login and tool observations, slot inventory | connectors/, machine status, machine API and tests | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-8 | Spec machine Node suites and connector contract | in_progress |
 | T2 | Lead eligibility and diagnosis from machine evidence (tricky) | viewer/app/balancer.js, viewer/app/usage.js, app-usage and selection fixtures | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-3 | Spec selection, usage and switch Node suites | done |
-| T3 | Persist and reconcile sign-in requests and notices (tricky) | Hub session transitions, restart cleanup, notices, public projection and lifecycle Node tests | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-7 | Spec hub lifecycle Node suites | in_progress |
-| T4 | Match the request in Accounts and show the thread waiting line | Settings account labels, thread and Settings pages, browser specs | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-2 | Spec Settings and Threads browser suites | in_progress |
+| T3 | Persist and reconcile sign-in requests and notices (tricky) | Hub session transitions, restart cleanup, notices, public projection and lifecycle Node tests | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-9 | Spec hub lifecycle Node suites | in_progress |
+| T4 | Match the request in Accounts and show the thread waiting line | Settings account labels, thread and Settings pages, browser specs | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-10 | Spec Settings and Threads browser suites | in_progress |
 | T5 | Update guides, guide index and viewer API | docs/guide/, viewer/app/API.md | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-5 | New links and source references checked against integrated code | done |
 
 ## Log
@@ -245,3 +245,5 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 - 2026-12-05 — Choice: T2, inventory validation: reject an asserted complete inventory with any invalid slot name. A targeted cache test checks this boundary.
 
 - 2026-12-05 — Redispatched T3 on its existing branch after acceptance review found a sign-in notice could be hidden by aggregation with another new needs card. The revised brief also requires real T2 integration coverage and removes branch-only production fallbacks.
+
+- 2026-12-05 — Resumed T1, T3 and T4 in their existing worktrees on Claude after Antigravity stopped each turn at its quota. The Chromium phone S4 failure in T4 also reproduced at the comparison commit with the same answered-label mismatch.
