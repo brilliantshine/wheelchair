@@ -9,6 +9,9 @@ verified-by:
   - round: 2
     lane: "GPT-6.2 Sol"
     checks: "Remediation and full Spec at dc9b93675"
+  - round: 3
+    lane: "GPT-6.2 Sol"
+    checks: "Archived-member recovery, Spec tests and picker files at 1e7fad2b1"
 ---
 
 # Completion Report — Package finish notices
@@ -107,3 +110,10 @@ The focused remediation run passed five tests.
 The independent retry passed the four earlier cases and all Spec commands (91 package and merge tests, 224 handoff, protocol and machine tests, 23 browser cases, and 80 assistant, chat and thread-list tests). It found that a later archive could hide pre-upgrade reopened work from historical stamp validation.
 
 Saved reopen history is checked before the archived-member exception. An archived member can satisfy the new finish. The old closing card only survives when the old finish is still valid. The regression failed on the archived case before the fix and now passes alongside the archived-only control. The verifier's independent boundary script also passed its archive-dispatch and crash-replay checks and confirmed old closing cards are refused for both reopened cases.
+
+
+### Remediation 3
+
+The independent verifier confirmed archived-only recovery and the superseded historical closing behavior. All four Spec commands passed (91 package and merge tests, 224 handoff, protocol and machine tests, 23 browser cases, 80 assistant and thread-view tests). One picker test failed because its nested package fixture declared ownership without a saved roadmap link. Adding the link preserves both the membership guard and the fixture's sibling-state and export assertions.
+
+The post-verification card description and both PR-wait rules now point to the same package-member withdrawal exception. Protocol tests check those references alongside the canonical rule.

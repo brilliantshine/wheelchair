@@ -118,9 +118,8 @@ synchronously; it is never queued. Keep its confirmed id for the steps-only veri
 The hub assigns `state: running`, then `finished` on `resolve` or `skipped` on Skip.
 While running, it blocks `done`. Bind every steps-only verifier to this card with
 `--post-verify <card-id>`. Resolve an open card when finished; retract it when it no
-longer applies. When dropping reopened work, a settled (`finished` or `skipped`) card
-that is newer than the last `done` and unbound to any accepted `done` may also be
-retracted. Skip settles it and sends `[card <id>] skipped post-verification` to a
+longer applies. See `retract` below for the package-member exception for settled cards.
+Skip settles the card and sends `[card <id>] skipped post-verification` to a
 live lead; it also works when no lead is live. See lead.md for recovery.
 
 ### `resolve`

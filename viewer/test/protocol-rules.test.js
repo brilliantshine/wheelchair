@@ -236,6 +236,8 @@ test('package_done, coordinator and lead rules cover finish identity, restart re
   const pkgDone = cardsLead.split('### `package_done`')[1].split('### `done`')[0];
   assert.match(pkgDone, /^\| `finished_at` \| string \| yes \|/m);
   assert.match(pkgDone, /relays `package_done` synchronously/);
+  const postVerify = cardsLead.split('### `post_verify`')[1].split('### `resolve`')[0];
+  assert.match(postVerify, /package-member exception for settled cards/);
   const retract = cardsLead.split('### `retract`')[1].split('### `title`')[0];
   assert.match(retract, /settled \(`finished` or `skipped`\)\s+`post_verify` card/);
   assert.match(retract, /`post_verify` card may be retracted on a package member/);
@@ -247,5 +249,7 @@ test('package_done, coordinator and lead rules cover finish identity, restart re
   const lead = read('lead');
   assert.match(lead, /newer\s+settled `post_verify` card for reopened work/);
   assert.match(lead, /For a package member,\s+also retract any settled/);
+  assert.match(lead, /for a package member, follow the settled-check withdrawal rule in step 10/);
+  assert.match(lead, /For a package member, also follow\s+the settled-check withdrawal rule in step 10/);
   assert.match(lead, /unbound\s+to any accepted `done`/);
 });
