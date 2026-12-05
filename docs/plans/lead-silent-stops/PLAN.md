@@ -85,6 +85,7 @@ Empty. W1 settled in D6.
 | D63 | Persist the real winner's original sequence with its delivery reservation before preparation. | A replayed older hook must still look older even after a newer input was accepted. | review-round-19 |
 | D64 | Reserve the real hook's sequence before arbitration, fence stale session effects, and retry a live proposal when its response is lost. | Delayed replies must not change a newer turn or make the app abandon eligible recovery. | review-round-20 |
 | D65 | Differentiate known duplicates from uncertain ordering reservations and keep real-winner identity and usage through restart. | A saved real hook can still finish its own turn or be recognized as older after input or account changes. | review-round-21 |
+| D66 | Pause design review and check existing records for an actual delayed turn end. | Collin chose to verify what was happening on a real session before spending more time on the design. | user |
 
 ## Spec
 
@@ -493,3 +494,7 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 - 2026-12-05 Review reached its budget since the last Keep going. Round 18 fixes are incorporated. Wait for the next choice before reviewing again.
 - 2026-12-05 Collin chose Keep going again. Review budget reset.
 - 2026-12-05 Review paused at its budget again. Round 21 fixes are in the Spec. No implementation has started.
+
+- 2026-12-05 Retrospective check of recent retained turn metadata. For Codex and Claude on this machine, 319 hub turns could be unambiguously time-matched to one provider completion by the sampled timestamp rule. Three showed at least a 40-second gap. These were a card reply, a child result, and a worker startup, so none supplies a measured ordinary-composer example for the current Spec.
+- 2026-12-05 Strongest case is this thread's Codex lead. Its turn started at 23:09:24.640 UTC, Codex recorded a successful `task_complete` with a final reply at 23:09:46.326, and the hub recorded end at 23:11:28.207. The hub delivered the next question-card press at 23:11:28.382. Delay from provider completion to hub end was 101.881 seconds. A separate Codex sub-lead recorded a completion at 22:51:36.476, with its hub end and next queued result at 22:52:23.494 and 22:52:23.612 UTC. The result had been recorded before this interval. Both cases occurred while the machine and hub services remained running.
+- 2026-12-05 The records confirm late hub completion, but do not record when the bridge invoked or delivered either specific hook. The turn could have been delayed at the provider, bridge, or service. No live sampled Claude or Codex session was simultaneously active and had a verified finished latest turn. The historical scan was limited to retained turn history and matched timestamp windows; its counts are not an incidence estimate. Review remains paused pending the next decision.
