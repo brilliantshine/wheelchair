@@ -26,7 +26,17 @@ function resolveCli() { return inspectCli().executable; }
 function validToml(bytes) {
   if (bytes.length === 0) return true;
   if (bytes.length > 1024 * 1024) return false;
-  const result = spawnSync('python3', ['-I', '-c', 'import sys, tomllib; tomllib.loads(sys.stdin.buffer.read().decode("utf-8"))'],
+  const result = spawnSync('python3', ['-I', '-c', `import sys, tomllib
+data = tomllib.loads(sys.stdin.buffer.read().decode('utf-8'))
+providers = data.get('providers', {})
+assert isinstance(providers, dict)
+provider = providers.get('managed:kimi-code', {})
+assert isinstance(provider, dict)
+api_key = provider.get('api_key', '')
+assert isinstance(api_key, str) and not api_key
+oauth = provider.get('oauth', {})
+assert isinstance(oauth, dict)
+assert oauth.get('storage', 'file') == 'file'`],
     { input: bytes, stdio: ['pipe', 'ignore', 'ignore'], timeout: 1000, maxBuffer: 1024 });
   return !result.error && !result.signal && result.status === 0;
 }
