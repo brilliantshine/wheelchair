@@ -627,6 +627,17 @@ test('Kimi login_observation validates credentials and rejects malformed TOML or
     assert.equal('login_observation' in status, false);
   }
 
+  for (const toml of [
+    '[providers.\n',
+    'ignored = [\n',
+    '[providers."managed:kimi-code".oauth]\nkey = "oauth/missing"\noauth_host = "not a URL"\n',
+    'ignored = { unsupported = true }\n',
+  ]) {
+    const dir = makeTempSync('kimi-unknown-config-');
+    fs.writeFileSync(path.join(dir, 'config.toml'), toml);
+    assert.deepEqual(kimi.loginStatus(dir), { logged_in: false, authenticated: false }, toml);
+  }
+
   const malformedArray = makeTempSync('kimi-array-');
   fs.writeFileSync(path.join(malformedArray, 'config.toml'), '[providers."managed:kimi-code".oauth]\nkey = [\n');
   fs.mkdirSync(path.join(malformedArray, 'credentials'));

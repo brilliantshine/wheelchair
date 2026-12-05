@@ -29,6 +29,7 @@ function inspectConfig(dir) {
   catch (e) { return { config: e.code === 'ENOENT' ? {} : { problem: "Kimi Code's config.toml can't be read" }, unrecognized: false }; }
   if (text.includes('"""') || text.includes("'''")) return { config: { problem: "Kimi Code's config.toml has multi-line strings wheelchair can't read" }, unrecognized: true };
   const result = {}; let table = '', depth = 0, unrecognized = false;
+  const seen = new Set();
   // TOML basic strings ("…", with \ escapes) and literal strings ('…', no escapes) hide brackets and #.
   const scan = (raw, onChar) => {
     let quote = '', escaped = false;
@@ -51,29 +52,38 @@ function inspectConfig(dir) {
     const header = line.match(/^\s*\[([^\[\]]+)\]\s*(?:#.*)?$/);
     if (header) {
       table = header[1].trim();
+      // Only straightforward dotted table names are evidence we can interpret.
+      if (!/^(?:[\w-]+|"[^"\\]+")(?:\.(?:[\w-]+|"[^"\\]+"))*$/.test(table) || seen.has(`table:${table}`)) unrecognized = true;
+      seen.add(`table:${table}`);
       if (/managed:kimi-code/i.test(table) && table !== 'providers."managed:kimi-code".oauth') unrecognized = true;
       continue;
     }
     if (/^\s*\[\[/.test(line)) {
+      unrecognized = true;
       if (/managed:kimi-code/i.test(line)) unrecognized = true;
       table = null;
       continue;
     }
     const kv = line.match(/^\s*([\w-]+)\s*=\s*(.*)$/);
     if (!kv) {
-      if (!/^\s*(?:#.*)?$/.test(line) && (table === 'providers."managed:kimi-code".oauth' || /managed:kimi-code/i.test(line))) unrecognized = true;
+      if (!/^\s*(?:#.*)?$/.test(line)) unrecognized = true;
       continue;
     }
+    const keyId = `${table}:${kv[1]}`;
+    if (seen.has(keyId)) unrecognized = true;
+    seen.add(keyId);
     let raw = kv[2];
     scan(kv[2], (char, i) => { if (char === '#') { raw = kv[2].slice(0, i); return false; } });
     const valueDepth = bracketDelta(raw);
-    if (valueDepth > 0) { if (table === 'providers."managed:kimi-code".oauth' && ['key', 'oauth_host'].includes(kv[1])) unrecognized = true; depth = valueDepth; continue; }
+    if (valueDepth > 0) { unrecognized = true; depth = valueDepth; continue; }
     let value;
     try { value = JSON.parse(raw.trim()); }
     catch {
-      if (table === 'providers."managed:kimi-code".oauth' || ['key', 'oauth_host'].includes(kv[1])) unrecognized = true;
+      unrecognized = true;
       continue;
     }
+    const supported = v => typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (Array.isArray(v) && v.every(supported));
+    if (!supported(value)) unrecognized = true;
     if (!table && table !== null && kv[1] === 'default_model' && typeof value === 'string') result.default_model = value;
     if (table === 'providers."managed:kimi-code".oauth' && ['key', 'oauth_host'].includes(kv[1])) {
       if (typeof value === 'string') result[kv[1]] = value;
@@ -81,6 +91,10 @@ function inspectConfig(dir) {
     } else if (!table && ['key', 'oauth_host'].includes(kv[1])) {
       unrecognized = true;
     }
+  }
+  if (result.oauth_host !== undefined) {
+    try { const url = new URL(result.oauth_host); if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) unrecognized = true; }
+    catch { unrecognized = true; }
   }
   if (result.key !== undefined && !/^oauth\/[A-Za-z0-9._-]+$/.test(result.key)) unrecognized = true;
   return { config: result, unrecognized };
