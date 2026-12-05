@@ -35,15 +35,20 @@ function derive(before, after, enabled, now) {
     const unique = newNeeds.filter(n => {
       if (episode[`need:${n.card_id}`]) return false;
       const card = (after.cards || []).find(c => c.id === n.card_id);
-      if (!card?.waiting_session || !card?.blocker_type) return true;
+      if (!card?.waiting_session || !card?.blocker_type || card.blocker_type === 'sign_in') return true;
       const key = `blocker:${card.waiting_session}:${card.blocker_type}`;
       if (episode[key]) return false;
       if (enabled) episode[key] = true; return true;
     });
+    const signInWaitSessions = new Set();
     if (unique.length) {
       if (enabled) for (const need of unique) episode[`need:${need.card_id}`] = true;
+      for (const need of unique) {
+        const card = (after.cards || []).find(c => c.id === need.card_id);
+        if (card?.blocker_type === 'sign_in' && card.waiting_session) signInWaitSessions.add(card.waiting_session);
+      }
       const first = unique[0], card = (after.cards || []).find(c => c.id === first.card_id);
-      const label = reasons[card?.reason] || first.title;
+      const label = card?.blocker_type === 'sign_in' && card.body ? card.body : (reasons[card?.reason] || first.title);
       add(`needs:${unique.map(n => n.card_id).sort().join(':')}`, `${label}${unique.length > 1 ? ` and ${unique.length - 1} more` : ''}`);
     }
     const previous = new Map((old.sessions || []).map(s => [s.name, s]));
@@ -52,8 +57,9 @@ function derive(before, after, enabled, now) {
       const prior = previous.get(session.name);
       if (session.status === 'waiting') {
         const category = waitCategory(session.waiting_reason);
-        if (prior?.status !== 'waiting') add(`wait:${session.name}:${category}`, waitText(category));
-        else if (category !== 'other' && category !== waitCategory(prior.waiting_reason)) add(`wait:${session.name}:${category}`, waitText(category));
+        if (prior?.status !== 'waiting') {
+          if (!(category === 'other' && signInWaitSessions.has(session.name))) add(`wait:${session.name}:${category}`, waitText(category));
+        } else if (category !== 'other' && category !== waitCategory(prior.waiting_reason)) add(`wait:${session.name}:${category}`, waitText(category));
       }
       if (session.status === 'failed' && !session.live && (prior?.status !== 'failed' || prior?.live)) add(`failed:${session.name}`, session.unanswered_start ? "Couldn't confirm the lead started" : "Lead couldn't start");
       const paused = session.live && !!session.limited_until && Date.parse(session.limited_until) > now;

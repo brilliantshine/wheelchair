@@ -157,6 +157,7 @@ class State {
       const committed = await this.withSettingsLock(async () => {
         const settings = await this.settings(null);
         if (shouldCommit && !(await shouldCommit(settings))) return false;
+        require('./signin-requests.js').cleanupTerminal(thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         thread.updated_at = new Date().toISOString();
         if (await atomicWrite(file, json(thread), 0o600, shouldPublish) === false) return false;
@@ -179,6 +180,7 @@ class State {
       const result = await operation(thread);
       await this.withSettingsLock(async () => {
         const settings = await this.settings(null);
+        require('./signin-requests.js').cleanupTerminal(thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         thread.updated_at = new Date().toISOString();
         await atomicWrite(file, json(thread));
