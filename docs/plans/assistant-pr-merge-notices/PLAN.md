@@ -166,7 +166,7 @@ flowchart TD
 
 | T4 | tricky — Use current completion evidence in auto-merge | Auto-merge module and tests, including its integration fixtures in the multi-repo suite after T2 | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-6 | Auto-merge tests | done |
 
-| R1 | tricky — Preserve merged observations and legacy raw callback history | Completion helper, watcher and associated Node fixtures | Standard GPT | — | Sweep, status, gate, package and CI tests | pending |
+| R1 | tricky — Preserve merged observations and legacy raw callback history | Completion helper, watcher and associated Node fixtures | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-9 | Sweep, status, gate, package and CI tests | in_progress |
 | R2 | Preserve merged package search without newer Done progress | Threads row and browser assertions | Standard GPT | — | Package, Threads search and list tests | pending |
 
 ## Log
