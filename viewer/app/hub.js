@@ -44,8 +44,14 @@ class Hub {
     this.state = new State(stateDir, now);
     this.client = new MachineClient(this.state);
     this.consultations = new Map();
+    this.reconcileScheduled = new Set();
+    this.reconcileTimers = new Set();
+    this.reconcilePromises = new Set();
     this.state.afterSettingsWrite = value => require('./consultation.js').settingsChanged(this, value);
-    this.state.afterThreadWrite = thread => require('./consultation.js').threadChanged(this, thread);
+    this.state.afterThreadWrite = thread => {
+      require('./consultation.js').threadChanged(this, thread);
+      require('./packages.js').afterThreadWrite(this, thread);
+    };
     this.stateDir = this.state.dir;
     this.threadsDir = this.state.threadsDir;
     this.lastSeen = new Map();
@@ -103,6 +109,8 @@ class Hub {
     }
     if (this.closed) return;
     await require('./auto-merge.js').reconcile(this);
+    await require('./packages.js').reconcileAll(this, { startup: true });
+    if (this.closed) return;
     require('./handoff-ops.js').startSweep(this);
     for (const [name, machine] of Object.entries(await this.state.machines())) {
       if (machine.last_seen) this.lastSeen.set(name, machine.last_seen);
@@ -119,7 +127,7 @@ class Hub {
     this.asideTimer = setInterval(() => { if (this.closed) return; launch('asidePromise', () => this.allThreads().then((threads) => Promise.all([...threads.filter(require('./asides.js').needsPump).map((t) => require('./asides.js').pump(this, t.id, { fromTimer: true })), ...threads.filter((t) => t.pending_cancels?.length).map((t) => require('./asides.js').sweepCancels(this, t.id))]))); }, 2000);
     this.pollTimer = setInterval(() => { if (this.closed) return; launch('pollPromise', () => this.pollDead()); }, 10_000);
     this.queueRetryTimer = setInterval(() => { if (this.closed) return; launch('queueRetryPromise', () => this.retryQueues().then(() => require('./quiet.js').checkQuiet(this))); }, this.queueRetryInterval);
-    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.all([this.pollWaiting(), this.expireCommands(), this.pollMerged(), sessions.retryWaiting(this), sessions.releaseLimits(this), autoUpdate.flushPending(this)])); }, 60_000);
+    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.all([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), autoUpdate.flushPending(this)])); }, 60_000);
     this.updateTimer = setInterval(() => { if (this.closed) return; launch('updatePromise', () => autoUpdate.periodicTick(this)); }, this.updateCheckInterval);
     this.transcriptTimer = setInterval(() => { if (this.closed) return; launch('transcriptPromise', () => this.pruneTranscripts()); }, 60_000);
     this.usageTimer = setInterval(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, this.usagePollInterval ?? 60_000);
@@ -139,7 +147,10 @@ class Hub {
       clearTimeout(this[field]);
       this[field] = null;
     }
-    await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, this.pollPromise, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.transcriptPromise, this.waitPromise, this.queueRetryPromise, this.handoffSweepPromise, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
+    for (const timer of this.reconcileTimers) clearTimeout(timer);
+    this.reconcileTimers.clear();
+    this.reconcileScheduled.clear();
+    await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, this.pollPromise, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.transcriptPromise, this.waitPromise, this.queueRetryPromise, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
     await require('./auto-merge.js').settled(this);
     if (this.mergePolling) await Promise.allSettled([this.mergePolling]);
     require('./documents.js').clearCache();
@@ -165,7 +176,7 @@ class Hub {
   threadPath(id) { return this.state.threadPath(id); }
   async thread(id) { const thread = await this.state.thread(id); if (!thread.provider && thread.cli && thread.sessions?.length) { thread.provider = require('./providers.js').providerOf(thread.cli); await this.state.save(thread); } return thread; }
   save(thread, options) { return this.state.save(thread, options); }
-  updateThread(id, operation) { return this.state.updateThread(id, operation); }
+  updateThread(id, operation, options) { return this.state.updateThread(id, operation, options); }
   // State's queue makes a single write atomic. This separate lock covers the read, remote
   // call, mutation and save that make up one thread operation; nested save() calls remain safe.
   withThread(id, operation) {
@@ -341,8 +352,18 @@ class Hub {
   createStub(parent, card) { return threads.createStub(this, parent, card); }
   updateStub(id, input) { return this.withThread(id, () => threads.updateStub(this, id, input)); }
   openStub(id, input) { return this.withThread(id, () => threads.openStub(this, id, input)); }
+  async withCoordinatedThread(id, operation) {
+    const snapshot = await this.state.thread(id).catch(() => null);
+    if (snapshot?.package_of) {
+      const coordinator = await this.state.thread(snapshot.package_of).catch(() => null);
+      if (coordinator && !coordinator.handed_off) {
+        return this.withThread(coordinator.id, () => this.withThread(id, operation));
+      }
+    }
+    return this.withThread(id, operation);
+  }
   restartLead(id, by) {
-    return this.withThread(id, async () => {
+    return this.withCoordinatedThread(id, async () => {
       const projectLead = require('./project-lead.js');
       try {
         const lead = await threads.restartLead(this, id, by);
