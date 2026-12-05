@@ -323,3 +323,5 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 - 2026-12-05 — T16 accepted (band: scout): verified both reported inputs, documented credentials and legacy fields. Independently reran 48 machine and connector tests and two focused tests with a missing-module shim.
 - 2026-12-05 — Choice: T17, popup fixture: seed both a sign-in needs card and an ordinary Markdown card through the existing hub payload to check literal account and machine text alongside ordinary rendering.
 - 2026-12-05 — T17 accepted (band: scout): independently confirmed the literal sign-in body and ordinary Markdown behavior in Chromium and Firefox.
+
+- 2026-12-05 — Verification attempt 6 confirmed the earlier cases and identified missing Kimi OAuth storage and model-level credential precedence. Escalated the surviving credential-evidence gap to the lead after corrective attempts T14 and T16. See REMEDIATION-6.md.

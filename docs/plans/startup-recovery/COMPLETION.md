@@ -18,6 +18,9 @@ verified-by:
   - round: 5
     lane: GPT / gpt-6.2-sol
     checks: integrated build and fourth remediation
+  - round: 6
+    lane: GPT / gpt-6.2-sol
+    checks: integrated build and fifth remediation
 ---
 
 # Completion Report — Sign-in instructions for waiting leads
@@ -159,3 +162,7 @@ GPT gpt-6.2-sol checked `a7524e102b2ce29976d279715fdba7cdb03e71f0`. Earlier regr
 
 - T16 requires complete supported file-backed OAuth configuration when a managed provider is populated. The independent Kimi and contract rerun passed 48 tests, and two focused scenarios passed with a missing-module shim.
 - T17 renders the linked sign-in needs card literally in the assistant pop-up. Both browser projects passed the focused regression, including the existing Markdown renderer for an ordinary needs card.
+
+### Attempt 6
+
+GPT gpt-6.2-sol checked `5d9be7ac45aee5dddf296d9a6fdcdb6de374219d`. All earlier regression cases passed. Kimi still reported confirmed sign-out for an OAuth record with missing storage and a managed OAuth provider whose selected model supplied its own key. The upstream schema and credential precedence support both findings. The lead received the surviving gap for decision after T14 and T16. Full-suite verification is pending.
