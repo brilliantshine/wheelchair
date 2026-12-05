@@ -532,6 +532,43 @@ test('outside PR URLs match whole URLs without hiding local PR prefixes', async 
   assert.equal((await call('threads')).threads.find((row) => row.id === local.id).waiting[0].text, question);
 });
 
+test('GitHub PR variants are filtered while other PRs remain visible', async () => {
+  const { hub, local, outside, call } = await actionFixture();
+  const external = 'https://github.com/Foo/Bar/pull/12';
+  const own = 'https://github.com/local/repo/pull/34';
+  outside.pr_url = external; local.pr_url = own;
+  await hub.save(outside); await hub.save(local);
+  const hidden = [external, `${external}/`, `${external}/files`, `${external}?view=1`,
+    `${external}#issuecomment-123`, `[review](${external}/files?view=1#issuecomment-123)`,
+    'https://github.com/foo/bAR/pull/12'];
+  const visible = ['https://github.com/foo/bar/pull/123', own, `[own](${own}/files)`];
+  hub.chat = async () => ({ items: [...hidden, ...visible].map(text => ({ type: 'human', text })) });
+  const detail = await call('thread', { thread: local.id });
+  assert.deepEqual(detail.recent.map(item => item.text), visible);
+  assert.equal(detail.pr_url, own);
+});
+
+test('non-GitHub known URLs retain exact-link filtering', async () => {
+  const { hub, local, outside, call } = await actionFixture();
+  const url = 'https://git.example.com/team/repo/pull/7';
+  outside.pr_url = url; await hub.save(outside);
+  const visible = [`${url}/files`, `${url}1`];
+  hub.chat = async () => ({ items: [url, `${url}/`, ...visible].map(text => ({ type: 'human', text })) });
+  assert.deepEqual((await call('thread', { thread: local.id })).recent.map(item => item.text), visible);
+});
+
+test('project paths use whole components and the longest known owner', async () => {
+  const { hub, source, local, outside, call } = await actionFixture();
+  source.project = '/x/one/child'; local.project = source.project;
+  outside.project = '/x/one';
+  const sibling = emptyThread({ machine: 'hub', project: '/x/one/child-local' });
+  for (const record of [source, local, outside, sibling]) await hub.save(record);
+  const hidden = ['/x/one', '/x/one/file.js', '/x/one/child-local', '/x/one/child-local/file.js'];
+  const visible = ['/x/one/child', '/x/one/child/file.js', '/x/one+notes', '/x/oné', '/x/one世界'];
+  hub.chat = async () => ({ items: [...hidden, ...visible].map(text => ({ type: 'human', text })) });
+  assert.deepEqual((await call('thread', { thread: local.id })).recent.map(item => item.text), visible);
+});
+
 test('outside object target PR URLs are removed from thread details', async () => {
   const { hub, local, outside, call } = await actionFixture();
   const url = 'https://github.com/wheelchair/wheelchair/pull/77';
