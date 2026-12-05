@@ -908,6 +908,9 @@
   }
 
   function refreshView() {
+    // Thread history can name disconnected projects. Apply the saved exclusions
+    // before showing the catalog or a project named in the URL.
+    if (!settings || aliasPending) return;
     dropDisconnected();
     dropDeletedGroup();
     renderNewProjectLink();
@@ -1002,7 +1005,7 @@
     }, () => {
       // Keep the last machine list and discovery; only stop waiting for it.
       sessionsSettled = true;
-      settleAlias();
+      // Keep an unresolved direct link pending until the hub's hostname is known.
       refreshView();
     });
   }
