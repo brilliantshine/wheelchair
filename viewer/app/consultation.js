@@ -72,7 +72,19 @@ async function consult(hub, input, machine) {
       const current = await hub.thread(request.target.id);
       if (!hub.consultations.has(request.id) || Date.now() >= deadline) return;
       if (latestLead(current)?.name !== request.lead) return finish(hub, request, { status: 'unavailable' });
-      await hub.enqueue(current, request.lead, `[wc:from app]\n[wc:consultation ${request.id}]\nProject: ${current.project}\nMachine: ${current.machine}\n\n${input.text}`, 'consultation', false, { onEnqueued: entry => { entry.request_id = request.id; entry.deadline = deadline; } });
+      await hub.enqueue(current, request.lead, `[wc:from app]\n[wc:consultation ${request.id}]\nProject: ${current.project}\nMachine: ${current.machine}\n\n${input.text}`, 'consultation', false, { save: false, deliver: false, onEnqueued: entry => { entry.request_id = request.id; entry.deadline = deadline; } });
+      const saved = await hub.save(current, { shouldCommit: async () => {
+        const value = await settings.load(hub);
+        const source = await hub.state.thread(request.source).catch(() => null);
+        const newest = await stillNewest(hub, request, value);
+        const active = hub.consultations.has(request.id) && Date.now() < deadline;
+        const allowed = active && newest && eligible(hub, request, value)
+          && source?.sessions.filter(s => s.live && s.role === 'lead').at(-1)?.name === request.assistant
+          && latestLead(current)?.name === request.lead;
+        if (!allowed && active) finish(hub, request, { status: 'unavailable' });
+        return allowed;
+      } });
+      if (saved) await hub.deliver(current, request.lead);
     });
   })().catch(() => finish(hub, request, { status: 'unavailable' }));
   return promise;
