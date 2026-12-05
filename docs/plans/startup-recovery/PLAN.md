@@ -228,6 +228,8 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T9 | Validate Kimi TOML and recognize the documented login shape | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-18 | Kimi and connector contract Node suites | done |
 | T10 | Render sign-in account names literally | Needs card rendering and Threads browser test | Light / gpt-6-luna | wc-9979df47138b-worker-16 | Focused Chromium and Firefox check | done |
 | T11 | Close a stale request if fallback identifies a new target | Hub request reconciliation and focused lifecycle test | Standard / gpt-6.1-terra | wc-9979df47138b-worker-17 | Hub request and selection Node suites | done |
+| T12 | Recognize installed version output and reject invalid readiness evidence | Connector version observations and machine tests | Standard | — | Machine service, version and connector tests | pending |
+| T13 | Close a sign-in request after known capacity loss | Hub diagnosis and lifecycle tests | Standard | — | Focused lifecycle and diagnosis tests | pending |
 
 ## Log
 
