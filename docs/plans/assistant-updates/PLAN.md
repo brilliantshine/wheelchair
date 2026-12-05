@@ -260,7 +260,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 
 ### Round 10 — 2026-12-04
 
-**Lanes** Intent and mechanics, with provider details recorded after launch.
+**Lanes** Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family review unavailable.
 
 **Changed since Round 9** Startup recovery moved to its accepted follow-up. The startup notice reports observed waiting or failed state. Consultation keeps dispatch and reply checks for revoked access, with the corresponding tests.
 
