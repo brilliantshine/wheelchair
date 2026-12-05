@@ -656,3 +656,27 @@ test('reset-less probes retain non-decreasing evidence and clear it on decrease'
   const data = JSON.parse(await fs.readFile(path.join(dir, 'usage.json')));
   assert.equal(data.weekly_history.a, undefined);
 });
+
+
+test('an expired changed probe reset ends the old forecast series', async () => {
+  const { State } = require('../app/state.js');
+  const dir = await makeTemp('weekly-expired-reset-'); const hub = { state: new State(dir) };
+  const iso = h => new Date(now + h * 3600000).toISOString();
+  const b = { ...account, id: 'b' };
+  for (const [h, used] of [[-9, 0], [-8, 8], [-5, 8], [-4, 14], [-2, 14], [-1, 20]]) {
+    await usage.recordProbe(hub, { account: 'a', at: iso(h), week: { used, resets_at: reset } });
+  }
+  await usage.recordProbe(hub, { account: 'b', at: iso(-1), week: { used: 90, resets_at: iso(80) } });
+  let map = await usage.placementReadings(hub);
+  let f = usage.forecast([account, b], map, now);
+  assert.ok(f.pace > 0);
+  assert.equal(usage.belowMargin(f, 20, now), true);
+  await usage.recordProbe(hub, { account: 'a', at: iso(-0.25), week: { used: 20, resets_at: iso(-0.5) } });
+  map = await usage.placementReadings(hub);
+  assert.deepEqual(map.a.week, { used: 20, resets_at: iso(-0.5) });
+  assert.deepEqual(usage.effective(map.a, now).week, { used: 0, resets_at: null });
+  f = usage.forecast([account, b], map, now);
+  assert.equal(f.pace, 0);
+  assert.equal(f.first_refill, iso(80));
+  assert.equal(usage.belowMargin(f, 20, now), false);
+});
