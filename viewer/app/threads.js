@@ -816,54 +816,132 @@ async function dismiss(hub, id, cardId) {
   return { ok: true };
 }
 
-function mergedPr(thread) {
-  return require('./status.js').doneBoundary(thread)?.pr_url
-    || require('./handoff.js').donePr(thread, { valid: (url) => typeof url === 'string' && Boolean(url.trim()) });
+const completion = require('./completion-merges.js');
+const status = require('./status.js');
+const sameCompletion = (a, b) => (!a && !b) || completion.sameSnapshot(a, b);
+
+function legacyNeedBelongs(thread, selected, boundary, card, index) {
+  const at = Date.parse(card.created_at || card.at) || 0;
+  if (selected.source === 'import') {
+    if (!at || at <= selected.at) return false;
+    return !thread.cards.slice(0, index).some(c => c.kind === 'done' && !c.replaced && !c.retracted_at && (Date.parse(c.created_at || c.at) || 0) > selected.at);
+  }
+  const sourceIndex = thread.cards.indexOf(boundary?.card);
+  if (sourceIndex < 0 || sourceIndex >= index || (at && selected.at && at < selected.at)) return false;
+  return !thread.cards.slice(sourceIndex + 1, index).some(c => c.kind === 'done' && !c.replaced && !c.retracted_at);
+}
+
+async function observeMergeSnapshots(hub, thread, selected, pending) {
+  const snapshots = [...(selected && !completion.sameSnapshot(thread._completion_sweeps?.[selected.identity]?.snapshot, selected) ? [selected] : []), ...pending];
+  const urls = [...new Set(snapshots.flatMap(s => s.prs.map(p => p.pr_url)).filter(u => /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(u)))];
+  const responses = await Promise.allSettled(urls.map(u => execFileAsync('gh', ['pr', 'view', u, '--json', 'state,headRefOid,statusCheckRollup'], { timeout: 15000 }).then(r => JSON.parse(r.stdout))));
+  const observations = responses.flatMap((r, i) => r.status === 'fulfilled' && r.value && typeof r.value === 'object' && ['OPEN', 'CLOSED', 'MERGED'].includes(r.value.state) ? [{ pr_url: urls[i], state: r.value.state, head: r.value.headRefOid }] : []);
+  const seenPaths = responses.flatMap((r, i) => {
+    if (r.status !== 'fulfilled' || !Array.isArray(r.value?.statusCheckRollup) || !r.value.statusCheckRollup.length) return [];
+    if (!multi.isMultiRepoThread(thread)) return [thread.project];
+    return snapshots.flatMap(s => s.prs.filter(p => p.pr_url === urls[i]).map(p => multi.memberRepo(thread, p.repo)?.path).filter(Boolean));
+  });
+  if (seenPaths.length) await require('./settings.js').recordProjectCiSeen(hub, seenPaths).catch(() => {});
+  return observations;
+}
+
+function applyCurrentMergeEffects(current, selected) {
+  if (!status.activeProgress(current) && !status.activePostVerify(current) && current.pinned) delete current.pinned.progress;
+  const boundary = status.doneBoundary(current);
+  for (const [i, card] of current.cards.entries()) {
+    if (card.kind !== 'needs' || !card.auto_merge || card.answered || card.replaced || card.retracted_at) continue;
+    const ownHead = boundary?.head || selected.prs[0]?.head;
+    const headMatch = card.auto_merge_head && ownHead && card.auto_merge_head === ownHead;
+    const legacy = !card.auto_merge_head && legacyNeedBelongs(current, selected, boundary, card, i);
+    if (headMatch || legacy) require('./cards.js').resolveCard(card, 'app', 'Merged');
+  }
+}
+
+function applyMergeObservations(current, canonical, selected, observations) {
+  const same = sameCompletion;
+  let changed = false, callback = false;
+  // Only complete, matching terminal proof can supersede a fresh observation.
+  const observedFor = snapshot => {
+    const saved = completion.evidence(current, snapshot);
+    const proof = saved?.merged && completion.sameSnapshot(saved.snapshot, snapshot) && completion.match(snapshot, saved.observations).merged ? saved.observations : [];
+    return observations.filter(o => !proof.some(p => p.pr_url === o.pr_url)).concat(proof);
+  };
+  // Include snapshots queued while the GitHub requests were in flight.
+  for (const earlier of [...completion.pending(current)]) {
+    const seen = observedFor(earlier);
+    if (!earlier.prs.some(p => seen.some(o => o.pr_url === p.pr_url))) continue;
+    completion.record(current, earlier, seen);
+    changed = true;
+  }
+  const latest = completion.canonical(current), watcher = completion.watchers(current)[0];
+  if (selected && same(canonical, latest) && same(selected, watcher) && !completion.sameSnapshot(current._completion_sweeps?.[selected.identity]?.snapshot, selected)) {
+    const seen = observedFor(selected);
+    const result = completion.match(selected, seen);
+    const primary = selected.prs.find(p => p.repo === current.multi_repo?.primary)?.pr_url || selected.prs[0]?.pr_url;
+    const currentSource = same(selected, latest);
+    if (currentSource && multi.isMultiRepoThread(current) && selected.prs.every(p => seen.some(o => o.pr_url === p.pr_url))) {
+      current.pr_states = { ...current.pr_states, ...Object.fromEntries(selected.prs.flatMap(p => {
+        const observation = seen.find(o => o.pr_url === p.pr_url);
+        return observation ? [[p.pr_url, observation.state]] : [];
+      })) };
+      current.pr_states_head = status.doneBoundary(current)?.head;
+      changed = true;
+    }
+    if (result.allRawMerged) {
+      current._completion_pr_reports ||= {};
+      if (current.merge_noticed_url) current._completion_pr_reports[current.merge_noticed_url] = true;
+      callback = !current._completion_pr_reports[primary];
+      current._completion_pr_reports[primary] = true;
+      current.merge_noticed_url = primary;
+      current.merge_noticed_at = new Date().toISOString();
+      changed = true;
+    }
+    let verdict = result;
+    if (currentSource) {
+      if (selected.prs.some(p => seen.some(o => o.pr_url === p.pr_url))) {
+        verdict = completion.record(current, selected, seen) || result;
+        changed = true;
+      }
+    }
+    if (verdict.merged) {
+      if (!completion.historicalCard(current, selected)) require('./cards.js').addCard(current, { kind: 'merged', title: 'Pull request merged', pr_url: primary, ...(multi.isMultiRepoThread(current) ? { prs: selected.prs } : {}), completion_identity: selected.identity }, { system: true });
+      if (currentSource) applyCurrentMergeEffects(current, selected);
+      if (result.allRawMerged) {
+        current._completion_sweeps ||= {};
+        current._completion_sweeps[selected.identity] = { snapshot: selected, merged: true };
+      }
+      changed = true;
+    } else if (result.conflict) {
+      current._completion_sweeps ||= {};
+      current._completion_sweeps[selected.identity] = { snapshot: selected, conflict: true };
+      changed = true;
+    }
+  }
+  return { changed, callback };
+}
+
+async function applyMergeUnderLock(hub, thread, canonical, selected, observations) {
+  return hub.withThread(thread.id, async () => {
+    const current = await hub.thread(thread.id);
+    if (special(current) || (current.archived && !current.package_of)) return false;
+    const { changed, callback } = applyMergeObservations(current, canonical, selected, observations);
+    if (changed) await hub.save(current);
+    return callback;
+  });
 }
 
 async function pollMerged(hub) {
-  const eligible = (await hub.allThreads()).filter((thread) => !special(thread) && (!thread.archived || thread.package_of))
-    .map((thread) => ({ thread, url: mergedPr(thread) }))
-    .filter(({ thread, url }) => url && /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(url) && thread.merge_noticed_url !== url);
+  const eligible = (await hub.allThreads()).filter(t => !special(t) && (!t.archived || t.package_of))
+    .map(thread => ({ thread, canonical: completion.canonical(thread), selected: completion.watchers(thread)[0], pending: completion.pending(thread) }))
+    .filter(({ thread, selected, pending }) => (selected && !completion.sameSnapshot(thread._completion_sweeps?.[selected.identity]?.snapshot, selected)) || pending.length);
   let next = 0;
   async function worker() {
     while (next < eligible.length) {
-      const { thread, url } = eligible[next++];
+      const { thread, canonical, selected, pending } = eligible[next++];
       try {
-        const done = require('./status.js').doneBoundary(thread);
-        const urls = done?.prs?.length ? done.prs.map(pr => pr.pr_url).filter(Boolean) : [url];
-        if (!urls.length) continue;
-        const responses = await Promise.allSettled(urls.map(u => execFileAsync('gh', ['pr', 'view', u, '--json', 'state,statusCheckRollup'], { timeout: 15000 }).then(r => JSON.parse(r.stdout))));
-        const seenPaths = responses.flatMap((response, i) => {
-          if (response.status !== 'fulfilled' || !Array.isArray(response.value.statusCheckRollup) || !response.value.statusCheckRollup.length) return [];
-          if (!multi.isMultiRepoThread(thread)) return [thread.project];
-          const entry = done.prs.find(pr => pr.pr_url === urls[i]);
-          const member = entry && multi.memberRepo(thread, entry.repo);
-          return member ? [member.path] : [];
-        });
-        if (seenPaths.length) await require('./settings.js').recordProjectCiSeen(hub, seenPaths).catch(() => {});
-        if (responses.some(response => response.status === 'rejected')) continue;
-        const states = responses.map(response => response.value.state);
-        const allMerged = states.every(state => state === 'MERGED');
-        if (!allMerged && !multi.isMultiRepoThread(thread)) continue;
-        const committed = await hub.withThread(thread.id, async () => {
-          const current = await hub.thread(thread.id);
-          const latest = require('./status.js').doneBoundary(current);
-          if (special(current) || (current.archived && !current.package_of) || mergedPr(current) !== url || current.merge_noticed_url === url || (multi.isMultiRepoThread(current) && (latest?.head !== done?.head || JSON.stringify(latest?.prs) !== JSON.stringify(done?.prs)))) return false;
-          if (multi.isMultiRepoThread(current)) {
-            current.pr_states = Object.fromEntries(urls.map((u, i) => [u, states[i]]));
-            current.pr_states_head = done.head;
-            if (!allMerged) { await hub.save(current); return false; }
-          }
-          if (current.pinned) delete current.pinned.progress;
-          current.merge_noticed_url = url;
-          current.merge_noticed_at = new Date().toISOString();
-          for (const card of current.cards) if (card.kind === 'needs' && card.auto_merge === true && !card.answered) require('./cards.js').resolveCard(card, 'app', 'Merged');
-          require('./cards.js').addCard(current, { kind: 'merged', title: 'Pull request merged', pr_url: url, ...(multi.isMultiRepoThread(current) && latest?.prs ? { prs: latest.prs } : {}) }, { system: true });
-          await hub.save(current);
-          return true;
-        });
-        if (committed) await require('./packages.js').memberEvent(hub, thread.id, 'merged', { force: true });
+        const observations = await observeMergeSnapshots(hub, thread, selected, pending);
+        const callback = await applyMergeUnderLock(hub, thread, canonical, selected, observations);
+        if (callback) await require('./packages.js').memberEvent(hub, thread.id, 'merged', { force: true });
       } catch {
         // An unavailable GitHub or a changed thread can be retried on the next sweep.
       }

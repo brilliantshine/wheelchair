@@ -570,6 +570,6 @@ test('package status uses accepted done boundaries and canonical stages', async 
   assert.equal(await status(), null);
   m.imported = null; m.cards = []; m.pinned.progress = { kind: 'progress', stage: 'verify', phase: 'clean' };
   assert.equal(await status(), 'verified');
-  m.cards = [{ kind: 'done', pr_url: 'https://example.com' }]; m.merge_noticed_url = 'https://example.com';
+  m.cards = [{ kind: 'done', pr_url: 'https://github.com/o/r/pull/1' }]; m.merge_noticed_url = 'https://github.com/o/r/pull/1';
   assert.equal(await status(), 'merged');
 });
