@@ -419,8 +419,7 @@ async function archive(hub, id, by) {
     const packages = require('./packages.js');
     await packages.recompute(hub, thread);
     thread = await hub.thread(id);
-    const withLock = hub.state?.withSettingsLock ? fn => hub.state.withSettingsLock(fn) : fn => fn();
-    await withLock(async () => {
+    await hub.state.withSettingsLock(async () => {
       const map = new Map((await hub.allThreads()).map(t => [t.id, t]));
       const states = packages.itemStates(thread, map);
       if (states.some(i => i.owned && !['merged', 'archived'].includes(i.state))) {
