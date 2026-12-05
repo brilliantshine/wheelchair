@@ -225,6 +225,9 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T6 | Clear stale requests after fallback or verified tool loss | Viewer selection, sessions, request reconciliation and focused tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-13 | Hub and diagnosis Node suites | done |
 | T7 | Keep malformed Kimi configuration unknown | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-15 | Kimi and connector contract Node suites | done |
 | T8 | Restore the shared command result and preflight response | Machine service and service tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-14 | Machine service and name guard Node suites | done |
+| T9 | Validate Kimi TOML and recognize the documented login shape | Kimi connector and tests | Standard | — | Kimi and connector contract Node suites | pending |
+| T10 | Render sign-in account names literally | Needs card rendering and Threads browser test | Light | — | Focused Chromium and Firefox check | pending |
+| T11 | Close a stale request if fallback identifies a new target | Hub request reconciliation and focused lifecycle test | Standard | — | Hub request and selection Node suites | pending |
 
 ## Log
 
