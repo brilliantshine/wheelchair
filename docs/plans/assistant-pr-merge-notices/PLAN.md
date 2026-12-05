@@ -166,7 +166,7 @@ flowchart TD
 
 | T4 | tricky — Use current completion evidence in auto-merge | Auto-merge module and tests, including its integration fixtures in the multi-repo suite after T2 | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-6 | Auto-merge tests | done |
 | R1 | tricky — Preserve merged observations and legacy raw callback history | Completion helper, watcher and associated Node fixtures | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-9 | Sweep, status, gate, package and CI tests | in_progress |
-| R2 | Preserve merged package search without newer Done progress | Threads row and browser assertions | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-10 | Package, Threads search and list tests | in_progress |
+| R2 | Preserve merged package search without newer Done progress | Threads row and browser assertions | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-10 | Package, Threads search and list tests | done |
 
 ## Log
 
@@ -192,3 +192,4 @@ flowchart TD
 - 2026-12-05 — Choice: T2, fixtures: Used a single-member multi-repo fixture for saved-proof display and card shape. Integration added the earlier gate, restart, wrong-head and historical cases, a late multi-repo Check, and primary URL reuse with an open added PR.
 - 2026-12-05 — T2 accepted (band: self): Independently reran all 97 sweep and package tests and 28 handoff, CI and name guard tests on the worker tip. After integration all five approved targeted commands passed.
 - 2026-12-05 — Integration kept the package's original Merged display for archived members with a retained marker and used the newer canonical stage only for active member rows. The Chromium test checks both cases with persisted completion evidence.
+- 2026-12-05 — R2 accepted (band: scout): Scoped the newer package-row stage to an accepted Done boundary. The original package search passed in Chromium and Firefox, all 12 package browser tests passed, and Threads list tests passed. Screenshot posted. No choices outside the brief.
