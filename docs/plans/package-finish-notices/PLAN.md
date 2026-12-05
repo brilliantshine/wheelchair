@@ -10,12 +10,6 @@ created: 2026-12-05
 
 ## Open Questions
 
-### Q1. Can a coordinator move while an owned member has reopened?
-
-- **Context:** The receiving hub can check GitHub, but cannot see a later Done or retraction on the original hub. An earlier merge cannot release dependents on its own.
-- **Options:** Wait to move the coordinator until the reopened work settles, or allow the move and add a way for Collin to transfer the member's later accepted outcome.
-- **Recommendation:** Wait to move the coordinator. Other handoffs can keep using their existing paths without a new cross-hub outcome workflow.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -31,6 +25,8 @@ created: 2026-12-05
 
 | 4 | Overlap with b614c16d6c5f: Pull request merge notices is building current-completion merge evidence and keeping newer progress visible in the merge sweep. Let it land first and reuse it here. | Both features need the same answer about what merged. Package gates and recovery still belong here. (overlap card 4b606a6f-f459-46b3-8315-cea53c231c68) | user |
 
+| 5 | Wait to move a coordinator while a member is known to have reopened and remains unsettled. | Collin chose to wait rather than add a separate transfer for a later member outcome. | user |
+
 ## Spec
 
 ### 1. Use current merge evidence for owned members
@@ -40,7 +36,8 @@ created: 2026-12-05
 - Use a single owned-member check in package item status, finish recompute, opening dependent items, and coordinator archive admission. Start with the current Done/import boundary and use Pull request merge notices' current-boundary merge result, including its legacy handling. Reject the raw PR-level URL marker as evidence for package admission. Treat unretracted active progress newer than the boundary as open work through build, verifying and verified. Use the shared active-progress check and use persisted card order to settle equal timestamps if the prerequisite does not already do so. An unretracted post-verification card newer than the current Done/import boundary is also open work, whether running, finished, or skipped. Resolving or skipping the check leaves it open until the replacement Done is accepted. Retracting newer work restores the underlying completion only when no other newer work remains.
 - Keep archive eligibility for archived members and carried outcomes for away members. Archived-only is enough for package finish and coordinator archive and still does not satisfy a dependency that requires a merged member. Dependencies block admission of new work while reopened, and existing opened work keeps running.
 
-- When exporting a coordinator, carry an owned member's merged outcome only if this same check accepts it. Clear a carried finish stamp if the serialized roadmap no longer qualifies or unconsumed invalidation has superseded that stamp, even if eligibility has already returned. A handoff must preserve any known blocker that would otherwise be replaced by a branch-only GitHub guess. When a locally known member becomes away, or a coordinator is exported with that known blocker, carry enough scoped evidence to reject an earlier merge. Keep the existing away lookup for an item with no known competing boundary. For known current Done with no newer work, an away lookup must match that completion's PR set and expected heads. Treat a recognized handoff claim as equivalent to the accepted head only when it is a claim descended from that head and leaves the tree unchanged. Reuse the handoff claim's parent and tree checks and require verified claim identity rather than taking the branch tip as proof. Retain the known PR evidence across member import and use that evidence or the verified claim equivalent in the owned check until new Done supersedes it. For a known reopen with no replacement Done, only a subsequent authoritative current outcome can unblock it. Preserve existing handoff admission and validation and read older handoff files without assuming they contain this information. Internal reconciliation bookkeeping stays out of handoff files.
+- Block coordinator handoff while a locally known member with an earlier merge has reopened and remains unsettled, including after an unmerged replacement Done. Reuse the current member check and return a reason naming the member and that its reopened work must settle before the coordinator can move. Allow export once the current completion is merged, the member is archived, or withdrawal restores its previous merged completion. Apply the check to both eligibility and actual export, before freezing the coordinator or writing the handoff. Other handoffs retain their existing eligibility rules.
+- When exporting an eligible coordinator, carry an owned member's merged outcome only if this same check accepts it. Clear a carried finish stamp if the serialized roadmap no longer qualifies or unconsumed invalidation has superseded that stamp, even if eligibility has already returned. A handoff must preserve any known blocker that would otherwise be replaced by a branch-only GitHub guess. When a locally known member becomes away, or a coordinator is exported with that known blocker, carry enough scoped evidence to reject an earlier merge. Keep the existing away lookup for an item with no known competing boundary. For known current Done with no newer work, an away lookup must match that completion's PR set and expected heads. Treat a recognized handoff claim as equivalent to the accepted head only when it is a claim descended from that head and leaves the tree unchanged. Reuse the handoff claim's parent and tree checks and require verified claim identity rather than taking the branch tip as proof. Retain the known PR evidence across member import and use that evidence or the verified claim equivalent in the owned check until new Done supersedes it. Keep the coordinator with the known reopened member until it settles. The receiving hub does not need to learn a later Done across hubs for that reopen. Preserve existing handoff admission and validation and read older handoff files without assuming they contain this information. Internal reconciliation bookkeeping stays out of handoff files.
 
 ### 2. Reconcile the coordinator from saved state
 
@@ -61,7 +58,7 @@ created: 2026-12-05
   - Cover package decisions with stale single-repo and multi-repo evidence, reused primary PR URLs, equal-time card ordering, and a new Done already merged. Exercise reopened build, verifying, Verified, newer post-verification through Resolve and Skip even without progress, retraction, dependency admission and coordinator archive through machine event routes. Assert that observing an earlier merge while newer progress is pinned leaves the package open. Retain archived and away cases.
   - Restart an isolated hub after saving a relevant member change and before coordinator recompute. Cover a pending mark during startup and retry, and a second member change while a mark is being processed. Check a rapid reopen and retraction behind the coordinator lock, stale pre-upgrade finishes alongside valid historical ones, roadmap confirmation interrupted before recompute, one coordinator wake-up when a dependency becomes eligible again, and no duplicate finish on replay.
 - `node --test viewer/test/app-handoff.test.js viewer/test/app-handoff-import.test.js viewer/test/app-handoff-ops.test.js viewer/test/app-handoff-restart.test.js viewer/test/protocol-rules.test.js machine/test/name-guard.test.js`
-  - Exercise export and import with a reopened member, a stale candidate from the away branch lookup, a matching current completion while away including a merge at the verified handoff claim head, preserved evidence after the member returns to the coordinator hub, and older handoff files.
+  - Exercise refusal to export a coordinator with a known reopened member, subsequent export/import after that member settles, a stale candidate from the away branch lookup, a matching current completion while away including a merge at the verified handoff claim head, preserved evidence after the member returns to the coordinator hub, and older handoff files.
 - `node --test viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-thread-list.test.js`
   - Cover coordinator-sourced finish text, stopped with unopened work, stopped then genuinely finished, re-finish, disabled interval, historical records on startup, closing-card replay, existing member Done notices, notice visibility and no private notice or reconciliation fields in public thread payloads.
 
@@ -107,14 +104,21 @@ created: 2026-12-05
 |------|----------|---------|--------------|------------|
 
 | Mechanics | major | Import's same-tree claim can make an expected head obsolete. | upheld | Recognize and test verified handoff claim equivalence. |
-| Mechanics | major | The coordinator cannot observe a replacement Done on the original hub. | user-decision | Open Question Q1. |
+| Mechanics | major | The coordinator cannot observe a replacement Done on the original hub. | user-decision | Collin chose to keep the coordinator here until reopened work settles. |
 | Mechanics | major | Export can keep a finish superseded by an unconsumed reopen. | upheld | Honor the same pending invalidation when exporting. |
 | Mechanics | major | A fully eligible coordinator can be archived before the current finish stamp exists. | upheld | Reconcile first and require the current closing card. |
 | Mechanics | major | A transient block can strand an unopened dependent. | upheld | Use pending dependency invalidations to queue a wake-up. |
 | Mechanics | minor | Document away completion in the handoffs guide. | upheld | Include the guide and index. |
-| Intent | major | A transferred coordinator lacks a path to clear a known reopen. | user-decision | Open Question Q1. |
+| Intent | major | A transferred coordinator lacks a path to clear a known reopen. | user-decision | Collin chose to keep the coordinator here until reopened work settles. |
 | Intent | major | Import can discard a known expected head. | upheld | Preserve scoped evidence across member import. |
 | Intent | minor | Document away completion in the handoffs guide. | upheld | Include the guide and index. |
+
+### Round 3 — 2026-12-05
+
+**Changed since Round 2:** Coordinator handoff waits for known reopened work to settle. The revised Spec also covers claim-head equivalence, scoped evidence after import, superseded finish on export, archive before reconciliation, and a dependent that becomes eligible again between refreshes.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
