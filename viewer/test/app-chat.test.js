@@ -640,9 +640,12 @@ test('chat keeps newer progress pinned when an earlier completion merges', async
   const chat = require('../app/chat.js');
   const done = { id: 'd', kind: 'done', pr_url: 'https://github.com/o/r/pull/1', at: '2026-01-01T00:00:00Z' };
   const progress = { id: 'p', kind: 'progress', stage: 'verify', phase: 'clean', at: '2026-01-02T00:00:00Z' };
-  const thread = { id: 't', machine: 'm', cards: [done, progress], pinned: { progress }, sessions: [], queues: {}, merge_noticed_url: done.pr_url };
+  const thread = { id: 't', machine: 'm', cards: [done, progress], pinned: { progress }, sessions: [], queues: {}, merge_noticed_url: done.pr_url, _completion_evidence: { private: true }, _completion_pending: [{ private: true }] };
   const hub = { readSnapshot: async () => thread, state: { settings: async () => null } };
-  assert.deepEqual((await chat.chat(hub, 't')).pinned.map(c => c.id), ['p']);
+  const result = await chat.chat(hub, 't');
+  assert.deepEqual(result.pinned.map(c => c.id), ['p']);
+  assert.equal('_completion_evidence' in result.thread, false);
+  assert.equal('_completion_pending' in result.thread, false);
   progress.retracted_at = '2026-01-03T00:00:00Z';
   assert.deepEqual((await chat.chat(hub, 't')).pinned, []);
 });

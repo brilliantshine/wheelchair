@@ -186,6 +186,8 @@ async function chatWithSnapshot(hub, id) {
   publicThread.sent = (thread.sent || []).filter(entry => entry.source !== 'consultation');
   delete publicThread._assistant_notices;
   delete publicThread._assistant_notice_episodes;
+  delete publicThread._completion_evidence;
+  delete publicThread._completion_pending;
   if (require('./assistant.js').special(thread)) delete publicThread.board;
   const result = {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },
