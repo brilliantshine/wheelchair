@@ -7,3 +7,7 @@ Checked commit `96ccbcb31bf2195def962d690c28e3d1ee4eef68`. Both attempt 2 regres
 | Task | Objective | Ownership | Validation |
 |---|---|---|---|
 | T16 | Redact consultation tool output in captured Codex wrapper formats | connectors/codex/hub.js, connectors/hub-common.js, machine/test/codex-steps.test.js | Exact captured-format and existing tool parser tests |
+
+| Task | Lane | Session |
+|---|---|---|
+| T16 | Standard GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-17 |
