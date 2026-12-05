@@ -112,10 +112,6 @@ html:has(.shell.on-thread) { scroll-padding-top: calc(var(--nav-h) + var(--head-
 .md ul, .md ol { margin: 0 0 10px; padding-left: 22px; }
 .md li { margin: 3px 0; }
 .md code { font-family: var(--mono); font-size: 12px; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
-.md pre.md-code { margin: 0 0 10px; padding: 10px 12px; overflow: auto; background: var(--term-bg); border: 1px solid var(--line);
-  border-radius: 8px; max-width: 100%; }
-.md li pre.md-code { margin: 6px 0; }
-.md pre.md-code code { background: none; padding: 0; font-size: 12px; white-space: pre; }
 .md .md-head { font-size: 14px; }
 .md .md-table { overflow-x: auto; max-width: 100%; margin: 0 0 10px; border: 1px solid var(--line); border-radius: 6px; }
 .md .md-table table { border-collapse: collapse; font-size: 13px; }
