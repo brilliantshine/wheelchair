@@ -1,0 +1,8 @@
+{
+  "form": "side-by-side",
+  "explanation": "Both options name the provider, account, and machine when Wheelchair confirms sign-out. The columns show when reconnect recovery would ship. They leave out the separate Codex refresh follow-up.",
+  "columns": [
+    {"title": "Split it off", "items": ["Ship confirmed sign-in instructions in this thread.", "Handle reconnect recovery and its launch checks in a follow-up."]},
+    {"title": "Keep it here", "items": ["Ship confirmed sign-in instructions and reconnect recovery together.", "Keep the waiting start and first message through a brief disconnect."]}
+  ]
+}
