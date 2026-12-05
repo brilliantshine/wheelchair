@@ -41,11 +41,11 @@
     },
     {
       "id": "signin",
-      "label": "Ask once for this account and machine",
+      "label": "Offer sign-in for this account and machine",
       "kind": "step",
       "exclusive": false,
       "ref": null,
-      "note": null,
+      "note": "The waiting thread opens Settings with the right account and machine selected.",
       "graph": null,
       "x": 260,
       "y": 280
