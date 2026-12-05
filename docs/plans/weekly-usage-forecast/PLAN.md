@@ -409,7 +409,7 @@ Both reviewers reported no findings.
 | T4 | tricky — Preserve a known retry floor when another window has an unknown refill | `viewer/app/balancer.js`, `viewer/test/app-balancer.test.js` | Light / gpt-6-luna | wc-fcd4be3c51e4-worker-10 | `node --test viewer/test/app-balancer.test.js` | done |
 | T5 | tricky — End a forecast series at a changed known probe reset | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-11 | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | done |
 | T6 | tricky — Keep superseded probe evidence out after live-window expiry | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-12 | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | done |
-| T7 | tricky — Apply the timing-only ceiling when the cap anchor ages backward | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-13 | Usage and OpenRouter Node checks plus the two timing replays | pending |
+| T7 | tricky — Apply the timing-only ceiling when the cap anchor ages backward | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra (high) | wc-fcd4be3c51e4-worker-14 | Usage and OpenRouter Node checks plus the two timing replays | in_progress |
 
 ## Log
 
