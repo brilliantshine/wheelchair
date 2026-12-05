@@ -426,3 +426,4 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 - 2026-12-04 — Choice: T17, project removal fixture: check machine/path scoping and cleanup after a later failure together.
 - 2026-12-04 — Choice: T17, pending discovery: retain existing admission checks for requests that have yet to resolve a project.
 - 2026-12-04 — T17 accepted (band: self): the removal path invalidates matching consultations synchronously. All 16 removal tests and 15 focused consultation tests passed.
+- 2026-12-04 — Verification attempt 5 passed at `2793973f5cb5d5604686dc2be199301749521e6a`. The full rerun had only eight failures reproduced on the comparison commit. One new rare path was accepted during verification.

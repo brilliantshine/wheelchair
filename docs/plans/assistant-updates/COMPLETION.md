@@ -15,6 +15,9 @@ verified-by:
   - round: 4
     lane: GPT gpt-6.2-sol
     checks: Standard GPT gpt-6.1-terra workers
+  - round: 5
+    lane: GPT gpt-6.2-sol
+    checks: Standard GPT gpt-6.1-terra workers
 ---
 
 # Completion Report — Automatic updates from the personal assistant
@@ -193,3 +196,21 @@ The verifier checked `c8a901a60a5813c831c9269d85f51513a28b20b3`. The required no
 ### Full run on attempt 4
 
 The full run checked `d64a1835bc7530aa88ab78de1ca3477b9b188332`. Five project removal assertions failed due to the new consultation callback. T17 restores the existing removal interface and invalidates only the matching project. The starter reran all 16 removal tests and 15 focused consultation tests successfully. `REMEDIATION-4.md` records the failed full-run commit, rerun command and comparison evidence.
+
+### Verification attempt 5 and full rerun
+
+The independent verifier passed commit `2793973f5cb5d5604686dc2be199301749521e6a`. The scoped removal check resolved the matching consultation before scanning threads and preserved requests for the same path on another machine and for another path on the same machine. The Spec's notice, browser, consultation and machine targets passed 315, 90, 171 and 157 tests. The failed removal file reran with all 16 tests passing.
+
+The full suite completed. The viewer Node suite passed 1,531 tests and the browser suite passed 2,542. All eight failures matched the same tests and errors on comparison commit `f6c9962db99a3b0eb89bd5246438967f6f27e22f`: the snapshot's extra board fields, two Chromium aside timeouts, the Chromium phone double-tap assertion, and four stage-count checks across the two browsers and viewport widths. The full run meets the repository's comparison-based gate. The first run's intermittent Firefox legacy-verdict teardown failure also reproduced on the comparison commit and cleared in this rerun.
+
+```text
+commit 2793973f5cb5d5604686dc2be199301749521e6a
+suite viewer-browser exit 1 seconds 787
+suite viewer-node exit 1 seconds 183
+suite machine exit 0 seconds 198
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 50
+suite sudo-helper exit 0 seconds 9
+```
