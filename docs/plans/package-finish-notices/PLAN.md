@@ -255,7 +255,7 @@ flowchart TD
 | T2 | Durable reconciliation, owned package states, first-start admission and assistant finish notices (tricky) | viewer/app/{packages,state,hub,assistant-notices,chat}.js, viewer/test/{assistant,app-chat,app-thread-list}.test.js | Standard / gemini-4-hydrogen, then claude-sonnet-5-5 | wc-882f95dd5cf9-worker-7 | node --test viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-thread-list.test.js | in_progress |
 | T3 | Archive dispatch, restart and linked-stub visibility and guards (tricky) | viewer/app/{threads,routes,boards,project-lead-actions,sessions}.js | Standard / gemini-4-hydrogen | wc-882f95dd5cf9-worker-3 | node --test viewer/test/app-handoff-restart.test.js | done |
 | T4 | Machine relay, browser display, coordinator and lead rules | machine/service.js, machine/test/{service,name-guard}.test.js, protocol/app/{coordinator,lead,cards-lead}.md, viewer/pages/, viewer/test/{protocol-rules.test.js,app-packages.spec.js,app-post-verify.spec.js} | Standard / gemini-4-hydrogen | wc-882f95dd5cf9-worker-4 | node --test viewer/test/protocol-rules.test.js machine/test/name-guard.test.js machine/test/service.test.js; npm --prefix viewer run test:browser -- app-packages.spec.js app-post-verify.spec.js | done |
-| T5 | Exercise package recovery and admission and update the guide | viewer/test/app-packages.test.js, docs/guide/ | Standard / gemini-4-hydrogen, then claude-sonnet-5-5 | wc-882f95dd5cf9-worker-6 | node --test viewer/test/app-packages.test.js | in_progress |
+| T5 | Exercise package recovery and admission and update the guide | viewer/test/app-packages.test.js, docs/guide/ | Standard / gemini-4-hydrogen, claude-sonnet-5-5, gpt-6.1-terra | wc-882f95dd5cf9-worker-8 | node --test viewer/test/app-packages.test.js | in_progress |
 
 ## Log
 
@@ -272,3 +272,4 @@ flowchart TD
 - 2026-12-05 — Choice: T4, browser coverage: replaced isolated projection shims with real backend assertions, including archive-only status and the coordinator roadmap count.
 - 2026-12-05 — Choice: T4, coordinator rules: describe the wake-up by its ready items and preserve archive behavior for away items on an unfinished package.
 - 2026-12-05 — T4 accepted (band: scout): review of the final worker diff plus my browser fixture fix. The 208 machine and protocol tests passed, and the integrated Playwright run passed 23 browser cases.
+- 2026-12-05 — The Claude recovery sessions also entered a provider cooldown. Recovered T2 in the feature worktree from the reviewed implementation and its latest draft. Started T5 on the next available worker lane with both earlier drafts and the integrated commit.
