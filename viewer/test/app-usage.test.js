@@ -744,8 +744,9 @@ test('expired and aged increases retain timing ceilings until newer eligible evi
   const supported = [[-10, 40], [-9, 44], [-7, 44], [-6.5, 52], [-6, 52], [-5, 60], [-3, 60], [-2, 76]];
   let map = await seed([[-0.75, 20], [-0.25, 48]], 0.5, supported);
   const limited = usage.forecast([account, b], map, now + 3600000).pace;
-  assert.ok(limited > 0); assert.ok(limited < 0.04 / 3);
-  await usage.recordProbe(hub, { account: 'b', at: iso(1), week: { used: 84, resets_at: iso(80) } });
+  assert.ok(Math.abs(limited - 8 / (100 * 2 * 3)) < 1e-12);
+  await usage.recordProbe(hub, { account: 'b', at: iso(0), week: { used: 76, resets_at: iso(80) } });
+  await usage.recordProbe(hub, { account: 'b', at: iso(1), week: { used: 92, resets_at: iso(80) } });
   map = await usage.placementReadings(hub);
-  assert.ok(usage.forecast([account, b], map, now + 3600000).pace > 0);
+  assert.ok(usage.forecast([account, b], map, now + 3600000).pace > limited);
 });
