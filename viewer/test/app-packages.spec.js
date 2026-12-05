@@ -197,7 +197,7 @@ test('local package rows prefer newer canonical verification over a previous mer
   const parent = await ctx.make({ title: 'Verification package' });
   const checking = await ctx.make({ title: 'Checking part' });
   const clean = await ctx.make({ title: 'Verified part' });
-  const archived = await ctx.make({ title: 'Merged archived part' });
+  const archived = await ctx.make({ title: 'Archived part with earlier merge' });
   const away = await ctx.make({ title: 'Merged remote part' });
   for (const [index, member] of [checking, clean, archived, away].entries()) {
     const pr_url = `https://github.com/o/r/pull/${index + 1}`;
@@ -221,14 +221,14 @@ test('local package rows prefer newer canonical verification over a previous mer
   await ctx.patch(parent.id, t => { t.package = { items: [
     { id:'a', title:'Checking part', needs:[], thread:checking.id },
     { id:'b', title:'Verified part', needs:[], thread:clean.id },
-    { id:'c', title:'Merged archived part', needs:[], thread:archived.id },
+    { id:'c', title:'Archived part with earlier merge', needs:[], thread:archived.id },
     { id:'d', title:'Merged remote part', needs:[], thread:away.id, merged_url:'https://github.com/o/r/pull/4' },
   ] }; });
   await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/threads`);
   await expect(page.locator('.package-group .package-count')).toHaveText('2 of 4 done');
   await expect(page.locator('.package-member').filter({hasText:'Checking part'}).locator('.sub')).toHaveText('Verifying');
   await expect(page.locator('.package-member').filter({hasText:'Verified part'}).locator('.sub')).toHaveText('Verified');
-  await expect(page.locator('.package-member').filter({hasText:'Merged archived part'}).locator('.sub')).toHaveText('Merged');
+  await expect(page.locator('.package-member').filter({hasText:'Archived part with earlier merge'}).locator('.sub')).toHaveText('Archived');
   await expect(page.locator('.package-member').filter({hasText:'Merged remote part'}).locator('.sub')).toHaveText('Merged');
   if (process.env.WC_SCREENS_DIR) await page.screenshot({path:`${process.env.WC_SCREENS_DIR}/newer-verification.png`});
 });
@@ -285,6 +285,7 @@ test('newer settled post-verification shows Awaiting Done across package views',
   await expect(page.locator('.package-group .package-count')).toHaveText('0 of 2 done');
   await expect(page.locator('.package-member .sub')).toHaveText(['Awaiting Done', 'Awaiting Done']);
   await page.goto(`${ctx.server.url}/app/thread?id=${parent.id}`);
+  await expect(page.locator('.package-roadmap-heading .dim')).toHaveText('0 of 2 done');
   await expect(page.locator('.package-roadmap-state')).toHaveText(['Awaiting Done', 'Awaiting Done']);
   await expect(page.locator('.package-roadmap-state').first()).toHaveClass(/accent/);
   await page.goto(`${ctx.server.url}/app/agents?lead=${parent.id}`);
