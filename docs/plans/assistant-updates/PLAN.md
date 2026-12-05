@@ -150,7 +150,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 
 ### Round 4 — 2026-12-04
 
-**Lanes** Intent and mechanics, with provider details recorded after launch.
+**Lanes** Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family review unavailable.
 
 **Changed since Round 3** Package-wide completion and coordinator state changes moved to the accepted follow-up. Member-thread notices and coordinator requests stay here. The remaining changes cover startup retry failure notices, read-only project lead admission, and consultation privacy in chat, including tool steps.
 
