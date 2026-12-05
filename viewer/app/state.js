@@ -155,6 +155,7 @@ class State {
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         thread.updated_at = new Date().toISOString();
         await atomicWrite(file, json(thread));
+        this.afterThreadWrite?.(thread);
       });
       this.threadCache.delete(file);
       return thread;
@@ -174,6 +175,7 @@ class State {
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         thread.updated_at = new Date().toISOString();
         await atomicWrite(file, json(thread));
+        this.afterThreadWrite?.(thread);
       });
       this.threadCache.delete(file);
       return result;
@@ -259,7 +261,7 @@ class State {
   withSettingsLock(operation) { return this.queued(this.settingsPath, operation); }
 
   saveSettings(value) {
-    return this.queued(this.settingsPath, () => atomicWrite(this.settingsPath, json(value)));
+    return this.queued(this.settingsPath, async () => { await atomicWrite(this.settingsPath, json(value)); this.afterSettingsWrite?.(value); });
   }
 
   // Settings saves are edited independently by the page.  Keep reading, changing, and
@@ -270,6 +272,7 @@ class State {
       const current = await readJson(this.settingsPath, null);
       const updated = await change(current);
       await atomicWrite(this.settingsPath, json(updated));
+      this.afterSettingsWrite?.(updated);
       return updated;
     });
   }

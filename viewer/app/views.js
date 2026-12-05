@@ -210,8 +210,7 @@ async function sessions(hub) {
       const recorded = visibleThreads.flatMap((thread) => (
         (thread.machine === machine || (isHub && thread.machine === 'hub'))
           ? thread.sessions.filter((session) => session.live).map((session) => {
-            const { token, ...publicSession } = session;
-            return { ...publicSession, state: 'unreachable' };
+            return { ...require('./sessions.js').publicSession(session), state: 'unreachable' };
           })
           : []
       ));

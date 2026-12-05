@@ -43,6 +43,9 @@ class Hub {
     this.saveGraph = saveGraph;
     this.state = new State(stateDir, now);
     this.client = new MachineClient(this.state);
+    this.consultations = new Map();
+    this.state.afterSettingsWrite = value => require('./consultation.js').settingsChanged(this, value);
+    this.state.afterThreadWrite = thread => require('./consultation.js').threadChanged(this, thread);
     this.stateDir = this.state.dir;
     this.threadsDir = this.state.threadsDir;
     this.lastSeen = new Map();

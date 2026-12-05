@@ -41,7 +41,7 @@ function send(response, status, body) {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
   });
-  response.end(JSON.stringify(body, (key, value) => ['_assistant_notices', '_assistant_notice_episodes'].includes(key) ? undefined : value));
+  response.end(JSON.stringify(body, (key, value) => ['_assistant_notices', '_assistant_notice_episodes'].includes(key) || value?.source === 'consultation' ? undefined : Array.isArray(value) ? value.filter(entry => entry?.source !== 'consultation') : value));
 }
 
 async function handle(hub, request, response, url, machineAuthenticated) {
@@ -294,9 +294,10 @@ async function removeProject(hub, body) {
   const machine = await settings.canonicalMachine(hub, body.machine, machines);
   const path = normalizeProjectPath(body.path.trim());
   const key = settings.projectKey(machine, path);
-  await hub.withProject(key, () => {
+  await hub.withProject(key, async () => {
     if (hub.removingProjects.has(key)) throw appError(409, 'This project is already being removed');
     hub.removingProjects.add(key);
+    require('./consultation.js').settingsChanged(hub, await settings.load(hub));
   });
   try {
     const matching = [];
@@ -883,11 +884,11 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     return send(response, 200, await require('./cards.js').sudoOutcome(hub, body));
   }
   if (bits[1] === 'assistant' && request.method === 'POST') {
-    try { return send(response, 200, await require('./assistant-actions.js').dispatch(hub, body)); }
+    try { return send(response, 200, body.action === 'consult' ? await require('./consultation.js').consult(hub, body, await hub.client.authenticatedMachine(request)) : await require('./assistant-actions.js').dispatch(hub, body)); }
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'project-lead' && request.method === 'POST') {
-    try { return send(response, 200, await require('./project-lead-actions.js').dispatch(hub, body)); }
+    try { return send(response, 200, body.action === 'consult-reply' ? await require('./consultation.js').reply(hub, body, await hub.client.authenticatedMachine(request)) : await require('./project-lead-actions.js').dispatch(hub, body)); }
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'board' && request.method === 'POST') {
