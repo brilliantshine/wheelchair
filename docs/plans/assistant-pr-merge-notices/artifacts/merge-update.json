@@ -3,7 +3,7 @@
   "title": "When the assistant reports a merge",
   "source": "plan-proposal",
   "source_detail": "docs/plans/assistant-pr-merge-notices/PLAN.md, completion evidence and assistant updates",
-  "explanation": "Follow the commits marked Done to see which work each update describes. A later Done can confirm an earlier merge before the next check. The picture covers individual threads.",
+  "explanation": "Follow the pull requests marked Done to see which work each update describes. Even after a newer Done arrives, the assistant can still report an earlier merge. The picture covers individual threads.",
   "groups": [],
   "nodes": [
     {
@@ -14,7 +14,7 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 254,
+      "x": 238,
       "y": 0
     },
     {
@@ -25,7 +25,7 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 254,
+      "x": 238,
       "y": 140
     },
     {
@@ -36,8 +36,8 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 224,
-      "y": 560
+      "x": 176,
+      "y": 700
     },
     {
       "id": "newer",
@@ -47,8 +47,8 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 224,
-      "y": 700
+      "x": 176,
+      "y": 840
     },
     {
       "id": "poll",
@@ -58,8 +58,8 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 0,
-      "y": 420
+      "x": 168,
+      "y": 560
     },
     {
       "id": "ready",
@@ -69,18 +69,18 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 124,
+      "x": 108,
       "y": 280
     },
     {
       "id": "replacement",
-      "label": "A new Done confirms all the earlier PRs merged",
+      "label": "A newer Done arrives before the merge check finishes",
       "kind": "step",
       "exclusive": false,
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 260,
+      "x": 0,
       "y": 420
     }
   ],
@@ -159,7 +159,17 @@
       "id": "replacement-merged",
       "from": "replacement",
       "to": "merged",
-      "label": "Report the earlier work",
+      "label": "If it proves the earlier merge",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "replacement-poll",
+      "from": "replacement",
+      "to": "poll",
+      "label": "Otherwise keep checking the earlier PRs",
       "kind": "sequence",
       "value": null,
       "inferred": false,
