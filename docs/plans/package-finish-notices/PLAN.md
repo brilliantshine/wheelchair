@@ -10,6 +10,12 @@ created: 2026-12-05
 
 ## Open Questions
 
+### Q3. When should a dependent part count as started?
+
+- **Before setup:** Admit the first start when the hub records the start and checks prerequisites, then continue normal startup. If a prerequisite reopens during setup, the admitted part can still start. A part with a recorded start is managed through the usual retry or archive paths.
+- **After setup:** Keep the latest draft's last-moment check. A prerequisite that reopens during setup prevents the start, and a linked part with no first session can still be edited or dropped.
+- **Recommendation:** Admit before setup. It gives Open, Restart, and Archive a single point at which the hub can decide which action goes first. Both options keep current merge evidence, restart recovery, and the closing summary check.
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
