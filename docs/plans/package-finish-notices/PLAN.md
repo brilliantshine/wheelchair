@@ -185,6 +185,7 @@ created: 2026-12-05
 | Mechanics | minor | A package can show Merged for a member awaiting its new Done. | upheld | Show its open stage in the existing package row. |
 
 ### Round 8 — 2026-12-05
+**Lanes:** Intent GPT / gpt-6.2-sol. Mechanics GPT / gpt-6.2-sol. Cross-family: no.
 
 **Changed since Round 7:** Provisional stubs stay editable, closing summaries bind to a finish, same-head reruns preserve existing completion, and open rows identify work awaiting Done.
 
