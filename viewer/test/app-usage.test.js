@@ -630,9 +630,9 @@ test('forecast cap gates, shared boundaries, late spikes and refill rollover', a
   // Shared endpoints are included when other intervals provide the required separation.
   const adjacent = [[-10, 0], [-9, 4, -7], [-6, 6], [-4, 8], [-3, 10], [-2, 12], [-1, 14]];
   assert.ok((await evaluate(adjacent)).pace > 0);
-  // An expired live window with a different reset cannot veto the fresh probe series.
+  // A newer conflicting live window supersedes the older probe series even after expiry.
   const old = { at: iso(-0.5), week: { used: 99, resets_at: iso(-0.25) } };
-  assert.ok((await evaluate(points, { current_weekly: { a: old } })).pace > 0);
+  assert.equal((await evaluate(points, { current_weekly: { a: old } })).pace, 0);
   const olderExpired = { at: iso(-10), week: { used: 99, resets_at: iso(-9) } };
   const rollover = await evaluate(points, { current_weekly: { a: olderExpired } });
   assert.ok(rollover.pace > 0);
@@ -679,4 +679,43 @@ test('an expired changed probe reset ends the old forecast series', async () => 
   assert.equal(f.pace, 0);
   assert.equal(f.first_refill, iso(80));
   assert.equal(usage.belowMargin(f, 20, now), false);
+});
+
+
+test('live window expiry does not revive superseded probe evidence', async () => {
+  const { State } = require('../app/state.js');
+  const dir = await makeTemp('weekly-live-expiry-'); const hub = { state: new State(dir) };
+  const iso = h => new Date(now + h * 3600000).toISOString();
+  const b = { ...account, id: 'b' };
+  for (const [h, used] of [[-9, 0], [-8, 8], [-5, 8], [-4, 14], [-2, 14], [-1, 20]]) {
+    await usage.recordProbe(hub, { account: 'a', at: iso(h), week: { used, resets_at: iso(100) } });
+  }
+  await usage.record(hub, { account: 'a', at: iso(-0.75), week: { used: 48, resets_at: iso(0.5) } }, { receivedAt: iso(-0.75) });
+  await usage.recordProbe(hub, { account: 'a', at: iso(-0.5), week: { used: 48, resets_at: null } });
+  await usage.recordProbe(hub, { account: 'b', at: iso(-0.5), week: { used: 76, resets_at: iso(80) } });
+  const map = await usage.placementReadings(hub);
+  for (const time of [now, now + 3600000]) {
+    const f = usage.forecast([account, b], map, time);
+    assert.equal(f.left, 0.38); assert.equal(f.first_refill, iso(80));
+    assert.equal(f.pace, 0); assert.equal(f.amber, false);
+    assert.equal(usage.belowMargin(f, 25, time), false);
+  }
+});
+
+test('timed probes after refill and live windows expired at receipt retain forecast evidence', async () => {
+  const { State } = require('../app/state.js');
+  const dir = await makeTemp('weekly-live-received-'); const hub = { state: new State(dir) };
+  const iso = h => new Date(now + h * 3600000).toISOString();
+  const addSeries = async () => {
+    for (const [h, used] of [[-9, 0], [-8, 8], [-5, 8], [-4, 14], [-2, 14], [-1, 20]]) {
+      await usage.recordProbe(hub, { account: 'a', at: iso(h), week: { used, resets_at: iso(100) } });
+    }
+  };
+  await usage.record(hub, { account: 'a', at: iso(-11), week: { used: 99, resets_at: iso(-10) } }, { receivedAt: iso(-11) });
+  await addSeries();
+  let map = await usage.placementReadings(hub);
+  assert.ok(usage.forecast([account], map, now).pace > 0);
+  await usage.record(hub, { account: 'a', at: iso(-0.5), week: { used: 99, resets_at: iso(-0.75) } }, { receivedAt: iso(-0.5) });
+  map = await usage.placementReadings(hub);
+  assert.ok(usage.forecast([account], map, now).pace > 0);
 });
