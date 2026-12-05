@@ -125,7 +125,7 @@ Scope visuals using the personal assistant identity. The existing `body.assistan
 | T2 | Pending press bubbles, composer, desktop list and conversation (tricky) | thread.js/css/html, app-assistant, app-assistant-phone, app-ui, firefox-specs | Standard / claude / claude-sonnet-5-5 | wc-a59bea4b319b-worker-4 | Browser assistant, phone and UI specs | done |
 | T3 | Folded activity and unread state, closed button width (tricky) | chat.js, assistant-popup.js/css, thread seen logic and script wiring, popup and chat tests | Standard / claude / claude-sonnet-5-5 | wc-a59bea4b319b-worker-5 | Browser popup spec and targeted Node chat tests | in_progress |
 | T4 | Blue pinned row dot beside Needs you | threads.js and app-threads.spec.js | Standard / gemini / gemini-4-hydrogen | wc-a59bea4b319b-worker-3 | Browser threads spec | done |
-| T5 | Guide and source references | docs/guide/ | Standard | — | Citation and link check, git diff --check | pending |
+| T5 | Guide and source references | docs/guide/ | Standard / claude / claude-sonnet-5-5 | wc-a59bea4b319b-worker-6 | Citation and link check, git diff --check | in_progress |
 
 ## Log
 
