@@ -10,8 +10,16 @@ Verifier: GPT / gpt-6.2-sol.
 
 Both prior fixes passed their independent reproductions. Attempt 3 passed the 278 Spec Node checks, 386 browser checks, 340 viewer picker checks, two machine picker checks, and 47 focused checks.
 
-## Proposed correction, awaiting lead decision
+## T7 — Apply the approved timing-only ceiling
 
-Keep the approved calculation for the latest counted increase. Suppress the estimate if expiry or aging would move that anchor backward past a more recent measured increase. A measured increase can prevent that backward move when it was eligible at capture and its upper bound remains within the latest three hours. It provides no consumption once expired or outside the 24-hour lookback. As soon as fresh eligible evidence supplies an equal or later anchor, normal calculation applies.
+The lead resolved question `d911b046-70e1-4ee8-94f4-c2090d55e8ea`. Retain the cap at the latest eligible increase. When expiry or aging would move that anchor backward, also evaluate the cap at the newer measured bound, using only still-eligible increases. Take the lower rate. The newer bound supplies timing and contributes zero consumption. Keep the ceiling only while the older anchor can qualify under the existing three-hour rule. A fresh eligible increase at the same or a later bound supersedes the ceiling.
 
-The starter tested this proposal in a scratch copy. It preserved zero pace, no forecast warning, and both placement choices across each clock-only replay. It also retained the independent five-hour burst and delayed sustained-use outcomes and matched the exhaustive arithmetic for 250 histories without the new guard condition.
+Lead session: `wc-fcd4be3c51e4-lead`. Own only `viewer/app/usage.js`, `viewer/test/app-usage.test.js` and `docs/plans/weekly-usage-forecast/reports/T7.md`.
+
+Keep the existing forecast pair calculation and extract a shared function for the three-hour cap. Collect timing-only bounds for retained, non-vetoed measured increases that could have been eligible at capture but can no longer count because the probe reset passed or the lower observation aged past 24 hours. Only currently eligible intervals may support a cap range or a qualifying pair. For successive expiries, retain the minimum across applicable newer, recently observed timing bounds so each backward step remains conservative. Never let a future bound, interval wider than 24 hours, or conflicting live observation supply a timing ceiling.
+
+Pin both replays: probe series expiry and aging of the latest increase's lower observation across 24 hours at unchanged 38% headroom and fixed refill. The verifier script is `/tmp/wc-1000/b6d12ad4fb2e/wc-scratch-5SH7He/clock-replay.cjs`. Its `anchor` and `aged-bound` modes accept the checkout's absolute path before the mode. Cover a positive lower ceiling to distinguish this rule from suppressing every estimate after expiry. Also show that later eligible evidence restores a supported estimate. Keep the two earlier remediations and five-hour burst behavior.
+
+Validation: `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js`, plus the two replays named above. If the same gate fails twice, stop and report rather than iterating.
+
+List each decision you made that this brief did not settle, one line each, naming the file or piece of the design it affected. Write 'none' if there were none.
