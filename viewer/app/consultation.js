@@ -83,7 +83,7 @@ async function consult(hub, input, machine) {
           && latestLead(current)?.name === request.lead;
         if (!allowed && active) finish(hub, request, { status: 'unavailable' });
         return allowed;
-      } });
+      }, shouldPublish: () => hub.consultations.has(request.id) && Date.now() < deadline });
       if (saved) await hub.deliver(current, request.lead);
     });
   })().catch(() => finish(hub, request, { status: 'unavailable' }));

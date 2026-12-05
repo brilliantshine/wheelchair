@@ -1330,6 +1330,38 @@ test('consultation deadline prevents persistence while the settings lock is held
   assert.equal(machine.calls.some(call => call.path.endsWith('/submit')), false);
 });
 
+test('consultation deadline prevents publication after staging the target thread', async (t) => {
+  const { hub, target, ordinary, machine } = await consultationFixture(t, 200);
+  let deliveries = 0;
+  const deliver = hub.deliver.bind(hub);
+  hub.deliver = async (...args) => { deliveries++; return deliver(...args); };
+  const originalWrite = fs.writeFile;
+  let entered, release;
+  const staged = new Promise(resolve => { entered = resolve; });
+  const resume = new Promise(resolve => { release = resolve; });
+  fs.writeFile = async (file, value, options) => {
+    if (String(file).includes(`/.${target.id}.`) && String(value).includes('"source": "consultation"')) {
+      entered();
+      await resume;
+    }
+    return originalWrite(file, value, options);
+  };
+  try {
+    const pending = require('../app/consultation.js').consult(hub, { calling_session: 'assistant-test', thread: ordinary.id, text: 'private' }, 'hub');
+    await Promise.race([staged, pending.then(() => { throw new Error('staging was not reached'); })]);
+    assert.deepEqual(await pending, { status: 'timed_out' });
+    release();
+    await hub.withThread(target.id, async () => {});
+    assert.deepEqual((await hub.thread(target.id)).sessions[0].queue, []);
+    assert.equal(deliveries, 0);
+    assert.equal(machine.calls.some(call => call.path.endsWith('/submit')), false);
+    assert.equal((await fs.readdir(hub.state.threadsDir)).some(file => file.startsWith(`.${target.id}.`)), false);
+  } finally {
+    release();
+    fs.writeFile = originalWrite;
+  }
+});
+
 test('consultation checks expiry again after final project eligibility lookup', async (t) => {
   for (const action of ['submit', 'reply']) {
     const { hub, target, ordinary, machine } = await consultationFixture(t);
