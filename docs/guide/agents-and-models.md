@@ -12,19 +12,19 @@ Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/wo
 
 The app lists Claude, GPT, Antigravity, Kimi Code and OpenRouter. Antigravity provides access to Gemini. An account is a login for a provider; use **Settings → AI providers** to manage providers and accounts, including **Leave it out** to disable a provider.
 
-Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:5`, `connectors/kimi/manifest.js:7`, `connectors/pi/manifest.js:7`, `viewer/pages/settings.js:12`, `viewer/pages/settings.js:3268`, `connectors/agy/manifest.js:5`, `connectors/agy/manifest.js:6`, `viewer/app/providers.js:4`
+Source: `connectors/claude/manifest.js:7`, `connectors/codex/manifest.js:6`, `connectors/kimi/manifest.js:7`, `connectors/pi/manifest.js:7`, `viewer/pages/settings.js:12`, `viewer/pages/settings.js:3279`, `connectors/agy/manifest.js:5`, `connectors/agy/manifest.js:6`, `viewer/app/providers.js:4`
 
 ### What happens when an account reaches its usage limit?
 
 The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching: the app can move a running session to another available Claude account.
 
-Source: `viewer/app/balancer.js:109`, `viewer/app/balancer.js:149`, `viewer/app/sessions.js:824`, `connectors/registry.json:21`, `viewer/app/balancer.js:137`
+Source: `viewer/app/balancer.js:164`, `viewer/app/balancer.js:207`, `viewer/app/sessions.js:835`, `connectors/registry.json:24`, `viewer/app/balancer.js:195`
 
 ### How are models chosen?
 
 The app chooses a model using the job's tier, provider order and available accounts on the thread's machine. A tier is a model level: **Light**, **Standard**, **Heavy** or **Critical**. Settings maps models to tiers and sets role preferences; the thread lead stays with its chosen provider.
 
-Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1289`, `viewer/pages/settings.js:1314`, `viewer/app/balancer.js:73`, `viewer/app/balancer.js:93`, `viewer/app/balancer.js:109`, `viewer/pages/settings.js:1325`, `viewer/app/settings.js:31`, `viewer/app/balancer.js:107`
+Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1289`, `viewer/pages/settings.js:1314`, `viewer/app/balancer.js:129`, `viewer/app/balancer.js:207`, `viewer/app/balancer.js:164`, `viewer/pages/settings.js:1325`, `viewer/app/settings.js:31`, `viewer/app/balancer.js:162`
 
 ### Where can I see agents and their terminals?
 

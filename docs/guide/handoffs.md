@@ -24,7 +24,7 @@ Source: `viewer/pages/new.js:950`, `viewer/pages/new.js:956`, `viewer/pages/new.
 
 It means that part is not owned by this app on this machine. Its package link stays visible, but the coordinator cannot act on it here. The hub checks GitHub and counts the part as finished once its pull request merges. Parts on another machine do not prevent you from archiving the coordinator.
 
-Source: `viewer/app/packages.js:12`, `viewer/app/packages.js:31`, `viewer/app/packages.js:79`, `viewer/pages/threads.js:139`, `viewer/pages/threads.js:140`, `viewer/app/threads.js:369`, `viewer/app/threads.js:879`, `viewer/app/threads.js:887`
+Source: `viewer/app/packages.js:12`, `viewer/app/packages.js:31`, `viewer/app/packages.js:79`, `viewer/pages/threads.js:139`, `viewer/pages/threads.js:140`, `viewer/app/threads.js:371`, `viewer/app/threads.js:881`, `viewer/app/threads.js:889`
 
 ### What if I already have the thread?
 
@@ -42,4 +42,4 @@ Source: `viewer/app/handoff.js:124`, `viewer/app/handoff.js:127`, `viewer/app/ha
 
 A claim commit is an empty Git save that Import or Undo pushes to the branch to show who holds the work. If you take the branch by hand without wheelchair, push an empty commit named `handoff: picked up <time>` too.
 
-Source: `viewer/app/handoff-ops.js:56`, `viewer/app/handoff-ops.js:61`, `machine/service.js:2508`
+Source: `viewer/app/handoff-ops.js:56`, `viewer/app/handoff-ops.js:61`, `machine/service.js:2525`

@@ -7,7 +7,6 @@ const { makeTempSync } = require('../../test-support/run-dir.js');
 require('./helpers/isolate-models.js');
 process.env.WHEELCHAIR_MODELS = path.join(makeTempSync('signin-diag-models-'), 'models');
 
-const connectors = require('../../connectors');
 const { Hub } = require('../app/hub.js');
 const settings = require('../app/settings.js');
 const usage = require('../app/usage.js');
@@ -237,15 +236,7 @@ test('Spec 1: two confirmed signed-out accounts with only one having capacity pi
   });
 });
 
-test('Spec 1: unseeded named account isolation, failed inventory, and unverified present slots', async (t) => {
-  // Worker branch does not have T1 manifest flag yet; simulate isolatedNamedCredentials via connectors.byProvider.
-  const origByProvider = connectors.byProvider;
-  connectors.byProvider = (id) => {
-    const m = origByProvider(id);
-    return id === 'gpt' ? { ...m, login: { ...(m.login || {}), isolatedNamedCredentials: true } } : m;
-  };
-  t.after(() => { connectors.byProvider = origByProvider; });
-
+test('Spec 1: unseeded named account isolation, failed inventory, and unverified present slots', async () => {
   const accounts = [
     { id: 'default-gpt', provider: 'gpt', name: 'default', plan: 'plus', weight: 1, paused: true },
     { id: 'named-gpt', provider: 'gpt', name: 'Named', plan: 'plus', weight: 1, paused: false },

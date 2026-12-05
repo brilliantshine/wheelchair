@@ -64,11 +64,11 @@ Source: `viewer/pages/thread.js:328-335`, `viewer/pages/thread.js:1251-1263`, `v
 
 The dot on the floating assistant button lights for new replies, context, cards, tool steps, lines about talking with another thread, or an unseen automatic notice. Your own messages do not light it. New activity in a previously seen "Talked with" line lights the dot again. The project lead has its own seen time and does not count tool steps or those lines.
 
-Source: `viewer/pages/assistant-popup.js:136-158`, `viewer/pages/assistant-popup.js:24-25`, `viewer/pages/assistant-popup.js:180-188`, `viewer/pages/assistant-popup.js:516-521`, `viewer/app/chat.js:102`, `viewer/app/chat.js:118`, `viewer/app/chat.js:120`, `viewer/pages/thread.js:2600-2606`
+Source: `viewer/pages/assistant-popup.js:136-158`, `viewer/pages/assistant-popup.js:24-25`, `viewer/pages/assistant-popup.js:180-188`, `viewer/pages/assistant-popup.js:516-521`, `viewer/app/chat.js:102`, `viewer/app/chat.js:118`, `viewer/app/chat.js:120`, `viewer/pages/thread.js:2601-2607`
 
 The popup and full assistant thread share a browser-local set of seen notice IDs. A notice becomes seen only when its row is visible in the active conversation's scroll viewport; a rendered row outside it stays unread, even if its timestamp precedes already-seen chat. Opening the conversation brings the first unseen notice into view if it would otherwise be above the initial position. New notices follow normal scrolling and stay unread until visible. Other chat activity uses the existing seen-time marker.
 
-Source: `viewer/pages/assistant-popup.js:135-157`, `viewer/pages/assistant-popup.js:203-205`, `viewer/pages/assistant-popup.js:416-421`, `viewer/pages/assistant-popup.js:505-508`, `viewer/pages/nav.js:16-27`, `viewer/pages/thread.js:2507-2520`, `viewer/pages/thread.js:2579-2584`, `viewer/pages/thread.js:2599-2606`
+Source: `viewer/pages/assistant-popup.js:135-157`, `viewer/pages/assistant-popup.js:203-205`, `viewer/pages/assistant-popup.js:416-421`, `viewer/pages/assistant-popup.js:505-508`, `viewer/pages/nav.js:16-27`, `viewer/pages/thread.js:2508-2521`, `viewer/pages/thread.js:2580-2585`, `viewer/pages/thread.js:2600-2607`
 
 ### What can a project lead do?
 
@@ -98,7 +98,7 @@ Source: `protocol/app/project-lead.md:52`, `protocol/app/lead.md:27`, `viewer/pa
 
 It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages. **Take back** is available for messages you typed while they are still waiting.
 
-Source: `viewer/pages/thread.js:1387`, `viewer/pages/thread.js:1402`, `viewer/pages/thread.js:2591`, `viewer/pages/thread.js:1397`, `viewer/pages/assistant-popup.js:249-261`, `viewer/pages/assistant-popup.js:501`, `viewer/app/sessions.js:695-696`
+Source: `viewer/pages/thread.js:1387`, `viewer/pages/thread.js:1402`, `viewer/pages/thread.js:2592`, `viewer/pages/thread.js:1397`, `viewer/pages/assistant-popup.js:249-261`, `viewer/pages/assistant-popup.js:501`, `viewer/app/sessions.js:706-707`
 
 ### What happens if a project lead stops unexpectedly?
 
