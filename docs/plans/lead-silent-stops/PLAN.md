@@ -76,6 +76,7 @@ Empty. W1 settled in D6.
 | D54 | Recognize committed recovery before checking live eligibility, and accept recovery decisions only from machine-owned code. | A replay after restart needs its original answer, and ordinary hook input cannot authorize recovery. | review-round-14 |
 | D55 | Keep a receipt for each recovered provider turn until its session and residual hooks are retired. | A newer recovery cannot erase duplicate protection for an earlier turn. | review-round-15 |
 | D56 | Release machine locks before hub calls, resume the same real-hook reservation, and confirm final step delivery before a proposal. | The live response path must finish without blocking the next send or dropping the only valid completion. | review-round-15 |
+| D57 | Keep reviewing the live-only ordinary-chat plan. | Collin chose Keep going after the review budget paused the thread. | user |
 
 ## Spec
 
@@ -364,6 +365,15 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 | Mechanics | major | A lost real-winner acknowledgement can strand the reserved real hook. | upheld | Use the same bridge delivery ID and resume a reservation that has not completed. |
 | Mechanics | minor | Same-millisecond spool filenames can reorder final steps and the recovery proposal. | upheld | Add an explicit acknowledgement barrier and a targeted fixture. |
 
+### Round 16 — 2026-12-05
+
+**Lanes:** to be recorded from the start receipts.
+
+**Changed since Round 15:** Preserve individual committed receipts, release machine locks during hub calls, resume a real-hook reservation under its stable bridge ID, and confirm the final step events were accepted before proposing recovery. Scope unchanged.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
@@ -388,3 +398,4 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 - 2026-12-05 The ordinary-chat plan reached its review budget. Round 12 changes are incorporated. No implementation has started.
 - 2026-12-05 Collin chose Live recovery first. Review budget reset to review the smaller Spec.
 - 2026-12-05 The live-only plan reached its review budget. All Round 15 changes are incorporated. Wait for the user's choice before further review.
+- 2026-12-05 Collin chose Keep going. Review budget reset for the live-only scope.
