@@ -230,3 +230,20 @@ test('project-lead attribution marker and labels are documented across lead, car
   assert.ok(projectLead.includes('Your project lead: <press>'));
   assert.ok(projectLead.includes('by your project lead'));
 });
+
+test('package_done, coordinator and lead rules cover finish identity, restart retries and settled check withdrawal', () => {
+  const cardsLead = read('cards-lead');
+  const pkgDone = cardsLead.split('### `package_done`')[1].split('### `done`')[0];
+  assert.match(pkgDone, /^\| `finished_at` \| string \| yes \|/m);
+  assert.match(pkgDone, /relays `package_done` synchronously/);
+  const retract = cardsLead.split('### `retract`')[1].split('### `title`')[0];
+  assert.match(retract, /settled \(`finished` or `skipped`\)\s+`post_verify` card/);
+  const coord = read('coordinator');
+  assert.match(coord, /already-linked \(admitted\)/);
+  assert.match(coord, /current completion evidence/);
+  assert.match(coord, /carrying that `finished_at`/);
+  assert.match(coord, /becomes eligible/);
+  const lead = read('lead');
+  assert.match(lead, /newer\s+settled `post_verify` card for reopened work/);
+  assert.match(lead, /unbound\s+to any accepted `done`/);
+});

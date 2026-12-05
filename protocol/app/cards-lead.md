@@ -118,7 +118,9 @@ synchronously; it is never queued. Keep its confirmed id for the steps-only veri
 The hub assigns `state: running`, then `finished` on `resolve` or `skipped` on Skip.
 While running, it blocks `done`. Bind every steps-only verifier to this card with
 `--post-verify <card-id>`. Resolve an open card when finished; retract it when it no
-longer applies. Skip settles it and sends `[card <id>] skipped post-verification` to a
+longer applies. When dropping reopened work, a settled (`finished` or `skipped`) card
+that is newer than the last `done` and unbound to any accepted `done` may also be
+retracted. Skip settles it and sends `[card <id>] skipped post-verification` to a
 live lead; it also works when no lead is live. See lead.md for recovery.
 
 ### `resolve`
@@ -149,18 +151,22 @@ the same treatment: say what you will do now instead of going quiet.
 
 ### `package_done`
 
-A lead posts this closing summary for a finished package. It is shown, not pinned.
+A lead posts this closing summary for a finished package. It is shown, not pinned. The
+machine relays `package_done` synchronously; it is never queued.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `title` | string | yes | One-line title |
 | `shipped` | array of strings | yes | What shipped, one entry per member |
+| `finished_at` | string | yes | Exact `finished_at` timestamp from `wc.js package status` |
 | `note` | string | no | Anything else Collin needs to know |
 | `abandoned` | boolean | no | When true, the heading is “Package stopped” |
 
 The heading otherwise is “Package finished”, with the list. The hub refuses the card if
-the package is not finished, or with “already posted” if one was posted after the current
-`finished_at`.
+`finished_at` is missing (refresh instructions if an older coordinator omitted it), if the
+package is not finished, if `finished_at` does not match the current finish (refresh
+`wc.js package status` and retry), or with “already posted” if a closing card already closed
+the current finish.
 
 ### `done`
 
@@ -445,7 +451,9 @@ The hub checks these refusals in order (422):
 2. `only a question, offer, approval, needs, sudo, command, deferred, reach, permit, progress or post_verify card can be retracted`.
 3. `a system needs card closes itself` (the user can dismiss it unless its live session is still held).
 4. `card is already answered`: including a previous retraction, resolution or press; sudo and
-   command cards are checked by state instead.
+   command cards are checked by state instead, and a settled (`finished` or `skipped`)
+   `post_verify` card may be retracted when it is newer than the last `done` and unbound
+   to any accepted `done` (a card bound to an accepted `done` is refused).
 
 A sudo card can be retracted only while waiting; otherwise it is refused with
 `the sudo request is already <state>`. The hub cancels its helper request before marking
@@ -455,7 +463,8 @@ it already running or finished, the refusal gives that state and the outcome arr
 usual. A successful sudo retraction sends no message to the lead. A cancelled request shows "Declined" on the helper page and cannot be run.
 
 The target is marked answered with `retracted_at`, `retracted_by` and `retracted_note`;
-it stays in the conversation, dimmed with "Withdrawn · <note>", stops waiting on the user,
+it stays in the conversation, dimmed with "Withdrawn · <note>" (a settled `post_verify`
+card also keeps its `Finished` or `Skipped` result visible), stops waiting on the user,
 and leaves the pin if pinned. Any later press is refused with `this card was withdrawn`.
 For a `command` card, a press first checks whether the thread is archived (409), whether
 the assistant is pressing it (403), and the action's state: `run`, `decline` and `talk` require
