@@ -1,6 +1,6 @@
 ---
 slug: startup-recovery
-status: planning
+status: ready-for-review
 created: 2026-12-05
 ---
 
@@ -70,6 +70,13 @@ None.
 |---|---------------|-------|
 
 ## Review Rounds
+
+### Round 1 — 2026-12-05
+
+**Changed since prior round** — First round, whole Spec.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
