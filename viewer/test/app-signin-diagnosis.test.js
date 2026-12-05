@@ -262,6 +262,25 @@ test('Spec 1: unseeded named account isolation, failed inventory, and unverified
     signedIn: [],
   });
 
+  // Claude's credentials are not guaranteed to be isolated to the named directory.
+  const claudeAbsent = await setupFixture({
+    changes: {
+      lead_order: ['claude'],
+      accounts: [
+        { id: 'default-claude', provider: 'claude', name: 'default', plan: 'pro', weight: 1, paused: true },
+        { id: 'named-claude', provider: 'claude', name: 'Named', plan: 'pro', weight: 1, paused: false },
+      ],
+    },
+    status: {
+      claude: { installed: true, logged_in: false, tool_observation: 'ready' },
+      accounts: [],
+      account_inventory: { complete: true, slots: [] },
+    },
+  });
+  const claudeResult = await choose(claudeAbsent, { machine: 'hub' }, 'lead');
+  assert.ok(claudeResult.wait);
+  assert.equal(claudeResult.signIn, undefined);
+
   // 2. Incomplete inventory -> unknown, blocks diagnosis.
   const incomplete = await setupFixture({
     changes: { lead_order: ['gpt'], accounts },
