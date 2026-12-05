@@ -11,3 +11,8 @@ The deadline gap remains in scope. The approved Spec requires the deadline to bo
 |---|---|---|---|
 | T14 | Check expiry at the queue file publication point | consultation.js, state.js, project-lead.test.js | Focused consultation checks |
 | T15 | Count only rows visible after switching conversations | assistant-popup.js, app-assistant-popup.spec.js | Focused Chromium and Firefox checks |
+
+| Task | Lane | Session |
+|---|---|---|
+| T14 | Standard GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-16 |
+| T15 | Standard GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-15 |
