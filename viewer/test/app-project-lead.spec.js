@@ -427,3 +427,57 @@ test('on Projects a saved project with no threads offers its lead, and switching
   await expect(switchTo(page, 'fresh lead')).toHaveAttribute('aria-pressed', 'true');
   await expect(switchTo(page, 'Assistant')).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('target thread renders project-lead attribution for queued/delivered turns, check cards, and take-back guard', async ({ page }) => {
+  const made = await make('/tmp/work/wheelchair', 'Target thread');
+  const t1 = '2026-01-01T00:00:00.000Z';
+  const t2 = '2026-01-01T00:01:00.000Z';
+  const t3 = '2026-01-01T00:02:00.000Z';
+  await ctx.timedTranscript(made.id, [
+    ['human', '[wc:project-lead] delivered lead msg', t1],
+    ['assistant', 'Got the lead message', t1],
+    ['human', '[wc:project-lead] [card q1] picked: Option A', t2],
+    ['assistant', 'Noted Option A', t2],
+    ['human', '[wc:assistant] delivered asst msg', t3],
+    ['assistant', 'Got the assistant message', t3],
+  ]);
+  await ctx.patch(made.id, (t) => {
+    const queue = [
+      { id: 'q-pl', source: 'user', at: '2030-01-01T00:00:00.000Z', text: '[wc:project-lead] queued lead msg' },
+      { id: 'q-pl-press', source: 'user', at: '2030-01-01T00:00:01.000Z', text: '[wc:project-lead] [card q2] picked: Option B' },
+      { id: 'q-user', source: 'user', at: '2030-01-01T00:00:02.000Z', text: 'ordinary queued msg' },
+    ];
+    t.sessions[0].queue = queue;
+    t.queues = { [t.sessions[0].name]: queue };
+    t.cards.push(
+      { id: 'q1', kind: 'question', question: 'PL question?', options: [{ id: 'a', label: 'Option A', consequence: 'A' }], answered: true, answered_action: 'picked', answered_value: 'Option A', answered_by: 'project-lead', at: t1 },
+      { id: 'check-pl', kind: 'check', update: 'PL check card', steps: [], answered: true, answered_by: 'project-lead', at: t2 },
+      { id: 'check-asst', kind: 'check', update: 'Asst check card', steps: [], answered: true, answered_by: 'assistant', at: t3 },
+    );
+  });
+
+  await thread(page, made.id);
+  const deliveredLead = page.locator('#chat .bubble.human:not(.pending)', { hasText: 'delivered lead msg' });
+  await expect(deliveredLead.locator('.by-assistant')).toHaveText('From your project lead');
+  const deliveredPress = page.locator('#chat .bubble.human:not(.pending)', { hasText: 'Picked Option A' });
+  await expect(deliveredPress.locator('.by-assistant')).toHaveText('From your project lead');
+  await expect(deliveredPress).toContainText('Your project lead: Picked Option A');
+  const deliveredAsst = page.locator('#chat .bubble.human:not(.pending)', { hasText: 'delivered asst msg' });
+  await expect(deliveredAsst.locator('.by-assistant')).toHaveText('From your assistant');
+
+  const queuedPl = page.locator('#chat .bubble.human.pending', { hasText: 'queued lead msg' });
+  await expect(queuedPl.locator('.by-assistant')).toHaveText('From your project lead');
+  await expect(queuedPl.locator('.take-back')).toHaveCount(0);
+  const queuedPlPress = page.locator('#chat .bubble.human.pending', { hasText: 'Picked Option B' });
+  await expect(queuedPlPress.locator('.by-assistant')).toHaveText('From your project lead');
+  await expect(queuedPlPress).toContainText('Your project lead: Picked Option B');
+  await expect(queuedPlPress.locator('.take-back')).toHaveCount(0);
+
+  const queuedUser = page.locator('#chat .bubble.human.pending', { hasText: 'ordinary queued msg' });
+  await expect(queuedUser.locator('.take-back')).toHaveCount(1);
+
+  await expect(page.locator('#chat')).not.toContainText('[wc:project-lead]');
+  await expect(page.locator('.card', { hasText: 'PL question?' }).locator('.answered-tag')).toContainText('by your project lead');
+  await expect(page.locator('.card', { hasText: 'PL check card' })).toContainText('by your project lead');
+  await expect(page.locator('.card', { hasText: 'Asst check card' })).toContainText('by your assistant');
+});

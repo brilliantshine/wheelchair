@@ -422,7 +422,7 @@ test('project lead actions enforce project scope and redact cross-project conten
   same.queues = { 'same-lead': [{ text: '[wc:from other-lead] outside secret' }, { text: 'inside queued' }] };
   same.peer_log = [{ thread: other.id, text: 'outside secret', direction: 'received' }, { thread: same.id, text: 'inside text', direction: 'sent' }];
   same.lead_links = [other.id, same.id]; same.peer_pauses = { [other.id]: 'outside', [same.id]: 'inside' };
-  same.cards = [{ id: 'reach1', kind: 'reach', title: 'secret' }, { id: 'permit1', kind: 'permit', pr_number: 99 }, { id: 'msg1', kind: 'message', to: 'other-lead', text: 'outside secret' }, { id: 'local-message', kind: 'message', to: 'same-lead', text: 'inside card' }, { id: 'sudo1', kind: 'sudo' }];
+  same.cards = [{ id: 'reach1', kind: 'reach', title: 'secret' }, { id: 'permit1', kind: 'permit', pr_number: 99 }, { id: 'msg1', kind: 'message', to: 'other-lead', text: 'outside secret' }, { id: 'local-message', kind: 'message', to: 'same-lead', text: 'inside card' }, { id: 'sudo1', kind: 'sudo' }, { id: 'command1', kind: 'command' }];
   for (const record of [own, same, other, personal]) await hub.save(record);
   const dispatch = require('../app/project-lead-actions.js').dispatch;
   const call = (action, extra = {}) => dispatch(hub, { calling_session: 'project-lead-session', action, ...extra });
@@ -440,10 +440,10 @@ test('project lead actions enforce project scope and redact cross-project conten
   assert.deepEqual(detail.lead_links, [same.id]); assert.deepEqual(Object.keys(detail.peer_pauses), [same.id]);
   assert.deepEqual(detail.cards.find((c) => c.id === 'reach1'), { id: 'reach1', kind: 'reach', text: "a request to talk to another project's lead" });
   assert.equal(detail.waiting.find((c) => c.id === 'permit1').text, "a request to push to someone else's pull request");
-  for (const card of ['reach1', 'permit1', 'sudo1']) await assert.rejects(call('press', { thread: same.id, card }), /that needs you/);
+  for (const card of ['reach1', 'permit1', 'sudo1', 'command1']) await assert.rejects(call('press', { thread: same.id, card }), /that needs you/);
   let created; hub.createThread = async (input) => { created = input; return { id: 'new-thread' }; };
   assert.equal((await call('start', { project: '/wrong', machine: 'wrong', message: 'hello' })).thread, 'new-thread');
-  assert.equal(created.project, project); assert.equal(created.machine, 'hub'); assert.equal(created.message, '[wc:assistant] hello');
+  assert.equal(created.project, project); assert.equal(created.machine, 'hub'); assert.equal(created.message, '[wc:project-lead] hello');
   let refresh; hub.call = async (...args) => { refresh = args; return { ok: true, commit: 'abc' }; };
   assert.deepEqual(await call('refresh'), { ok: true, commit: 'abc' });
   assert.deepEqual(refresh, ['hub', '/v1/project-lead/refresh', 'POST', { thread_id: own.id, project_dir: project }, 100000]);
@@ -1152,4 +1152,85 @@ test('HTTP list poll can finish while a large project read is scanning', async (
   const poll = await api(c, '/threads?view=list');
   assert.equal(poll.status, 200); assert.equal(finished, false);
   assert.equal((await scan).status, 200);
+});
+
+test('project lead actions attribute starts, messages, presses and check cards, reject take-back and block privileged cards', async (t) => {
+  const c = await setup(); t.after(() => close(c));
+  await preferences(c, { project_leads: 'on', assistant: 'on' });
+  const target = await thread(c, { project });
+  const leadSession = 'project-lead-session';
+  await seed(c, { project_lead: true, sessions: [{ name: leadSession, role: 'lead', live: true }] });
+  const assistantStatus = (await api(c, '/assistant')).body;
+  const assistantSession = (await api(c, `/threads/${assistantStatus.thread}/chat`)).body.thread.sessions[0].name;
+
+  const plCall = (body) => machinePost(c, '/machine/project-lead', { calling_session: leadSession, ...body });
+  const asstCall = (body) => machinePost(c, '/machine/assistant', { calling_session: assistantSession, ...body });
+
+  const started = await plCall({ action: 'start', message: 'PL title\nDetails' });
+  assert.equal(started.status, 200);
+  const startedThread = (await api(c, `/threads/${started.body.thread}/chat`)).body.thread;
+  assert.equal(startedThread.sessions[0].queue[0].source, 'user');
+  assert.equal(startedThread.sessions[0].queue[0].text, '[wc:project-lead] PL title\nDetails');
+
+  const msg = await plCall({ action: 'message', thread: target.id, text: 'PL queued msg' });
+  assert.deepEqual(msg.body, { ok: true, queued: true });
+  const userMsg = await post(c, `/threads/${target.id}/messages`, { text: 'Ordinary user msg' });
+  assert.equal(userMsg.status, 202);
+  const asstMsg = await asstCall({ action: 'message', thread: target.id, text: 'Asst queued msg' });
+  assert.deepEqual(asstMsg.body, { ok: true, queued: true });
+
+  const q = await card(c, target.id, target.sessions[0].name, {
+    kind: 'question', fits: 'Fits', question: 'Pick?', options: [{ id: 'a', label: 'A', consequence: 'A' }, { id: 'b', label: 'B', consequence: 'B' }], leaning: 'a', why: 'Why',
+  });
+  assert.equal(q.status, 202);
+  const plPress = await plCall({ action: 'press', thread: target.id, card: q.body.id, press_action: 'picked', value: 'A' });
+  assert.equal(plPress.body.ok, true);
+
+  await edit(c, target.id, (rec) => {
+    rec.cards.push(
+      { id: 'done-1', kind: 'done', head: 'abc123', summary: 'Done' },
+      { id: 'check-1', kind: 'check', head: 'abc123', update: 'Check', steps: [{ label: 'step', agent: 'broken' }], answered: false, at: new Date().toISOString() },
+      { id: 'cmd-1', kind: 'command', command: 'echo hi', state: 'waiting' },
+      { id: 'sudo-1', kind: 'sudo', command: 'id', state: 'waiting' },
+      { id: 'reach-1', kind: 'reach', thread: 'other-t', title: 'Other' },
+      { id: 'permit-1', kind: 'permit', pr_url: 'https://github.com/o/r/pull/1', pr_number: 1, head_branch: 'b', pr_title: 't', pr_author: 'a' },
+    );
+  });
+  const checkPress = await plCall({ action: 'press', thread: target.id, card: 'check-1', press_action: 'fix' });
+  assert.equal(checkPress.body.ok, true);
+
+  for (const blocked of ['cmd-1', 'sudo-1', 'reach-1', 'permit-1']) {
+    const res = await plCall({ action: 'press', thread: target.id, card: blocked, press_action: 'picked', value: 'allow' });
+    assert.equal(res.status, 403, blocked);
+    assert.match(res.body.error, /that needs you/);
+  }
+
+  const qAsst = await card(c, target.id, target.sessions[0].name, {
+    kind: 'question', fits: 'Fits', question: 'Asst pick?', options: [{ id: 'a', label: 'A', consequence: 'A' }, { id: 'b', label: 'B', consequence: 'B' }], leaning: 'b', why: 'Why',
+  });
+  const asstPress = await asstCall({ action: 'press', thread: target.id, card: qAsst.body.id, press_action: 'picked', value: 'B' });
+  assert.equal(asstPress.body.ok, true);
+
+  const after = (await api(c, `/threads/${target.id}/chat`)).body;
+  assert.equal(after.cards.find((x) => x.id === q.body.id).answered_by, 'project-lead');
+  assert.equal(after.cards.find((x) => x.id === 'check-1').answered_by, 'project-lead');
+  assert.equal(after.cards.find((x) => x.id === qAsst.body.id).answered_by, 'assistant');
+
+  const queue = after.thread.sessions[0].queue;
+  const plQueued = queue.find((e) => e.text === '[wc:project-lead] PL queued msg');
+  const asstQueued = queue.find((e) => e.text === '[wc:assistant] Asst queued msg');
+  const ordinaryQueued = queue.find((e) => e.text === 'Ordinary user msg');
+  assert.equal(plQueued.source, 'user');
+  assert.equal(asstQueued.source, 'user');
+  assert.ok(queue.some((e) => e.source === 'card' && e.text === `[wc:project-lead] [card ${q.body.id}] picked: A`));
+  assert.ok(queue.some((e) => e.source === 'card' && e.text === '[wc:project-lead] [card check-1] fix what the check found'));
+  assert.ok(queue.some((e) => e.source === 'card' && e.text === `[wc:assistant] [card ${qAsst.body.id}] picked: B`));
+
+  const tbPl = await post(c, `/threads/${target.id}/take-back`, { id: plQueued.id, at: plQueued.at });
+  assert.equal(tbPl.status, 404);
+  const tbAsst = await post(c, `/threads/${target.id}/take-back`, { id: asstQueued.id, at: asstQueued.at });
+  assert.equal(tbAsst.status, 404);
+  const tbUser = await post(c, `/threads/${target.id}/take-back`, { id: ordinaryQueued.id, at: ordinaryQueued.at });
+  assert.equal(tbUser.status, 200);
+  assert.equal(tbUser.body.taken_back, true);
 });
