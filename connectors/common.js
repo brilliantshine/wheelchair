@@ -13,7 +13,20 @@ exports.seed = (dir, usual, instruction, cli, id) => {
   if (cli === 'codex') { try { fs.writeFileSync(path.join(dir, 'config.toml'), 'cli_auth_credentials_store = "file"\n', { flag: 'wx', mode: 0o600 }); } catch (e) { if (e.code !== 'EEXIST') throw e; } }
   fs.writeFileSync(path.join(dir, 'wheelchair-account.json'), JSON.stringify({ id, cli }) + '\n', { mode: 0o600 });
 };
-exports.status = (cli, args, env, parse) => { const r = spawnSync(cli, args, { encoding: 'utf8', timeout: 15000, env: { ...process.env, ...env } }); try { return { logged_in: r.status === 0 && (!parse || parse(r.stdout)) }; } catch { return { logged_in: false }; } };
+exports.status = (cli, args, env, parse) => {
+  const r = spawnSync(cli, args, { encoding: 'utf8', timeout: 15000, env: { ...process.env, ...env } });
+  if (r.error || r.signal) return { logged_in: false };
+  try {
+    if (!parse) return { logged_in: r.status === 0, ...(r.status === 0 ? { login_observation: 'signed_in' } : {}) };
+    const result = parse(r.stdout, r);
+    if (result && typeof result === 'object') {
+      const logged_in = !!result.logged_in;
+      return { logged_in, ...(result.login_observation ? { login_observation: result.login_observation } : {}) };
+    }
+    const logged_in = r.status === 0 && !!result;
+    return { logged_in, ...(logged_in ? { login_observation: 'signed_in' } : {}) };
+  } catch { return { logged_in: false }; }
+};
 exports.home = (env, fallback) => process.env[env] || path.join(os.homedir(), fallback);
 
 exports.loadedTools = (names, mcp, mount, replaceEntries = {}) => names.map(name => {

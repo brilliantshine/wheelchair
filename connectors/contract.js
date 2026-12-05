@@ -21,7 +21,7 @@ const CAPABILITIES = Object.fromEntries(Object.entries(members).map(([name, mach
 const PIN_MODEL = /^[a-z0-9][a-z0-9._/:-]*$/;
 // Keep aligned with machine/service.js EFFORTS and viewer/app/sessions.js checkEffort.
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const OPTIONAL = { machine: ['submitBaseline', 'submitCheck', 'idleTurnState', 'sandboxWrapTool', 'prepare', 'shellToolsOnly', 'keyedToolsReason', 'keyedToolsByMachine', 'sessionNameEnv', 'promptText', 'retryStartupEnter', 'onTurnEnded', 'loginCwd', 'loginPrompt', 'loginDone', 'codeNeedsPrompt', 'resolveCli', 'redact', 'stepVocabulary', 'bindTranscript', 'spoolWaiting', 'validTranscript', 'disableProjectServers', 'asideNewId', 'asidePrepare', 'asideMessage', 'asideProblem', 'stylePreviewArgv', 'recordLaunch', 'launchPath', 'launchContext', 'failureNote', 'beforeTurnEvent', 'loginResult', 'loginState', 'startupCheck', 'tmpEnv', 'checkPiVersion', 'piVersionStatus', 'checkKimiVersion', 'kimiLaunchPath', 'kimiVersionStatus'], hub: [] };
+const OPTIONAL = { machine: ['submitBaseline', 'submitCheck', 'idleTurnState', 'sandboxWrapTool', 'prepare', 'shellToolsOnly', 'keyedToolsReason', 'keyedToolsByMachine', 'sessionNameEnv', 'promptText', 'retryStartupEnter', 'onTurnEnded', 'loginCwd', 'loginPrompt', 'loginDone', 'codeNeedsPrompt', 'resolveCli', 'redact', 'stepVocabulary', 'bindTranscript', 'spoolWaiting', 'validTranscript', 'disableProjectServers', 'asideNewId', 'asidePrepare', 'asideMessage', 'asideProblem', 'stylePreviewArgv', 'recordLaunch', 'launchPath', 'launchContext', 'failureNote', 'beforeTurnEvent', 'loginResult', 'loginState', 'startupCheck', 'tmpEnv', 'versionObservation', 'checkPiVersion', 'piVersionStatus', 'checkKimiVersion', 'kimiLaunchPath', 'kimiVersionStatus'], hub: [] };
 function validate(manifest, half, mod) {
   const fail = member => { throw new Error(`${manifest.cli}: ${member}`); };
   if (half === 'machine' && ('submitBaseline' in mod || 'submitCheck' in mod) && (typeof mod.submitBaseline !== 'function' || typeof mod.submitCheck !== 'function')) fail('submitBaseline/submitCheck');
@@ -54,7 +54,10 @@ function validateManifest(m) {
   check('shortName',str,false);
   if (m.capabilities.aside) check('asideParentField',str); else if ('asideParentField' in m) throw new Error(`${m.cli}: asideParentField`);
   for (const field of ['asideRequiresFullAccess', 'asideSeedContext']) { if (field in m && (!m.capabilities.aside || !bool(m[field]))) throw new Error(`${m.cli}: ${field}`); }
+  check('login', obj, false);
   check('login.killTarget',v=>['pane','session','name'].includes(v),false);
+  check('login.isolatedNamedCredentials', bool, false);
+  if (m.singleAccount && m.login?.isolatedNamedCredentials) throw new Error(`${m.cli}: login.isolatedNamedCredentials`);
   check('install.lookup',v=>['path','absolute','fallback'].includes(v));
   if (m.install.lookup === 'fallback') check('install.fallbackPath', v => str(v) && v.length > 0);
   check('install.versionArgs',v=>v===null||(arr(v)&&v.every(str)),false);

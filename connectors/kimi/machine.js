@@ -6,17 +6,29 @@ const os = require('node:os');
 const { spawnSync, execFile } = require('node:child_process');
 const c = require('../common');
 const home = dir => path.resolve(dir || c.home('KIMI_CODE_HOME', '.kimi-code'));
-function resolveCli() {
+function inspectCli() {
   const found = spawnSync('sh', ['-c', 'command -v kimi'], { encoding: 'utf8' });
+  if (found.error || found.signal || (found.status !== 0 && found.status !== 1 && found.status !== 127)) {
+    const fallback = path.join(os.homedir(), '.kimi-code/bin/kimi');
+    try { fs.accessSync(fallback, fs.constants.X_OK); return { executable: path.resolve(fallback), missing: false }; }
+    catch { return { executable: null, missing: false }; }
+  }
   const candidate = found.status === 0 ? found.stdout.trim() : path.join(os.homedir(), '.kimi-code/bin/kimi');
-  try { fs.accessSync(candidate, fs.constants.X_OK); return path.resolve(candidate); } catch { return null; }
+  if (!candidate) return { executable: null, missing: false };
+  try {
+    fs.accessSync(candidate, fs.constants.X_OK);
+    return { executable: path.resolve(candidate), missing: false };
+  } catch (error) {
+    return { executable: null, missing: error?.code === 'ENOENT' || error?.code === 'ENOTDIR' };
+  }
 }
-function readConfig(dir) {
+function resolveCli() { return inspectCli().executable; }
+function inspectConfig(dir) {
   let text;
   try { text = fs.readFileSync(path.join(home(dir), 'config.toml'), 'utf8'); }
-  catch (e) { return e.code === 'ENOENT' ? {} : { problem: "Kimi Code's config.toml can't be read" }; }
-  if (text.includes('"""') || text.includes("'''")) return { problem: "Kimi Code's config.toml has multi-line strings wheelchair can't read" };
-  const result = {}; let table = '', depth = 0;
+  catch (e) { return { config: e.code === 'ENOENT' ? {} : { problem: "Kimi Code's config.toml can't be read" }, unrecognized: false }; }
+  if (text.includes('"""') || text.includes("'''")) return { config: { problem: "Kimi Code's config.toml has multi-line strings wheelchair can't read" }, unrecognized: true };
+  const result = {}; let table = '', depth = 0, unrecognized = false;
   // TOML basic strings ("…", with \ escapes) and literal strings ('…', no escapes) hide brackets and #.
   const scan = (raw, onChar) => {
     let quote = '', escaped = false;
@@ -37,27 +49,82 @@ function readConfig(dir) {
   for (const line of text.split(/\r?\n/)) {
     if (depth > 0) { depth += bracketDelta(line); continue; }
     const header = line.match(/^\s*\[([^\[\]]+)\]\s*(?:#.*)?$/);
-    if (header) { table = header[1].trim(); continue; }
-    if (/^\s*\[\[/.test(line)) { table = null; continue; }
-    const kv = line.match(/^\s*([\w-]+)\s*=\s*(.*)$/); if (!kv) continue;
+    if (header) {
+      table = header[1].trim();
+      if (/managed:kimi-code/i.test(table) && table !== 'providers."managed:kimi-code".oauth') unrecognized = true;
+      continue;
+    }
+    if (/^\s*\[\[/.test(line)) {
+      if (/managed:kimi-code/i.test(line)) unrecognized = true;
+      table = null;
+      continue;
+    }
+    const kv = line.match(/^\s*([\w-]+)\s*=\s*(.*)$/);
+    if (!kv) {
+      if (!/^\s*(?:#.*)?$/.test(line) && (table === 'providers."managed:kimi-code".oauth' || /managed:kimi-code/i.test(line))) unrecognized = true;
+      continue;
+    }
     let raw = kv[2];
     scan(kv[2], (char, i) => { if (char === '#') { raw = kv[2].slice(0, i); return false; } });
     const valueDepth = bracketDelta(raw);
-    if (valueDepth > 0) { depth = valueDepth; continue; }
-    let value; try { value = JSON.parse(raw.trim()); } catch { continue; }
+    if (valueDepth > 0) { if (table === 'providers."managed:kimi-code".oauth' && ['key', 'oauth_host'].includes(kv[1])) unrecognized = true; depth = valueDepth; continue; }
+    let value;
+    try { value = JSON.parse(raw.trim()); }
+    catch {
+      if (table === 'providers."managed:kimi-code".oauth' || ['key', 'oauth_host'].includes(kv[1])) unrecognized = true;
+      continue;
+    }
     if (!table && table !== null && kv[1] === 'default_model' && typeof value === 'string') result.default_model = value;
-    if (table === 'providers."managed:kimi-code".oauth' && ['key', 'oauth_host'].includes(kv[1]) && typeof value === 'string') result[kv[1]] = value;
+    if (table === 'providers."managed:kimi-code".oauth' && ['key', 'oauth_host'].includes(kv[1])) {
+      if (typeof value === 'string') result[kv[1]] = value;
+      else unrecognized = true;
+    } else if (!table && ['key', 'oauth_host'].includes(kv[1])) {
+      unrecognized = true;
+    }
   }
-  return result;
+  if (result.key !== undefined && !/^oauth\/[A-Za-z0-9._-]+$/.test(result.key)) unrecognized = true;
+  return { config: result, unrecognized };
 }
+function readConfig(dir) { return inspectConfig(dir).config; }
 function loginStatus(dir) {
-  const isFile = p => { try { return fs.statSync(p).isFile(); } catch { return false; } };
-  const config = readConfig(dir), credentials = path.join(home(dir), 'credentials'); let authenticated = false;
-  if (config.problem) { try { authenticated = fs.readdirSync(credentials).some(f => f.endsWith('.json') && isFile(path.join(credentials, f))); } catch {} }
-  else if (/^oauth\/[A-Za-z0-9._-]+$/.test(config.key || '')) authenticated = isFile(path.join(credentials, `${config.key.slice(6)}.json`));
+  const statFile = p => {
+    try {
+      const isFile = fs.statSync(p).isFile();
+      return { ok: isFile, isFile };
+    } catch (e) {
+      return { ok: e.code === 'ENOENT' || e.code === 'ENOTDIR', isFile: false };
+    }
+  };
+  const { config, unrecognized } = inspectConfig(dir), credentials = path.join(home(dir), 'credentials');
+  let authenticated = false, conclusive = !config.problem && !unrecognized, credentialValid = false;
+  if (config.problem) { try { authenticated = fs.readdirSync(credentials).some(f => f.endsWith('.json') && statFile(path.join(credentials, f)).isFile); } catch {} }
+  else if (/^oauth\/[A-Za-z0-9._-]+$/.test(config.key || '')) {
+    const credPath = path.join(credentials, `${config.key.slice(6)}.json`);
+    const checked = statFile(credPath);
+    authenticated = checked.isFile;
+    if (!checked.ok) conclusive = false;
+    if (authenticated && !unrecognized) {
+      try {
+        const cred = JSON.parse(fs.readFileSync(credPath, 'utf8'));
+        credentialValid = !!cred && typeof cred === 'object' && !Array.isArray(cred) &&
+          typeof cred.access_token === 'string' && cred.access_token.trim().length > 0 &&
+          typeof cred.expires_at === 'number' && Number.isFinite(cred.expires_at);
+      } catch { credentialValid = false; }
+    }
+  }
+  if (!authenticated) {
+    try {
+      const entries = fs.readdirSync(credentials);
+      if (entries.length > 0) conclusive = false;
+    } catch (e) {
+      if (e?.code !== 'ENOENT' && e?.code !== 'ENOTDIR') conclusive = false;
+    }
+  }
   if (config.problem) return { logged_in: false, authenticated, problem: config.problem };
   let global = false; try { global = new URL(config.oauth_host).hostname === 'auth.kimi.ai'; } catch {}
-  return { logged_in: authenticated && global, authenticated, ...(authenticated && !global ? { problem: "signed in to Kimi's China region; log in again" } : {}) };
+  const logged_in = authenticated && global;
+  const login_observation = logged_in && !unrecognized && credentialValid ? 'signed_in' : (!authenticated && !unrecognized && conclusive ? 'signed_out' : undefined);
+  return { logged_in, authenticated, ...(login_observation ? { login_observation } : {}), ...(authenticated && !global ? { problem: "signed in to Kimi's China region; log in again" } : {}) };
 }
 const USAGE_URL = 'https://api.kimi.ai/coding/v1/usages';
 async function usageProbe(dir, { timeout = 10000, url = USAGE_URL } = {}) {
@@ -249,7 +316,7 @@ module.exports = {
   shellToolsOnly() { return true; },
   keyedToolsByMachine() { return true; },
   checkVersion: (service, executable) => module.exports.checkKimiVersion.call(service, executable),
-  versionStatus(service, login) { const executable = resolveCli(); if (!executable) return { installed: false, logged_in: false }; let mtime; try { mtime = fs.statSync(executable).mtimeMs; } catch { return { installed: false, logged_in: false }; } service.checkVersion('kimi'); return module.exports.kimiVersionStatus(service.kimiVersions.get(JSON.stringify([executable, mtime])), login); },
+  versionStatus(service, login) { const { executable, missing } = inspectCli(); if (!executable) return { installed: false, logged_in: false, ...(missing ? { tool_observation: 'missing' } : {}) }; let mtime; try { mtime = fs.statSync(executable).mtimeMs; } catch (error) { return { installed: false, logged_in: false, ...(error?.code === 'ENOENT' || error?.code === 'ENOTDIR' ? { tool_observation: 'missing' } : {}) }; } service.checkVersion('kimi'); return module.exports.kimiVersionStatus(service.kimiVersions.get(JSON.stringify([executable, mtime])), login); },
   launchPath: service => module.exports.kimiLaunchPath.call(service),
   launchContext: async service => ({ kimiExecutable: (await service.launchPath('kimi')).executable }),
   checkKimiVersion(executable = resolveCli()) {
@@ -285,7 +352,8 @@ module.exports = {
     const firstLine = output.split(/\r?\n/, 1)[0].replace(/^(?:kimi-code|kimi code|kimi)(?:\s+|,\s*)/i, '').replace(/^version\s+/i, '');
     const match = (firstLine.split(/\s+/)[0] || '').match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
     const valid = !entry.failed && match && (Number(match[1]) > 2 || Number(match[1]) === 2 && (Number(match[2]) > 6 || Number(match[2]) === 6 && (Number(match[3]) > 3 || Number(match[3]) === 3 && !match[4])));
-    return { installed: true, logged_in: !!valid && login.logged_in, version: output, ...(!valid ? { problem: `Kimi Code 2.6.3 or newer is needed (found ${output})` } : {}) };
+    const tool_observation = !entry.failed && match && firstLine === firstLine.split(/\s+/)[0] && !/[\r\n]/.test(output.trim()) ? (valid ? 'ready' : 'outdated') : undefined;
+    return { installed: true, logged_in: !!valid && login.logged_in, version: output, ...(tool_observation ? { tool_observation } : {}), ...(!valid ? { problem: `Kimi Code 2.6.3 or newer is needed (found ${output})` } : {}) };
   },
   validTranscript: (session, stat, offset) => stat.dev === session.kimi_log_id?.dev && stat.ino === session.kimi_log_id?.ino && stat.size >= offset && !session.end_reason,
   turnPoller: poller.turnPoller, bindTranscript: poller.kimiBinding, spoolWaiting: poller.kimiSpoolWaiting,

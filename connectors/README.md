@@ -63,7 +63,7 @@ any of these is missing or not a function. `command` and `seed` are the ones peo
 | `seed` | `seed(dir, accountId)` | Creating or reusing an account folder; links the tool's instruction file and writes `wheelchair-account.json`. |
 | `loginCommand` | `loginCommand(dir)` returns the argv for the sign-in command; `dir` is the account directory | Starting a login in tmux. May throw "… is not installed". |
 | `parseLogin` | `parseLogin(pane)` returns `{ url, code, wantsCode }` or `null` | Each poll of a login pane, to find the sign-in link or code. |
-| `loginStatus` | `loginStatus(dir)` returns `{ logged_in }` | Status checks of an account and after a login finishes. |
+| `loginStatus` | `loginStatus(dir)` returns `{ logged_in, login_observation? }` | Status checks of an account and after a login finishes. `login_observation` is `"signed_in"` or `"signed_out"`, omitted when unknown. |
 
 Plus exactly one turn-end member: `hookEvent` or `turnPoller` (see "How a turn ends").
 
@@ -92,6 +92,7 @@ These are called only when present; they need no flag in the manifest.
 | `loginResult` | `loginResult(record)` | A login outcome known without reading the pane. |
 | `loginState` | `loginState(record, pane, captured, { liveTmux, account, kill })` | Replace the generic login state logic (Kimi and Pi). |
 | `tmpEnv` | `tmpEnv(dir)` returns an object of extra environment variables | Add tool-specific temp environment variables alongside `TMPDIR` for a managed session temp directory; Claude returns `{ CLAUDE_CODE_TMPDIR: path.join(dir, 'claude-tmp') }`. |
+| `versionObservation` | `versionObservation(result)` returns `'ready' \| null` | Recognizes a completed `--version` result (`{ status, stdout, stderr }`) for tools without `versionCheck`. |
 | `codeNeedsPrompt` | boolean | A login code is typed after checking the pane for the prompt (Pi). |
 | `resolveCli` | `resolveCli()` returns an executable path or `null` | Find the executable; the service refuses to start sign-in when it is missing. Session launch is gated by `versionCheck`. |
 | `redact` | `redact(value)` | The tool's own redaction of transcript lines, events and aside output (Pi). The shared output scrub in `common.js` applies to every tool regardless. |
@@ -297,6 +298,7 @@ general fallback.
 | `asideSeedContext` | boolean, default false | Seeds fresh asides with main-thread context; allowed only with the `aside` capability. |
 | `hook.payload`, `hook.sessionFromEnv` | see "How a turn ends" | |
 | `login.killTarget` | `pane`, `session` or `name` | What the service kills to end a login. |
+| `login.isolatedNamedCredentials` | boolean | Whether managed named account folders isolate credentials for that connector; forbidden when `singleAccount` is true. |
 | `recoverRank` | number | Match order for the `recover` capability. Required (a number) when `capabilities.recover` is true, because the restart-recovery sort in `machine/service.js` uses it; otherwise optional (a number or `null`). |
 | `recoverFallback` | boolean | The tool new adopted panes fall back to. |
 | `usage.showWarning`, `usage.probeWhileLive`, `usage.tryEveryMachine`, `usage.defaultProblem` | boolean | How the hub treats usage for the tool. |

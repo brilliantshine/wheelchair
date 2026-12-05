@@ -2,6 +2,9 @@
   "tools": [
     {
       "stylePreview": true,
+      "login": {
+        "isolatedNamedCredentials": true
+      },
       "cli": "claude",
       "provider": "claude",
       "label": "Claude",
@@ -189,6 +192,9 @@
       "recoverFallback": true
     },
     {
+      "login": {
+        "isolatedNamedCredentials": true
+      },
       "cli": "codex",
       "provider": "gpt",
       "label": "GPT",
@@ -506,7 +512,8 @@
         "defaultProblem": true
       },
       "login": {
-        "killTarget": "session"
+        "killTarget": "session",
+        "isolatedNamedCredentials": true
       },
       "cli": "kimi",
       "provider": "kimi",
@@ -630,7 +637,8 @@
         "showWarning": true
       },
       "login": {
-        "killTarget": "pane"
+        "killTarget": "pane",
+        "isolatedNamedCredentials": true
       },
       "cli": "pi",
       "provider": "openrouter",

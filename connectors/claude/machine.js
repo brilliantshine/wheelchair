@@ -118,6 +118,17 @@ module.exports = {
     return events.length ? events : null;
   },
   usageFrom(raw) { if (!raw?.rate_limits) return null; const window = w => w && typeof w.used_percentage === 'number' ? { used: w.used_percentage, resets_at: c.iso(w.resets_at) } : null; const five_hour = window(raw.rate_limits.five_hour), week = window(raw.rate_limits.seven_day); return five_hour || week ? { at: new Date().toISOString(), five_hour, week } : null; },
-  loginStatus(dir) { return c.status('claude', ['auth', 'status'], loginEnv(dir), out => JSON.parse(out).loggedIn === true); },
+  versionObservation(r) {
+    return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)? \(Claude Code\)$/.test((r?.stdout || '').trim()) ? 'ready' : null;
+  },
+  loginStatus(dir) {
+    return c.status('claude', ['auth', 'status'], loginEnv(dir), (out, r) => {
+      const data = JSON.parse(out);
+      if (typeof data?.loggedIn !== 'boolean') return { logged_in: false };
+      if (r.status === 0 && data.loggedIn) return { logged_in: true, login_observation: 'signed_in' };
+      if ((r.status === 0 || r.status === 1) && data.loggedIn === false) return { logged_in: false, login_observation: 'signed_out' };
+      return { logged_in: false };
+    });
+  },
   seed(dir, id) { c.seed(dir, usual(), 'CLAUDE.md', 'claude', id); },
 };

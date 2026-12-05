@@ -13,13 +13,22 @@ function redactEvent(value) {
   if (value && Object.getPrototypeOf(value) === Object.prototype) return Object.fromEntries(Object.entries(value).map(([key, item]) => [redact(key), redactEvent(item)]));
   return value;
 }
-function resolveCli() { const result = spawnSync('sh', ['-c', 'command -v pi'], { encoding: 'utf8' }); return result.status === 0 ? result.stdout.trim() || null : null; }
+function inspectCli() {
+  const result = spawnSync('sh', ['-c', 'command -v pi'], { encoding: 'utf8' });
+  if (result.error || result.signal) return { executable: null, missing: false };
+  if (result.status === 0) {
+    const executable = result.stdout.trim() || null;
+    return { executable, missing: false };
+  }
+  return { executable: null, missing: result.status === 1 || result.status === 127 };
+}
+function resolveCli() { return inspectCli().executable; }
 const lastAside = text => text.split('\n').map(x => x.trim()).filter(Boolean).pop();
 module.exports = {
   shellToolsOnly() { return true; },
   keyedToolsByMachine() { return true; },
   checkVersion: (service, executable) => module.exports.checkPiVersion.call(service, executable),
-  versionStatus(service, login) { const executable = resolveCli(); if (!executable) return { installed: false, logged_in: false }; let mtime; try { mtime = fs.statSync(executable).mtimeMs; } catch { return { installed: false, logged_in: false }; } service.checkVersion('pi', executable); return module.exports.piVersionStatus(service.piVersions.get(JSON.stringify([executable, mtime]))?.version || null, login); },
+  versionStatus(service, login) { const { executable, missing } = inspectCli(); if (!executable) return { installed: false, logged_in: false, ...(missing ? { tool_observation: 'missing' } : {}) }; let mtime; try { mtime = fs.statSync(executable).mtimeMs; } catch (error) { return { installed: false, logged_in: false, ...(error?.code === 'ENOENT' || error?.code === 'ENOTDIR' ? { tool_observation: 'missing' } : {}) }; } service.checkVersion('pi', executable); return module.exports.piVersionStatus(service.piVersions.get(JSON.stringify([executable, mtime]))?.version || null, login); },
   async beforeTurnEvent(service, session, event) {
     if (['turn-ended', 'turn-failed'].includes(event.type)) {
       try { session.source_transcript ||= await module.exports.findTranscript(session, session.account_dir); if (session.source_transcript) await service.copyTranscript(session, session.source_transcript); } catch (error) { service.log(error); }
@@ -60,7 +69,7 @@ module.exports = {
     const [major, minor, patch] = match.slice(1).map(Number);
     const old = major < 1 || major === 1 && (minor < 5 || minor === 5 && patch < 2);
     const newer = major > 1 || major === 1 && minor > 5;
-    return { installed: true, logged_in: !old && login.logged_in, version, ...(old ? { problem: `Pi 1.5.2 or newer is needed (found ${version})` } : newer ? { warning: `Pi ${version} is newer than the version wheelchair was tested with (1.5.2). If OpenRouter agents fail, this may be why.` } : {}) };
+    return { installed: true, logged_in: !old && login.logged_in, version, tool_observation: old ? 'outdated' : 'ready', ...(old ? { problem: `Pi 1.5.2 or newer is needed (found ${version})` } : newer ? { warning: `Pi ${version} is newer than the version wheelchair was tested with (1.5.2). If OpenRouter agents fail, this may be why.` } : {}) };
   },
   recognizePane: text => text.includes('escape interrupt') && text.includes('ctrl+c/ctrl+d clear/exit') || /openrouter\/\S+\s*•\s*\S+/.test(text),
   restartLossReason: () => 'Lost track of this Pi session after a machine restart; restart it',
@@ -126,8 +135,17 @@ module.exports = {
   },
   seed(dir, id) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(dir, 'wheelchair-account.json'), JSON.stringify({ id, cli: 'pi' }) + '\n', { mode: 0o600 }); }, prepare() {},
   loginStatus(dir) {
-    try { const auth = JSON.parse(fs.readFileSync(path.join(home(dir), 'auth.json'), 'utf8')); const logged_in = !!auth && Object.hasOwn(auth, 'openrouter'); return { logged_in, authenticated: logged_in }; }
-    catch (error) { return { logged_in: false, authenticated: false, ...(error.code !== 'ENOENT' ? { problem: "Pi's auth.json can't be read" } : {}) }; }
+    try {
+      const auth = JSON.parse(fs.readFileSync(path.join(home(dir), 'auth.json'), 'utf8'));
+      if (!auth || typeof auth !== 'object' || Array.isArray(auth)) return { logged_in: false, authenticated: false };
+      const logged_in = Object.hasOwn(auth, 'openrouter');
+      const entry = auth.openrouter;
+      const valid = entry && typeof entry === 'object' && !Array.isArray(entry) && typeof entry.key === 'string' && entry.key.trim().length > 0;
+      const login_observation = !logged_in ? 'signed_out' : (valid ? 'signed_in' : undefined);
+      return { logged_in, authenticated: logged_in, ...(login_observation ? { login_observation } : {}) };
+    } catch (error) {
+      return { logged_in: false, authenticated: false, ...(error.code === 'ENOENT' ? { login_observation: 'signed_out' } : { problem: "Pi's auth.json can't be read" }) };
+    }
   },
   command(input, session, worktree, context) {
     const extensionPath = path.join(context.stateDir, 'settings', `${session.name}-pi.js`);

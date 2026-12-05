@@ -1,5 +1,6 @@
 'use strict';
 module.exports = {
+  "login": { "isolatedNamedCredentials": true },
   "cli": "codex",
   "provider": "gpt",
   "label": "GPT",
