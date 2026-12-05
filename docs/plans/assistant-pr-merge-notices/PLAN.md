@@ -106,6 +106,8 @@ None.
 
 ### Round 3 — 2026-12-05
 
+**Lanes** GPT gpt-6.2-sol (intent), GPT gpt-6.2-sol (mechanics). Cross-family: no.
+
 **Changed since Round 2** Legacy Done identity without a card ID, late auto-merge Checks, explicit missing-head regression coverage, replacement Done evidence for earlier notices, and short earlier PR references.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
