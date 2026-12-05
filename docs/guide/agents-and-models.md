@@ -16,9 +16,15 @@ Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:5`, `co
 
 ### What happens when an account reaches its usage limit?
 
-The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching: the app can move a running session to another available Claude account.
+The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching: the app can move a running session to another available Claude account, unless that role is held back by the **Keep for leads (%)** reserve. If no switch happens, the original account stays in place and automatically receives `Continue.` when its limit expires.
 
-Source: `viewer/app/balancer.js:109`, `viewer/app/balancer.js:149`, `viewer/app/sessions.js:824`, `connectors/registry.json:21`, `viewer/app/balancer.js:137`
+Source: `viewer/app/balancer.js:52-53`, `viewer/app/balancer.js:59`, `viewer/app/balancer.js:109`, `viewer/app/balancer.js:137`, `viewer/app/balancer.js:149`, `viewer/app/sessions.js:824-825`, `viewer/app/sessions.js:844`, `viewer/app/sessions.js:1209-1211`, `connectors/registry.json:21`
+
+### How do observed usage, the weekly forecast and actual limits differ?
+
+**Observed usage** is the freshest weekly percentage reported by the provider, shown on account cards, provider bars and the per-account table. **The weekly forecast** estimates whether a provider will run out before its next refill based on sustained pace over recent hours; a short burst of activity raises observed usage immediately without triggering a run-out warning on its own, because the forecast requires sustained consumption across separate intervals. **Actual limits** are the provider's hard limits and **Leave for you (%)** thresholds, which skip an account for placement or switching regardless of whether a forecast warning is shown.
+
+Source: `viewer/pages/settings.js:2397`, `viewer/pages/settings.js:2403`, `viewer/pages/settings.js:2683`, `viewer/pages/settings.js:2720`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:145-162`, `viewer/app/usage.js:198-210`, `viewer/app/usage.js:46-49`
 
 ### How are models chosen?
 
