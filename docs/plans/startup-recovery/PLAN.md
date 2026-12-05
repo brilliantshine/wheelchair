@@ -217,7 +217,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Connector login and tool observations, slot inventory | connectors/, machine status, machine API and tests | Standard / gemini-4-hydrogen | wc-9979df47138b-worker | Spec machine Node suites and connector contract | in_progress |
+| T1 | Connector login and tool observations, slot inventory | connectors/, machine status, machine API and tests | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-6 | Spec machine Node suites and connector contract | in_progress |
 | T2 | Lead eligibility and diagnosis from machine evidence (tricky) | viewer/app/balancer.js, viewer/app/usage.js, app-usage and selection fixtures | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-3 | Spec selection, usage and switch Node suites | done |
 | T3 | Persist and reconcile sign-in requests and notices (tricky) | Hub session transitions, restart cleanup, notices, public projection and lifecycle Node tests | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-4 | Spec hub lifecycle Node suites | in_progress |
 | T4 | Match the request in Accounts and show the thread waiting line | Settings account labels, thread and Settings pages, browser specs | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-2 | Spec Settings and Threads browser suites | in_progress |
@@ -240,3 +240,6 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 - 2026-12-05 — Choice: T2, observation cache: duplicate account observations are unknown; observed rows may omit the provider when their CLI identifies it, and empty diagnoses are omitted from the selector response.
 - 2026-12-05 — T2 accepted (band: self): reconciled the diff with the Spec and report, and reran 138 viewer tests successfully. T1 integration covers the production manifest flag.
 - 2026-12-05 — T5 accepted (band: scout): checked the API and guide changes and independently verified 123 local guide links. Integrated source lines and the final lifecycle wording are checked after code lands.
+
+- 2026-12-05 — Redispatched T1 on its existing branch after bigger-scout review found successful malformed tool output accepted as ready, ambiguous login evidence, and an Antigravity legacy login interpretation change. The revised brief requires complete recognized observations and compatible legacy behavior.
+- 2026-12-05 — Choice: T2, inventory validation: reject an asserted complete inventory with any invalid slot name. A targeted cache test checks this boundary.

@@ -102,7 +102,7 @@ async function machineAccounts(hub) {
           return [m.cli, obs === 'ready' || obs === 'missing' || obs === 'outdated' ? obs : 'unknown'];
         }));
         const rawInv = status.account_inventory;
-        const accountInventory = rawInv && typeof rawInv === 'object' && !Array.isArray(rawInv) && rawInv.complete === true && Array.isArray(rawInv.slots) && rawInv.slots.every((s) => typeof s === 'string' && s.length > 0)
+        const accountInventory = rawInv && typeof rawInv === 'object' && !Array.isArray(rawInv) && rawInv.complete === true && Array.isArray(rawInv.slots) && rawInv.slots.every((s) => typeof s === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(s))
           ? { complete: true, slots: [...rawInv.slots] }
           : { complete: false, slots: [] };
         const checked = connectors.list().filter(m => m.capabilities.versionCheck);

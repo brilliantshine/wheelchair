@@ -567,4 +567,8 @@ test('machineAccounts caches validated observations separately from scheduler bo
   assert.deepEqual(result.down.loginObservations, {});
   assert.deepEqual(result.down.toolObservations, {});
   assert.deepEqual(result.down.accountInventory, { complete: false, slots: [] });
+
+  statuses.primary.account_inventory.slots = ['invalid slot'];
+  usage.clearCache(hub);
+  assert.deepEqual((await usage.machineAccounts(hub)).primary.accountInventory, { complete: false, slots: [] });
 });
