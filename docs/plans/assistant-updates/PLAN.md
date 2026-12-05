@@ -132,7 +132,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 
 ### Round 3 — 2026-12-04
 
-**Lanes** Intent and mechanics, with provider details recorded after launch.
+**Lanes** Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family review unavailable.
 
 **Changed since Round 2** Completion identity and package dependency checks, stopping a package, startup wait notices, project lead lookup for archived projects and legacy-prompt detection, opt-out ordering at dispatch, consultation privacy and targeted checks.
 
