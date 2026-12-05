@@ -367,7 +367,7 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 
 ### Round 16 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent and mechanics (GPT, gpt-6.2-sol). Cross-family: no. Both requests landed on GPT.
 
 **Changed since Round 15:** Preserve individual committed receipts, release machine locks during hub calls, resume a real-hook reservation under its stable bridge ID, and confirm the final step events were accepted before proposing recovery. Scope unchanged.
 
