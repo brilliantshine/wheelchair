@@ -863,12 +863,7 @@ function applyCurrentMergeEffects(current, selected) {
 
 function applyMergeObservations(current, canonical, selected, observations) {
   let changed = false, callback = false;
-  // Only complete, matching terminal proof can supersede a fresh observation.
-  const observedFor = snapshot => {
-    const saved = completion.evidence(current, snapshot);
-    const proof = saved?.merged && completion.sameSnapshot(saved.snapshot, snapshot) && completion.match(snapshot, saved.observations).merged ? saved.observations : [];
-    return observations.filter(o => !proof.some(p => p.pr_url === o.pr_url)).concat(proof);
-  };
+  const observedFor = snapshot => completion.scopedObservations(current, snapshot, observations);
   // Include snapshots queued while the GitHub requests were in flight.
   for (const earlier of [...completion.pending(current)]) {
     const seen = observedFor(earlier);
@@ -890,7 +885,8 @@ function applyMergeObservations(current, canonical, selected, observations) {
     if (result.allRawMerged) {
       current._completion_pr_reports ||= {};
       if (current.merge_noticed_url) current._completion_pr_reports[current.merge_noticed_url] = true;
-      callback = !current._completion_pr_reports[primary];
+      const historicalRaw = current.cards.some(c => c.kind === 'merged' && c.system && !c.retracted_at && !c.replaced && c.pr_url === primary);
+      callback = !current._completion_pr_reports[primary] && !historicalRaw;
       current._completion_pr_reports[primary] = true;
       current.merge_noticed_url = primary;
       current.merge_noticed_at = new Date().toISOString();

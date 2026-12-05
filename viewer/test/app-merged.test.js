@@ -349,3 +349,32 @@ test('saved gate proof updates multi-repo display and preserves a single member 
     assert.deepEqual(saved.cards.find(c => c.kind === 'merged').prs, prs);
   } finally { f.restore(); }
 });
+
+
+test('stage-less import remains a fallback behind a malformed Done', async () => {
+  const f = await fixture(`printf '{"state":"MERGED"}'`);
+  try {
+    const t = record('legacy-import', [{ kind: 'done', pr_url: '', at: '2026-01-03T00:00:00Z' }]);
+    t.imported = { at: '2026-01-01T00:00:00Z', pr_url: url };
+    await f.hub.save(t); await f.hub.pollMerged(); await f.hub.pollMerged();
+    const saved = await f.hub.thread(t.id);
+    assert.equal(saved.merge_noticed_url, url);
+    assert.equal(saved.cards.filter(c => c.kind === 'merged').length, 1);
+    assert.equal(saved._completion_evidence, undefined);
+  } finally { f.restore(); }
+});
+
+test('historical system merged primary suppresses raw callback despite a newer marker', async () => {
+  const f = await fixture(`printf '{"state":"MERGED"}'`);
+  const packages = require('../app/packages'); const original = packages.memberEvent; let callbacks = 0;
+  packages.memberEvent = async () => { callbacks++; };
+  try {
+    const t = record('historical-callback', [{ kind: 'merged', system: true, pr_url: url, at: '2026-01-01T00:00:00Z' }, { ...done(url), at: '2026-01-02T00:00:00Z' }]);
+    t.merge_noticed_url = 'https://github.com/owner/repo/pull/2';
+    await f.hub.save(t); await f.hub.pollMerged();
+    const saved = await f.hub.thread(t.id);
+    assert.equal(callbacks, 0);
+    assert.equal(saved.merge_noticed_url, url);
+    assert.equal(saved.cards.filter(c => c.kind === 'merged').length, 2);
+  } finally { packages.memberEvent = original; f.restore(); }
+});
