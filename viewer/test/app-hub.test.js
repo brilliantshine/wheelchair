@@ -1592,6 +1592,7 @@ test('unreachable sessions are public and marked unreachable', async () => {
 test('a kept rebase makes a need and leaves the thread open', async () => {
   await withContext(async (context) => {
     const made = await thread(context);
+    await require('../app/settings.js').update(new Hub({ stateDir: context.state }), s => { s.assistant = 'on'; });
     context.machine.archiveKept = [{ worktree: '/tmp/wc-rebase', reason: 'rebase in progress' }];
     const result = await api(context, `/threads/${made.id}/archive`, { method: 'POST', body: {} });
     assert.equal(result.status, 200);
@@ -1599,6 +1600,7 @@ test('a kept rebase makes a need and leaves the thread open', async () => {
     assert.equal(stored.archived, false);
     const need = stored.cards.find((card) => card.title === 'Rebase needs attention');
     assert.match(need.body, /finish or abort the rebase in \/tmp\/wc-rebase/);
+    assert.deepEqual(stored._assistant_notices.map(n => n.text), ['Rebase needs attention']);
   });
 });
 
@@ -2774,10 +2776,16 @@ test('replayed machine needs retain one annotated card and quiet escalation is a
   await withContext(async context => {
     const made = await thread(context);
     const lead = made.sessions[0];
+    const hub = new Hub({ stateDir: context.state });
+    await require('../app/settings.js').update(hub, s => { s.assistant = 'on'; });
+    await card(context, made.id, lead.name, { kind: 'needs', title: 'Ordinary need', body: 'Please help' });
     const payload = { delivery_id: 'needs-replay', notification_type: 'permission_prompt' };
     await event(context, made.id, lead.name, 'prompt', payload);
+    await event(context, made.id, lead.name, 'stuck', { note: 'startup' });
+    const history = (await hub.thread(made.id))._assistant_notices;
+    assert.deepEqual(history.map(n => n.text), ['Ordinary need', 'Permission needed', 'Session stuck at startup']);
     await event(context, made.id, lead.name, 'prompt', payload);
-    const hub = new Hub({ stateDir: context.state });
+    assert.deepEqual((await hub.thread(made.id))._assistant_notices, history);
     let stored = await hub.thread(made.id);
     assert.equal(stored.cards.filter(c => c.reason === 'permission_prompt').length, 1);
     stored.sessions.push({ name: 'quiet-worker', role: 'worker', live: true, started_by: 'missing', owes_reply: true, queue: [], quiet_stage: 2 });
@@ -2785,5 +2793,6 @@ test('replayed machine needs retain one annotated card and quiet escalation is a
     await require('../app/quiet.js').checkQuiet(hub);
     stored = await hub.thread(made.id);
     assert.equal(stored.cards.find(c => c.title === 'An agent stopped without reporting').reason, 'quiet_agent');
+    assert.deepEqual(stored._assistant_notices.map(n => n.text), ['Ordinary need', 'Permission needed', 'Session stuck at startup', 'Agent needs attention']);
   });
 });

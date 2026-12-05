@@ -32,6 +32,7 @@ test('roadmap confirmation by label gates opening and stop prevents further open
   const ctx = await setup();
   try {
     const t = await thread(ctx, { message: 'Package' }), lead = t.sessions[0].name;
+    await require('../app/settings.js').update(new Hub({ stateDir: ctx.state }), s => { s.assistant = 'on'; });
     const offer = await card(ctx, t.id, lead, { kind: 'offer', summary: 'Parts', package: true });
     await api(ctx, `/threads/${t.id}/cards/${offer.body.id}/press`, { method: 'POST', body: { action: 'picked', value: 'take it on as a package' } });
     const command = (action, extra = {}) => api(ctx, '/machine/package', { method: 'POST', secret: ctx.machine.secret, body: { calling_session: lead, action, ...extra } });
@@ -41,6 +42,7 @@ test('roadmap confirmation by label gates opening and stop prevents further open
     assert.equal((await command('open', { item: 'a' })).status, 422);
     const question = await card(ctx, t.id, lead, { kind: 'question', fits: 'Roadmap', question: 'Start?', options: [{ id: 'confirm', label: 'Start', consequence: 'Opens' }, { id: 'change', label: 'Change', consequence: 'Revise' }], leaning: 'confirm', why: 'Ready', roadmap_rev: 1 });
     assert.equal(question.status, 202);
+    assert.deepEqual((await new Hub({ stateDir: ctx.state }).thread(t.id))._assistant_notices.map(n => n.text), ['Start?']);
     await api(ctx, `/threads/${t.id}/cards/${question.body.id}/press`, { method: 'POST', body: { action: 'picked', value: 'Start' } });
     const opened = await command('open', { item: 'a' });
     assert.equal(opened.status, 200);
@@ -405,12 +407,16 @@ test('21 package_done requires finish, rejects duplicates and accepts abandonmen
   const ctx = await setup();
   try {
     const h = await editor(ctx), t = await coordinator(ctx, h), lead = t.sessions[0].name;
+    await require('../app/settings.js').update(h, s => { s.assistant = 'on'; });
+    const before = (await h.thread(t.id))._assistant_notices;
     const post = extra => card(ctx, t.id, lead, { kind: 'package_done', title: 'Finished', shipped: ['A'], ...extra });
     let result = await post({}); assert.equal(result.status, 422); assert.equal(result.body.detail, 'this package is not finished');
     await edit(h, t.id, r => { r.package.finished_at = '2020-01-01T00:00:00Z'; });
     result = await post({ abandoned: true }); assert.equal(result.status, 202, JSON.stringify(result.body));
     result = await post({}); assert.equal(result.status, 422); assert.equal(result.body.detail, 'already posted');
-    assert.equal((await h.thread(t.id)).cards.find(c => c.kind === 'package_done').abandoned, true);
+    const saved = await h.thread(t.id);
+    assert.equal(saved.cards.find(c => c.kind === 'package_done').abandoned, true);
+    assert.deepEqual(saved._assistant_notices, before);
   } finally { await close(ctx); }
 });
 
