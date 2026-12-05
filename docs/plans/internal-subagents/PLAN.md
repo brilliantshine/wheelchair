@@ -1,6 +1,6 @@
 ---
 slug: internal-subagents
-status: planning
+status: ready-for-review
 created: 2026-12-05
 ---
 
@@ -10,18 +10,15 @@ created: 2026-12-05
 
 ## Open Questions
 
-### Agree the mockups
-
-- **Context** — The Agents tree needs to show internal subagents beneath the session that started them.
-- **Outcome** — Collin approved the layout with one copy change. Update the role label in both drafts to **Internal** before recording the agreed files.
+None.
 
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| 1 | Claude documents [subagent start and stop hooks](https://code.claude.com/docs/en/hooks#subagentstart) with a shared agent ID | Confirm usable start/stop evidence and how resumption, interruptions and hook delivery affect the display | Yes | Open |
-| 2 | Codex 0.172.0 persists [some legacy activity events](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/rollout/src/policy.rs#L1036-L1061) and exposes [agent identity on spawn](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/tools/handlers/multi_agents/spawn.rs#L1102-L1166) plus [per-agent status in wait results](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/tools/handlers/multi_agents/wait.rs#L1389-L1416) | Check whether the [dedicated Codex start and stop hooks](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/lib.rs#L500-L534) are usable through Wheelchair's launch path. Compare with the saved-log evidence for older installations | Yes | Open |
-| 3 | Installed Kimi Code 2.9.0 documents [one wire log per agent](https://github.com/MoonshotAI/kimi-code/blob/main/docs/en/guides/sessions.md#session-storage) and [background task lifecycle records](https://github.com/MoonshotAI/kimi-code/blob/main/docs/en/customization/agents.md#storage-location-in-the-session-directory) | Check which fields in the installed wire format identify a child’s own start and terminal state. The current binding and turn parser read only the main agent. See `connectors/kimi/machine.js:128-149,232`. | No | Open |
+| 1 | Claude documents subagent hooks with a shared agent ID | Separate a child run from the parent turn | Yes | Use the dedicated hooks. Preserve unknown status when child evidence is missing. |
+| 2 | Codex can expose child identity and status from different sources | Find usable evidence across Codex modes without changing hook trust | Yes | Three local Wheelchair child rollouts contained explicit parent IDs and child turn records. Use those records. |
+| 3 | Kimi's main wire reader skips non-main agents | Check for a supported child log location and turn markers | No | Kimi documents one wire log per agent. Reuse the bound session directory and recognize the existing compatible turn markers in child logs. |
 
 ## Decision Log
 
@@ -29,17 +26,47 @@ created: 2026-12-05
 |---|----------|-----------|--------|
 | 1 | Use Thorough planning | Collin selected Thorough. | user |
 | 2 | Confirmed IDEA.md | Collin agreed to show terminal-less internal subagents in the Agents tree with status where available. | user |
-| 3 | Label the role **Internal** | Collin wrote: “just label it "internal". but looks good otherwise” | user |
+| 3 | Label the role **Internal** | Collin wrote “just label it "internal". but looks good otherwise” | user |
+| 4 | Use the revised desktop and phone mockups | Collin approved the layout with the label change. The v2 files below incorporate it. | user |
+| 5 | Use observed child lifecycles for Claude, Codex and Kimi | Their hooks or local records give the app a way to identify children. Use a conservative fallback if the child’s status is missing. | defaulted |
+| 6 | Keep children attached to the Wheelchair session that observed them | A retry or replacement session cannot claim old work. Display the latest run when a provider reuses a child ID. | defaulted |
+| 7 | Show children directly under their owning Wheelchair session, and omit them from finished review decks | The approved display shows one level. Internals have no Wheelchair review rounds or controls. | defaulted |
 
 ## Spec
 
-### Behavior
+### S1. Read provider evidence
 
-Show internal subagents under the Wheelchair session where they were observed. Use **Internal** as the role label on their tiles and in the details panel. The screen needs to distinguish a subagent’s own lifecycle from the parent’s request to create it. Missing evidence must leave the child’s current status uncertain. A successful spawn tool result proves that a child was created. A parent turn ending does not establish what the child did. On the local Codex 0.172.0 install, `codex features list` reports the legacy multi-agent feature enabled and the v2 feature disabled. Per-thread and per-machine configurations may differ.
+- Handle native child activity for Wheelchair-managed Claude Code, Codex and Kimi Code sessions. Register no new provider integration for Antigravity or Pi. OpenRouter sessions using the Codex connector follow that connector's coverage. Existing tool activity, chat, usage, managed session discovery and terminal access keep their behavior.
+- Claude Code uses the existing per-session hook settings and authenticated bridge for `SubagentStart` and `SubagentStop`. Use `agent_id` and the short `agent_type`. Start means working and an observed stop means finished responding. Reuse the entry on a later start. Ignore stops without an observed start after accounting for out-of-order delivery. Do not consume prompt or transcript text. [Claude Code hooks](https://code.claude.com/docs/en/hooks#subagentstart)
+- Codex uses durable child rollouts under the bound parent's Codex account, including for an already running parent if binding and files are available. Confirm first-record session metadata identifies a child and its direct parent via `source.subagent.thread_spawn.parent_thread_id` matching the managed session's bound Codex thread ID. A top-level ID can be used only when the metadata also explicitly identifies a spawned subagent. Require path containment and declared identity. Allow the structured nickname or role as the title. Use the child’s own `task_started` and `task_complete` or `turn_aborted` records for its current run. Prefer child turn state to a parent's tool call. Both legacy and v2 model modes can use matching child rollouts. Do not turn on unrelated hooks or change Codex hook trust. If the child format is unrecognized, skip it safely. For files with recognised child metadata and absent or unrecognized lifecycle evidence, surface the child with unknown status. [Codex rollout policy](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/rollout/src/policy.rs) · [Codex lifecycle hook schemas](https://github.com/openai/codex/tree/rust-v0.172.0/codex-rs/hooks/schema/generated)
+- Kimi uses the already-bound compatible main wire log's session directory. Inspect sibling child `agents/<id>/wire.jsonl` files in that directory with the same protocol compatibility rule. Require matching non-main `agentId` on child turn rows. Use that child’s `turn.prompt` and `turn.ended`, keyed by `turnId`. Ignore unknown reasons for end-state purposes. If a peer log is unreadable, unrelated or incompatible, skip only that file. Pick a short role or title only from an unambiguous structured field. Use a generic title if a provider supplies none. Use the existing connector's supported wire fixture to mirror the turn fields, and add synthetic child fixtures based on the actual supported lifecycle shape. [Kimi session storage](https://github.com/MoonshotAI/kimi-code/blob/main/docs/en/guides/sessions.md#session-storage)
+- Watch these files during the ordinary machine polling cadence, including after the parent turn ends while the session still runs. Reuse the managed parent’s existing account and transcript binding. Use bounded directory reads and byte reads, reuse results across polls, and only parse complete rows. Recover progress from persisted state or a bounded replay after a restart, with tests for state already recorded in the hub. Associate a child with one managed session. Ignore unrelated account logs and symlinks that leave the bound root. Do not promote ordinary helper tool calls, tool failures, asides, or agents belonging to another Wheelchair session into this tree.
+
+### S2. Track state through the machine and hub
+
+- Use the existing authenticated machine event route and durable delivery. Persist only a child identity, optional short display label, first observed timestamp, latest evidence timestamp and state on the owning hub session. Strip raw provider IDs and child records from ordinary session APIs. Project an opaque, stable key into the Agents view for selection. Validate provider event payloads and ignore invalid or stale updates without poisoning delivery. Make a repeat event idempotent. Tie-break equal timestamps with terminal state taking precedence for the same run. A later run with the same identity can return to Working. Terminal evidence arriving before a delayed start for its run must win.
+- Use three public states: Working after an explicit child start, Finished after its own observed run ends (including a provider-reported failure or cancellation), and No status reported when existence is known but its current lifecycle state cannot be determined. Do not equate Finished with success. A parent turn ending leaves the child’s state alone. If a parent session exits for good, keep the child’s last observed terminal state and surface an unfinished child as No status reported. After daemon restart, keep recorded children and resume evidence where the parent can be followed. Where tracking is lost, do not assert that an unfinished child is still Working. Keep children tied to their original parent when a new Wheelchair session replaces it. Existing rules for whether that parent appears in the tree also apply to its children.
+- Keep at most 30 most-recent nonworking children per managed session, ordered by the latest evidence time with a stable key to break ties. Keep working children separate and bounded to at most 50 of the most recent starts, so finished children do not displace them. A later genuine child state transition may make the child visible again. Preserve the current UI order by first observed time among siblings. Use the app’s existing authenticated tree endpoint, enqueueing and mutation serialization. Never include child prompts, results, transcript paths, raw logs, account identifiers, session tokens, text from tool payloads, or any command or terminal affordance.
+
+### S3. Show the approved Agents tree and details
+
+- Add a distinct internal node kind scoped to the Agents view. It uses its own selection key and carries no managed session `name`. On desktop and phone put the child tiles in the same children row or list as managed children. Show **Internal** as the role, a short display title and the status. Keep the layout and status treatment from the approved drafts.
+- Clicking or tapping a tile opens the usual details area with its visibility-only information and the explanation that there is no terminal. It never initiates a pane, brief, key, terminal-open, Compact or Stop request. Render display labels as text. Existing managed tiles and asides retain their actions and navigation.
+- Include internal children in the header's total, and in Working or Finished counts when those states apply. A child with No status reported contributes only to the total. Use the existing Show/Hide finished agents switch for finished internals, and keep the existing selected-item visibility rule. An internal child never changes managed-session status, waiting-on paths, review decks, thread completion or machine reachability.
+- Update the matching user guide page and index, plus the relevant machine and viewer API documentation. The guide names provider coverage and explains how to find the tree and interpret the three statuses.
 
 ### Mockups
 
-Pending agreement.
+| File | Screen and state | Size |
+|------|------------------|------|
+| `artifacts/mockup-agents-desktop-v2.html` | Agents tree, working Internal selected, all status examples visible | 1280 × 800 |
+| `artifacts/mockup-agents-phone-v2.html` | Phone Agents list, all status examples visible | 390 × 844 |
+
+### Validation
+
+- Capture or replay sanitized evidence for each supported connector through the ordinary machine entry point. Test overlapping children, reused IDs, parent turn ending before a child, unrelated account evidence, partial rows, unknown formats, restart or replay, and status where evidence is missing. Test with `node --test machine/test/steps.test.js machine/test/codex-steps.test.js machine/test/kimi-turns.test.js machine/test/steps-turn-end.test.js machine/test/service.test.js` and the focused internal-agent machine tests.
+- With `node --test viewer/test/app-agents.test.js viewer/test/app-kimi-hub.test.js` and the focused internal-agent hub tests, verify ingest and duplicate/out-of-order delivery, counts, parent ownership, empty/old payloads and response data stripping. Cover that internal entries have no route into managed session actions.
+- With `npm --prefix viewer run test:browser -- app-views.spec.js app-agents-decks.spec.js`, check both desktop and phone, status labels, selection and refresh, finished toggle, no terminal or brief requests, and ordinary managed tiles and review decks. Exercise an existing managed terminal-opening case. Update the targeted test files as needed to include the new regressions.
 
 ## Accepted Risks
 
@@ -52,6 +79,15 @@ Pending agreement.
 |---|---------------|-------|
 
 ## Review Rounds
+
+### Round 1 — 2026-12-05
+
+**Lanes** — Pending placement.
+
+**Changed since Round 0** — First round, whole Spec in scope.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
