@@ -10,7 +10,9 @@ created: 2026-12-04
 
 ## Open Questions
 
-None.
+### Include automatic account-switch retries now?
+
+Either choice keeps the early warning and applies the corrected forecast when Wheelchair first checks for a switch after a provider limit. Keeping retries here also checks again if forecast-based holdback clears before the original account refills. Splitting preserves the current wait until refill in that case and puts automatic retries in a follow-up.
 
 ## Watch List
 
