@@ -9,6 +9,9 @@ verified-by:
   - round: 2
     lane: GPT / gpt-6.2-sol
     checks: integrated build and first remediation
+  - round: 3
+    lane: GPT / gpt-6.2-sol
+    checks: integrated build and second remediation
 ---
 
 # Completion Report — Sign-in instructions for waiting leads
@@ -17,9 +20,9 @@ verified-by:
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| 1. Separate explicit login and tool observations; preserve legacy scheduling inputs | this run | `machine/service.js:2344`, `connectors/common.js:16`, `connectors/codex/machine.js:201`, `connectors/agy/machine.js:350`, `connectors/claude/machine.js:124`, `connectors/kimi/machine.js:110`, `connectors/pi/machine.js:137`, `viewer/app/usage.js:74` | Machine connector, service and usage tests, T1 and T2 reports |
+| 1. Separate explicit login and tool observations; preserve legacy scheduling inputs | this run | `machine/service.js:2344`, `connectors/common.js:17`, `connectors/codex/machine.js:202`, `connectors/agy/machine.js:351`, `connectors/claude/machine.js:125`, `connectors/kimi/machine.js:110`, `connectors/pi/machine.js:137`, `viewer/app/usage.js:74` | Machine connector, service and usage tests, T1 and T2 reports |
 | 1. Completed slot inventory distinguishes absence from unverified present slots | this run | `machine/service.js:2344`, `viewer/app/usage.js:105`, `viewer/app/balancer.js:57` | Service inventory fixtures and production manifest integration test |
-| 1. Diagnose only conclusive sign-out with a ready tool and room after sign-in | this run | `viewer/app/balancer.js:44`, `viewer/app/balancer.js:77` | Sign-in diagnosis, balancer, usage and account-switch tests |
+| 1. Diagnose only conclusive sign-out with a ready tool and room after sign-in | this run | `viewer/app/balancer.js:44`, `viewer/app/balancer.js:78` | Sign-in diagnosis, balancer, usage and account-switch tests |
 | 1. Existing waiting, start failure and assistant notice eligibility | pre-existing | `viewer/app/assistant-notices.js:29`, `viewer/app/assistant-notices.js:68`, `viewer/app/sessions.js:406` | Existing assistant and account-switch fixtures |
 | 1. Named sign-in request and notice, existing Settings action, and thread waiting line | this run | `viewer/app/signin-requests.js:11`, `viewer/app/assistant-notices.js:43`, `viewer/app/settings.js:674`, `viewer/pages/settings.js:2466`, `viewer/pages/thread.js:2473` | Hub and assistant tests plus Chromium and Firefox checks |
 | 2. Persist card and occurrence together; maintain identity through retry, dismissal and restart | this run | `viewer/app/signin-requests.js:97`, `viewer/app/sessions.js:379`, `viewer/app/assistant-notices.js:43` | Concurrent retries, dismissal and hub restart fixtures |
@@ -129,3 +132,10 @@ GPT gpt-6.2-sol checked `b350b2225e1c918273afc2c13d135ca49027bbe2`. The first fo
 - T9 Kimi and connector contract tests: 46 passed. Standards-based validation rejects malformed bytes and TOML, recognizes the documented shape, and preserves legacy scheduler fields.
 - T10 browser check: 2 passed, Chromium and Firefox. The request renders literal account and machine text, with the existing waiting line and restoration.
 - T11 lifecycle and diagnosis checks: 8 and 9 passed. The original implementation failed on the stale request. The corrected fallback closes it and the ordinary retry can open the new occurrence.
+
+### Attempt 3
+
+GPT gpt-6.2-sol checked `418e203e7868caa73fed12b83719c02ce4e16319`. The earlier regression cases passed. The verifier found the installed Antigravity CLI reports a bare version, malformed version strings could produce readiness observations, and a request could remain open after known capacity loss when another eligible tool's readiness was unknown. The comparison confirmed the existing Chromium phone S4 failure. A separate Firefox timeout passed on all four focused candidate reruns and the comparison file.
+
+- T12 recognizes the installed Antigravity version format and validates SemVer for explicit readiness evidence. Existing placement and launch status fields retain their current interpretation.
+- T13 reuses the capacity rule to close requests after known loss of room. Nine lifecycle and nine diagnosis checks passed, including retention when only other evidence is unknown and recurrence when room returns.
