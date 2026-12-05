@@ -132,7 +132,8 @@ async function recordMulti(hub, id, head, changes, noticeText) {
     const thread = await hub.thread(id);
     const record = thread.auto_merge_attempts[head];
     Object.assign(record, changes, { at: new Date().toISOString() });
-    if (noticeText && !isMerged(thread) && (!currentDone(thread) || currentDone(thread).head === head)) record.card = multiNotice(thread, head, noticeText).id;
+    const latest = currentDone(thread);
+    if (noticeText && (!latest || latest.head !== head || !isMerged(thread))) record.card = multiNotice(thread, head, noticeText).id;
     await hub.save(thread);
   });
   if (changes.outcome === 'merged') hub.triggerMergePoll().catch(() => {});
