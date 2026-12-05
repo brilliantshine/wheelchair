@@ -870,3 +870,152 @@ test('completion notices are scoped, ordered and do not backfill after opt-out',
   notices.derive(disabled, enabled, true, 4);
   assert.deepEqual(enabled._assistant_notices, next._assistant_notices);
 });
+
+test('package finish notices cover new finish, stopped, re-finish, disabled interval, historical startup, closing replay, member notices, and privacy', async () => {
+  const { Hub } = require('../app/hub.js');
+  const packages = require('../app/packages.js');
+  const notices = require('../app/assistant-notices.js');
+  const completions = require('../app/completion-merges.js');
+  const dir = await require('./helpers/server.js').makeDir('assistant-package-notices-');
+
+  const prUrl = 'https://github.com/o/r/pull/101';
+  const head = 'a'.repeat(40);
+  const makeMergedMember = (id, coordinatorId, itemId) => {
+    const t = {
+      id, title: `Member ${id}`, project: '/srv/proj', package_of: coordinatorId, package_item: itemId,
+      cards: [{ id: `done-${id}`, kind: 'done', pr_url: prUrl, head, at: '2026-02-01T00:00:00.000Z' }],
+      sessions: [],
+    };
+    const snap = completions.canonical(t);
+    completions.record(t, snap, [{ pr_url: prUrl, state: 'MERGED', head }]);
+    return t;
+  };
+
+  // (1) New finish & (7) existing member notice
+  let now = Date.parse('2026-02-01T00:00:00.000Z');
+  const hub1 = new Hub({ stateDir: dir, now: () => now });
+  await hub1.init();
+  await hub1.state.saveSettings({ assistant: 'on' });
+  await hub1.save({
+    id: 'coord-1', title: 'Package One', project: '/srv/proj',
+    package: { created_at: '2026-02-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, items: [{ id: 'a', title: 'Part A', scope: 's', needs: [], thread: 'mem-1' }], finished_at: null },
+    cards: [], sessions: [],
+  });
+  await hub1.save({ id: 'mem-1', title: 'Part A', project: '/srv/proj', package_of: 'coord-1', package_item: 'a', cards: [], sessions: [] });
+  await hub1.updateThread('mem-1', (t) => {
+    t.cards.push({ id: 'done-1', kind: 'done', pr_url: prUrl, head, at: '2026-02-01T00:01:00.000Z' });
+    completions.record(t, completions.canonical(t), [{ pr_url: prUrl, state: 'MERGED', head }]);
+  });
+  await packages.reconcileCoordinator(hub1, 'coord-1');
+  const coord1 = await hub1.thread('coord-1');
+  const firstFinishAt = coord1.package.finished_at;
+  assert.ok(firstFinishAt);
+  assert.deepEqual(coord1._assistant_notices.map(n => n.text), ['Package finished']);
+  const mem1 = await hub1.thread('mem-1');
+  assert.deepEqual(mem1._assistant_notices.map(n => n.text), ['Pull request merged']);
+
+  // (3) Re-finish: reopen -> retract -> fresh timestamp & notice
+  now += 5000;
+  await hub1.updateThread('mem-1', (t) => {
+    t.cards.push({ id: 'prog-1', kind: 'progress', stage: 'build', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-02-01T00:02:00.000Z' });
+  });
+  await packages.reconcileCoordinator(hub1, 'coord-1');
+  assert.equal((await hub1.thread('coord-1')).package.finished_at, null);
+  now += 5000;
+  await hub1.updateThread('mem-1', (t) => {
+    t.cards[1].retracted_at = '2026-02-01T00:03:00.000Z';
+  });
+  await packages.reconcileCoordinator(hub1, 'coord-1');
+  const coord1Refinish = await hub1.thread('coord-1');
+  assert.ok(coord1Refinish.package.finished_at && coord1Refinish.package.finished_at !== firstFinishAt);
+  assert.deepEqual(coord1Refinish._assistant_notices.map(n => n.text), ['Package finished', 'Package finished']);
+
+  // (6) Closing replay: assertClosing + package_done adds no duplicate notice
+  await assert.rejects(() => packages.assertClosing(hub1, coord1Refinish, ''), /requires finished_at/);
+  await assert.rejects(() => packages.assertClosing(hub1, coord1Refinish, firstFinishAt), /finish state changed/);
+  await packages.assertClosing(hub1, coord1Refinish, coord1Refinish.package.finished_at);
+  await hub1.updateThread('coord-1', (t) => {
+    t.cards.push({ id: 'close-1', kind: 'package_done', finished_at: t.package.finished_at, at: new Date(now).toISOString(), title: 'Done', shipped: ['A'] });
+  }, { beforeCommit: async (t) => packages.assertClosing(hub1, t, t.package.finished_at) });
+  assert.equal((await hub1.thread('coord-1'))._assistant_notices.length, 2);
+  assert.equal(packages.hasClosing(await hub1.thread('coord-1')), true);
+
+  // (2) Stopped with unopened work -> no finish; then truly finished stopped package -> 'Package stopped'
+  await hub1.save({
+    id: 'coord-stopped', title: 'Stopped Pkg', project: '/srv/proj',
+    package: {
+      created_at: '2026-02-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, stopped_at: '2026-02-01T00:01:00.000Z',
+      items: [{ id: 'a', title: 'A', scope: 's', needs: [], thread: 'mem-s1' }, { id: 'b', title: 'B', scope: 's', needs: [], thread: null }],
+      finished_at: null,
+    },
+    cards: [], sessions: [],
+  });
+  await hub1.save(makeMergedMember('mem-s1', 'coord-stopped', 'a'));
+  await packages.reconcileCoordinator(hub1, 'coord-stopped');
+  const stoppedUnfinished = await hub1.thread('coord-stopped');
+  assert.equal(stoppedUnfinished.package.finished_at, null);
+  assert.deepEqual(stoppedUnfinished._assistant_notices, []);
+  await hub1.updateThread('coord-stopped', (t) => {
+    t.package.items = [{ id: 'a', title: 'A', scope: 's', needs: [], thread: 'mem-s1' }];
+  });
+  await packages.reconcileCoordinator(hub1, 'coord-stopped');
+  const stoppedFinished = await hub1.thread('coord-stopped');
+  assert.ok(stoppedFinished.package.finished_at);
+  assert.deepEqual(stoppedFinished._assistant_notices.map(n => n.text), ['Package stopped']);
+
+  // (4) Disabled interval: no backfill when assistant is turned back on
+  await hub1.state.saveSettings({ assistant: 'off' });
+  await hub1.save({
+    id: 'coord-off', title: 'Off Pkg', project: '/srv/proj',
+    package: { created_at: '2026-02-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, items: [{ id: 'a', title: 'A', scope: 's', needs: [], thread: 'mem-off' }], finished_at: null },
+    cards: [], sessions: [],
+  });
+  await hub1.save(makeMergedMember('mem-off', 'coord-off', 'a'));
+  await packages.reconcileCoordinator(hub1, 'coord-off');
+  assert.ok((await hub1.thread('coord-off')).package.finished_at);
+  assert.deepEqual((await hub1.thread('coord-off'))._assistant_notices, []);
+  await hub1.state.saveSettings({ assistant: 'on' });
+  await hub1.updateThread('coord-off', (t) => { t.title = 'Off Pkg Updated'; });
+  assert.deepEqual((await hub1.thread('coord-off'))._assistant_notices, []);
+
+  // (8) Public privacy: privateFields includes _package_reconcile and package object has no private fields
+  assert.equal(packages.privateFields.has('_package_reconcile'), true);
+  assert.equal('_package_reconcile' in coord1Refinish.package, false);
+  await hub1.close();
+
+  // (5) Historical startup: valid historical finish kept with no notice; stale historical finish cleared
+  const dir2 = await require('./helpers/server.js').makeDir('assistant-package-startup-');
+  const hub2Pre = new Hub({ stateDir: dir2 });
+  await hub2Pre.state.init();
+  await hub2Pre.state.saveSettings({ assistant: 'on' });
+  await hub2Pre.save({
+    id: 'hist-valid', title: 'Valid Historical', project: '/srv/proj',
+    package: { created_at: '2026-01-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, items: [{ id: 'a', title: 'A', scope: 's', needs: [], thread: 'hist-m1' }], finished_at: '2026-01-02T00:00:00.000Z' },
+    cards: [], sessions: [],
+  });
+  await hub2Pre.save(makeMergedMember('hist-m1', 'hist-valid', 'a'));
+  await hub2Pre.save({
+    id: 'hist-stale', title: 'Stale Historical', project: '/srv/proj',
+    package: { created_at: '2026-01-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, items: [{ id: 'a', title: 'A', scope: 's', needs: [], thread: 'hist-m2' }], finished_at: '2026-01-02T00:00:00.000Z' },
+    cards: [], sessions: [],
+  });
+  const staleMember = makeMergedMember('hist-m2', 'hist-stale', 'a');
+  staleMember.cards.push({ id: 'stale-pv', kind: 'post_verify', state: 'finished', at: '2026-02-02T00:00:00.000Z' });
+  await hub2Pre.save(staleMember);
+  await hub2Pre.close();
+
+  const hub2 = new Hub({ stateDir: dir2 });
+  await hub2.init();
+  const histValid = await hub2.thread('hist-valid');
+  assert.equal(histValid.package.finished_at, '2026-01-02T00:00:00.000Z');
+  assert.deepEqual(histValid._assistant_notices, []);
+  const histStale = await hub2.thread('hist-stale');
+  assert.equal(histStale.package.finished_at, null);
+  assert.deepEqual(histStale._assistant_notices, []);
+  // Ensure direct derive never creates a notice on restored finish
+  const restored = structuredClone(histValid);
+  restored._package_reconcile = { restored_finish_at: '2026-01-02T00:00:00.000Z' };
+  notices.derive({ ...histValid, package: { ...histValid.package, finished_at: null } }, restored, true, Date.now());
+  assert.deepEqual(restored._assistant_notices, []);
+  await hub2.close();
+});

@@ -45,6 +45,15 @@ function deriveCompletionNotices(before, after, add) {
   }
 }
 
+function derivePackageNotices(before, after, add) {
+  if (!after.package) return;
+  const finishedAt = after.package.finished_at;
+  if (!finishedAt) return;
+  if (before?.package?.finished_at === finishedAt) return;
+  if (after._package_reconcile?.restored_finish_at === finishedAt) return;
+  add(`package-finish:${finishedAt}`, after.package.stopped_at ? 'Package stopped' : 'Package finished');
+}
+
 function derive(before, after, enabled, now) {
   const old = before || {};
   const saved = Array.isArray(old._assistant_notices) ? old._assistant_notices : [];
@@ -58,6 +67,7 @@ function derive(before, after, enabled, now) {
   };
   if (before && !after.assistant && !after.project_lead && !after.archived && !after.handed_off && !old.handed_off && !old.handoff_op && !after.handoff_op && !(after.stub && !(after.sessions || []).length)) {
     deriveCompletionNotices(old, after, add);
+    derivePackageNotices(old, after, add);
     const previousNeeds = new Set(collectNeeds(old).map(n => n.card_id));
     const newNeeds = collectNeeds(after).filter(n => n.card_id && !previousNeeds.has(n.card_id));
     const unique = newNeeds.filter(n => {
