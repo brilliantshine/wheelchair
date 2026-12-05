@@ -831,9 +831,9 @@ async function pollMerged(hub) {
         const snapshots = [...(selected && !completion.sameSnapshot(thread._completion_sweeps?.[selected.identity]?.snapshot, selected) ? [selected] : []), ...pending];
         const urls = [...new Set(snapshots.flatMap(s => s.prs.map(p => p.pr_url)).filter(u => /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(u)))];
         const responses = await Promise.allSettled(urls.map(u => execFileAsync('gh', ['pr', 'view', u, '--json', 'state,headRefOid,statusCheckRollup'], { timeout: 15000 }).then(r => JSON.parse(r.stdout))));
-        const observations = responses.flatMap((r, i) => r.status === 'fulfilled' ? [{ pr_url: urls[i], state: r.value.state, head: r.value.headRefOid }] : []);
+        const observations = responses.flatMap((r, i) => r.status === 'fulfilled' && r.value && typeof r.value === 'object' && ['OPEN', 'CLOSED', 'MERGED'].includes(r.value.state) ? [{ pr_url: urls[i], state: r.value.state, head: r.value.headRefOid }] : []);
         const seenPaths = responses.flatMap((r, i) => {
-          if (r.status !== 'fulfilled' || !Array.isArray(r.value.statusCheckRollup) || !r.value.statusCheckRollup.length) return [];
+          if (r.status !== 'fulfilled' || !Array.isArray(r.value?.statusCheckRollup) || !r.value.statusCheckRollup.length) return [];
           if (!multi.isMultiRepoThread(thread)) return [thread.project];
           return snapshots.flatMap(s => s.prs.filter(p => p.pr_url === urls[i]).map(p => multi.memberRepo(thread, p.repo)?.path).filter(Boolean));
         });
@@ -842,15 +842,23 @@ async function pollMerged(hub) {
           const current = await hub.thread(thread.id);
           if (special(current) || (current.archived && !current.package_of)) return false;
           let changed = false, callback = false;
+          // Only complete, matching terminal proof can supersede a fresh observation.
+          const observedFor = snapshot => {
+            const saved = completion.evidence(current, snapshot);
+            const proof = saved?.merged && completion.sameSnapshot(saved.snapshot, snapshot) && completion.match(snapshot, saved.observations).merged ? saved.observations : [];
+            return observations.filter(o => !proof.some(p => p.pr_url === o.pr_url)).concat(proof);
+          };
           // Include snapshots queued while the GitHub requests were in flight.
           for (const earlier of [...completion.pending(current)]) {
-            if (!earlier.prs.some(p => observations.some(o => o.pr_url === p.pr_url))) continue;
-            completion.record(current, earlier, observations);
+            const seen = observedFor(earlier);
+            if (!earlier.prs.some(p => seen.some(o => o.pr_url === p.pr_url))) continue;
+            completion.record(current, earlier, seen);
             changed = true;
           }
           const latest = completion.canonical(current), watcher = completion.watchers(current)[0];
           if (selected && same(canonical, latest) && same(selected, watcher) && !completion.sameSnapshot(current._completion_sweeps?.[selected.identity]?.snapshot, selected)) {
-            const result = completion.match(selected, observations);
+            const seen = observedFor(selected);
+            const result = completion.match(selected, seen);
             const primary = selected.prs.find(p => p.repo === current.multi_repo?.primary)?.pr_url || selected.prs[0]?.pr_url;
             const currentSource = same(selected, latest);
             if (currentSource && multi.isMultiRepoThread(current) && selected.prs.every(p => observations.some(o => o.pr_url === p.pr_url))) {
@@ -869,8 +877,10 @@ async function pollMerged(hub) {
             }
             let verdict = result;
             if (currentSource) {
-              verdict = completion.record(current, selected, observations) || result;
-              changed = true;
+              if (selected.prs.some(p => seen.some(o => o.pr_url === p.pr_url))) {
+                verdict = completion.record(current, selected, seen) || result;
+                changed = true;
+              }
             }
             if (verdict.merged) {
               if (!completion.historicalCard(current, selected)) require('./cards.js').addCard(current, { kind: 'merged', title: 'Pull request merged', pr_url: primary, ...(selected.prs.length > 1 ? { prs: selected.prs } : {}), completion_identity: selected.identity }, { system: true });

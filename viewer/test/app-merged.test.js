@@ -227,3 +227,45 @@ test('missing observed head retries before recording a completion card', async (
     assert.equal(t.cards.filter(c => c.kind === 'merged').length, 1);
   } finally { f.restore(); }
 });
+
+test('saved all-merged gate proof handles raw marker and package callback while GitHub is unavailable', async () => {
+  const head = 'a'.repeat(40), f = await fixture('exit 1');
+  const packages = require('../app/packages'), original = packages.memberEvent;
+  let callbacks = 0; packages.memberEvent = async () => { callbacks++; };
+  try {
+    const t = record('one', [{ ...done(), id: 'one', head }]);
+    const completion = require('../app/completion-merges'), snap = completion.canonical(t);
+    completion.record(t, snap, [{ pr_url: url, state: 'MERGED', head }]);
+    await f.hub.save(t); await f.hub.pollMerged(); await f.hub.pollMerged();
+    const saved = await f.hub.thread('one');
+    assert.equal(saved.merge_noticed_url, url); assert.equal(callbacks, 1);
+    assert.equal(saved.cards.filter(c => c.kind === 'merged').length, 1);
+    assert.equal(saved._completion_sweeps[snap.identity].merged, true);
+  } finally { packages.memberEvent = original; f.restore(); }
+});
+
+test('unavailable headless poll preserves historical merged attribution', async () => {
+  const f = await fixture('exit 1');
+  try {
+    const t = record('one', [{ ...done(), id: 'one' }, { kind: 'merged', pr_url: url }]);
+    await f.hub.save(t); await f.hub.pollMerged();
+    const saved = await f.hub.thread('one');
+    assert.equal(require('../app/completion-merges').isMerged(saved), true);
+    assert.equal(saved._completion_evidence, undefined);
+  } finally { f.restore(); }
+});
+
+test('malformed sibling response preserves earlier pending merged observation', async () => {
+  const head = 'a'.repeat(40), other = 'https://github.com/owner/repo/pull/2';
+  const f = await fixture(`case "$3" in */1) printf '{"state":"MERGED","headRefOid":"${head}"}';; *) printf 'null';; esac`);
+  try {
+    const completion = require('../app/completion-merges');
+    const t = record('one', [{ ...done(), id: 'old', head }]);
+    t._completion_pending = [completion.canonical(t)]; t.cards.push({ ...done(other), id: 'new', head });
+    await f.hub.save(t); await f.hub.pollMerged();
+    const saved = await f.hub.thread('one');
+    assert.equal(saved._completion_evidence['done:old'].merged, true);
+    assert.equal(saved._completion_pending.length, 0);
+    assert.equal(saved._completion_evidence['done:new'], undefined);
+  } finally { f.restore(); }
+});
