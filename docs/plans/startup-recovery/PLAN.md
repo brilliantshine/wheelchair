@@ -127,6 +127,8 @@ None.
 
 ### Round 3 — 2026-12-05
 
+**Lanes** — Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family, no.
+
 **Changed since Round 2** — Full-status probe scheduling and unseeded named-account evidence. Model revocation before and during resolution, final special-lead admission and provider pinning. Settings action tied to the live card, with corresponding coverage.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
