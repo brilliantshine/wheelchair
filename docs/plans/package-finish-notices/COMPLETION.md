@@ -2,7 +2,10 @@
 slug: package-finish-notices
 date: 2026-12-05
 implemented-by: "Gemini 4 Hydrogen, Claude Sonnet 5.5, and GPT-6.1 Terra, Standard workers, with sub-lead integration"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: "GPT-6.2 Sol"
+    checks: "All implementation lanes at 4bf49cbf6"
 ---
 
 # Completion Report — Package finish notices
@@ -16,16 +19,16 @@ verified-by: []
 | Equal-time card order and open stages through build, verification and settlement | this run | `viewer/app/status.js:27`, `:67`, `viewer/app/package-completion.js:49`, `viewer/app/packages.js:60` | `app-merged.test.js`, package regressions R2 and R3, package browser specs |
 | Positive same-head or full-map rerun comparison, including omitted repositories | this run | `viewer/app/package-completion.js:16` | `app-merged.test.js` rerun and omitted-repo cases |
 | Settled verification withdrawal and result visibility, accepted Done protection, and replacement Done replay | this run | `viewer/app/card.js:324`, `viewer/app/cards.js:365`, `viewer/pages/thread.js:2099`, `protocol/app/cards-lead.md:445` | `app-merged.test.js`, package regression R3, both post-verification browser layouts |
-| First-start admission saves the link after final prerequisite validation and before provider setup | this run | `viewer/app/packages.js:597`, `:611` | package regressions R5 and R6 |
-| Admitted retries, local link and stop/archive checks, provisional stub visibility and editability | this run | `viewer/app/packages.js:539`, `:591`, `viewer/app/threads.js:177`, `:185`, `viewer/app/hub.js:355`, `viewer/app/sessions.js:1190`, `viewer/app/boards.js:60` | package regressions R7–R9, handoff restart and Board suites |
-| Atomic durable marks on both write paths, immediate work after source unlock, startup and periodic recovery | this run | `viewer/app/packages.js:94`, `:466`, `:486`, `viewer/app/state.js:153`, `:177`, `viewer/app/hub.js:112`, `:130` | package regressions R13–R16 and R18 |
-| Serialized finish, consumed invalidation identity and exact source-mark cleanup | this run | `viewer/app/packages.js:247`, `:264`, `:425`, `:442` | package regressions R13, R15, R16, and R20 |
-| Material completion change, equivalent repost during refresh, and historical baseline without notices | this run | `viewer/app/package-completion.js:8`, `viewer/app/packages.js:87`, `:207`, `:226`, `:295`, `:324` | package regressions R12 and R17, assistant historical fixture |
+| First-start admission saves the link after final prerequisite validation and before provider setup | this run | `viewer/app/packages.js:601`, `:609` | package regressions R5 and R6 |
+| Admitted retries, local link and stop/archive checks, provisional stub visibility and editability | this run | `viewer/app/packages.js:543`, `:595`, `viewer/app/threads.js:177`, `:185`, `viewer/app/hub.js:363`, `viewer/app/sessions.js:1190`, `viewer/app/boards.js:60` | package regressions R7–R9, handoff restart and Board suites |
+| Atomic durable marks on both write paths, immediate work after source unlock, startup and periodic recovery | this run | `viewer/app/packages.js:94`, `:470`, `:490`, `viewer/app/state.js:153`, `:177`, `viewer/app/hub.js:112`, `:130` | package regressions R13–R16 and R18 |
+| Serialized finish, consumed invalidation identity and exact source-mark cleanup | this run | `viewer/app/packages.js:253`, `:270`, `:429`, `:446` | package regressions R13, R15, R16, and R20 |
+| Material completion change, equivalent repost during refresh, and historical baseline without notices | this run | `viewer/app/package-completion.js:8`, `viewer/app/packages.js:87`, `:207`, `:223`, `:235`, `:301`, `:330` | package regressions R12 and R17, assistant historical fixture |
 | Current status and identity-bound closing, legacy closing compatibility and synchronous relay | this run | `viewer/app/packages.js:18`, `:148`, `:173`, `viewer/app/cards.js:283`, `:425`, `machine/service.js:3036`, `protocol/app/cards-lead.md:152` | package closing and replay tests, machine relay outage/refusal/success and protocol tests |
-| Archive after slow preparation with final live checks serialized through the dispatch point | this run | `viewer/app/threads.js:400`, `:417`, `:432` | package regressions R4, R8–R11 and R20 |
-| Existing member events and durable fallback wake when a dependent becomes eligible again | this run | `viewer/app/packages.js:132`, `:374`, `:404`, `:512` | member event deduplication and package regression R19 |
+| Archive after slow preparation with final live checks serialized through the dispatch point | this run | `viewer/app/threads.js:400`, `:420`, `:434`, `viewer/app/machine-client.js:73` | package regressions R4, R8–R11 and R20 |
+| Existing member events and durable fallback wake when a dependent becomes eligible again | this run | `viewer/app/packages.js:132`, `:378`, `:408`, `:516` | member event deduplication and package regression R19 |
 | Assistant notice opt-in, projection, saved history, unread behavior and privacy foundation | pre-existing | `viewer/app/assistant-notices.js:60`, `viewer/app/chat.js:155` | assistant and app-chat suites |
-| Coordinator finish/stopped notices admitted in the finish write, no new notice on closing, replay or archive | this run | `viewer/app/assistant-notices.js:50`, `viewer/app/packages.js:324`, `viewer/app/state.js:189` | assistant finish scenarios and package regressions R12, R16 and R20 |
+| Coordinator finish/stopped notices admitted in the finish write, no new notice on closing, replay or archive | this run | `viewer/app/assistant-notices.js:50`, `viewer/app/packages.js:330`, `viewer/app/state.js:189` | assistant finish scenarios and package regressions R12, R16 and R20 |
 | Private reconciliation fields stay out of public thread payloads and exported package data | this run | `viewer/app/packages.js:9`, `:390`, `viewer/app/routes.js:47`, `viewer/app/chat.js:191` | assistant and app-chat privacy tests |
 | Reuse the package and post-verification layouts and update canonical rules and guides | this run | `viewer/app/agents.js:136`, `viewer/pages/threads.js:139`, `viewer/pages/thread.js:2411`, `protocol/app/coordinator.md:25`, `docs/guide/assistant-and-project-lead.md:31`, `docs/guide/threads.md:120`, `docs/guide/review-and-verification.md:33`, `docs/guide/README.md` | package and post-verification browser suites, protocol checks, guide source review |
 
@@ -83,3 +86,14 @@ The first integrated machine run hit a local port collision in the kept-open arc
 Independent Full verification is pending. Cross-hub handoff changes are outside this plan.
 
 ## Remediation rounds
+
+### Remediation 1
+
+The first verifier confirmed the target commit and passed the package, machine and assistant commands. It reproduced the ordinary-thread package polling assertion (`Expected: 1`, `Received: 2`) at the comparison commit. The remediation addressed four normal-use gaps.
+
+- First admission builds a provisional member from the confirmed roadmap. A saved unlinked stub retains ownership and stays hidden. A deterministic edited-item fixture failed on the checked commit with the old title before passing with the fix.
+- The lead and retract rules restrict the settled withdrawal exception to package members and include the Done import boundary.
+- Archive resolves the machine and its authentication before the final package check. The request begins inside the serialized check and its response is awaited after release. A regression saves a reopen while credentials are prepared.
+- Startup distinguishes an equivalent Done repost from a replacement Done that followed saved reopened progress or a new post-verification check. The upgrade fixture preserves a same-head rerun and invalidates a legacy closing summary for the superseded finish.
+
+The focused remediation run passed five tests.

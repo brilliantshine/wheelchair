@@ -417,6 +417,7 @@ async function archive(hub, id, by) {
   let archivePromise;
   if (thread.package) {
     const packages = require('./packages.js');
+    const dispatchArchive = await hub.prepareCall(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
     await packages.recompute(hub, thread);
     thread = await hub.thread(id);
     await hub.state.withSettingsLock(async () => {
@@ -429,7 +430,8 @@ async function archive(hub, id, by) {
       if (fullyEligible && (!packages.effectiveFinishedAt(thread, map) || !packages.hasClosing(thread))) {
         throw appError(409, "the coordinator hasn't posted its closing summary yet");
       }
-      archivePromise = hub.call(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
+      // Machine lookup and authentication are complete. Invocation starts the HTTP request here.
+      archivePromise = dispatchArchive();
     });
   } else {
     archivePromise = hub.call(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);

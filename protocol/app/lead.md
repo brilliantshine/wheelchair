@@ -711,9 +711,9 @@ using its head or the multi-repo composite receipt head. If the PR gate refuses 
 follow Making the pull request mergeable steps 3–8. A repair or merge producing a new
 commit starts a fresh post-verification cycle; a prior Skip never covers a new head. If
 the PR closes or is superseded while running, stop the verifier and retract the open card.
-When the user drops reopened work, retract any open `progress` card and any settled
-(`finished` or `skipped`) `post_verify` card that is newer than the last `done` and unbound
-to any accepted `done` (a card bound to an accepted `done` cannot be retracted).
+When the user drops reopened work, retract any open `progress` card. For a package member,
+also retract any settled (`finished` or `skipped`) `post_verify` card that is newer than
+the last `done` or Done import and unbound to any accepted `done`.
 
 **Turning STEP lines into the card.**
 - `MATCH` → `agent: matched`.

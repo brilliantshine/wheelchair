@@ -1120,10 +1120,10 @@ test('R10 a saved reopen during remote archive preparation prevents dispatch', a
     t.mock.method(remote, 'isRemote', async () => true);
     t.mock.method(remote, 'read', async () => { entered.release(); await release.promise; return 'status: done'; });
     const dispatches = [];
-    const original = h.call.bind(h);
-    t.mock.method(h, 'call', async (...args) => {
-      if (args[1] === '/v1/archive') dispatches.push(args);
-      return original(...args);
+    const original = h.prepareCall.bind(h);
+    t.mock.method(h, 'prepareCall', async (...args) => {
+      const send = await original(...args);
+      return () => { dispatches.push(args); return send(); };
     });
     const archiving = h.archive(coord.id);
     try {
@@ -1135,6 +1135,38 @@ test('R10 a saved reopen during remote archive preparation prevents dispatch', a
     await assert.rejects(archiving, /parts are still running/);
     assert.equal(dispatches.length, 0);
     assert.equal(Boolean((await h.thread(coord.id)).archived), false);
+  } finally { await close(ctx); }
+});
+
+test('archive rechecks the package after preparing machine credentials', async t => {
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx);
+    const { coord, lead } = await createConfirmedPackage(ctx);
+    const memberId = (await command(ctx, lead, 'open', { item: 'a' })).body.thread;
+    await seedMerged(h, memberId);
+    const finished_at = (await command(ctx, lead, 'status')).body.finished_at;
+    assert.ok(finished_at);
+    assert.equal((await card(ctx, coord.id, lead, { kind: 'package_done', title: 'Done', shipped: ['A'], finished_at })).status, 202);
+
+    const entered = gate();
+    const release = gate();
+    const secret = h.client.secret.bind(h.client);
+    t.mock.method(h.client, 'secret', async machine => {
+      entered.release();
+      await release.promise;
+      return secret(machine);
+    });
+    const archive = h.archive(coord.id);
+    try {
+      await atBarrier(entered, archive, 'machine authentication');
+      await h.acceptCard(progressPayload(await h.thread(memberId)));
+    } finally {
+      release.release();
+    }
+    await assert.rejects(archive, /parts are still running/);
+    assert.equal(Boolean((await h.thread(coord.id)).archived), false);
+    assert.equal(ctx.machine.calls.some(call => call.path === '/v1/archive'), false);
   } finally { await close(ctx); }
 });
 
@@ -1330,17 +1362,19 @@ test('R17 startup replaces a stale historical stamp and keeps an equivalent hist
   const finish = '2026-01-02T00:00:00.000Z';
   const completion = require('../app/completion-merges.js');
   const writeLegacy = record => fs.writeFile(oldHub.state.threadPath(record.id), JSON.stringify(record));
-  for (const [id, currentHead] of [['stale', SHA2], ['equivalent', SHA1]]) {
+  for (const [id, currentHead] of [['stale', SHA2], ['equivalent', SHA1], ['reopened', SHA1]]) {
     const member = {
       id: `${id}-member`, package_of: id, package_item: 'a', sessions: [], cards: [
         { id: 'old-done', kind: 'done', pr_url: PR1, head: SHA1, at: '2026-01-01T00:00:00.000Z' },
+        ...(id === 'reopened' ? [{ id: 'build', kind: 'progress', stage: 'build', at: '2026-01-02T12:00:00.000Z' }] : []),
+        ...(id === 'equivalent' ? [{ id: 'rerun', kind: 'post_verify', state: 'finished', head: SHA1, at: '2026-01-02T12:00:00.000Z' }] : []),
         { id: 'reposted', kind: 'done', pr_url: PR1, head: currentHead, at: '2026-01-03T00:00:00.000Z' },
       ],
     };
     completion.record(member, completion.canonical(member), [{ pr_url: PR1, head: currentHead, state: 'MERGED' }]);
     await writeLegacy(member);
     await writeLegacy({
-      id, cards: [], sessions: [],
+      id, cards: [{ kind: 'package_done', at: '2026-01-02T00:01:00.000Z' }], sessions: [],
       package: { ...pkg([part('a', [], member.id)]), finished_at: finish },
     });
   }
@@ -1353,6 +1387,12 @@ test('R17 startup replaces a stale historical stamp and keeps an equivalent hist
     assert.equal(equivalent.package.finished_at, finish);
     assert.deepEqual(stale._assistant_notices, []);
     assert.deepEqual(equivalent._assistant_notices, []);
+    const reopened = await fresh.thread('reopened');
+    assert.ok(reopened.package.finished_at && reopened.package.finished_at !== finish);
+    const { hasClosing } = require('../app/packages.js');
+    assert.equal(hasClosing(equivalent), true);
+    assert.equal(hasClosing(reopened), false);
+    assert.deepEqual(reopened._assistant_notices, []);
   } finally { await fresh.close(); }
 });
 
@@ -1439,5 +1479,37 @@ test('R20 no duplicate finish on replay and stale package_done refuses after re-
     const freshClose = await card(ctx, coord.id, lead, { kind: 'package_done', title: 'Fresh', shipped: ['A'], finished_at: f2 });
     assert.equal(freshClose.status, 202);
     assert.equal((await api(ctx, `/threads/${coord.id}/archive`, { method: 'POST', body: {} })).status, 200);
+  } finally { await close(ctx); }
+});
+test('an edited roadmap item starts with its current scope after an unlinked stub was saved', async () => {
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx);
+    const { coord, lead } = await createConfirmedPackage(ctx, [part('a')]);
+    const stale = await thread(ctx);
+    await edit(h, stale.id, t => {
+      t.title = 'Old part';
+      t.context = 'Old scope';
+      t.stub = true;
+      t.sessions = [];
+      t.package_of = coord.id;
+      t.package_item = 'a';
+    });
+    const amended = await command(ctx, lead, 'roadmap', {
+      items: [{ ...cleanItems([part('a')])[0], title: 'Edited part', scope: 'Edited scope' }],
+    });
+    assert.equal(amended.status, 200);
+    const q = await card(ctx, coord.id, lead, {
+      kind: 'question', fits: 'Roadmap', question: 'Start the revised part?',
+      options: [{ id: 'confirm', label: 'Start', consequence: 'Opens' }, { id: 'change', label: 'Change', consequence: 'Revise' }],
+      leaning: 'confirm', why: 'Ready', roadmap_rev: amended.body.rev,
+    });
+    assert.equal(q.status, 202);
+    assert.equal((await press(ctx, coord.id, q.body.id, 'picked', 'Start')).status, 202);
+    const opened = await command(ctx, lead, 'open', { item: 'a' });
+    assert.equal(opened.status, 200, JSON.stringify(opened.body));
+    const member = await h.thread(opened.body.thread);
+    assert.equal(member.title, 'Edited part');
+    assert.match(member.context, /Edited scope/);
   } finally { await close(ctx); }
 });

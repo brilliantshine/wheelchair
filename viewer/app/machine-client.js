@@ -70,20 +70,22 @@ class MachineClient {
     return `http://${host}:${machine.port || 7374}${suffix}`;
   }
 
-  async call(machineName, suffix, method, body, timeout = 5000) {
+  async prepareCall(machineName, suffix, method, body, timeout = 5000) {
     const machine = await this.state.machine(machineName);
     const secret = await this.secret(machine);
-    const result = await requestJson(
-      this.url(machine, suffix),
-      method,
-      { 'x-wheelchair-machine-secret': secret },
-      body,
-      timeout,
-    );
-    if (result.status < 200 || result.status >= 300) {
-      throw appError(result.status || 502, result.body.error || 'machine refused request');
-    }
-    return result.body;
+    const url = this.url(machine, suffix);
+    return async () => {
+      const result = await requestJson(url, method, { 'x-wheelchair-machine-secret': secret }, body, timeout);
+      if (result.status < 200 || result.status >= 300) {
+        throw appError(result.status || 502, result.body.error || 'machine refused request');
+      }
+      return result.body;
+    };
+  }
+
+  async call(machineName, suffix, method, body, timeout = 5000) {
+    const send = await this.prepareCall(machineName, suffix, method, body, timeout);
+    return send();
   }
 
   async tryCheckout(machineName, input) {

@@ -452,8 +452,8 @@ The hub checks these refusals in order (422):
 3. `a system needs card closes itself` (the user can dismiss it unless its live session is still held).
 4. `card is already answered`: including a previous retraction, resolution or press; sudo and
    command cards are checked by state instead, and a settled (`finished` or `skipped`)
-   `post_verify` card may be retracted when it is newer than the last `done` and unbound
-   to any accepted `done` (a card bound to an accepted `done` is refused).
+   `post_verify` card may be retracted on a package member when it is newer than the last
+   `done` or Done import and unbound to any accepted `done`.
 
 A sudo card can be retracted only while waiting; otherwise it is refused with
 `the sudo request is already <state>`. The hub cancels its helper request before marking

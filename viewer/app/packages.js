@@ -220,9 +220,18 @@ function priorSignature(member, stampMs) {
   return null;
 }
 
-// Whether a stamp written before this reconciliation existed can still be trusted. A same-signature
-// repost after the stamp is equivalent; reopened or withdrawn work, a conflict or a changed
-// signature is not. Evidence that is merely missing stays pending (the retained stamp restores).
+function reopenedSinceStamp(thread, stampMs) {
+  const cards = thread.cards || [];
+  return cards.some((card, index) => {
+    if (timeOf(card) <= stampMs) return false;
+    if (card.kind === 'progress') return true;
+    if (card.kind !== 'post_verify') return false;
+    const previous = { ...thread, cards: cards.slice(0, index) };
+    return !isSameHeadMatch(previous, status.doneBoundary(previous), card);
+  });
+}
+
+// An old stamp survives an equivalent repost or a temporary lack of positive merge evidence.
 function staleStamp(coordinator, map, finishedAt, states, confirmed) {
   if (!confirmed || !states.length) return { stale: true };
   const stampMs = Date.parse(finishedAt) || 0;
@@ -234,11 +243,8 @@ function staleStamp(coordinator, map, finishedAt, states, confirmed) {
     if (comp.signature) signatures[m.id] = comp.signature;
     if (m.archived) continue;
     const conflict = conflictingMerge(m);
-    const boundary = status.doneBoundary(m);
-    const withdrawn = (m.cards || []).some(c => c.retracted_at && timeOf(c) > stampMs
-      && (c.kind === 'progress' || (c.kind === 'post_verify' && !isSameHeadMatch(m, boundary, c))));
     const prior = priorSignature(m, stampMs);
-    if (comp.reopened || conflict || withdrawn || !prior || !comp.signature || prior !== comp.signature) return { stale: true };
+    if (comp.reopened || conflict || reopenedSinceStamp(m, stampMs) || !prior || prior !== comp.signature) return { stale: true };
   }
   return { stale: false, signatures };
 }
@@ -336,10 +342,8 @@ async function reconcileInto(hub, coordinator, { startup }) {
         requireClosingFinishedAt = true;
         lastFinishedAt = nowIso;
         retained = { finished_at: nowIso, rev: coordinator.package.confirmed_rev, signatures };
-        if (!baselineMode && (!startup || anyPending)) {
-          liveFinish = nowIso;
-          finishQueueText = 'every part is merged or archived';
-        }
+        finishQueueText = 'every part is merged or archived';
+        if (!baselineMode && (!startup || anyPending)) liveFinish = nowIso;
       }
       changed = true;
     } else if (!retained) {
@@ -598,17 +602,13 @@ async function dispatch(hub, input) {
       const states = itemStates(coordinator, map);
       const blocked = item.needs.filter(id => states.find(i => i.item_id === id)?.state !== 'merged');
       if (blocked.length) throw appError(422, `waiting on: ${blocked.join(', ')}`);
-      // A stub left by an admission that stopped before linking is reused, not duplicated.
-      const leftover = [...map.values()].find(t => t.package_of === coordinator.id && t.package_item === item.id && t.stub && !t.sessions.length && !t.archived && !t.handed_off);
-      if (leftover) member = leftover;
-      else {
-        const summary = `Package: ${coordinator.title || coordinator.id}\nPart: ${item.title}\n${item.scope}\nCoordinator: ${input.calling_session}\nRoadmap:\n${states.map((i, n) => `${n + 1}. ${i.title}: ${i.scope} (${i.state})`).join('\n')}\nBuilds on: ${item.needs.map(id => { const need = pkg.items.find(i => i.id === id); return `${need.title} (${need.thread})`; }).join(', ') || 'none'}${coordinator.slug ? `\nNotes: git show wc/${coordinator.id}:docs/plans/${coordinator.slug}/` : ''}`;
-        const card = { title: item.title, summary, depends_on_parent: false, package_of: coordinator.id, package_item: item.id };
-        member = await require('./threads.js').createStub(hub, coordinator, card);
-      }
+      // Provisional stubs can predate edits to this roadmap item. Prepare from the confirmed revision.
+      const summary = `Package: ${coordinator.title || coordinator.id}\nPart: ${item.title}\n${item.scope}\nCoordinator: ${input.calling_session}\nRoadmap:\n${states.map((i, n) => `${n + 1}. ${i.title}: ${i.scope} (${i.state})`).join('\n')}\nBuilds on: ${item.needs.map(id => { const need = pkg.items.find(i => i.id === id); return `${need.title} (${need.thread})`; }).join(', ') || 'none'}${coordinator.slug ? `\nNotes: git show wc/${coordinator.id}:docs/plans/${coordinator.slug}/` : ''}`;
+      const card = { title: item.title, summary, depends_on_parent: false, package_of: coordinator.id, package_item: item.id };
+      member = await require('./threads.js').createStub(hub, coordinator, card);
       await hub.updateThread(coordinator.id, (fresh) => {
         const target = fresh.package.items.find(i => i.id === item.id);
-        if (target.thread && target.thread !== member.id) throw appError(409, 'that part was already started');
+        if (!target || (target.thread && target.thread !== member.id)) throw appError(409, 'the roadmap changed; refresh package status');
         target.thread = member.id;
       }, {
         beforeCommit: async (fresh) => {
@@ -617,7 +617,8 @@ async function dispatch(hub, input) {
           if (!fresh.package.rev || fresh.package.confirmed_rev !== fresh.package.rev) throw appError(422, 'confirm the current roadmap first');
           const freshMap = new Map((await hub.allThreads()).map(t => [t.id, t]));
           const freshStates = itemStates(fresh, freshMap);
-          const freshBlocked = item.needs.filter(id => freshStates.find(i => i.item_id === id)?.state !== 'merged');
+          const target = fresh.package.items.find(i => i.id === item.id);
+          const freshBlocked = target.needs.filter(id => freshStates.find(i => i.item_id === id)?.state !== 'merged');
           if (freshBlocked.length) throw appError(422, `waiting on: ${freshBlocked.join(', ')}`);
         },
       });

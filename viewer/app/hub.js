@@ -249,6 +249,14 @@ class Hub {
     await this.markMachineSeen(machine);
     return result;
   }
+  async prepareCall(machine, ...args) {
+    const send = await this.client.prepareCall(machine, ...args);
+    return async () => {
+      const result = await send();
+      await this.markMachineSeen(machine);
+      return result;
+    };
+  }
   authenticatesMachine(request) { return this.client.authenticates(request); }
   session(thread, name) { return sessions.session(thread, name); }
   startSession(thread, input) { return sessions.startSession(this, thread, input); }
