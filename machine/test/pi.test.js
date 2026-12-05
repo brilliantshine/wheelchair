@@ -261,3 +261,10 @@ test('Pi login_observation and tool_observation distinguish signed_in, signed_ou
   } finally { process.env.PATH = old; }
   void t;
 });
+
+test('Pi omits explicit evidence for a leading-zero version while preserving legacy status', () => {
+  const status = pi.piVersionStatus('1.5.02', { logged_in: true });
+  assert.equal(status.tool_observation, undefined); assert.equal(status.version, '1.5.02'); assert.equal(status.logged_in, true);
+  assert.equal(pi.piVersionStatus('1.5.2', { logged_in: true }).tool_observation, 'ready');
+  assert.equal(pi.piVersionStatus('1.5.1', { logged_in: true }).tool_observation, 'outdated');
+});

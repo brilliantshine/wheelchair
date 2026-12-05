@@ -373,7 +373,7 @@ module.exports = {
     const firstLine = output.split(/\r?\n/, 1)[0].replace(/^(?:kimi-code|kimi code|kimi)(?:\s+|,\s*)/i, '').replace(/^version\s+/i, '');
     const match = (firstLine.split(/\s+/)[0] || '').match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
     const valid = !entry.failed && match && (Number(match[1]) > 2 || Number(match[1]) === 2 && (Number(match[2]) > 6 || Number(match[2]) === 6 && (Number(match[3]) > 3 || Number(match[3]) === 3 && !match[4])));
-    const tool_observation = !entry.failed && match && firstLine === firstLine.split(/\s+/)[0] && !/[\r\n]/.test(output.trim()) ? (valid ? 'ready' : 'outdated') : undefined;
+    const tool_observation = !entry.failed && match && c.strictSemver(firstLine.replace(/^v/, '')) && firstLine === firstLine.split(/\s+/)[0] && !/[\r\n]/.test(output.trim()) ? (valid ? 'ready' : 'outdated') : undefined;
     return { installed: true, logged_in: !!valid && login.logged_in, version: output, ...(tool_observation ? { tool_observation } : {}), ...(!valid ? { problem: `Kimi Code 2.6.3 or newer is needed (found ${output})` } : {}) };
   },
   validTranscript: (session, stat, offset) => stat.dev === session.kimi_log_id?.dev && stat.ino === session.kimi_log_id?.ino && stat.size >= offset && !session.end_reason,

@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
+exports.strictSemver = value => typeof value === 'string' && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(value);
 exports.root = path.resolve(__dirname, '..');
 exports.quote = value => `'${String(value).replace(/'/g, `'\\''`)}'`;
 exports.iso = value => { const date = new Date(typeof value === 'number' ? value * 1000 : value); return value != null && !Number.isNaN(date.getTime()) ? date.toISOString() : null; };

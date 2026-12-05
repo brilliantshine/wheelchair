@@ -69,7 +69,7 @@ module.exports = {
     const [major, minor, patch] = match.slice(1).map(Number);
     const old = major < 1 || major === 1 && (minor < 5 || minor === 5 && patch < 2);
     const newer = major > 1 || major === 1 && minor > 5;
-    return { installed: true, logged_in: !old && login.logged_in, version, tool_observation: old ? 'outdated' : 'ready', ...(old ? { problem: `Pi 1.5.2 or newer is needed (found ${version})` } : newer ? { warning: `Pi ${version} is newer than the version wheelchair was tested with (1.5.2). If OpenRouter agents fail, this may be why.` } : {}) };
+    return { installed: true, logged_in: !old && login.logged_in, version, ...(c.strictSemver(version) ? { tool_observation: old ? 'outdated' : 'ready' } : {}), ...(old ? { problem: `Pi 1.5.2 or newer is needed (found ${version})` } : newer ? { warning: `Pi ${version} is newer than the version wheelchair was tested with (1.5.2). If OpenRouter agents fail, this may be why.` } : {}) };
   },
   recognizePane: text => text.includes('escape interrupt') && text.includes('ctrl+c/ctrl+d clear/exit') || /openrouter\/\S+\s*•\s*\S+/.test(text),
   restartLossReason: () => 'Lost track of this Pi session after a machine restart; restart it',
