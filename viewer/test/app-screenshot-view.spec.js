@@ -22,13 +22,40 @@ function solid(w, h) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array(h).fill(row)))), chunk('IEND', Buffer.alloc(0))]);
 }
 
-async function seed() {
+async function seed(width = 1200, height = 300) {
   const made = await ctx.make({ cli: 'claude' });
   const dir = path.join(ctx.machine.uploadsDir, made.id); await fs.mkdir(dir, { recursive: true });
-  const file = path.join(dir, '1-wide.png'); await fs.writeFile(file, solid(1200, 300));
+  const file = path.join(dir, '1-wide.png'); await fs.writeFile(file, solid(width, height));
   const card = await ctx.post(made.id, { kind: 'image', path: file, title: 'Wide screenshot' });
   return { made, card };
 }
+
+test('a screenshot loading in place updates the jump-to-latest button', async ({ page }) => {
+  const { made } = await seed(280, 2400);
+  let firstChat = true;
+  await page.route(`**/threads/${made.id}/chat`, async (route) => {
+    // Hold subsequent polls so they cannot refresh the button after the image loads.
+    if (!firstChat) return;
+    firstChat = false;
+    await route.continue();
+  });
+  const screenshot = page.waitForRequest(`**/threads/${made.id}/files/*.png`);
+  let imageRoute;
+  await page.route(`**/threads/${made.id}/files/*.png`, (route) => { imageRoute = route; });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`, { waitUntil: 'domcontentloaded' });
+  await screenshot;
+  const jump = page.getByRole('button', { name: 'Jump to the latest message', includeHidden: true });
+  await expect(jump).toHaveJSProperty('hidden', true);
+  const before = await page.evaluate(() => window.scrollY);
+  await imageRoute.continue();
+  const image = page.locator('#chat img.card-image');
+  await expect.poll(() => image.evaluate((n) => n.naturalHeight)).toBe(2400);
+  await expect(jump).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  await jump.click();
+  await expect(jump).toBeHidden();
+  await expect.poll(() => page.evaluate(() => document.scrollingElement.scrollHeight - window.innerHeight - window.scrollY)).toBeLessThan(5);
+});
 
 test('a 1200px image opens fitted and can be shown at 100%' , async ({ page }) => {
   const { made, card } = await seed();
