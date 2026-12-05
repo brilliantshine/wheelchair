@@ -171,6 +171,7 @@ created: 2026-12-05
 | Intent | minor | Document when Skip leaves a reopened member open. | upheld | Update the guide answer and index. |
 
 ### Round 7 — 2026-12-05
+**Lanes:** Intent GPT / gpt-6.2-sol. Mechanics GPT / gpt-6.2-sol. Cross-family: no.
 
 **Changed since Round 6:** Serialize prerequisite validation with the first lead-session write for Open and Restart. Clarify legacy evidence and private storage, and include visible check history, browser coverage, and the verification guide.
 
