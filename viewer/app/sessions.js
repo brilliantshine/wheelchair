@@ -385,7 +385,7 @@ async function startSession(hub, thread, input) {
       if (machineState[machineName]) machineState[machineName].accounts[selection.account.id] = false;
       selection = await choose(hub, thread, role, input.tier, input);
       if (selection.wait) {
-        if (role === 'lead') { addCard(thread, { kind: 'needs', title: 'Codex preflight failed', body: `Codex preflight failed: ${error.body?.output || error.message}` }, { system: true }); await hub.save(thread); }
+        if (role === 'lead') { addCard(thread, { kind: 'needs', title: 'Codex preflight failed', body: `Codex preflight failed: ${error.body?.output || error.message}`, ...(input._waiting ? { waiting_session: input._waiting.name, blocker_type: 'codex_preflight' } : {}) }, { system: true }); await hub.save(thread); }
         throw appError(409, `Codex preflight failed: ${error.body?.output || error.message}`);
       }
       cli = cliOf(selection.provider);
@@ -850,7 +850,7 @@ async function event(hub, payload) {
       const starter = await enqueue(hub, thread, target.started_by, `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`, 'app', false, { save: false, deliver: false });
       deliveryTargets.add(starter.name);
     } else if (target.role === 'lead') {
-      addCard(thread, { kind: 'needs', title: "The lead's turn failed", body: `${payload.error}. The lead is still running: reply in the thread to have it try again.` }, { system: true, session: target.name });
+      addCard(thread, { kind: 'needs', title: "The lead's turn failed", reason: 'lead_turn_failure', body: `${payload.error}. The lead is still running: reply in the thread to have it try again.` }, { system: true, session: target.name });
     }
   }
   if (type === 'switch-failed') {
@@ -896,7 +896,7 @@ async function event(hub, payload) {
     const body = `${target.name} needs attention before messages can continue.${type === 'stuck' ? (payload.note || '') : ''}`;
     target.needs_card = addCard(
       thread,
-      { kind: 'needs', title, body },
+      { kind: 'needs', title, body, reason: type === 'stuck' ? 'startup_stuck' : 'permission_prompt' },
       { system: true, session: target.name },
     ).id;
   }
@@ -1082,7 +1082,7 @@ async function notifyEnded(hub, thread, target) {
     const text = `[wc:from app] your session ${target.name} ended${target.end_reason ? `: ${target.end_reason}` : ''}`;
     await enqueue(hub, thread, target.started_by, text, 'app');
     if (target.end_reason) {
-      addCard(thread, { kind: 'needs', title: 'Session ended', body: `${target.name} ended: ${target.end_reason}. Its starter has been told.` }, { system: true });
+      addCard(thread, { kind: 'needs', title: 'Session ended', reason: 'sessions_ended', body: `${target.name} ended: ${target.end_reason}. Its starter has been told.` }, { system: true });
     }
   } else if (target.role === 'lead') {
     addCard(
@@ -1090,6 +1090,7 @@ async function notifyEnded(hub, thread, target) {
       {
         kind: 'needs',
         title: 'Sessions ended',
+        reason: 'sessions_ended',
         body: `The lead session ended${target.end_reason ? `: ${target.end_reason}` : ''}. Restart it to continue.`,
       },
       { system: true },
