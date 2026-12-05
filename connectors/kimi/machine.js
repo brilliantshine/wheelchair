@@ -23,12 +23,19 @@ function inspectCli() {
   }
 }
 function resolveCli() { return inspectCli().executable; }
+function validToml(bytes) {
+  if (bytes.length === 0) return true;
+  if (bytes.length > 1024 * 1024) return false;
+  const result = spawnSync('python3', ['-I', '-c', 'import sys, tomllib; tomllib.loads(sys.stdin.buffer.read().decode("utf-8"))'],
+    { input: bytes, stdio: ['pipe', 'ignore', 'ignore'], timeout: 1000, maxBuffer: 1024 });
+  return !result.error && !result.signal && result.status === 0;
+}
 function inspectConfig(dir) {
-  let text;
-  try { text = fs.readFileSync(path.join(home(dir), 'config.toml'), 'utf8'); }
+  let text, bytes;
+  try { bytes = fs.readFileSync(path.join(home(dir), 'config.toml')); text = bytes.toString('utf8'); }
   catch (e) { return { config: e.code === 'ENOENT' ? {} : { problem: "Kimi Code's config.toml can't be read" }, unrecognized: false }; }
   if (text.includes('"""') || text.includes("'''")) return { config: { problem: "Kimi Code's config.toml has multi-line strings wheelchair can't read" }, unrecognized: true };
-  const result = {}; let table = '', depth = 0, unrecognized = false;
+  const result = {}; let table = '', depth = 0, unrecognized = !validToml(bytes);
   const seen = new Set();
   // TOML basic strings ("…", with \ escapes) and literal strings ('…', no escapes) hide brackets and #.
   const scan = (raw, onChar) => {
@@ -55,7 +62,7 @@ function inspectConfig(dir) {
       // Only straightforward dotted table names are evidence we can interpret.
       if (!/^(?:[\w-]+|"[^"\\]+")(?:\.(?:[\w-]+|"[^"\\]+"))*$/.test(table) || seen.has(`table:${table}`)) unrecognized = true;
       seen.add(`table:${table}`);
-      if (/managed:kimi-code/i.test(table) && table !== 'providers."managed:kimi-code".oauth') unrecognized = true;
+      if (/managed:kimi-code/i.test(table) && !['providers."managed:kimi-code"', 'providers."managed:kimi-code".oauth'].includes(table)) unrecognized = true;
       continue;
     }
     if (/^\s*\[\[/.test(line)) {
