@@ -221,8 +221,13 @@
     const hasAnyOpenThreads = ordinary.some(t => !t.archived);
     const isVisibleByBoard = (t) => showArchived || hasSearch || t.show_in_threads !== false || needsYouOf(t) || t.id === currentId ||
       (t.package && (t.package.items || []).some(i => { const m = threads.find(x => x.id === i.thread_id); return m && !m.archived && (needsYouOf(m) || m.id === currentId); }));
+    const prioritizeWorking = !showArchived && !hasSearch && sortMode === 'user';
+    const workingIds = new Set(prioritizeWorking ? threads.filter(isWorking).map(t => t.id) : []);
+    const workingFirst = t => Number(workingIds.has(t.id) || !!t.package?.items?.some(item => workingIds.has(item.thread_id)));
     const shown = ordinary.filter((t) => !!t.archived === showArchived && isVisibleByBoard(t))
-      .sort((a, b) => (sortMode === 'created' ? createdStamp(b) - createdStamp(a) || userStamp(b) - userStamp(a) : userStamp(b) - userStamp(a) || createdStamp(b) - createdStamp(a)) || String(a.id).localeCompare(String(b.id)));
+      .sort((a, b) => (prioritizeWorking ? workingFirst(b) - workingFirst(a) : 0)
+        || (sortMode === 'created' ? createdStamp(b) - createdStamp(a) || userStamp(b) - userStamp(a) : userStamp(b) - userStamp(a) || createdStamp(b) - createdStamp(a))
+        || String(a.id).localeCompare(String(b.id)));
     archivedBtn.setAttribute('aria-pressed', String(showArchived));
     archivedBtn.textContent = showArchived ? '\u2190 Back to threads' : 'Archived';
     listEl.textContent = '';
@@ -259,7 +264,7 @@
       });
       li.appendChild(dismiss); listEl.appendChild(li);
     }
-    // Groups by project, the project you last wrote in first; most recently written-in first inside each.
+    // Group by project after sorting the rows within each group.
     const groups = new Map();
     for (const t of shown) {
       const key = projectKey(t);
@@ -296,12 +301,15 @@
       const where = shared && !isMulti(first) ? shortHome(first.project) : projectName(first);
       const machines = new Set(twins.map(t => t.machine_key || t.machine));
       const suffix = shared && machines.size > 1 ? ' · ' + (first.machine_key || first.machine) : '';
-      return { key, members, first, shared, where, suffix, label: where + suffix };
+      const working = prioritizeWorking && members.some(workingFirst);
+      return { key, members, first, shared, where, suffix, label: where + suffix, working };
     });
     ordered.sort((a, b) => {
       const labelOrder = a.label.localeCompare(b.label, undefined, { sensitivity: 'base' });
       const metric = sortMode === 'created' ? createdStamp : userStamp;
-      return (sortMode === 'project' ? 0 : Math.max(...(b.members.length ? b.members : [b.first]).map(metric)) - Math.max(...(a.members.length ? a.members : [a.first]).map(metric))) || labelOrder || a.key.localeCompare(b.key);
+      return Number(b.working) - Number(a.working)
+        || (sortMode === 'project' ? 0 : Math.max(...(b.members.length ? b.members : [b.first]).map(metric)) - Math.max(...(a.members.length ? a.members : [a.first]).map(metric)))
+        || labelOrder || a.key.localeCompare(b.key);
     });
     let resultCount = showAssistant ? 1 : 0;
     for (const { key, members, first, shared, where, suffix, label } of ordered) {

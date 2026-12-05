@@ -79,9 +79,9 @@ The Threads list and thread sidebar show the priority groups checked on each pro
 
 Search by project name, thread or package title, or displayed status. Natural terms such as `reviewing`, `verifying`, and `needs you` work too. In Archived view, search matches project names, thread or package titles, `archived`, and each row's displayed status.
 
-Use **Sort by** to choose **Last user turn** (the default), **Creation date**, or **Project name**. Threads stay grouped by project in every mode, and your browser remembers your choice.
+Use **Sort by** to choose **Last user turn** (the default), **Creation date**, or **Project name**. With the default sort, the main list and thread sidebar move threads with a pulsing Working dot to the top of their project and bring those projects higher in the list. Search and Archived view sort by the selected option alone. Threads stay grouped by project in every mode, and your browser remembers your choice.
 
-Source: `viewer/app/boards.js:15-17`, `viewer/app/boards.js:85-97`, `viewer/app/routes.js:946`, `viewer/pages/threads.js:216-224`, `viewer/pages/threads.js:263-282`, `viewer/pages/threads.html:21`, `viewer/pages/threads.html:25`, `viewer/pages/thread.html:34`, `viewer/pages/thread.html:38`, `viewer/pages/threads.js:17`, `viewer/pages/threads.js:21`, `viewer/pages/threads.js:22`, `viewer/pages/threads.js:35`, `viewer/pages/threads.js:38`, `viewer/pages/threads.js:100`, `viewer/pages/threads.js:135`, `viewer/pages/threads.js:138`, `viewer/pages/threads.js:142`, `viewer/pages/threads.js:146`, `viewer/pages/threads.js:220`, `viewer/pages/threads.js:225`, `viewer/pages/threads.js:266`, `viewer/pages/threads.js:301`, `viewer/pages/threads.js:304`, `viewer/pages/threads.js:310`, `viewer/pages/threads.js:311`, `viewer/pages/threads.js:314`, `viewer/pages/threads.js:320`, `viewer/pages/threads.js:328`, `viewer/pages/threads.js:337`, `viewer/pages/threads.js:338`, `viewer/pages/threads.js:339`, `viewer/pages/threads.js:342`, `viewer/app/routes.js:950`, `viewer/pages/app.css:356`
+Source: `viewer/app/boards.js:15-17`, `viewer/app/boards.js:85-97`, `viewer/app/routes.js:946`, `viewer/pages/threads.js:216-227`, `viewer/pages/threads.js:268-287`, `viewer/pages/threads.html:21`, `viewer/pages/threads.html:25`, `viewer/pages/thread.html:34`, `viewer/pages/thread.html:38`, `viewer/pages/threads.js:17`, `viewer/pages/threads.js:21`, `viewer/pages/threads.js:22`, `viewer/pages/threads.js:35`, `viewer/pages/threads.js:38`, `viewer/pages/threads.js:100`, `viewer/pages/threads.js:135`, `viewer/pages/threads.js:138`, `viewer/pages/threads.js:142`, `viewer/pages/threads.js:146`, `viewer/pages/threads.js:220`, `viewer/pages/threads.js:224-230`, `viewer/pages/threads.js:271`, `viewer/pages/threads.js:304-312`, `viewer/pages/threads.js:310`, `viewer/pages/threads.js:318`, `viewer/pages/threads.js:319`, `viewer/pages/threads.js:322`, `viewer/pages/threads.js:328`, `viewer/pages/threads.js:336`, `viewer/pages/threads.js:345`, `viewer/pages/threads.js:346`, `viewer/pages/threads.js:347`, `viewer/pages/threads.js:350`, `viewer/app/routes.js:950`, `viewer/pages/app.css:356`
 
 ### Does the thread list remember collapsed packages?
 
@@ -93,7 +93,7 @@ Source: `viewer/pages/threads.js:53`, `viewer/pages/threads.js:161`
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:465`, `viewer/pages/thread.js:2770`, `viewer/pages/app.css:112`
+Source: `viewer/pages/threads.js:473`, `viewer/pages/thread.js:2770`, `viewer/pages/app.css:112`
 
 ### What files does a planned feature leave behind?
 
