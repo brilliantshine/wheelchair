@@ -55,7 +55,7 @@ The final placement edge also passed the independently repeated `node --test vie
 
 The separate rerun of the final warning text and real persisted-probe fixtures reported `10 passed`.
 
-The file-specific picker command `node --test machine/test/name-guard.test.js machine/test/session-compaction.test.js` reported `14 passed`. The picker also selects the whole viewer Node and browser suites because of the Settings page; those are part of the full run after verification. An earlier file-specific pass covering the hub changes selected 59 Node files and `browser.spec.js`. The browser spec reported `122 passed`. The Node selection reported `1129 passed, 1 failed`.
+The file-specific picker command `node --test machine/test/name-guard.test.js machine/test/session-compaction.test.js` reported `14 passed`. The picker also selects the whole viewer Node and browser suites because of the Settings page. Those suites are part of the full run after verification. An earlier file-specific pass covering the hub changes selected 59 Node files and `browser.spec.js`. The browser spec reported `122 passed`. The Node selection reported `1129 passed, 1 failed`.
 
 The only failed test was `viewer/test/app-snapshot.test.js` — “list matches the captured response without rereading unchanged files”. The same test at comparison commit `a27a79c547f2768373a19427550df3dfb6420288` reproduced the same assertion diagnostic. The captured response lacks the already-existing fields `board_lane` and `show_in_threads`.
 
@@ -78,3 +78,9 @@ The initial Claude verifier request resolved to GPT / gpt-6.2-sol. Its 275 Node 
 The verifier at `d10f7d21d107dffeb9ab7b527846398fa0e15cf6` passed all 276 Node and 386 browser checks and confirmed the changed-probe-reset regression. It found a distinct case where the passage of time across a conflicting live reset could start a forecast hold while headroom and the earliest refill stayed fixed.
 
 `viewer/app/usage.js:128` now evaluates whether the conflicting window was unexpired at its recorded hub receipt. A superseded series stays suppressed as that report expires, while timed observations newer than the live report can support a fresh series. The independent controlled reproduction retains 38% headroom and the same future refill with zero pace and no reserve hold at both evaluation times. The required task gate passed all 47 tests. The earlier expired-probe reset fixture and 250-history arithmetic check passed again.
+
+### Attempt 3
+
+At `07c67d5dcbdf01c0aeaf6533ee5df4908a374209`, the verifier confirmed both previous fixes and passed the 278 Spec Node cases, 386 browser checks, and the file-specific picker checks. It reproduced a backward move of the three-hour anchor when the latest counted increase aged past the 24-hour lower bound or its timed series expired. Both replays kept weekly headroom at 38% and the earliest refill fixed. The moving anchor started a warning and reserve hold for both new starts and immediate switches.
+
+[REMEDIATION-3.md](REMEDIATION-3.md) records the proposed guard and passing scratch reproductions. The lead's decision is pending. The full run follows a passing independent verification.
