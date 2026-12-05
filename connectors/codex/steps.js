@@ -13,6 +13,7 @@ function literal(raw) {
 }
 const stringPattern = `(?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|\x60(?:\\\\.|[^\x60\\\\])*\x60)`;
 function scriptInfo(source, ctx) {
+  if (/WC_PROJECT_LEAD_CONSULTATION|\b(?:assistant\s+consult|project-lead\s+consult-reply)\b/.test(source)) return { poll: false, info: { kind: 'shell', label: 'Project lead consultation', key: 'shell:project-lead-consultation' } };
   const calls = [...source.matchAll(/\btools\.([\w]+)\s*\(/g)];
   if (!calls.length) return { poll: false, info: { kind: 'shell', label: 'Ran a script', key: 'shell:script' } };
   const poll = calls.every(m => ['wait', 'write_stdin'].includes(m[1]));

@@ -1034,6 +1034,7 @@ class MachineService {
     const result = scoped.ok ? scoped : await commandAsync('tmux', tmuxArgs);
     if (this.cancelledStarts.has(name)) { if (result.ok) this.tmux(['kill-session', '-t', `=${name}`]); die('session start was cancelled'); }
     if (!result.ok) die(result.stderr.trim() || 'tmux session failed to start');
+    if (input.project_lead === true) session.project_lead_consultation = true;
     this.sessions[name] = session;
     if (created.repos && input.role === 'worker' && input.worktree) {
       const replaced = Object.values(this.sessions).find(s => s !== session && s.role === 'worker' && s.thread_id === session.thread_id && s.created_worktree && s.worktree === session.worktree);

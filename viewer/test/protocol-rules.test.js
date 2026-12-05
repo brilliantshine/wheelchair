@@ -204,3 +204,16 @@ test('full run follows passing verifiers and retries prior failures', () => {
   assert.match(verifier, /starter runs the full run on the same commit after verifiers pass/);
   assert.match(verifier, /failing test\s+file\(s\) or suite command the starter's brief explicitly names from a prior failed check/);
 });
+
+test('consultation prompts require private single-call files and scoped information', () => {
+  for (const role of ['assistant', 'project-lead']) {
+    const text = read(role);
+    assert.match(text, /WC_PROJECT_LEAD_CONSULTATION/);
+    assert.match(text, /umask 077/);
+    assert.match(text, /mktemp/);
+    assert.match(text, /trap 'rm -f/);
+    assert.match(text, /one tool call/);
+  }
+  assert.match(read('assistant'), /separate question per project/);
+  assert.match(read('project-lead'), /request for information only/);
+});

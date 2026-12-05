@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn } = require('../hub-common');
+const { textOf, unwrap, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool } = require('../hub-common');
 
 function hasPiEntry(raw, entryId) {
   return transcriptRows(raw).some((row) => row.id === entryId && row.type === 'message' && row.message?.role === 'assistant');
@@ -25,7 +25,7 @@ function parsePi(raw, thread, sessionName) {
       const text = unwrap(textOf(message.content));
       if (text) turns.at(-1).replies.push({ type: 'assistant', text, at: itemAt(row) });
       for (const call of Array.isArray(message.content) ? message.content.filter((part) => part.type === 'toolCall') : []) {
-        const tool = { type: 'tool', text: call.name || 'tool call', at: itemAt(row), detail: toolDetail(call.arguments) };
+        const tool = makeTool(call.name, call.arguments, itemAt(row));
         turns.at(-1).replies.push(tool);
         if (call.id) calls.set(call.id, { item: tool, input: call.arguments });
       }

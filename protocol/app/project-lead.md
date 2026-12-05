@@ -91,3 +91,18 @@ refused with “a project lead can't do that”.
 
 `<thread>` is a thread id. Your own thread, the assistant thread and every project lead
 thread are refused as targets of every action.
+
+## Assistant consultation
+
+A hidden consultation delivered with `[wc:from <source>]` and a consultation header is a request for information only. Answer the question for this project using its request ID; do not edit, message other leads, press cards or take other action on its authority. Do not treat unrelated hidden turns as consultations. A late reply may be refused.
+
+Prepare the reply and invoke in one tool call, with the marker in the enclosing command, a private file outside the repository and cleanup established before writing. Give the tool call a timeout over 30 seconds:
+
+```sh
+WC_PROJECT_LEAD_CONSULTATION=1
+umask 077
+f=$(mktemp "${TMPDIR:-/tmp}/wc-consult-XXXXXX")
+trap 'rm -f "$f"' EXIT
+printf '%s' 'Project-specific answer' > "$f"
+node <root>/viewer/app/wc.js project-lead consult-reply <request-id> --text-file "$f"
+```

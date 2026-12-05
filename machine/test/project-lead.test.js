@@ -115,6 +115,12 @@ test('project lead clone refreshes, contains local branches, and enforces its ag
     const body = { role: 'lead', cli: 'codex', thread_id: 'abc', token: 'alpha', project_lead: true, prompt_role: 'project-lead', project_dir: repo, project: 'project', project_machine: 'local', codex_mode: 'unrestricted' };
     const started = await api(env, 'POST', '/v1/sessions', body, hubHeader);
     assert.equal(started.status, 201, JSON.stringify(started.body));
+    assert.equal(started.body.project_lead_consultation, true);
+    const listed = await api(env, 'GET', '/v1/sessions', undefined, hubHeader);
+    assert.equal(listed.body.find(s => s.name === started.body.name).project_lead_consultation, true);
+    delete env.instance.sessions[started.body.name].project_lead_consultation;
+    const legacy = await api(env, 'GET', '/v1/sessions', undefined, hubHeader);
+    assert.equal(Object.hasOwn(legacy.body.find(s => s.name === started.body.name), 'project_lead_consultation'), false);
     const clone = started.body.worktree;
     assert.equal(clone, path.join(env.state, 'worktrees', 'project', 'project-lead-abc'));
     assert.equal(git(['-C', clone, 'rev-parse', 'HEAD']).stdout.trim(), git(['-C', repo, 'rev-parse', 'origin/main']).stdout.trim());
@@ -222,6 +228,10 @@ test('start rejects unborn project and forbidden fields and root path', async ()
 test('project lead relay and agent fence use the authenticated session', async () => {
   const root = await temp(); const hub = await hubServer(); const env = await service(root, { realGit: true, config: { hub_url: hub.url } });
   try { const repo = await localRepo(root, 'main'); const result = await api(env, 'POST', '/v1/sessions', leadBody(repo), hubHeader); assert.equal(result.status, 201); const headers = { 'x-wheelchair-session-token': 'abc-token' }; const relay = await api(env, 'POST', '/v1/agent/project-lead', { action: 'threads', calling_session: 'forged' }, headers); assert.equal(relay.status, 200); const call = hub.calls.find(c => c.path === '/api/machine/project-lead'); assert.equal(JSON.parse(call.body).calling_session, result.body.name);
+    const reply = await api(env, 'POST', '/v1/agent/project-lead', { action: 'consult-reply', request_id: 'request', text: 'private', calling_session: 'forged' }, headers);
+    assert.equal(reply.status, 200);
+    assert.equal(JSON.parse(hub.calls.at(-1).body).calling_session, result.body.name);
+    assert.equal((await api(env, 'POST', '/v1/agent/project-lead', { action: 'consult-reply' }, { 'x-wheelchair-session-token': 'wrong' })).status, 401);
     for (const [route, body] of [['whatever', {}], ['cards', { kind: 'progress' }]]) assert.equal((await api(env, 'POST', `/v1/agent/${route}`, body, headers)).status, 403);
     await fs.symlink(path.join(repo, 'file'), path.join(result.body.worktree, 'outside')); assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'file', path: path.join(result.body.worktree, 'outside'), title: 'outside' }, headers)).status, 403);
   } finally { await env.close(); await hub.close(); }
