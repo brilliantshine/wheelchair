@@ -224,7 +224,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T5 | Update guides, guide index and viewer API | docs/guide/, viewer/app/API.md | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-5 | New links and source references checked against integrated code | done |
 | T6 | Clear stale requests after fallback or verified tool loss | Viewer selection, sessions, request reconciliation and focused tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-13 | Hub and diagnosis Node suites | in_progress |
 | T7 | Keep malformed Kimi configuration unknown | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-15 | Kimi and connector contract Node suites | done |
-| T8 | Restore the shared command result and preflight response | Machine service and service tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-14 | Machine service and name guard Node suites | in_progress |
+| T8 | Restore the shared command result and preflight response | Machine service and service tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-14 | Machine service and name guard Node suites | done |
 
 ## Log
 
@@ -271,3 +271,6 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 
 - 2026-12-05 — Choice: T7, Kimi evidence: treat unsupported TOML syntax and duplicate identities as unknown for diagnosis, and validate OAuth URLs structurally while retaining the existing region and compatibility fields.
 - 2026-12-05 — T7 accepted (band: scout): verified the three reported examples and unsupported inline tables, checked the legacy fields and reran 45 passing tests.
+
+- 2026-12-05 — Choice: T8, preflight compatibility: request subprocess details only from the two tool-status probes. A fake preflight subprocess tests success, refusal and spawn failure with the same public response shape.
+- 2026-12-05 — T8 accepted (band: scout): checked the legacy normal and failure response and independently reran 149 passing machine service and name guard tests.
