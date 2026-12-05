@@ -303,7 +303,7 @@ Run the other file-specific test-picker commands for the implementation's files.
 
 ### Round 13 — 2026-12-05
 
-**Lanes:** Starting.
+**Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol), cross-family: no.
 
 **Changed since the last round:** Collin chose periodic read-only forecast checks. Use hub-timed probe observations for history, preserve current live readings during an in-flight probe, and carry explicit provider limits separately. Anchor the three-hour cap at the latest increase and require recent measured separation.
 
