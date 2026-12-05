@@ -1,0 +1,68 @@
+---
+slug: weekly-usage-forecast
+date: 2026-12-05
+implemented-by: "Standard Gemini 4 Hydrogen, Standard Claude Sonnet 5.5, Standard GPT-6.1 Terra, Light GPT-6 Luna"
+verified-by: []
+---
+
+# Completion Report — Weekly usage forecast
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|-----------|--------|----------------------------|--------------|
+| S1. Periodic weekly probes for live and idle accounts | This run | `viewer/app/usage-poll.js:14`, `viewer/app/usage-poll.js:43`, `viewer/app/usage-poll.js:52` | Cadence, active accounts, removal and pause, fallback and slow-machine race in `viewer/test/char-hub-dispatch.test.js`. |
+| S1. Separate timed history, weekly readings, current snapshots and holds | This run | `viewer/app/hub.js:251`, `viewer/app/usage.js:228`, `viewer/app/usage.js:259`, `viewer/app/usage.js:300`, `viewer/app/sessions.js:822` | Usage store, legacy migration, receipt ordering, limit-only update, retention, probe race and expiry fixtures. |
+| S2. Freshest weekly use for display, reserve and placement | This run | `viewer/app/usage.js:64`, `viewer/app/usage.js:83`, `viewer/app/usage.js:388`, `viewer/app/usage.js:410`, `viewer/app/balancer.js:140`, `viewer/app/balancer.js:145`, `viewer/pages/settings.js:2397` | Reset-less and expired selections, display forwarding, ranking, leave threshold and wait expiry. |
+| S2. Evidence of sustained use and the conservative three-hour cap | This run | `viewer/app/usage.js:114`, `viewer/app/usage.js:145`, `viewer/app/usage.js:198` | Burst, return, interval boundary, exact threshold, sustained cadence, delayed reads, cross-account use, and rollover fixtures. |
+| S3. Use the estimate in Usage and both placement paths | This run | `viewer/app/usage.js:212`, `viewer/app/usage.js:436`, `viewer/app/balancer.js:52`, `viewer/app/balancer.js:59`, `viewer/app/balancer.js:74`, `viewer/pages/settings.js:2683` | Current and forecast reserve, account selection and immediate switch, forecast-only dot and existing low usage alert. |
+| S3. Continue at the session's original limit expiry | This run | `viewer/app/sessions.js:823`, `viewer/app/sessions.js:1205` | `viewer/test/app-switch.test.js` holds the immediate switch and observes Continue at session expiry while a longer account hold remains active. |
+| S3. Explain the forecast and the reserve in Settings and the guide | This run | `viewer/pages/settings.js:2644`, `docs/guide/agents-and-models.md:17`, `docs/guide/settings.md:29` | Both browser specs, guide index and source references checked against the integrated code. |
+| S4. Controlled validation and file-specific picker | This run | `viewer/test/app-usage.test.js`, `viewer/test/app-balancer.test.js`, `viewer/test/app-switch.test.js`, `viewer/test/app-hub.test.js`, `viewer/test/char-hub-dispatch.test.js`, `viewer/test/app-accounts.spec.js`, `viewer/test/app-settings.spec.js` | Commands and summaries below. |
+
+## Deviations from plan
+
+None.
+
+## Routers
+
+`viewer/AGENTS.md` now describes periodic live weekly observation and idle current reading publication.
+
+## Validation evidence
+
+`node --test viewer/test/app-usage.test.js viewer/test/app-balancer.test.js viewer/test/app-switch.test.js viewer/test/app-hub.test.js viewer/test/app-openrouter-usage.test.js viewer/test/char-hub-dispatch.test.js machine/test/name-guard.test.js`
+
+```text
+# tests 275
+# pass 275
+# fail 0
+```
+
+The final placement edge also passed the independently repeated `node --test viewer/test/app-balancer.test.js` gate.
+
+```text
+# tests 53
+# pass 53
+# fail 0
+```
+
+`npm --prefix viewer run test:browser -- test/app-accounts.spec.js test/app-settings.spec.js`
+
+```text
+2 skipped
+386 passed
+```
+
+The separate rerun of the final warning text and real persisted-probe fixtures reported `10 passed`.
+
+The file-specific picker command `node --test machine/test/name-guard.test.js machine/test/session-compaction.test.js` reported `14 passed`. The picker also selects the whole viewer Node and browser suites because of the Settings page; those are part of the full run after verification. An earlier file-specific pass covering the hub changes selected 59 Node files and `browser.spec.js`. The browser spec reported `122 passed`. The Node selection reported `1129 passed, 1 failed`.
+
+The only failed test was `viewer/test/app-snapshot.test.js` — “list matches the captured response without rereading unchanged files”. The same test at comparison commit `a27a79c547f2768373a19427550df3dfb6420288` reproduced the same assertion diagnostic. The captured response lacks the already-existing fields `board_lane` and `show_in_threads`.
+
+Independent arithmetic checks matched exhaustive interval-pair calculations across 250 generated multi-account histories. The independent fixture run passed delayed sustained use, a flat update, time aging, and a five-hour burst with a small return.
+
+## Known gaps / residual risks
+
+Time bounds come from actual provider probes. Forecast availability depends on receiving enough weekly observations from signed-in, reachable accounts. Automatic retry of a forecast-held switch belongs to the dependent follow-up.
+
+## Remediation rounds
