@@ -378,7 +378,7 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 
 ### Round 17 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent and mechanics (GPT, gpt-6.2-sol). Cross-family: no. Both requests landed on GPT.
 
 **Changed since Round 16:** Reuse already-prepared real-hook events before replaying raw copies. Include outstanding earlier step batches in the recovery delivery barrier.
 
