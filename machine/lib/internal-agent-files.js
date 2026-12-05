@@ -29,10 +29,10 @@ function parse(line) {
 async function* discover(root, source, parent = []) {
   let directory;
   try { directory = await fs.opendir(path.join(root, ...parent)); }
-  catch (error) { if (missing(error) || error.code === 'EACCES') return; throw error; }
+  catch { return; }
   try {
     let entry;
-    while ((entry = await directory.read()) !== null) {
+    while ((entry = await directory.read().catch(() => null)) !== null) {
       const parts = [...parent, entry.name];
       yield entry.isFile() && source.candidate(parts) ? parts : null;
       if (entry.isDirectory() && parts.length < source.depth && (!source.descend || source.descend(parts))) {

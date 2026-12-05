@@ -158,3 +158,19 @@ test('Kimi polls its compatible bound sibling wires and reports anchor loss duri
   await service.pollInternalAgents();
   verify(takeEvents(root), [[start.agentId, 'finished', '0']]);
 });
+
+test('a chunk boundary inside an oversized rollout row never makes its suffix an event', async () => {
+  const root = makeTempSync('internal-child-chunks-');
+  const parent = session('codex', root, { codex_thread_id: 'parent-1' });
+  const service = machine(root, { [parent.name]: parent });
+  const [header, start, finish] = fixture('codex');
+  const spurious = { ...start, payload: { ...start.payload, turn_id: 'inside-invalid-row' } };
+  file(path.join(root, 'sessions/2026/01/01', `rollout-2026-01-01T00-00-00-${header.payload.id}.jsonl`),
+    rows([header, start]) + 'x'.repeat(256 * 1024) + rows([spurious, finish]));
+  const events = [];
+  for (let poll = 0; poll < 4; poll++) {
+    await service.pollInternalAgents();
+    events.push(...takeEvents(root));
+  }
+  verify(events, [[header.payload.id, 'unknown', ''], [header.payload.id, 'working', 'turn-1'], [header.payload.id, 'finished', 'turn-1']]);
+});
