@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "title": "When the assistant reports a package finish",
+  "source": "plan-proposal",
+  "source_detail": "Package finish notices PLAN.md, sections 1–3",
+  "explanation": "A member’s newer work can keep the whole package open even after an earlier merge. Follow the finish decision to see when the assistant speaks up. Dependency and archive checks are outside this picture.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "changed",
+      "label": "Member opens new work, posts Done, merges, or withdraws progress",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "current",
+      "label": "Wheelchair checks the current Done card and any newer work",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "decide",
+      "label": "Does the confirmed package have any open members or unopened parts?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 280
+    },
+    {
+      "id": "finished",
+      "label": "Wheelchair records that the package finished",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 420
+    },
+    {
+      "id": "notice",
+      "label": "The personal assistant shows one notice if enabled",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 560
+    },
+    {
+      "id": "open",
+      "label": "The package stays open",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 420
+    }
+  ],
+  "edges": [
+    {
+      "id": "changed->current",
+      "from": "changed",
+      "to": "current",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "current->decide",
+      "from": "current",
+      "to": "decide",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "decide->finished",
+      "from": "decide",
+      "to": "finished",
+      "label": "no",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "decide->open",
+      "from": "decide",
+      "to": "open",
+      "label": "yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "finished->notice",
+      "from": "finished",
+      "to": "notice",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

@@ -19,9 +19,26 @@ function collectNeeds(thread) {
   }));
 }
 
+function cardIndex(cards, card) {
+  if (!card) return -1;
+  return card.id ? cards.findIndex((c) => c.id === card.id) : cards.indexOf(card);
+}
+
+function isNewerThanBoundary(thread, card, boundary = doneBoundary(thread)) {
+  if (!card) return false;
+  if (!boundary) return true;
+  const at = Date.parse(card.created_at || card.at) || 0;
+  if (at !== boundary.at) return at > boundary.at;
+  if (!boundary.card) return false;
+  const cards = thread.cards || [];
+  const idx = cardIndex(cards, card);
+  const bIdx = cardIndex(cards, boundary.card);
+  return idx !== -1 && bIdx !== -1 && idx > bIdx;
+}
+
 function activePostVerify(thread) {
   const boundary = doneBoundary(thread);
-  return (thread.cards || []).some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at && (!boundary || (Date.parse(c.created_at || c.at) || 0) > boundary.at));
+  return (thread.cards || []).some((c) => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at && isNewerThanBoundary(thread, c, boundary));
 }
 
 function isWorking(thread) {
@@ -52,7 +69,7 @@ function activeProgress(thread, boundary = doneBoundary(thread)) {
   const progress = pinned && !pinned.replaced && !pinned.retracted_at ? pinned
     : [...(thread.cards || [])].reverse().find((c) => c.kind === 'progress' && !c.replaced && !c.retracted_at);
   if (!progress) return null;
-  return !boundary || (Date.parse(progress.created_at || progress.at) || 0) > boundary.at ? progress : null;
+  return isNewerThanBoundary(thread, progress, boundary) ? progress : null;
 }
 
 function progressStage(progress) {
@@ -94,4 +111,4 @@ function resolveThreadStatus(thread, planStatus) {
   return { key, label, group: key, tone, needs_you, needs_count, working, merged, done: Boolean(boundary), plan_status: normalizedPlan };
 }
 
-module.exports = { collectNeeds, activePostVerify, isWorking, doneBoundary, isMerged, activeProgress, progressStage, resolveThreadStatus };
+module.exports = { collectNeeds, activePostVerify, isWorking, doneBoundary, isNewerThanBoundary, isMerged, activeProgress, progressStage, resolveThreadStatus };
