@@ -81,9 +81,9 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 
 ### Round 1 — 2026-12-04
 
-**Lanes** Intent and mechanics, with provider details recorded after launch.
+**Lanes** Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family review unavailable.
 
-**Changed since Round 0** First round, whole Spec in scope.
+**Review scope** First round, whole Spec in scope.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
