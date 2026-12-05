@@ -219,7 +219,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Connector login and tool observations, slot inventory | connectors/, machine status, machine API and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-12 | Spec machine Node suites and connector contract | in_progress |
 | T2 | Lead eligibility and diagnosis from machine evidence (tricky) | viewer/app/balancer.js, viewer/app/usage.js, app-usage and selection fixtures | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-3 | Spec selection, usage and switch Node suites | done |
-| T3 | Persist and reconcile sign-in requests and notices (tricky) | Hub session transitions, restart cleanup, notices, public projection and lifecycle Node tests | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-9 | Spec hub lifecycle Node suites | in_progress |
+| T3 | Persist and reconcile sign-in requests and notices (tricky) | Hub session transitions, restart cleanup, notices, public projection and lifecycle Node tests | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-9 | Spec hub lifecycle Node suites | done |
 | T4 | Match the request in Accounts and show the thread waiting line | Settings account labels, thread and Settings pages, browser specs | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-10 | Spec Settings and Threads browser suites | done |
 | T5 | Update guides, guide index and viewer API | docs/guide/, viewer/app/API.md | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-5 | New links and source references checked against integrated code | done |
 
@@ -254,3 +254,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 - 2026-12-05 — Redispatched T1 to resolve narrower issues found on the corrected evidence path: malformed Kimi entries and version lines, unverified credential alternatives, empty tool lookup results and recognized Codex API-key status.
 
 - 2026-12-05 — Resumed the focused machine fixes on GPT in the same worktree after Claude reached its weekly quota.
+
+- 2026-12-05 — Choice: T3, persistence and notices: store the occurrence privately on the waiting session, project a public boolean, and use the card body for its own assistant notice. Apply terminal cleanup in both thread write paths.
+- 2026-12-05 — Choice: T3, retry reconciliation: preserve the existing retry when Settings checks cannot complete, and close a stale target observed removed, paused or disabled during selection.
+- 2026-12-05 — T3 accepted (band: self): checked the reworked diff and independently reran 331 hub lifecycle tests with T2 and T4 integrated, including real balancer evidence, notice separation and special-thread restart.
