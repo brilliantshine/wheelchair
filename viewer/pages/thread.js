@@ -304,10 +304,10 @@
     return planRoot(t) && s ? planRoot(t) + '/docs/plans/' + s : '';
   }
   function leads() { return thread().sessions.filter((s) => s.role === 'lead'); }
-  function waitingEntries() {
+  function waitingEntries(includePresses = false) {
     const sessions = leads();
     return [...sessions.filter((s) => s.live), ...sessions.filter((s) => !s.live)]
-      .flatMap((s) => (s.queue || []).filter((q) => q.source === 'user').map((q) => ({ ...q, fromLiveLead: Boolean(s.live) })));
+      .flatMap((s) => (s.queue || []).filter((q) => q.source === 'user' || (includePresses && q.source === 'card' && /^\[wc:project-lead\] /.test(String(q.text || '')))).map((q) => ({ ...q, fromLiveLead: Boolean(s.live) })));
   }
   function frozen() { return !!(thread().handed_off || thread().handoff_op); }
   function liveLead() { return leads().some((s) => s.live); }
@@ -1345,7 +1345,7 @@
     // Pair each pending bubble with the user's message still in the lead's queue, so it can be
     // sent now. One queued before this page loaded has no pending bubble and gets its own.
     const lead = leadSession();
-    const waiting = waitingEntries();
+    const waiting = waitingEntries(true);
     // Pending ones already delivered (not queued) come first; the queue then shows in its own
     // order, whichever tab each message was sent from.
     const left = waiting.slice();
@@ -1374,7 +1374,7 @@
         b.appendChild(el('span', 'tag', p.sent ? 'sent' : 'queued'));
         const actions = el('div', 'bubble-actions');
         const busy = Boolean(sendingNow[at] || takingBack[key]);
-        if (p.queued && p.queued.fromLiveLead && canSendNow) actions.appendChild(button(sendingNow[at] ? 'Sending…' : 'Send now', 'send-now', () => sendNow(at), busy));
+        if (p.queued && p.queued.source === 'user' && p.queued.fromLiveLead && canSendNow) actions.appendChild(button(sendingNow[at] ? 'Sending…' : 'Send now', 'send-now', () => sendNow(at), busy));
         if (canTakeBack && !p.queued.submit_id) actions.appendChild(button(takingBack[key] ? 'Taking back…' : 'Take back', 'take-back', () => takeBack(p.queued), busy));
         if (actions.childNodes.length) b.appendChild(actions);
         if (canTakeBack && p.queued.submit_id) b.appendChild(el('span', 'tag', 'may already be sent'));
