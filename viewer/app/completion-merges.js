@@ -1,6 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
+const privateFields = new Set(['_completion_evidence', '_completion_pending', '_completion_sweeps', '_completion_pr_reports']);
 const valid = url => typeof url === 'string' && /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(url);
 const time = item => Date.parse(item?.created_at || item?.at) || 0;
 function snapshot(thread, card, index, imported = false) {
@@ -86,4 +87,4 @@ function record(thread, s, observations) {
   if (queued && (result.merged || result.anyMismatch)) thread._completion_pending = pending(thread).filter(p => !sameSnapshot(p, s));
   return result;
 }
-module.exports = { snapshot, canonical, watchers, pending, sameSnapshot, match, record, historicalCard, evidence, isMerged };
+module.exports = { privateFields, snapshot, canonical, watchers, pending, sameSnapshot, match, record, historicalCard, evidence, isMerged };

@@ -4,6 +4,7 @@
 const fs = require('node:fs/promises');
 const { createHash } = require('node:crypto');
 const { publicSession } = require('./sessions.js');
+const { privateFields: privateCompletionFields } = require('./completion-merges.js');
 
 const connectors = require('../../connectors');
 const { textOf, unwrap, stripStyleTrailer, cardBubble } = require('../../connectors/hub-common');
@@ -186,8 +187,7 @@ async function chatWithSnapshot(hub, id) {
   publicThread.sent = (thread.sent || []).filter(entry => entry.source !== 'consultation');
   delete publicThread._assistant_notices;
   delete publicThread._assistant_notice_episodes;
-  delete publicThread._completion_evidence;
-  delete publicThread._completion_pending;
+  for (const field of privateCompletionFields) delete publicThread[field];
   if (require('./assistant.js').special(thread)) delete publicThread.board;
   const result = {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },

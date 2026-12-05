@@ -1,5 +1,6 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
+const { canonical, record } = require('../app/completion-merges');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 const fs = require('node:fs/promises');
 let ctx;
@@ -196,21 +197,27 @@ test('local package rows prefer newer canonical verification over a previous mer
   const parent = await ctx.make({ title: 'Verification package' });
   const checking = await ctx.make({ title: 'Checking part' });
   const clean = await ctx.make({ title: 'Verified part' });
-  for (const member of [checking, clean]) await ctx.patch(member.id, t => { t.package_of = parent.id; t.merge_noticed_url = 'https://github.com/o/r/pull/1'; });
+  for (const [index, member] of [checking, clean].entries()) {
+    const pr_url = `https://github.com/o/r/pull/${index + 1}`;
+    const head = 'a'.repeat(40);
+    await ctx.patch(member.id, t => {
+      t.package_of = parent.id;
+      t.package_item = index === 0 ? 'a' : 'b';
+      t.cards.push({ id: 'done', kind: 'done', pr_url, head, at: '2026-01-01T00:00:00Z' });
+      record(t, canonical(t), [{ pr_url, state: 'MERGED', head }]);
+      t.merge_noticed_url = pr_url;
+      const progress = { id: 'progress', kind: 'progress', stage: 'verify', phase: 'clean', at: '2026-01-01T00:01:00Z' };
+      t.cards.push(progress);
+      t.pinned.progress = progress;
+      if (member.id === checking.id) {
+        t.cards.push({ id: 'post-verify', kind: 'post_verify', state: 'running', at: '2026-01-01T00:02:00Z' });
+      }
+    });
+  }
   await ctx.patch(parent.id, t => { t.package = { items: [
-    { id:'a', title:'Checking part', needs:[], thread:checking.id, merged_url:'https://github.com/o/r/pull/1' },
-    { id:'b', title:'Verified part', needs:[], thread:clean.id, merged_url:'https://github.com/o/r/pull/2' },
+    { id:'a', title:'Checking part', needs:[], thread:checking.id },
+    { id:'b', title:'Verified part', needs:[], thread:clean.id },
   ] }; });
-  // Isolate rendering from the completion-status implementation owned by T1.
-  await page.route('**/wheelchair/api/threads?view=list', async route => {
-    const response = await route.fetch();
-    const body = await response.json();
-    for (const t of body.threads) {
-      if (t.id === checking.id) t.status = { key:'verifying', label:'Verifying' };
-      if (t.id === clean.id) t.status = { key:'verified', label:'Verified' };
-    }
-    await route.fulfill({ response, json: body });
-  });
   await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/threads`);
   await expect(page.locator('.package-group .package-count')).toHaveText('2 of 2 done');
   await expect(page.locator('.package-member').filter({hasText:'Checking part'}).locator('.sub')).toHaveText('Verifying');

@@ -746,17 +746,26 @@ test('assistant chat projects archived source notices and public records hide st
     const assistant = (await api(c, '/assistant')).body.thread;
     const file = path.join(c.state, 'threads', `${source.id}.json`);
     const { State } = require('../app/state.js');
-    const state = new State(c.state);
-    await state.updateThread(source.id, t => { t.cards.push({ id: 'notice-done', kind: 'done' }); });
+    const { canonical, record } = require('../app/completion-merges.js');
+    const pr_url = 'https://github.com/o/r/pull/42', head = 'a'.repeat(40);
+    let now = Date.parse('2026-01-01T00:00:00Z');
+    const state = new State(c.state, () => now++);
+    await state.updateThread(source.id, t => { t.cards.push({ id: 'notice-done', kind: 'done', pr_url, head }); });
+    const merged = await state.thread(source.id);
+    record(merged, canonical(merged), [{ pr_url, state: 'MERGED', head }]);
+    await state.save(merged);
     const stored = JSON.parse(await fs.readFile(file, 'utf8'));
-    assert.equal(stored._assistant_notices.length, 1);
+    assert.equal(stored._assistant_notices.length, 2);
+    assert.ok(stored._completion_evidence['done:notice-done'].merged);
     await state.updateThread(source.id, t => { t.archived = true; });
     const chat = (await api(c, `/threads/${assistant}/chat`)).body;
-    const notice = chat.items.find(i => i.id === stored._assistant_notices[0].id);
-    assert.equal(notice.thread, source.id); assert.equal(notice.text, 'Lead posted Done');
+    const notices = chat.items.filter(i => i.type === 'notice' && i.thread === source.id);
+    assert.deepEqual(notices.map(n => n.text), ['Lead posted Done', 'Pull request merged']);
+    assert.deepEqual(notices.map(n => n.id), stored._assistant_notices.map(n => n.id));
     for (const route of ['/threads', '/threads?view=list', `/threads/${source.id}/chat`]) {
       const response = await api(c, route);
-      assert.equal(JSON.stringify(response.body).includes('_assistant_notice'), false, route);
+      assert.equal(response.status, 200, route);
+      assert.doesNotMatch(JSON.stringify(response.body), /_assistant_notice|_completion_/, route);
     }
   } finally { await close(c); }
 });

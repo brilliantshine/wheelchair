@@ -48,6 +48,24 @@ test('hub accepts a matching merged PR', async () => {
   try { await f.hub.acceptCard(payload()); const saved = await f.hub.state.thread('one'); assert.equal(saved.cards.length, 1); assert.deepEqual(saved._assistant_notices.map(n => n.text), ['Pull request merged']); assert.equal((await calls(f)).trim(), 'call'); await f.hub.pollMerged(); const merged = await f.hub.thread('one'); assert.ok(merged.cards.some(c => c.kind === 'merged')); assert.deepEqual(merged._assistant_notices, saved._assistant_notices); } finally { f.restore(); }
 });
 
+test('consecutive already-merged Done cards get one notice each, even before the sweep', async () => {
+  const f = await fixture(`printf '%s' '${JSON.stringify({ ...view, state: 'MERGED' })}'`);
+  try {
+    const first = await f.hub.acceptCard(payload({ delivery_id: 'completion-1' }));
+    const secondPayload = payload({ title: 'New Done', delivery_id: 'completion-2' });
+    const second = await f.hub.acceptCard(secondPayload);
+    assert.notEqual(second.id, first.id);
+    await f.hub.acceptCard(secondPayload);
+    const saved = await f.hub.thread('one');
+    assert.deepEqual(saved._assistant_notices.map(n => n.text), ['Pull request merged', 'Pull request merged']);
+    assert.equal(new Set(saved._assistant_notices.map(n => n.id)).size, 2);
+    await f.hub.pollMerged();
+    const swept = await f.hub.thread('one');
+    assert.deepEqual(swept._assistant_notices, saved._assistant_notices);
+    assert.equal(swept.cards.filter(c => c.kind === 'merged').length, 1);
+  } finally { f.restore(); }
+});
+
 test('a package member Done produces its own notice', async () => {
   const f = await fixture(`printf '%s' '${JSON.stringify(view)}'`);
   try {
