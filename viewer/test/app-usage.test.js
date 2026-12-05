@@ -719,3 +719,34 @@ test('timed probes after refill and live windows expired at receipt retain forec
   map = await usage.placementReadings(hub);
   assert.ok(usage.forecast([account], map, now).pace > 0);
 });
+
+test('expired and aged increases retain timing ceilings until newer eligible evidence', async () => {
+  const fs = require('node:fs/promises'); const path = require('node:path'); const { State } = require('../app/state.js');
+  const dir = await makeTemp('weekly-timing-ceiling-'); const hub = { state: new State(dir) };
+  const iso = h => new Date(now + h * 3600000).toISOString();
+  const b = { ...account, id: 'b' };
+  async function seed(aPoints, aReset, bPoints) {
+    const history = (points, end) => ({ resets_at: iso(end), runs: points.map(([h, used]) => ({ used, first_at: iso(h), last_at: iso(h) })) });
+    const data = { weekly_history: { a: history(aPoints, aReset), b: history(bPoints, 80) },
+      weekly_probes: { a: { at: iso(aPoints.at(-1)[0]), week: { used: 48, resets_at: null } }, b: { at: iso(bPoints.at(-1)[0]), week: { used: 76, resets_at: iso(80) } } } };
+    await fs.writeFile(path.join(dir, 'usage.json'), JSON.stringify(data)); usage.clearCache(hub);
+    return usage.placementReadings(hub);
+  }
+  const older = [[-10, 52], [-9, 60], [-7, 60], [-5.5, 68], [-2.5, 68], [-1.5, 76]];
+  for (const [points, end] of [[[[-0.75, 20], [-0.25, 48]], 0.5], [[[-23.5, 20], [-0.25, 48]], 100]]) {
+    const map = await seed(points, end, older);
+    for (const time of [now, now + 3600000]) {
+      const f = usage.forecast([account, b], map, time);
+      assert.equal(f.left, 0.38); assert.equal(f.first_refill, iso(80));
+      assert.equal(f.pace, 0); assert.equal(f.amber, false); assert.equal(usage.belowMargin(f, 25, time), false);
+    }
+  }
+  const supported = [[-10, 40], [-9, 44], [-7, 44], [-6.5, 52], [-6, 52], [-5, 60], [-3, 60], [-2, 76]];
+  let map = await seed([[-0.75, 20], [-0.25, 48]], 0.5, supported);
+  const limited = usage.forecast([account, b], map, now + 3600000).pace;
+  assert.ok(Math.abs(limited - 8 / (100 * 2 * 3)) < 1e-12);
+  await usage.recordProbe(hub, { account: 'b', at: iso(0), week: { used: 76, resets_at: iso(80) } });
+  await usage.recordProbe(hub, { account: 'b', at: iso(1), week: { used: 92, resets_at: iso(80) } });
+  map = await usage.placementReadings(hub);
+  assert.ok(usage.forecast([account, b], map, now + 3600000).pace > limited);
+});
