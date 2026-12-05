@@ -121,7 +121,7 @@ flowchart LR
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky — Parse Codex and Kimi child evidence | Codex and Kimi connectors, provider fixtures and focused adapter tests | Standard GPT gpt-6.1-terra | wc-0ce570ef60dd-worker-7 | Spec provider commands and focused adapter tests | in_progress |
-| T2 | tricky — Persist and project internal agents | viewer/app JavaScript and API, viewer Node tests | Standard GPT gpt-6.1-terra | wc-0ce570ef60dd-worker-5 | Spec viewer Node commands and focused tests | in_progress |
+| T2 | tricky — Persist and project internal agents | viewer/app JavaScript and API, viewer Node tests | Standard GPT gpt-6.1-terra | wc-0ce570ef60dd-worker-5 | Spec viewer Node commands and focused tests | done |
 | T3 | tricky — Show internal agents and update the guide | viewer/pages, viewer browser tests, docs/guide | Standard GPT gpt-6.1-terra | wc-0ce570ef60dd-worker-8 | Spec browser command and desktop/phone captures | in_progress |
 | T4 | Deliver native child evidence from machine | Machine poller, connector contract, Claude hooks, service tests and machine API | Sub-lead GPT gpt-6.2-sol | wc-0ce570ef60dd-sub-lead | Spec machine commands and focused service tests | in_progress |
 
@@ -130,3 +130,5 @@ flowchart LR
 - 2026-12-05 — All three initial Claude Standard workers hit the weekly limit. Retried at Standard on another provider in each original worker worktree.
 - 2026-12-05 — T1 fallback returned a baseline-only report with no implementation. Rewrote T1 around provider descriptors and sanitized fixtures. The sub-lead took the machine reader, Claude hooks and durable service wiring as T4.
 - 2026-12-05 — T3 stopped after two browser validation failures on overlapping tile and details selectors. Reused the committed implementation and assigned a focused selector and refresh retry at Standard.
+- 2026-12-05 — T2 accepted (band: self) at 95b2b6263. Re-ran the two Spec Node files and the focused hub file together, with 27 passing.
+- 2026-12-05 — Choice: T2, hub state. Bound pending Claude stops to 50, use a session-scoped hash for the opaque key, and fall back to “Subagent” when there is no label.
