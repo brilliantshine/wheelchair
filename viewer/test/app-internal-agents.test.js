@@ -2,8 +2,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const internal = require('../app/internal-agents.js');
-const { publicSession, event } = require('../app/sessions.js');
+const { publicSession, event, pollDead } = require('../app/sessions.js');
 const { buildAgents } = require('../app/agents.js');
+const app = require('./helpers/app.js');
 const at = n => `2026-01-01T00:${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.000Z`;
 const put = (s, child_id, state, n, run_id) => internal.ingest(s, { payload: { child_id, state, at: at(n), ...(run_id ? { run_id } : {}) } });
 
@@ -74,4 +75,55 @@ test('stale tracking loss and source labels cannot overwrite newer evidence', ()
   assert.equal(internal.nodes(s)[0].status, 'finished');
   assert.equal(send({ child_id: 'c', run_id: 'new', state: 'working', at: at(20), label: 'Delayed' }), false);
   assert.equal(internal.nodes(s)[0].title, 'Current');
+});
+
+test('authenticated machine requests serialize child evidence and expose only the Agents projection', async t => {
+  const ctx = await app.setup();
+  t.after(() => app.close(ctx));
+  const thread = await app.thread(ctx);
+  const name = thread.sessions[0].name;
+  const send = (state, time) => app.event(ctx, thread.id, name, 'internal_agent', {
+    delivery_id: `test-${state}`,
+    payload: { child_id: 'provider-private-child', run_id: 'provider-private-turn', state, at: at(time) },
+  });
+  const delivered = await Promise.all([send('finished', 3), send('working', 2)]);
+  for (const response of delivered) assert.equal(response.status, 202);
+  const repeated = await send('working', 2);
+  assert.equal(repeated.body.duplicate, true);
+  const list = await app.api(ctx, '/threads');
+  assert.equal(list.status, 200);
+  assert.doesNotMatch(JSON.stringify(list.body), /provider-private|internal_agent/);
+  const agents = await app.api(ctx, '/agents');
+  assert.equal(agents.status, 200);
+  assert.doesNotMatch(JSON.stringify(agents.body), /provider-private/);
+  const child = agents.body.leads.find(lead => lead.thread_id === thread.id).session.children[0];
+  assert.equal(child.kind, 'internal');
+  assert.equal(child.status, 'finished');
+  assert.equal(child.name, undefined);
+});
+
+test('a failed machine listing preserves observation and a recovered live parent loses tracking', async () => {
+  const parent = { name: 'lead', role: 'lead', live: true, status: 'ready', turn_ended: true };
+  const thread = { id: 't', machine: 'm', sessions: [parent], cards: [], queues: {} };
+  put(parent, 'active', 'working', 2, 'run');
+  put(parent, 'ended', 'finished', 3, 'finished-run');
+  let fail = true, saves = 0;
+  const hub = {
+    allThreads: async () => [thread],
+    thread: async () => thread,
+    withThread: async (_id, action) => action(),
+    save: async () => { saves++; },
+    call: async () => {
+      if (fail) throw new Error('machine temporarily unavailable');
+      return [{ name: 'lead', running: true, recovered: true }];
+    },
+  };
+  await pollDead(hub);
+  assert.deepEqual(internal.nodes(parent).map(child => child.status), ['working', 'finished']);
+  fail = false;
+  await pollDead(hub);
+  await pollDead(hub);
+  assert.equal(saves, 1);
+  assert.equal(parent.live, true);
+  assert.deepEqual(internal.nodes(parent).map(child => child.status), ['unknown', 'finished']);
 });
