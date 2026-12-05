@@ -72,3 +72,9 @@ Time bounds come from actual provider probes. Forecast availability depends on r
 The verifier at `65da964892a8056fa8e6588dfcbc8f2203b28fc1` found that a newer probe with a different already-expired reset could preserve the previous series. `viewer/app/usage.js:301` now retires those timed samples while retaining the latest reported weekly observation. The regression in `viewer/test/app-usage.test.js:661` exercises the stale reserve with another account supplying a future refill. The prior implementation failed it with positive pace. The fixed implementation independently passed all 45 targeted checks, and the separate reproduction returned zero pace and no forecast hold.
 
 The initial Claude verifier request resolved to GPT / gpt-6.2-sol. Its 275 Node cases, 386 browser checks and 14 file-specific machine checks passed before reporting the reset gap.
+
+### Attempt 2
+
+The verifier at `d10f7d21d107dffeb9ab7b527846398fa0e15cf6` passed all 276 Node and 386 browser checks and confirmed the changed-probe-reset regression. It found a distinct case where the passage of time across a conflicting live reset could start a forecast hold while headroom and the earliest refill stayed fixed.
+
+`viewer/app/usage.js:128` now evaluates whether the conflicting window was unexpired at its recorded hub receipt. A superseded series stays suppressed as that report expires, while timed observations newer than the live report can support a fresh series. The independent controlled reproduction retains 38% headroom and the same future refill with zero pace and no reserve hold at both evaluation times. The required task gate passed all 47 tests. The earlier expired-probe reset fixture and 250-history arithmetic check passed again.
