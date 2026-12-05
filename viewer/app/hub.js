@@ -352,8 +352,18 @@ class Hub {
   createStub(parent, card) { return threads.createStub(this, parent, card); }
   updateStub(id, input) { return this.withThread(id, () => threads.updateStub(this, id, input)); }
   openStub(id, input) { return this.withThread(id, () => threads.openStub(this, id, input)); }
-  async restartLead(id, by) {
-    const runRestart = () => this.withThread(id, async () => {
+  async withCoordinatedThread(id, operation) {
+    const snapshot = await this.state.thread(id).catch(() => null);
+    if (snapshot?.package_of) {
+      const coordinator = await this.state.thread(snapshot.package_of).catch(() => null);
+      if (coordinator && !coordinator.handed_off) {
+        return this.withThread(coordinator.id, () => this.withThread(id, operation));
+      }
+    }
+    return this.withThread(id, operation);
+  }
+  restartLead(id, by) {
+    return this.withCoordinatedThread(id, async () => {
       const projectLead = require('./project-lead.js');
       try {
         const lead = await threads.restartLead(this, id, by);
@@ -366,14 +376,6 @@ class Hub {
         throw error;
       }
     });
-    const snapshot = await this.state.thread(id).catch(() => null);
-    if (snapshot?.package_of) {
-      const coordinator = await this.state.thread(snapshot.package_of).catch(() => null);
-      if (coordinator && !coordinator.handed_off) {
-        return this.withThread(coordinator.id, runRestart);
-      }
-    }
-    return runRestart();
   }
   async archive(id, by) { const result = await this.withThread(id, () => threads.archive(this, id, by)); if ((await this.thread(id)).archived) await require('./packages.js').memberEvent(this, id, 'archived'); return result; }
   archivedDocument(id, file) { return threads.archivedDocument(this, id, file); }

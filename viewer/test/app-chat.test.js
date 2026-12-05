@@ -643,12 +643,12 @@ test('chat keeps newer progress pinned when an earlier completion merges', async
   const thread = {
     id: 't', machine: 'm', cards: [done, progress], pinned: { progress }, sessions: [], queues: {},
     merge_noticed_url: done.pr_url, _completion_evidence: { private: true }, _completion_pending: [{ private: true }],
-    _completion_sweeps: { private: true }, _completion_pr_reports: { private: true },
+    _completion_sweeps: { private: true }, _completion_pr_reports: { private: true }, _package_reconcile: { private: true },
   };
   const hub = { readSnapshot: async () => thread, state: { settings: async () => null } };
   const result = await chat.chat(hub, 't');
   assert.deepEqual(result.pinned.map(c => c.id), ['p']);
-  assert.doesNotMatch(JSON.stringify(result.thread), /_completion_/);
+  assert.doesNotMatch(JSON.stringify(result.thread), /_completion_|_package_reconcile/);
   progress.retracted_at = '2026-01-03T00:00:00Z';
   assert.deepEqual((await chat.chat(hub, 't')).pinned, []);
 });
