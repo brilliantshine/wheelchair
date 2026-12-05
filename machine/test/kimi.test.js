@@ -5,8 +5,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const hasTomllib = spawnSync('python3', ['-I', '-c', 'import tomllib'], { stdio: 'ignore' }).status === 0;
 const { makeTempSync } = require('../../test-support/run-dir');
 const kimi = require('../../connectors/kimi/machine.js');
 const { MachineService } = require('../service');
@@ -25,7 +23,7 @@ test('Kimi config, authentication, region, and effort', () => {
   fs.appendFileSync(file, '\nvalue = """\n[providers."managed:kimi-code".oauth]\n"""\n');
   assert.equal(kimi.loginStatus(dir).authenticated, true); assert.match(kimi.loginStatus(dir).problem, /multi-line/);
   fs.unlinkSync(file); fs.mkdirSync(file); assert.match(kimi.loginStatus(dir).problem, /can't be read/);
-  assert.deepEqual(kimi.loginStatus(makeTempSync('kimi-empty-')), { logged_in: false, authenticated: false, login_observation: 'signed_out' });
+  assert.deepEqual(kimi.loginStatus(makeTempSync('kimi-empty-')), { logged_in: false, authenticated: false });
 });
 test('Kimi authentication requires regular credential files', () => {
   const dir = fixture(), credential = path.join(dir, 'credentials', 'dummy.json');
@@ -602,178 +600,37 @@ test('Kimi tool_observation distinguishes missing, pending, ready, outdated, fai
   } else t.diagnostic('chmod unreadable credentials check skipped as root');
 });
 
-test('documented Kimi configuration requires valid TOML for login evidence', () => {
-  const dir = makeTempSync('kimi-documented-'), file = path.join(dir, 'config.toml');
-  const documented = `default_model = "kimi-code/kimi-for-coding"
-
+test('existing Kimi configurations leave login evidence unknown', () => {
+  const dir = makeTempSync('kimi-existing-');
+  const file = path.join(dir, 'config.toml');
+  const base = `default_model = "kimi-code/k3"
 [providers."managed:kimi-code"]
 type = "kimi"
 api_key = ""
 base_url = "https://api.kimi.ai/coding/v1"
-
 [providers."managed:kimi-code".oauth]
-storage = "file"
-key = "oauth/kimi-code-env-0e4f99c69cc27850"
+key = "oauth/missing"
 oauth_host = "https://auth.kimi.ai"
-
 [models."kimi-code/k3"]
 provider = "managed:kimi-code"
 model = "k3"
-support_efforts = [ "low", "high", "max" ]
-default_effort = "high"
-
-[services.moonshot_search.oauth]
-storage = "file"
-key = "oauth/kimi-code"
 `;
-  fs.writeFileSync(file, documented);
-  fs.mkdirSync(path.join(dir, 'credentials'));
-  const credential = path.join(dir, 'credentials', 'kimi-code-env-0e4f99c69cc27850.json');
-  fs.writeFileSync(credential, JSON.stringify({ access_token: 'synthetic', expires_at: 9999999999 }));
-  assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true, ...(hasTomllib ? { login_observation: 'signed_in' } : {}) });
-  fs.unlinkSync(credential);
-  assert.deepEqual(kimi.loginStatus(dir), { logged_in: false, authenticated: false, ...(hasTomllib ? { login_observation: 'signed_out' } : {}) });
-
-  for (const [setting, supported] of [
-    ['storage = "file"', true], ['storage = "keyring"', false],
-    ['storage = 1', false], ['storage = ""', false],
-  ]) {
-    for (const present of [false, true]) {
-      fs.writeFileSync(file, documented.replace('storage = "file"', setting));
-      if (present) fs.writeFileSync(credential, JSON.stringify({ access_token: 'synthetic', expires_at: 9999999999 }));
-      else fs.rmSync(credential, { force: true });
-      assert.deepEqual(kimi.loginStatus(dir), { logged_in: present, authenticated: present,
-        ...(supported && hasTomllib ? { login_observation: present ? 'signed_in' : 'signed_out' } : {}) });
-    }
-  }
-  for (const setting of ['api_key = "configured"', 'api_key = 42']) {
-    for (const present of [false, true]) {
-      fs.writeFileSync(file, documented.replace('api_key = ""', setting));
-      if (present) fs.writeFileSync(credential, JSON.stringify({ access_token: 'synthetic', expires_at: 9999999999 }));
-      else fs.rmSync(credential, { force: true });
-      assert.deepEqual(kimi.loginStatus(dir), { logged_in: present, authenticated: present });
-    }
-  }
-  fs.rmSync(credential, { force: true });
-  fs.writeFileSync(file, documented);
-  const oldPath = process.env.PATH;
-  try {
-    process.env.PATH = makeTempSync('kimi-no-python-');
-    fs.writeFileSync(credential, JSON.stringify({ access_token: 'synthetic', expires_at: 9999999999 }));
-    assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true });
-    fs.unlinkSync(credential);
+  for (const config of [base, base.replace('key = "oauth/missing"', 'storage = "file"\nkey = "oauth/missing"') + 'api_key = "synthetic-model-key"\n']) {
+    fs.writeFileSync(file, config);
     assert.deepEqual(kimi.loginStatus(dir), { logged_in: false, authenticated: false });
-    fs.writeFileSync(file, '');
-    assert.deepEqual(kimi.loginStatus(dir), { logged_in: false, authenticated: false, login_observation: 'signed_out' });
-  } finally { process.env.PATH = oldPath; }
-  for (const invalid of [
-    documented + '\n["providers"."managed:kimi-code".oauth]\n',
-    'providers = 1\n' + documented,
-    documented + '\ninvalid = "a\\/b"\n',
-  ]) {
-    fs.writeFileSync(file, invalid);
-    assert.equal('login_observation' in kimi.loginStatus(dir), false, invalid);
   }
-});
-
-test('Kimi evidence requires the complete recognized provider authentication shape', () => {
-  const dir = makeTempSync('kimi-auth-shape-'), file = path.join(dir, 'config.toml');
-  const provider = '[providers."managed:kimi-code"]\ntype = "kimi"\napi_key = ""\nbase_url = "https://api.kimi.ai/coding/v1"\n';
-  const oauth = '[providers."managed:kimi-code".oauth]\nkey = "oauth/dummy"\noauth_host = "https://auth.kimi.ai"\n';
   fs.mkdirSync(path.join(dir, 'credentials'));
-  const credential = path.join(dir, 'credentials', 'dummy.json');
-  for (const present of [false, true]) {
-    if (present) fs.writeFileSync(credential, JSON.stringify({ access_token: 'synthetic', expires_at: 9999999999 }));
-    else fs.rmSync(credential, { force: true });
-    for (const config of [provider + oauth, provider + oauth + 'storage = "file"\n']) {
-      fs.writeFileSync(file, config);
-      assert.deepEqual(kimi.loginStatus(dir), { logged_in: present, authenticated: present, ...(hasTomllib ? { login_observation: present ? 'signed_in' : 'signed_out' } : {}) });
-    }
-    for (const config of [
-      provider + 'api_key_env = "SECRET_NAME"\n' + oauth,
-      provider.replace('api_key = ""', 'api_key = "secret"') + oauth,
-      provider + 'other_auth = "value"\n' + oauth,
-      provider + oauth + 'extra_auth = "value"\n',
-      provider + oauth + '[providers.other]\ntype = "kimi"\n',
-      provider + oauth.replace('key = "oauth/dummy"\n', ''),
-      provider + oauth.replace('oauth_host = "https://auth.kimi.ai"\n', ''),
-      provider,
-      provider.replace('type = "kimi"', 'type = "other"') + oauth,
-      provider.replace('https://api.kimi.ai/coding/v1', 'https://example.com') + oauth,
-    ]) {
-      fs.writeFileSync(file, config);
-      const status = kimi.loginStatus(dir);
-      assert.equal(status.authenticated, present && config.includes('key = "oauth/dummy"'));
-      assert.equal('login_observation' in status, false);
-      assert.doesNotMatch(JSON.stringify(status), /SECRET_NAME|secret|synthetic|example\.com/);
-    }
-  }
+  fs.writeFileSync(path.join(dir, 'credentials', 'missing.json'), '{}');
+  assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true });
 });
 
-test('Kimi login_observation validates credentials and rejects malformed TOML or unverified entries', t => {
-  const validDir = fixture();
-  fs.writeFileSync(path.join(validDir, 'credentials', 'dummy.json'), JSON.stringify({ access_token: 'tok', expires_at: 9999999999 }));
-  assert.deepEqual(kimi.loginStatus(validDir), { logged_in: true, authenticated: true, ...(hasTomllib ? { login_observation: 'signed_in' } : {}) });
-
-  for (const raw of ['{}', '{bad', 'null', JSON.stringify({ access_token: '', expires_at: 1 })]) {
-    const dir = fixture();
-    fs.writeFileSync(path.join(dir, 'credentials', 'dummy.json'), raw);
-    const status = kimi.loginStatus(dir);
-    assert.equal(status.logged_in, true);
-    assert.equal(status.authenticated, true);
-    assert.equal('login_observation' in status, false);
-  }
-
-  for (const toml of [
-    '[providers."managed:kimi-code".oauth]\nkey = 123\noauth_host = "https://auth.kimi.ai"\n',
-    "[providers.\"managed:kimi-code\".oauth]\nkey = 'oauth/dummy'\noauth_host = \"https://auth.kimi.ai\"\n",
-    '[providers."managed:kimi-code".oauth]\nkey = "not-oauth"\noauth_host = "https://auth.kimi.ai"\n',
-    "[providers.'managed:kimi-code'.oauth]\nkey = \"oauth/dummy\"\n",
-  ]) {
-    const dir = makeTempSync('kimi-bad-toml-');
-    fs.writeFileSync(path.join(dir, 'config.toml'), toml);
-    const status = kimi.loginStatus(dir);
-    assert.equal(status.logged_in, false);
-    assert.equal('login_observation' in status, false);
-  }
-
-  for (const toml of [
-    '[providers.\n',
-    'ignored = [\n',
-    '[providers."managed:kimi-code".oauth]\nkey = "oauth/missing"\noauth_host = "not a URL"\n',
-    'ignored = { unsupported = true }\n',
-  ]) {
-    const dir = makeTempSync('kimi-unknown-config-');
-    fs.writeFileSync(path.join(dir, 'config.toml'), toml);
-    assert.deepEqual(kimi.loginStatus(dir), { logged_in: false, authenticated: false }, toml);
-  }
-
-  const malformedArray = makeTempSync('kimi-array-');
-  fs.writeFileSync(path.join(malformedArray, 'config.toml'), '[providers."managed:kimi-code".oauth]\nkey = [\n');
-  fs.mkdirSync(path.join(malformedArray, 'credentials'));
-  assert.deepEqual(kimi.readConfig(malformedArray), {});
-  assert.equal('login_observation' in kimi.loginStatus(malformedArray), false);
-
-  const alternate = fixture();
-  fs.unlinkSync(path.join(alternate, 'credentials', 'dummy.json'));
-  fs.writeFileSync(path.join(alternate, 'credentials', 'other.json'), '{}');
-  assert.equal('login_observation' in kimi.loginStatus(alternate), false);
-
+test('Kimi version and tool observations reject malformed results', () => {
   for (const output of ['2.6.3 diagnostic error', '2.6.2 malformed']) {
     const status = kimi.kimiVersionStatus({ output, failed: false }, { logged_in: true });
     assert.equal('tool_observation' in status, false);
     assert.equal(status.version, output);
     assert.equal(status.logged_in, output.startsWith('2.6.3'));
   }
-
-  const orphanDir = makeTempSync('kimi-orphan-cred-');
-  fs.mkdirSync(path.join(orphanDir, 'credentials'), { recursive: true });
-  fs.writeFileSync(path.join(orphanDir, 'credentials', 'orphan.json'), JSON.stringify({ access_token: 'tok', expires_at: 9999999999 }));
-  assert.equal('login_observation' in kimi.loginStatus(orphanDir), false);
-
-  const absCredDir = fixture();
-  fs.unlinkSync(path.join(absCredDir, 'credentials', 'dummy.json'));
-  assert.deepEqual(kimi.loginStatus(absCredDir), { logged_in: false, authenticated: false, ...(hasTomllib ? { login_observation: 'signed_out' } : {}) });
 
   const oldPath = process.env.PATH, oldHome = process.env.HOME;
   try {
@@ -785,7 +642,6 @@ test('Kimi login_observation validates credentials and rejects malformed TOML or
     const machine = Object.create(MachineService.prototype);
     assert.deepEqual(machine.cliStatus('kimi', { logged_in: false }), { installed: false, logged_in: false });
   } finally { process.env.PATH = oldPath; process.env.HOME = oldHome; }
-  void t;
 });
 
 test('Kimi requires strict semver only for explicit version evidence', () => {

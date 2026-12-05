@@ -23,40 +23,12 @@ function inspectCli() {
   }
 }
 function resolveCli() { return inspectCli().executable; }
-function validToml(bytes) {
-  if (bytes.length === 0) return true;
-  if (bytes.length > 1024 * 1024) return false;
-  const result = spawnSync('python3', ['-I', '-c', `import sys, tomllib
-data = tomllib.loads(sys.stdin.buffer.read().decode('utf-8'))
-providers = data.get('providers', {})
-assert isinstance(providers, dict)
-assert set(providers) <= {'managed:kimi-code'}
-provider = providers.get('managed:kimi-code', {})
-assert isinstance(provider, dict)
-assert set(provider) <= {'type', 'api_key', 'base_url', 'oauth'}
-assert provider.get('type', 'kimi') == 'kimi'
-assert provider.get('base_url', 'https://api.kimi.ai/coding/v1') == 'https://api.kimi.ai/coding/v1'
-api_key = provider.get('api_key', '')
-assert isinstance(api_key, str) and not api_key
-oauth = provider.get('oauth', {})
-assert isinstance(oauth, dict)
-assert set(oauth) <= {'storage', 'key', 'oauth_host'}
-assert oauth.get('storage', 'file') == 'file'
-if provider:
-    assert 'oauth' in provider
-if 'oauth' in provider:
-    assert isinstance(oauth.get('key'), str) and oauth['key']
-    assert isinstance(oauth.get('oauth_host'), str) and oauth['oauth_host']`],
-    { input: bytes, stdio: ['pipe', 'ignore', 'ignore'], timeout: 1000, maxBuffer: 1024 });
-  return !result.error && !result.signal && result.status === 0;
-}
-function inspectConfig(dir) {
-  let text, bytes;
-  try { bytes = fs.readFileSync(path.join(home(dir), 'config.toml')); text = bytes.toString('utf8'); }
-  catch (e) { return { config: e.code === 'ENOENT' ? {} : { problem: "Kimi Code's config.toml can't be read" }, unrecognized: false }; }
-  if (text.includes('"""') || text.includes("'''")) return { config: { problem: "Kimi Code's config.toml has multi-line strings wheelchair can't read" }, unrecognized: true };
-  const result = {}; let table = '', depth = 0, unrecognized = !validToml(bytes);
-  const seen = new Set();
+function readConfig(dir) {
+  let text;
+  try { text = fs.readFileSync(path.join(home(dir), 'config.toml'), 'utf8'); }
+  catch (e) { return e.code === 'ENOENT' ? {} : { problem: "Kimi Code's config.toml can't be read" }; }
+  if (text.includes('"""') || text.includes("'''")) return { problem: "Kimi Code's config.toml has multi-line strings wheelchair can't read" };
+  const result = {}; let table = '', depth = 0;
   // TOML basic strings ("…", with \ escapes) and literal strings ('…', no escapes) hide brackets and #.
   const scan = (raw, onChar) => {
     let quote = '', escaped = false;
@@ -77,95 +49,27 @@ function inspectConfig(dir) {
   for (const line of text.split(/\r?\n/)) {
     if (depth > 0) { depth += bracketDelta(line); continue; }
     const header = line.match(/^\s*\[([^\[\]]+)\]\s*(?:#.*)?$/);
-    if (header) {
-      table = header[1].trim();
-      // Only straightforward dotted table names are evidence we can interpret.
-      if (!/^(?:[\w-]+|"[^"\\]+")(?:\.(?:[\w-]+|"[^"\\]+"))*$/.test(table) || seen.has(`table:${table}`)) unrecognized = true;
-      seen.add(`table:${table}`);
-      if (/managed:kimi-code/i.test(table) && !['providers."managed:kimi-code"', 'providers."managed:kimi-code".oauth'].includes(table)) unrecognized = true;
-      continue;
-    }
-    if (/^\s*\[\[/.test(line)) {
-      unrecognized = true;
-      if (/managed:kimi-code/i.test(line)) unrecognized = true;
-      table = null;
-      continue;
-    }
-    const kv = line.match(/^\s*([\w-]+)\s*=\s*(.*)$/);
-    if (!kv) {
-      if (!/^\s*(?:#.*)?$/.test(line)) unrecognized = true;
-      continue;
-    }
-    const keyId = `${table}:${kv[1]}`;
-    if (seen.has(keyId)) unrecognized = true;
-    seen.add(keyId);
+    if (header) { table = header[1].trim(); continue; }
+    if (/^\s*\[\[/.test(line)) { table = null; continue; }
+    const kv = line.match(/^\s*([\w-]+)\s*=\s*(.*)$/); if (!kv) continue;
     let raw = kv[2];
     scan(kv[2], (char, i) => { if (char === '#') { raw = kv[2].slice(0, i); return false; } });
     const valueDepth = bracketDelta(raw);
-    if (valueDepth > 0) { unrecognized = true; depth = valueDepth; continue; }
-    let value;
-    try { value = JSON.parse(raw.trim()); }
-    catch {
-      unrecognized = true;
-      continue;
-    }
-    const supported = v => typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (Array.isArray(v) && v.every(supported));
-    if (!supported(value)) unrecognized = true;
+    if (valueDepth > 0) { depth = valueDepth; continue; }
+    let value; try { value = JSON.parse(raw.trim()); } catch { continue; }
     if (!table && table !== null && kv[1] === 'default_model' && typeof value === 'string') result.default_model = value;
-    if (table === 'providers."managed:kimi-code".oauth' && ['key', 'oauth_host'].includes(kv[1])) {
-      if (typeof value === 'string') result[kv[1]] = value;
-      else unrecognized = true;
-    } else if (!table && ['key', 'oauth_host'].includes(kv[1])) {
-      unrecognized = true;
-    }
+    if (table === 'providers."managed:kimi-code".oauth' && ['key', 'oauth_host'].includes(kv[1]) && typeof value === 'string') result[kv[1]] = value;
   }
-  if (result.oauth_host !== undefined) {
-    try { const url = new URL(result.oauth_host); if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) unrecognized = true; }
-    catch { unrecognized = true; }
-  }
-  if (result.key !== undefined && !/^oauth\/[A-Za-z0-9._-]+$/.test(result.key)) unrecognized = true;
-  return { config: result, unrecognized };
+  return result;
 }
-function readConfig(dir) { return inspectConfig(dir).config; }
 function loginStatus(dir) {
-  const statFile = p => {
-    try {
-      const isFile = fs.statSync(p).isFile();
-      return { ok: isFile, isFile };
-    } catch (e) {
-      return { ok: e.code === 'ENOENT' || e.code === 'ENOTDIR', isFile: false };
-    }
-  };
-  const { config, unrecognized } = inspectConfig(dir), credentials = path.join(home(dir), 'credentials');
-  let authenticated = false, conclusive = !config.problem && !unrecognized, credentialValid = false;
-  if (config.problem) { try { authenticated = fs.readdirSync(credentials).some(f => f.endsWith('.json') && statFile(path.join(credentials, f)).isFile); } catch {} }
-  else if (/^oauth\/[A-Za-z0-9._-]+$/.test(config.key || '')) {
-    const credPath = path.join(credentials, `${config.key.slice(6)}.json`);
-    const checked = statFile(credPath);
-    authenticated = checked.isFile;
-    if (!checked.ok) conclusive = false;
-    if (authenticated && !unrecognized) {
-      try {
-        const cred = JSON.parse(fs.readFileSync(credPath, 'utf8'));
-        credentialValid = !!cred && typeof cred === 'object' && !Array.isArray(cred) &&
-          typeof cred.access_token === 'string' && cred.access_token.trim().length > 0 &&
-          typeof cred.expires_at === 'number' && Number.isFinite(cred.expires_at);
-      } catch { credentialValid = false; }
-    }
-  }
-  if (!authenticated) {
-    try {
-      const entries = fs.readdirSync(credentials);
-      if (entries.length > 0) conclusive = false;
-    } catch (e) {
-      if (e?.code !== 'ENOENT' && e?.code !== 'ENOTDIR') conclusive = false;
-    }
-  }
+  const isFile = p => { try { return fs.statSync(p).isFile(); } catch { return false; } };
+  const config = readConfig(dir), credentials = path.join(home(dir), 'credentials'); let authenticated = false;
+  if (config.problem) { try { authenticated = fs.readdirSync(credentials).some(f => f.endsWith('.json') && isFile(path.join(credentials, f))); } catch {} }
+  else if (/^oauth\/[A-Za-z0-9._-]+$/.test(config.key || '')) authenticated = isFile(path.join(credentials, `${config.key.slice(6)}.json`));
   if (config.problem) return { logged_in: false, authenticated, problem: config.problem };
   let global = false; try { global = new URL(config.oauth_host).hostname === 'auth.kimi.ai'; } catch {}
-  const logged_in = authenticated && global;
-  const login_observation = logged_in && !unrecognized && credentialValid ? 'signed_in' : (!authenticated && !unrecognized && conclusive ? 'signed_out' : undefined);
-  return { logged_in, authenticated, ...(login_observation ? { login_observation } : {}), ...(authenticated && !global ? { problem: "signed in to Kimi's China region; log in again" } : {}) };
+  return { logged_in: authenticated && global, authenticated, ...(authenticated && !global ? { problem: "signed in to Kimi's China region; log in again" } : {}) };
 }
 const USAGE_URL = 'https://api.kimi.ai/coding/v1/usages';
 async function usageProbe(dir, { timeout = 10000, url = USAGE_URL } = {}) {
