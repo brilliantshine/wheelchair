@@ -69,7 +69,7 @@ Targeted validation before handoff: `node --test viewer/test/app-quiet.test.js v
 
 ### Round 1 — 2026-12-05
 
-**Lanes:** intent and mechanics. Providers will be recorded from the session start receipts.
+**Lanes:** intent (Claude, claude-opus-5-5) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
 
 **Changed since Round N-1:** n/a (first round, whole Spec).
 
