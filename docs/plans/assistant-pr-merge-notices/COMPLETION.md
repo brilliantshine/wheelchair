@@ -9,6 +9,9 @@ verified-by:
   - round: 2
     lane: GPT 6.2 Sol
     checks: GPT 6.1 Terra workers and GPT sub-lead integration
+  - round: 3
+    lane: GPT 6.2 Sol
+    checks: GPT 6.1 Terra workers and GPT sub-lead integration
 ---
 
 # Completion Report — Pull request merge updates from the personal assistant
@@ -147,3 +150,7 @@ The independent verifier checked `04dbfd0dd5aaa4ed1d9e6add6171bac3f48ab740` and 
 The auto-merge writer saves an attempt's outcome and checks matching evidence for the attempted completion before adding a failure or held need. The Threads row uses item ownership so that a handed-off member keeps its carried package stage. The hub fixture now checks both stale and newer progress against a real Done boundary.
 
 The starter reran 65 auto-merge and multi-repo tests, 144 hub tests, 12 package Chromium tests and the original package-search test in Chromium and Firefox. The multi-repo Done card's raw PR rows also passed their focused Chromium and Firefox check.
+
+### Attempt 3 and full-run remediation
+
+The independent verifier passed `bf0cc34694e5f033a9b774a9b89077d307aeba7d` on all approved targeted commands and both prior retry commands. The full run at that SHA surfaced two must-fix test fixtures. The focused Features check passed on phone and desktop in Chromium and Firefox after matching evidence was added. The Windows bridge check passed all 21 tests after waiting for the copied bytes. The failed full-run summary, baseline reproductions and fixture fixes are recorded in `REMEDIATION-3.md`.
