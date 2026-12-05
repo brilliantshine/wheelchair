@@ -15,6 +15,9 @@ verified-by:
   - round: 4
     lane: "GPT-6.2 Sol"
     checks: "All Spec tests, project-lead fixtures and recovery at b4bd7335a"
+  - round: 5
+    lane: "GPT-6.2 Sol"
+    checks: "All Spec tests, Full retry cases, and archive-only finish identity at 603b6ffa"
 ---
 
 # Completion Report — Package finish notices
@@ -129,3 +132,7 @@ Independent verification passed at `b4bd7335a`. Its repository-wide run identifi
 - Affected Node files: 95 passed.
 - Chromium and Firefox package search: both passed with current merge evidence.
 - The comparison commit reproduced the snapshot failure and seven browser failures listed in REMEDIATION-4.md with the same test names and errors.
+
+### Remediation 5
+
+Independent verification passed the four Spec commands and the Full retry cases. Its separate archive check found that a conflicting PR observation could issue a second finish notice for a member whose archive had already satisfied the package. The new regression reproduces that timestamp change. It now confirms that the original closing card remains valid after the merge sweep records a conflicting head and that the coordinator can archive. The fix keeps invalidation for saved reopened work and for a member losing accepted merge evidence.
