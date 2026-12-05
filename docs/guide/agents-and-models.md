@@ -32,6 +32,14 @@ Open **Agents** to inspect the listed leads and their agents and open a session'
 
 Source: `viewer/pages/agents.js:159`, `viewer/pages/agents.js:272`, `viewer/pages/agents.js:34`, `viewer/pages/agents.html:22`, `viewer/pages/thread.js:550`, `viewer/pages/thread.js:1998`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
 
+### What are Internal agents on the Agents tree?
+
+Open **Agents** and select a lead to see its tree. An **Internal** tile appears beneath the managed session that started it when wheelchair observes a native subagent in Claude Code, Codex or Kimi Code. Antigravity and OpenRouter do not have this coverage. Select a tile for its details; it runs inside its parent session and has no terminal of its own.
+
+**Working** means a start was observed. **Finished** means the subagent stopped responding, including after failure or cancellation; it does not mean success. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to reveal finished Internal tiles; they remain individual tiles. Unknown entries count in the total but not as active in the sidebar fraction.
+
+Source: `docs/plans/internal-subagents/PLAN.md:45`, `docs/plans/internal-subagents/PLAN.md:54`, `docs/plans/internal-subagents/PLAN.md:61`, `viewer/pages/agents.js:56`, `viewer/pages/agents.js:174`, `viewer/pages/agents.js:207`, `viewer/pages/agents.js:276`
+
 ### Where can I see archived packages?
 
 On **Agents**, open **Archived packages** in the sidebar to see archived coordinators and their member leads and items. The section starts closed each visit and appears when there are archived packages with a coordinator lead record. These trees are read-only; double-click a coordinator or member to open its thread.
