@@ -222,6 +222,9 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T3 | Persist and reconcile sign-in requests and notices (tricky) | Hub session transitions, restart cleanup, notices, public projection and lifecycle Node tests | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-9 | Spec hub lifecycle Node suites | done |
 | T4 | Match the request in Accounts and show the thread waiting line | Settings account labels, thread and Settings pages, browser specs | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-10 | Spec Settings and Threads browser suites | done |
 | T5 | Update guides, guide index and viewer API | docs/guide/, viewer/app/API.md | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-5 | New links and source references checked against integrated code | done |
+| T6 | Clear stale requests after fallback or verified tool loss | Viewer selection, sessions, request reconciliation and focused tests | Standard | — | Hub and diagnosis Node suites | pending |
+| T7 | Keep malformed Kimi configuration unknown | Kimi connector and tests | Standard | — | Kimi and connector contract Node suites | pending |
+| T8 | Restore the shared command result and preflight response | Machine service and service tests | Standard | — | Machine service and name guard Node suites | pending |
 
 ## Log
 
