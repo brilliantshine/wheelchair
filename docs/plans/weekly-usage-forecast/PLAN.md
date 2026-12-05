@@ -153,7 +153,7 @@ Update affected fixtures to use timestamped weekly history. Cover a five-hour bu
 
 ### Round 5 — 2026-12-05
 
-**Lanes:** Starting.
+**Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol), cross-family: no.
 
 **Changed since the last round:** Clip the observed flat time at the lookback cutoff without fabricating an observation. Require a recent qualifying increase instead of a recent snapshot. Preserve receipt-time fallback for unstamped live hooks and update shifted guide references.
 
