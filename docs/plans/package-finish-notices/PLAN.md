@@ -252,10 +252,10 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Current member completion, verification withdrawal and closing-card submission (tricky) | viewer/app/{package-completion,status,cards,card}.js, viewer/test/app-merged.test.js | Standard / gemini-4-hydrogen | wc-882f95dd5cf9-worker | node --test viewer/test/app-merged.test.js | done |
-| T2 | Durable reconciliation, owned package states, first-start admission and assistant finish notices (tricky) | viewer/app/{packages,state,hub,assistant-notices,chat}.js, viewer/test/{assistant,app-chat,app-thread-list}.test.js | Standard / gemini-4-hydrogen | wc-882f95dd5cf9-worker-2 | node --test viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-thread-list.test.js | in_progress |
+| T2 | Durable reconciliation, owned package states, first-start admission and assistant finish notices (tricky) | viewer/app/{packages,state,hub,assistant-notices,chat}.js, viewer/test/{assistant,app-chat,app-thread-list}.test.js | Standard / gemini-4-hydrogen, then claude-sonnet-5-5 | wc-882f95dd5cf9-worker-7 | node --test viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-thread-list.test.js | in_progress |
 | T3 | Archive dispatch, restart and linked-stub visibility and guards (tricky) | viewer/app/{threads,routes,boards,project-lead-actions,sessions}.js | Standard / gemini-4-hydrogen | wc-882f95dd5cf9-worker-3 | node --test viewer/test/app-handoff-restart.test.js | in_progress |
 | T4 | Machine relay, browser display, coordinator and lead rules | machine/service.js, machine/test/{service,name-guard}.test.js, protocol/app/{coordinator,lead,cards-lead}.md, viewer/pages/, viewer/test/{protocol-rules.test.js,app-packages.spec.js,app-post-verify.spec.js} | Standard / gemini-4-hydrogen | wc-882f95dd5cf9-worker-4 | node --test viewer/test/protocol-rules.test.js machine/test/name-guard.test.js machine/test/service.test.js; npm --prefix viewer run test:browser -- app-packages.spec.js app-post-verify.spec.js | in_progress |
-| T5 | Exercise package recovery and admission and update the guide | viewer/test/app-packages.test.js, docs/guide/ | Standard / gemini-4-hydrogen | wc-882f95dd5cf9-worker-5 | node --test viewer/test/app-packages.test.js | in_progress |
+| T5 | Exercise package recovery and admission and update the guide | viewer/test/app-packages.test.js, docs/guide/ | Standard / gemini-4-hydrogen, then claude-sonnet-5-5 | wc-882f95dd5cf9-worker-6 | node --test viewer/test/app-packages.test.js | in_progress |
 
 ## Log
 
@@ -264,3 +264,4 @@ flowchart TD
 - 2026-12-05 — Choice: T1, closing submission: validate only newly accepted cards inside the shared write lock, using the view before the new closing summary.
 - 2026-12-05 — Choice: T1, withdrawal: load status lazily in the card validator to avoid a dependency cycle.
 - 2026-12-05 — T1 accepted (band: self): inspected the diff and re-ran app-merged.test.js, 29 passing. The serialized closing gate will also be tested after T2 lands.
+- 2026-12-05 — The original worker sessions hit a provider cooldown. Retained and reviewed the committed implementation, saved the in-progress drafts, and dispatched fresh T2 and T5 briefs through the configured worker ladder.
