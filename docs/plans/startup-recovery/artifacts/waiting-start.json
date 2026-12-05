@@ -41,11 +41,11 @@
     },
     {
       "id": "signin",
-      "label": "Offer sign-in for this account and machine",
+      "label": "Name the provider, account and machine",
       "kind": "step",
       "exclusive": false,
       "ref": null,
-      "note": "The waiting thread opens Settings with the right account and machine selected.",
+      "note": "Use Sign in on the account’s row in Settings.",
       "graph": null,
       "x": 260,
       "y": 280
@@ -87,7 +87,7 @@
       "id": "retry-signin",
       "from": "retry",
       "to": "signin",
-      "label": "Confirmed sign-in needed",
+      "label": "Confirmed sign-out",
       "kind": "sequence",
       "value": null,
       "inferred": false,
