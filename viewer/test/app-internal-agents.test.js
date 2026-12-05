@@ -105,7 +105,7 @@ test('authenticated machine requests serialize child evidence and expose only th
 test('a failed machine listing preserves observation and a recovered live parent loses tracking', async () => {
   const parent = { name: 'lead', role: 'lead', live: true, status: 'ready', turn_ended: true };
   const thread = { id: 't', machine: 'm', sessions: [parent], cards: [], queues: {} };
-  put(parent, 'active', 'working', 2, 'run');
+  internal.ingest(parent, { payload: { child_id: 'active', run_id: 'run', state: 'working', at: '2099-01-01T00:00:00.000Z' } });
   put(parent, 'ended', 'finished', 3, 'finished-run');
   let fail = true, saves = 0;
   const hub = {

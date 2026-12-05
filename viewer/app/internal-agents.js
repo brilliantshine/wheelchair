@@ -53,13 +53,13 @@ function trim(list) {
 }
 
 // Apply one validated event. Returns true when the record changed.
-function apply(session, event) {
+function apply(session, event, { confirmedLoss = false } = {}) {
   const list = session.internal_agents ||= [];
   if (event.state === 'untracked') {
     let changed = false;
     for (const entry of list) {
       if (event.child_id && entry.id !== event.child_id) continue;
-      if (entry.state !== 'working' || entry.untracked_at || event.at < entry.at) continue;
+      if (entry.state !== 'working' || entry.untracked_at || (!confirmedLoss && event.at < entry.at)) continue;
       entry.untracked_at = event.at; changed = true;
     }
     if (changed) session.internal_agents = trim(list);
@@ -130,7 +130,7 @@ function ingest(session, payload) {
 
 // A tokenless session recovered from tmux cannot be followed: its working children lose tracking.
 function markRecovered(session, now = new Date().toISOString()) {
-  return apply(session, { state: 'untracked', at: now, child_id: null });
+  return apply(session, { state: 'untracked', at: now, child_id: null }, { confirmedLoss: true });
 }
 
 function statusOf(session, entry) {
