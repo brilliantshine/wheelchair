@@ -335,71 +335,82 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
 
     test.describe('internal agents', () => {
       const internal = (key, title, status, i = 0, extra = {}) => ({ kind: 'internal', key, title, status, started_at: at(i), children: [], ...extra });
-      const tree = (statuses = {}) => {
+      const tree = ({ explore = 'working', twoFinished = false, started = at(2) } = {}) => {
         const l = lead([
           node('wk', 'worker', 1, { live: true, state: 'working', finished_at: null, display_title: 'T2: Tree nodes' }),
-          internal('k-explore', '<b>Explore</b>', statuses.explore || 'working', 2),
+          internal('k-explore', 'Explore', explore, 2, { started_at: started }),
           internal('k-gp', 'general-purpose', 'unknown', 3),
           internal('k-plan', 'Plan', 'finished', 4),
-          internal('k-plan2', 'Plan', 'finished', 5),
+          ...(twoFinished ? [internal('k-plan2', '<b>Plan</b>', 'finished', 5)] : []),
         ]);
         l.session = { ...l.session, state: 'working', live: true, finished_at: null };
-        l.counts = { total: 6, working: 3, finished: 2 };
-        l.machine = 'hearth';
+        l.counts = { total: l.session.children.length + 1, working: explore === 'working' ? 3 : 2, finished: 1 + Number(twoFinished) + Number(explore === 'finished'), unknown: 1 };
+        Object.assign(l, { machine: 'hearth', lead_name: 'Alcor', project: 'wheelchair', stage: 'building', thread_title: 'Internal subagents on Agents' });
         return l;
       };
 
       test('tiles, counts, selection, refresh and no session requests', async ({ page }) => {
-        let state = {}; const sessionCalls = [];
-        page.on('request', r => { if (/\/api\/sessions\b|\/terminal|\/brief/.test(new URL(r.url()).pathname)) sessionCalls.push(r.url()); });
+        const state = { started: new Date(Date.now() - 6 * 60_000).toISOString() };
+        const sessionCalls = [];
+        page.on('request', request => {
+          const pathname = new URL(request.url()).pathname;
+          if (pathname.includes('/api/sessions/') || pathname.endsWith('/app/terminal')) sessionCalls.push(pathname);
+        });
         await serve(page, () => tree(state));
         await openPage(page, context, '/app/agents?lead=a');
-        await expect(page.locator('.agents-count')).toHaveText('6 agents · 3 working · 2 finished');
-        await expect(page.locator('.agents-entry .agents-muted')).toContainText('3/6 agents');
+        await expect(page.locator('.agents-count')).toHaveText('5 agents · 3 working · 1 finished');
+        await expect(page.locator('.agents-entry .agents-muted')).toContainText('3/5 agents');
         await expect(page.locator('.agents-internal')).toHaveCount(2);
         await expect(page.locator('.agents-internal.state-unknown')).toContainText('No status reported');
         await expect(page.locator('.agents-internal .agents-role').first()).toHaveText('Internal');
         const nav = page.locator('nav.seg .count').first(); // live managed sessions only: lead and worker
         await expect(nav).toHaveText('2');
         const explore = page.locator('.agents-tree button[data-internal="k-explore"]');
-        await expect(explore.locator('.agents-box-title')).toHaveText('<b>Explore</b>');
-        if (label === 'desktop') await page.getByRole('button', { name: 'Show 2 finished agents' }).click();
+        await expect(explore.locator('.agents-box-title')).toHaveText('Explore');
+        await page.getByRole('button', { name: 'Show 1 finished agent' }).click();
+        if (label === 'phone' && process.env.WC_SHOT_DIR && test.info().project.name === 'chromium') {
+          await page.evaluate(() => scrollTo(0, 64));
+          await page.screenshot({ path: `${process.env.WC_SHOT_DIR}/internal-phone-list.png` });
+        }
         await explore.click();
         await expect(page).toHaveURL(/internal=k-explore/);
         const side = page.locator('.agents-side');
-        await expect(side).toContainText('Internal'); await expect(side).toContainText('<b>Explore</b>');
+        await expect(side).toContainText('Internal'); await expect(side).toContainText('Explore');
         await expect(side).toContainText('There is no terminal to open.');
         await expect(side).toContainText('Started by Lead');
         await expect(side.getByRole('button', { name: /Open terminal|brief/ })).toHaveCount(0);
         await expect(page.locator('#agents-terminal')).toBeHidden();
-        if (process.env.WC_SHOT_DIR) await page.screenshot({ path: `${process.env.WC_SHOT_DIR}/internal-${label}-selected.png` });
+        if (label === 'desktop' && process.env.WC_SHOT_DIR && test.info().project.name === 'chromium') {
+          await page.getByRole('button', { name: 'Fit', exact: true }).click();
+          await page.screenshot({ path: `${process.env.WC_SHOT_DIR}/internal-desktop-selected.png` });
+        }
         // A refresh keeps the selection and picks up a status change.
-        state = { explore: 'finished' };
+        state.explore = 'finished';
         await expect(side.locator('.agents-side-status')).toHaveText('Finished', { timeout: 15000 });
-        if (label === 'phone') await side.locator('.agents-back').click();
+        await expect(page).toHaveURL(/internal=k-explore/);
         await expect(explore).toHaveClass(/state-finished/);
         await expect(explore).toHaveClass(/selected/);
         expect(sessionCalls).toEqual([]);
       });
 
       test('finished internals toggle and stay individual', async ({ page }) => {
-        await serve(page, () => tree());
+        await serve(page, () => tree({ twoFinished: true }));
         await openPage(page, context, '/app/agents?lead=a');
         await expect(page.locator('.agents-tree button[data-internal="k-plan"]')).toHaveCount(0);
         await page.getByRole('button', { name: 'Show 2 finished agents' }).click();
         await expect(page.locator('.agents-internal.state-finished')).toHaveCount(2);
         await expect(page.locator('.agents-deck')).toHaveCount(0);
-        if (process.env.WC_SHOT_DIR) await page.screenshot({ path: `${process.env.WC_SHOT_DIR}/internal-${label}-list.png` });
+        await expect(page.locator('.agents-tree [data-internal="k-plan2"] .agents-box-title')).toHaveText('<b>Plan</b>');
         await page.locator('.agents-tree button[data-internal="k-plan"]').click();
         await expect(page.locator('.agents-side')).toContainText('Plan');
         if (label === 'phone') await page.locator('.agents-side .agents-back').click();
         await page.getByRole('button', { name: 'Hide finished agents' }).click();
-        await expect(page.locator('.agents-tree button[data-internal="k-plan"]')).toHaveCount(1); // selected item stays
+        await expect(page.locator('.agents-tree button[data-internal="k-plan"]')).toHaveCount(label === 'desktop' ? 1 : 0); // phone back clears the selection
         await expect(page.locator('.agents-tree button[data-internal="k-plan2"]')).toHaveCount(0);
       });
 
       test('managed finished siblings still deck beside internals', async ({ page }) => {
-        const l = tree(); l.session.children.push(node('v1', 'verifier', 30), node('v2', 'verifier', 32)); l.counts.total = 8; l.counts.finished = 4;
+        const l = tree({ twoFinished: true }); l.session.children.push(node('v1', 'verifier', 30), node('v2', 'verifier', 32)); l.counts.total = 8; l.counts.finished = 4;
         await serve(page, () => l);
         await openPage(page, context, '/app/agents?lead=a');
         await page.getByRole('button', { name: /Show 4 finished/ }).click();

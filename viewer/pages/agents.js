@@ -55,6 +55,34 @@
   function agentCount(n) { return `${n} ${n === 1 ? 'agent' : 'agents'}`; }
   const isInternal = n => n?.kind === 'internal';
   const INTERNAL_STATUS = { working: 'Working', finished: 'Finished', unknown: 'No status reported' };
+  const internalStatus = node => Object.hasOwn(INTERNAL_STATUS, node.status) ? node.status : 'unknown';
+  function internalTile(node, lead, selected) {
+    const state = internalStatus(node);
+    const tile = button('', () => go(lead.thread_id, null, node.key),
+      `agents-box agents-internal${selected ? ' selected' : ''} state-${state}`);
+    tile.dataset.internal = node.key;
+    const statusLine = el('div', 'agents-status');
+    statusLine.append(el('span', 'agents-dot'), document.createTextNode(INTERNAL_STATUS[state]));
+    tile.append(el('div', 'agents-role', 'Internal'),
+      el('strong', 'agents-box-title', node.title || 'Internal agent'), statusLine);
+    return tile;
+  }
+  function internalDetails(side, child, lead) {
+    side.dataset.internal = child.key;
+    side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'),
+      el('div', 'agents-role', 'Internal'), el('h2', '', child.title || 'Internal agent'),
+      el('p', 'agents-muted', lead.machine || ''));
+    const started = Date.parse(child.started_at);
+    if (child.status === 'working' && Number.isFinite(started)) {
+      const mins = Math.max(0, Math.floor((Date.now() - started) / 60000));
+      const elapsed = mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`;
+      side.append(el('p', 'agents-muted', `Working for ${elapsed}`));
+    }
+    const owner = nodes(lead.session).find(n => (n.children || []).includes(child));
+    const label = owner === lead.session ? 'Lead' : owner?.display_title || owner?.role || 'its parent';
+    side.append(el('p', 'agents-side-status', INTERNAL_STATUS[internalStatus(child)]),
+      el('p', 'agents-internal-note', `Started by ${label} and runs inside its session. There is no terminal to open.`));
+  }
   function leadAgentCount(c = {}, session) { const total = c.total || 0, unknown = nodes(session).filter(n => isInternal(n) && n.status === 'unknown').length, active = Math.max(0, total - (c.finished || 0) - unknown); return `${active}/${total} ${total === 1 ? 'agent' : 'agents'}`; }
   function counts(lead) { const c = lead.counts || {}; const parts = [agentCount(c.total || 0)]; for (const [k, label] of [['working','working'], ['waiting', lead.session?.state === 'needs-you' ? 'waiting on another agent or you' : 'waiting on another agent'], ['not_started','not started'], ['finished','finished'], ['idle','idle']]) if (c[k]) parts.push(`${c[k]} ${label}`); return parts.join(' · '); }
   const svgNS = 'http://www.w3.org/2000/svg';
@@ -185,7 +213,7 @@
     // Finished siblings of one role stack into a deck at the newest member's place; the deck is the parent of its members' children.
     function arrange(list) {
       if (!showFinished) return list.map(node => ({ node }));
-      const deckable = n => n.state === 'finished' && n.kind !== 'aside' && !isInternal(n), groups = new Map();
+      const deckable = n => n.state === 'finished' && !!n.name && n.kind !== 'aside' && !isInternal(n), groups = new Map();
       for (const n of list) if (deckable(n)) groups.set(n.role, [...(groups.get(n.role) || []), n]);
       const out = [];
       for (const n of list) { const g = deckable(n) ? groups.get(n.role) : null; if (!g || g.length < 2) out.push({ node: n }); else if (n === g[g.length - 1]) out.push({ deck: true, members: g, kids: g.flatMap(m => kidsOf(m)).sort(byCreated) }); }
@@ -204,7 +232,7 @@
     function branch(item) {
       const aside = !item.deck && item.node.kind === 'aside', internal = !item.deck && isInternal(item.node), node = item.node; const wrap = el('div', item.deck ? 'agents-branch agents-deck-branch' : 'agents-branch'); let card;
       if (item.deck) card = deckCard(item);
-      else if (internal) { card = button('', () => go(lead.thread_id, null, node.key), `agents-box agents-internal${selectedInternal?.key === node.key ? ' selected' : ''} state-${INTERNAL_STATUS[node.status] ? node.status : 'unknown'}`); card.dataset.internal = node.key; card.append(el('div','agents-role','Internal'), el('strong','agents-box-title',node.title || 'Internal agent')); const st = el('div','agents-status'); st.append(el('span','agents-dot'), document.createTextNode(INTERNAL_STATUS[node.status] || INTERNAL_STATUS.unknown)); card.append(st); }
+      else if (internal) card = internalTile(node, lead, selectedInternal?.key === node.key);
       else { card = aside ? el('div','agents-box') : button('', () => go(lead.thread_id,node.name), `agents-box${selected?.name === node.name ? ' selected' : ''}`); card.classList.add(`state-${node.state || 'idle'}`); if (!aside && pathNames.has(node.name)) card.classList.add('question-path'); if (!aside) card.dataset.session = node.name; if (lead.archived && node === lead.session) card.dataset.thread = lead.thread_id; card.append(el('div','agents-role',aside ? 'Side conversation' : (node === lead.session && lead.package_items ? 'Coordinator' : node.role || 'agent')),el('strong','agents-box-title',node.display_title || node.role || 'Agent')); const st = el('div','agents-status'); st.append(el('span','agents-dot'),document.createTextNode(status(node))); card.append(st); }
       wrap.append(card); const children = arrange(item.deck ? item.kids : kidsShown(node)); if (children.length) { const list = el('div','agents-children'); if (children.some(c => itemNames(c).some(n => pathChildren.has(n)))) list.classList.add('question-path-line'); children.forEach(c => list.append(branch(c))); wrap.append(list); } return wrap; }
     deckNow = []; const content = branch({ node: lead.session });
@@ -273,7 +301,11 @@
       box.style.maxHeight = `${height}px`; box.style.top = `${top}px`; box.scrollTop = saved;
     };
     placePopNow = placePop; redrawPop();
-    const side = el('aside','agents-side'); if (selectedInternal) { side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'), el('div','agents-role','Internal'), el('h2','',selectedInternal.title || 'Internal agent'), el('p','agents-muted',lead.machine || '')); const since = Date.parse(selectedInternal.started_at); if (selectedInternal.status === 'working' && Number.isFinite(since)) { const mins = Math.max(0, Math.floor((Date.now() - since) / 60000)); side.append(el('p','agents-muted',`Working for ${mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`}`)); } const owner = nodes(lead.session).find(n => (n.children || []).includes(selectedInternal)); side.append(el('p','agents-side-status',INTERNAL_STATUS[selectedInternal.status] || INTERNAL_STATUS.unknown), el('p','agents-internal-note',`Started by ${owner ? (owner.display_title || owner.role || 'its parent') : 'its parent'} and runs inside its session. There is no terminal to open.${selectedInternal.status === 'unknown' ? ' Wheelchair has not heard whether it is still running.' : ''}`)); side.dataset.internal = selectedInternal.key; if (kept.internal === selectedInternal.key) side.scrollTop = kept.side; } else if (selected) { side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'),el('div','agents-role',selected.role || 'agent'),el('h2','',selected.display_title || selected.role || 'Agent'),el('p','agents-muted',[selected.model,selected.effort].filter(Boolean).join(' · ')),...(selected.account_name ? [el('p','agents-muted',`Account: ${selected.account_name}${selected.moved_from ? ` · moved from ${selected.moved_from}` : ''}`)] : []),el('p','agents-muted',lead.machine || ''),el('p','agents-muted',duration(selected)),el('p','agents-side-status',status(selected))); if (selected.result_summary) side.append(el('h3','agents-report-head','Report'),el('p','agents-report',selected.result_summary)); if (selected.live && !lead.archived) side.append(button('Open terminal', () => openTerm(selected), 'primary')); if (selected.has_brief) side.append(button('Read its brief', async () => { try { const res = await fetch(`/wheelchair/api/sessions/${encodeURIComponent(selected.name)}/brief`); if (!res.ok) throw new Error(`HTTP ${res.status}`); $('brief-text').textContent = (await res.json()).brief; } catch (e) { $('brief-text').textContent = `Could not load brief: ${e.message}`; } $('brief-dialog').showModal(); })); side.append(activityPanel(selected, lead, nodes(lead.session))); } else side.append(el('p','agents-muted','Select an agent to see details.')); root.append(side);
+    const side = el('aside','agents-side');
+    if (selectedInternal) {
+      internalDetails(side, selectedInternal, lead);
+      if (kept.internal === selectedInternal.key) side.scrollTop = kept.side;
+    } else if (selected) { side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'),el('div','agents-role',selected.role || 'agent'),el('h2','',selected.display_title || selected.role || 'Agent'),el('p','agents-muted',[selected.model,selected.effort].filter(Boolean).join(' · ')),...(selected.account_name ? [el('p','agents-muted',`Account: ${selected.account_name}${selected.moved_from ? ` · moved from ${selected.moved_from}` : ''}`)] : []),el('p','agents-muted',lead.machine || ''),el('p','agents-muted',duration(selected)),el('p','agents-side-status',status(selected))); if (selected.result_summary) side.append(el('h3','agents-report-head','Report'),el('p','agents-report',selected.result_summary)); if (selected.live && !lead.archived) side.append(button('Open terminal', () => openTerm(selected), 'primary')); if (selected.has_brief) side.append(button('Read its brief', async () => { try { const res = await fetch(`/wheelchair/api/sessions/${encodeURIComponent(selected.name)}/brief`); if (!res.ok) throw new Error(`HTTP ${res.status}`); $('brief-text').textContent = (await res.json()).brief; } catch (e) { $('brief-text').textContent = `Could not load brief: ${e.message}`; } $('brief-dialog').showModal(); })); side.append(activityPanel(selected, lead, nodes(lead.session))); } else side.append(el('p','agents-muted','Select an agent to see details.')); root.append(side);
     if (selected) { side.dataset.agent = selected.name; if (kept.agent === selected.name) side.scrollTop = kept.side; } if (lead.thread_id === lastLead && (selectedInternal ? selectedInternal.key === kept.internal : selected?.name === kept.agent)) scrollTo(scrollX, kept.page); lastLead = lead.thread_id; placePopNow?.(popTop); popTop = null;
   }
   async function refresh() { try { const [a,t] = await Promise.all([fetch('/wheelchair/api/agents'),fetch('/wheelchair/api/threads?view=list')]); if (!a.ok) throw new Error(`agents ${a.status}`); data = await a.json(); threads = t.ok ? (await t.json()).threads || [] : []; if (active.size) pending = true; else render(); $('error').hidden = true; } catch (e) { $('error').textContent = `Could not load agents: ${e.message}`; $('error').hidden = false; } }
