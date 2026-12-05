@@ -1986,7 +1986,13 @@
       case 'needs': {
         box.classList.add('amber');
         head(box, 'Needs you', 'warn', card.title);
-        box.appendChild(prose('', card.body));
+        if (card.blocker_type === 'sign_in') {
+          const body = el('div', 'md');
+          body.appendChild(el('p', '', card.body));
+          box.appendChild(body);
+        } else {
+          box.appendChild(prose('', card.body));
+        }
         if ((card.items || []).length) {
           const ul = el('ul'); for (const i of card.items) ul.appendChild(el('li', '', i)); box.appendChild(ul);
         }
