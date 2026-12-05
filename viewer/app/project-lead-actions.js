@@ -77,7 +77,8 @@ async function dispatch(hub, input) {
     forbidden.delete(thread.project);
     if (!isRootPath(path) && !allowedPaths.has(path)) outsidePaths.add(path);
   }
-  for (const [projectKey, project] of await projectLead.projects(hub, registry, threads)) {
+  // Thread paths are already classified above. Add registered folders that may have no threads.
+  for (const [projectKey, project] of await projectLead.projects(hub, registry, [])) {
     if (!isPathLike(project.path)) continue;
     const path = matchPath(project.path);
     if (isRootPath(path)) continue;
