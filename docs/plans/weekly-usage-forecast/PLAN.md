@@ -355,7 +355,7 @@ Run the other file-specific test-picker commands for the implementation's files.
 
 ### Round 16 — 2026-12-05
 
-**Lanes:** Starting.
+**Lanes:** intent (Claude / claude-opus-5-5), mechanics (Antigravity / gemini-4-neon), cross-family: yes.
 
 **Changed since the last round:** Collin confirmed that placement uses the freshest reported weekly reading. Retain valid weekly usage even if the reset is unknown, align both Settings views, and preserve probe-only hard limits for placement without changing paused-session recovery.
 
