@@ -125,7 +125,7 @@ Scope visuals using the personal assistant identity. The existing `body.assistan
 | T2 | Pending press bubbles, composer, desktop list and conversation (tricky) | thread.js/css/html, app-assistant, app-assistant-phone, app-ui, firefox-specs | Standard / claude / claude-sonnet-5-5 | wc-a59bea4b319b-worker-4 | Browser assistant, phone and UI specs | done |
 | T3 | Folded activity and unread state, closed button width (tricky) | chat.js, assistant-popup.js/css, thread seen logic and script wiring, popup and chat tests | Standard / claude / claude-sonnet-5-5 | wc-a59bea4b319b-worker-7 | Browser popup spec and targeted Node chat tests | done |
 | T4 | Blue pinned row dot beside Needs you | threads.js and app-threads.spec.js | Standard / gemini / gemini-4-hydrogen | wc-a59bea4b319b-worker-3 | Browser threads spec | done |
-| T5 | Guide and source references (tricky) | docs/guide/ | Standard / claude / claude-sonnet-5-5 | wc-a59bea4b319b-worker-9 | Citation and link check, git diff --check | in_progress |
+| T5 | Guide and source references (tricky) | docs/guide/ | Standard / claude / claude-sonnet-5-5 | wc-a59bea4b319b-worker-9 | Citation and link check, git diff --check | done |
 
 ## Log
 
@@ -151,3 +151,7 @@ Scope visuals using the personal assistant identity. The existing `body.assistan
 - 2026-12-04 — T3 accepted (band: self): implementation and report checked, and task validation re-run independently.
 - 2026-12-04 — T5 first attempt cited the user-message pairing line for queued card presses. Tightened the guide brief to cite the queue rendering and repeated-press key and use card press wording. Started a new Standard attempt at high effort.
 - 2026-12-04 — T5 second attempt overstated ordinary queue controls. Supplied exact copy for card presses and the two supporting lines. Started a new Standard attempt at xhigh effort.
+- 2026-12-04 — Choice: T5, guide structure: add the two answers after the assistant’s limits and link to them from the index. Use the card press heading and its matching anchor.
+- 2026-12-04 — Choice: T5, guide source maintenance: remap unchanged cited lines by script and select the matching collapse and Send now lines where the original lines changed. Keep citations in source order in the new card press answer.
+- 2026-12-04 — Choice: T5, guide scope: describe how to find queued card presses and recognize unread activity. Leave the layout, pinned row and import cutoff to the Spec.
+- 2026-12-04 — T5 accepted (band: self): implementation and report checked, and task validation re-run independently.
