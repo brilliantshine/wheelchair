@@ -18,7 +18,7 @@ Source: `viewer/pages/projects.html:93`, `viewer/pages/projects.html:94`, `viewe
 
 Yes. Under **Models**, **Reviewers and checkers** lets you choose **Mix families**, which uses different AI providers for plan reviewers and the checker where available, or an available provider, a company supplying an AI service. If a selected family is unavailable, the app can fall back and report that.
 
-Source: `viewer/pages/settings.js:1243`, `viewer/pages/settings.js:1244`, `viewer/app/balancer.js:189`
+Source: `viewer/pages/settings.js:1243`, `viewer/pages/settings.js:1244`, `viewer/app/balancer.js:190`
 
 ### Can I set model tiers and escalation?
 
@@ -30,7 +30,7 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the provider whose capacity is reserved for leads, and checkboxes select workers, reviewers, verifiers, mappers, designers and researchers to hold back when capacity falls below it. The separate preference to try other providers first does not itself hold anyone back; selected work can wait if no account, a provider login, has room.
 
-Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2643`, `viewer/pages/settings.js:2748`, `viewer/pages/settings.js:2749`, `viewer/pages/settings.js:2750`, `viewer/pages/settings.js:2752`, `viewer/pages/settings.js:2753`, `viewer/app/balancer.js:111`, `viewer/app/balancer.js:209`, `viewer/pages/settings.js:2640`, `viewer/pages/settings.js:2751`
+Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2643`, `viewer/pages/settings.js:2748`, `viewer/pages/settings.js:2749`, `viewer/pages/settings.js:2750`, `viewer/pages/settings.js:2752`, `viewer/pages/settings.js:2753`, `viewer/app/balancer.js:112`, `viewer/app/balancer.js:210`, `viewer/pages/settings.js:2640`, `viewer/pages/settings.js:2751`
 
 ### How often will agents draw diagrams?
 
