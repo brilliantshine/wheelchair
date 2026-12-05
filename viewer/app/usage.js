@@ -6,8 +6,34 @@ const { atomicWrite, readJson } = require('./state.js');
 const { PROVIDERS } = require('./providers.js');
 const settingsModule = require('./settings.js');
 const HOUR = 3600000;
+const DAY = 24 * HOUR;
+const MAX_HISTORY_RUNS = 512;
+const RESET_TOLERANCE_MS = 60000;
+const CAP_EPSILON = 1e-12;
+const FORECAST_CTX = Symbol('usage.forecastContext');
 const cache = new WeakMap();
 function millis(now) { return new Date(now ?? Date.now()).getTime(); }
+function isValidWeek(week) {
+  return Boolean(
+    week && typeof week === 'object'
+    && typeof week.used === 'number' && Number.isFinite(week.used) && week.used >= 0 && week.used <= 100
+    && (week.resets_at == null || (typeof week.resets_at === 'string' && Number.isFinite(Date.parse(week.resets_at))))
+  );
+}
+function normalizeWeek(week) {
+  return { used: week.used, resets_at: week.resets_at ?? null };
+}
+function sameSnapshot(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameSnapshot(v, b[i]));
+  }
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every((k) => Object.prototype.hasOwnProperty.call(b, k) && sameSnapshot(a[k], b[k]));
+}
 function effective(reading, now = Date.now()) {
   if (!reading) return null;
   const out = { ...reading };
@@ -22,17 +48,167 @@ function hasRoom(account, reading, { loggedIn, leave = 10, now = Date.now() }) {
   const r = effective(reading, now);
   return !account.paused && loggedIn === true && !(r?.limited_until && Date.parse(r.limited_until) > millis(now)) && ['five_hour', 'week'].every((key) => !r?.[key] || r[key].used < 100 - leave);
 }
+function currentWeeklyFor(data, id) {
+  const map = data?.current_weekly;
+  if (map && Object.prototype.hasOwnProperty.call(map, id)) {
+    const entry = map[id];
+    if (entry && Number.isFinite(Date.parse(entry.at)) && isValidWeek(entry.week)) return entry;
+    return null;
+  }
+  const raw = data?.readings?.[id];
+  if (raw && Number.isFinite(Date.parse(raw.at)) && isValidWeek(raw.week)) {
+    return { at: raw.at, week: normalizeWeek(raw.week) };
+  }
+  return null;
+}
+function chooseWeekly(data, id) {
+  const cur = currentWeeklyFor(data, id);
+  const probeRaw = data?.weekly_probes?.[id];
+  const probe = probeRaw && Number.isFinite(Date.parse(probeRaw.at)) && isValidWeek(probeRaw.week) ? probeRaw : null;
+  if (cur && probe) {
+    return Date.parse(probe.at) > Date.parse(cur.at) ? normalizeWeek(probe.week) : normalizeWeek(cur.week);
+  }
+  if (cur) return normalizeWeek(cur.week);
+  if (probe) return normalizeWeek(probe.week);
+  return null;
+}
+function laterIso(a, b) {
+  const aMs = a ? Date.parse(a) : NaN;
+  const bMs = b ? Date.parse(b) : NaN;
+  if (Number.isFinite(aMs) && Number.isFinite(bMs)) return bMs > aMs ? b : a;
+  if (Number.isFinite(aMs)) return a;
+  if (Number.isFinite(bMs)) return b;
+  return null;
+}
+function buildPlacementReadings(data) {
+  const out = {};
+  const ids = new Set([
+    ...Object.keys(data.readings || {}),
+    ...Object.keys(data.current_weekly || {}),
+    ...Object.keys(data.weekly_probes || {}),
+    ...Object.keys(data.probe_limits || {}),
+  ]);
+  for (const id of ids) {
+    const base = data.readings?.[id];
+    const chosenWeek = chooseWeekly(data, id);
+    const probeHold = data.probe_limits?.[id];
+    const limit = laterIso(base?.limited_until, probeHold && typeof probeHold === 'object' ? probeHold.limited_until : null);
+    if (!base && !chosenWeek && !limit) continue;
+    const entry = base ? { ...base } : { account: id };
+    if (chosenWeek) entry.week = chosenWeek;
+    else delete entry.week;
+    if (limit) entry.limited_until = limit;
+    out[id] = entry;
+  }
+  Object.defineProperty(out, FORECAST_CTX, {
+    value: {
+      weekly_history: data.weekly_history || {},
+      current_weekly: data.current_weekly || {},
+      weekly_probes: data.weekly_probes || {},
+      readings: data.readings || {},
+    },
+    enumerable: false,
+  });
+  return out;
+}
+function extractIncreases(active, ctx, nowMs) {
+  const dayStart = nowMs - DAY;
+  const increases = [];
+  for (const a of active) {
+    const series = ctx.weekly_history?.[a.id];
+    if (!series || !Array.isArray(series.runs) || series.runs.length < 2) continue;
+    const seriesResetMs = Date.parse(series.resets_at);
+    if (!Number.isFinite(seriesResetMs) || seriesResetMs <= nowMs) continue;
+    const latestProbeMs = Date.parse(series.runs[series.runs.length - 1].last_at);
+    if (!Number.isFinite(latestProbeMs)) continue;
+    const cur = currentWeeklyFor(ctx, a.id);
+    const newestProbe = ctx.weekly_probes?.[a.id];
+    if (newestProbe && !newestProbe.week?.resets_at && Date.parse(newestProbe.at) > latestProbeMs) continue;
+    if (cur) {
+      const curMs = Date.parse(cur.at);
+      const curResetMs = cur.week.resets_at ? Date.parse(cur.week.resets_at) : NaN;
+      if (curMs > latestProbeMs && Number.isFinite(curResetMs) && curResetMs > nowMs && Math.abs(curResetMs - seriesResetMs) >= RESET_TOLERANCE_MS) {
+        continue;
+      }
+    }
+    for (let i = 0; i < series.runs.length - 1; i++) {
+      const r0 = series.runs[i];
+      const r1 = series.runs[i + 1];
+      if (!(r1.used > r0.used)) continue;
+      const lo = Date.parse(r0.last_at);
+      const hi = Date.parse(r1.first_at);
+      if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) continue;
+      if (lo < dayStart || hi > nowMs) continue;
+      increases.push({ lo, hi, deltaPts: a.weight * (r1.used - r0.used) });
+    }
+  }
+  return increases;
+}
+function cappedRate(increases, capacity, nowMs) {
+  if (!increases.length || !(capacity > 0)) return 0;
+  let anchor = -Infinity;
+  for (const x of increases) if (x.hi > anchor) anchor = x.hi;
+  if (nowMs - anchor > 3 * HOUR) return 0;
+  const mid = anchor - 3 * HOUR;
+  const start = anchor - 6 * HOUR;
+  const inR1 = [];
+  const inR2 = [];
+  for (const x of increases) {
+    if (x.lo >= start && x.hi <= mid) inR1.push(x);
+    else if (x.lo >= mid && x.hi <= anchor) inR2.push(x);
+  }
+  if (!inR1.length || !inR2.length) return 0;
+  let minHiR1 = Infinity;
+  for (const x of inR1) if (x.hi < minHiR1) minHiR1 = x.hi;
+  let maxLoR2 = -Infinity;
+  for (const y of inR2) if (y.lo > maxLoR2) maxLoR2 = y.lo;
+  let sum1Pts = 0;
+  for (const x of inR1) if (maxLoR2 - x.hi >= 30 * 60000) sum1Pts += x.deltaPts;
+  let sum2Pts = 0;
+  for (const y of inR2) if (y.lo - minHiR1 >= 30 * 60000) sum2Pts += y.deltaPts;
+  const frac1 = sum1Pts / (100 * capacity);
+  const frac2 = sum2Pts / (100 * capacity);
+  if (frac1 < 0.02 - CAP_EPSILON || frac2 < 0.02 - CAP_EPSILON) return 0;
+  const capRate = Math.min(frac1 / 3, frac2 / 3);
+  const sixHoursAgo = nowMs - 6 * HOUR;
+  const recent = increases.filter((x) => x.lo >= sixHoursAgo && x.hi <= nowMs);
+  if (!recent.length) return 0;
+  let maxPairRate = 0;
+  const byLoDesc = increases.slice().sort((a, b) => b.lo - a.lo);
+  for (const l of recent) {
+    let runningPts = 0;
+    let i = 0;
+    while (i < byLoDesc.length) {
+      const groupLo = byLoDesc[i].lo;
+      let j = i;
+      while (j < byLoDesc.length && byLoDesc[j].lo === groupLo) {
+        if (byLoDesc[j].hi <= l.hi) runningPts += byLoDesc[j].deltaPts;
+        j++;
+      }
+      for (let k = i; k < j; k++) {
+        const e = byLoDesc[k];
+        if (e.hi <= l.hi && l.lo - e.hi > 5 * HOUR) {
+          const rate = runningPts / (100 * capacity * ((l.hi - e.lo) / HOUR));
+          if (rate > maxPairRate) maxPairRate = rate;
+        }
+      }
+      i = j;
+    }
+  }
+  return maxPairRate > 0 ? Math.min(maxPairRate, capRate) : 0;
+}
 function forecast(accounts, readingsById, now = Date.now()) {
+  const nowMs = millis(now);
   const active = accounts.filter((a) => !a.paused && !connectors.byProvider(a.provider)?.capabilities.spend);
   const capacity = active.reduce((n, a) => n + a.weight, 0);
   const withReadings = active.filter((a) => readingsById[a.id]?.week);
-  const used = capacity ? active.reduce((n, a) => n + a.weight * (effective(readingsById[a.id], now)?.week?.used || 0) / 100, 0) / capacity : 0;
-  const resets = active.map((a) => effective(readingsById[a.id], now)?.week?.resets_at).filter((r) => r && Date.parse(r) > millis(now)).sort();
+  const used = capacity ? active.reduce((n, a) => n + a.weight * (effective(readingsById[a.id], nowMs)?.week?.used || 0) / 100, 0) / capacity : 0;
+  const resets = active.map((a) => effective(readingsById[a.id], nowMs)?.week?.resets_at).filter((r) => r && Date.parse(r) > nowMs).sort();
   const first = resets[0] || null;
-  const elapsed = first ? (millis(now) - (Date.parse(first) - 168 * HOUR)) / HOUR : 0;
-  const pace = elapsed > 0 ? used / elapsed : 0;
   const left = withReadings.length && capacity ? 1 - used : null;
-  const outAt = pace > 0 && left !== null ? new Date(millis(now) + left / pace * HOUR).toISOString() : null;
+  const ctx = readingsById?.[FORECAST_CTX];
+  const pace = ctx && capacity ? cappedRate(extractIncreases(active, ctx, nowMs), capacity, nowMs) : 0;
+  const outAt = pace > 0 && left !== null ? new Date(nowMs + left / pace * HOUR).toISOString() : null;
   return { left, used, pace, runs_out_at: outAt, first_refill: first, amber: Boolean(first && outAt && Date.parse(outAt) < Date.parse(first)), all_paused: !capacity };
 }
 function belowMargin(f, margin, now = Date.now()) {
@@ -43,7 +219,106 @@ async function change(hub, fn) {
   const file = path.join(hub.state.dir, 'usage.json');
   return hub.state.queued(file, async () => { const data = await store(hub); data.readings ||= {}; data.seen ||= {}; const result = await fn(data); await atomicWrite(file, `${JSON.stringify(data, null, 2)}\n`); return result; });
 }
-async function record(hub, reading) { const newest = await change(hub, (data) => { const old = data.readings[reading.account]; if (!old || Date.parse(reading.at) > Date.parse(old.at)) { data.readings[reading.account] = { ...reading, ...(!reading.limited_until && Date.parse(old?.limited_until) > Date.now() ? { limited_until: old.limited_until } : {}) }; return true; } return false; }); if (newest) await adoptReportedPlan(hub, reading); }
+function migrateLegacyCurrentWeekly(data, id) {
+  data.current_weekly ||= {};
+  if (Object.prototype.hasOwnProperty.call(data.current_weekly, id)) return;
+  const old = data.readings?.[id];
+  if (old && Number.isFinite(Date.parse(old.at)) && isValidWeek(old.week)) {
+    data.current_weekly[id] = { at: old.at, week: normalizeWeek(old.week) };
+  }
+}
+async function record(hub, reading, options = {}) {
+  const receivedAt = options?.receivedAt && Number.isFinite(Date.parse(options.receivedAt)) ? options.receivedAt : new Date().toISOString();
+  const limitOnly = Boolean(options?.limitOnly);
+  const newest = await change(hub, (data) => {
+    const id = reading.account;
+    migrateLegacyCurrentWeekly(data, id);
+    const old = data.readings[id];
+    if (!old || Date.parse(reading.at) > Date.parse(old.at)) {
+      data.readings[id] = { ...reading, ...(!reading.limited_until && Date.parse(old?.limited_until) > Date.now() ? { limited_until: old.limited_until } : {}) };
+      const prior = data.current_weekly[id];
+      if (!limitOnly && isValidWeek(reading.week) && !(prior && Date.parse(prior.at) > Date.parse(receivedAt))) {
+        data.current_weekly[id] = { at: receivedAt, week: normalizeWeek(reading.week) };
+      }
+      return true;
+    }
+    return false;
+  });
+  if (newest) await adoptReportedPlan(hub, reading);
+}
+async function probeState(hub) {
+  const data = await store(hub);
+  const latestWeeklyProbeAt = {};
+  for (const [id, entry] of Object.entries(data.weekly_probes || {})) {
+    if (entry?.at && isValidWeek(entry.week)) latestWeeklyProbeAt[id] = entry.at;
+  }
+  return { readings: data.readings || {}, latestWeeklyProbeAt };
+}
+async function placementReadings(hub) {
+  const data = await store(hub);
+  return buildPlacementReadings(data);
+}
+async function recordProbe(hub, reading, { publishCurrent = false, snapshotAtLaunch } = {}) {
+  if (!reading?.account) return false;
+  const id = reading.account;
+  const probeMs = Date.parse(reading.at);
+  if (!Number.isFinite(probeMs)) return false;
+  let publishedSnapshot = false;
+  const recorded = await change(hub, (data) => {
+    let any = false;
+    migrateLegacyCurrentWeekly(data, id);
+    const old = data.readings[id];
+    if (publishCurrent && sameSnapshot(old, snapshotAtLaunch) && (!old || probeMs > Date.parse(old.at))) {
+      data.readings[id] = { ...reading, ...(!reading.limited_until && Date.parse(old?.limited_until) > Date.now() ? { limited_until: old.limited_until } : {}) };
+      publishedSnapshot = true;
+      any = true;
+    }
+    if (!publishedSnapshot && reading.limited_until) {
+      const limitMs = Date.parse(reading.limited_until);
+      if (Number.isFinite(limitMs) && limitMs > probeMs) {
+        data.probe_limits ||= {};
+        const prev = data.probe_limits[id];
+        const prevAt = prev && typeof prev === 'object' ? Date.parse(prev.at) : NaN;
+        if (!(prevAt >= probeMs)) {
+          data.probe_limits[id] = { at: reading.at, limited_until: reading.limited_until };
+          any = true;
+        }
+      }
+    }
+    if (isValidWeek(reading.week)) {
+      const week = normalizeWeek(reading.week);
+      data.weekly_probes ||= {};
+      const prevProbe = data.weekly_probes[id];
+      const prevProbeMs = prevProbe ? Date.parse(prevProbe.at) : NaN;
+      if (!(prevProbeMs >= probeMs)) {
+        data.weekly_probes[id] = { at: reading.at, week };
+        any = true;
+        data.weekly_history ||= {};
+        const series = data.weekly_history[id];
+        const resetMs = week.resets_at ? Date.parse(week.resets_at) : NaN;
+        const timed = Number.isFinite(resetMs) && resetMs > probeMs;
+        const lastRun = series?.runs?.[series.runs.length - 1];
+        const lastMs = lastRun ? Date.parse(lastRun.last_at) : NaN;
+        const brokenByResetLess = Number.isFinite(prevProbeMs) && !prevProbe.week?.resets_at && prevProbeMs > lastMs;
+        if (timed && !(probeMs <= lastMs)) {
+          const continues = series && lastRun && !brokenByResetLess && Date.parse(series.resets_at) === resetMs && week.used >= lastRun.used;
+          if (!continues) data.weekly_history[id] = { resets_at: week.resets_at, runs: [{ used: week.used, first_at: reading.at, last_at: reading.at }] };
+          else if (week.used === lastRun.used) lastRun.last_at = reading.at;
+          else series.runs.push({ used: week.used, first_at: reading.at, last_at: reading.at });
+        }
+        const kept = data.weekly_history[id];
+        if (kept?.runs) {
+          const cutoff = probeMs - DAY;
+          kept.runs = kept.runs.filter((r) => Date.parse(r.last_at) >= cutoff);
+          if (kept.runs.length > MAX_HISTORY_RUNS) kept.runs = kept.runs.slice(-MAX_HISTORY_RUNS);
+        }
+      }
+    }
+    return any;
+  });
+  if (publishedSnapshot) await adoptReportedPlan(hub, reading);
+  return recorded;
+}
 // A CLI that reports its plan (Codex does) sets the account's plan and weight, unless the user typed a weight.
 async function adoptReportedPlan(hub, reading) {
   if (!reading?.plan_type || !reading.account) return;
@@ -136,16 +411,18 @@ function rank(accounts, readingsById, machineState, settings, machine, now = Dat
 async function summary(hub, includeMachines = true, now = Date.now()) {
   const [settings, data, machines, threads] = await Promise.all([settingsModule.load(hub), store(hub), includeMachines ? machineAccounts(hub) : {}, includeMachines ? hub.allThreads() : []]);
   const providers = {};
+  const placement = buildPlacementReadings(data);
+  const nowMs = millis(now);
   const knownMachines = includeMachines ? await hub.machines() : {};
   const local = includeMachines ? await hub.state.resolveMachine(knownMachines, 'hub') : null;
   const localName = Object.entries(knownMachines).find(([, m]) => local && (m.name === local.name || (m.address === local.address && m.port === local.port)))?.[0] || 'hub';
   for (const [provider, info] of Object.entries(PROVIDERS)) {
     const accounts = settings.accounts.filter((a) => a.provider === provider).map((a) => ({ ...a, live_sessions: threads.reduce((n, t) => n + t.sessions.filter((s) => s.live && s.account === a.id).length, 0) }));
-    const f = forecast(accounts, data.readings || {}, now);
+    const f = forecast(accounts, placement, now);
     const below_notify = f.left !== null && f.left < settings.notify_below / 100;
-    const ranked = rank(accounts, data.readings || {}, machines, settings, localName, now, data.last_chosen);
+    const ranked = rank(accounts, placement, machines, settings, localName, now, data.last_chosen);
     const manifest = connectors.byProvider(provider), cli = manifest.cli;
-    providers[provider] = { ...(manifest.capabilities.spend && includeMachines ? { spend: await spend(hub) } : {}), label: info.label, left: f.left, amber: f.amber, runs_out_at: f.runs_out_at, first_refill: f.first_refill, below_notify, all_paused: manifest.capabilities.spend ? accounts.every((a) => a.paused) : f.all_paused, accounts: ranked.map((a) => ({ ...a, machines: Object.fromEntries(Object.entries(machines).map(([name, m]) => [name, !m.reachable ? 'unknown' : m.cliProblems?.[cli] ? { state: 'problem', text: m.cliProblems[cli] } : m.accounts[a.id] ? (m.cliWarnings?.[cli] ? { state: 'signed_in', warning: m.cliWarnings[cli] } : 'signed_in') : m.problems?.[a.id] ? { state: 'problem', text: m.problems[a.id] } : m.cliWarnings?.[cli] ? { state: 'signed_out', warning: m.cliWarnings[cli] } : 'signed_out'])), reading: data.readings?.[a.id] || null })) };
+    providers[provider] = { ...(manifest.capabilities.spend && includeMachines ? { spend: await spend(hub) } : {}), label: info.label, left: f.left, amber: f.amber, runs_out_at: f.runs_out_at, first_refill: f.first_refill, below_notify, all_paused: manifest.capabilities.spend ? accounts.every((a) => a.paused) : f.all_paused, accounts: ranked.map((a) => { const chosen = chooseWeekly(data, a.id); const weekly = chosen ? (chosen.resets_at && Date.parse(chosen.resets_at) <= nowMs ? { used: 0, resets_at: null } : chosen) : null; return { ...a, machines: Object.fromEntries(Object.entries(machines).map(([name, m]) => [name, !m.reachable ? 'unknown' : m.cliProblems?.[cli] ? { state: 'problem', text: m.cliProblems[cli] } : m.accounts[a.id] ? (m.cliWarnings?.[cli] ? { state: 'signed_in', warning: m.cliWarnings[cli] } : 'signed_in') : m.problems?.[a.id] ? { state: 'problem', text: m.problems[a.id] } : m.cliWarnings?.[cli] ? { state: 'signed_out', warning: m.cliWarnings[cli] } : 'signed_out'])), reading: data.readings?.[a.id] || null, weekly }; }) };
   }
   return { providers, seen: data.seen || {} };
 }
@@ -160,4 +437,4 @@ function weekKey(now) {
 async function alert(hub, now = Date.now()) { const { providers, seen } = await summary(hub, false, now); return { dot: Object.entries(providers).some(([p, f]) => (f.amber || f.below_notify) && seen[p] !== weekKey(now)) }; }
 async function seen(hub, now = Date.now()) { const { providers } = await summary(hub, false, now); await change(hub, (data) => { for (const [p, f] of Object.entries(providers)) if (f.amber || f.below_notify) data.seen[p] = weekKey(now); }); return { ok: true }; }
 function clearCache(hub) { cache.delete(hub); }
-module.exports = { clearCache, effective, hasRoom, forecast, belowMargin, record, readings, lastChosen, recordChosen, machineAccounts, spend, rank, summary, alert, seen };
+module.exports = { clearCache, effective, hasRoom, forecast, belowMargin, record, recordProbe, probeState, placementReadings, readings, lastChosen, recordChosen, machineAccounts, spend, rank, summary, alert, seen };
