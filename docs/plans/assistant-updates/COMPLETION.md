@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: GPT gpt-6.2-sol
     checks: Standard GPT gpt-6.1-terra workers
+  - round: 2
+    lane: GPT gpt-6.2-sol
+    checks: Standard GPT gpt-6.1-terra workers
 ---
 
 # Completion Report — Automatic updates from the personal assistant
@@ -19,7 +22,7 @@ verified-by:
 | Distinct and combined newly actionable needs | this run | `viewer/app/assistant-notices.js:33`, `viewer/app/assistant-notices.js:46` | T1 source writes and T9 hub/package integration |
 | System stall reasons and waiting/failure/preflight dedupe | this run | `viewer/app/sessions.js:390`, `viewer/app/sessions.js:903`, `viewer/app/assistant-notices.js:54`, `viewer/app/assistant-notices.js:58` | T1 recorded waits/failures and T6/T9 hub and retry integration |
 | Usage limit pauses and episodes | this run | `viewer/app/assistant-notices.js:59`, `viewer/app/assistant-notices.js:63` | T1/T8 episode fixtures and T9 switch integration |
-| Opt-in serialized source writes, restart retention, and no assistant wake | this run | `viewer/app/state.js:149`, `viewer/app/state.js:168`, `viewer/app/state.js:264` | T1 settings overlap/concurrent sources and T8 restart fixtures |
+| Opt-in serialized source writes, restart retention, and no assistant wake | this run | `viewer/app/state.js:153`, `viewer/app/state.js:172`, `viewer/app/state.js:268` | T1 settings overlap/concurrent sources and T8 restart fixtures |
 | Authenticated chat projection, sorting and public-record omission | this run | `viewer/app/chat.js:158`, `viewer/app/chat.js:187`, `viewer/app/routes.js:44` | T1/T8 chat/public record fixtures |
 | Full chat and popup notice display, safe links, visibility-based unread IDs | this run | `viewer/pages/nav.js:18`, `viewer/pages/thread.js:2499`, `viewer/pages/assistant-popup.js:204` | T3 Chromium and Firefox coverage of both chat views |
 | Exact project and machine lookup, available existing lead and rollout capability | this run | `viewer/app/project-lead.js:60`, `viewer/app/project-lead.js:71`, `machine/service.js:1037` | T7 identity and eligibility fixtures and T2 launch fixtures |
@@ -132,4 +135,30 @@ The starter reran the integrated switch suite and the focused hub regression cas
 # skipped 0
 # todo 0
 # duration_ms 5150.238627
+```
+
+### Attempt 2
+
+The verifier checked `20f2b1c647d2c258abd60d4dce6b7919a00c7d92`. The notice, consultation, machine and browser targets passed 315, 170, 156 and 88 tests respectively. All initial race reproductions passed. Two new focused tests identified queue publication after expiry and premature seen marking when switching the popup. See `REMEDIATION-2.md`.
+
+The starter reproduced the publication regression check with a held staged file write and reran both targeted popup cases in Chromium and Firefox. The publication guard checks immediately before atomic rename. The popup sets the opening position before its first render.
+
+```text
+# tests 15
+# suites 0
+# pass 15
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1329.473492
+```
+
+```text
+✓  1 [chromium] › test/app-assistant-popup.spec.js:666:1 › switching to the assistant reveals only the first unread notice (1.1s)
+  ✓  2 [firefox] › test/app-assistant-popup.spec.js:666:1 › switching to the assistant reveals only the first unread notice (1.9s)
+  ✓  3 [chromium] › test/app-assistant-popup.spec.js:705:1 › popup keeps a delayed older notice unread until opening reveals it (3.0s)
+  ✓  4 [firefox] › test/app-assistant-popup.spec.js:705:1 › popup keeps a delayed older notice unread until opening reveals it (3.2s)
+
+  4 passed (6.4s)
 ```

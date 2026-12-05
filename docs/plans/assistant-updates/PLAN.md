@@ -412,3 +412,8 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 - 2026-12-04 — T12 accepted (band: self): obsolete auto-group and expired consultation entries are skipped in one delivery pass.
 - 2026-12-04 — Choice: T13, fixture: pause a real machine start with an older supported lead present and test false and absent legacy capability markers.
 - 2026-12-04 — T13 accepted (band: self): a lead still launching reports unavailable without a restart reason.
+- 2026-12-04 — Choice: T14, queue publication: use a narrow guard at atomic rename. The starter preserved the unguarded writer's return behavior and successful-path cleanup.
+- 2026-12-04 — Choice: T14, fixture: hold the staged write for an unready destination and spy on delivery to distinguish queue publication from immediate cleanup.
+- 2026-12-04 — T14 accepted (band: self): publication rechecks the deadline after asynchronous staging. Fifteen consultation checks passed after integration.
+- 2026-12-04 — Choice: T15, fixture: delay the assistant response to populate the inactive popup and inspect stored notice IDs before and after scrolling.
+- 2026-12-04 — T15 accepted (band: self): only rows visible after switching and scrolling are marked. Four targeted Chromium and Firefox cases passed.

@@ -29,11 +29,14 @@ async function atomicWrite(file, value, mode = 0o600, shouldPublish) {
   try {
     await fs.writeFile(temporary, value, { mode });
     await fs.chmod(temporary, mode);
-    if (shouldPublish && !shouldPublish()) return false;
+    if (shouldPublish && !shouldPublish()) {
+      await fs.unlink(temporary).catch(() => {});
+      return false;
+    }
     await fs.rename(temporary, file);
-    return true;
-  } finally {
+  } catch (error) {
     await fs.unlink(temporary).catch(() => {});
+    throw error;
   }
 }
 
@@ -156,7 +159,7 @@ class State {
         if (shouldCommit && !(await shouldCommit(settings))) return false;
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         thread.updated_at = new Date().toISOString();
-        if (!(await atomicWrite(file, json(thread), 0o600, shouldPublish))) return false;
+        if (await atomicWrite(file, json(thread), 0o600, shouldPublish) === false) return false;
         this.afterThreadWrite?.(thread);
         return true;
       });

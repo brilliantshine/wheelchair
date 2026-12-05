@@ -38,7 +38,7 @@ With **Personal assistant** on, the app records short notices about ordinary pro
 
 Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archive, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
 
-Source: `viewer/app/assistant-notices.js:6-16`, `viewer/app/assistant-notices.js:18-64`, `viewer/app/state.js:156`, `viewer/app/state.js:178`, `viewer/app/chat.js:155-160`, `viewer/pages/nav.js:28-34`
+Source: `viewer/app/assistant-notices.js:6-16`, `viewer/app/assistant-notices.js:18-64`, `viewer/app/state.js:160`, `viewer/app/state.js:182`, `viewer/app/chat.js:155-160`, `viewer/pages/nav.js:28-34`
 
 ### When does the assistant consult a project lead?
 
