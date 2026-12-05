@@ -997,26 +997,38 @@ test('package finish notices cover new finish, stopped, re-finish, disabled inte
   const hub2Pre = new Hub({ stateDir: dir2 });
   await hub2Pre.state.init();
   await hub2Pre.state.saveSettings({ assistant: 'on' });
-  await hub2Pre.save({
+  const writeLegacy = record => fs.writeFile(hub2Pre.state.threadPath(record.id), JSON.stringify(record));
+  const historicalFinish = '2026-02-01T00:01:00.000Z';
+  await writeLegacy({
     id: 'hist-valid', title: 'Valid Historical', project: '/srv/proj',
-    package: { created_at: '2026-01-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, items: [{ id: 'a', title: 'A', scope: 's', needs: [], thread: 'hist-m1' }], finished_at: '2026-01-02T00:00:00.000Z' },
+    package: { created_at: '2026-01-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, items: [{ id: 'a', title: 'A', scope: 's', needs: [], thread: 'hist-m1' }], finished_at: historicalFinish },
     cards: [], sessions: [],
   });
-  await hub2Pre.save(makeMergedMember('hist-m1', 'hist-valid', 'a'));
-  await hub2Pre.save({
+  await writeLegacy(makeMergedMember('hist-m1', 'hist-valid', 'a'));
+  await writeLegacy({
     id: 'hist-stale', title: 'Stale Historical', project: '/srv/proj',
-    package: { created_at: '2026-01-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, items: [{ id: 'a', title: 'A', scope: 's', needs: [], thread: 'hist-m2' }], finished_at: '2026-01-02T00:00:00.000Z' },
+    package: { created_at: '2026-01-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, items: [{ id: 'a', title: 'A', scope: 's', needs: [], thread: 'hist-m2' }], finished_at: historicalFinish },
     cards: [], sessions: [],
   });
   const staleMember = makeMergedMember('hist-m2', 'hist-stale', 'a');
   staleMember.cards.push({ id: 'stale-pv', kind: 'post_verify', state: 'finished', at: '2026-02-02T00:00:00.000Z' });
-  await hub2Pre.save(staleMember);
+  await writeLegacy(staleMember);
+  for (const [id, finishedAt] of [['hist-pending', historicalFinish], ['hist-unstamped', null]]) {
+    const member = makeMergedMember(`${id}-member`, id, 'a');
+    if (finishedAt) delete member._completion_evidence;
+    await writeLegacy(member);
+    await writeLegacy({
+      id, title: id, project: '/srv/proj', cards: [], sessions: [],
+      package: { rev: 1, confirmed_rev: 1, items: [{ id: 'a', title: 'A', scope: 's', needs: [], thread: member.id }], finished_at: finishedAt },
+    });
+  }
   await hub2Pre.close();
 
   const hub2 = new Hub({ stateDir: dir2 });
+  hub2.pollMerged = async () => {};
   await hub2.init();
   const histValid = await hub2.thread('hist-valid');
-  assert.equal(histValid.package.finished_at, '2026-01-02T00:00:00.000Z');
+  assert.equal(histValid.package.finished_at, historicalFinish);
   assert.deepEqual(histValid._assistant_notices, []);
   const histStale = await hub2.thread('hist-stale');
   assert.equal(histStale.package.finished_at, null);
@@ -1024,9 +1036,21 @@ test('package finish notices cover new finish, stopped, re-finish, disabled inte
   const staleStates = packages.itemStates(histStale, new Map((await hub2.allThreads()).map(t => [t.id, t])));
   assert.equal(staleStates[0].state, 'open');
   assert.equal(staleStates[0].stage, 'awaiting_done');
+  const unstamped = await hub2.thread('hist-unstamped');
+  assert.ok(unstamped.package.finished_at);
+  assert.deepEqual(unstamped._assistant_notices, []);
+  const pending = await hub2.thread('hist-pending');
+  assert.equal(pending.package.finished_at, null);
+  await hub2.updateThread('hist-pending-member', t => {
+    completions.record(t, completions.canonical(t), [{ pr_url: prUrl, state: 'MERGED', head }]);
+  });
+  await packages.reconcileCoordinator(hub2, 'hist-pending');
+  const recovered = await hub2.thread('hist-pending');
+  assert.equal(recovered.package.finished_at, historicalFinish);
+  assert.deepEqual(recovered._assistant_notices, []);
   // Ensure direct derive never creates a notice on restored finish
   const restored = structuredClone(histValid);
-  restored._package_reconcile = { restored_finish_at: '2026-01-02T00:00:00.000Z' };
+  restored._package_reconcile = { restored_finish_at: historicalFinish };
   notices.derive({ ...histValid, package: { ...histValid.package, finished_at: null } }, restored, true, Date.now());
   assert.deepEqual(restored._assistant_notices, []);
   await hub2.close();
