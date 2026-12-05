@@ -6,7 +6,7 @@ Projects give threads a place to work. Tools give agents extra capabilities.
 
 A project is a Git repository, a folder with version history; setting up an existing folder also checks its GitHub origin remote when present. A [multi-repo project](multi-repo.md) brings several repositories together.
 
-Source: `machine/service.js:2415`, `machine/lib/projects.js:414`, `machine/lib/projects.js:528`, `viewer/app/multi-repo.js:21`
+Source: `machine/service.js:2416`, `machine/lib/projects.js:414`, `machine/lib/projects.js:528`, `viewer/app/multi-repo.js:21`
 
 ### What can I see on the Projects page?
 

@@ -63,9 +63,9 @@ For multi-repo lighter-mode “Defer them and finish”, persist the target map 
    when acceptance is recorded or you finish its required checks yourself. A row a
    worker claimed but did not land and has no live worker returns to `pending` with its
    existing ID unless it is blocked. Record accepted work in Prior Work and keep its
-   row in Implementation Tasks. Run `wc.js session list` and keep rows with live workers
-   under their existing IDs as `in_progress`. Commit the reconciled table before
-   re-dispatching the reset rows.
+   row in Implementation Tasks. Run `wc.js session list` and keep unfinished rows with live
+   workers under their existing IDs as `in_progress`. Stop any workers still live for
+   accepted tasks. Record the reconciliation in the Log and commit PLAN.md before re-dispatch.
 
 ## Decomposing and briefing
 
