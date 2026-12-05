@@ -344,12 +344,25 @@ module.exports = {
     return url ? { url, code: null, wantsCode: /paste the authorization code/i.test(pane) } : null;
   },
   loginDone(pane) { return pane.includes('? for shortcuts') && !pane.includes('Welcome to Antigravity CLI!') && !onboarding.some(s => pane.includes(s)); },
+  versionObservation(r) {
+    return /^Antigravity \d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test((r?.stdout || '').trim()) ? 'ready' : null;
+  },
   loginStatus() {
     return c.status('agy', ['models'], {}, (out, r) => {
-      const combined = `${out || ''}\n${r.stderr || ''}`;
-      if (/Please sign in/i.test(combined)) return { logged_in: false, login_observation: 'signed_out' };
-      if (r.status === 0) return { logged_in: true, login_observation: 'signed_in' };
-      return { logged_in: false };
+      const stdout = out || '', stderr = r.stderr || '';
+      const logged_in = r.status === 0 && !/Please sign in/i.test(stdout);
+      if (r.status === 1) {
+        const lines = `${stdout}\n${stderr}`.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        if (lines.includes('Error: Please sign in to view available models. Launch the CLI without arguments to sign in.')) {
+          return { logged_in: false, login_observation: 'signed_out' };
+        }
+        return { logged_in: false };
+      }
+      if (logged_in && !/Please sign in/i.test(stderr)) {
+        const modelLine = stdout.split(/\r?\n/).some(line => /^[a-z0-9][a-z0-9._-]*\t\S/.test(line.trim()));
+        if (modelLine) return { logged_in: true, login_observation: 'signed_in' };
+      }
+      return { logged_in };
     });
   },
   seed() {},

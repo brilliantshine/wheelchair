@@ -195,10 +195,17 @@ module.exports = {
   async findTranscript(session, dir) { if (!session.codex_thread_id) return null; const find = async directory => { for (const entry of await fs.promises.readdir(directory, { withFileTypes: true }).catch(() => [])) { const file = path.join(directory, entry.name); if (entry.isDirectory()) { const hit = await find(file); if (hit) return hit; } else if (entry.name.endsWith(`-${session.codex_thread_id}.jsonl`)) return file; } return null; }; return find(path.join(dir || usual(), 'sessions')); },
   hookEvent(raw) { return raw.type === 'agent-turn-complete' ? { ...raw, type: 'turn-ended' } : null; },
   usageFrom(source) { let raw = source; if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch { return null; } } const limits = raw?.payload?.rate_limits; if (!limits) return null; let five_hour = null, week = null; for (const w of [limits.primary, limits.secondary]) { if (!w || typeof w.used_percent !== 'number') continue; const v = { used: w.used_percent, resets_at: c.iso(w.resets_at) }; if (w.window_minutes === 300) five_hour = v; if (w.window_minutes === 10080) week = v; } if (!five_hour && !week) return null; return { at: c.iso(raw.timestamp) || new Date().toISOString(), five_hour, week, ...(limits.plan_type ? { plan_type: limits.plan_type } : {}), ...(limits.rate_limit_reached_type != null ? { reached: true } : {}) }; },
+  versionObservation(r) {
+    return /^codex-cli \d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test((r?.stdout || '').trim()) ? 'ready' : null;
+  },
   loginStatus(dir) {
     return c.status('codex', ['login', 'status'], loginEnv(dir), (out, r) => {
-      if (r.status === 0) return { logged_in: true, login_observation: 'signed_in' };
-      if (r.status === 1 && /\bnot logged in\b/i.test(`${out || ''}\n${r.stderr || ''}`)) return { logged_in: false, login_observation: 'signed_out' };
+      const lines = `${out || ''}\n${r.stderr || ''}`.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+      if (r.status === 0) {
+        const signedIn = lines.some(line => line === 'Logged in using ChatGPT' || line === 'Logged in using an API key');
+        return { logged_in: true, ...(signedIn ? { login_observation: 'signed_in' } : {}) };
+      }
+      if (r.status === 1 && lines.includes('Not logged in')) return { logged_in: false, login_observation: 'signed_out' };
       return { logged_in: false };
     });
   },

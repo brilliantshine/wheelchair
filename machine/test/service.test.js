@@ -2319,13 +2319,15 @@ test('status reports explicit login_observation, tool_observation and account_in
   const writeExe = async (name, body) => write(path.join(bin, name), `#!/bin/sh\n${body}\n`, 0o755);
   await writeExe('sh', 'exec /bin/sh "$@"');
   await writeExe('tmux', 'exit 1');
-  await writeExe('claude', 'if [ "$1" = "--version" ]; then echo "2.1.337 (Claude Code)"; exit 0; fi\nif [ "$1" = "auth" ]; then if [ -n "${TEST_CLAUDE_AUTH:-}" ]; then printf "%s\\n" "$TEST_CLAUDE_AUTH"; else echo \'{"loggedIn":true}\'; fi; exit "${TEST_CLAUDE_EXIT:-0}"; fi');
-  await writeExe('codex', 'if [ "$1" = "--version" ]; then if [ -n "${TEST_CODEX_EMPTY_VER:-}" ]; then exit 0; fi; if [ -n "${TEST_CODEX_BAD_VER:-}" ]; then echo fail >&2; exit 1; fi; echo "codex-cli 0.172.0"; exit 0; fi\nif [ "$1" = "login" ]; then if [ -n "${TEST_CODEX_STDERR:-}" ]; then printf "%s\\n" "$TEST_CODEX_STDERR" >&2; fi; exit "${TEST_CODEX_EXIT:-0}"; fi');
-  await writeExe('agy', 'if [ "$1" = "--version" ]; then echo "1.5.25"; exit 0; fi\nif [ "$1" = "models" ]; then if [ -n "${TEST_AGY_OUT:-}" ]; then printf "%s\\n" "$TEST_AGY_OUT" >&2; fi; exit "${TEST_AGY_EXIT:-0}"; fi');
+  await writeExe('claude', 'if [ "$1" = "--version" ]; then if [ -n "${TEST_CLAUDE_VER:-}" ]; then printf "%s\\n" "$TEST_CLAUDE_VER"; else echo "2.1.337 (Claude Code)"; fi; exit 0; fi\nif [ "$1" = "auth" ]; then if [ -n "${TEST_CLAUDE_AUTH:-}" ]; then printf "%s\\n" "$TEST_CLAUDE_AUTH"; else echo \'{"loggedIn":true}\'; fi; exit "${TEST_CLAUDE_EXIT:-0}"; fi');
+  await writeExe('codex', 'if [ "$1" = "--version" ]; then if [ -n "${TEST_CODEX_EMPTY_VER:-}" ]; then exit 0; fi; if [ -n "${TEST_CODEX_SIG_VER:-}" ]; then kill -TERM $$; fi; if [ -n "${TEST_CODEX_STDERR_VER:-}" ]; then echo "diagnostic stderr" >&2; exit 0; fi; if [ -n "${TEST_CODEX_BAD_VER:-}" ]; then echo fail >&2; exit 1; fi; if [ -n "${TEST_CODEX_VER:-}" ]; then printf "%s\\n" "$TEST_CODEX_VER"; else echo "codex-cli 0.172.0"; fi; exit 0; fi\nif [ "$1" = "login" ]; then if [ -n "${TEST_CODEX_SIG_LOGIN:-}" ]; then kill -TERM $$; fi; if [ -n "${TEST_CODEX_OUT:-}" ]; then printf "%s\\n" "$TEST_CODEX_OUT"; fi; if [ -n "${TEST_CODEX_STDERR:-}" ]; then printf "%s\\n" "$TEST_CODEX_STDERR" >&2; fi; exit "${TEST_CODEX_EXIT:-0}"; fi');
+  await writeExe('agy', 'if [ "$1" = "--version" ]; then echo "Antigravity 1.5.25"; exit 0; fi\nif [ "$1" = "models" ]; then if [ -n "${TEST_AGY_SIG_LOGIN:-}" ]; then kill -TERM $$; fi; if [ -n "${TEST_AGY_OUT:-}" ]; then printf "%s\\n" "$TEST_AGY_OUT"; fi; if [ -n "${TEST_AGY_ERR:-}" ]; then printf "%s\\n" "$TEST_AGY_ERR" >&2; fi; exit "${TEST_AGY_EXIT:-0}"; fi');
   process.env.PATH = bin;
   const machine = new MachineService({ win: noWsl, stateDir: path.join(root, 'state') });
   try {
     // 1. Absent ~/.wheelchair/accounts root is complete with empty slots and never seeded by status.
+    process.env.TEST_CODEX_OUT = 'Logged in using ChatGPT';
+    process.env.TEST_AGY_OUT = 'Fetching available models...\ngemini-3.8-flash-high\tGemini 3.8 Flash (High)';
     let s = machine.status();
     assert.deepEqual(s.account_inventory, { complete: true, slots: [] });
     assert.equal(await fs.access(path.join(home, '.wheelchair', 'accounts')).then(() => true, () => false), false);
@@ -2341,12 +2343,20 @@ test('status reports explicit login_observation, tool_observation and account_in
     assert.equal(byId('default-kimi').login_observation, 'signed_out');
     assert.equal(byId('default-openrouter').login_observation, 'signed_out');
 
-    // 2. Provider-specific sign-out formats (exit 1 with JSON loggedIn:false, stderr Not logged in, agy Please sign in).
+    // Codex API key sign-in form.
+    process.env.TEST_CODEX_OUT = 'Logged in using an API key';
+    s = machine.status();
+    assert.equal(byId('default-gpt').logged_in, true);
+    assert.equal(byId('default-gpt').login_observation, 'signed_in');
+
+    // 2. Provider-specific sign-out formats (exit 1 with JSON loggedIn:false, exact Not logged in, agy fixture).
+    delete process.env.TEST_CODEX_OUT;
+    delete process.env.TEST_AGY_OUT;
     process.env.TEST_CLAUDE_AUTH = '{"loggedIn":false}';
     process.env.TEST_CLAUDE_EXIT = '1';
     process.env.TEST_CODEX_STDERR = 'Not logged in';
     process.env.TEST_CODEX_EXIT = '1';
-    process.env.TEST_AGY_OUT = 'Error: Please sign in to view available models.';
+    process.env.TEST_AGY_ERR = 'Fetching available models...\nError: Please sign in to view available models. Launch the CLI without arguments to sign in.';
     process.env.TEST_AGY_EXIT = '1';
     s = machine.status();
     assert.equal(byId('default-claude').logged_in, false);
@@ -2356,24 +2366,76 @@ test('status reports explicit login_observation, tool_observation and account_in
     assert.equal(byId('default-gemini').logged_in, false);
     assert.equal(byId('default-gemini').login_observation, 'signed_out');
 
-    // 3. Malformed/failed/unrecognized probe and version outputs remain unknown (omitted).
+    // 3. Malformed/failed/signaled/empty/broad-substring probe and version outputs remain unknown (omitted), keeping legacy logged_in.
     process.env.TEST_CLAUDE_AUTH = 'not-json';
     process.env.TEST_CLAUDE_EXIT = '1';
-    process.env.TEST_CODEX_STDERR = 'Error loading configuration: unexpected failure';
+    process.env.TEST_CODEX_STDERR = 'Error: Not logged in to proxy';
     process.env.TEST_CODEX_EXIT = '1';
-    process.env.TEST_AGY_OUT = 'Network timeout';
+    process.env.TEST_AGY_ERR = 'Error: Please sign in later';
     process.env.TEST_AGY_EXIT = '1';
     process.env.TEST_CODEX_BAD_VER = '1';
+    process.env.TEST_CLAUDE_VER = 'not a version';
     s = machine.status();
     assert.equal('login_observation' in byId('default-claude'), false);
     assert.equal('login_observation' in byId('default-gpt'), false);
     assert.equal('login_observation' in byId('default-gemini'), false);
     assert.equal('tool_observation' in s.codex, false);
+    assert.equal(s.claude.installed, true);
+    assert.equal(s.claude.version, 'not a version');
+    assert.equal('tool_observation' in s.claude, false);
     delete process.env.TEST_CODEX_BAD_VER;
+    delete process.env.TEST_CLAUDE_VER;
+
     process.env.TEST_CODEX_EMPTY_VER = '1';
+    process.env.TEST_CODEX_OUT = '';
+    process.env.TEST_CODEX_STDERR = '';
+    process.env.TEST_CODEX_EXIT = '0';
+    process.env.TEST_AGY_OUT = '';
+    process.env.TEST_AGY_ERR = '';
+    process.env.TEST_AGY_EXIT = '0';
     s = machine.status();
     assert.equal('tool_observation' in s.codex, false);
+    assert.equal(byId('default-gpt').logged_in, true);
+    assert.equal('login_observation' in byId('default-gpt'), false);
+    assert.equal(byId('default-gemini').logged_in, true);
+    assert.equal('login_observation' in byId('default-gemini'), false);
     delete process.env.TEST_CODEX_EMPTY_VER;
+
+    // Antigravity retains stdout-only logged_in when stderr has Please sign in, but omits login_observation.
+    process.env.TEST_AGY_OUT = 'Fetching available models...\ngemini-3.8-flash-high\tGemini 3.8 Flash (High)';
+    process.env.TEST_AGY_ERR = 'Please sign in';
+    process.env.TEST_AGY_EXIT = '0';
+    process.env.TEST_CODEX_STDERR_VER = '1';
+    s = machine.status();
+    assert.equal(byId('default-gemini').logged_in, true);
+    assert.equal('login_observation' in byId('default-gemini'), false);
+    assert.equal(s.codex.version, 'diagnostic stderr');
+    assert.equal('tool_observation' in s.codex, false);
+    delete process.env.TEST_CODEX_STDERR_VER;
+    delete process.env.TEST_AGY_ERR;
+
+    // Signaled version and login checks stay unknown.
+    process.env.TEST_CODEX_SIG_VER = '1';
+    process.env.TEST_CODEX_SIG_LOGIN = '1';
+    process.env.TEST_AGY_SIG_LOGIN = '1';
+    s = machine.status();
+    assert.equal('tool_observation' in s.codex, false);
+    assert.equal(byId('default-gpt').logged_in, false);
+    assert.equal('login_observation' in byId('default-gpt'), false);
+    assert.equal(byId('default-gemini').logged_in, false);
+    assert.equal('login_observation' in byId('default-gemini'), false);
+    delete process.env.TEST_CODEX_SIG_VER;
+    delete process.env.TEST_CODEX_SIG_LOGIN;
+    delete process.env.TEST_AGY_SIG_LOGIN;
+
+    // Signaled or non-1 command -v exit does not claim missing.
+    await writeExe('sh', 'exit 2');
+    const nonOne = machine.cliStatus('claude', { logged_in: false });
+    assert.deepEqual(nonOne, { installed: false, logged_in: false });
+    await writeExe('sh', 'kill -TERM $$');
+    const signaled = machine.cliStatus('claude', { logged_in: false });
+    assert.deepEqual(signaled, { installed: false, logged_in: false });
+    await writeExe('sh', 'exec /bin/sh "$@"');
 
     // 4. Valid seeded slot + unverified valid-name entries (missing marker, bad JSON, regular file) + invalid names.
     const accountsRoot = path.join(home, '.wheelchair', 'accounts');

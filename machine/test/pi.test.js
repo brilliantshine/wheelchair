@@ -202,11 +202,23 @@ test('Pi login_observation and tool_observation distinguish signed_in, signed_ou
   assert.equal('login_observation' in pi.loginStatus(badJsonDir), false);
   fs.writeFileSync(path.join(badJsonDir, 'auth.json'), 'null');
   assert.equal('login_observation' in pi.loginStatus(badJsonDir), false);
+  for (const invalidEntry of [null, 123, [], {}, { key: '' }, { key: 123 }, 'sk-or-v1-0000synthetic0000']) {
+    fs.writeFileSync(path.join(badJsonDir, 'auth.json'), JSON.stringify({ openrouter: invalidEntry }));
+    const status = pi.loginStatus(badJsonDir);
+    assert.equal(status.logged_in, true);
+    assert.equal(status.authenticated, true);
+    assert.equal('login_observation' in status, false);
+  }
 
   const bin = makeTempSync('pi-obs-bin-'), file = path.join(bin, 'pi'), old = process.env.PATH;
   try {
-    process.env.PATH = `${bin}:/usr/bin:/bin`;
+    const badShBin = makeTempSync('pi-badsh-');
+    fs.writeFileSync(path.join(badShBin, 'sh'), '#!/bin/sh\nexit 2\n', { mode: 0o755 });
+    process.env.PATH = badShBin;
     const machine = Object.create(MachineService.prototype);
+    assert.deepEqual(machine.cliStatus('pi', { logged_in: false }), { installed: false, logged_in: false });
+
+    process.env.PATH = `${bin}:/usr/bin:/bin`;
     assert.deepEqual(machine.cliStatus('pi', { logged_in: false }), { installed: false, logged_in: false, tool_observation: 'missing' });
 
     fs.writeFileSync(file, '#!/bin/sh\necho 1.5.1\n', { mode: 0o755 });

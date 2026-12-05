@@ -92,6 +92,7 @@ These are called only when present; they need no flag in the manifest.
 | `loginResult` | `loginResult(record)` | A login outcome known without reading the pane. |
 | `loginState` | `loginState(record, pane, captured, { liveTmux, account, kill })` | Replace the generic login state logic (Kimi and Pi). |
 | `tmpEnv` | `tmpEnv(dir)` returns an object of extra environment variables | Add tool-specific temp environment variables alongside `TMPDIR` for a managed session temp directory; Claude returns `{ CLAUDE_CODE_TMPDIR: path.join(dir, 'claude-tmp') }`. |
+| `versionObservation` | `versionObservation(result)` returns `'ready' \| null` | Recognizes a completed `--version` result (`{ status, stdout, stderr }`) for tools without `versionCheck`. |
 | `codeNeedsPrompt` | boolean | A login code is typed after checking the pane for the prompt (Pi). |
 | `resolveCli` | `resolveCli()` returns an executable path or `null` | Find the executable; the service refuses to start sign-in when it is missing. Session launch is gated by `versionCheck`. |
 | `redact` | `redact(value)` | The tool's own redaction of transcript lines, events and aside output (Pi). The shared output scrub in `common.js` applies to every tool regardless. |

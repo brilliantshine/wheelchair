@@ -155,8 +155,8 @@ function command(program, args, options = {}) {
   const result = spawnSync(program, args, { encoding: 'utf8', ...options });
   // Optional commands (notably systemd-run and tailscale) may be absent.  Their
   // callers select the documented fallback instead of crashing the service.
-  if (result.error) return { ok: false, status: result.status ?? 127, stdout: result.stdout || '', stderr: result.stderr || result.error.message, error: result.error };
-  return { ok: result.status === 0, status: result.status, stdout: result.stdout || '', stderr: result.stderr || '' };
+  if (result.error) return { ok: false, status: result.status ?? 127, stdout: result.stdout || '', stderr: result.stderr || result.error.message, error: result.error, signal: result.signal || null };
+  return { ok: result.status === 0, status: result.status, stdout: result.stdout || '', stderr: result.stderr || '', signal: result.signal || null };
 }
 // git refuses to commit when the machine has no user.name or user.email set ("empty ident
 // name"). Fill only the missing ones for this one command; a configured identity is kept.
@@ -2363,10 +2363,14 @@ class MachineService {
   cliStatus(cli, login = adapters[cli].loginStatus(null)) {
     if (connectors.manifest(cli).capabilities.versionCheck) return adapters[cli].versionStatus(this, login);
     const version = command('sh', ['-c', `command -v ${cli}`]);
-    if (!version.ok) return { installed: false, logged_in: false, ...(!version.error ? { tool_observation: 'missing' } : {}) };
+    if (!version.ok) {
+      const missing = (version.status === 1 || version.status === 127) && !version.error && !version.signal;
+      return { installed: false, logged_in: false, ...(missing ? { tool_observation: 'missing' } : {}) };
+    }
     const check = command(cli, ['--version']);
     const out = check.stdout.trim() || check.stderr.trim();
-    return { installed: true, logged_in: login.logged_in, version: out, ...(check.ok && out ? { tool_observation: 'ready' } : {}) };
+    const tool_observation = check.ok && !check.error && !check.signal ? adapters[cli].versionObservation?.(check) : undefined;
+    return { installed: true, logged_in: login.logged_in, version: out, ...(tool_observation ? { tool_observation } : {}) };
   }
   // Runs claude -p for the hub's style preview. Asynchronous on purpose: up to a minute of
   // waiting must not block the service's event loop. Never answers with a throw: the
