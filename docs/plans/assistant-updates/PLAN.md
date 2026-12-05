@@ -246,7 +246,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 
 ### Round 9 — 2026-12-04
 
-**Lanes** Intent and mechanics, with provider details recorded after launch.
+**Lanes** Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family review unavailable.
 
 **Changed since Round 8** Consultation revocation at dispatch and reply, private consultation files, and explicit startup login evidence, preflight recovery and deadlines.
 
