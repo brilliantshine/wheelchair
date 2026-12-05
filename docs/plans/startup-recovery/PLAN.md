@@ -222,9 +222,9 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T3 | Persist and reconcile sign-in requests and notices (tricky) | Hub session transitions, restart cleanup, notices, public projection and lifecycle Node tests | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-9 | Spec hub lifecycle Node suites | done |
 | T4 | Match the request in Accounts and show the thread waiting line | Settings account labels, thread and Settings pages, browser specs | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-10 | Spec Settings and Threads browser suites | done |
 | T5 | Update guides, guide index and viewer API | docs/guide/, viewer/app/API.md | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-5 | New links and source references checked against integrated code | done |
-| T6 | Clear stale requests after fallback or verified tool loss | Viewer selection, sessions, request reconciliation and focused tests | Standard | — | Hub and diagnosis Node suites | pending |
-| T7 | Keep malformed Kimi configuration unknown | Kimi connector and tests | Standard | — | Kimi and connector contract Node suites | pending |
-| T8 | Restore the shared command result and preflight response | Machine service and service tests | Standard | — | Machine service and name guard Node suites | pending |
+| T6 | Clear stale requests after fallback or verified tool loss | Viewer selection, sessions, request reconciliation and focused tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-13 | Hub and diagnosis Node suites | in_progress |
+| T7 | Keep malformed Kimi configuration unknown | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-15 | Kimi and connector contract Node suites | in_progress |
+| T8 | Restore the shared command result and preflight response | Machine service and service tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-14 | Machine service and name guard Node suites | in_progress |
 
 ## Log
 
@@ -266,3 +266,5 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 - 2026-12-05 — Choice: T1, probe observations: retain the legacy status fields, accept shell lookup exit 1 or 127 as confirmed absence, and treat malformed output or unverified credentials as unknown. Match recognized Antigravity model output and Codex credential-mode output without forwarding their contents.
 - 2026-12-05 — Choice: T1, fixture evidence: use synthetic masked values and empty shell lookup shims to assert that only the explicit observation appears.
 - 2026-12-05 — T1 accepted (band: bigger-scout): reviewed the corrected machine evidence paths and independently reran 210 passing machine tests and connector registry validation. An earlier run hit a loopback port collision in an archive fixture and the isolated rerun passed.
+
+- 2026-12-05 — Verification attempt 1 used GPT after the requested Claude lane resolved to GPT. The verifier reproduced four gaps and the Chromium phone S4 baseline failure. Dispatched three disjoint remediation lanes on GPT because the other contributing providers had hit their quota.
