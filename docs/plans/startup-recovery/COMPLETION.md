@@ -167,3 +167,5 @@ GPT gpt-6.2-sol checked `a7524e102b2ce29976d279715fdba7cdb03e71f0`. Earlier regr
 ### Attempt 6
 
 GPT gpt-6.2-sol checked `5d9be7ac45aee5dddf296d9a6fdcdb6de374219d`. All earlier regression cases passed. Kimi still reported confirmed sign-out for an OAuth record with missing storage and a managed OAuth provider whose selected model supplied its own key. The upstream schema and credential precedence support both findings. After T14 and T16, Collin chose to limit Kimi sign-out evidence to confirmed absence of the named slot. Decision 22 records that scope.
+
+- T18 restores the legacy Kimi connector login logic, so existing configurations yield no explicit login observation. Independent checks passed 57 focused tests and all 207 machine Spec tests. Both reported configurations keep the ordinary wait without a sign-in target. A complete inventory that excludes the eligible named slot yields a sign-in target, while an unknown default or incomplete inventory keeps the ordinary wait.

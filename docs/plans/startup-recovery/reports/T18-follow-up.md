@@ -66,11 +66,11 @@ not ok 55 - Kimi guidance uses missing named slot evidence, not existing credent
   error: |-
     Expected values to be strictly equal:
     + actual - expected
-    
+
     + 'no kimi account has room'
     - 'no account has room'
           ^
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: 'no account has room'
