@@ -8,6 +8,8 @@ const crypto = require('node:crypto');
 const { appError, normalizeProjectPath } = require('./state.js');
 const { special } = require('./assistant.js');
 const multi = require('./multi-repo.js');
+const completion = require('./completion-merges.js');
+const status = require('./status.js');
 const { truncateTitle } = require('./card.js');
 const { publicSession, startSession, newSessionName, deliver } = require('./sessions.js');
 const { check: readyCheck, same: sameReady } = require('./ready.js');
@@ -816,8 +818,6 @@ async function dismiss(hub, id, cardId) {
   return { ok: true };
 }
 
-const completion = require('./completion-merges.js');
-const status = require('./status.js');
 const sameCompletion = (a, b) => (!a && !b) || completion.sameSnapshot(a, b);
 
 function legacyNeedBelongs(thread, selected, boundary, card, index) {
@@ -835,7 +835,11 @@ async function observeMergeSnapshots(hub, thread, selected, pending) {
   const snapshots = [...(selected && !completion.sameSnapshot(thread._completion_sweeps?.[selected.identity]?.snapshot, selected) ? [selected] : []), ...pending];
   const urls = [...new Set(snapshots.flatMap(s => s.prs.map(p => p.pr_url)).filter(u => /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(u)))];
   const responses = await Promise.allSettled(urls.map(u => execFileAsync('gh', ['pr', 'view', u, '--json', 'state,headRefOid,statusCheckRollup'], { timeout: 15000 }).then(r => JSON.parse(r.stdout))));
-  const observations = responses.flatMap((r, i) => r.status === 'fulfilled' && r.value && typeof r.value === 'object' && ['OPEN', 'CLOSED', 'MERGED'].includes(r.value.state) ? [{ pr_url: urls[i], state: r.value.state, head: r.value.headRefOid }] : []);
+  const observations = responses.flatMap((response, i) => {
+    if (response.status !== 'fulfilled' || !['OPEN', 'CLOSED', 'MERGED'].includes(response.value?.state)) return [];
+    const { state, headRefOid } = response.value;
+    return [{ pr_url: urls[i], state, head: typeof headRefOid === 'string' ? headRefOid : undefined }];
+  });
   const seenPaths = responses.flatMap((r, i) => {
     if (r.status !== 'fulfilled' || !Array.isArray(r.value?.statusCheckRollup) || !r.value.statusCheckRollup.length) return [];
     if (!multi.isMultiRepoThread(thread)) return [thread.project];
@@ -858,7 +862,6 @@ function applyCurrentMergeEffects(current, selected) {
 }
 
 function applyMergeObservations(current, canonical, selected, observations) {
-  const same = sameCompletion;
   let changed = false, callback = false;
   // Only complete, matching terminal proof can supersede a fresh observation.
   const observedFor = snapshot => {
@@ -874,16 +877,13 @@ function applyMergeObservations(current, canonical, selected, observations) {
     changed = true;
   }
   const latest = completion.canonical(current), watcher = completion.watchers(current)[0];
-  if (selected && same(canonical, latest) && same(selected, watcher) && !completion.sameSnapshot(current._completion_sweeps?.[selected.identity]?.snapshot, selected)) {
+  if (selected && sameCompletion(canonical, latest) && sameCompletion(selected, watcher) && !completion.sameSnapshot(current._completion_sweeps?.[selected.identity]?.snapshot, selected)) {
     const seen = observedFor(selected);
     const result = completion.match(selected, seen);
     const primary = selected.prs.find(p => p.repo === current.multi_repo?.primary)?.pr_url || selected.prs[0]?.pr_url;
-    const currentSource = same(selected, latest);
+    const currentSource = sameCompletion(selected, latest);
     if (currentSource && multi.isMultiRepoThread(current) && selected.prs.every(p => seen.some(o => o.pr_url === p.pr_url))) {
-      current.pr_states = { ...current.pr_states, ...Object.fromEntries(selected.prs.flatMap(p => {
-        const observation = seen.find(o => o.pr_url === p.pr_url);
-        return observation ? [[p.pr_url, observation.state]] : [];
-      })) };
+      current.pr_states = Object.fromEntries(selected.prs.map(p => [p.pr_url, seen.find(o => o.pr_url === p.pr_url).state]));
       current.pr_states_head = status.doneBoundary(current)?.head;
       changed = true;
     }

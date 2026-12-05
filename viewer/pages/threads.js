@@ -136,8 +136,14 @@
   function needsYouOf(t) { return t ? (t.status ? !!t.status.needs_you : waiting[t.id] > 0) : false; }
   function isWorking(t) { return t ? (t.status ? !!t.status.working : !t.archived && (t.sessions || []).some(s => s.role === 'lead' && s.live && s.ready && s.turn_ended === false)) : false; }
   function packageItemStatus(item, member) {
-    if (member) return item.state === 'away' ? 'On another machine' : item.state === 'archived' || member.archived ? 'Archived' : item.state === 'merged' && !['building', 'review', 'verifying', 'verified'].includes(member.status?.key) ? 'Merged' : (member.status ? (member.status.label || 'Not started') : stages[member.id] || (member.done_card ? 'Done' : QUICK_STAGE[member.progress_stage]) || 'Idea');
-    return item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : item.state === 'stopped' ? 'Stopped' : 'Not started';
+    if (item.state === 'away') return 'On another machine';
+    if (item.state === 'merged') {
+      const newerStage = member && !member.archived && ['building', 'review', 'verifying', 'verified'].includes(member.status?.key);
+      if (!newerStage) return 'Merged';
+    }
+    if (item.state === 'archived') return 'Archived';
+    if (member) return stageOf(member) || (member.status ? 'Not started' : 'Idea');
+    return item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : item.state === 'stopped' ? 'Stopped' : 'Not started';
   }
   function stageSearchText(stage) {
     const aliases = { Review: 'review reviewing', 'Ready to build': 'ready to build approved', Verifying: 'verifying verify', Verified: 'verified verify', Building: 'building build', Planning: 'planning plan' };
