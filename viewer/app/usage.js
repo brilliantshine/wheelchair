@@ -298,7 +298,7 @@ async function recordProbe(hub, reading, { publishCurrent = false, snapshotAtLau
         const lastRun = series?.runs?.[series.runs.length - 1];
         const lastMs = lastRun ? Date.parse(lastRun.last_at) : NaN;
         const decreased = prevProbe && isValidWeek(prevProbe.week) && week.used < prevProbe.week.used;
-        if (!timed && decreased) delete data.weekly_history[id];
+        if (!timed && (decreased || (Number.isFinite(resetMs) && series && Date.parse(series.resets_at) !== resetMs))) delete data.weekly_history[id];
         if (timed && !(probeMs <= lastMs)) {
           const continues = series && lastRun && !decreased && Date.parse(series.resets_at) === resetMs && week.used >= lastRun.used;
           if (!continues) data.weekly_history[id] = { resets_at: week.resets_at, runs: [{ used: week.used, first_at: reading.at, last_at: reading.at }] };
