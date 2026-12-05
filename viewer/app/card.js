@@ -168,7 +168,7 @@ const fields = {
     body: text,
     items: (value) => value === undefined || array(value, text),
   },
-  package_done: { title: text, shipped: (v) => array(v, text), note: (v) => v === undefined || text(v), abandoned: (v) => v === undefined || typeof v === 'boolean' },
+  package_done: { title: text, shipped: (v) => array(v, text), finished_at: (v) => v === undefined || text(v), note: (v) => v === undefined || text(v), abandoned: (v) => v === undefined || typeof v === 'boolean' },
   done: {
     title: text,
     can_do: (value) => array(value, text),
@@ -246,6 +246,7 @@ function validate(kind, card, role, options = {}) {
     if (!check(card[key])) return { ok: false, reason: `invalid or missing field: ${key}` };
   }
   if (kind === 'post_verify' && ((card.head === undefined) === (card.commits === undefined))) return { ok: false, reason: 'provide exactly one of head or commits' };
+  if (kind === 'package_done' && card.finished_at === undefined) return { ok: false, reason: 'finished_at is required on package_done; refresh your coordinator instructions and read finished_at from package status' };
   if (kind === 'done') {
     if (card.prs !== undefined && (card.pr_url !== undefined || card.head !== undefined)) return { ok: false, reason: 'provide either pr_url and head or prs' };
     if (card.prs === undefined && !text(card.pr_url)) return { ok: false, reason: 'invalid or missing field: pr_url' };
@@ -320,6 +321,20 @@ function retractable(thread, cardId) {
     return { ok: false, reason: 'only a question, offer, approval, needs, sudo, command, deferred, reach, permit, progress or post_verify card can be retracted' };
   }
   if (target.kind === 'needs' && target.system) return { ok: false, reason: 'a system needs card closes itself' };
+  if (target.kind === 'post_verify') {
+    if (target.retracted_at) return { ok: false, reason: 'card is already answered' };
+    if (target.state === 'running' && !target.answered) return { ok: true, card: target };
+    if (!['finished', 'skipped'].includes(target.state)) return { ok: false, reason: 'card is already answered' };
+    const { doneBoundary, isNewerThanBoundary } = require('./status.js');
+    const boundary = doneBoundary(thread);
+    if (boundary && !isNewerThanBoundary(thread, target, boundary)) {
+      return { ok: false, reason: 'only a post-verification card newer than the last done card can be retracted' };
+    }
+    if ((thread.cards || []).some((c) => c.kind === 'done' && !c.retracted_at && c.post_verify_card === target.id)) {
+      return { ok: false, reason: 'post-verification card is attached to a done card' };
+    }
+    return { ok: true, card: target };
+  }
   if (!['sudo', 'command'].includes(target.kind) && (target.answered || target.retracted_at)) return { ok: false, reason: 'card is already answered' };
   return { ok: true, card: target };
 }
