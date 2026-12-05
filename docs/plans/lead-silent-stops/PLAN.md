@@ -10,9 +10,11 @@ created: 2026-12-05
 
 ## Open Questions
 
-### Agree the mockups
+### When should a problem report trigger investigation?
 
-Review the chat control for marking a request for follow-through, and the card shown if the lead still stops after a reminder.
+- A direct request to act, a clear go-ahead, or a correction to active work triggers follow-through. A question that has been answered, an explicit pause, or a real dependency gives the lead a reason to stop or wait.
+- The open boundary is a problem described in chat without an explicit request. The options are to discuss it until the user asks to proceed, or start a read-only investigation when the next check is clear.
+- Recommend the investigation default when a concrete problem has a low-risk next check. Changing things still requires a request or agreement.
 
 ## Watch List
 
@@ -28,18 +30,15 @@ Empty. W1 settled in D6.
 | D4 | Let the user mark a chat request for follow-through. | Work can begin in chat. An explicit choice gives Wheelchair a reliable signal and keeps ordinary chat natural. | user |
 | D5 | Apply the mark to the message being composed and keep regular Send as the default. | The user can ask a question in the same thread without turning it into a task. | defaulted |
 | D6 | Add missed turn-end recovery first for Codex sessions with an already bound rollout. Preserve Antigravity and Kimi behavior. | Codex records a completion event. The first Codex turn has no bound rollout, and the checked Claude and Pi records do not establish a comparable completion signal. | defaulted |
+| D7 | Follow through automatically, including for chat. Remove the per-message mark and the idle-lead recovery card from the proposed behavior. Supersedes D3–D5. | Stopping early should not turn into another click the user has to make. | idea-change |
 
 ## Spec
 
-### Lead ends a turn with work waiting
+### The lead follows through automatically
 
-Start from workflow events Wheelchair can identify, including accepted build approval. Keep track of the step owed to the thread. On turn end, give normal delivery and state updates time to settle. If the step still needs attention, the lead is idle, and it has no legitimate wait, ask it to continue the authorized work once. If the reminder ends with the step still waiting, show a card naming the work that stalled. A late completion or normal handoff clears the corresponding stall state. The tests should exercise recovery and the legitimate waits mapped in MAP.md §3.
+Track work already authorized by a recognizable workflow event, including accepted build approval, and by clear requests in normal chat. Record work remaining and actual dependencies so the app can help a lead that ends its turn early. The chat boundary for a problem report without a direct ask is open. Regular chat remains the entry point.
 
-### Mark a chat request for follow-through
-
-Offer a per-message choice in the normal thread composer. Keep the mark with the message through queuing and delivery. If a queued message is taken back, it must not start a follow-through check. Ordinary chat, including chat in the same thread, carries no mark by default.
-
-Once delivered, the marked request gives Wheelchair an explicit reason to check that the lead followed through. Finishing the work or giving a concrete blocked outcome settles the request. An open question, delegated work in progress, or a running command pauses the check while the lead waits. The app needs a way to associate the lead's outcome with the marked request without relying on prose. The design must account for a lead that forgets to record the outcome, so the app can prompt it once to reconcile its state without asking it to redo work.
+After turn end, let ordinary delivery and state updates settle. If an authorized step is still actionable and no legitimate wait applies, have the lead resume automatically within the same scope. Recognize an explicit stop or pause, a completed request, a decision or permission needed from the user, and running delegated work or commands. Results and cleared holds should let the same work resume through normal delivery. A real blocker should name the dependency in the thread. An idle turn alone does not open a new user card or ask the user to press Keep going. Recovery prompts need bounded retries and must account for completed actions whose state may arrive late.
 
 ### Wheelchair misses a turn end
 
@@ -76,3 +75,4 @@ Use the isolated service test pattern in `machine/test/agy-submit-recovery.test.
 ## Log
 
 - 2026-12-05 Scope confirmed. Existing quiet-turn suite passed 29 tests and explicitly excludes the lead from its current rule.
+- 2026-12-05 Collin replaced both proposed UI controls with automatic follow-through. The earlier mockups are superseded.

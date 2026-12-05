@@ -9,7 +9,7 @@ created: 2026-12-05
 
 ## What we're building
 
-Wheelchair should notice when a lead ends its turn while a clear next step is still waiting. It should give the lead a chance to continue and tell you what got stuck if the reminder fails. It should also handle the case where the agent has stopped but Wheelchair never hears that the turn ended.
+Wheelchair should notice when a lead ends its turn while a clear next step is still waiting. It should help the lead continue automatically, including when the work starts in chat. It should also handle the case where the agent has stopped but Wheelchair never hears that the turn ended.
 
 ## Why — the problem
 
@@ -17,13 +17,13 @@ You sometimes have to prompt an agent again after it stops early. The app alread
 
 ## What good looks like
 
-- After you tell a lead to proceed with a clear step, you can put the thread down. The lead continues, or the thread tells you where it stopped and what you can do.
+- After you tell a lead to proceed with a clear step, you can put the thread down. The lead keeps going without asking you to restart it after a pause. It asks you when a real blocker needs your decision.
 - When there is reliable evidence that a turn ended, Wheelchair can recover the missed signal so queued messages can move again.
 - A lead can finish an ordinary conversation or wait for you, another agent, or a running command without being told to keep going.
 
 ## Not doing
 
-Changing which models run the workflow or trying to read intent out of every chat reply.
+Model selection, a chat toggle for follow-through, and a card that asks you to resume the lead just because it ended a turn.
 
 ## Constraints
 
