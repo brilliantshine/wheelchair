@@ -165,7 +165,7 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
-| T1 | Attribute forwarded messages and card presses (S1, tricky) | Attribution server, connectors, thread/pop-up, marker protocol and S1 Node/browser tests | standard / gemini-4-hydrogen | wc-7943d8c37ef7-worker | S1 Node and browser commands | in_progress |
+| T1 | Attribute forwarded messages and card presses (S1, tricky) | Attribution server, connectors, thread/pop-up, marker protocol and S1 Node/browser tests | standard / claude-sonnet-5-5 (retry, high effort) | wc-7943d8c37ef7-worker-3 | S1 Node and browser commands | in_progress |
 | T2 | Recover queued project lead messages (S2, tricky) | Recovery server, thread/pop-up and S2 Node/browser tests after T1 | standard | | S2 Node and browser commands | pending |
 | T3 | Filter other projects’ pull requests and paths (S3, tricky) | Project lead actions and project-lead Node tests after T2 | standard | | `node --test viewer/test/project-lead.test.js` | pending |
 | T4 | Compare the shipped screens with the eight mockups (S4) | Approved mockup artifacts and visual observations only | standard / gemini-4-hydrogen | wc-7943d8c37ef7-worker-2 | S4 browser command at both agreed viewport sizes | done |
@@ -175,3 +175,4 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 
 - Ready check passed on hearth. The service version matched the canonical hub checkout, the thread CLI was signed in, and Codex preflight passed.
 - 2026-12-04 — T4 accepted (band: scout): report-only change. Isolated comparison reproduced at 390 × 844 and 1280 × 800. Browser rerun passed 255 tests with 2 skipped. The approved mockups match the shipped layout, with the documented Settings font fallback wrapping.
+- 2026-12-04 — T1 attempt 1 reviewed (band: self). The popup displayed the internal project-lead marker on a queued forwarded message. Rebriefed the exact case for attempt 2 at high effort. The hub placed the retry on Claude Sonnet.
