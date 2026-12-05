@@ -58,7 +58,12 @@ async function reconcileSelection(hub, thread, waiting, selection, { offerReques
   if (!waiting) return { changed: false };
   const req = waiting.sign_in_request?.active ? waiting.sign_in_request : null;
   const signIn = selection?.signIn || null;
-  const target = offerRequest && selection?.wait ? signIn?.target : null;
+  const observedTarget = selection?.wait ? signIn?.target : null;
+  if (!offerRequest && req && observedTarget &&
+      (req.provider !== observedTarget.provider || req.account !== observedTarget.account || req.machine !== observedTarget.machine)) {
+    return { changed: closeRequest(thread, waiting, 'Superseded by another sign-in request') };
+  }
+  const target = offerRequest ? observedTarget : null;
   if (!target) {
     if (req && (signIn?.disproved === true || (signIn?.signedIn?.includes(req.account) || signIn?.unavailable?.includes(req.account)))) {
       return { changed: closeRequest(thread, waiting, 'Sign-in no longer needed') };
