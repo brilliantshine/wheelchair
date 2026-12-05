@@ -340,7 +340,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 | T1 | tricky — Record and serve thread notices | Notice derivation, state/settings, chat, public filtering; assistant, chat and list tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-4 | Assistant, chat and list Node tests | done |
 | T2 | tricky — Consultation CLI, prompts and privacy | viewer/app/wc.js, machine, connectors, role prompts, protocol tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-2 | Section 2 machine command, protocol-rules | done |
 | T3 | tricky — Render notices and track unread rows | viewer/pages, both assistant browser specs, Firefox list | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-3 | Section 1 browser command | done |
-| T4 | tricky — Admit, deliver and cancel consultations | Hub queue, waiter, revocation and route integration; after T1 and T7 | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-8 | Section 2 viewer Node command | in_progress |
+| T4 | tricky — Admit, deliver and cancel consultations | Hub queue, waiter, revocation and route integration; after T1 and T7 | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-8 | Section 2 viewer Node command | done |
 | T5 | Update the guide and source citations | docs/guide, applicable routers; after code | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-10 | Citation comparison and diff check | done |
 | T6 | tricky — Identify notice-producing events | System-card and waiting-start producers; hub, package, balancer and Done tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-5 | Hub, package, balancer and Done Node tests | done |
 | T7 | tricky — Resolve exact existing lead and machine identity | viewer/app/project-lead.js and machine-client.js, project-lead tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-6 | Project-lead Node tests | done |
@@ -399,3 +399,4 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 - 2026-12-04 — Choice: T9, package fixture: use the abandoned completion case for notice absence.
 - 2026-12-04 — Choice: T9, usage fixture: run pause episodes for both providers in the existing no-alternate-account test.
 - 2026-12-04 — Choice: T9, mutation fixture: change the Done reason in a scratch test copy.
+- 2026-12-04 — T4 accepted (band: self): authenticated, scoped consultations and cancellation landed. The starter's integrated assistant, project-lead and protocol check passed 168 tests, including expiry during final eligibility lookup.
