@@ -190,27 +190,93 @@ test('assistant and lead composers keep their labels without a plan hint', async
 });
 
 
-test('assistant queued messages and card presses render and reconcile after Send now', async ({ page }) => {
+test('queued assistant card presses render from server queue, survive reload, transition to delivered, or clear on removal', async ({ page }) => {
   const made = await ctx.make({ cli: 'claude' });
   const file = path.join(ctx.state, made.id + '.jsonl');
   await fs.writeFile(file, '');
-  const messages = ['[wc:assistant] hello lead', '[wc:assistant] [card c1] picked: Option B'];
   await ctx.patch(made.id, (t) => {
-    Object.assign(t.sessions[0], { transcript_path: file, cli: 'claude', ready: true, turn_ended: false, queue: messages.map((text, i) => ({ text, source: 'user', at: new Date(Date.now() + i).toISOString() })) });
-    t.queues = { [t.sessions[0].name]: t.sessions[0].queue };
+    Object.assign(t.sessions[0], { transcript_path: file, cli: 'claude', ready: true, turn_ended: false, queue: [] });
+    t.queues = { [t.sessions[0].name]: [] };
   });
   await signIn(page, ctx);
   await page.goto(ctx.server.url + '/app/thread?id=' + made.id);
-  await expect(page.locator('#chat .pending')).toHaveCount(2);
-  await expect(page.locator('#chat .pending').first()).toContainText('From your assistant');
-  await expect(page.locator('#chat .pending').first()).toContainText('hello lead');
-  await expect(page.locator('#chat .pending').last()).toContainText('Your assistant: Picked Option B');
-  await expect(page.locator('#chat')).not.toContainText('[wc:assistant]');
-  for (const message of messages) {
-    await page.locator('.send-now').first().click();
-    await fs.appendFile(file, JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), origin: { kind: 'human' }, message: { role: 'user', content: message } }) + '\n');
-  }
   await expect(page.locator('#chat .pending')).toHaveCount(0);
+
+  // First refresh after queue entries arrive: ordinary user message at head, duplicate assistant card presses,
+  // and an unrelated user card press that must remain hidden.
+  const baseAt = Date.now();
+  const entries = [
+    { id: 'q-user', text: 'ordinary user note', source: 'user', at: new Date(baseAt).toISOString() },
+    { id: 'q-asst-1', text: '[wc:assistant] [card c1] picked: Option B', source: 'card', at: new Date(baseAt + 1).toISOString() },
+    { id: 'q-other-card', text: '[card c2] picked: Option A', source: 'card', at: new Date(baseAt + 2).toISOString() },
+    { id: 'q-asst-2', text: '[wc:assistant] [card c1] picked: Option B', source: 'card', at: new Date(baseAt + 3).toISOString() },
+  ];
+  await ctx.patch(made.id, (t) => {
+    t.sessions[0].queue = entries.slice();
+    t.queues = { [t.sessions[0].name]: entries.slice() };
+  });
+
+  const pending = page.locator('#chat .pending');
+  await expect(pending).toHaveCount(3);
+  await expect(pending.nth(0)).toContainText('ordinary user note');
+  await expect(pending.nth(0).locator('.send-now')).toBeVisible();
+  await expect(pending.nth(0).locator('.take-back')).toBeVisible();
+  await expect(pending.nth(1)).toContainText('From your assistant');
+  await expect(pending.nth(1)).toContainText('Your assistant: Picked Option B');
+  await expect(pending.nth(1).locator('.send-now')).toHaveCount(0);
+  await expect(pending.nth(1).locator('.take-back')).toHaveCount(0);
+  await expect(pending.nth(2)).toContainText('From your assistant');
+  await expect(pending.nth(2)).toContainText('Your assistant: Picked Option B');
+  await expect(pending.nth(2).locator('.send-now')).toHaveCount(0);
+  await expect(pending.nth(2).locator('.take-back')).toHaveCount(0);
+  await expect(page.locator('#chat')).not.toContainText('Option A');
+  await expect(page.locator('#chat')).not.toContainText('[wc:assistant]');
+
+  // Reload preserves queue order and controls, still hiding the unrelated card.
+  await page.reload();
+  await expect(pending).toHaveCount(3);
+  await expect(pending.nth(0)).toContainText('ordinary user note');
+  await expect(pending.nth(1)).toContainText('Your assistant: Picked Option B');
+  await expect(pending.nth(2)).toContainText('Your assistant: Picked Option B');
+  await expect(page.locator('#chat')).not.toContainText('Option A');
+
+  // Delivered transition: first assistant card press moves from queue to transcript; second stays pending.
+  await fs.appendFile(file, JSON.stringify({
+    type: 'user',
+    timestamp: new Date(baseAt + 10).toISOString(),
+    origin: { kind: 'human' },
+    message: { role: 'user', content: '[wc:assistant] [card c1] picked: Option B' },
+  }) + '\n');
+  await ctx.patch(made.id, (t) => {
+    const rest = [entries[0], entries[2], entries[3]];
+    t.sessions[0].queue = rest;
+    t.queues = { [t.sessions[0].name]: rest };
+  });
+  await expect(pending).toHaveCount(2);
+  const deliveredCard = page.locator('#chat .bubble.human.card:not(.pending)');
+  await expect(deliveredCard).toHaveCount(1);
+  await expect(deliveredCard).toContainText('From your assistant');
+  await expect(deliveredCard).toContainText('Your assistant: Picked Option B');
+  await expect(pending.nth(1)).toContainText('Your assistant: Picked Option B');
+
+  // Removal without delivery: second assistant card press disappears without adding a delivered bubble.
+  await ctx.patch(made.id, (t) => {
+    const rest = [entries[0], entries[2]];
+    t.sessions[0].queue = rest;
+    t.queues = { [t.sessions[0].name]: rest };
+  });
+  await expect(pending).toHaveCount(1);
+  await expect(deliveredCard).toHaveCount(1);
+
+  // Ordinary message retains Send now and reconciles cleanly when delivered.
+  await pending.first().locator('.send-now').click();
+  await fs.appendFile(file, JSON.stringify({
+    type: 'user',
+    timestamp: new Date(baseAt + 20).toISOString(),
+    origin: { kind: 'human' },
+    message: { role: 'user', content: 'ordinary user note' },
+  }) + '\n');
+  await expect(pending).toHaveCount(0);
   await expect(page.locator('#chat .human')).toHaveCount(2);
 });
 
@@ -256,4 +322,101 @@ test('assistant alone suppresses the empty threads message', async ({ page }) =>
   await page.reload();
   await expect(page.locator('.assistant-row')).toBeVisible();
   await expect(page.getByText('No threads yet.')).toBeHidden();
+});
+
+test('personal assistant thread geometry: 58px composer, >=44px phone controls, multiline growth, desktop 820/772 conversation and 14px gap', async ({ page }) => {
+  await setAssistant(page, ctx, 'on');
+  const id = await assistantId(page, ctx);
+  await seedAssistant(ctx, id, [
+    ['human', 'where do things stand?', '2026-03-04T05:00:00.000Z'],
+    ['assistant', 'Here is where things stand.', '2026-03-04T05:01:00.000Z'],
+  ]);
+  await signIn(page, ctx);
+
+  // Desktop 1280 x 800
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+  await expect(page.locator('body')).toHaveClass(/personal-assistant-thread/);
+  await expect(page.locator('.col-edge-list')).toBeHidden();
+  await expect(page.locator('#list-collapse')).toBeHidden();
+  const desktopBox = await page.locator('.composer-box').boundingBox();
+  expect(Math.abs(desktopBox.height - 58)).toBeLessThanOrEqual(1);
+  const chatMetrics = await page.evaluate(() => {
+    const wrap = document.querySelector('.chat-wrap');
+    const chat = document.querySelector('#chat');
+    const wcs = getComputedStyle(wrap);
+    const ccs = getComputedStyle(chat);
+    const outer = wrap.getBoundingClientRect().width;
+    const inner = outer - parseFloat(wcs.paddingLeft) - parseFloat(wcs.paddingRight);
+    return { maxWidth: parseFloat(wcs.maxWidth), outer, inner, gap: parseFloat(ccs.rowGap || ccs.gap) };
+  });
+  expect(chatMetrics.maxWidth).toBe(820);
+  expect(chatMetrics.outer).toBeLessThanOrEqual(820.5);
+  expect(chatMetrics.inner).toBeLessThanOrEqual(772.5);
+  expect(chatMetrics.gap).toBe(14);
+
+  // Multiline growth on desktop and reset when cleared
+  await page.locator('#msg').fill('line 1\nline 2\nline 3');
+  const grownDesktop = await page.locator('.composer-box').boundingBox();
+  expect(grownDesktop.height).toBeGreaterThan(desktopBox.height + 10);
+  await page.locator('#msg').fill('');
+  expect(Math.abs((await page.locator('.composer-box').boundingBox()).height - 58)).toBeLessThanOrEqual(1);
+
+  // Phone 390 x 844
+  await page.setViewportSize({ width: 390, height: 844 });
+  const phoneBox = await page.locator('.composer-box').boundingBox();
+  expect(Math.abs(phoneBox.height - 58)).toBeLessThanOrEqual(1);
+  const msgBox = await page.locator('#msg').boundingBox();
+  const sendBox = await page.locator('#send').boundingBox();
+  expect(msgBox.height).toBeGreaterThanOrEqual(44);
+  expect(sendBox.height).toBeGreaterThanOrEqual(44);
+
+  // Multiline growth on phone and reset when cleared
+  await page.locator('#msg').fill('line 1\nline 2\nline 3');
+  const grownPhone = await page.locator('.composer-box').boundingBox();
+  expect(grownPhone.height).toBeGreaterThan(phoneBox.height + 10);
+  await page.locator('#msg').fill('');
+  expect(Math.abs((await page.locator('.composer-box').boundingBox()).height - 58)).toBeLessThanOrEqual(1);
+});
+
+test('regular and project-lead threads keep shared 868px/18px conversation geometry, list collapse control and attachment-error margin box', async ({ page }) => {
+  await setAssistant(page, ctx, 'on');
+  const assistantThreadId = await assistantId(page, ctx);
+  const regular = await ctx.make({ cli: 'claude', title: 'Regular thread' });
+  const lead = await ctx.make({ cli: 'claude', title: 'Project lead' });
+  await signIn(page, ctx);
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  try {
+    await page.route('**/api/threads/*/chat', async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      if (json.thread.id === lead.id) json.thread.project_lead = true;
+      await route.fulfill({ response, json });
+    });
+
+    for (const [target, isLead] of [[regular, false], [lead, true]]) {
+      await page.goto(`${ctx.server.url}/app/thread?id=${target.id}`);
+      await expect(page.locator('body')).not.toHaveClass(/personal-assistant-thread/);
+      if (isLead) await expect(page.locator('body')).toHaveClass(/assistant-thread/);
+      else await expect(page.locator('body')).not.toHaveClass(/assistant-thread/);
+      await expect(page.locator('.col-edge-list')).toBeAttached();
+      const metrics = await page.evaluate(() => {
+        const wcs = getComputedStyle(document.querySelector('.chat-wrap'));
+        const ccs = getComputedStyle(document.querySelector('#chat'));
+        return { maxWidth: parseFloat(wcs.maxWidth), gap: parseFloat(ccs.rowGap || ccs.gap) };
+      });
+      expect(metrics.maxWidth).toBe(868);
+      expect(metrics.gap).toBe(18);
+      // The personal-assistant-only rule must not hide the shared composer's attachment-error box (and its margin).
+      const errorDisplay = await page.evaluate(() => getComputedStyle(document.querySelector('#attachment-error')).display);
+      expect(errorDisplay).toBe('block');
+      expect(await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('#attachment-error')).marginTop))).toBe(8);
+    }
+    await page.goto(`${ctx.server.url}/app/thread?id=${assistantThreadId}`);
+    await expect(page.locator('body')).toHaveClass(/personal-assistant-thread/);
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('#attachment-error')).display)).toBe('none');
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
 });

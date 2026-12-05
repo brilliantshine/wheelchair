@@ -4,6 +4,8 @@
 // viewer server: the button's presence, the sheet and side panel, sending, "thinking…", the
 // unread dot and the off state.
 const { test, expect } = require('@playwright/test');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 const OLD = '2026-01-01T10:00:00.000Z';
@@ -330,6 +332,169 @@ test.describe('assistant pop-up', () => {
     await waitFor(made.id, NOT_USED);
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await expect(page.locator('#lead-wait')).toHaveText(NOT_USED + '.');
+  });
+
+  // Transcript rows with tool steps: [[type, text, iso], ...] where type is human, assistant or tool.
+  async function stepsTranscript(id, lines) {
+    const file = path.join(ctx.state, `${id}.jsonl`);
+    const rows = [
+      { type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: '[wc:role] lead instructions' } },
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'ROLE-REPLY-HIDDEN' }] } },
+      { type: 'user', origin: { kind: 'human' }, timestamp: '2025-12-31T00:00:00.000Z', message: { role: 'user', content: 'hello' } },
+    ];
+    for (const [type, text, timestamp] of lines) {
+      if (type === 'human') rows.push({ type: 'user', origin: { kind: 'human' }, timestamp, message: { role: 'user', content: text } });
+      else rows.push({ type: 'assistant', timestamp, message: { role: 'assistant', content: [type === 'tool' ? { type: 'tool_use', name: text, input: {} } : { type: 'text', text }] } });
+    }
+    await fs.writeFile(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    await ctx.patch(id, (t) => { t.sessions[0].transcript_path = file; t.sessions[0].cli = 'claude'; });
+  }
+  // Settings → Tool steps: Show (the hub drops tool steps from the chat otherwise).
+  const showToolSteps = (page) => page.evaluate(async () => {
+    const res = await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool_steps: 'show' }) });
+    if (!res.ok) throw new Error('preferences ' + res.status);
+  });
+  const seenKey = (id) => 'wc-seen:' + id;
+  const setSeenValue = (page, id, at) => page.evaluate(([key, value]) => localStorage.setItem(key, value), [seenKey(id), at]);
+  const getSeenValue = (page, id) => page.evaluate((key) => localStorage.getItem(key), seenKey(id));
+  const chatRead = (page, id) => page.waitForResponse((r) => r.url().endsWith(`/api/threads/${id}/chat`) && r.ok(), { timeout: 15000 });
+  // Start waiting before the navigation so a first response that lands early is not missed.
+  const loadThenRead = async (page, id, load) => { const read = chatRead(page, id); await load(); await read; };
+  const peerLog = (...entries) => (t) => { t.peer_log = entries.map(([at, direction]) => ({ at, thread: 'other-thread', title: 'Other thread', session: 's', direction: direction || 'sent' })); };
+  const P1 = '2026-01-01T12:00:00.000Z', P2 = '2026-01-01T12:20:00.000Z', LATER = '2026-01-01T11:30:00.000Z';
+
+  test.describe('unread activity', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test('a new tool step lights the assistant dot; old steps, the user\'s own messages do not; opening clears it', async ({ page }) => {
+      const id = await turnOn(page);
+      await showToolSteps(page);
+      await stepsTranscript(id, [['assistant', 'Old news', OLD], ['tool', 'Read', OLD]]);
+      await page.goto(`${ctx.server.url}/app/threads`);
+      await setSeenValue(page, id, OLD);
+      await loadThenRead(page, id, () => page.reload());
+      await expect(page.locator('.wc-asst-float')).toBeVisible();
+      await expect(page.locator('.wc-asst-unread')).toBeHidden();   // the tool step is not newer than what was seen
+      await stepsTranscript(id, [['assistant', 'Old news', OLD], ['tool', 'Read', OLD], ['human', 'my own words', NEW]]);
+      await page.waitForTimeout(100);
+      await chatRead(page, id);
+      await expect(page.locator('.wc-asst-unread')).toBeHidden();   // the user's own message never lights it
+      await stepsTranscript(id, [['assistant', 'Old news', OLD], ['tool', 'Read', OLD], ['human', 'my own words', NEW], ['tool', 'Bash', '2026-01-01T11:30:00.000Z']]);
+      await expect(page.locator('.wc-asst-unread')).toBeVisible({ timeout: 15000 });
+      await page.locator('.wc-asst-float').click();
+      await expect(page.locator('.wc-asst-panel .wc-asst-tool').last()).toContainText('Bash');
+      expect(await getSeenValue(page, id)).toBe('2026-01-01T11:30:00.000Z');
+      await page.getByRole('button', { name: 'Close' }).click();
+      await expect(page.locator('.wc-asst-unread')).toBeHidden();
+    });
+
+    test('a second event in an already-seen folded peer line relights the dot in place and both views clear it', async ({ page }) => {
+      const id = await turnOn(page);
+      await stepsTranscript(id, [['assistant', 'First', OLD], ['assistant', 'Last words', LATER]]);
+      await ctx.patch(id, peerLog([P1]));
+      const items = () => page.evaluate(async (threadId) => (await (await fetch(`/wheelchair/api/threads/${threadId}/chat`)).json()).items.map((i) => [i.type, i.at, i.last_at || null, i.count || null]), id);
+      await page.goto(`${ctx.server.url}/app/threads`);
+      await setSeenValue(page, id, P1);
+      await loadThenRead(page, id, () => page.reload());
+      await expect(page.locator('.wc-asst-unread')).toBeHidden();
+      const before = await items();
+      expect(before.filter((i) => i[0] === 'peer')).toEqual([['peer', P1, P1, 1]]);
+      // The hub folds a second event into the same line: it keeps its place, and carries the newer time.
+      await ctx.patch(id, peerLog([P1], [P2, 'received']));
+      const after = await items();
+      expect(after.map((i) => i[0])).toEqual(before.map((i) => i[0]));
+      expect(after.filter((i) => i[0] === 'peer')).toEqual([['peer', P1, P2, 2]]);
+      // Seen is already past the first event but this line's latest time is past it too: the dot relights.
+      await setSeenValue(page, id, P1);
+      await expect(page.locator('.wc-asst-unread')).toBeVisible({ timeout: 15000 });
+      await page.locator('.wc-asst-float').click();
+      await expect(page.locator('.wc-asst-panel')).toContainText('2 messages');
+      expect(await getSeenValue(page, id)).toBe(P2);
+      await page.getByRole('button', { name: 'Close' }).click();
+      await expect(page.locator('.wc-asst-unread')).toBeHidden();
+      // The thread page marks the same line seen too, and the read survives going back to a page with the pop-up.
+      await ctx.patch(id, peerLog([P1], [P2, 'received'], ['2026-01-01T12:25:00.000Z']));
+      await setSeenValue(page, id, P1);
+      await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+      await expect(page.locator('#chat')).toContainText('3 messages');
+      await expect.poll(() => getSeenValue(page, id)).toBe('2026-01-01T12:25:00.000Z');
+      await loadThenRead(page, id, () => page.goto(`${ctx.server.url}/app/threads`));
+      await expect(page.locator('.wc-asst-float')).toBeVisible();
+      await expect(page.locator('.wc-asst-unread')).toBeHidden();
+    });
+
+    test('the dot follows the selected conversation; the project lead ignores tool steps and peers', async ({ page }) => {
+      const assistantId = await turnOn(page);
+      await showToolSteps(page);
+      await page.evaluate(async () => {
+        const res = await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on' }) });
+        if (!res.ok) throw new Error('preferences ' + res.status);
+      });
+      const made = await ctx.make({ cli: 'claude' });
+      const leadId = await page.evaluate(async () => {
+        const res = await fetch('/wheelchair/api/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', path: '/tmp/project' }) });
+        if (!res.ok) throw new Error('project lead ' + res.status);
+        return (await res.json()).thread;
+      });
+      expect(leadId).toBeTruthy();
+      // The project lead's thread gets a lead session of its own (a copy of an ordinary thread's).
+      const source = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', `${made.id}.json`), 'utf8')).sessions[0];
+      await ctx.patch(leadId, (t) => { t.sessions = [{ ...source, name: `wc-${leadId}-lead`, live: true }]; });
+      expect(leadId).not.toBe(assistantId);
+      await stepsTranscript(assistantId, [['assistant', 'Old news', OLD], ['tool', 'Bash', NEW]]);
+      await stepsTranscript(leadId, [['assistant', 'Lead old', OLD], ['tool', 'Read', NEW]]);
+      await ctx.patch(leadId, peerLog([P1], [P2, 'received']));   // folds into one line: first at P1, latest P2
+      await ctx.patch(assistantId, peerLog([P1], [P2, 'received']));
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      await setSeenValue(page, assistantId, OLD);
+      await setSeenValue(page, leadId, OLD);
+      await loadThenRead(page, leadId, () => page.reload());
+      const panel = page.locator('.wc-asst-panel');
+      const choices = panel.getByRole('group', { name: 'Conversation' }).getByRole('button');
+      // The project lead is shown first: its tool step and peer line are newer than what was seen, yet leave the dot off.
+      await page.waitForTimeout(500);
+      await expect(page.locator('.wc-asst-unread')).toBeHidden();
+      const minWidth = () => page.locator('.wc-asst-float').evaluate((el) => getComputedStyle(el).minWidth);
+      expect(await minWidth()).not.toBe('129px');   // the project lead's button keeps its own sizing
+      await page.locator('.wc-asst-float').click();
+      await expect(choices).toHaveCount(2);
+      await expect.poll(() => getSeenValue(page, leadId)).toBe(P1);   // opening the lead marks its peer line seen at its first time, not its latest
+      expect(await getSeenValue(page, assistantId)).toBe(OLD);   // and not the assistant
+      await choices.last().click();   // Assistant
+      await expect(panel.locator('.wc-asst-tool')).toContainText('Bash');
+      await expect.poll(() => getSeenValue(page, assistantId)).toBe(P2);   // the assistant sees its folded peer line's latest time
+      expect(await getSeenValue(page, leadId)).toBe(P1);
+      await page.getByRole('button', { name: 'Close' }).click();
+      await expect(page.locator('.wc-asst-unread')).toBeHidden();
+      expect(await minWidth()).toBe('129px');   // the assistant is selected, so the closed button takes its 129px floor
+      // A new reply from the assistant lights its dot again.
+      await stepsTranscript(assistantId, [['assistant', 'Old news', OLD], ['tool', 'Bash', NEW], ['assistant', 'Assistant has news', '2026-01-01T13:00:00.000Z']]);
+      await expect(page.locator('.wc-asst-unread')).toBeVisible({ timeout: 15000 });
+      // The project lead's own thread page marks its folded peer line seen at the line's first time too, not its latest.
+      // (The hub's own "session ended" needs card is stamped now and would hide which time the page used; drop it.)
+      await ctx.patch(leadId, (t) => { t.cards = t.cards.filter((c) => c.kind !== 'needs'); });
+      await setSeenValue(page, leadId, OLD);
+      await page.goto(`${ctx.server.url}/app/thread?id=${leadId}`);
+      await expect(page.locator('#chat')).toContainText('2 messages');
+      await expect.poll(() => getSeenValue(page, leadId)).toBe(P1);
+      await page.waitForTimeout(500);
+      expect(await getSeenValue(page, leadId)).toBe(P1);
+    });
+  });
+
+  test.describe('closed button width', () => {
+    for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]]) {
+      test(`is about 129px wide on the ${name}`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await turnOn(page);
+        await page.goto(`${ctx.server.url}/app/threads`);
+        const box = await page.locator('.wc-asst-float').boundingBox();
+        expect(Math.abs(box.width - 129)).toBeLessThanOrEqual(3);
+        expect(await page.locator('.wc-asst-float').evaluate((el) => getComputedStyle(el).minWidth)).toBe('129px');
+        if (viewport.width < 900) expect(box.x + box.width).toBe(viewport.width - 16);
+        else expect(box.x + box.width).toBe(viewport.width - 24);
+      });
+    }
   });
 
   test.describe('phone', () => {

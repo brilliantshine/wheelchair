@@ -1066,6 +1066,24 @@ test('scoped detail redacts URL boundaries, queue keys and the last 30 surviving
   assert.deepEqual(detail.imported.history.map(i => i.text), ['inside history']);
 });
 
+test('project lead recent chat retains pre-import history and redacts outside references', async () => {
+  const { hub, local, outside, call } = await actionFixture();
+  local.imported = { at: '2026-04-01T12:00:00.000Z', history: [{ text: 'inside history' }, { text: outside.id }] };
+  await hub.save(local);
+  hub.chat = async () => ({
+    thread: local,
+    items: [
+      { type: 'human', at: '2026-04-01T11:00:00.000Z', text: 'before import' },
+      { type: 'assistant', at: '2026-04-01T11:30:00.000Z', text: `leaked ${outside.id}` },
+      { type: 'context', at: '2026-04-01T12:00:00.000Z', text: 'at import' },
+      { type: 'human', at: '2026-04-01T12:05:00.000Z', text: 'after import' },
+    ],
+  });
+  const detail = await call('thread', { thread: local.id });
+  assert.deepEqual(detail.recent.map(i => i.text), ['before import', 'at import', 'after import']);
+  assert.deepEqual(detail.imported.history.map(i => i.text), ['inside history']);
+});
+
 test('scoped reads refresh only the selected thread and reauthorize chat', async () => {
   const { hub, local, outside, call } = await actionFixture();
   const read = hub.readSnapshot.bind(hub), seen = [];

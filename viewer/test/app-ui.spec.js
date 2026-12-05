@@ -344,23 +344,47 @@ test.describe('thread page layout', () => {
     await page.locator('.wc-asst-float').click(); await expect(page.locator('.wc-asst-panel')).toBeVisible();
   });
 
-  test('desktop: assistant and project-lead threads expand across collapsed tracks', async ({ page }) => {
+  test('desktop: project-lead expands across collapsed tracks, assistant keeps list visible and preserves preference', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    const made = await ctx.make({ cli: 'claude' }); let kind = 'assistant';
+    const regular = await ctx.make({ cli: 'claude', title: 'Regular thread' });
+    const lead = await ctx.make({ cli: 'claude', title: 'Project lead' });
+    const assistant = await ctx.make({ cli: 'claude', title: 'Assistant' });
     await page.route('**/api/threads/*/chat', async route => {
-      const response = await route.fetch(); const json = await response.json(); json.thread[kind] = true;
+      const response = await route.fetch(); const json = await response.json();
+      if (json.thread.id === lead.id) json.thread.project_lead = true;
+      if (json.thread.id === assistant.id) json.thread.assistant = true;
       await route.fulfill({ response, json });
     });
-    for (kind of ['assistant', 'project_lead']) {
-      await page.evaluate(() => { localStorage.setItem('wheelchair.listCollapsed', '0'); localStorage.setItem('wheelchair.sideCollapsed', '1'); });
-      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-      await expect(page.locator('body')).toHaveClass(/assistant-thread/); await expect(page.locator('.col-edge-side')).toBeHidden();
-      await page.locator('.col-list-resize').hover(); await page.locator('#list-collapse').click();
-      expect(Math.abs((await page.locator('.col-main').boundingBox()).width - 1280)).toBeLessThanOrEqual(1);
-      await page.reload(); await expect(page.locator('body')).toHaveClass(/assistant-thread/);
-      await expect(page.locator('.col-edge-side')).toBeHidden();
-      expect(Math.abs((await page.locator('.col-main').boundingBox()).width - 1280)).toBeLessThanOrEqual(1);
-    }
+
+    // Project lead: retains list collapse and reload checks.
+    await page.evaluate(() => { localStorage.setItem('wheelchair.listCollapsed', '0'); localStorage.setItem('wheelchair.sideCollapsed', '1'); });
+    await page.goto(`${ctx.server.url}/app/thread?id=${lead.id}`);
+    await expect(page.locator('body')).toHaveClass(/assistant-thread/);
+    await expect(page.locator('body')).not.toHaveClass(/personal-assistant-thread/);
+    await expect(page.locator('.col-edge-side')).toBeHidden();
+    await page.locator('.col-list-resize').hover(); await page.locator('#list-collapse').click();
+    expect(Math.abs((await page.locator('.col-main').boundingBox()).width - 1280)).toBeLessThanOrEqual(1);
+    await page.reload(); await expect(page.locator('body')).toHaveClass(/assistant-thread/);
+    await expect(page.locator('.col-edge-side')).toBeHidden();
+    expect(Math.abs((await page.locator('.col-main').boundingBox()).width - 1280)).toBeLessThanOrEqual(1);
+
+    // Personal assistant: list stays visible and collapse control is hidden even with collapsed preference set,
+    // including on initial paint from cached thread list.
+    await page.evaluate((id) => {
+      sessionStorage.setItem('wheelchair.threadList', JSON.stringify({ threads: [{ id, assistant: true }] }));
+    }, assistant.id);
+    await page.goto(`${ctx.server.url}/app/thread?id=${assistant.id}`);
+    await expect(page.locator('body')).toHaveClass(/personal-assistant-thread/);
+    await expect(page.locator('.col-list')).toBeVisible();
+    await expect(page.locator('.col-edge-list')).toBeHidden();
+    await expect(page.locator('#list-collapse')).toBeHidden();
+    expect((await page.locator('.col-main').boundingBox()).width).toBeLessThan(1280);
+    expect(await page.evaluate(() => localStorage.getItem('wheelchair.listCollapsed'))).toBe('1');
+
+    // Returning to another thread restores the saved collapsed list state.
+    await page.goto(`${ctx.server.url}/app/thread?id=${regular.id}`);
+    await expect(page.locator('.col-list')).toBeHidden();
+    await expect(page.locator('.col-edge-list')).toBeVisible();
   });
 
   test('desktop: files sidebar resizes within bounds with the mouse', async ({ page }) => {
