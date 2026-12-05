@@ -217,10 +217,10 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Connector login and tool observations, slot inventory | connectors/, machine status, machine API and tests | Standard | — | Spec machine Node suites and connector contract | pending |
-| T2 | Lead eligibility and diagnosis from machine evidence (tricky) | viewer/app/balancer.js, viewer/app/usage.js, app-usage and selection fixtures | Standard | — | Spec selection, usage and switch Node suites | pending |
+| T1 | Connector login and tool observations, slot inventory | connectors/, machine status, machine API and tests | Standard / gemini-4-hydrogen | wc-9979df47138b-worker | Spec machine Node suites and connector contract | in_progress |
+| T2 | Lead eligibility and diagnosis from machine evidence (tricky) | viewer/app/balancer.js, viewer/app/usage.js, app-usage and selection fixtures | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-3 | Spec selection, usage and switch Node suites | in_progress |
 | T3 | Persist and reconcile sign-in requests and notices (tricky) | Hub session transitions, restart cleanup, notices, public projection and lifecycle Node tests | Standard | — | Spec hub lifecycle Node suites | pending |
-| T4 | Match the request in Accounts and show the thread waiting line | Settings account labels, thread and Settings pages, browser specs | Standard | — | Spec Settings and Threads browser suites | pending |
+| T4 | Match the request in Accounts and show the thread waiting line | Settings account labels, thread and Settings pages, browser specs | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-2 | Spec Settings and Threads browser suites | in_progress |
 | T5 | Update guides, guide index and viewer API | docs/guide/, viewer/app/API.md | Standard | — | New links and source references checked against integrated code | pending |
 
 ## Log
