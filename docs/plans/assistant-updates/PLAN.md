@@ -343,8 +343,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 | T4 | tricky — Admit, deliver and cancel consultations | Hub queue, waiter, revocation and route integration; after T1, T6 and T7 | Standard, resolving | — | Section 2 viewer Node command | pending |
 | T5 | Update the guide and source citations | docs/guide, applicable routers; after code | Standard, resolving | — | Citation comparison and diff check | pending |
 | T6 | tricky — Identify notice-producing events | System-card and waiting-start producers; hub, package, balancer and Done tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-5 | Hub, package, balancer and Done Node tests | in_progress |
-
-| T7 | tricky — Resolve exact existing lead and machine identity | viewer/app/project-lead.js and machine-client.js, project-lead tests | Standard, resolving | — | Project-lead Node tests | pending |
+| T7 | tricky — Resolve exact existing lead and machine identity | viewer/app/project-lead.js and machine-client.js, project-lead tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-6 | Project-lead Node tests | in_progress |
 
 ## Log
 
