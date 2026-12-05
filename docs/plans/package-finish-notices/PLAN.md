@@ -255,7 +255,7 @@ flowchart TD
 | T2 | Durable reconciliation, owned package states, first-start admission and assistant finish notices (tricky) | viewer/app/{packages,state,hub,assistant-notices,chat}.js, viewer/test/{assistant,app-chat,app-thread-list}.test.js | Standard / gemini-4-hydrogen, then claude-sonnet-5-5 | wc-882f95dd5cf9-worker-7 | node --test viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-thread-list.test.js | done |
 | T3 | Archive dispatch, restart and linked-stub visibility and guards (tricky) | viewer/app/{threads,routes,boards,project-lead-actions,sessions}.js | Standard / gemini-4-hydrogen | wc-882f95dd5cf9-worker-3 | node --test viewer/test/app-handoff-restart.test.js | done |
 | T4 | Machine relay, browser display, coordinator and lead rules | machine/service.js, machine/test/{service,name-guard}.test.js, protocol/app/{coordinator,lead,cards-lead}.md, viewer/pages/, viewer/test/{protocol-rules.test.js,app-packages.spec.js,app-post-verify.spec.js} | Standard / gemini-4-hydrogen | wc-882f95dd5cf9-worker-4 | node --test viewer/test/protocol-rules.test.js machine/test/name-guard.test.js machine/test/service.test.js; npm --prefix viewer run test:browser -- app-packages.spec.js app-post-verify.spec.js | done |
-| T5 | Exercise package recovery and admission and update the guide | viewer/test/app-packages.test.js, docs/guide/ | Standard / gemini-4-hydrogen, claude-sonnet-5-5, gpt-6.1-terra | wc-882f95dd5cf9-worker-8 | node --test viewer/test/app-packages.test.js | in_progress |
+| T5 | Exercise package recovery and admission and update the guide | viewer/test/app-packages.test.js, docs/guide/ | Standard / gemini-4-hydrogen, claude-sonnet-5-5, gpt-6.1-terra | wc-882f95dd5cf9-worker-8 | node --test viewer/test/app-packages.test.js | done |
 
 ## Log
 
@@ -276,3 +276,6 @@ flowchart TD
 - 2026-12-05 — Choice: T2, recovery: use the existing settings serialization and a fresh coordinator record from the thread file queue. The private record keeps separate invalidation and temporary dependency-block identities, and remembers the last finish time.
 - 2026-12-05 — Choice: T2, upgrade baseline: retain an attributable equivalent stamp while merge evidence is refreshed. Check saved pre-upgrade work against the completion at the prior stamp. A baseline write does not emit a historical notice.
 - 2026-12-05 — T2 accepted (band: self): reviewed the committed work and recovered the later draft after the provider cooldown. Serialized closing replay, the package-specific assistant scenarios, and thread-view checks passed in the 109-test run.
+- 2026-12-05 — Choice: T5, test timing: use real package routes and saved data for admission, closing and restart. Control the finish serialization and source cleanup barriers explicitly to exercise the race order.
+- 2026-12-05 — Choice: T5, guides: remap affected source references from the comparison commit, then review edited endpoints and the new guide text.
+- 2026-12-05 — T5 accepted (band: self, recovered draft): fixed the blocked worker fixtures in the feature worktree. The package and merge suite passed all 89 tests, including the 20 package regressions.
