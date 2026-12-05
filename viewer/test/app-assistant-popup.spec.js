@@ -663,6 +663,45 @@ test('sending preserves a different draft typed while the request is in flight',
   } finally { if (release) release(); await page.unrouteAll({ behavior: 'ignoreErrors' }); }
 });
 
+test('switching to the assistant reveals only the first unread notice', async ({ page }) => {
+  await signIn(page, ctx);
+  await page.evaluate(() => fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assistant: 'on', project_leads: 'on' }) }));
+  const id = await page.evaluate(async () => (await (await fetch('/wheelchair/api/assistant')).json()).thread);
+  const source = await ctx.make({ cli: 'claude', title: 'Release checklist' });
+  await page.evaluate(() => fetch('/wheelchair/api/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', path: '/tmp/project' }) }));
+  const first = { type: 'notice', id: 'switch-first', at: '2026-01-01T00:00:00.000Z', text: 'First update', thread: source.id, title: 'Source', project: 'Project' };
+  const last = { ...first, id: 'switch-last', at: '2026-03-01T00:00:00.000Z', text: 'Last update' };
+  let release, arrived;
+  const held = new Promise(resolve => { release = resolve; });
+  const waiting = new Promise(resolve => { arrived = resolve; });
+  try {
+    await page.route(`**/api/threads/${id}/chat`, async route => {
+      const response = await route.fetch(); const json = await response.json();
+      json.items = [first, ...Array.from({ length: 60 }, (_, i) => ({ type: 'human', text: 'History ' + i, at: '2026-02-01T00:00:00.000Z' })), last];
+      arrived(); await held; await route.fulfill({ response, json });
+    });
+    await page.goto(`${ctx.server.url}/app/thread?id=${source.id}`);
+    await page.locator('.wc-asst-float').click();
+    const choices = page.getByRole('group', { name: 'Conversation' });
+    const assistant = choices.getByRole('button', { name: 'Assistant', exact: true });
+    await assistant.click(); await waiting;
+    await choices.getByRole('button', { name: / lead$/ }).click();
+    const response = page.waitForResponse(response => response.url().includes(`/threads/${id}/chat`));
+    release();
+    await response;
+    await expect.poll(() => page.evaluate(key => localStorage.getItem(key), 'wc-seen-notices:' + id)).toBeNull();
+    await assistant.click();
+    const firstRow = page.locator('[data-notice-id="switch-first"]');
+    const lastRow = page.locator('[data-notice-id="switch-last"]');
+    await expect(firstRow).toBeInViewport();
+    await expect.poll(() => page.evaluate(key => localStorage.getItem(key), 'wc-seen-notices:' + id)).toContain(first.id);
+    expect(await lastRow.evaluate(row => { const r = row.getBoundingClientRect(), v = document.querySelector('.wc-asst-chat').getBoundingClientRect(); return r.top < v.bottom && r.bottom > v.top; })).toBe(false);
+    expect(await page.evaluate(key => localStorage.getItem(key), 'wc-seen-notices:' + id)).not.toContain(last.id);
+    await lastRow.scrollIntoViewIfNeeded();
+    await expect.poll(() => page.evaluate(key => localStorage.getItem(key), 'wc-seen-notices:' + id)).toContain(last.id);
+  } finally { if (release) release(); }
+});
+
 test('popup keeps a delayed older notice unread until opening reveals it', async ({ page }) => {
   await signIn(page, ctx);
   await apiTurnOn();
