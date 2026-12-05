@@ -263,7 +263,7 @@ Validation:
 
 ### Round 9 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent and mechanics (GPT, gpt-6.2-sol). Cross-family: no. Both requests landed on GPT.
 
 **Changed since Round 8:** Define idle or rejected candidate retirement, reconciliation while delivery is held, a durable terminal key operation, first Claude launch brief identity, and preservation of Codex usage during interrupted completion preparation.
 
