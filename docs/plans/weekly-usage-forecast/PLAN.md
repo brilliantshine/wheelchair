@@ -138,7 +138,7 @@ Update affected fixtures to use timestamped weekly history. Cover a five-hour bu
 
 ### Round 4 — 2026-12-05
 
-**Lanes:** Starting.
+**Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol), cross-family: no.
 
 **Changed since the last round:** Keep the early forecast as confirmed by Collin. Keep the actual bounds of each increase when compacting flat readings and apply freshness across the contributing accounts. Check the resulting behavior when usage rotates between accounts.
 
