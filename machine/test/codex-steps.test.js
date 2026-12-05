@@ -75,6 +75,28 @@ test('consultation transcript keeps yielded cell and shell polls private across 
   assert.equal(chat.filter(x => x.text === 'Project lead consultation').length, 4);
 });
 
+test('wrapped Codex consultation polls and nested tagged results stay private before clipping', () => {
+  const { parseChat } = require('../../connectors/codex/hub');
+  const wrap = (...texts) => texts.map(text => ({type:'input_text', text}));
+  const shell = value => wrap('Script completed\nOutput:\n', JSON.stringify(value));
+  const rows = [{type:'turn_context'}, {type:'response_item',payload:{type:'message',role:'user',content:[{type:'input_text',text:'hello'}]}},
+    call('a','exec','WC_PROJECT_LEAD_CONSULTATION=1 private question request metadata'),
+    output('a',wrap('Script running with cell ID cell-private\nOutput:\n')),
+    call('other','exec','ordinary command'), output('other',shell({output:'ordinary details'})),
+    call('b','wait',{cell_id:'cell-private'}), output('b',shell({session_id:42424,output:''})),
+    call('c','exec','text(await tools.write_stdin({session_id:42424,chars:""}))'),
+    output('c',shell({output:'private reply request metadata'})),
+    call('d','exec','unrelated input'),
+    output('d',shell({output:'x'.repeat(3000) + JSON.stringify({consultation_result:true,answer:'late private reply',request_id:'private-request'})}))];
+  const chat = parseChat(rows.map(JSON.stringify).join('\n'), {});
+  const text = JSON.stringify(chat);
+  assert.doesNotMatch(text, /private question|private reply|request metadata|cell-private|42424|private-request/);
+  assert.match(text, /ordinary command/); assert.match(text, /ordinary details/);
+  const privateTools = chat.filter(item => item.text === 'Project lead consultation');
+  assert.equal(privateTools.length, 4);
+  assert.ok(privateTools.every(item => item.detail === ''));
+});
+
 test('consultation CLI builds the two target forms and reply without changing ordinary actions', () => {
   const { assistantRequest } = require('../../viewer/app/wc');
   const file = path.join(__dirname, 'fixtures/codex-steps/instant.jsonl');

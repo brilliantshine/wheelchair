@@ -91,7 +91,7 @@ function foldResults(calls, found) {
   for (const [id, result] of found) {
     const call = calls.get(id);
     if (call) {
-      if (call.item.text === 'Project lead consultation' || /consultation_result\\?[\"']\s*:\s*true/.test(consultationText(result))) consultationTool(call.item);
+      if (call.item.text === 'Project lead consultation' || /consultation_result\\*[\"']\s*:\s*true/.test(resultText(result))) consultationTool(call.item);
       else call.item.detail = toolDetail(call.input, resultText(result));
     }
   }

@@ -9,7 +9,7 @@ function isCodexHuman(row, codexTurn, text) {
 }
 
 function identifiers(value) {
-  const text = typeof value === 'string' ? value : JSON.stringify(value ?? '');
+  const text = Array.isArray(value) ? resultText(value) : (typeof value === 'string' ? value : JSON.stringify(value ?? ''));
   const ids = [];
   for (const match of text.matchAll(/(?:cell[_ ]id|session[_ ]id|cell ID)[\s\"':=]+([\w-]+)/gi)) ids.push(match[1]);
   return ids;
