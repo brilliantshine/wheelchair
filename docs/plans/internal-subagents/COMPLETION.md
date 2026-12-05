@@ -2,7 +2,10 @@
 slug: internal-subagents
 date: 2026-12-05
 implemented-by: "GPT Standard gpt-6.1-terra and GPT sub-lead gpt-6.2-sol, with partial Claude Standard claude-sonnet-5-5 work carried into the hub and UI"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT gpt-6.2-sol
+    checks: GPT and carried Claude implementation
 ---
 
 # Completion Report — Internal subagents on Agents
@@ -76,3 +79,9 @@ The machine router now names the bounded child log reader. The viewer router nam
 The local Codex and Kimi evidence was inspected structurally, with payload text and identities excluded from captures and fixtures. Claude coverage was checked through its hook schema and authenticated fixture replay.
 
 ## Remediation rounds
+
+### Remediation 1
+
+The first verifier reproduced five gaps and passed all Spec command groups. The hub now retains unknown Kimi child existence without replacing known lifecycle state, classifies delayed starts after parent exit as nonworking, and ignores stale labels. The Agents phone tile text is top-aligned and the desktop details use the approved paragraph spacing.
+
+The targeted machine and hub regressions passed all 15 tests. The focused browser checks passed all 16 tests in Chromium and Firefox. The measured desktop note starts at y=238 in both captures. On the phone, the Explore tile and its role differ from the approved top positions by one pixel. The updated captures use the two mockup leads and four managed sessions for the navigation count.
