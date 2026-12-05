@@ -222,7 +222,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T3 | Persist and reconcile sign-in requests and notices (tricky) | Hub session transitions, restart cleanup, notices, public projection and lifecycle Node tests | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-9 | Spec hub lifecycle Node suites | done |
 | T4 | Match the request in Accounts and show the thread waiting line | Settings account labels, thread and Settings pages, browser specs | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-10 | Spec Settings and Threads browser suites | done |
 | T5 | Update guides, guide index and viewer API | docs/guide/, viewer/app/API.md | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-5 | New links and source references checked against integrated code | done |
-| T6 | Clear stale requests after fallback or verified tool loss | Viewer selection, sessions, request reconciliation and focused tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-13 | Hub and diagnosis Node suites | in_progress |
+| T6 | Clear stale requests after fallback or verified tool loss | Viewer selection, sessions, request reconciliation and focused tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-13 | Hub and diagnosis Node suites | done |
 | T7 | Keep malformed Kimi configuration unknown | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-15 | Kimi and connector contract Node suites | done |
 | T8 | Restore the shared command result and preflight response | Machine service and service tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-14 | Machine service and name guard Node suites | done |
 
@@ -274,3 +274,6 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 
 - 2026-12-05 — Choice: T8, preflight compatibility: request subprocess details only from the two tool-status probes. A fake preflight subprocess tests success, refusal and spawn failure with the same public response shape.
 - 2026-12-05 — T8 accepted (band: scout): checked the legacy normal and failure response and independently reran 149 passing machine service and name guard tests.
+
+- 2026-12-05 — Choice: T6, evidence projection: report explicit missing or outdated tool evidence as eligible account IDs only when present. One lifecycle fixture covers both outcomes and retention when the tool check is unknown.
+- 2026-12-05 — T6 accepted (band: scout): reproduced the stale request on the original commit, verified the fallback and tool-loss fixes and independently reran 342 passing viewer checks.
