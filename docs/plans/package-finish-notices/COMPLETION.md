@@ -21,6 +21,9 @@ verified-by:
   - round: 6
     lane: "GPT-6.2 Sol"
     checks: "Archive-only preservation, saved reopen and lost merge controls, all Spec and Full retry cases at 6700e663"
+  - round: 7
+    lane: "GPT-6.2 Sol"
+    checks: "Handoff citation, all four Spec commands, and verified commit b6e2a3610"
 ---
 
 # Completion Report — Package finish notices
@@ -98,7 +101,7 @@ The first integrated machine run hit a local port collision in the kept-open arc
 
 ## Known gaps and residual risks
 
-Independent Full verification is pending. Cross-hub handoff changes are outside this plan.
+Independent verification and the repository-wide Full run are complete. No package-finish gap remains and no rare paths were accepted. Cross-hub handoff changes are tracked separately.
 
 ## Remediation rounds
 
@@ -145,3 +148,30 @@ Independent verification passed the four Spec commands and the Full retry cases.
 The next verifier confirmed that the archive-only finish and closing card survive a hub restart. Its three independent checks also confirmed that a saved reopen and withdrawal or the loss of previously accepted merge evidence invalidates the original closing card. All four Spec commands passed, as did the 95 Full retry Node tests and the package-search cases in both browsers. The seven remaining browser failures matched the comparison commit.
 
 The verifier found a shifted source range in the handoff guide. The updated range includes the ownership guard that refuses coordinator actions on away members.
+
+## Full verification
+
+The independent verifier accepted `b6e2a3610ab22a23eccf8cd16c086c866323062a`. It passed 92 package and merge tests, 224 handoff, protocol and machine tests, 23 Chromium and Firefox package and post-verification cases, and 80 assistant, chat and thread-list tests.
+
+```text
+commit b6e2a3610ab22a23eccf8cd16c086c866323062a
+suite viewer-browser exit 1 seconds 1070
+suite viewer-node exit 1 seconds 286
+suite machine exit 0 seconds 276
+suite test-support exit 0 seconds 42
+suite sensitivity exit 0 seconds 9
+suite codex exit 0 seconds 32
+suite install exit 0 seconds 74
+suite sudo-helper exit 0 seconds 10
+```
+
+The viewer Node suite passed 1,610 tests. Browser verification passed 2,566 cases with 47 skipped. The two Node and seven browser failures matched failures reproduced on the comparison commit `816d4642a2308738e718f5247bfe1638819355b8`.
+
+- The list snapshot received `board_lane` and `show_in_threads` fields absent from the captured response fixture on both commits.
+- The assistant settings CLI fixture threw `SyntaxError: Unexpected end of JSON input` at `viewer/test/wc-cli.test.js:79`. Normal reruns passed on both commits, and sending an empty request to the isolated fixture reproduced the same test and parser error on both. The CLI and fixture files are identical across the comparison.
+- Chromium aside archive timed out in 30 seconds with `page.unrouteAll: Target page, context or browser has been closed`.
+- Chromium hidden aside poll timed out in 30 seconds while the Threads navigation intercepted the click on the aside.
+- Chromium phone double tap expected `You picked Not quite` and received `Answered`.
+- Chromium and Firefox Features panels at 1280px and 390px each expected eight groups and received nine.
+
+The final suite logs are in `/tmp/wc-package-finish.jIT31v/full-b6e2a361`. Comparison logs are in `/tmp/wc-package-finish.jIT31v` under `full-baseline-browser.log`, `full-baseline-snapshot-board.log`, and `full-final-baseline-wc-cli-empty-request.log`.
