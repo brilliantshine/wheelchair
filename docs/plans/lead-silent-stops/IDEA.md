@@ -18,7 +18,7 @@ An agent can finish a turn while Wheelchair still shows it as working. Messages 
 ## What good looks like
 
 - An eligible finished chat turn releases queued messages even when its usual notification is missing.
-- A delayed notification cannot end a newer turn or apply a recovery already recorded, including when it arrives after a restart.
+- A late copy of a completion Wheelchair already recovered cannot end a newer turn or count twice, including after a restart.
 - Work continues normally while the agent is still busy, waiting for permission, or between steps.
 
 ## Not doing
