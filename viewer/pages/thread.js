@@ -1129,14 +1129,17 @@
   function renderDead() {
     const t = thread();
     if (liveLead()) startError = '';
+    // The hub keeps the latest published start failure on the thread, so it shows again after a
+    // reload and wins over this tab's own older one; a failure never published stays local.
+    const shownError = (t.lead_start_error && t.lead_start_error.message) || startError || '';
     // A project lead that was never started has not stopped; one that failed to start has.
-    const dead = !t.archived && !frozen() && (leads().length > 0 || t.imported || t.assistant || startError) && !liveLead();
+    const dead = !t.archived && !frozen() && (leads().length > 0 || t.imported || t.assistant || shownError) && !liveLead();
     deadEl.hidden = !dead;
     if (!dead) return;
     deadEl.textContent = '';
     deadEl.appendChild(el('p', '', 'The lead has stopped.'));
-    const failed = el('p', 'dead-error'); failed.setAttribute('role', 'alert'); failed.hidden = !startError;
-    if (startError) failed.textContent = 'Could not start the lead: ' + startError;
+    const failed = el('p', 'dead-error'); failed.setAttribute('role', 'alert'); failed.hidden = !shownError;
+    if (shownError) failed.textContent = 'Could not start the lead: ' + shownError;
     deadEl.appendChild(button('Restart lead', 'primary', async () => {
       failed.hidden = true;
       try { await post(T + '/restart'); await poll(); } catch (e) {
@@ -2505,7 +2508,7 @@
       sync('stub', [t.stub, t.sessions.length, t.archived, frozen(), Boolean(t.package_of), t.depends_on_parent, t.ready, Boolean(t.saving_files), t.title, t.context, t.parent_pr_url, Boolean(stubRecovery)], renderStub);
     }
     sync('wait', [waitingLine(), accountNames], renderWait);
-    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, t.imported, startError], renderDead);
+    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, t.imported, startError, t.lead_start_error && t.lead_start_error.message], renderDead);
     sync('pinned', [data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
     const nearBottom = place.near;
     let changed = false;
