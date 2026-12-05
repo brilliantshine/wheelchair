@@ -567,10 +567,30 @@ test('waiting lead preflight retries keep recording cards with stable blocker id
   const c = await setup();
   try {
     const hub = new Hub({ stateDir: c.state });
-    await settings.update(hub, s => { s.lead_order = ['gpt']; s.accounts.forEach(a => { a.paused = true; }); });
+    await settings.update(hub, s => { s.assistant = 'on'; s.lead_order = ['gpt']; s.accounts.forEach(a => { a.paused = true; }); });
     const made = (await api(c, '/threads', { method: 'POST', body: { project: '/tmp/preflight-wait' } })).body;
     const lead = made.sessions[0];
     assert.equal(lead.status, 'waiting');
+    const record = await hub.thread(made.id); record.provider = 'gpt'; await hub.save(record);
+    await settings.update(hub, s => { s.harnesses.gpt = false; });
+    await retryWaiting(hub);
+    let notices = (await hub.thread(made.id))._assistant_notices;
+    assert.equal(notices.at(-1).text, 'Provider is left out in Settings');
+    const stale = await hub.thread(made.id);
+    stale.sessions.find(s => s.name === lead.name).waiting_until = '2000-01-01T00:00:00.000Z';
+    await hub.save(stale);
+    await retryWaiting(hub);
+    const retried = await hub.thread(made.id);
+    assert.notEqual(retried.sessions.find(s => s.name === lead.name).waiting_until, '2000-01-01T00:00:00.000Z');
+    assert.deepEqual(retried._assistant_notices, notices);
+    const model = (...args) => require('node:child_process').execFileSync(path.join(__dirname, '../../codex/model.sh'), args);
+    try {
+      model('set', 'gpt', 'heavy', 'none');
+      await settings.update(hub, s => { s.harnesses.gpt = true; });
+      await retryWaiting(hub);
+      notices = (await hub.thread(made.id))._assistant_notices;
+      assert.equal(notices.at(-1).text, 'Check provider settings in Models');
+    } finally { model('reset'); }
     await settings.update(hub, s => { s.accounts.forEach(a => { a.paused = false; }); });
     c.machine.preflightOk = false;
     await retryWaiting(hub);
@@ -586,5 +606,6 @@ test('waiting lead preflight retries keep recording cards with stable blocker id
       assert.equal(card.system, true);
     }
     assert.equal(stored.sessions.find(s => s.name === lead.name).status, 'waiting');
+    assert.equal(stored._assistant_notices.filter(n => n.text === 'Codex preflight failed').length, 1);
   } finally { await close(c); }
 });

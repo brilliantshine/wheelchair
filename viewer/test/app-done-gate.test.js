@@ -37,7 +37,7 @@ async function fixture(script) {
   const calls = path.join(dir, 'calls');
   await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\nprintf 'call\\n' >> '${calls}'\n${script}\n`, { mode: 0o755 });
   const old = process.env.PATH; process.env.PATH = `${bin}:${old}`;
-  const hub = new Hub({ stateDir: path.join(dir, 'state'), codeVersion: '' }); await hub.state.init(); await hub.save(structuredClone(thread));
+  const hub = new Hub({ stateDir: path.join(dir, 'state'), codeVersion: '' }); await hub.state.init(); await require('../app/settings').update(hub, s => { s.assistant = 'on'; }); await hub.save(structuredClone(thread));
   return { hub, calls, dir, restore: () => { process.env.PATH = old; } };
 }
 const payload = (extra = {}) => ({ ...card, session: 'lead', thread_id: 'one', ...extra });
@@ -45,7 +45,16 @@ const calls = (f) => fs.readFile(f.calls, 'utf8').catch(() => '');
 
 test('hub accepts a matching merged PR', async () => {
   const f = await fixture(`printf '%s' '${JSON.stringify({ ...view, state: 'MERGED' })}'`);
-  try { await f.hub.acceptCard(payload()); assert.equal((await f.hub.state.thread('one')).cards.length, 1); assert.equal((await calls(f)).trim(), 'call'); } finally { f.restore(); }
+  try { await f.hub.acceptCard(payload()); const saved = await f.hub.state.thread('one'); assert.equal(saved.cards.length, 1); assert.deepEqual(saved._assistant_notices.map(n => n.text), ['Lead posted Done']); assert.equal((await calls(f)).trim(), 'call'); await f.hub.pollMerged(); const merged = await f.hub.thread('one'); assert.ok(merged.cards.some(c => c.kind === 'merged')); assert.deepEqual(merged._assistant_notices, saved._assistant_notices); } finally { f.restore(); }
+});
+
+test('a package member Done produces its own notice', async () => {
+  const f = await fixture(`printf '%s' '${JSON.stringify(view)}'`);
+  try {
+    const member = await f.hub.thread('one'); member.package_of = 'coordinator'; await f.hub.save(member);
+    await f.hub.acceptCard(payload());
+    assert.deepEqual((await f.hub.thread('one'))._assistant_notices.map(n => n.text), ['Lead posted Done']);
+  } finally { f.restore(); }
 });
 
 test('invalid schema and URL skip gh, and refusal never writes the thread', async () => {
@@ -97,6 +106,8 @@ test('done verification validates and is retained by the hub', async () => {
       await f.hub.acceptCard(payload(value === undefined ? {} : { verification: value }));
       const stored = (await f.hub.thread('one')).cards.at(-1);
       assert.equal(stored.verification, value);
+      const notices = (await f.hub.thread('one'))._assistant_notices;
+      assert.equal(notices.filter(n => n.text === 'Lead posted Done').length, [undefined, 'quick', 'skip'].indexOf(value) + 1);
     }
     for (const value of ['full', '', null, 1, true, {}, []]) {
       assert.equal(validate('done', { ...card, verification: value }, 'lead').ok, false);

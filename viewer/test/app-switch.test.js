@@ -20,7 +20,7 @@ async function fixture(provider = 'claude', extra = true) {
     if (path.endsWith('/submit')) { submits.push(body.text); return {}; }
     return { accepted: true };
   };
-  await settings.update(hub, s => { if (extra) s.accounts.push({ id: 'second', provider, name: 'Second', plan: 'unknown', weight: 1, paused: false }); s.held_back.worker = false; });
+  await settings.update(hub, s => { if (extra) s.accounts.push({ id: 'second', provider, name: 'Second', plan: 'unknown', weight: 1, paused: false }); s.held_back.worker = false; s.assistant = 'on'; });
   const target = { name: 'agent', role: 'lead', provider, account: `default-${provider}`, model: 'saved-model', live: true, ready: true, turn_ended: false, queue: [] };
   const thread = { id: 'switchtest', project: '/tmp/project', machine: 'hub', sessions: [target], cards: [], queues: {}, sent: [] };
   await hub.save(thread);
@@ -33,6 +33,7 @@ for (const provider of ['claude', 'gpt']) test(`${provider} switches and carries
   await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: provider === 'gpt' ? 'turn-ended' : 'limit-hit', ...(provider === 'gpt' ? { reading: { account: 'default-gpt', at: new Date().toISOString(), limited_until: limit }, 'last-assistant-message': 'partial' } : { limited_until: limit }) });
   await waitFor(async () => (await current(c)).account === 'second');
   let thread = await c.hub.thread(c.thread.id), target = thread.sessions[0];
+  assert.deepEqual(thread._assistant_notices, []);
   assert.equal(target.switches.length, 1); assert.equal(target.switches[0].from, `default-${provider}`);
   const request = c.calls.find(x => x.path.endsWith('/switch'));
   assert.deepEqual(request.body, { switch_id: target.switching.id, account: { id: 'second', dir: '~/.wheelchair/accounts/second' }, model: 'saved-model', project: 'project', project_dir: '/tmp/project' });
@@ -44,14 +45,20 @@ for (const provider of ['claude', 'gpt']) test(`${provider} switches and carries
   await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'turn-ended' });
   await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'turn-ended' });
   assert.deepEqual(c.submits, [carry, 'held one', 'held two']);
+  assert.deepEqual((await c.hub.thread(c.thread.id))._assistant_notices, []);
 });
 test('no alternate and other providers retain the limit hold', async () => {
   for (const provider of ['claude', 'gemini']) {
     const c = await fixture(provider, false), limit = future();
     await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: limit });
     let thread = await c.hub.thread(c.thread.id); assert.equal(thread.sessions[0].limited_until, limit);
+    assert.deepEqual(thread._assistant_notices.map(n => n.text), ['Lead paused at a usage limit']);
+    await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
+    assert.equal((await c.hub.thread(c.thread.id))._assistant_notices.length, 1);
     thread.sessions[0].limited_until = new Date(Date.now() - 1000).toISOString(); await c.hub.save(thread); await sessions.releaseLimits(c.hub);
     assert.deepEqual(c.submits, ['Continue.']); assert.equal(c.calls.some(x => x.path.endsWith('/switch')), false);
+    await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
+    assert.deepEqual((await c.hub.thread(c.thread.id))._assistant_notices.map(n => n.text), ['Lead paused at a usage limit', 'Lead paused at a usage limit']);
   }
 });
 
