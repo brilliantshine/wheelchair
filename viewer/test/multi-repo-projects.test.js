@@ -572,3 +572,24 @@ test('a previously reported primary PR does not hide a newer completion with an 
     assert.deepEqual(saved._assistant_notices.map(n => n.text), ['Pull requests merged', 'Lead posted Done', 'Pull requests merged']);
   } finally { f.restore(); }
 });
+
+
+test('partial outage preserves a wrong merged head without contaminating a replacement', async () => {
+  const f = await completionWatchFixture();
+  try {
+    const first = await f.postDone(prs);
+    await f.setView(prs[0], 'MERGED', 'f'.repeat(40));
+    await f.hub.pollMerged();
+    await fs.unlink(path.join(f.dir, 'bin', '1.json'));
+    await f.hub.pollMerged();
+    let saved = await f.hub.thread('test');
+    assert.equal(saved._completion_evidence[`done:${first.id}`].anyMismatch, true);
+    assert.equal(saved._completion_evidence[`done:${first.id}`].conflict, false);
+    await f.setView(prs[0], 'MERGED', 'f'.repeat(40));
+    const replacement = await f.postDone([prs[1], f.extra], 'Different set');
+    saved = await f.hub.thread('test');
+    assert.equal((saved._completion_pending || []).some(s => s.identity === `done:${first.id}`), false);
+    assert.equal(saved._completion_evidence[`done:${replacement.id}`].anyMismatch, false);
+    assert.equal(saved._completion_evidence[`done:${replacement.id}`].merged, false);
+  } finally { f.restore(); }
+});

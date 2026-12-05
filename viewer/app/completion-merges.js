@@ -26,7 +26,7 @@ function watchers(thread) {
     const candidate = snapshot(thread, cards[i], i);
     if (candidate.usable && candidate.identity !== current?.identity) return [candidate];
   }
-  if (!current && thread.imported?.pr_url) return [snapshot(thread, thread.imported, -1, true)].filter(s => s.usable);
+  if (thread.imported?.pr_url) return [snapshot(thread, thread.imported, -1, true)].filter(s => s.usable);
   return [];
 }
 function pending(thread) { return thread._completion_pending || []; }
@@ -76,9 +76,23 @@ function isMerged(thread, s = canonical(thread)) {
   if (historicalCard(thread, s)) return true;
   return s.prs.length === 1 && thread.merge_noticed_url === s.prs[0].pr_url && attributable(thread, s, Date.parse(thread.merge_noticed_at) || 0);
 }
+function scopedObservations(thread, s, observations = []) {
+  const prior = evidence(thread, s);
+  const saved = sameSnapshot(prior?.snapshot, s) ? prior.observations || [] : [];
+  return s.prs.flatMap(p => {
+    const old = saved.find(o => o.pr_url === p.pr_url);
+    const fresh = observations.find(o => o.pr_url === p.pr_url);
+    if (old?.state === 'MERGED') {
+      return [{ ...old, ...(fresh?.state === 'MERGED' && !old.head && fresh.head ? { head: fresh.head } : {}) }];
+    }
+    const o = fresh;
+    return o ? [{ pr_url: o.pr_url, state: o.state, ...(o.head === undefined ? {} : { head: o.head }) }] : [];
+  });
+}
 function record(thread, s, observations) {
   const current = canonical(thread), queued = pending(thread).find(p => sameSnapshot(p, s));
   if (!sameSnapshot(current, s) && !queued) return null;
+  observations = scopedObservations(thread, s, observations);
   const result = match(s, observations);
   const prior = evidence(thread, s);
   if (prior?.merged && sameSnapshot(prior.snapshot, s)) return prior;
@@ -87,4 +101,4 @@ function record(thread, s, observations) {
   if (queued && (result.merged || result.anyMismatch)) thread._completion_pending = pending(thread).filter(p => !sameSnapshot(p, s));
   return result;
 }
-module.exports = { privateFields, snapshot, canonical, watchers, pending, sameSnapshot, match, record, historicalCard, evidence, isMerged };
+module.exports = { privateFields, snapshot, canonical, watchers, pending, sameSnapshot, match, scopedObservations, record, historicalCard, evidence, isMerged };
