@@ -481,3 +481,73 @@ test('target thread renders project-lead attribution for queued/delivered turns,
   await expect(page.locator('.card', { hasText: 'PL check card' })).toContainText('by your project lead');
   await expect(page.locator('.card', { hasText: 'Asst check card' })).toContainText('by your assistant');
 });
+
+// A message the hub accepted while its lead was down stays in the durable queue: the thread page
+// and the pop-up each show it once through a reload, and once it is delivered it is the
+// transcript's line alone.
+test('an accepted queued message shows once on both surfaces through a reload and its delivery', async ({ page }) => {
+  const usage = await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+  ctx.machine.startOk = false;
+  const text = 'queued through reload';
+
+  await thread(page, id);
+  await page.locator('#msg').fill(text);
+  await page.locator('#send').click();
+  await expect(page.locator('.bubble.human.pending', { hasText: text })).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('#dead')).toBeVisible();
+  await expect(page.locator('.bubble.human', { hasText: text })).toHaveCount(1);
+  await expect(page.locator('.bubble.human.pending', { hasText: text })).toHaveCount(1);
+
+  await thread(page, usage.id);
+  await page.locator('.wc-asst-float').click();
+  let panel = page.locator('.wc-asst-panel');
+  await expect(panel.locator('.wc-asst-pending', { hasText: text })).toHaveCount(1);
+  await page.reload();
+  await page.locator('.wc-asst-float').click();
+  panel = page.locator('.wc-asst-panel');
+  await expect(panel.locator('.wc-asst-pending', { hasText: text })).toHaveCount(1);
+  await expect(panel.locator('.wc-asst-human', { hasText: text })).toHaveCount(1);
+
+  // Delivery: the queue empties and the transcript carries the line.
+  await ctx.timedTranscript(id, [['human', text, '2026-01-01T00:00:00.000Z'], ['assistant', 'Got it', '2026-01-01T00:00:01.000Z']]);
+  await ctx.patch(id, (t) => { t.queues = {}; for (const s of t.sessions) s.queue = []; });
+  await expect(panel.locator('.wc-asst-human', { hasText: text })).toHaveCount(1);
+  await expect(panel.locator('.wc-asst-pending')).toHaveCount(0);
+  await thread(page, id);
+  await expect(page.locator('.bubble.human', { hasText: text })).toHaveCount(1);
+  await expect(page.locator('.bubble.human.pending')).toHaveCount(0);
+});
+
+// The hub keeps the recovery error on the lead's record, so a reload shows it, Restart stays
+// available, and a start that works clears it.
+test('a recovery start error shows in the lead thread and the pop-up after a reload, with Restart', async ({ page }) => {
+  const usage = await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+  const message = 'recovery could not start the lead';
+  await ctx.patch(id, (t) => {
+    const queue = [{ id: 'w1', source: 'user', at: '2030-01-01T00:00:00.000Z', text: 'waiting for a lead' }];
+    t.sessions.push({ name: `wc-${id}-lead`, role: 'lead', live: false, ready: false, status: 'failed', created_at: '2030-01-01T00:00:00.000Z', cli: 'claude', queue });
+    t.queues = { [`wc-${id}-lead`]: queue };
+    t.lead_start_error = { message, at: '2030-01-01T00:00:01.000Z' };
+  });
+
+  await thread(page, id);
+  await page.reload();
+  await expect(page.locator('#dead')).toContainText(message);
+  await expect(page.locator('#dead').getByRole('button', { name: 'Restart lead' })).toBeVisible();
+  await expect(page.locator('.bubble.human.pending', { hasText: 'waiting for a lead' })).toHaveCount(1);
+
+  await thread(page, usage.id);
+  await page.reload();
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  await expect(panel.locator('.wc-asst-stopped')).toContainText(message);
+  await expect(panel.getByRole('button', { name: 'Restart' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Restart' }).click();
+  await expect(panel.locator('.wc-asst-stopped')).toBeHidden();
+  expect((await api(ctx, `/threads/${id}/chat`)).body.thread.lead_start_error).toBeUndefined();
+});

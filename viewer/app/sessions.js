@@ -1153,7 +1153,9 @@ async function pollDead(hub) {
           if (changed) await hub.save(thread);
           return;
         }
+        const recover = [];
         for (const target of missing(thread, fresh)) {
+          if (thread.project_lead && target.role === 'lead') recover.push(thread.id);
           target.end_reason = confirming.find((item) => item.name === target.name)?.end_reason;
           target.ended_at = new Date().toISOString();
           endTurn(target, target.ended_at);
@@ -1166,6 +1168,8 @@ async function pollDead(hub) {
           await notifyEnded(hub, thread, target);
         }
         if (changed) await hub.save(thread);
+        // Detached from this sweep: the start may be slow and runs under its own lock turn.
+        if (recover.length) projectLead.scheduleRecovery(hub, thread.id);
       });
     }
   }

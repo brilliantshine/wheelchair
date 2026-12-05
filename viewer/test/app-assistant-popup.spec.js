@@ -540,3 +540,29 @@ test('pop-up renders project-lead attribution, answered card label, and take-bac
   const userPending = panel.locator('.wc-asst-pending', { hasText: 'ordinary user queued' });
   await expect(userPending.locator('.wc-asst-take-back')).toHaveCount(1);
 });
+
+test('pop-up shows an accepted queued message once after a reload', async ({ page }) => {
+  await signIn(page, ctx);
+  await page.evaluate(async () => {
+    const res = await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assistant: 'on' }) });
+    if (!res.ok) throw new Error('preferences ' + res.status);
+  });
+  const id = await page.evaluate(async () => (await (await fetch('/wheelchair/api/assistant')).json()).thread);
+  await ctx.timedTranscript(id, [['human', 'hello', OLD], ['assistant', 'Hi', OLD]]);
+  await ctx.patch(id, (t) => {
+    const queue = [{ id: 'kept', source: 'user', at: '2030-01-01T00:00:00.000Z', text: 'kept in the queue' }];
+    t.sessions[0].queue = queue;
+    t.queues = { [t.sessions[0].name]: queue };
+  });
+  await page.goto(`${ctx.server.url}/app/threads`);
+  await page.locator('.wc-asst-float').click();
+  await expect(page.locator('.wc-asst-pending', { hasText: 'kept in the queue' })).toHaveCount(1);
+  await page.reload();
+  await page.locator('.wc-asst-float').click();
+  await expect(page.locator('.wc-asst-pending', { hasText: 'kept in the queue' })).toHaveCount(1);
+  await expect(page.locator('.wc-asst-panel .wc-asst-human', { hasText: 'kept in the queue' })).toHaveCount(1);
+  await ctx.patch(id, (t) => { t.queues = {}; t.sessions[0].queue = []; });
+  await ctx.timedTranscript(id, [['human', 'hello', OLD], ['assistant', 'Hi', OLD], ['human', 'kept in the queue', NEW], ['assistant', 'Done', NEW]]);
+  await expect(page.locator('.wc-asst-panel .wc-asst-human', { hasText: 'kept in the queue' })).toHaveCount(1);
+  await expect(page.locator('.wc-asst-pending')).toHaveCount(0);
+});
