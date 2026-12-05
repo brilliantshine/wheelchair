@@ -16,3 +16,10 @@ GAP: S4 — `mockup-popup-desktop` shows a 50 px Usage page composer behind the 
 |---|---|---|
 | R4 | Render a real queued project lead press, retaining the card queue kind and existing user actions. | Project lead and pop-up browser specs, isolated press reproduction, guide citation check. |
 | R5 | Match inner conversation composer controls and the desktop pop-up background composer in the mockups. | Isolated screenshots and the S4 browser command. |
+
+## Dispatch
+
+| Task | Session | Ownership | Review |
+|---|---|---|---|
+| R4 | `wc-7943d8c37ef7-worker-17`, Standard GPT-6.1 Terra | Thread chat rendering, faithful browser regression, and shifted guide references | tricky |
+| R5 | `wc-7943d8c37ef7-worker-18`, Standard GPT-6.1 Terra | Three approved mockup artifacts | tricky |
