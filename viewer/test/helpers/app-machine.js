@@ -173,7 +173,10 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       return projectsReply(response, url, projects);
     }
     if (request.method === 'GET' && url.pathname === '/v1/status') {
-      return send(response, 200, { ...status, accounts: status.accounts.map((a) => a.id.startsWith('default-') ? { ...a, logged_in: status[a.cli].logged_in } : a), sessions: [...sessions.values(), UNMANAGED] });
+      const accounts = Array.isArray(status.accounts)
+        ? status.accounts.map((a) => a.id.startsWith('default-') && status[a.cli] ? { ...a, logged_in: status[a.cli].logged_in } : a)
+        : status.accounts;
+      return send(response, 200, { ...status, ...(accounts !== undefined ? { accounts } : {}), sessions: [...sessions.values(), UNMANAGED] });
     }
     if (request.method === 'POST' && url.pathname === '/v1/preflight') {
       const ok = typeof preflightOk === 'function' ? preflightOk(input) : preflightOk;
