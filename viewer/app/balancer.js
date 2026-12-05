@@ -60,21 +60,23 @@ function diagnoseLeadSignIn({ settings, machineName, eligibleAccounts, machines,
     return 'unknown';
   };
   const signedIn = eligibleAccounts.filter((a) => loginState(a) === 'signed_in').map((a) => a.id);
+  const unavailable = eligibleAccounts.filter((a) => ['missing', 'outdated'].includes(toolState(a.provider))).map((a) => a.id);
+  const evidence = unavailable.length ? { unavailable } : {};
   const readyAccounts = eligibleAccounts.filter((a) => toolState(a.provider) === 'ready');
   const anyReadySignedIn = readyAccounts.some((a) => loginState(a) === 'signed_in');
   if (picked) {
-    if (!anyReadySignedIn && !signedIn.length) return null;
-    return { target: null, disproved: anyReadySignedIn, signedIn };
+    if (!anyReadySignedIn && !signedIn.length && !unavailable.length) return null;
+    return { target: null, disproved: anyReadySignedIn, signedIn, ...evidence };
   }
-  if (anyReadySignedIn) return { target: null, disproved: true, signedIn };
+  if (anyReadySignedIn) return { target: null, disproved: true, signedIn, ...evidence };
   const hasUnknownTool = eligibleAccounts.some((a) => toolState(a.provider) === 'unknown');
   if (hasUnknownTool || readyAccounts.some((a) => loginState(a) === 'unknown')) {
-    if (!signedIn.length) return null;
-    return { target: null, disproved: false, signedIn };
+    if (!signedIn.length && !unavailable.length) return null;
+    return { target: null, disproved: false, signedIn, ...evidence };
   }
   const candidate = readyAccounts.find((a) => usage.hasRoom(a, readings[a.id], { loggedIn: true, leave: settings.leave, now }));
-  if (candidate) return { target: { provider: candidate.provider, account: candidate.id, machine: machineName }, disproved: false, signedIn };
-  return { target: null, disproved: true, signedIn };
+  if (candidate) return { target: { provider: candidate.provider, account: candidate.id, machine: machineName }, disproved: false, signedIn, ...evidence };
+  return { target: null, disproved: true, signedIn, ...evidence };
 }
 function signedIn(settings, machines, machineName, provider) {
   const states = machineName == null ? Object.values(machines) : [machines[machineName]];

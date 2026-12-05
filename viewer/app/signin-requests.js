@@ -54,20 +54,13 @@ async function reconcileLocal(hub, thread, waiting, tier = 'top') {
 }
 
 // Reconcile selection output (for lead sessions) before preflight, version checks, or saving.
-async function reconcileSelection(hub, thread, waiting, selection) {
+async function reconcileSelection(hub, thread, waiting, selection, { offerRequest = true } = {}) {
   if (!waiting) return { changed: false };
   const req = waiting.sign_in_request?.active ? waiting.sign_in_request : null;
   const signIn = selection?.signIn || null;
-  if (!selection?.wait) {
-    if (!req) return { changed: false };
-    if (signIn?.disproved === true || signIn?.signedIn?.includes(req.account)) {
-      return { changed: closeRequest(thread, waiting, 'Sign-in no longer needed') };
-    }
-    return { changed: false };
-  }
-  const target = signIn?.target || null;
+  const target = offerRequest && selection?.wait ? signIn?.target : null;
   if (!target) {
-    if (req && (signIn?.disproved === true || signIn?.signedIn?.includes(req.account))) {
+    if (req && (signIn?.disproved === true || (signIn?.signedIn?.includes(req.account) || signIn?.unavailable?.includes(req.account)))) {
       return { changed: closeRequest(thread, waiting, 'Sign-in no longer needed') };
     }
     return { changed: false };

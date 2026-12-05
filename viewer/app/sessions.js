@@ -397,6 +397,11 @@ async function startSession(hub, thread, input) {
       const machineName = Object.keys(configured).find((name) => configured[name] === resolvedMachine || configured[name].name === resolvedMachine?.name) || thread.machine;
       if (machineState[machineName]) machineState[machineName].accounts[selection.account.id] = false;
       selection = await balancer.choose(hub, thread, role, input.tier, input);
+      // Fallback selection can observe a newer machine snapshot. Only reconcile clearance here.
+      if (role === 'lead' && input._waiting?.sign_in_request?.active) {
+        const reconciled = await require('./signin-requests.js').reconcileSelection(hub, thread, input._waiting, selection, { offerRequest: false });
+        if (reconciled.changed && !selection.wait) await hub.save(thread);
+      }
       if (selection.wait) {
         if (role === 'lead') { addCard(thread, { kind: 'needs', title: 'Codex preflight failed', body: `Codex preflight failed: ${error.body?.output || error.message}`, ...(input._waiting ? { waiting_session: input._waiting.name, blocker_type: 'codex_preflight' } : {}) }, { system: true }); await hub.save(thread); }
         throw appError(409, `Codex preflight failed: ${error.body?.output || error.message}`);
