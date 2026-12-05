@@ -342,9 +342,10 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 | T3 | tricky — Render notices and track unread rows | viewer/pages, both assistant browser specs, Firefox list | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-3 | Section 1 browser command | done |
 | T4 | tricky — Admit, deliver and cancel consultations | Hub queue, waiter, revocation and route integration; after T1 and T7 | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-8 | Section 2 viewer Node command | in_progress |
 | T5 | Update the guide and source citations | docs/guide, applicable routers; after code | Standard, resolving | — | Citation comparison and diff check | pending |
-| T6 | tricky — Identify notice-producing events | System-card and waiting-start producers; hub, package, balancer and Done tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-5 | Hub, package, balancer and Done Node tests | in_progress |
+| T6 | tricky — Identify notice-producing events | System-card and waiting-start producers; hub, package, balancer and Done tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-5 | Hub, package, balancer and Done Node tests | done |
 | T7 | tricky — Resolve exact existing lead and machine identity | viewer/app/project-lead.js and machine-client.js, project-lead tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-6 | Project-lead Node tests | done |
 | T8 | tricky — Finish notice boundaries and integration tests | viewer/app/assistant-notices.js, viewer/test/assistant.test.js | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-7 | Assistant, chat and list Node tests | done |
+| T9 | tricky — Test notices through real hub producers | Hub, package, balancer, Done and switch tests | Standard, resolving | — | Targeted Node integration suites | pending |
 
 ## Log
 
@@ -377,3 +378,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 - 2026-12-04 — Choice: T3, browser fixtures: route typed notice items, with sixty history entries and stopped-to-busy transitions in each view.
 - 2026-12-04 — Choice: T3, integration: require a structured source item, use the sticky header edge on initial reveal, and mark visible rows after resize.
 - 2026-12-04 — T3 accepted (band: self): worker browser run passed 88. Starter rerun had one existing configuration-wait assertion time out; its isolated Chromium and Firefox rerun passed. Both new notice tests passed in both browsers after integration.
+- 2026-12-04 — Choice: T6, retry fixture: clear the mock hub account cache to model a fresh status observation before the second preflight.
+- 2026-12-04 — Choice: T6, quiet fixture: drive direct escalation using a persisted worker with an ended starter.
+- 2026-12-04 — Choice: T6, ended-session annotation: tag both worker and lead ended needs.
+- 2026-12-04 — T6 accepted (band: self): producer tags and preserved repeated preflight cards verified by 236 passing tests. T9 adds integrated notice assertions against those real transitions.
