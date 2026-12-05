@@ -217,6 +217,11 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
+| T1 | Connector login and tool observations, slot inventory | connectors/, machine status, machine API and tests | Standard | — | Spec machine Node suites and connector contract | pending |
+| T2 | Lead eligibility and diagnosis from machine evidence (tricky) | viewer/app/balancer.js, viewer/app/usage.js, app-usage and selection fixtures | Standard | — | Spec selection, usage and switch Node suites | pending |
+| T3 | Persist and reconcile sign-in requests and notices (tricky) | Hub session transitions, restart cleanup, notices, public projection and lifecycle Node tests | Standard | — | Spec hub lifecycle Node suites | pending |
+| T4 | Match the request in Accounts and show the thread waiting line | Settings account labels, thread and Settings pages, browser specs | Standard | — | Spec Settings and Threads browser suites | pending |
+| T5 | Update guides, guide index and viewer API | docs/guide/, viewer/app/API.md | Standard | — | New links and source references checked against integrated code | pending |
 
 ## Log
 
