@@ -657,9 +657,21 @@ test('package_done requires finished_at with coordinator refresh prompt and vali
     return res;
   });
   try {
+    const member = record('pkg-member-1', []);
+    member.package_of = 'pkg-close';
+    member.package_item = 'item-1';
+    member.archived = true;
+    member.updated_at = '2026-01-31T00:00:00.000Z';
+    await f.hub.save(member);
+
     const t = record('pkg-close', []);
     t.sessions = [{ name: 'wc-lead', role: 'lead', live: true }];
-    t.package = { rev: 1, confirmed_rev: 1, items: [], finished_at: '2026-02-01T00:00:00.000Z' };
+    t.package = {
+      rev: 1,
+      confirmed_rev: 1,
+      items: [{ id: 'item-1', title: 'Part 1', scope: 'Part 1', needs: [], thread: 'pkg-member-1' }],
+      finished_at: '2026-02-01T00:00:00.000Z',
+    };
     await f.hub.save(t);
     await assert.rejects(
       () => acceptCard(f.hub, { thread_id: t.id, session: 'wc-lead', kind: 'package_done', title: 'Done', shipped: ['Part 1'], finished_at: '2026-01-01T00:00:00.000Z' }),
