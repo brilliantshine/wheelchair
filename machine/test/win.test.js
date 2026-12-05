@@ -307,8 +307,16 @@ test('sessions sharing a worktree share the copy and Windows tool use triggers s
   fs.writeFileSync(path.join(info.copy_linux, 'tool-edit'), 'tool');
   service.liveTmux = () => new Set([session.name]);
   bridge.onStop(session);
-  for (let i = 0; i < 500 && !fs.existsSync(path.join(session.worktree, 'tool-edit')); i++) await new Promise(resolve => setTimeout(resolve, 10));
-  assert.equal(fs.readFileSync(path.join(session.worktree, 'tool-edit'), 'utf8'), 'tool');
+  const copied = path.join(session.worktree, 'tool-edit');
+  for (let i = 0; i < 500; i++) {
+    try {
+      if (fs.readFileSync(copied, 'utf8') === 'tool') break;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(fs.readFileSync(copied, 'utf8'), 'tool');
 });
 
 test('archive deletes copies while retaining conflict refs', async () => {

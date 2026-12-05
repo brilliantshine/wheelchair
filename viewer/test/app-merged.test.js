@@ -196,3 +196,185 @@ test('archive reads local and remote plan status before removing worktrees', asy
     await f.hub.archive('local'); await f.hub.archive('remote');
   } finally { f.restore(); }
 });
+
+test('same URL and head replacement discards an in-flight completion result', async () => {
+  const head = 'a'.repeat(40), f = await fixture('');
+  try {
+    await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\nprintf '%s\\n' "$3" >> '${f.log}'\nwhile [ ! -f '${f.gate}' ]; do sleep 0.02; done\nprintf '{"state":"MERGED","headRefOid":"${head}"}'\n`, { mode: 0o755 });
+    await require('../app/settings').update(f.hub, s => { s.assistant = 'on'; });
+    await f.hub.save(record('one', [{ ...done(), id: 'old', head }]));
+    const poll = f.hub.pollMerged(); await waitForCall(f);
+    await f.hub.withThread('one', async () => {
+      const t = await f.hub.thread('one');
+      const previous = require('../app/completion-merges').canonical(t);
+      t._completion_pending = [previous]; t.cards.push({ ...done(), id: 'new', head }); await f.hub.save(t);
+    });
+    await fs.writeFile(f.gate, ''); await poll;
+    const t = await f.hub.thread('one');
+    assert.equal(t.merge_noticed_url, undefined); assert.equal(t.cards.filter(c => c.kind === 'merged').length, 0);
+    assert.equal(t._completion_evidence['done:old'].merged, true);
+    assert.equal(t._completion_evidence['done:new'], undefined);
+    assert.deepEqual(t._assistant_notices.filter(n => n.text.includes('merged')).map(n => n.text), ['Pull request merged for earlier work (owner/repo#1) · Done now']);
+  } finally { await fs.writeFile(f.gate, ''); f.restore(); }
+});
+
+test('missing observed head retries before recording a completion card', async () => {
+  const head = 'a'.repeat(40), f = await fixture('printf \'{"state":"MERGED"}\'');
+  try {
+    await f.hub.save(record('one', [{ ...done(), id: 'one', head }]));
+    await f.hub.pollMerged(); let t = await f.hub.thread('one');
+    assert.equal(t.merge_noticed_url, url); assert.equal(t.cards.some(c => c.kind === 'merged'), false);
+    await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\nprintf '{"state":"MERGED","headRefOid":"${head}"}'\n`, { mode: 0o755 });
+    await f.hub.pollMerged(); t = await f.hub.thread('one');
+    assert.equal(t.cards.filter(c => c.kind === 'merged').length, 1);
+  } finally { f.restore(); }
+});
+
+test('saved all-merged gate proof handles raw marker and package callback while GitHub is unavailable', async () => {
+  const head = 'a'.repeat(40), f = await fixture('exit 1');
+  const packages = require('../app/packages'), original = packages.memberEvent;
+  let callbacks = 0; packages.memberEvent = async () => { callbacks++; };
+  try {
+    const t = record('one', [{ ...done(), id: 'one', head }]);
+    const completion = require('../app/completion-merges'), snap = completion.canonical(t);
+    completion.record(t, snap, [{ pr_url: url, state: 'MERGED', head }]);
+    await f.hub.save(t); await f.hub.pollMerged(); await f.hub.pollMerged();
+    const saved = await f.hub.thread('one');
+    assert.equal(saved.merge_noticed_url, url); assert.equal(callbacks, 1);
+    assert.equal(saved.cards.filter(c => c.kind === 'merged').length, 1);
+    assert.equal(saved._completion_sweeps[snap.identity].merged, true);
+  } finally { packages.memberEvent = original; f.restore(); }
+});
+
+test('unavailable headless poll preserves historical merged attribution', async () => {
+  const f = await fixture('exit 1');
+  try {
+    const t = record('one', [{ ...done(), id: 'one' }, { kind: 'merged', pr_url: url }]);
+    await f.hub.save(t); await f.hub.pollMerged();
+    const saved = await f.hub.thread('one');
+    assert.equal(require('../app/completion-merges').isMerged(saved), true);
+    assert.equal(saved._completion_evidence, undefined);
+  } finally { f.restore(); }
+});
+
+test('malformed sibling response preserves earlier pending merged observation', async () => {
+  const head = 'a'.repeat(40), other = 'https://github.com/owner/repo/pull/2';
+  const f = await fixture(`case "$3" in */1) printf '{"state":"MERGED","headRefOid":"${head}"}';; *) printf 'null';; esac`);
+  try {
+    const completion = require('../app/completion-merges');
+    const t = record('one', [{ ...done(), id: 'old', head }]);
+    t._completion_pending = [completion.canonical(t)]; t.cards.push({ ...done(other), id: 'new', head });
+    await f.hub.save(t); await f.hub.pollMerged();
+    const saved = await f.hub.thread('one');
+    assert.equal(saved._completion_evidence['done:old'].merged, true);
+    assert.equal(saved._completion_pending.length, 0);
+    assert.equal(saved._completion_evidence['done:new'], undefined);
+  } finally { f.restore(); }
+});
+
+
+test('legacy watcher fallbacks keep their source effects separate', async () => {
+  const head = 'a'.repeat(40), f = await fixture(`printf '{"state":"MERGED","headRefOid":"${head}"}'`);
+  try {
+    await require('../app/settings').update(f.hub, s => { s.assistant = 'on'; });
+    const legacy = record('legacy', []); legacy.imported = { at: '2026-01-01T00:00:00Z', pr_url: url };
+    await f.hub.save(legacy);
+    const newer = record('newer', [
+      { ...done(), id: 'old', head, created_at: '2026-01-02T00:00:00Z' },
+      { ...done('bad-url'), id: 'bad', head, created_at: '2026-01-03T00:00:00Z' },
+      { kind: 'needs', id: 'need', auto_merge: true, auto_merge_head: head },
+      { kind: 'progress', id: 'progress', stage: 'build', created_at: '2026-01-04T00:00:00Z' },
+    ]);
+    newer.pinned.progress = newer.cards[3]; await f.hub.save(newer);
+    await f.hub.pollMerged(); await f.hub.pollMerged();
+    const a = await f.hub.thread('legacy'), b = await f.hub.thread('newer');
+    assert.equal(a.cards.filter(c => c.kind === 'merged').length, 1);
+    assert.equal(a.merge_noticed_url, url);
+    assert.equal(b.cards.filter(c => c.kind === 'merged').length, 1);
+    assert.equal(b.cards.find(c => c.kind === 'merged').completion_identity, 'done:old');
+    assert.equal(b.merge_noticed_url, url); assert.equal(b.cards.find(c => c.id === 'need').answered, undefined);
+    assert.equal(b.pinned.progress.id, 'progress'); assert.equal(b._completion_evidence?.['done:bad'], undefined);
+    assert.deepEqual(b._assistant_notices.filter(n => n.text.includes('merged')), []);
+  } finally { f.restore(); }
+});
+
+test('Done import resolves only headless needs after its boundary and announces the merge', async () => {
+  const f = await fixture(`printf '{"state":"MERGED"}'`);
+  try {
+    await require('../app/settings').update(f.hub, s => { s.assistant = 'on'; });
+    const t = record('import', [
+      { kind: 'needs', id: 'before', auto_merge: true, created_at: '2026-01-01T00:00:00Z' },
+      { kind: 'needs', id: 'after', auto_merge: true, created_at: '2026-01-03T00:00:00Z' },
+    ]); t.imported = { stage: 'done', at: '2026-01-02T00:00:00Z', pr_url: url };
+    await f.hub.save(t); await f.hub.pollMerged();
+    const saved = await f.hub.thread('import');
+    assert.equal(saved.cards.find(c => c.id === 'before').answered, undefined);
+    assert.equal(saved.cards.find(c => c.id === 'after').answered, true);
+    assert.deepEqual(saved._assistant_notices.map(n => n.text), ['Pull request merged']);
+  } finally { f.restore(); }
+});
+
+test('matching sweep retains newer progress and resolves only its head need', async () => {
+  const head = 'a'.repeat(40), f = await fixture(`printf '{"state":"MERGED","headRefOid":"${head}"}'`);
+  try {
+    await require('../app/settings').update(f.hub, s => { s.assistant = 'on'; });
+    const t = record('progress', [
+      { ...done(), id: 'done', head, created_at: '2026-01-01T00:00:00Z' },
+      { kind: 'needs', id: 'match', auto_merge: true, auto_merge_head: head },
+      { kind: 'needs', id: 'other', auto_merge: true, auto_merge_head: 'b'.repeat(40) },
+      { kind: 'progress', id: 'progress', stage: 'verify', phase: 'clean', created_at: '2026-01-02T00:00:00Z' },
+      { kind: 'post_verify', state: 'running', created_at: '2026-01-03T00:00:00Z' },
+    ]); t.pinned.progress = t.cards[3]; await f.hub.save(t); await f.hub.pollMerged();
+    const saved = await f.hub.thread('progress');
+    assert.equal(saved.pinned.progress.id, 'progress');
+    assert.equal(saved.cards.find(c => c.id === 'match').answered, true);
+    assert.equal(saved.cards.find(c => c.id === 'other').answered, undefined);
+    assert.equal(require('../app/status').resolveThreadStatus(saved).key, 'verifying');
+    assert.deepEqual(saved._assistant_notices.map(n => n.text), ['Pull request merged for earlier work (owner/repo#1) · Verifying now']);
+  } finally { f.restore(); }
+});
+
+
+test('saved gate proof updates multi-repo display and preserves a single member on the merged card', async () => {
+  const head = 'a'.repeat(40), f = await fixture('exit 1');
+  try {
+    const prs = [{ repo: 'one', pr_url: url, head }];
+    const t = record('multi', [{ kind: 'done', id: 'done', prs }]);
+    t.multi_repo = { primary: 'one', repos: [{ alias: 'one', path: '/one' }, { alias: 'two', path: '/two' }] };
+    const completion = require('../app/completion-merges'), snap = completion.canonical(t);
+    completion.record(t, snap, [{ pr_url: url, state: 'MERGED', head }]);
+    await f.hub.save(t); await f.hub.pollMerged();
+    const saved = await f.hub.thread('multi');
+    assert.deepEqual(saved.pr_states, { [url]: 'MERGED' });
+    assert.deepEqual(saved.cards.find(c => c.kind === 'merged').prs, prs);
+  } finally { f.restore(); }
+});
+
+
+test('stage-less import remains a fallback behind a malformed Done', async () => {
+  const f = await fixture(`printf '{"state":"MERGED"}'`);
+  try {
+    const t = record('legacy-import', [{ kind: 'done', pr_url: '', at: '2026-01-03T00:00:00Z' }]);
+    t.imported = { at: '2026-01-01T00:00:00Z', pr_url: url };
+    await f.hub.save(t); await f.hub.pollMerged(); await f.hub.pollMerged();
+    const saved = await f.hub.thread(t.id);
+    assert.equal(saved.merge_noticed_url, url);
+    assert.equal(saved.cards.filter(c => c.kind === 'merged').length, 1);
+    assert.equal(saved._completion_evidence, undefined);
+  } finally { f.restore(); }
+});
+
+test('historical system merged primary suppresses raw callback despite a newer marker', async () => {
+  const f = await fixture(`printf '{"state":"MERGED"}'`);
+  const packages = require('../app/packages'); const original = packages.memberEvent; let callbacks = 0;
+  packages.memberEvent = async () => { callbacks++; };
+  try {
+    const t = record('historical-callback', [{ kind: 'merged', pr_url: url, at: '2026-01-01T00:00:00Z' }, { ...done(url), at: '2026-01-02T00:00:00Z' }]);
+    t.merge_noticed_url = 'https://github.com/owner/repo/pull/2';
+    await f.hub.save(t); await f.hub.pollMerged();
+    const saved = await f.hub.thread(t.id);
+    assert.equal(callbacks, 0);
+    assert.equal(saved.merge_noticed_url, url);
+    assert.equal(saved.cards.filter(c => c.kind === 'merged').length, 2);
+  } finally { packages.memberEvent = original; f.restore(); }
+});

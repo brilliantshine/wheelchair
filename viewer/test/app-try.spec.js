@@ -369,22 +369,30 @@ test('confirmations retain their opening version', async ({ page }) => {
 
 test('stale reads cannot override writes or leave Refresh disabled', async ({ page }) => {
   const fake = await setup(page, S());
+  let held = false;
   let release; let entered;
   const gate = new Promise(r => { release = r; });
   const started = new Promise(r => { entered = r; });
   await page.route('**/api/threads/*/try', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
+    held = true;
     entered(); await gate; await route.fulfill({ json: S({ state: 'none' }) });
   });
   await panel(page).getByRole('button', { name: 'Try it in my copy' }).click();
-  await panel(page).getByRole('button', { name: 'Refresh' }).click();
+  const refresh = panel(page).getByRole('button', { name: 'Refresh' });
+  // Opening Files can already have started the read this test needs to hold.
+  await expect.poll(async () => held || refresh.evaluate(button => {
+    if (button.disabled) return false;
+    button.click();
+    return true;
+  })).toBe(true);
   await started;
   fake.write = async () => ({ json: { accepted: true, status: S({ state: 'busy' }) } });
   await panel(page).getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(panel(page)).toContainText('A switch is running.');
   release();
   await expect(panel(page)).toContainText('A switch is running.');
-  await expect(panel(page).getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  await expect(refresh).toBeEnabled();
 });
 
 test('quiet read preserves refusal and invalid JSON reloads', async ({ page }) => {

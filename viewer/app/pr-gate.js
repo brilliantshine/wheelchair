@@ -44,7 +44,7 @@ async function checkPr(thread, card) {
   const branch = thread.target_pr && card.pr_url === thread.target_pr.url ? thread.target_pr.head_branch : thread.branch;
   const matches = (!branch || view.headRefName === branch) && (!thread.default_branch || view.baseRefName === thread.default_branch) && view.headRefOid === card.head;
   const has_checks = Boolean(matches && Array.isArray(view.statusCheckRollup) && view.statusCheckRollup.length);
-  return { ...judgePr(view, thread, card), has_checks };
+  return { ...judgePr(view, thread, card), has_checks, pr_url: card.pr_url, head: view.headRefOid, state: view.state };
 }
 
 module.exports = { checkPr, judgePr };
