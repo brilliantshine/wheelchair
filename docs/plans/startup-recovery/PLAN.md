@@ -179,6 +179,8 @@ The pre-split refresh timeout risk belongs to the follow-up. Its record is in th
 
 ### Round 6 — 2026-12-05
 
+**Lanes** — Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family, no.
+
 **Changed since Round 5** — Final admission after machine checks and effective model effort. Local cleanup and label refresh before machine contact, registered machine labels, and unchanged notice eligibility.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
