@@ -35,3 +35,4 @@ Claude had no available account until December 7 and Antigravity had no availabl
 | R3 | `wc-7943d8c37ef7-worker-16` | five approved HTML artifacts cited in the four visual gaps | tricky |
 
 - R1 accepted (band: self). The shared start-error handler now runs after a background grouping start. The existing slot-waiting behavior and grouping failure paths remain covered. The regression uses the recovery fixture and chat API, and direct rerun passed 105 Node tests. Four guide citations were updated for shifted lines.
+- R2 accepted (band: self). Saved folder registrations participate in path ownership before they have threads. The test uses the verifier reproduction and confirms allowed paths take precedence regardless of discovery order. The worker branch passed 80 Node tests. Integration limits the additional discovery to registrations because thread paths are already classified, and both the dedicated test and original reproduction passed after that adjustment.
