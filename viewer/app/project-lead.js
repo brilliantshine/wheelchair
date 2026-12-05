@@ -307,6 +307,7 @@ async function requestAutoGroup(hub, stubThread) {
         const updated = await hub.thread(current.id);
         await hub.enqueue(updated, restarted.name, prompt, 'app', false, { autoGroup: true, deliver: restarted.status !== 'waiting' });
       }
+      await recordStart(hub, current.id, null);
       return { requested: true, mode: first ? 'started' : 'restarted' };
     } catch (error) {
       const failed = await hub.thread(current.id);
