@@ -10,7 +10,9 @@ created: 2026-12-05
 
 ## Open Questions
 
-None.
+### Should the assistant keep watching earlier pull requests after a newer Done?
+
+The latest Done can add an open PR while the earlier set is still waiting to merge. Keeping the earlier set eligible gives it a separate update when the last of its own PRs merges. Watching only the latest Done can miss that earlier update once the new Done is accepted. The plan currently keeps watching the earlier set. Choice card `26c87a64-daa5-4d4d-a8b6-82ab82ea73d6`.
 
 ## Watch List
 
