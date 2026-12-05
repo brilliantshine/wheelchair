@@ -1,5 +1,13 @@
 # Map: machine session lifecycle and listeners
 
+## Current follow-up: start join rechecked
+
+Checked against: `fa073ec815d6dca839bf80b7d9cdac625a4e2d44` (origin/main). Files rechecked: `machine/service.js` (start path only).
+
+The start flow's join behavior holds with new line numbers: a repeated start under a recorded name returns the existing session, and one under an in-progress name joins the pending start via `startingNames` instead of creating a second worktree and tmux session (`machine/service.js:951-971`). The rest of this map was not rechecked; treat its other line references as historical.
+
+## Historical snapshot
+
 Checked against: `02027a6c8f3c88bbc10000cf067886f4547f9c97` (origin/main).
 Files covered: `machine/service.js`, `machine/lib/win.js`, `machine/lib/win-apps.js`, `machine/lib/screen.js`, `machine/lib/win-env.js`.
 
