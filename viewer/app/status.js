@@ -94,4 +94,4 @@ function resolveThreadStatus(thread, planStatus) {
   return { key, label, group: key, tone, needs_you, needs_count, working, merged, done: Boolean(boundary), plan_status: normalizedPlan };
 }
 
-module.exports = { collectNeeds, isWorking, doneBoundary, isMerged, activeProgress, progressStage, resolveThreadStatus };
+module.exports = { collectNeeds, activePostVerify, isWorking, doneBoundary, isMerged, activeProgress, progressStage, resolveThreadStatus };

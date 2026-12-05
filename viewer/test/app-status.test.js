@@ -168,3 +168,18 @@ test('completion evidence retains observations and attribution respects boundary
   first.replaced = true;
   assert.deepEqual(c.watchers({ imported: { at: t2, pr_url: b }, cards: [first] }).map(s => s.prs[0].pr_url), [b]);
 });
+
+
+test('undated historical records ignore unrelated completions but reject reused URLs', () => {
+  const c = require('../app/completion-merges');
+  const a = 'https://github.com/o/a/pull/1', b = 'https://github.com/o/b/pull/2';
+  const first = { kind: 'done', id: 'a', at: t1, pr_url: a };
+  const other = { kind: 'done', id: 'b', at: t2, pr_url: b };
+  const thread = { cards: [first, other, { kind: 'merged', pr_url: a }], merge_noticed_url: a };
+  const snap = c.snapshot(thread, first, 0);
+  assert.equal(c.historicalCard(thread, snap), true);
+  assert.equal(c.isMerged(thread, snap), true);
+  thread.cards.push({ kind: 'done', id: 'reuse', at: t3, pr_url: a });
+  assert.equal(c.historicalCard(thread, snap), false);
+  assert.equal(c.isMerged(thread, snap), false);
+});

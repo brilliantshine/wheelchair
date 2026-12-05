@@ -1,7 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
-const { collectNeeds, doneBoundary, activeProgress, progressStage } = require('./status.js');
+const { collectNeeds, doneBoundary, activeProgress, progressStage, activePostVerify } = require('./status.js');
 const completion = require('./completion-merges.js');
 
 const reasons = {
@@ -36,7 +36,7 @@ function derive(before, after, enabled, now) {
       const base = snapshot.prs.length > 1 ? 'Pull requests merged' : 'Pull request merged';
       if (!earlier) return base;
       const progress = activeProgress(after);
-      const running = (after.cards || []).some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at && (Date.parse(c.created_at || c.at) || 0) > (current?.at || 0));
+      const running = activePostVerify(after);
       const stage = running ? 'Verifying' : progressStage(progress)?.label || (current ? 'Done' : null);
       return `${base} for earlier work${refs ? ` (${refs})` : ''}${stage ? ` · ${stage} now` : ''}`;
     };

@@ -49,7 +49,11 @@ function boundaries(thread) {
 }
 function attributable(thread, s, at, index = Infinity) {
   const candidates = boundaries(thread).filter(b => !at || b.snapshot.at < at || (b.snapshot.at === at && b.index < index));
-  if (!at) return candidates.length === 1 && sameSnapshot(candidates[0].snapshot, s);
+  if (!at) {
+    const urls = new Set(s.prs.map(p => p.pr_url));
+    const competing = candidates.filter(b => b.snapshot.prs.some(p => urls.has(p.pr_url)));
+    return competing.length === 1 && sameSnapshot(competing[0].snapshot, s);
+  }
   candidates.sort((a, b) => b.snapshot.at - a.snapshot.at || b.index - a.index);
   return sameSnapshot(candidates[0]?.snapshot, s);
 }
