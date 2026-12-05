@@ -420,3 +420,34 @@ test('regular and project-lead threads keep shared 868px/18px conversation geome
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   }
 });
+
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+test('assistant notices reveal earlier unseen history and persist when visible', async ({ page }) => {
+  await setAssistant(page, ctx, 'on'); await signIn(page, ctx);
+  const id = await assistantId(page, ctx);
+  const notice = { type: 'notice', id: 'notice-old', at: '2026-01-01T00:00:00.000Z', text: '<b>Done</b>', thread: 'wc-source-1', title: '<img>', project: 'Project' };
+  const stoppedNotice = { type: 'notice', id: 'stopped-notice', at: '2026-03-01T00:00:00.000Z', text: 'Stopped update', thread: 'wc-source-1', title: 'Source', project: 'Project' };
+  let publish = false, busy = false;
+  await page.route(`**/api/threads/${id}/chat`, async route => {
+    const response = await route.fetch(); const json = await response.json();
+    json.thread.sessions = busy ? [{ role: 'lead', name: 'assistant-lead', live: true, ready: true, turn_ended: false, queue: [] }] : [];
+    json.items = [...(publish ? [notice] : []), ...Array.from({ length: 60 }, (_, i) => ({ type: 'human', text: 'History ' + i, at: '2026-02-01T00:00:00.000Z' })), stoppedNotice];
+    await route.fulfill({ response, json });
+  });
+  await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+  await expect(page.locator('#chat')).toContainText('History 59');
+  await expect(page.locator('#dead')).toBeVisible();
+  await expect(page.locator('[data-notice-id="stopped-notice"]')).toContainText('Stopped update');
+  busy = true; publish = true;
+  await expect(page.locator('[data-notice-id="notice-old"]')).toHaveCount(1, { timeout: 10000 });
+  await expect(page.locator('#working')).toBeVisible();
+  expect(await page.evaluate(key => localStorage.getItem(key), 'wc-seen-notices:' + id)).not.toContain(notice.id);
+  await page.goto(`${ctx.server.url}/app/threads`);
+  await expect(page.locator('.wc-asst-unread')).toBeVisible({ timeout: 15000 });
+  await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+  const row = page.locator('[data-notice-id="notice-old"]');
+  await expect(row).toBeInViewport();
+  await expect(row).toContainText('<b>Done</b>'); await expect(row.locator('b, img')).toHaveCount(0);
+  await expect(row.locator('a')).toHaveAttribute('href', '/wheelchair/app/thread?id=wc-source-1');
+  await expect.poll(() => page.evaluate(key => localStorage.getItem(key), 'wc-seen-notices:' + id)).toContain('notice-old');
+});

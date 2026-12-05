@@ -1343,6 +1343,8 @@
           c.appendChild(line);
           return c;
         });
+      } else if (it.type === 'notice' && thread().assistant) {
+        add(uniq(base), JSON.stringify(it), () => window.WCNotices.row(it, 'ctx'));
       } else if (it.type === 'context') {
         add(uniq(base), JSON.stringify([it, thread().title, thread().context]), () => {
           const c = el('div', 'ctx');
@@ -2488,6 +2490,15 @@
     return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded]);
   }
 
+  let noticeOpening = true;
+  function markVisibleNotices() {
+    if (!data || !thread().assistant) return;
+    let top = 0; for (const n of [headEl, deadEl, pinnedEl]) if (n && !n.hidden) top = Math.max(top, n.getBoundingClientRect().bottom);
+    const composer = $('composer'); const r = composer && !composer.hidden ? composer.getBoundingClientRect() : null;
+    window.WCNotices.mark(id, chatEl, top, r && r.height ? Math.min(window.innerHeight, r.top) : window.innerHeight);
+  }
+  window.addEventListener('scroll', markVisibleNotices, { passive: true });
+  document.addEventListener('visibilitychange', markVisibleNotices);
   function render({ keepPlace = false } = {}) {
     if (!data) return;
     // Recorded before the banners and pins above the chat change, so the chat can be put back.
@@ -2550,6 +2561,8 @@
     if (window.WCAside && !special(t)) window.WCAside.update(data, changed);
     if (changed && nearBottom && !keepPlace) window.scrollTo(0, document.body.scrollHeight);
     else restorePlace(place);
+    if (noticeOpening && t.assistant) { const first = window.WCNotices.first(id, chatEl); if (first && first.getBoundingClientRect().top < 0) first.scrollIntoView({ block: 'center' }); noticeOpening = false; }
+    markVisibleNotices();
     // Spot-comment buttons follow the composer's eligibility in place (never part of a card's signature).
     const sendOk = canSendNow();
     document.querySelectorAll('#chat .spot-btn').forEach((b) => { b.style.visibility = sendOk ? '' : 'hidden'; });
@@ -2566,7 +2579,7 @@
 
   // The newest chat item this page has shown, for the pop-up's unread dot. Only moves forward.
   function rememberSeen() {
-    const newest = [...data.items.map((i) => (thread().assistant && i.type === 'peer' && Date.parse(i.last_at) > Date.parse(i.at) ? i.last_at : i.at)), ...data.cards.map((c) => c.at || c.created_at)].filter((x) => Number.isFinite(Date.parse(x))).sort((a, b) => Date.parse(a) - Date.parse(b)).pop();
+    const newest = [...data.items.filter((i) => i.type !== 'notice').map((i) => (thread().assistant && i.type === 'peer' && Date.parse(i.last_at) > Date.parse(i.at) ? i.last_at : i.at)), ...data.cards.map((c) => c.at || c.created_at)].filter((x) => Number.isFinite(Date.parse(x))).sort((a, b) => Date.parse(a) - Date.parse(b)).pop();
     if (!newest) return;
     try {
       const key = 'wc-seen:' + id;   // the pop-up reads the same key
