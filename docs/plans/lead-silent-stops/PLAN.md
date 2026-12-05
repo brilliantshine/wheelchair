@@ -290,7 +290,7 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 
 ### Round 11 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent and mechanics (GPT, gpt-6.2-sol). Cross-family: no. The hub could not place an alternate provider.
 
 **Changed since Round 10:** Eligibility is recorded at the composer route. Terminal no-ops preserve ordinary recovery, actual supersession fences late hooks, Claude failures keep normal behavior, and queued input can survive a pre-Enter interruption or replacement without a second paste. Uncertain input has browser coverage.
 
