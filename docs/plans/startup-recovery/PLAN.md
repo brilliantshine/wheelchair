@@ -232,7 +232,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T12 | Recognize installed version output and reject invalid readiness evidence | Connector version observations and machine tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-20 | Machine service, version and connector tests | done |
 | T13 | Close a sign-in request after known capacity loss | Hub diagnosis and lifecycle tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-19 | Focused lifecycle and diagnosis tests | done |
 | T14 | Qualify Kimi credential storage and optional TOML validation | Kimi connector and tests | Standard / gpt-6.1-terra (high) | wc-9979df47138b-worker-23 | Kimi and connector tests with both Python modes | in_progress |
-| T15 | Require guaranteed directory isolation for named slot evidence | Claude capability, registry and focused tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-22 | Connector and viewer diagnosis tests | in_progress |
+| T15 | Require guaranteed directory isolation for named slot evidence | Claude capability, registry and focused tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-22 | Connector and viewer diagnosis tests | done |
 
 ## Log
 
@@ -308,3 +308,6 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 - 2026-12-05 — Verification attempt 4 confirmed the earlier fixes. Dispatched work for valid TOML with unsupported authentication modes, tests on hosts without optional tomllib, and the Claude isolation assumption. Recorded the injected OpenRouter-limit scenario as a rare path.
 
 - 2026-12-05 — Resumed T14 at high effort after the previous lane hit its twice-failed guardrail on a syntax error. The new brief identifies the exact parse error and runs the syntax gate before either test suite.
+
+- 2026-12-05 — Choice: T15, Claude isolation: remove the provider-wide guarantee rather than infer isolation from the hub's platform. The fixture isolates the named account and pins the remaining connector flags.
+- 2026-12-05 — T15 accepted (band: scout): checked the documented shared-login behavior and actual manifest inference, reran the connector export check and 17 passing tests.
