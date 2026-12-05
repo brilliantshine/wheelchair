@@ -10,9 +10,7 @@ created: 2026-12-04
 
 ## Open Questions
 
-### Should newer weekly checks also govern account selection?
-
-The draft uses the freshest reported weekly number for both the account's displayed usage and the leave threshold. A narrower change would use the check for the provider's weekly forecast and reserve while keeping account selection on the existing account reading. With conflicting values, the narrower option must identify which number was used for selection.
+None.
 
 ## Watch List
 
@@ -56,6 +54,7 @@ The draft uses the freshest reported weekly number for both the account's displa
 | 31 | Use the chosen provider-reported weekly window for both the Usage display and account placement. | A newer weekly probe showing less than the leave threshold must affect the row's reason and which account Wheelchair chooses. | review-round-14 |
 | 32 | Preserve weekly usage without a reported reset for display and account selection. | The provider's weekly percentage still applies to the leave threshold when its refill time is unknown. | review-round-15 |
 | 33 | Keep probe-only hard-limit evidence within account placement. | Protect a provider limit learned by the new probes without rewriting session holds or retry behavior. | review-round-15 |
+| 34 | Use the freshest reported weekly reading for account selection as well as Usage and reserve. | Collin chose to skip an account when the latest weekly reading crosses the leave threshold. | user |
 
 ## Spec
 
@@ -353,6 +352,15 @@ Run the other file-specific test-picker commands for the implementation's files.
 | Intent | minor | Matching a candidate reset does not prove a hold's source. | upheld | S1 removes general hard-limit provenance rather than inferring it. |
 | Intent | minor | General limit provenance and release change more than the forecast needs. | upheld | S1 preserves the existing current-reading and session-limit paths. |
 | Mechanics | minor | The Settings Accounts weekly line can disagree with Usage. | upheld | S2 and S4 use the selected weekly source in both places. |
+
+### Round 16 — 2026-12-05
+
+**Lanes:** Starting.
+
+**Changed since the last round:** Collin confirmed that placement uses the freshest reported weekly reading. Retain valid weekly usage even if the reset is unknown, align both Settings views, and preserve probe-only hard limits for placement without changing paused-session recovery.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
