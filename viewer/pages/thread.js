@@ -1217,15 +1217,21 @@
     return changed;
   }
 
+  function agentName(by) {
+    return by === 'project-lead' ? 'project lead' : by === 'assistant' ? 'assistant' : null;
+  }
+
   function pendingText(text) {
-    const assistant = text.startsWith('[wc:assistant] ');
-    const plain = assistant ? text.slice('[wc:assistant] '.length) : text;
-    const match = assistant && /^\[card [^\]]+\] (.*)$/s.exec(plain);
-    if (!match) return { text: plain, assistant, card: false };
+    const by = text.startsWith('[wc:project-lead] ') ? 'project-lead' : text.startsWith('[wc:assistant] ') ? 'assistant' : null;
+    const prefix = by === 'project-lead' ? '[wc:project-lead] ' : by === 'assistant' ? '[wc:assistant] ' : '';
+    const plain = by ? text.slice(prefix.length) : text;
+    const match = by && /^\[card [^\]]+\] (.*)$/s.exec(plain);
+    if (!match) return { text: plain, by, card: false };
     const action = /^(?:sudo ran:|ran: exit)/.test(match[1]) ? match[1].split('\n', 1)[0] : match[1]
       .replace(/^picked:\s*/i, 'Picked ').replace(/^removed:\s*/i, 'Removed ').replace(/^talk about:\s*/i, 'Talk about: ');
-    if (!action) return { text: plain, assistant, card: false };
-    return { text: 'Your assistant: ' + action, assistant, card: true };
+    if (!action) return { text: plain, by, card: false };
+    const label = by === 'project-lead' ? 'Your project lead: ' : 'Your assistant: ';
+    return { text: label + action, by, card: true };
   }
 
   function renderChat() {
@@ -1288,7 +1294,8 @@
         const parts = splitAttached(it.card ? '' : it.text);
         if (it.card || parts.text) add(uniq(base), JSON.stringify(it), () => {
           const bubble = el('div', 'bubble human' + (it.card ? ' card' : ''), it.card ? it.text : parts.text);
-          if (it.by === 'assistant') bubble.prepend(el('span', 'by-assistant', 'From your assistant'));
+          const agent = agentName(it.by);
+          if (agent) bubble.prepend(el('span', 'by-assistant', 'From your ' + agent));
           return bubble;
         });
         if (parts.files.length) add(uniq(base + ':files'), JSON.stringify([parts.files, thread().archived]), () => attachedRow(parts.files));
@@ -1356,10 +1363,11 @@
       const pkey = uniq('pending:' + p.text);
       const at = p.queued && p.queued.at;
       const key = p.queued && (p.queued.id || at);
-      const canTakeBack = Boolean(p.queued && !thread().archived && !/^\[wc:assistant\](?:\s|$)/.test(String(p.queued.text || '')));
+      const canTakeBack = Boolean(p.queued && !thread().archived && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || '')));
       add(pkey, JSON.stringify([p.sent, Boolean(p.queued), at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), () => {
         const b = el('div', 'bubble human pending' + (shownText.card ? ' card' : ''), parts.text);
-        if (shownText.assistant) b.prepend(el('span', 'by-assistant', 'From your assistant'));
+        const agent = agentName(shownText.by);
+        if (agent) b.prepend(el('span', 'by-assistant', 'From your ' + agent));
         b.appendChild(el('span', 'tag', p.sent ? 'sent' : 'queued'));
         const actions = el('div', 'bubble-actions');
         const busy = Boolean(sendingNow[at] || takingBack[key]);
@@ -1620,7 +1628,8 @@
     } else if ((card.kind === 'question' || card.kind === 'offer') && card.answered_value != null) {
       label = ' You picked ' + pickedLabel(card);
     }
-    if (card.answered_by === 'assistant') label += ' \u00b7 by your assistant';
+    const agent = agentName(card.answered_by);
+    if (agent) label += ' \u00b7 by your ' + agent;
     tag.append(icon(ICON.check, 12), document.createTextNode(label));
     return tag;
   }
@@ -2309,7 +2318,7 @@
       default:
         return null;
     }
-    if (card.retracted_at || ['offer', 'question', 'reach', 'permit', 'approval'].includes(card.kind) || (card.kind === 'check' && card.answered_by === 'assistant') || card.kind === 'merged' || (card.kind === 'needs' && card.resolved_by)) {
+    if (card.retracted_at || ['offer', 'question', 'reach', 'permit', 'approval'].includes(card.kind) || (card.kind === 'check' && Boolean(agentName(card.answered_by))) || card.kind === 'merged' || (card.kind === 'needs' && card.resolved_by)) {
       const t = answeredTag(card); if (t) box.appendChild(t);
     }
     if (cardErrors[card.id]) box.appendChild(el('div', 'card-error', (card.kind === 'sudo' || card.kind === 'command' ? '' : 'Could not send: ') + cardErrors[card.id]));

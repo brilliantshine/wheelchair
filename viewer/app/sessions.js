@@ -689,7 +689,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
 }
 
 function isTakeBackableUserEntry(entry) {
-  return Boolean(entry && entry.source === 'user' && !/^\[wc:assistant\](?:\s|$)/.test(String(entry.text || '')));
+  return Boolean(entry && entry.source === 'user' && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(entry.text || '')));
 }
 
 async function takeBack(hub, thread, { id, at }) {

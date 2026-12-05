@@ -77,6 +77,7 @@ async function dispatch(hub, input) {
   }
   const policy = {
     source,
+    attribution: 'project-lead',
     include: (thread) => allowed.has(thread.id),
     target: async (id) => {
       if (!allowed.has(id)) throw appError(403, 'that thread is in another project; ask your assistant');

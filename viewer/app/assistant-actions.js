@@ -19,6 +19,8 @@ async function dispatch(hub, input) {
 
 async function run(hub, input, policy) {
   const assistant = policy.source;
+  const attribution = policy.attribution || 'assistant';
+  const marker = attribution === 'project-lead' ? '[wc:project-lead]' : '[wc:assistant]';
   const action = input.action;
   if (action === 'settings' || action === 'setting') {
     if (policy.allowSettings !== true) throw appError(403, 'only the personal assistant may do that');
@@ -97,7 +99,7 @@ async function run(hub, input, policy) {
     if (policy.start) input = { ...input, ...policy.start };
     if (typeof input.message !== 'string' || !input.message.trim() || !input.machine || !input.project) throw appError(400, 'project, machine and message are required');
     try {
-      const thread = await hub.createThread({ project: input.project, machine: input.machine, message: `[wc:assistant] ${input.message}`, _assistant_title: input.title ?? input.message, _initial_lane: 'up_next' });
+      const thread = await hub.createThread({ project: input.project, machine: input.machine, message: `${marker} ${input.message}`, _assistant_title: input.title ?? input.message, _initial_lane: 'up_next' });
       return { ok: true, thread: thread.id, url: `/wheelchair/app/thread?id=${thread.id}` };
     } catch (error) {
       if (!error.savedThread) throw error;
@@ -119,7 +121,7 @@ async function run(hub, input, policy) {
       if (target.archived) throw appError(409, 'this thread is archived');
       const targetLead = target.sessions.filter((s) => s.role === 'lead' && s.live).at(-1);
       if (!targetLead) throw appError(409, 'that thread has no live lead; restart it first');
-      await hub.enqueue(target, targetLead.name, `[wc:assistant] ${input.text}`, 'user');
+      await hub.enqueue(target, targetLead.name, `${marker} ${input.text}`, 'user');
       append(source, { at: new Date().toISOString(), thread: target.id, direction: 'sent', session: targetLead.name, text: input.text });
       await hub.save(source);
     });
@@ -133,7 +135,7 @@ async function run(hub, input, policy) {
   }
   if (action === 'archive') return { ok: true, result: await hub.archive(input.thread, 'assistant') };
   if (policy.press) await policy.press(input);
-  return { ok: true, result: await hub.press(input.thread, input.card, { action: input.press_action, value: input.value }, 'assistant') };
+  return { ok: true, result: await hub.press(input.thread, input.card, { action: input.press_action, value: input.value, ...(attribution !== 'assistant' ? { attribution } : {}) }, 'assistant') };
 }
 const preferenceKeys = new Set('lead_names lead_name_list permission_mode shared_tools_repo codex_mode aside_access project_leads auto_merge auto_merge_delete_branch review_families tool_steps escalation default_project_folder user_name other_agents provider_orders lead_tier_notice_dismissed'.split(' '));
 const param = (payload, key) => {
