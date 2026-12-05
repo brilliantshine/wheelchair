@@ -600,6 +600,57 @@ test('Kimi tool_observation distinguishes missing, pending, ready, outdated, fai
   } else t.diagnostic('chmod unreadable credentials check skipped as root');
 });
 
+test('documented Kimi configuration requires valid TOML for login evidence', () => {
+  const dir = makeTempSync('kimi-documented-'), file = path.join(dir, 'config.toml');
+  const documented = `default_model = "kimi-code/kimi-for-coding"
+
+[providers."managed:kimi-code"]
+type = "kimi"
+api_key = ""
+base_url = "https://api.kimi.ai/coding/v1"
+
+[providers."managed:kimi-code".oauth]
+storage = "file"
+key = "oauth/kimi-code-env-0e4f99c69cc27850"
+oauth_host = "https://auth.kimi.ai"
+
+[models."kimi-code/k3"]
+provider = "managed:kimi-code"
+model = "k3"
+support_efforts = [ "low", "high", "max" ]
+default_effort = "high"
+
+[services.moonshot_search.oauth]
+storage = "file"
+key = "oauth/kimi-code"
+`;
+  fs.writeFileSync(file, documented);
+  fs.mkdirSync(path.join(dir, 'credentials'));
+  const credential = path.join(dir, 'credentials', 'kimi-code-env-0e4f99c69cc27850.json');
+  fs.writeFileSync(credential, JSON.stringify({ access_token: 'synthetic', expires_at: 9999999999 }));
+  assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true, login_observation: 'signed_in' });
+  fs.unlinkSync(credential);
+  assert.deepEqual(kimi.loginStatus(dir), { logged_in: false, authenticated: false, login_observation: 'signed_out' });
+  const oldPath = process.env.PATH;
+  try {
+    process.env.PATH = makeTempSync('kimi-no-python-');
+    fs.writeFileSync(credential, JSON.stringify({ access_token: 'synthetic', expires_at: 9999999999 }));
+    assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true });
+    fs.unlinkSync(credential);
+    assert.deepEqual(kimi.loginStatus(dir), { logged_in: false, authenticated: false });
+    fs.writeFileSync(file, '');
+    assert.deepEqual(kimi.loginStatus(dir), { logged_in: false, authenticated: false, login_observation: 'signed_out' });
+  } finally { process.env.PATH = oldPath; }
+  for (const invalid of [
+    documented + '\n["providers"."managed:kimi-code".oauth]\n',
+    'providers = 1\n' + documented,
+    documented + '\ninvalid = "a\\/b"\n',
+  ]) {
+    fs.writeFileSync(file, invalid);
+    assert.equal('login_observation' in kimi.loginStatus(dir), false, invalid);
+  }
+});
+
 test('Kimi login_observation validates credentials and rejects malformed TOML or unverified entries', t => {
   const validDir = fixture();
   fs.writeFileSync(path.join(validDir, 'credentials', 'dummy.json'), JSON.stringify({ access_token: 'tok', expires_at: 9999999999 }));
