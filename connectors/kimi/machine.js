@@ -36,7 +36,7 @@ api_key = provider.get('api_key', '')
 assert isinstance(api_key, str) and not api_key
 oauth = provider.get('oauth', {})
 assert isinstance(oauth, dict)
-assert oauth.get('storage', 'file') == 'file'` )],
+assert oauth.get('storage', 'file') == 'file'`],
     { input: bytes, stdio: ['pipe', 'ignore', 'ignore'], timeout: 1000, maxBuffer: 1024 });
   return !result.error && !result.signal && result.status === 0;
 }
