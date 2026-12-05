@@ -178,8 +178,8 @@ async function waitingStart(hub, threadId, name, error) {
   const automatic = target.recovery_start === true;
   if (!error && target.status === 'waiting') return;
   delete target.recovery_start;
-  if (error && target.live && target.status === 'waiting') {
-    // Refused before the machine call, so the session is still waiting: end it.
+  if (automatic && error && target.live && target.status === 'waiting') {
+    // An automatic recovery refused before the machine call has spent its attempt.
     Object.assign(target, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
     delete target.pending_start; delete target.waiting_until; delete target.waiting_reason; delete target.waiting_provider;
   }

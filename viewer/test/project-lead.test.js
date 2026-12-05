@@ -1597,6 +1597,64 @@ test('recovery: an ordinary waiting start that fails publishes nothing new', asy
   assert.ok(lead.name);
 });
 
+test('recovery: an ordinary waiting start survives a transient admission failure and retries its queue', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  await leadWithQueue(c, id, ['queued']);
+  await edit(c, id, (record) => { const last = leadsOf(record).at(-1); last.live = false; last.status = 'stopped'; });
+  await pauseAccounts(hub, true);
+  await hub.withThread(id, async () => { await projectLead.message(hub, await hub.thread(id), 'plain'); });
+  const initial = leadsOf(await savedLead(c, id)).at(-1);
+  assert.equal(initial.status, 'waiting'); assert.equal(initial.recovery_start, undefined);
+  const pending = structuredClone(initial.pending_start);
+  const key = settings.projectKey(await settings.canonicalMachine(hub, 'hub'), project);
+  hub.removingProjects = new Set([key]);
+  await pauseAccounts(hub, false);
+  const before = hub.startAttempts;
+  await sessions.retryWaiting(hub);
+  let record = await savedLead(c, id);
+  let waiting = leadsOf(record).at(-1);
+  assert.equal(hub.startAttempts, before);
+  assert.equal(waiting.live, true); assert.equal(waiting.status, 'waiting');
+  assert.deepEqual(waiting.pending_start, pending);
+  assert.deepEqual(userTexts(waiting), ['queued', 'plain']);
+  assert.equal(record.lead_start_error, undefined);
+  hub.removingProjects.clear();
+  await sessions.retryWaiting(hub);
+  record = await savedLead(c, id);
+  waiting = leadsOf(record).at(-1);
+  assert.equal(hub.startAttempts, before + 1);
+  assert.equal(waiting.name, initial.name); assert.equal(waiting.live, true);
+  assert.notEqual(waiting.status, 'waiting');
+  assert.deepEqual(userTexts(waiting), ['queued', 'plain']);
+});
+
+test('recovery: an automatic waiting start refused at admission ends once and publishes the error', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const lead = await leadWithQueue(c, id, ['queued']);
+  await pauseAccounts(hub, true);
+  kill(c, lead.name);
+  await settle(hub);
+  const initial = leadsOf(await savedLead(c, id)).at(-1);
+  assert.equal(initial.status, 'waiting'); assert.equal(initial.recovery_start, true);
+  const key = settings.projectKey(await settings.canonicalMachine(hub, 'hub'), project);
+  hub.removingProjects = new Set([key]);
+  await pauseAccounts(hub, false);
+  const before = hub.startAttempts;
+  await sessions.retryWaiting(hub);
+  let record = await savedLead(c, id);
+  const failed = leadsOf(record).at(-1);
+  assert.equal(hub.startAttempts, before);
+  assert.equal(failed.live, false); assert.equal(failed.status, 'failed');
+  assert.equal(failed.pending_start, undefined); assert.equal(failed.recovery_start, undefined);
+  assert.deepEqual(userTexts(failed), ['queued']);
+  assert.match(record.lead_start_error.message, /project is being removed/i);
+  hub.removingProjects.clear();
+  await sessions.retryWaiting(hub); await settle(hub);
+  record = await savedLead(c, id);
+  assert.equal(hub.startAttempts, before);
+  assert.equal(leadsOf(record).length, 2);
+});
+
 test('recovery: the thread page data carries the latest published error over an older failed restart', async (t) => {
   const { c, id } = await fixture(t);
   await leadWithQueue(c, id, ['queued']);
