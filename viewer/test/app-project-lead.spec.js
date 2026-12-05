@@ -447,7 +447,7 @@ test('target thread renders project-lead attribution for queued/delivered turns,
       { id: 'q-pl-press', source: 'card', at: '2030-01-01T00:00:01.000Z', text: '[wc:project-lead] [card q2] picked: Option B' },
       { id: 'q-user', source: 'user', at: '2030-01-01T00:00:02.000Z', text: 'ordinary queued msg' },
       { id: 'q-other-card', source: 'card', at: '2030-01-01T00:00:03.000Z', text: '[card q3] private card entry' },
-      { id: 'q-assistant-card', source: 'card', at: '2030-01-01T00:00:04.000Z', text: '[wc:assistant] [card q4] picked: hidden assistant card' },
+      { id: 'q-assistant-card', source: 'card', at: '2030-01-01T00:00:04.000Z', text: '[wc:assistant] [card q4] picked: Option C' },
     ];
     t.sessions[0].queue = queue;
     t.queues = { [t.sessions[0].name]: queue };
@@ -479,9 +479,14 @@ test('target thread renders project-lead attribution for queued/delivered turns,
 
   const queuedUser = page.locator('#chat .bubble.human.pending', { hasText: 'ordinary queued msg' });
   await expect(queuedUser.locator('.take-back')).toHaveCount(1);
-  await expect(page.locator('#chat .bubble.human.pending')).toHaveText([/queued lead msg/, /Picked Option B/, /ordinary queued msg/]);
+  const queuedAssistantPress = page.locator('#chat .bubble.human.pending', { hasText: 'Picked Option C' });
+  await expect(queuedAssistantPress.locator('.by-assistant')).toHaveText('From your assistant');
+  await expect(queuedAssistantPress).toContainText('Your assistant: Picked Option C');
+  await expect(queuedAssistantPress.locator('.bubble-actions button')).toHaveCount(0);
+  await expect(page.locator('#chat .bubble.human.pending')).toHaveText([
+    /queued lead msg/, /Picked Option B/, /ordinary queued msg/, /Picked Option C/,
+  ]);
   await expect(page.locator('#chat')).not.toContainText('private card entry');
-  await expect(page.locator('#chat')).not.toContainText('hidden assistant card');
 
   await expect(page.locator('#chat')).not.toContainText('[wc:project-lead]');
   await expect(page.locator('.card', { hasText: 'PL question?' }).locator('.answered-tag')).toContainText('by your project lead');

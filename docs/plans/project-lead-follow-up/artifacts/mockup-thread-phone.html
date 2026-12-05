@@ -95,8 +95,9 @@ h1 { margin: 0; font-size: 16px; }
   position: fixed; right: 16px; bottom: 107px; z-index: 40; height: 46px; line-height: 20px;
   background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 999px;
   padding: 13px 17px; box-shadow: 0 4px 20px #0008; font-weight: 600; font-size: 13px;
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
 }
+.wc-asst-float[data-kind="assistant"] { min-width: 129px; }
 .wc-asst-unread {
   position: absolute; right: 2px; top: 1px; width: 12px; height: 12px; border-radius: 50%;
   background: var(--warn); border: 2px solid var(--bg);
@@ -143,6 +144,6 @@ h1 { margin: 0; font-size: 16px; }
     </div>
   </div>
 </main>
-<button type="button" class="wc-asst-float">✦ Assistant<span class="wc-asst-unread"></span></button>
+<button type="button" class="wc-asst-float" data-kind="assistant">✦ Assistant<span class="wc-asst-unread"></span></button>
 </body>
 </html>

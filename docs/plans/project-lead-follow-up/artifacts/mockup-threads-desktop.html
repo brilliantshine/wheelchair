@@ -130,6 +130,7 @@ ul#list li.row a.row-link { color: inherit; text-decoration: none; }
   position: fixed; right: 24px; bottom: 24px; z-index: 40; background: var(--accent); color: var(--accent-ink);
   border: 0; border-radius: 999px; padding: 13px 17px; box-shadow: 0 4px 20px #0008; font-weight: 600;
 }
+.wc-asst-float[data-kind="assistant"] { min-width: 129px; }
 .wc-asst-unread {
   position: absolute; right: 2px; top: 1px; width: 12px; height: 12px; border-radius: 50%;
   background: var(--warn); border: 2px solid var(--bg);
@@ -199,6 +200,6 @@ ul#list li.row a.row-link { color: inherit; text-decoration: none; }
     </div>
   </main>
 </div>
-<button type="button" class="wc-asst-float">✦ Assistant<span class="wc-asst-unread"></span></button>
+<button type="button" class="wc-asst-float" data-kind="assistant">✦ Assistant<span class="wc-asst-unread"></span></button>
 </body>
 </html>
