@@ -206,3 +206,4 @@ flowchart TD
 - 2026-12-05 — R4 accepted (band: scout): The active stage override now checks item ownership. Reran 12 package browser tests and the original package search in Chromium and Firefox. Screenshot posted. No choices outside the brief.
 - 2026-12-05 — R6 accepted (band: scout): The headed merged fixture records matching observations through the shared recorder. Reran the original Features grouping test in all four Chromium and Firefox viewport variants. No choices outside the brief.
 - 2026-12-05 — R7 accepted (band: scout): The test waits for the expected copied bytes within the existing bound. Reran the Windows bridge file, all 21 passed. No choices outside the brief.
+- 2026-12-05 — Attempt 4 passed on `4f2815d4aedc9c715c48eaf9741330a33f93e373`. The full-run summary covered that exact commit and all nine failures matched the comparison commit. The lead receives the build for PR readiness and the requested exact push-head check.

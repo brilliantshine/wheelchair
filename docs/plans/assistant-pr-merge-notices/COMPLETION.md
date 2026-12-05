@@ -1,7 +1,7 @@
 ---
 slug: assistant-pr-merge-notices
 date: 2026-12-05
-implemented-by: Standard GPT 6.1 Terra workers and GPT 6.2 Sol sub-lead integration
+implemented-by: Standard GPT 6.1 Terra workers, Light GPT 6 Luna fixture repairs and GPT 6.2 Sol sub-lead integration
 verified-by:
   - round: 1
     lane: GPT 6.2 Sol
@@ -12,6 +12,9 @@ verified-by:
   - round: 3
     lane: GPT 6.2 Sol
     checks: GPT 6.1 Terra workers and GPT sub-lead integration
+  - round: 4
+    lane: GPT 6.2 Sol
+    checks: GPT 6.1 Terra and GPT 6 Luna workers and GPT sub-lead integration
 ---
 
 # Completion Report — Pull request merge updates from the personal assistant
@@ -154,3 +157,36 @@ The starter reran 65 auto-merge and multi-repo tests, 144 hub tests, 12 package 
 ### Attempt 3 and full-run remediation
 
 The independent verifier passed `bf0cc34694e5f033a9b774a9b89077d307aeba7d` on all approved targeted commands and both prior retry commands. The full run at that SHA surfaced two must-fix test fixtures. The focused Features check passed on phone and desktop in Chromium and Firefox after matching evidence was added. The Windows bridge check passed all 21 tests after waiting for the copied bytes. The failed full-run summary, baseline reproductions and fixture fixes are recorded in `REMEDIATION-3.md`.
+
+### Attempt 4
+
+The independent verifier passed `4f2815d4aedc9c715c48eaf9741330a33f93e373`. Its five approved commands passed with 66, 127, 28 and 181 Node tests and 12 Chromium tests. The four Features status variants, 21 Windows bridge tests, original package-search test in Chromium and Firefox, and corrected hub progress fixture also passed. The hub selected GPT for the verifier when asked to avoid that provider.
+
+## Pre-push full run
+
+`bash test-support/full-run.sh /tmp/wc-merge-notices.yK4Eqz/full-4f2815d4a`
+
+```text
+commit 4f2815d4aedc9c715c48eaf9741330a33f93e373
+suite viewer-browser exit 1 seconds 800
+suite viewer-node exit 1 seconds 213
+suite machine exit 0 seconds 201
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 54
+suite sudo-helper exit 0 seconds 10
+```
+
+The run completed all eight suites on the named commit. The six suites other than viewer Node and browser exited zero, including the Windows stop-sync test. All four Features grouped-status variants passed. The viewer Node suite passed 1,579 tests and the browser suite passed 2,560 tests with 47 skipped. The nine remaining failures reproduced at comparison commit `fa073ec815d6dca839bf80b7d9cdac625a4e2d44` in an isolated checkout. These matched failures satisfy the project's full-run acceptance rule.
+
+| Baseline case | Matching error | Comparison evidence |
+|---|---|---|
+| `app-snapshot.test.js` list matches the captured response | Deep equality failed on added `board_lane: active` and `show_in_threads: true`. | `/tmp/wc-merge-notices.yK4Eqz/snapshot-baseline.log` |
+| Chromium `app-asides.spec.js` archive controls | 30-second timeout followed by `page.unrouteAll: Target page, context or browser has been closed`. | `/tmp/wc-merge-notices.yK4Eqz/aside-baseline.log` |
+| Chromium `app-hidden-tabs.spec.js` aside polling | `locator.click` timeout on Aside 1 because the Threads sidebar intercepted pointer events. | `/tmp/wc-merge-notices.yK4Eqz/aside-baseline.log` |
+| Chromium `app-threads.spec.js` phone double tap | Expected `You picked Not quite` and received `Answered`. | `/tmp/wc-merge-notices.yK4Eqz/second-baseline.log` |
+| `background-rendering.spec.js` Features panels, both widths in Chromium and Firefox | Expected eight `.v-group` elements and received nine. | `/tmp/wc-merge-notices.yK4Eqz/second-baseline.log`, `/tmp/wc-merge-notices.yK4Eqz/second-baseline-firefox.log` |
+| Firefox `browser.spec.js` legacy verdict fields | The route callback at line 2447 received `route.fetch: connect ECONNREFUSED` on its isolated graph server. It reproduced twice across 36 focused runs with six workers constrained to four CPUs. | `/tmp/wc-merge-notices.yK4Eqz/legacy-verdict-baseline-parallel.log` |
+
+The lead receives the branch for PR readiness. Collin requested a full-run summary for the exact final push commit. The lead records Done and runs that check on the resulting clean tip before pushing.
