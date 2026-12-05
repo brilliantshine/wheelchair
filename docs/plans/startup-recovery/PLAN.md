@@ -237,6 +237,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T16 | Require complete recognized Kimi credential configuration | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-25 | Kimi and connector tests | done |
 | T17 | Preserve literal account names in the assistant pop-up | Assistant pop-up browser renderer and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-24 | Assistant pop-up browser checks | done |
 | T18 | Apply confirmed slot absence only for Kimi sign-in guidance (tricky) | Kimi connector, machine fixtures and viewer sign-in regression fixtures | Standard / gpt-6.1-terra | wc-9979df47138b-worker-27 | Kimi, connector contract and viewer diagnosis Node suites | done |
+| T19 | Refresh the version-status characterization fixture | machine/test/char-service-branches.test.js | Light / gpt-6-luna | — | Machine characterization test and diff check | pending |
 
 ## Log
 
@@ -330,3 +331,4 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 - 2026-12-05 — Collin chose “Use confirmed absence only” for Kimi. Supersedes the existing-setup credential interpretation in T7, T9, T14 and T16.
 - 2026-12-05 — T18 connector changes preserve the legacy parser and login fields. The initial fixture omitted the default Kimi account, which Settings restored as eligible, and the service assertion still expected explicit sign-out. Redispatched T18 with both fixture corrections.
 - 2026-12-05 — T18 accepted (band: self). Verified exact legacy Kimi parsing and login, and checked ready-tool behavior through the actual balancer. The focused suite passed 57 tests and the machine Spec suite passed 207. The fixtures keep the unknown default eligible in a separate case and preserve the existing Kimi wait text.
+- 2026-12-05 — Independent verification passed on e4eb0e858. The full run uncovered an exact status fixture that still expects only legacy fields. The comparison reproduced the viewer failures, and the machine fixture passed there. See REMEDIATION-7.md.

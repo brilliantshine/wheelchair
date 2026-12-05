@@ -169,3 +169,11 @@ GPT gpt-6.2-sol checked `a7524e102b2ce29976d279715fdba7cdb03e71f0`. Earlier regr
 GPT gpt-6.2-sol checked `5d9be7ac45aee5dddf296d9a6fdcdb6de374219d`. All earlier regression cases passed. Kimi still reported confirmed sign-out for an OAuth record with missing storage and a managed OAuth provider whose selected model supplied its own key. The upstream schema and credential precedence support both findings. After T14 and T16, Collin chose to limit Kimi sign-out evidence to confirmed absence of the named slot. Decision 22 records that scope.
 
 - T18 restores the legacy Kimi connector login logic, so existing configurations yield no explicit login observation. Independent checks passed 57 focused tests and all 207 machine Spec tests. Both reported configurations keep the ordinary wait without a sign-in target. A complete inventory that excludes the eligible named slot yields a sign-in target, while an unknown default or incomplete inventory keeps the ordinary wait.
+
+### Attempt 7
+
+Antigravity Gemini 4 Neon independently verified the candidate at `e4eb0e8582d6af62e41411aa5400626e787519a1`. The verifier exercised Decision 22 against the real machine service and hub selector. Both existing-setup reproductions kept the ordinary wait. An eligible confirmed missing named slot produced the expected sign-in target, and legacy signed-in Kimi placement still worked. An isolated lead-creation check also observed no sign-in cards for either existing setup and one correctly named card for the missing slot.
+
+The verifier passed all 207 machine tests, 131 selection and switching tests, 336 lifecycle tests, and 18 focused connector and diagnosis tests. The guide check resolved 161 local links and 1,032 source references. Settings, Threads, and assistant pop-up feature checks passed in Chromium and Firefox. The Settings and Threads run reported 469 passed and two skipped, with the known Chromium phone S4 failure matching the comparison commit.
+
+The full run on this candidate found one new failure in the machine status characterization fixture. It expected the legacy response without the recognized Kimi version readiness field. See REMEDIATION-7.md.
