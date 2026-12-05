@@ -30,7 +30,7 @@ Source: `protocol/app/assistant.md:5`, `protocol/app/assistant.md:11`, `protocol
 
 ### What automatic notices does the assistant show?
 
-With **Personal assistant** on, the app records short notices about ordinary project threads and package coordinators, including package members. **Work ready** means a lead posted a new Done card; another Done after more work gets another notice. A confirmed pull request merge creates a merge notice for that completion. If it was already merged when Done was accepted, the merge notice replaces the work-ready notice. A later merge of earlier work identifies the pull requests and the newer stage. Build progress, post-checks, plan metadata and package-wide completion alone do not create notices.
+With **Personal assistant** on, the app records short notices about ordinary project threads and package coordinators, including package members. **Work ready** means a lead posted a new Done card. If all of that work's pull requests have already merged when Done is accepted, you get a merge notice instead. The assistant keeps watching earlier sets after a newer Done, even if the newer work still has an open pull request. A merge notice for earlier work identifies the pull requests and shows the newer stage.
 
 **Needs you** reports each newly actionable request, even if another is already open, including a roadmap confirmation or a blocked archive. New requests saved together are combined with the first title and a count of the rest. Replays, cleared requests and rewrites of an already open card do not add notices; a distinct new request does.
 

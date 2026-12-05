@@ -22,7 +22,7 @@ Source: `protocol/app/lead.md:696-700`, `viewer/app/cards.js:412`, `viewer/app/a
 
 ### When does the app tell me it cannot merge automatically?
 
-The app posts **Not merged automatically** if the thread was imported from another machine, a done card in the thread lacks a recorded passing check (excluding retracted, replaced and pre-import done cards), or no Check it yourself step could be tried by an agent. It also reports GitHub requirements or merge failures. A held need is resolved only when its own completion is confirmed merged; a later Check for an already merged completion does not create another need. The notice says “The pull request is still open; you can merge it on GitHub” when the outcome is known.
+The app posts **Not merged automatically** if the thread was imported from another machine, a done card in the thread lacks a recorded passing check (excluding retracted, replaced and pre-import done cards), or no Check it yourself step could be tried by an agent. It also reports GitHub requirements or merge failures. A confirmed merge clears held needs tied to that completion. A later Check for that completion does not create another need. The notice says “The pull request is still open; you can merge it on GitHub” when the outcome is known.
 
 Source: `viewer/app/auto-merge.js:18`, `viewer/app/auto-merge.js:19`, `viewer/app/auto-merge.js:37`, `viewer/app/auto-merge.js:38`, `viewer/app/auto-merge.js:39`, `viewer/app/auto-merge.js:43`, `viewer/app/auto-merge.js:108`, `viewer/app/threads.js:861`
 

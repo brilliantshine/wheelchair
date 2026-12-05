@@ -366,7 +366,6 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     if (previousCompletion?.usable && !completions.isMerged(thread, previousCompletion) && !completions.evidence(thread, previousCompletion)?.anyMismatch) {
       thread._completion_pending ||= [];
       if (!thread._completion_pending.some(p => completions.sameSnapshot(p, previousCompletion))) thread._completion_pending.push(previousCompletion);
-      completions.record(thread, previousCompletion, observations || []);
     }
     if (checked.card.kind === 'done' && observations) for (const queued of [...completions.pending(thread)]) completions.record(thread, queued, observations);
     const stored = ['image', 'file'].includes(checked.card.kind) ? { ...checked.card, file: path.basename(checked.card.path) } : checked.card;
