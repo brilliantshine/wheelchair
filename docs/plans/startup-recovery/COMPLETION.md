@@ -12,6 +12,9 @@ verified-by:
   - round: 3
     lane: GPT / gpt-6.2-sol
     checks: integrated build and second remediation
+  - round: 4
+    lane: GPT / gpt-6.2-sol
+    checks: integrated build and third remediation
 ---
 
 # Completion Report — Sign-in instructions for waiting leads
@@ -20,7 +23,7 @@ verified-by:
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| 1. Separate explicit login and tool observations; preserve legacy scheduling inputs | this run | `machine/service.js:2344`, `connectors/common.js:17`, `connectors/codex/machine.js:202`, `connectors/agy/machine.js:351`, `connectors/claude/machine.js:125`, `connectors/kimi/machine.js:110`, `connectors/pi/machine.js:137`, `viewer/app/usage.js:74` | Machine connector, service and usage tests, T1 and T2 reports |
+| 1. Separate explicit login and tool observations; preserve legacy scheduling inputs | this run | `machine/service.js:2344`, `connectors/common.js:17`, `connectors/codex/machine.js:202`, `connectors/agy/machine.js:351`, `connectors/claude/machine.js:125`, `connectors/kimi/machine.js:120`, `connectors/pi/machine.js:137`, `viewer/app/usage.js:74` | Machine connector, service and usage tests, T1 and T2 reports |
 | 1. Completed slot inventory distinguishes absence from unverified present slots | this run | `machine/service.js:2344`, `viewer/app/usage.js:105`, `viewer/app/balancer.js:57` | Service inventory fixtures and production manifest integration test |
 | 1. Diagnose only conclusive sign-out with a ready tool and room after sign-in | this run | `viewer/app/balancer.js:44`, `viewer/app/balancer.js:78` | Sign-in diagnosis, balancer, usage and account-switch tests |
 | 1. Existing waiting, start failure and assistant notice eligibility | pre-existing | `viewer/app/assistant-notices.js:29`, `viewer/app/assistant-notices.js:68`, `viewer/app/sessions.js:406` | Existing assistant and account-switch fixtures |
@@ -111,7 +114,7 @@ The comparison tree `fa073ec815d6dca839bf80b7d9cdac625a4e2d44` reproduced the ph
 
 ## Known gaps / residual risks
 
-Kimi config-dependent evidence is unknown where Python tomllib is unavailable. The existing scheduler fields and machine slot evidence still apply. The one-second validation timeout applies per configuration, so duration can accumulate across many Kimi accounts.
+Kimi config-dependent evidence is unknown where Python tomllib is unavailable. The existing scheduler fields and machine slot evidence still apply. The one-second validation timeout applies per configuration, so duration can accumulate across many Kimi accounts. A synthetic persisted OpenRouter limit can leave incorrect sign-in guidance. The plan records this accepted risk.
 
 ## Remediation rounds
 
@@ -139,3 +142,10 @@ GPT gpt-6.2-sol checked `418e203e7868caa73fed12b83719c02ce4e16319`. The earlier 
 
 - T12 recognizes the installed Antigravity version format and validates SemVer for explicit readiness evidence. Existing placement and launch status fields retain their current interpretation.
 - T13 reuses the capacity rule to close requests after known loss of room. Nine lifecycle and nine diagnosis checks passed, including retention when only other evidence is unknown and recurrence when room returns.
+
+### Attempt 4
+
+GPT gpt-6.2-sol checked `35c9861c2b8fd46ae56d45a355f73356304843cb`. The earlier regression cases passed, and the comparison reproduced the same Chromium phone S4 assertion. Two Kimi credential cases and a Claude named-slot assumption needed correction. One injected-state OpenRouter scenario met the plan's rare-path bar.
+
+- T14 restricts Kimi's file-based sign-in evidence to the supported credential method. The independent rerun passed 47 tests with standard TOML validation and 39 with the optional module unavailable.
+- T15 removes the universal Claude isolation flag because Claude accounts can share credentials. The independent registry check and 17 connector and diagnosis tests passed.
