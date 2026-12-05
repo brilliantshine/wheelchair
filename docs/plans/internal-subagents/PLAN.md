@@ -122,7 +122,7 @@ flowchart LR
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky — Parse Codex and Kimi child evidence | Codex and Kimi connectors, provider fixtures and focused adapter tests | Standard GPT gpt-6.1-terra | wc-0ce570ef60dd-worker-7 | Spec provider commands and focused adapter tests | done |
 | T2 | tricky — Persist and project internal agents | viewer/app JavaScript and API, viewer Node tests | Standard GPT gpt-6.1-terra | wc-0ce570ef60dd-worker-5 | Spec viewer Node commands and focused tests | done |
-| T3 | tricky — Show internal agents and update the guide | viewer/pages, viewer browser tests, docs/guide | Standard GPT gpt-6.1-terra | wc-0ce570ef60dd-worker-8 | Spec browser command and desktop/phone captures | in_progress |
+| T3 | tricky — Show internal agents and update the guide | viewer/pages, viewer browser tests, docs/guide | Standard GPT gpt-6.1-terra | wc-0ce570ef60dd-worker-8 | Spec browser command and desktop/phone captures | done |
 | T4 | Deliver native child evidence from machine | Machine poller, connector contract, Claude hooks, service tests and machine API | Sub-lead GPT gpt-6.2-sol | wc-0ce570ef60dd-sub-lead | Spec machine commands and focused service tests | done |
 
 ## Log
@@ -138,3 +138,5 @@ flowchart LR
 - 2026-12-05 — T4 accepted. Authenticated Claude hook replay, Codex and Kimi service polling, oversized and partial rows, restart, tracking loss and existing machine test commands passed.
 - 2026-12-05 — Choice: T4, machine reader. Persist bounded private byte cursors and inode checks. Use a synchronous local Claude hook acknowledgment to stamp lifecycle events before the next hook and drain the durable spool independently.
 - 2026-12-05 — T3 retry found that phone Back intentionally clears selection and the nav lists managed sessions during a refresh. Integrated the partial branch at 096ac310b and corrected both assertions in the feature worktree. All 16 focused Chromium and Firefox cases passed.
+- 2026-12-05 — T3 accepted (band: self) after the targeted browser run passed in Chromium and Firefox (208 passed, 34 scheduled skips). Captured both mockup states and posted the comparisons.
+- 2026-12-05 — Choice: T3, selection and capture. Keep the phone Back flow, use tree-scoped tile selection and exercise the detail refresh before going back. Use Fit for the desktop picture and the approved scroll position for the phone picture.
