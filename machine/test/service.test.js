@@ -1204,8 +1204,43 @@ test('statusline posts a live reading and preflight accepts an account directory
     assert.equal(hub.calls.map(c => JSON.parse(c.body)).find(e => e.type === 'usage').reading.five_hour.used, 42);
     const dir = path.join(root, '.wheelchair/accounts/test'); await write(path.join(dir, 'auth.json'), '{}');
     const preflight = await api(env, 'POST', '/v1/preflight', { dir: '~/.wheelchair/accounts/test' }, hubHeader);
-    assert.equal(preflight.status, 200); assert.ok((await fs.stat(path.join(dir, '.wheelchair-refresh.lock'))).isFile());
+    assert.equal(preflight.status, 200); assert.deepEqual(preflight.body, { ok: true, status: 0, stdout: 'preflight: no OAuth tokens (API-key auth?); nothing to do\n', stderr: '' }); assert.ok((await fs.stat(path.join(dir, '.wheelchair-refresh.lock'))).isFile());
   } finally { await env.close(); await hub.close(); process.env.HOME = oldHome; }
+});
+test('preflight preserves its wire shape for success, refusal and spawn failure', async () => {
+  const root = await temp(); const fake = await fakeBin(root, readyClaude);
+  const secret = path.join(root, 'secret'); await write(secret, 'correct-secret\n');
+  const script = `
+    const { MachineService } = require('./machine/service.js');
+    const connectors = require('./connectors');
+    const adapter = connectors.machine('codex');
+    const root = process.argv[1];
+    const service = new MachineService({ stateDir: root + '/state', host: '127.0.0.1', port: 0, secretFile: root + '/secret', win: { procRoot: root, etcRoot: root, runRoot: root } });
+    (async () => {
+      await service.listen();
+      const responses = [];
+      for (const mode of ['success', 'refusal', 'spawn']) {
+        adapter.preflightCommand = () => mode === 'spawn'
+          ? { file: root + '/missing-preflight', args: [] }
+          : { file: process.execPath, args: ['-e', mode === 'success' ? "process.stdout.write('passed')" : "process.stderr.write('refused'); process.exit(2)"] };
+        const response = await fetch('http://127.0.0.1:' + service.server.address().port + '/v1/preflight', {
+          method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': 'correct-secret' }, body: JSON.stringify({ dir: '~/.wheelchair/accounts/test' })
+        });
+        responses.push({ status: response.status, body: await response.json() });
+      }
+      console.log('RESULT ' + JSON.stringify(responses));
+      await new Promise(resolve => service.server.close(resolve));
+    })().catch(error => { console.error(error); process.exitCode = 1; });
+  `;
+  const child = spawnSync(process.execPath, ['-e', script, root], { encoding: 'utf8', env: { ...process.env, HOME: root, PATH: `${fake.bin}:${process.env.PATH}`, FAKE_LOG: fake.log, FAKE_PANE: fake.pane }, timeout: 30000 });
+  assert.equal(child.status, 0, child.stderr);
+  const line = child.stdout.split('\n').find(value => value.startsWith('RESULT '));
+  assert.ok(line, child.stdout);
+  const [success, refusal, failure] = JSON.parse(line.slice(7));
+  assert.deepEqual(success, { status: 200, body: { ok: true, status: 0, stdout: 'passed', stderr: '' } });
+  assert.deepEqual(refusal, { status: 409, body: { ok: false, status: 2, stdout: '', stderr: 'refused' } });
+  assert.equal(failure.status, 409);
+  assert.deepEqual(failure.body, { ok: false, status: 127, stdout: '', stderr: `spawnSync ${root}/missing-preflight ENOENT` });
 });
 test('login sessions start, expose state, accept code and stay out of session recovery', async () => {
   const root = await temp(), previous = process.env.HOME; process.env.HOME = root;
