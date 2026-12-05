@@ -1,7 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
-const { collectNeeds } = require('./status.js');
+const { collectNeeds, doneBoundary } = require('./status.js');
 
 const reasons = {
   startup_stuck: 'Session stuck at startup', permission_prompt: 'Permission needed',
@@ -26,9 +26,10 @@ function derive(before, after, enabled, now) {
     if (!enabled || ids.has(id)) return;
     ids.add(id); entries.push({ type: 'notice', id, at: new Date(now).toISOString(), text, thread: after.id, title: after.title || 'Untitled thread', project: after.project || null });
   };
-  if (before && !after.assistant && !after.project_lead && !after.archived && !after.handed_off) {
+  if (before && !after.assistant && !after.project_lead && !after.archived && !after.handed_off && !old.handed_off && !old.handoff_op && !after.handoff_op && !(after.stub && !(after.sessions || []).length)) {
     const priorCards = new Set((old.cards || []).map(c => c.id));
-    for (const card of after.cards || []) if (card.kind === 'done' && card.id && !priorCards.has(card.id) && !card.retracted_at) add(`done:${card.id}`, 'Lead posted Done');
+    const done = !after.package && doneBoundary(after)?.card;
+    if (done?.id && !priorCards.has(done.id)) add(`done:${done.id}`, 'Lead posted Done');
     const previousNeeds = new Set(collectNeeds(old).map(n => n.card_id));
     const newNeeds = collectNeeds(after).filter(n => n.card_id && !previousNeeds.has(n.card_id));
     const unique = newNeeds.filter(n => {
@@ -56,7 +57,7 @@ function derive(before, after, enabled, now) {
       }
       if (session.status === 'failed' && !session.live && (prior?.status !== 'failed' || prior?.live)) add(`failed:${session.name}`, session.unanswered_start ? "Couldn't confirm the lead started" : "Lead couldn't start");
       const paused = session.live && !!session.limited_until && Date.parse(session.limited_until) > now;
-      const wasPaused = prior?.live && !!prior.limited_until && Date.parse(prior.limited_until) > now;
+      const wasPaused = !!prior?.limited_until;
       if (paused && !wasPaused) { episode[session.name] = (episode[session.name] || 0) + 1; add(`pause:${session.name}:${episode[session.name]}`, 'Lead paused at a usage limit'); }
     }
   }

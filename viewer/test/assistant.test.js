@@ -736,3 +736,57 @@ test('settings lock orders admission and concurrent source saves retain both his
   await Promise.all(['one', 'two'].map(id => state.updateThread(id, t => { t.cards.push({ kind: 'done', id: `${id}-on` }); })));
   for (const id of ['one', 'two']) assert.equal((await state.thread(id))._assistant_notices.length, 1);
 });
+
+test('notice boundaries exclude unopened stubs, coordinators and handoff imports', async () => {
+  const { State } = require('../app/state.js');
+  const dir = await require('./helpers/server.js').makeDir('assistant-boundaries-');
+  let now = Date.parse('2026-01-01T00:00:00Z');
+  const state = new State(dir, () => now);
+  await state.init(); await state.saveSettings({ assistant: 'on' });
+  await state.save({ id: 'stub', stub: true, cards: [], sessions: [] });
+  await state.updateThread('stub', t => { t.cards.push({ id: 'stub-need', kind: 'needs', title: 'Old' }); });
+  assert.deepEqual((await state.thread('stub'))._assistant_notices, []);
+  await state.updateThread('stub', t => { t.sessions.push({ name: 'lead', role: 'lead', live: true }); t.cards.push({ id: 'opened', kind: 'needs', title: 'Opened' }); });
+  assert.deepEqual((await state.thread('stub'))._assistant_notices.map(n => n.text), ['Opened']);
+  await state.save({ id: 'coordinator', package: {}, cards: [], sessions: [] });
+  await state.updateThread('coordinator', t => { t.cards.push({ id: 'coord-done', kind: 'done' }, { id: 'roadmap', kind: 'question', title: 'Roadmap' }); });
+  assert.deepEqual((await state.thread('coordinator'))._assistant_notices.map(n => n.text), ['Roadmap']);
+  await state.save({ id: 'member', package_of: 'coordinator', cards: [], sessions: [] });
+  await state.updateThread('member', t => { t.cards.push({ id: 'done', kind: 'done', pr_url: 'https://example.com/pr' }); });
+  await state.updateThread('member', t => { t.merge_noticed_url = 'https://example.com/pr'; t.cards.push({ id: 'merged', kind: 'merged' }); });
+  assert.deepEqual((await state.thread('member'))._assistant_notices.map(n => n.text), ['Lead posted Done']);
+  await state.save({ id: 'import', imported: { stage: 'done', at: '2026-01-01T00:00:00Z' }, cards: [{ id: 'old', kind: 'done', at: '2025-01-01T00:00:00Z' }], sessions: [] });
+  await state.updateThread('import', t => { t.cards.push({ id: 'stale', kind: 'done', at: '2025-12-01T00:00:00Z' }); });
+  await state.updateThread('import', t => { t.cards.push({ id: 'new', kind: 'done', at: '2026-01-02T00:00:00Z' }); });
+  await state.updateThread('import', t => { t.handoff_op = { kind: 'advance' }; });
+  await state.updateThread('import', t => { t.cards.push({ id: 'imported', kind: 'done', at: '2026-01-03T00:00:00Z' }); t.sessions.push({ name: 'imported-lead', role: 'lead', status: 'waiting' }); });
+  await state.updateThread('import', t => { delete t.handoff_op; });
+  assert.deepEqual((await state.thread('import'))._assistant_notices.map(n => n.text), ['Lead posted Done']);
+  await state.updateThread('member', t => { t.sessions.push({ name: 'pause', role: 'lead', live: true, limited_until: '2026-01-02' }); });
+  now = Date.parse('2026-01-03T00:00:00Z');
+  await state.updateThread('member', t => { t.sessions[0].limited_until = '2026-01-04'; });
+  await state.updateThread('member', t => { delete t.sessions[0].limited_until; });
+  await state.updateThread('member', t => { t.sessions[0].limited_until = '2026-01-05'; });
+  assert.equal((await state.thread('member'))._assistant_notices.filter(n => n.text.includes('usage limit')).length, 2);
+});
+
+test('assistant chat retains notices across hub restart while busy or stopped', async () => {
+  const c = await setup();
+  try {
+    const source = await thread(c);
+    await api(c, '/settings/preferences', { method: 'PUT', body: { assistant: 'on' } });
+    const assistant = (await api(c, '/assistant')).body.thread;
+    const { State } = require('../app/state.js');
+    const state = new State(c.state);
+    await state.updateThread(assistant, t => { t.sessions[0].live = true; t.sessions[0].turn_ended = false; });
+    await state.updateThread(source.id, t => { t.cards.push({ id: 'busy', kind: 'done' }); });
+    let chat = (await api(c, `/threads/${assistant}/chat`)).body;
+    assert.equal(chat.items.filter(i => i.type === 'notice').length, 1);
+    await state.updateThread(assistant, t => { t.sessions[0].live = false; t.sessions[0].status = 'stopped'; });
+    await state.updateThread(source.id, t => { t.cards.push({ id: 'stopped', kind: 'done' }); });
+    await c.server.stop();
+    c.server = await require('./helpers/server.js').startServer({ stateDir: c.state, env: { WHEELCHAIR_MODELS: c.models, WHEELCHAIR_MODELS_CACHE: c.modelsCache } });
+    chat = (await api(c, `/threads/${assistant}/chat`)).body;
+    assert.equal(chat.items.filter(i => i.type === 'notice').length, 2);
+  } finally { await close(c); }
+});
