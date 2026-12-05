@@ -80,6 +80,7 @@ Empty. W1 settled in D6.
 | D58 | Retain a completed real-hook marker after removing its spool file and recheck the process instance at acceptance. | A late raw copy cannot reapply the hook, and an old request cannot become valid merely by waiting for the hub lock. | review-round-17 |
 | D59 | Keep optional recovery proposals off the ordered event spool and bound the reverse check. | Failure to verify a proposal cannot block real hooks and permission events. | review-round-18 |
 | D60 | Disarm inference when its real hook starts, and preserve that hook's usage evidence during preparation. | The normal completion should win a race it started first and still report its limit after interrupted preparation. | review-round-18 |
+| D61 | Continue reviewing live ordinary-chat recovery. | Collin chose Keep going after the next budget pause. | user |
 
 ## Spec
 
@@ -403,6 +404,15 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 | Mechanics | major | A real hook can start before the proposal and still race it during step preparation. | upheld | Disarm the matching candidate before machine-side changes, under session serialization. |
 | Mechanics | major | A real-winner preparation restart can lose its Codex reading after advancing the cursor. | upheld | Persist the reading and cursor together and test restart before spool creation. |
 
+### Round 19 — 2026-12-05
+
+**Lanes:** to be recorded from the start receipts.
+
+**Changed since Round 18:** Send optional recovery proposals separately from the ordinary event spool with a bounded reverse check. Let a real hook disarm an unproposed recovery before preparation. Preserve its matched limit reading with its cursor during real-winner preparation. The user kept the live-only scope.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
@@ -429,3 +439,4 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 - 2026-12-05 The live-only plan reached its review budget. All Round 15 changes are incorporated. Wait for the user's choice before further review.
 - 2026-12-05 Collin chose Keep going. Review budget reset for the live-only scope.
 - 2026-12-05 Review reached its budget since the last Keep going. Round 18 fixes are incorporated. Wait for the next choice before reviewing again.
+- 2026-12-05 Collin chose Keep going again. Review budget reset.
