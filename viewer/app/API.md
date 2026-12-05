@@ -202,6 +202,8 @@ Artifact cards use `kind: "artifact"` and an `artifact` basename in the plan's `
 machine and returns `201 {path}`. A lead waiting for room or starting counts as live: the hub passes `vouched=1`, so the machine does not judge the lead itself. An unopened stub also accepts uploads. It returns 409 for an archived thread or when neither a live lead nor an unopened stub is present,
 and 413 for a missing or excessive Content-Length. `GET /threads/:id/files/:file` streams a
 machine file whose name matches `[0-9]+-[A-Za-z0-9._-]+` and preserves its content headers.
+Successful image previews in open, ordinary threads can be cached for five minutes in the
+signed-in browser, keyed by its cookie. Direct file opens and downloads use `no-store`.
 `GET /threads/:id/artifact?file=...json[&dir=artifacts|graphs]` reads an archived artifact as JSON; `GET /threads/:id/artifact-html?file=...html[&dir=artifacts|graphs]` reads archived HTML with the static sandbox CSP. The optional `dir` selects exactly one plan directory and defaults to `graphs` for legacy bookmarks; other values return 404. `GET /threads/:id/graph` and `GET /threads/:id/diagram-html` are compatible aliases and also accept `dir`.
 Outside the API prefix, `GET /wheelchair/artifact-form?path=<absolute>` reads unchanged JSON (up to 2 MiB) and `GET /wheelchair/artifact-html?path=<absolute>` serves static HTML with the same CSP. Both require a file directly inside a registered plan's `artifacts/` or legacy `graphs/` directory. `/wheelchair/diagram-form` and `/wheelchair/diagram-html` remain compatible aliases.
 Archive leaves the thread open with a system needs card if the machine reports that upload
