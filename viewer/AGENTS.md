@@ -18,6 +18,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/multi-repo.js` | Shared multi-repo identities, validation and primary-repo helpers. |
 | `app/state.js` | Hub-state paths, atomic JSON writes, per-file transaction queues, and thread persistence. `allThreads()` and `threadSnapshot(id)` serve shared, deep-frozen records from a stat-checked cache; code that mutates or saves reads with `thread(id)` (or clones the one record). |
 | `app/machine-client.js` | The authenticated client for machine-service routes, including JSON status and body pass-through. |
+| `app/completion-merges.js` | Completion snapshots and attribution of merge evidence. |
 | `app/status.js` | Canonical thread status, action needs, working state and finished boundaries. |
 | `app/cards.js`, `card.js` | Hub card handling, including hidden `resolve` and `retract` cards, and the agent-side card validator/CLI. |
 | `app/peer-log.js` | Peer message limits, log retention and held-queue cleanup. |

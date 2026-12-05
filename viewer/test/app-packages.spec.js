@@ -1,5 +1,6 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
+const { canonical, record } = require('../app/completion-merges');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 const fs = require('node:fs/promises');
 let ctx;
@@ -190,4 +191,65 @@ test('member chip waits for coordinator summary before deciding ownership', asyn
   await expect(chip).toHaveJSProperty('tagName', 'SPAN');
   release();
   await expect(chip).toHaveJSProperty('tagName', 'A');
+});
+
+test('local package rows prefer newer canonical verification over a previous merge', async ({ page }) => {
+  const parent = await ctx.make({ title: 'Verification package' });
+  const checking = await ctx.make({ title: 'Checking part' });
+  const clean = await ctx.make({ title: 'Verified part' });
+  const archived = await ctx.make({ title: 'Merged archived part' });
+  const away = await ctx.make({ title: 'Merged remote part' });
+  for (const [index, member] of [checking, clean, archived, away].entries()) {
+    const pr_url = `https://github.com/o/r/pull/${index + 1}`;
+    const head = 'a'.repeat(40);
+    await ctx.patch(member.id, t => {
+      t.package_of = parent.id;
+      t.package_item = ['a', 'b', 'c', 'd'][index];
+      if (member.id === archived.id) t.archived = true;
+      if (member.id === away.id) t.handed_off = { at: '2026-01-01T00:03:00Z' };
+      t.cards.push({ id: 'done', kind: 'done', pr_url, head, at: '2026-01-01T00:00:00Z' });
+      record(t, canonical(t), [{ pr_url, state: 'MERGED', head }]);
+      t.merge_noticed_url = pr_url;
+      const progress = { id: 'progress', kind: 'progress', stage: 'verify', phase: 'clean', at: '2026-01-01T00:01:00Z' };
+      t.cards.push(progress);
+      t.pinned.progress = progress;
+      if (member.id === checking.id) {
+        t.cards.push({ id: 'post-verify', kind: 'post_verify', state: 'running', at: '2026-01-01T00:02:00Z' });
+      }
+    });
+  }
+  await ctx.patch(parent.id, t => { t.package = { items: [
+    { id:'a', title:'Checking part', needs:[], thread:checking.id },
+    { id:'b', title:'Verified part', needs:[], thread:clean.id },
+    { id:'c', title:'Merged archived part', needs:[], thread:archived.id },
+    { id:'d', title:'Merged remote part', needs:[], thread:away.id, merged_url:'https://github.com/o/r/pull/4' },
+  ] }; });
+  await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/threads`);
+  await expect(page.locator('.package-group .package-count')).toHaveText('4 of 4 done');
+  await expect(page.locator('.package-member').filter({hasText:'Checking part'}).locator('.sub')).toHaveText('Verifying');
+  await expect(page.locator('.package-member').filter({hasText:'Verified part'}).locator('.sub')).toHaveText('Verified');
+  await expect(page.locator('.package-member').filter({hasText:'Merged archived part'}).locator('.sub')).toHaveText('Merged');
+  await expect(page.locator('.package-member').filter({hasText:'Merged remote part'}).locator('.sub')).toHaveText('Merged');
+  if (process.env.WC_SCREENS_DIR) await page.screenshot({path:`${process.env.WC_SCREENS_DIR}/newer-verification.png`});
+});
+
+test('a plan stage without a Done boundary preserves a package merge marker', async ({ page }) => {
+  const parent = await ctx.make({ title: 'Plan package' });
+  const building = await ctx.make({ title: 'Building part' });
+  const verifying = await ctx.make({ title: 'Verifying part' });
+  for (const [index, member] of [building, verifying].entries()) {
+    await ctx.patch(member.id, t => {
+      t.package_of = parent.id;
+      t.package_item = ['a', 'b'][index];
+      t.merge_noticed_url = `https://github.com/o/r/pull/${index + 1}`;
+      t.slug = `plan-${member.id}`;
+      t.last_status = index === 0 ? 'building' : 'verifying';
+    });
+  }
+  await ctx.patch(parent.id, t => { t.package = { items: [
+    { id:'a', title:'Building part', needs:[], thread:building.id },
+    { id:'b', title:'Verifying part', needs:[], thread:verifying.id },
+  ] }; });
+  await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/threads`);
+  await expect(page.locator('.package-member .sub')).toHaveText(['Merged', 'Merged']);
 });
