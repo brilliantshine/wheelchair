@@ -408,6 +408,8 @@ Both reviewers reported no findings.
 | T2 | tricky — Connect periodic probes and both placement paths | `viewer/app/{usage-poll,hub,sessions,balancer}.js`, `viewer/AGENTS.md`, `viewer/test/{app-balancer,app-switch,app-hub,char-hub-dispatch}.test.js` | Standard / gpt-6.1-terra (high) | wc-fcd4be3c51e4-worker-9 | S4 Node command and focused placement fixture | done |
 | T3 | tricky — Show forecast and weekly usage in Settings and guide | Settings page and two specs, agent models and Settings guides and index | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-8 | Spec browser command | in_progress |
 
+| T4 | Preserve a known retry floor when another window has an unknown refill | `viewer/app/balancer.js`, `viewer/test/app-balancer.test.js` | Light | — | `node --test viewer/test/app-balancer.test.js` | pending |
+
 ## Log
 
 - Ready check passed on the hub machine. The service version matched the hub checkout and Codex preflight passed.
@@ -426,3 +428,4 @@ Both reviewers reported no findings.
 - 2026-12-05 — Choice: T2, app-hub.test.js: Stub the event handler and thread-lock callback to pin the receipt timestamp.
 - 2026-12-05 — Choice: T2, app-balancer.test.js and app-switch.test.js: Use a 30% reserve and evenly spaced historical observations, assert the forecast premise, and give the switch control the same initial provider hold.
 - 2026-12-05 — T2 accepted (band: self): 275 tests passed in both scratch integrations with T1 in the checkout that the nested Git fixture clones. The passing placement case uses the same hard limit in the forecast and no-evidence scenarios.
+- 2026-12-05 — During integration, found that the legacy unknown-reset fallback masked the known retry time when the new reset-less weekly reading and a known account hold both blocked placement. Added T4 for S1’s later-active-expiry rule.
