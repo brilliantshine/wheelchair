@@ -29,4 +29,5 @@ A startup notice can tell you a lead is waiting without telling you where to sig
 ## Constraints
 
 - Sign-in instructions require evidence that the account needs sign-in.
+- For Kimi, only confirmed absence of the configured managed account slot can establish sign-out. Existing Kimi setups keep the ordinary wait when credential evidence is unknown.
 - The recovery applies to an accepted lead start that is still waiting.
