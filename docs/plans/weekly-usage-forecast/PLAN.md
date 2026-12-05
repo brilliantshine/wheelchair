@@ -247,7 +247,7 @@ Update affected fixtures to use timestamped weekly history. Cover a five-hour bu
 
 ### Round 10 — 2026-12-05
 
-**Lanes:** Starting.
+**Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol), cross-family: no.
 
 **Changed since the last round:** Remove automatic switch retries following Collin's decision to split them off. Keep the corrected forecast for the existing immediate switch. Require recent increases spread over time, retain timestamped observations from Codex turns, and guard against out-of-order cross-machine replay.
 
