@@ -66,7 +66,7 @@ Source: `machine/lib/project-mcp.js:9`, `protocol/tools.md:127`, `connectors/kim
 
 Put a tool's API key in the key settings for its machine. Set a project tool's secret key under Projects, the project's Settings tab, Tools, **Keys on this machine**. A shared tool is offered to other projects from a selected shared tools project; set its key under Settings, Shared tools, **Shared keys on this machine**. Each machine has its own keys; a folder tool declares the key names it needs, and a tool missing a key is not offered. Do not put secrets in committed tool files. See the [key details](../../protocol/tools.md#keys).
 
-Source: `viewer/pages/projects.html:49`, `viewer/pages/project-tools.js:1157`, `viewer/pages/settings.js:3454`, `protocol/tools.md:101`, `protocol/tools.md:72`, `protocol/tools.md:89`, `protocol/tools.md:93`, `protocol/tools.md:95`
+Source: `viewer/pages/projects.html:49`, `viewer/pages/project-tools.js:1157`, `viewer/pages/settings.js:3467`, `protocol/tools.md:101`, `protocol/tools.md:72`, `protocol/tools.md:89`, `protocol/tools.md:93`, `protocol/tools.md:95`
 
 ### Can I share tools across projects?
 
