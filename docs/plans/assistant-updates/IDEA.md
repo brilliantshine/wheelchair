@@ -23,7 +23,7 @@ Collin has to ask the assistant or check the thread list to find out what change
 
 ## Not doing
 
-The **Pull request merge notices** follow-up covers a separate update when a pull request merges. The **Package completion notices** follow-up covers when a whole package is finished. This plan covers updates from member threads and requests from the package coordinator. The existing personal assistant UI and action fixes are covered by their own follow-up. Updates to other communication channels are outside this plan.
+The **Pull request merge notices** follow-up covers a separate update when a pull request merges. The **Package completion notices** follow-up covers when a whole package is finished. This plan covers updates from member threads and requests from the package coordinator. The **Waiting lead startup recovery** follow-up covers more specific sign-in instructions and changes to automatic retries. The existing personal assistant UI and action fixes are covered by their own follow-up. Updates to other communication channels are outside this plan.
 
 ## Constraints
 
