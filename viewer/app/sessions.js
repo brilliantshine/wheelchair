@@ -219,7 +219,7 @@ function refreshProjectTools(thread) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, ...value } = session;
   if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation');
   return value;
 }
@@ -794,6 +794,13 @@ async function event(hub, payload) {
     return { ok: true, duplicate: true };
   }
   const target = session(thread, payload.session);
+  if (payload.type === 'internal_agent') {
+    // Invalid, stale and duplicate evidence is accepted and ignored so delivery never wedges.
+    require('./internal-agents.js').ingest(target, payload);
+    if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
+    await hub.save(thread);
+    return { ok: true };
+  }
   if (payload.type === 'step' || payload.type === 'context') {
     await activityEvent(hub, thread, target, payload);
     if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
@@ -1060,6 +1067,7 @@ async function stopManagedSession(hub, thread, target) {
   target.ended_at = new Date().toISOString();
   endTurn(target, target.ended_at);
   target.live = false;
+  if (target.internal_agents?.length) require('./internal-agents.js').markRecovered(target, target.ended_at);
   target.status = 'stopped';
   target.compacting = false;
   delete target.compacting_since;
@@ -1148,6 +1156,7 @@ async function pollDead(hub) {
         for (const target of thread.sessions) {
           const remote = listed.find((item) => item.name === target.name);
           for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (remote?.[key] && remote[key] !== target[key]) { target[key] = remote[key]; changed = true; }
+          if (remote?.recovered === true && target.live && target.internal_agents?.length && require('./internal-agents.js').markRecovered(target)) changed = true;
         }
         if (!missing(thread, early).length) {
           if (changed) await hub.save(thread);
@@ -1171,6 +1180,7 @@ async function pollDead(hub) {
           target.ended_at = new Date().toISOString();
           endTurn(target, target.ended_at);
           target.live = false;
+          if (target.internal_agents?.length) require('./internal-agents.js').markRecovered(target, target.ended_at);
           target.status = 'ended';
           refreshProjectTools(thread);
           delete target.switching;
