@@ -30,6 +30,17 @@ test('Codex source binds direct spawned children and replays their runs', () => 
   assert.equal(source.evidence({ type: 'event_msg', timestamp: 'bad', payload: { type: 'task_started', turn_id: 'x' } }, child), null);
 });
 
+test('Codex prunes invalid and old date directories with a one-day allowance', () => {
+  const source = codex.internalAgentSource({ codex_thread_id: 'parent', created_at: '2026-03-01T12:00:00Z' });
+  for (const parts of [['2026'], ['2026', '02'], ['2026', '02', '28'], ['2026', '03', '01'], ['2027']]) assert.equal(source.descend(parts), true, JSON.stringify(parts));
+  for (const parts of [[], ['2025'], ['2026', '01'], ['2026', '02', '27'], ['2026', '02', '30'], ['2026', '13'], ['abc'], ['2026', '03', '01', 'x']]) assert.equal(source.descend(parts), false, JSON.stringify(parts));
+  for (const created_at of [undefined, 'invalid']) {
+    const unbounded = codex.internalAgentSource({ codex_thread_id: 'parent', created_at });
+    assert.equal(unbounded.descend(['2020', '02', '29']), true);
+    assert.equal(unbounded.descend(['2021', '02', '29']), false);
+  }
+});
+
 test('Kimi source anchors its bound main wire and accepts compatible child lifecycle', () => {
   const session = { account_dir: '/account', source_transcript: '/account/sessions/work/session/agents/main/wire.jsonl', kimi_session_id: 'session', kimi_log_id: { dev: 1, ino: 2 } };
   assert.equal(kimi.internalAgentSource({ ...session, source_transcript: '/elsewhere/wire.jsonl' }), null);

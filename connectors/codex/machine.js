@@ -107,9 +107,24 @@ function internalAgentSource(session) {
   const scope = path.resolve(session.account_dir || usual());
   const root = path.join(scope, 'sessions');
   const candidate = parts => Array.isArray(parts) && parts.length === 4 && /^\d{4}$/.test(parts[0]) && /^\d{2}$/.test(parts[1]) && /^\d{2}$/.test(parts[2]) && /^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-[A-Za-z0-9_-]+\.jsonl$/.test(parts[3]);
+  const created = typeof session.created_at === 'string' ? Date.parse(session.created_at) : NaN;
+  const cutoffDate = Number.isFinite(created) ? new Date(created - 86400000) : null;
+  const cutoff = cutoffDate && Number.isFinite(cutoffDate.getTime()) ? cutoffDate.toISOString().slice(0, 10) : null;
+  const descend = parts => {
+    if (!Array.isArray(parts) || parts.length < 1 || parts.length > 3 || !/^\d{4}$/.test(parts[0])) return false;
+    if (parts.length >= 2 && (!/^\d{2}$/.test(parts[1]) || +parts[1] < 1 || +parts[1] > 12)) return false;
+    if (parts.length === 3) {
+      if (!/^\d{2}$/.test(parts[2])) return false;
+      const date = `${parts[0]}-${parts[1]}-${parts[2]}`;
+      const parsed = new Date(`${date}T00:00:00Z`);
+      if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return false;
+    }
+    const prefix = parts.join('-');
+    return !cutoff || prefix >= cutoff.slice(0, prefix.length);
+  };
   const iso = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
   return {
-    root, scope, key: session.codex_thread_id, depth: 4, candidate,
+    root, scope, key: session.codex_thread_id, depth: 4, candidate, descend,
     identify(row, parts) {
       if (!candidate(parts) || row?.type !== 'session_meta') return null;
       const meta = row.payload, spawn = meta?.source?.subagent?.thread_spawn;
