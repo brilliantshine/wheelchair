@@ -91,6 +91,7 @@ async function discoverExisting(hub, query, value, registry, threads) {
   if (eligibility(thread, value, canonical, hub.removingProjects)) return { status: 'unavailable' };
   if (!live.length) return { status: 'unavailable' };
   const session = live[0].session;
+  if (session.status === 'starting' && !Object.hasOwn(session, 'consultation_supported') && !session.worktree) return { status: 'unavailable' };
   if (!session.consultation_supported) return { status: 'restart_required' };
   return { status: 'available', thread: thread.id, session: session.name, canonical };
 }

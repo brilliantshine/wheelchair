@@ -66,6 +66,50 @@ test('assistant lifecycle, visibility, refusals and fresh context', async () => 
   } finally { await close(c); }
 });
 
+test('consultation startup distinguishes a reservation from a launched lead', async (t) => {
+  const { Hub } = require('../app/hub.js');
+  const sessions = require('../app/sessions.js');
+  const settings = require('../app/settings.js');
+  const projectLead = require('../app/project-lead.js');
+  const { makeDir } = require('./helpers/server.js');
+  const c = await setup(); t.after(() => close(c));
+  const hub = new Hub({ stateDir: await makeDir('consult-start-') }); await hub.state.init();
+  await fs.copyFile(path.join(c.state, 'machines.json'), path.join(hub.stateDir, 'machines.json'));
+  await settings.update(hub, value => { value.project_leads = 'on'; });
+  const record = { id: 'consult-start', project_lead: true, project: '/tmp/project', machine: 'hub', sessions: [
+    { name: 'old-lead', role: 'lead', live: true, status: 'ready', worktree: '/old', consultation_supported: true, created_at: '2020' },
+  ], cards: [], queues: {}, sent: [] };
+  await hub.save(record);
+  let release, entered;
+  const gate = new Promise(resolve => { release = resolve; });
+  const machineEntered = new Promise(resolve => { entered = resolve; });
+  const call = hub.call.bind(hub);
+  hub.call = async (machine, route, method, body, ...rest) => {
+    if (route === '/v1/sessions' && method === 'POST') {
+      entered(); await gate;
+      return { ...(await call(machine, route, method, body, ...rest)), status: 'starting', project_lead_consultation: true };
+    }
+    return call(machine, route, method, body, ...rest);
+  };
+  const starting = sessions.startSession(hub, record, { role: 'lead', brief: '', tier: 'top' });
+  const discover = async () => projectLead.discoverExisting(hub, { machine: 'hub', project: '/tmp/project' }, await settings.load(hub), await hub.machines(), [await hub.thread(record.id)]);
+  try {
+    await Promise.race([machineEntered, new Promise((_, reject) => setTimeout(() => reject(new Error('machine start did not begin')), 5000))]);
+    const reserved = (await hub.thread(record.id)).sessions.at(-1);
+    assert.equal(reserved.status, 'starting');
+    assert.equal(Object.hasOwn(reserved, 'consultation_supported'), false);
+    assert.deepEqual(await discover(), { status: 'unavailable' });
+  } finally { release(); await starting; }
+  assert.equal((await discover()).session, record.sessions.at(-1).name);
+  const launched = await hub.thread(record.id);
+  launched.sessions.at(-1).consultation_supported = false;
+  await hub.save(launched);
+  assert.deepEqual(await discover(), { status: 'restart_required' });
+  delete launched.sessions.at(-1).consultation_supported;
+  await hub.save(launched);
+  assert.deepEqual(await discover(), { status: 'restart_required' });
+});
+
 test('account switching sends assistant identity without a project', async () => {
   const { Hub } = require('../app/hub.js');
   const settings = require('../app/settings.js');
