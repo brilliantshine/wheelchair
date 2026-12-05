@@ -44,9 +44,9 @@ function keyFor(session, id) {
   return 'ia_' + crypto.createHash('sha256').update(`${session.name}\u0000${id}`).digest('hex').slice(0, 20);
 }
 
-function trim(list) {
+function trim(session, list) {
   const newest = (a, b) => b.at.localeCompare(a.at) || a.key.localeCompare(b.key);
-  const working = e => e.state === 'working' && !e.untracked_at;
+  const working = entry => statusOf(session, entry) === 'working';
   const keep = [...list.filter(working).sort(newest).slice(0, WORKING_LIMIT), ...list.filter(e => !working(e)).sort(newest).slice(0, IDLE_LIMIT)];
   const kept = new Set(keep);
   return list.filter(e => kept.has(e));
@@ -62,7 +62,7 @@ function apply(session, event, { confirmedLoss = false } = {}) {
       if (entry.state !== 'working' || entry.untracked_at || (!confirmedLoss && event.at < entry.at)) continue;
       entry.untracked_at = event.at; changed = true;
     }
-    if (changed) session.internal_agents = trim(list);
+    if (changed) session.internal_agents = trim(session, list);
     return changed;
   }
   const entry = list.find(e => e.id === event.child_id);
@@ -77,7 +77,7 @@ function apply(session, event, { confirmedLoss = false } = {}) {
   }
   if (!entry) {
     list.push({ id: event.child_id, key: keyFor(session, event.child_id), ...(event.label ? { label: event.label } : {}), started_at: event.at, at: event.at, state: event.state, ...(event.run_id ? { run_id: event.run_id } : {}) });
-    session.internal_agents = trim(list);
+    session.internal_agents = trim(session, list);
     const pending = session.internal_agent_pending || [];
     const stop = pending.find(e => e.child_id === event.child_id);
     if (event.state === 'working' && !event.run_id && stop && stop.at >= event.at) {
@@ -86,17 +86,19 @@ function apply(session, event, { confirmedLoss = false } = {}) {
     }
     return true;
   }
-  let changed = false;
   const differentRun = Boolean(event.run_id && entry.run_id && event.run_id !== entry.run_id);
   const originalAt = entry.at;
-  if (event.label && !entry.label) { entry.label = event.label; changed = true; }
-  // Rediscovered existence never overwrites a tracked run.
+  // Existence evidence can refresh an unknown child without overwriting a tracked run.
   if (event.state === 'unknown') {
-    if (changed) session.internal_agents = trim(list);
-    return changed;
+    if (entry.state !== 'unknown' || event.at < entry.at) return false;
+    if (event.at === entry.at && (!event.label || event.label === entry.label)) return false;
+    entry.at = event.at;
+    if (event.label) entry.label = event.label;
+    if (event.run_id) entry.run_id = event.run_id;
+    session.internal_agents = trim(session, list);
+    return true;
   }
-  const labelOnly = changed;
-  changed = false;
+  let changed = false;
   const settle = () => {
     entry.state = event.state; entry.at = event.at;
     if (event.run_id) entry.run_id = event.run_id;
@@ -105,7 +107,11 @@ function apply(session, event, { confirmedLoss = false } = {}) {
   if (differentRun) {
     // A later run replaces the record; an older run's evidence is stale.
     if (event.at > entry.at) { settle(); changed = true; }
-  } else if (entry.state === 'unknown') { settle(); changed = true; }
+  } else if (entry.state === 'unknown') {
+    settle();
+    if (originalAt > entry.at) entry.at = originalAt;
+    changed = true;
+  }
   else if (event.state === 'finished') {
     if (entry.state === 'working') {
       // Same run: a terminal beats a start at the same time. Without a run id, an earlier
@@ -117,8 +123,8 @@ function apply(session, event, { confirmedLoss = false } = {}) {
     if (event.at > entry.at && !(event.run_id && entry.run_id && event.run_id === entry.run_id)) { settle(); changed = true; }
   } else if (event.at > entry.at) { entry.at = event.at; if (event.run_id) entry.run_id = event.run_id; changed = true; }
   if (changed && event.at >= originalAt && event.label && entry.label !== event.label) entry.label = event.label;
-  if (changed || labelOnly) session.internal_agents = trim(list);
-  return changed || labelOnly;
+  if (changed) session.internal_agents = trim(session, list);
+  return changed;
 }
 
 // Machine event entry point. Invalid payloads are a successful no-op.

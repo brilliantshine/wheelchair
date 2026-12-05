@@ -140,7 +140,9 @@ async function readCandidate(source, root, parts, saved, watcher, emit) {
       if (lifecycle) {
         const { child_id, label } = entry.child;
         await emit({ child_id, ...(label ? { label } : {}), ...lifecycle });
-        entry = { ...entry, lost: false, seen: lifecycle.at, state: lifecycle.state };
+        if (lifecycle.state !== 'unknown' || entry.state === 'unknown') {
+          entry = { ...entry, lost: false, seen: lifecycle.at, state: lifecycle.state };
+        }
       }
     }
     discard = false;

@@ -75,6 +75,31 @@ test('stale tracking loss and source labels cannot overwrite newer evidence', ()
   assert.equal(internal.nodes(s)[0].status, 'finished');
   assert.equal(send({ child_id: 'c', run_id: 'new', state: 'working', at: at(20), label: 'Delayed' }), false);
   assert.equal(internal.nodes(s)[0].title, 'Current');
+  put(s, 'generic', 'working', 20, 'new');
+  assert.equal(send({ child_id: 'generic', run_id: 'old', state: 'finished', at: at(19), label: 'Old run' }), false);
+  assert.equal(internal.nodes(s)[1].title, 'Subagent');
+});
+
+test('late child activity for a stopped parent stays within nonworking retention', () => {
+  const parent = { name: 'stopped', live: false };
+  for (let i = 0; i < 30; i++) put(parent, `old-${i}`, 'finished', i, 'run');
+  put(parent, 'delayed', 'working', 50, 'late-run');
+  const nodes = internal.nodes(parent);
+  assert.equal(nodes.length, 30);
+  assert.equal(nodes.filter(child => child.status === 'finished').length, 29);
+  assert.equal(nodes.at(-1).status, 'unknown');
+});
+
+test('unknown Kimi ending establishes existence and preserves a reported start or finish', () => {
+  const parent = { name: 'kimi', live: true };
+  put(parent, 'child', 'unknown', 5, 'run');
+  assert.equal(internal.nodes(parent)[0].status, 'unknown');
+  put(parent, 'child', 'working', 4, 'run');
+  put(parent, 'child', 'unknown', 6, 'run');
+  assert.equal(internal.nodes(parent)[0].status, 'working');
+  put(parent, 'child', 'finished', 7, 'run');
+  put(parent, 'child', 'unknown', 8, 'run');
+  assert.equal(internal.nodes(parent)[0].status, 'finished');
 });
 
 test('authenticated machine requests serialize child evidence and expose only the Agents projection', async t => {

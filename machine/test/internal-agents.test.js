@@ -140,13 +140,14 @@ test('Kimi polls its compatible bound sibling wires and reports anchor loss duri
   const log = (id, child, content) => file(path.join(root, 'sessions/work', id, 'agents', child, 'wire.jsonl'), rows(content));
   const own = log('own', 'main', [header, { type: 'turn.prompt', origin: { kind: 'user' }, input: [{ type: 'text', text: '[wc:role] Role: lead\nSession: ' + parent.name }] }]);
   const child = log('own', start.agentId, [header, start]);
+  log('own', 'uncertain', [header, { ...finish, agentId: 'uncertain', reason: 'unknown' }]);
   log('own', 'wrong-id', [header, start, finish]);
   log('own', 'bad-version', [{ ...header, protocol_version: '2.0' }, { ...start, agentId: 'bad-version' }]);
   log('other', start.agentId, [header, start, finish]);
   await service.bindTranscript(parent);
   assert.equal(parent.source_transcript, own);
   await service.pollInternalAgents();
-  verify(takeEvents(root), [[start.agentId, 'working', '0']]);
+  verify(takeEvents(root), [[start.agentId, 'working', '0'], ['uncertain', 'unknown', '0']]);
 
   fs.renameSync(own, own + '.saved');
   await service.pollInternalAgents();
@@ -156,7 +157,7 @@ test('Kimi polls its compatible bound sibling wires and reports anchor loss duri
   fs.renameSync(own + '.saved', own);
   fs.appendFileSync(child, rows([{ ...finish, reason: 'unknown' }, finish]));
   await service.pollInternalAgents();
-  verify(takeEvents(root), [[start.agentId, 'finished', '0']]);
+  verify(takeEvents(root), [[start.agentId, 'unknown', '0'], [start.agentId, 'finished', '0']]);
 });
 
 test('a chunk boundary inside an oversized rollout row never makes its suffix an event', async () => {

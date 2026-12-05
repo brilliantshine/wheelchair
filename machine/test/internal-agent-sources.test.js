@@ -61,6 +61,7 @@ test('Kimi source anchors its bound main wire and accepts compatible child lifec
   assert.equal(source.evidence({ ...rows[1], agentId:'other' }, child), null);
   assert.equal(source.evidence({ ...rows[1], origin:{ kind:'agent', name:'other' } }, child).state, 'working');
   assert.equal(source.evidence({ ...rows[1], origin: undefined }, child).state, 'working');
-  assert.equal(source.evidence({ ...rows[2], reason:'unknown' }, child), null);
+  assert.deepEqual(source.evidence({ ...rows[2], reason:'unknown' }, child),
+    { state:'unknown', at:'2026-01-01T00:00:02.000Z', run_id:'0' });
   assert.equal(source.evidence({ ...rows[2], reason:'failed' }, child).state, 'finished');
 });

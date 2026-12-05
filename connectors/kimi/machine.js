@@ -133,7 +133,7 @@ function internalAgentSource(session) {
       const date = new Date(row.time); if (!Number.isFinite(date.getTime())) return null;
       let state;
       if (row.type === 'turn.prompt') state = 'working';
-      else if (row.type === 'turn.ended' && ['completed', 'cancelled', 'failed'].includes(row.reason)) state = 'finished';
+      else if (row.type === 'turn.ended') state = ['completed', 'cancelled', 'failed'].includes(row.reason) ? 'finished' : 'unknown';
       else return null;
       return { state, at: date.toISOString(), run_id: String(row.turnId) };
     }
