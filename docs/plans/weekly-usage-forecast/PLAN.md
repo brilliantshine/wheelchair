@@ -167,7 +167,7 @@ Update affected fixtures to use timestamped weekly history. Cover a five-hour bu
 
 ### Round 6 — 2026-12-05
 
-**Lanes:** Starting.
+**Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol), cross-family: no.
 
 **Changed since the last round:** Use a fixed rolling day for rate, counting only increases with both bounds inside it. Bound the later qualifying increase entirely within the last six hours. Cover a contributor aging out, clock movement across flat usage, polling after a gap, and the raw-spool fixture.
 
