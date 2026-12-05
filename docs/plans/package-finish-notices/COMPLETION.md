@@ -18,6 +18,9 @@ verified-by:
   - round: 5
     lane: "GPT-6.2 Sol"
     checks: "All Spec tests, Full retry cases, and archive-only finish identity at 603b6ffa"
+  - round: 6
+    lane: "GPT-6.2 Sol"
+    checks: "Archive-only preservation, saved reopen and lost merge controls, all Spec and Full retry cases at 6700e663"
 ---
 
 # Completion Report — Package finish notices
@@ -136,3 +139,9 @@ Independent verification passed at `b4bd7335a`. Its repository-wide run identifi
 ### Remediation 5
 
 Independent verification passed the four Spec commands and the Full retry cases. Its separate archive check found that a conflicting PR observation could issue a second finish notice for a member whose archive had already satisfied the package. The new regression reproduces that timestamp change. It now confirms that the original closing card remains valid after the merge sweep records a conflicting head and that the coordinator can archive. The fix keeps invalidation for saved reopened work and for a member losing accepted merge evidence.
+
+### Remediation 6
+
+The next verifier confirmed that the archive-only finish and closing card survive a hub restart. Its three independent checks also confirmed that a saved reopen and withdrawal or the loss of previously accepted merge evidence invalidates the original closing card. All four Spec commands passed, as did the 95 Full retry Node tests and the package-search cases in both browsers. The seven remaining browser failures matched the comparison commit.
+
+The verifier found a shifted source range in the handoff guide. The updated range includes the ownership guard that refuses coordinator actions on away members.
