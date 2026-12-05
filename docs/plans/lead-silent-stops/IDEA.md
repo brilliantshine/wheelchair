@@ -20,6 +20,7 @@ You sometimes have to prompt an agent again after it stops early. The app alread
 - After you tell a lead to proceed with a clear step, you can put the thread down. The lead keeps going without asking you to restart it after a pause. It asks you when a real blocker needs your decision.
 - When there is reliable evidence that a turn ended, Wheelchair can recover the missed signal so queued messages can move again.
 - A lead can finish an ordinary conversation or wait for you, another agent, or a running command without being told to keep going.
+- If you only describe a problem and the lead finds a fix, it tells you what it found and asks in a card whether to continue.
 
 ## Not doing
 
