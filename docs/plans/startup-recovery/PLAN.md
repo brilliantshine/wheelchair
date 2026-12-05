@@ -73,6 +73,8 @@ None.
 
 ### Round 1 — 2026-12-05
 
+**Lanes** — Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family, no.
+
 **Changed since prior round** — First round, whole Spec.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
