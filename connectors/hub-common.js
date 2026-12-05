@@ -123,13 +123,18 @@ function renderTurn(turn, thread) {
     } catch { /* Older or malformed restart contexts keep the original label. */ }
     return [{ type: 'context', text, context: 'restart', at: turn.at }, ...turn.replies];
   }
-  if (humanText.startsWith('[wc:assistant] ')) {
-    const text = humanText.slice('[wc:assistant] '.length);
-    const bubble = cardBubble(text);
-    const human = bubble
-      ? { type: 'human', text: `Your assistant: ${bubble}`, card: true, by: 'assistant', at: turn.at }
-      : { type: 'human', text, by: 'assistant', at: turn.at };
-    return [human, ...turn.replies];
+  for (const [marker, by, label] of [
+    ['[wc:assistant] ', 'assistant', 'Your assistant'],
+    ['[wc:project-lead] ', 'project-lead', 'Your project lead'],
+  ]) {
+    if (humanText.startsWith(marker)) {
+      const text = humanText.slice(marker.length);
+      const bubble = cardBubble(text);
+      const human = bubble
+        ? { type: 'human', text: `${label}: ${bubble}`, card: true, by, at: turn.at }
+        : { type: 'human', text, by, at: turn.at };
+      return [human, ...turn.replies];
+    }
   }
   const bubble = cardBubble(humanText);
   const human = bubble

@@ -49,10 +49,7 @@ A hidden `[wc:from app]` request to place a newly saved idea is an exception to 
 You may post exactly `question`, `needs`, `resolve`, `retract`, `file` and `image` cards.
 Every other kind is refused. A `file` or `image` path must be inside your folder.
 
-Everything you do shows in the target thread as the assistant's: messages appear as “From
-your assistant”, and answered presses as “by your assistant”. Restarts and archives are also
-attributed to the assistant. Never press a `sudo`, Run a command (`command`), `reach` or `permit` card: those need the
-user.
+Messages, thread starts and card presses you send show in the target thread as yours: messages appear as “From your project lead”, presses as “Your project lead: <press>”, and answered presses as “by your project lead”. Restarts and archives are still attributed to the assistant. Never press a `sudo`, Run a command (`command`), `reach` or `permit` card: those need the user.
 
 ## Actions
 

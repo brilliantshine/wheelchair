@@ -11,7 +11,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
 - [What happens when a feature goes into planning?](threads.md#what-happens-when-a-feature-goes-into-planning)
 - [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app)
-- [How do I show priority groups, collapse projects, search, or sort the thread list?](threads.md#how-do-i-collapse-projects-search-or-sort-the-thread-list)
+- [How do I show priority groups, find working threads, collapse projects, search, or sort the thread list?](threads.md#how-do-i-collapse-projects-search-or-sort-the-thread-list)
 - [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages)
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
@@ -66,6 +66,10 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What can a project lead do?](assistant-and-project-lead.md#what-can-a-project-lead-do)
 - [Can a project lead manage the Board?](assistant-and-project-lead.md#can-a-project-lead-manage-the-board)
 - [What can a project lead not do?](assistant-and-project-lead.md#what-can-a-project-lead-not-do)
+- [How do I tell a message from my project lead from one I typed?](assistant-and-project-lead.md#how-do-i-tell-a-message-from-my-project-lead-from-one-i-typed)
+- [What happens to my message while the project lead is not running?](assistant-and-project-lead.md#what-happens-to-my-message-while-the-project-lead-is-not-running)
+- [What happens if a project lead stops unexpectedly?](assistant-and-project-lead.md#what-happens-if-a-project-lead-stops-unexpectedly)
+- [Where do I see a failed start, and how do I restart?](assistant-and-project-lead.md#where-do-i-see-a-failed-start-and-how-do-i-restart)
 
 ## Projects and tools
 

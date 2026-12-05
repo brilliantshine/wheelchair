@@ -217,3 +217,16 @@ test('consultation prompts require private single-call files and scoped informat
   assert.match(read('assistant'), /separate question per project/);
   assert.match(read('project-lead'), /request for information only/);
 });
+
+test('project-lead attribution marker and labels are documented across lead, cards and project-lead', () => {
+  const lead = read('lead');
+  const cards = read('cards');
+  const projectLead = read('project-lead');
+  assert.ok(lead.includes('`[wc:project-lead]`'));
+  assert.ok(cards.includes('`[wc:project-lead]`'));
+  assert.ok(cards.includes('From your project lead'));
+  assert.ok(cards.includes('Your project lead: <press>'));
+  assert.ok(projectLead.includes('From your project lead'));
+  assert.ok(projectLead.includes('Your project lead: <press>'));
+  assert.ok(projectLead.includes('by your project lead'));
+});

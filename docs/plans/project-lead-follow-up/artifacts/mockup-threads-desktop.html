@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Threads — desktop (1280×800)</title>
+<style>
+:root {
+  --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --panel-3: #181a1e;
+  --line: #2a2f38; --line-2: #3a3f48;
+  --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+  --accent: #5b9dd9; --accent-ink: #0e1114; --accent-line: #3a5778;
+  --accent-text: #7fb4e6; --accent-vis: #5b9dd9;
+  --good: #4ea87b; --warn: #d9a441; --warn-bg: #241f15; --warn-line: #5c4a24;
+  --idle: #6b7280;
+  --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --nav-h: 64px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans); overflow-x: clip; }
+html { color-scheme: dark; }
+a { color: var(--accent-text); }
+h1, h2, h3 { margin: 0; }
+h2 { font-size: 18px; font-weight: 600; }
+
+#app-nav {
+  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; flex-wrap: wrap;
+  gap: 8px 16px; min-height: 64px; padding: 10px 24px; background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+#app-nav a { text-decoration: none; }
+#app-nav .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); }
+#app-nav .logo {
+  width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--accent-ink);
+  display: flex; align-items: center; justify-content: center; flex: none;
+}
+#app-nav .brand-name { font-weight: 700; font-size: 16px; letter-spacing: -.01em; }
+#app-nav .hubline {
+  display: flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--bg); font-size: 12px; color: var(--dim); white-space: nowrap;
+}
+#app-nav .hubline .mono { font-family: var(--mono); color: var(--ink-2); }
+#app-nav .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); flex: none; }
+#app-nav .seg { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); }
+#app-nav .seg a {
+  padding: 6px 14px; border-radius: 6px; color: var(--ink-2); font-size: 13px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 30px; position: relative;
+}
+#app-nav .seg a[aria-current="page"] { background: var(--line); color: var(--ink); font-weight: 600; }
+#app-nav .seg .count { color: var(--dim); }
+#app-nav .seg .gear { display: none; }
+#app-nav .spacer { flex: 1 1 20px; }
+#app-nav .needs-count {
+  color: var(--warn); font-weight: 600; font-size: 13px; padding: 6px 12px; border-radius: 999px;
+  background: var(--warn-bg); border: 1px solid var(--warn-line); white-space: nowrap;
+}
+
+button {
+  font: inherit; font-size: 13px; min-height: 36px; padding: 7px 14px; border-radius: 8px;
+  border: 1px solid var(--line); background: transparent; color: var(--ink-2);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+.badge {
+  font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); white-space: nowrap;
+}
+.badge.warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); }
+.dotmark { width: 7px; height: 7px; border-radius: 50%; background: var(--idle); flex: none; display: inline-block; }
+.dotmark.amber { background: var(--warn); }
+.dotmark.blue { background: var(--accent-vis); }
+
+.shell {
+  --list-track: clamp(240px, 310px, 400px);
+  display: grid; grid-template-columns: var(--list-track) minmax(0, 1fr);
+  min-height: calc(100dvh - var(--nav-h)); align-items: start;
+}
+.col-list {
+  position: sticky; top: var(--nav-h); height: calc(100dvh - var(--nav-h)); overflow: auto;
+  border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 4px;
+}
+.col-main { min-width: 0; display: flex; flex-direction: column; min-height: calc(100dvh - var(--nav-h)); }
+.col-list .list-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.col-list #new-toggle {
+  flex: 1; display: flex; align-items: center; justify-content: center; min-height: 32px;
+  border-radius: 8px; background: var(--accent); border: 1px solid var(--accent);
+  color: var(--accent-ink); font-weight: 600; font-size: 13px; text-decoration: none;
+}
+.list-controls { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.list-search {
+  height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 10px;
+  background: var(--bg); border: 1px solid var(--line-2); border-radius: 8px; color: var(--dim);
+}
+.list-search-text { font-size: 12px; color: var(--dim); }
+.list-sort-row { display: flex; align-items: center; gap: 7px; margin: 0 0 0 2px; }
+.list-sort-label { flex: none; font-size: 12px; color: var(--dim); }
+.list-sort {
+  flex: 1; min-width: 0; min-height: 30px; height: 30px; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink-2);
+  font-size: 12px; display: flex; align-items: center; justify-content: space-between;
+}
+
+ul#list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+ul#list li.group-label {
+  font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--dim); padding: 14px 10px 6px; display: flex; align-items: center; gap: 6px;
+}
+ul#list li.row { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 10px; border-radius: 8px; color: var(--ink-2); }
+ul#list li.row a.row-link { color: inherit; text-decoration: none; }
+.row .top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row .top .title { font-size: 13px; font-weight: 400; min-width: 0; overflow-wrap: anywhere; flex: 1 1 10em; }
+.row .sub { font-size: 12px; color: var(--dim); padding-left: 15px; overflow-wrap: anywhere; }
+.row .badge { font-size: 10px; padding: 1px 6px; }
+.lead-chip {
+  display: inline-block; max-width: 100%; padding: 1px 6px; border: 1px solid var(--line);
+  border-radius: 999px; color: var(--accent-text); font-size: 11px; line-height: 1.4; text-decoration: none;
+}
+.assistant-row .assistant-preview, .lead-row .assistant-preview {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.col-list .list-archived {
+  position: sticky; bottom: -16px; z-index: 2; margin: auto -12px -16px; padding: 10px 16px; min-height: 0;
+  border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--bg); color: var(--dim);
+  font-size: 13px;
+}
+.placeholder { margin: auto; padding: 40px 24px; text-align: center; color: var(--dim); max-width: 380px; }
+.placeholder h2 { color: var(--ink); margin-bottom: 8px; }
+
+.wc-asst-float {
+  position: fixed; right: 24px; bottom: 24px; z-index: 40; background: var(--accent); color: var(--accent-ink);
+  border: 0; border-radius: 999px; padding: 13px 17px; box-shadow: 0 4px 20px #0008; font-weight: 600;
+}
+.wc-asst-float[data-kind="assistant"] { min-width: 129px; }
+.wc-asst-unread {
+  position: absolute; right: 2px; top: 1px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--warn); border: 2px solid var(--bg);
+}
+</style>
+</head>
+<body>
+<header id="app-nav">
+  <a class="brand" href="#"><span class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="27" cy="41" r="17"></circle><path d="M27 24A17 17 0 0 1 44 41"></path><path d="M10 6l4 1.5 5 22.5h26l3 17"></path><circle cx="27" cy="41" r="4" fill="currentColor" stroke="none"></circle><circle cx="51" cy="56" r="4.6" fill="currentColor" stroke="none"></circle></svg></span><span class="brand-name">wheelchair</span></a>
+  <div class="hubline"><span class="dot"></span><span class="mono">hub</span><span>hub · 0 workers online</span></div>
+  <nav class="seg" aria-label="Views">
+    <a href="#">Projects</a>
+    <a href="#" aria-current="page">Threads</a>
+    <a href="#">Agents <span class="count">5</span></a>
+    <a href="#">Settings</a>
+  </nav>
+  <span class="spacer"></span>
+  <a class="needs-count" href="#">Needs you: 2</a>
+</header>
+<div class="shell on-index">
+  <nav class="col-list" aria-label="Threads">
+    <div class="list-head"><a id="new-toggle" href="#">+ New thread</a></div>
+    <div class="list-controls">
+      <div class="list-search">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg>
+        <span class="list-search-text">Search projects, threads, status…</span>
+      </div>
+      <div class="list-sort-row">
+        <span class="list-sort-label">Sort by</span>
+        <div class="list-sort"><span>Last user turn</span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5 6 7.5 9 4.5"/></svg></div>
+      </div>
+    </div>
+    <ul id="list">
+      <li class="row assistant-row">
+        <div class="top"><span class="dotmark blue"></span><a class="title row-link" href="#">Personal assistant</a></div>
+        <div class="sub assistant-preview">Here’s where things stand across your projects.</div>
+      </li>
+      <li class="group-label"><span>▾</span><span>home</span></li>
+      <li class="row lead-row">
+        <div class="top"><span class="dotmark"></span><a class="title row-link" href="#">home lead</a></div>
+        <div class="sub assistant-preview">Ask about this project</div>
+      </li>
+      <li class="row">
+        <div class="top"><span class="dotmark"></span><a class="title row-link" href="#">Kitchen dashboard</a><a class="lead-chip" href="#">Gamma</a></div>
+        <div class="sub">Claude · hub · just now</div>
+      </li>
+      <li class="group-label"><span>▾</span><span>wheelchair</span></li>
+      <li class="row lead-row">
+        <div class="top"><span class="dotmark amber"></span><a class="title row-link" href="#">wheelchair lead</a><span class="badge warn">1 needs you</span></div>
+        <div class="sub assistant-preview">Here’s where things stand in wheelchair, including the Usage page plan.</div>
+      </li>
+      <li class="row">
+        <div class="top"><span class="dotmark"></span><a class="title row-link" href="#">Personal assistant</a><a class="lead-chip" href="#">Theta</a></div>
+        <div class="sub">Claude · hub · just now</div>
+      </li>
+      <li class="row">
+        <div class="top"><span class="dotmark amber"></span><a class="title row-link" href="#">Usage page</a><a class="lead-chip" href="#">Omega</a></div>
+        <div class="sub">needs you · Claude · hub · just now</div>
+      </li>
+    </ul>
+    <button type="button" class="list-archived">Archived</button>
+  </nav>
+  <main class="col-main">
+    <div class="placeholder">
+      <h2>Pick a thread</h2>
+      <p>Choose one on the left, or start a new one. Each thread is a conversation with a lead session.</p>
+    </div>
+  </main>
+</div>
+<button type="button" class="wc-asst-float" data-kind="assistant">✦ Assistant<span class="wc-asst-unread"></span></button>
+</body>
+</html>

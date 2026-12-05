@@ -339,7 +339,21 @@ class Hub {
   createStub(parent, card) { return threads.createStub(this, parent, card); }
   updateStub(id, input) { return this.withThread(id, () => threads.updateStub(this, id, input)); }
   openStub(id, input) { return this.withThread(id, () => threads.openStub(this, id, input)); }
-  restartLead(id, by) { return this.withThread(id, () => threads.restartLead(this, id, by)); }
+  restartLead(id, by) {
+    return this.withThread(id, async () => {
+      const projectLead = require('./project-lead.js');
+      try {
+        const lead = await threads.restartLead(this, id, by);
+        await projectLead.recordStart(this, id, null);
+        return lead;
+      } catch (error) {
+        // A refusal because a lead is live (running or waiting for a slot) is not a failed start.
+        const current = await this.thread(id);
+        if (!current.sessions.some((item) => item.role === 'lead' && item.live)) await projectLead.recordStart(this, id, error);
+        throw error;
+      }
+    });
+  }
   async archive(id, by) { const result = await this.withThread(id, () => threads.archive(this, id, by)); if ((await this.thread(id)).archived) await require('./packages.js').memberEvent(this, id, 'archived'); return result; }
   archivedDocument(id, file) { return threads.archivedDocument(this, id, file); }
   dismiss(id, cardId) { return this.withThread(id, () => threads.dismiss(this, id, cardId)); }

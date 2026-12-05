@@ -619,8 +619,9 @@ async function press(hub, id, cardId, input, by) {
   require('./handoff.js').refuseFrozen(hub, thread);
   const card = thread.cards.find((item) => item.id === cardId && !item.replaced);
   if (!card) throw appError(404, 'card not found');
-  const attribute = () => { if (by === 'assistant') card.answered_by = 'assistant'; else delete card.answered_by; };
-  const prefix = by === 'assistant' ? '[wc:assistant] ' : '';
+  const attribution = by === 'assistant' ? (input?.attribution === 'project-lead' ? 'project-lead' : 'assistant') : null;
+  const attribute = () => { if (attribution) card.answered_by = attribution; else delete card.answered_by; };
+  const prefix = attribution === 'project-lead' ? '[wc:project-lead] ' : attribution === 'assistant' ? '[wc:assistant] ' : '';
   if (card.kind === 'post_verify') {
     if (thread.archived) throw appError(409, 'thread is archived');
     if (input.action !== 'skip') throw appError(400, 'a post_verify card takes skip');

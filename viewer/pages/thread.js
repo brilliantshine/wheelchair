@@ -325,13 +325,13 @@
     return planRoot(t) && s ? planRoot(t) + '/docs/plans/' + s : '';
   }
   function leads() { return thread().sessions.filter((s) => s.role === 'lead'); }
-  function isAssistantCardQueueEntry(q) {
-    return Boolean(q && q.source === 'card' && pendingText(q.text).card);
+  function isAgentCardQueueEntry(entry) {
+    return entry.source === 'card' && pendingText(String(entry.text || '')).card;
   }
-  function waitingEntries() {
+  function waitingEntries(includePresses = false) {
     const sessions = leads();
     return [...sessions.filter((s) => s.live), ...sessions.filter((s) => !s.live)]
-      .flatMap((s) => (s.queue || []).filter((q) => q.source === 'user' || isAssistantCardQueueEntry(q)).map((q) => ({ ...q, fromLiveLead: Boolean(s.live) })));
+      .flatMap((s) => (s.queue || []).filter((q) => q.source === 'user' || (includePresses && isAgentCardQueueEntry(q))).map((q) => ({ ...q, fromLiveLead: Boolean(s.live) })));
   }
   function frozen() { return !!(thread().handed_off || thread().handoff_op); }
   function liveLead() { return leads().some((s) => s.live); }
@@ -1153,14 +1153,17 @@
   function renderDead() {
     const t = thread();
     if (liveLead()) startError = '';
+    // The hub keeps the latest published start failure on the thread, so it shows again after a
+    // reload and wins over this tab's own older one; a failure never published stays local.
+    const shownError = (t.lead_start_error && t.lead_start_error.message) || startError || '';
     // A project lead that was never started has not stopped; one that failed to start has.
-    const dead = !t.archived && !frozen() && (leads().length > 0 || t.imported || t.assistant || startError) && !liveLead();
+    const dead = !t.archived && !frozen() && (leads().length > 0 || t.imported || t.assistant || shownError) && !liveLead();
     deadEl.hidden = !dead;
     if (!dead) return;
     deadEl.textContent = '';
     deadEl.appendChild(el('p', '', 'The lead has stopped.'));
-    const failed = el('p', 'dead-error'); failed.setAttribute('role', 'alert'); failed.hidden = !startError;
-    if (startError) failed.textContent = 'Could not start the lead: ' + startError;
+    const failed = el('p', 'dead-error'); failed.setAttribute('role', 'alert'); failed.hidden = !shownError;
+    if (shownError) failed.textContent = 'Could not start the lead: ' + shownError;
     deadEl.appendChild(button('Restart lead', 'primary', async () => {
       failed.hidden = true;
       try { await post(T + '/restart'); await poll(); } catch (e) {
@@ -1241,15 +1244,21 @@
     return changed;
   }
 
+  function agentName(by) {
+    return by === 'project-lead' ? 'project lead' : by === 'assistant' ? 'assistant' : null;
+  }
+
   function pendingText(text) {
-    const assistant = text.startsWith('[wc:assistant] ');
-    const plain = assistant ? text.slice('[wc:assistant] '.length) : text;
-    const match = assistant && /^\[card [^\]]+\] (.*)$/s.exec(plain);
-    if (!match) return { text: plain, assistant, card: false };
+    const by = text.startsWith('[wc:project-lead] ') ? 'project-lead' : text.startsWith('[wc:assistant] ') ? 'assistant' : null;
+    const prefix = by === 'project-lead' ? '[wc:project-lead] ' : by === 'assistant' ? '[wc:assistant] ' : '';
+    const plain = by ? text.slice(prefix.length) : text;
+    const match = by && /^\[card [^\]]+\] (.*)$/s.exec(plain);
+    if (!match) return { text: plain, by, card: false };
     const action = /^(?:sudo ran:|ran: exit)/.test(match[1]) ? match[1].split('\n', 1)[0] : match[1]
       .replace(/^picked:\s*/i, 'Picked ').replace(/^removed:\s*/i, 'Removed ').replace(/^talk about:\s*/i, 'Talk about: ');
-    if (!action) return { text: plain, assistant, card: false };
-    return { text: 'Your assistant: ' + action, assistant, card: true };
+    if (!action) return { text: plain, by, card: false };
+    const label = by === 'project-lead' ? 'Your project lead: ' : 'Your assistant: ';
+    return { text: label + action, by, card: true };
   }
 
   function renderChat() {
@@ -1312,7 +1321,8 @@
         const parts = splitAttached(it.card ? '' : it.text);
         if (it.card || parts.text) add(uniq(base), JSON.stringify(it), () => {
           const bubble = el('div', 'bubble human' + (it.card ? ' card' : ''), it.card ? it.text : parts.text);
-          if (it.by === 'assistant') bubble.prepend(el('span', 'by-assistant', 'From your assistant'));
+          const agent = agentName(it.by);
+          if (agent) bubble.prepend(el('span', 'by-assistant', 'From your ' + agent));
           return bubble;
         });
         if (parts.files.length) add(uniq(base + ':files'), JSON.stringify([parts.files, thread().archived]), () => attachedRow(parts.files));
@@ -1361,7 +1371,7 @@
     // Pair each pending bubble with the user's message still in the lead's queue, so it can be
     // sent now. One queued before this page loaded has no pending bubble and gets its own.
     const lead = leadSession();
-    const waiting = waitingEntries();
+    const waiting = waitingEntries(true);
     // Pending ones already delivered (not queued) come first; the queue then shows in its own
     // order, whichever tab each message was sent from. Card queue entries derive directly from
     // the server queue and never enter the local user-send reconciliation path.
@@ -1384,10 +1394,11 @@
       const at = p.queued && p.queued.at;
       const key = p.queued && (p.queued.id || at);
       const isCardQueue = Boolean(p.queued && p.queued.source === 'card');
-      const canTakeBack = Boolean(p.queued && !isCardQueue && !thread().archived && !/^\[wc:assistant\](?:\s|$)/.test(String(p.queued.text || '')));
+      const canTakeBack = Boolean(p.queued && !isCardQueue && !thread().archived && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || '')));
       add(pkey, JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), () => {
         const b = el('div', 'bubble human pending' + (shownText.card ? ' card' : ''), parts.text);
-        if (shownText.assistant) b.prepend(el('span', 'by-assistant', 'From your assistant'));
+        const agent = agentName(shownText.by);
+        if (agent) b.prepend(el('span', 'by-assistant', 'From your ' + agent));
         b.appendChild(el('span', 'tag', p.sent ? 'sent' : 'queued'));
         const actions = el('div', 'bubble-actions');
         const busy = Boolean(sendingNow[at] || takingBack[key]);
@@ -1648,7 +1659,8 @@
     } else if ((card.kind === 'question' || card.kind === 'offer') && card.answered_value != null) {
       label = ' You picked ' + pickedLabel(card);
     }
-    if (card.answered_by === 'assistant') label += ' \u00b7 by your assistant';
+    const agent = agentName(card.answered_by);
+    if (agent) label += ' \u00b7 by your ' + agent;
     tag.append(icon(ICON.check, 12), document.createTextNode(label));
     return tag;
   }
@@ -2337,7 +2349,7 @@
       default:
         return null;
     }
-    if (card.retracted_at || ['offer', 'question', 'reach', 'permit', 'approval'].includes(card.kind) || (card.kind === 'check' && card.answered_by === 'assistant') || card.kind === 'merged' || (card.kind === 'needs' && card.resolved_by)) {
+    if (card.retracted_at || ['offer', 'question', 'reach', 'permit', 'approval'].includes(card.kind) || (card.kind === 'check' && Boolean(agentName(card.answered_by))) || card.kind === 'merged' || (card.kind === 'needs' && card.resolved_by)) {
       const t = answeredTag(card); if (t) box.appendChild(t);
     }
     if (cardErrors[card.id]) box.appendChild(el('div', 'card-error', (card.kind === 'sudo' || card.kind === 'command' ? '' : 'Could not send: ') + cardErrors[card.id]));
@@ -2544,7 +2556,7 @@
       sync('stub', [t.stub, t.sessions.length, t.archived, frozen(), Boolean(t.package_of), t.depends_on_parent, t.ready, Boolean(t.saving_files), t.title, t.context, t.parent_pr_url, Boolean(stubRecovery)], renderStub);
     }
     sync('wait', [waitingLine(), accountNames], renderWait);
-    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, t.imported, startError], renderDead);
+    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, t.imported, startError, t.lead_start_error && t.lead_start_error.message], renderDead);
     sync('pinned', [data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
     const nearBottom = place.near;
     let changed = false;
@@ -2763,6 +2775,8 @@
   $('jump-bottom').addEventListener('click', () => { window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); });
   window.addEventListener('scroll', syncJump, { passive: true });
   window.addEventListener('resize', syncJump);
+  // Images and embeds can grow the page after a chat render without firing a scroll event.
+  if (window.ResizeObserver) new ResizeObserver(syncJump).observe(document.body);
 
   // Desktop mouse drag-to-resize for the files sidebar, bounded so it stays comfortable.
   const colSideEl = shellEl && shellEl.querySelector('.col-side');

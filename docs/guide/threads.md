@@ -35,7 +35,7 @@ While a Claude, Codex, or Antigravity lead is busy on a turn, tap **Send now** o
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`, so pressing Enter directly in an Antigravity session's browser terminal while it is busy also joins the running turn, matching Claude and Codex. Antigravity sessions started before this update need a restart to pick up the setting.
 
-Source: `viewer/pages/thread.js:1394`, `viewer/app/sessions.js:624`, `viewer/app/sessions.js:628`, `viewer/app/sessions.js:656`, `viewer/app/sessions.js:658`, `viewer/app/sessions.js:719`, `viewer/app/sessions.js:722`, `viewer/app/sessions.js:742`, `viewer/app/sessions.js:806`, `machine/service.js:1676`, `connectors/agy/machine.js:169`
+Source: `viewer/pages/thread.js:1405`, `viewer/app/sessions.js:624`, `viewer/app/sessions.js:628`, `viewer/app/sessions.js:656`, `viewer/app/sessions.js:658`, `viewer/app/sessions.js:719`, `viewer/app/sessions.js:722`, `viewer/app/sessions.js:742`, `viewer/app/sessions.js:806`, `machine/service.js:1676`, `connectors/agy/machine.js:169`
 
 ### Can I take back a queued message?
 
@@ -43,7 +43,7 @@ Tap **Take back** on a queued message to remove it from the queue and put its te
 
 If the message was already delivered, the app tells you. If delivery already started and may have reached the lead, it shows **may already be sent** instead.
 
-Source: `viewer/pages/thread.js:1395`, `viewer/app/sessions.js:709`, `viewer/app/sessions.js:714`, `viewer/pages/thread.js:1477`, `viewer/pages/thread.js:1480`, `viewer/pages/thread.js:1485`, `viewer/pages/thread.js:1487`, `viewer/pages/thread.js:2693`, `viewer/pages/assistant-popup.js:443`, `viewer/pages/assistant-popup.js:445`, `viewer/pages/thread.js:1510`, `viewer/pages/assistant-popup.js:480`, `viewer/pages/thread.js:1397`, `viewer/pages/assistant-popup.js:260`
+Source: `viewer/pages/thread.js:1406`, `viewer/app/sessions.js:709`, `viewer/app/sessions.js:714`, `viewer/pages/thread.js:1488`, `viewer/pages/thread.js:1491`, `viewer/pages/thread.js:1496`, `viewer/pages/thread.js:1498`, `viewer/pages/thread.js:2705`, `viewer/pages/assistant-popup.js:448`, `viewer/pages/assistant-popup.js:450`, `viewer/pages/thread.js:1521`, `viewer/pages/assistant-popup.js:485`, `viewer/pages/thread.js:1408`, `viewer/pages/assistant-popup.js:262`
 
 ### How does the lead choose between a small fix and a planned feature?
 
@@ -79,9 +79,9 @@ The Threads list and thread sidebar show the priority groups checked on each pro
 
 Search by project name, thread or package title, or displayed status. Natural terms such as `reviewing`, `verifying`, and `needs you` work too. In Archived view, search matches project names, thread or package titles, `archived`, and each row's displayed status.
 
-Use **Sort by** to choose **Last user turn** (the default), **Creation date**, or **Project name**. Threads stay grouped by project in every mode, and your browser remembers your choice.
+Use **Sort by** to choose **Last user turn** (the default), **Creation date**, or **Project name**. With the default sort, the main list and thread sidebar move threads with a pulsing Working dot to the top of their project and bring those projects higher in the list. Search and Archived view sort by the selected option alone. Threads stay grouped by project in every mode, and your browser remembers your choice.
 
-Source: `viewer/app/boards.js:15-17`, `viewer/app/boards.js:85-97`, `viewer/app/routes.js:947`, `viewer/pages/threads.js:216-224`, `viewer/pages/threads.js:263-282`, `viewer/pages/threads.html:21`, `viewer/pages/threads.html:25`, `viewer/pages/thread.html:34`, `viewer/pages/thread.html:38`, `viewer/pages/threads.js:17`, `viewer/pages/threads.js:21`, `viewer/pages/threads.js:22`, `viewer/pages/threads.js:35`, `viewer/pages/threads.js:38`, `viewer/pages/threads.js:100`, `viewer/pages/threads.js:135`, `viewer/pages/threads.js:138`, `viewer/pages/threads.js:142`, `viewer/pages/threads.js:146`, `viewer/pages/threads.js:220`, `viewer/pages/threads.js:225`, `viewer/pages/threads.js:266`, `viewer/pages/threads.js:301`, `viewer/pages/threads.js:304`, `viewer/pages/threads.js:310`, `viewer/pages/threads.js:311`, `viewer/pages/threads.js:314`, `viewer/pages/threads.js:320`, `viewer/pages/threads.js:328`, `viewer/pages/threads.js:337`, `viewer/pages/threads.js:338`, `viewer/pages/threads.js:339`, `viewer/pages/threads.js:342`, `viewer/app/routes.js:951`, `viewer/pages/app.css:356`
+Source: `viewer/app/boards.js:15-17`, `viewer/app/boards.js:85-97`, `viewer/app/routes.js:947`, `viewer/pages/threads.js:216-227`, `viewer/pages/threads.js:268-287`, `viewer/pages/threads.html:21`, `viewer/pages/threads.html:25`, `viewer/pages/thread.html:34`, `viewer/pages/thread.html:38`, `viewer/pages/threads.js:17`, `viewer/pages/threads.js:21`, `viewer/pages/threads.js:22`, `viewer/pages/threads.js:35`, `viewer/pages/threads.js:38`, `viewer/pages/threads.js:100`, `viewer/pages/threads.js:135`, `viewer/pages/threads.js:138`, `viewer/pages/threads.js:142`, `viewer/pages/threads.js:146`, `viewer/pages/threads.js:220`, `viewer/pages/threads.js:224-230`, `viewer/pages/threads.js:271`, `viewer/pages/threads.js:304-312`, `viewer/pages/threads.js:310`, `viewer/pages/threads.js:318`, `viewer/pages/threads.js:319`, `viewer/pages/threads.js:322`, `viewer/pages/threads.js:328`, `viewer/pages/threads.js:336`, `viewer/pages/threads.js:345`, `viewer/pages/threads.js:346`, `viewer/pages/threads.js:347`, `viewer/pages/threads.js:350`, `viewer/app/routes.js:951`, `viewer/pages/app.css:356`
 
 ### Does the thread list remember collapsed packages?
 
@@ -93,7 +93,7 @@ Source: `viewer/pages/threads.js:53`, `viewer/pages/threads.js:161`
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:465`, `viewer/pages/thread.js:2776`, `viewer/pages/app.css:112`
+Source: `viewer/pages/threads.js:473`, `viewer/pages/thread.js:2788`, `viewer/pages/app.css:112`
 
 ### What files does a planned feature leave behind?
 
@@ -115,4 +115,4 @@ Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/
 
 When the lead is no longer live and the thread is eligible, **Restart lead** starts a replacement that picks up from the plan files and thread context. **Archive** stops the thread’s sessions and removes it from active lists. For ordinary worktrees, it attempts to commit changes, including a merge in progress, then removes the worktree if clean. It keeps worktrees with a rebase in progress or where a commit, status check or removal fails. Stopping a verifier force-removes its separate checkout without committing changes. A pending session or rebase can prevent archive from finishing; retry after resolving it. **Archive** is refused while a **Run a command** card is running or might still be starting (within 11 minutes of its latest Run attempt), leaving the thread unchanged until it finishes or its state is confirmed.
 
-Source: `viewer/pages/thread.js:1164`, `viewer/pages/thread.js:1017`, `protocol/app/lead.md:1173`, `viewer/pages/thread.js:583`, `viewer/app/threads.js:373`, `viewer/app/threads.js:375`, `protocol/app/lead.md:1311`, `viewer/app/threads.js:397`, `viewer/app/threads.js:419`, `viewer/app/threads.js:432`, `viewer/app/threads.js:447`, `viewer/app/threads.js:454`, `viewer/pages/threads.js:220`, `viewer/app/views.js:40`, `machine/service.js:1764`, `machine/service.js:1766`, `machine/service.js:1769`, `machine/service.js:1830`, `machine/service.js:1852`, `machine/service.js:1855`, `machine/service.js:1859`, `machine/service.js:1864`, `machine/service.js:1867`, `machine/service.js:1870`
+Source: `viewer/pages/thread.js:1167`, `viewer/pages/thread.js:1017`, `protocol/app/lead.md:1173`, `viewer/pages/thread.js:583`, `viewer/app/threads.js:373`, `viewer/app/threads.js:375`, `protocol/app/lead.md:1311`, `viewer/app/threads.js:397`, `viewer/app/threads.js:419`, `viewer/app/threads.js:432`, `viewer/app/threads.js:447`, `viewer/app/threads.js:454`, `viewer/pages/threads.js:220`, `viewer/app/views.js:40`, `machine/service.js:1764`, `machine/service.js:1766`, `machine/service.js:1769`, `machine/service.js:1830`, `machine/service.js:1852`, `machine/service.js:1855`, `machine/service.js:1859`, `machine/service.js:1864`, `machine/service.js:1867`, `machine/service.js:1870`

@@ -1310,6 +1310,28 @@ test.describe('threads sidebar controls', () => {
     await expect(names).toHaveText(['alpha', 'Zulu']);
   });
 
+  test('working threads and their projects rise while agents are mid-turn', async ({ page }) => {
+    const working = await make('alpha', 'Working thread');
+    const newer = await make('alpha', 'Newer thread');
+    const newest = await make('zulu', 'Newest thread');
+    for (const [index, thread] of [working, newer, newest].entries()) {
+      await ctx.patch(thread.id, t => {
+        t.user_at = t.created_at = `2026-01-0${index + 1}T00:00:00Z`;
+        const lead = t.sessions.find(s => s.role === 'lead');
+        Object.assign(lead, { live: true, ready: true, turn_ended: thread !== working });
+      });
+    }
+    await openList(page);
+    const titles = page.locator('#list li.row .title');
+    await expect(titles).toHaveText(['Working thread', 'Newer thread', 'Newest thread']);
+    await page.locator('#list-sort').selectOption('created');
+    await expect(titles).toHaveText(['Newest thread', 'Newer thread', 'Working thread']);
+    await page.locator('#list-sort').selectOption('user');
+    await expect(titles).toHaveText(['Working thread', 'Newer thread', 'Newest thread']);
+    await ctx.patch(working.id, t => { t.sessions.find(s => s.role === 'lead').turn_ended = true; });
+    await expect(titles).toHaveText(['Newest thread', 'Newer thread', 'Working thread'], { timeout: 15000 });
+  });
+
   test('7: controls follow desktop sidebar collapse and fit mobile', async ({ page }) => {
     const t = await make('project', 'Thread');
     await page.setViewportSize({ width: 1280, height: 800 });

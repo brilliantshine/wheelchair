@@ -422,7 +422,7 @@ test('project lead actions enforce project scope and redact cross-project conten
   same.queues = { 'same-lead': [{ text: '[wc:from other-lead] outside secret' }, { text: 'inside queued' }] };
   same.peer_log = [{ thread: other.id, text: 'outside secret', direction: 'received' }, { thread: same.id, text: 'inside text', direction: 'sent' }];
   same.lead_links = [other.id, same.id]; same.peer_pauses = { [other.id]: 'outside', [same.id]: 'inside' };
-  same.cards = [{ id: 'reach1', kind: 'reach', title: 'secret' }, { id: 'permit1', kind: 'permit', pr_number: 99 }, { id: 'msg1', kind: 'message', to: 'other-lead', text: 'outside secret' }, { id: 'local-message', kind: 'message', to: 'same-lead', text: 'inside card' }, { id: 'sudo1', kind: 'sudo' }];
+  same.cards = [{ id: 'reach1', kind: 'reach', title: 'secret' }, { id: 'permit1', kind: 'permit', pr_number: 99 }, { id: 'msg1', kind: 'message', to: 'other-lead', text: 'outside secret' }, { id: 'local-message', kind: 'message', to: 'same-lead', text: 'inside card' }, { id: 'sudo1', kind: 'sudo' }, { id: 'command1', kind: 'command' }];
   for (const record of [own, same, other, personal]) await hub.save(record);
   const dispatch = require('../app/project-lead-actions.js').dispatch;
   const call = (action, extra = {}) => dispatch(hub, { calling_session: 'project-lead-session', action, ...extra });
@@ -440,10 +440,10 @@ test('project lead actions enforce project scope and redact cross-project conten
   assert.deepEqual(detail.lead_links, [same.id]); assert.deepEqual(Object.keys(detail.peer_pauses), [same.id]);
   assert.deepEqual(detail.cards.find((c) => c.id === 'reach1'), { id: 'reach1', kind: 'reach', text: "a request to talk to another project's lead" });
   assert.equal(detail.waiting.find((c) => c.id === 'permit1').text, "a request to push to someone else's pull request");
-  for (const card of ['reach1', 'permit1', 'sudo1']) await assert.rejects(call('press', { thread: same.id, card }), /that needs you/);
+  for (const card of ['reach1', 'permit1', 'sudo1', 'command1']) await assert.rejects(call('press', { thread: same.id, card }), /that needs you/);
   let created; hub.createThread = async (input) => { created = input; return { id: 'new-thread' }; };
   assert.equal((await call('start', { project: '/wrong', machine: 'wrong', message: 'hello' })).thread, 'new-thread');
-  assert.equal(created.project, project); assert.equal(created.machine, 'hub'); assert.equal(created.message, '[wc:assistant] hello');
+  assert.equal(created.project, project); assert.equal(created.machine, 'hub'); assert.equal(created.message, '[wc:project-lead] hello');
   let refresh; hub.call = async (...args) => { refresh = args; return { ok: true, commit: 'abc' }; };
   assert.deepEqual(await call('refresh'), { ok: true, commit: 'abc' });
   assert.deepEqual(refresh, ['hub', '/v1/project-lead/refresh', 'POST', { thread_id: own.id, project_dir: project }, 100000]);
@@ -530,6 +530,43 @@ test('outside PR URLs match whole URLs without hiding local PR prefixes', async 
   assert.deepEqual(detail.recent.map((item) => item.text), [local.pr_url]);
   assert.equal(detail.pr_url, local.pr_url);
   assert.equal((await call('threads')).threads.find((row) => row.id === local.id).waiting[0].text, question);
+});
+
+test('GitHub PR variants are filtered while other PRs remain visible', async () => {
+  const { hub, local, outside, call } = await actionFixture();
+  const external = 'https://github.com/Foo/Bar/pull/12';
+  const own = 'https://github.com/local/repo/pull/34';
+  outside.pr_url = external; local.pr_url = own;
+  await hub.save(outside); await hub.save(local);
+  const hidden = [external, `${external}/`, `${external}/files`, `${external}?view=1`,
+    `${external}#issuecomment-123`, `[review](${external}/files?view=1#issuecomment-123)`,
+    'https://github.com/foo/bAR/pull/12'];
+  const visible = ['https://github.com/foo/bar/pull/123', own, `[own](${own}/files)`];
+  hub.chat = async () => ({ items: [...hidden, ...visible].map(text => ({ type: 'human', text })) });
+  const detail = await call('thread', { thread: local.id });
+  assert.deepEqual(detail.recent.map(item => item.text), visible);
+  assert.equal(detail.pr_url, own);
+});
+
+test('non-GitHub known URLs retain exact-link filtering', async () => {
+  const { hub, local, outside, call } = await actionFixture();
+  const url = 'https://git.example.com/team/repo/pull/7';
+  outside.pr_url = url; await hub.save(outside);
+  const visible = [`${url}/files`, `${url}1`];
+  hub.chat = async () => ({ items: [url, `${url}/`, ...visible].map(text => ({ type: 'human', text })) });
+  assert.deepEqual((await call('thread', { thread: local.id })).recent.map(item => item.text), visible);
+});
+
+test('project paths use whole components and the longest known owner', async () => {
+  const { hub, source, local, outside, call } = await actionFixture();
+  source.project = '/x/one/child'; local.project = source.project;
+  outside.project = '/x/one';
+  const sibling = emptyThread({ machine: 'hub', project: '/x/one/child-local' });
+  for (const record of [source, local, outside, sibling]) await hub.save(record);
+  const hidden = ['/x/one', '/x/one/file.js', '/x/one/child-local', '/x/one/child-local/file.js'];
+  const visible = ['/x/one/child', '/x/one/child/file.js', '/x/one+notes', '/x/oné', '/x/one世界'];
+  hub.chat = async () => ({ items: [...hidden, ...visible].map(text => ({ type: 'human', text })) });
+  assert.deepEqual((await call('thread', { thread: local.id })).recent.map(item => item.text), visible);
 });
 
 test('outside object target PR URLs are removed from thread details', async () => {
@@ -1585,4 +1622,535 @@ test('disconnect and multi-repo deletion reject replies already in flight', asyn
     await settings.update(hub, value => { if (kind === 'multi') value.multi_repo_projects.push({ id: 'group', machine: 'hub', name: 'Group', primary: 'one', repos: [] }); else value.disconnected_projects = []; });
     await assert.rejects(consult.reply(hub, { calling_session: 'lead-test', request_id, text: 'late' }, 'hub'), /no longer active/);
   }
+});
+
+test('project lead actions attribute starts, messages, presses and check cards, reject take-back and block privileged cards', async (t) => {
+  const c = await setup(); t.after(() => close(c));
+  await preferences(c, { project_leads: 'on', assistant: 'on' });
+  const target = await thread(c, { project });
+  const leadSession = 'project-lead-session';
+  await seed(c, { project_lead: true, sessions: [{ name: leadSession, role: 'lead', live: true }] });
+  const assistantStatus = (await api(c, '/assistant')).body;
+  const assistantSession = (await api(c, `/threads/${assistantStatus.thread}/chat`)).body.thread.sessions[0].name;
+
+  const plCall = (body) => machinePost(c, '/machine/project-lead', { calling_session: leadSession, ...body });
+  const asstCall = (body) => machinePost(c, '/machine/assistant', { calling_session: assistantSession, ...body });
+
+  const started = await plCall({ action: 'start', message: 'PL title\nDetails' });
+  assert.equal(started.status, 200);
+  const startedThread = (await api(c, `/threads/${started.body.thread}/chat`)).body.thread;
+  assert.equal(startedThread.sessions[0].queue[0].source, 'user');
+  assert.equal(startedThread.sessions[0].queue[0].text, '[wc:project-lead] PL title\nDetails');
+
+  const msg = await plCall({ action: 'message', thread: target.id, text: 'PL queued msg' });
+  assert.deepEqual(msg.body, { ok: true, queued: true });
+  const userMsg = await post(c, `/threads/${target.id}/messages`, { text: 'Ordinary user msg' });
+  assert.equal(userMsg.status, 202);
+  const asstMsg = await asstCall({ action: 'message', thread: target.id, text: 'Asst queued msg' });
+  assert.deepEqual(asstMsg.body, { ok: true, queued: true });
+
+  const q = await card(c, target.id, target.sessions[0].name, {
+    kind: 'question', fits: 'Fits', question: 'Pick?', options: [{ id: 'a', label: 'A', consequence: 'A' }, { id: 'b', label: 'B', consequence: 'B' }], leaning: 'a', why: 'Why',
+  });
+  assert.equal(q.status, 202);
+  const plPress = await plCall({ action: 'press', thread: target.id, card: q.body.id, press_action: 'picked', value: 'A' });
+  assert.equal(plPress.body.ok, true);
+
+  await edit(c, target.id, (rec) => {
+    rec.cards.push(
+      { id: 'done-1', kind: 'done', head: 'abc123', summary: 'Done' },
+      { id: 'check-1', kind: 'check', head: 'abc123', update: 'Check', steps: [{ label: 'step', agent: 'broken' }], answered: false, at: new Date().toISOString() },
+      { id: 'cmd-1', kind: 'command', command: 'echo hi', state: 'waiting' },
+      { id: 'sudo-1', kind: 'sudo', command: 'id', state: 'waiting' },
+      { id: 'reach-1', kind: 'reach', thread: 'other-t', title: 'Other' },
+      { id: 'permit-1', kind: 'permit', pr_url: 'https://github.com/o/r/pull/1', pr_number: 1, head_branch: 'b', pr_title: 't', pr_author: 'a' },
+    );
+  });
+  const checkPress = await plCall({ action: 'press', thread: target.id, card: 'check-1', press_action: 'fix' });
+  assert.equal(checkPress.body.ok, true);
+
+  for (const blocked of ['cmd-1', 'sudo-1', 'reach-1', 'permit-1']) {
+    const res = await plCall({ action: 'press', thread: target.id, card: blocked, press_action: 'picked', value: 'allow' });
+    assert.equal(res.status, 403, blocked);
+    assert.match(res.body.error, /that needs you/);
+  }
+
+  const qAsst = await card(c, target.id, target.sessions[0].name, {
+    kind: 'question', fits: 'Fits', question: 'Asst pick?', options: [{ id: 'a', label: 'A', consequence: 'A' }, { id: 'b', label: 'B', consequence: 'B' }], leaning: 'b', why: 'Why',
+  });
+  const asstPress = await asstCall({ action: 'press', thread: target.id, card: qAsst.body.id, press_action: 'picked', value: 'B' });
+  assert.equal(asstPress.body.ok, true);
+
+  const after = (await api(c, `/threads/${target.id}/chat`)).body;
+  assert.equal(after.cards.find((x) => x.id === q.body.id).answered_by, 'project-lead');
+  assert.equal(after.cards.find((x) => x.id === 'check-1').answered_by, 'project-lead');
+  assert.equal(after.cards.find((x) => x.id === qAsst.body.id).answered_by, 'assistant');
+
+  const queue = after.thread.sessions[0].queue;
+  const plQueued = queue.find((e) => e.text === '[wc:project-lead] PL queued msg');
+  const asstQueued = queue.find((e) => e.text === '[wc:assistant] Asst queued msg');
+  const ordinaryQueued = queue.find((e) => e.text === 'Ordinary user msg');
+  assert.equal(plQueued.source, 'user');
+  assert.equal(asstQueued.source, 'user');
+  assert.ok(queue.some((e) => e.source === 'card' && e.text === `[wc:project-lead] [card ${q.body.id}] picked: A`));
+  assert.ok(queue.some((e) => e.source === 'card' && e.text === '[wc:project-lead] [card check-1] fix what the check found'));
+  assert.ok(queue.some((e) => e.source === 'card' && e.text === `[wc:assistant] [card ${qAsst.body.id}] picked: B`));
+
+  const tbPl = await post(c, `/threads/${target.id}/take-back`, { id: plQueued.id, at: plQueued.at });
+  assert.equal(tbPl.status, 404);
+  const tbAsst = await post(c, `/threads/${target.id}/take-back`, { id: asstQueued.id, at: asstQueued.at });
+  assert.equal(tbAsst.status, 404);
+  const tbUser = await post(c, `/threads/${target.id}/take-back`, { id: ordinaryQueued.id, at: ordinaryQueued.at });
+  assert.equal(tbUser.status, 200);
+  assert.equal(tbUser.body.taken_back, true);
+});
+
+// ---- Recovery of queued user messages after a confirmed unexpected exit (S2) ----
+const projectLead = require('../app/project-lead.js');
+const until = async (check, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await check()) return true; await new Promise((r) => setTimeout(r, 20)); } return false; };
+
+// A hub of its own over the fixture's state, as the session poll tests use. Its locks and
+// recovery chains are the ones under test; `fail` makes the next starts throw this message.
+function recoveryHub(c) {
+  const hub = new Hub({ stateDir: c.state });
+  hub.failStarts = null; hub.holdStart = null; hub.startAttempts = 0;
+  const call = hub.call.bind(hub);
+  hub.call = (machine, route, method, ...rest) => {
+    if (route === '/v1/sessions' && method === 'POST') {
+      hub.startAttempts++;
+      if (hub.failStarts) return Promise.reject(Object.assign(new Error(hub.failStarts), { status: 500 }));
+      // A start for this thread stays open until the test opens the gate.
+      if (hub.holdStart && rest[0]?.thread_id === hub.holdStart.thread) { hub.holdStart.reached = true; return hub.holdStart.gate.then(() => call(machine, route, method, ...rest)); }
+    }
+    return call(machine, route, method, ...rest);
+  };
+  return hub;
+}
+// The first send starts the lead and is delivered at once; the later ones wait in its queue.
+async function leadWithQueue(c, id, texts = ['queued']) {
+  for (const text of ['delivered', ...texts]) assert.equal((await sendMessage(c, id, text)).status, 202);
+  const lead = (await savedLead(c, id)).sessions.at(-1);
+  assert.equal(lead.live, true);
+  return lead;
+}
+const kill = (c, name) => { c.machine.sessions.get(name).running = false; };
+const userTexts = (lead) => (lead.queue || []).filter((m) => m.source === 'user').map((m) => m.text);
+async function settle(hub) { await hub.pollDead(); await projectLead.whenIdle(hub); }
+async function fixture(t) {
+  const c = await setup(); t.after(() => close(c)); await seed(c);
+  const id = await enableAndCreate(c);
+  return { c, id, hub: recoveryHub(c) };
+}
+
+test('recovery: a confirmed dead lead with queued user text starts a replacement that carries and delivers the queue', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const first = await leadWithQueue(c, id, ['one', 'two']);
+  assert.equal(starts(c, id).length, 1);
+  kill(c, first.name);
+  await settle(hub);
+  assert.equal(starts(c, id).length, 2);
+  const record = await savedLead(c, id);
+  const [old, replacement] = record.sessions.filter((s) => s.role === 'lead');
+  assert.equal(old.live, false); assert.equal(old.status, 'ended'); assert.deepEqual(old.queue, []);
+  assert.equal(replacement.live, true);
+  assert.deepEqual(userTexts(replacement), ['one', 'two']);
+  assert.ok(replacement.queue.filter((m) => m.source === 'user').every((m) => m.recovery_attempted === true));
+  assert.equal(record.lead_start_error, undefined);
+  for (let i = 0; i < 3; i++) await event(c, id, replacement.name, 'turn-ended');
+  const submitted = c.machine.sessions.get(replacement.name).submits || [];
+  assert.ok(submitted.indexOf('one') >= 0 && submitted.indexOf('two') > submitted.indexOf('one'), JSON.stringify(submitted));
+});
+
+test('recovery: an outage, an intentional stop, the switch, auto-group alone and no user text are not eligible', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const lead = await leadWithQueue(c, id, ['queued']);
+  // Unconfirmed: the first listing says gone, the confirming one fails or shows it running.
+  const real = hub.call;
+  let listings = 0;
+  hub.call = (machine, route, method, ...rest) => {
+    if (route === '/v1/sessions' && method === 'GET') { listings++; if (listings === 1) return Promise.resolve([{ name: lead.name, running: false }]); return Promise.reject(new Error('machine unreachable')); }
+    return real(machine, route, method, ...rest);
+  };
+  await settle(hub);
+  assert.equal((await savedLead(c, id)).sessions.at(-1).live, true);
+  listings = 0;
+  hub.call = (machine, route, method, ...rest) => {
+    if (route === '/v1/sessions' && method === 'GET') { listings++; return Promise.resolve([{ name: lead.name, running: listings > 1 }]); }
+    return real(machine, route, method, ...rest);
+  };
+  await settle(hub);
+  assert.equal((await savedLead(c, id)).sessions.at(-1).live, true);
+  hub.call = real;
+  assert.equal(starts(c, id).length, 1);
+  // Intentional stop: recorded stopped, never "ended".
+  await hub.withThread(id, async () => { await projectLead.stop(hub, await hub.thread(id)); });
+  assert.equal((await savedLead(c, id)).sessions.at(-1).status, 'stopped');
+  assert.equal((await projectLead.recover(hub, id)).started, false);
+  await settle(hub);
+  assert.equal(starts(c, id).length, 1);
+  // Seeded ended leads: each case differs in exactly one thing from the eligible state.
+  const ended = (queue) => edit(c, id, (record) => {
+    record.stop_pending = undefined;
+    for (const earlier of record.sessions) earlier.queue = [];
+    record.sessions.push({ name: `wc-${id}-lead-9`, role: 'lead', live: false, status: 'ended', queue });
+  });
+  const user = { id: 'u1', text: 'typed', source: 'user', at: new Date().toISOString() };
+  await ended([{ id: 'a1', text: 'wake', source: 'app', auto_group: true, at: user.at }]);
+  assert.equal((await projectLead.recover(hub, id)).reason, 'no-new-user-message');
+  await edit(c, id, (record) => { record.sessions.at(-1).queue = [{ id: 'c1', text: 'ctx', source: 'context', at: user.at }, { id: 'k1', text: 'card', source: 'card', at: user.at }]; });
+  assert.equal((await projectLead.recover(hub, id)).reason, 'no-new-user-message');
+  await edit(c, id, (record) => { record.sessions.at(-1).queue = [user]; });
+  assert.equal((await preferences(c, { project_leads: 'off' })).status, 200);
+  assert.equal((await projectLead.recover(hub, id)).reason, 'not-eligible');
+  assert.equal(starts(c, id).length, 1);
+  assert.equal((await savedLead(c, id)).sessions.at(-1).queue[0].recovery_attempted, undefined);
+  // The same record is eligible once the switch is back on: the fixture itself is sound.
+  assert.equal((await preferences(c, { project_leads: 'on' })).status, 200);
+  assert.equal((await projectLead.recover(hub, id)).started, true);
+  assert.equal(starts(c, id).length, 2);
+});
+
+test('recovery: an overlapping normal start wins, and a slot-waiting lead is pending, not dead', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const lead = await leadWithQueue(c, id, ['queued']);
+  kill(c, lead.name);
+  await hub.withThread(id, async () => {
+    // The poll's confirmed exit and a user send both want this thread; the send holds the lock.
+    await hub.call('hub', '/v1/sessions', 'GET');
+    await edit(c, id, (record) => { const s = record.sessions.at(-1); s.live = false; s.status = 'ended'; });
+    projectLead.scheduleRecovery(hub, id);
+    const sent = await projectLead.message(hub, await hub.thread(id), 'during');
+    assert.equal(sent.queued, true); assert.equal(sent.start_error, undefined);
+  });
+  await projectLead.whenIdle(hub);
+  assert.equal(starts(c, id).length, 2);
+  const record = await savedLead(c, id);
+  assert.deepEqual(userTexts(record.sessions.at(-1)), ['queued', 'during']);
+  // A lead waiting for a slot: live, status waiting, nothing started.
+  await edit(c, id, (r) => { const s = r.sessions.at(-1); s.live = true; s.status = 'waiting'; });
+  assert.equal((await projectLead.recover(hub, id)).reason, 'not-eligible');
+  assert.equal(starts(c, id).length, 2);
+});
+
+test('recovery: a failed automatic start keeps the queue and a repeat poll does not retry it', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const lead = await leadWithQueue(c, id, ['queued']);
+  kill(c, lead.name); c.machine.startOk = false;
+  await settle(hub);
+  const attempts = starts(c, id).length;
+  assert.equal(attempts, 2);
+  let record = await savedLead(c, id);
+  assert.match(record.lead_start_error.message, /start refused|machine/i);
+  const latest = record.sessions.filter((s) => s.role === 'lead').at(-1);
+  assert.equal(latest.live, false);
+  assert.deepEqual(userTexts(latest), ['queued']);
+  assert.equal(latest.queue.find((m) => m.source === 'user').recovery_attempted, true);
+  assert.equal(record.sessions.filter((s) => s.role === 'lead' && (s.queue || []).length).length, 1);
+  await settle(hub); await settle(hub);
+  assert.equal(starts(c, id).length, attempts);
+  assert.equal((await projectLead.recover(hub, id)).started, false);
+  // The queue is still there for Restart, which works.
+  c.machine.startOk = true;
+  assert.equal((await post(c, `/threads/${id}/restart`)).status, 201);
+  assert.deepEqual(userTexts((await savedLead(c, id)).sessions.at(-1)), ['queued']);
+});
+
+test('auto-group restart clears a published recovery error before a later exit', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const first = await leadWithQueue(c, id, ['queued']);
+  kill(c, first.name); hub.failStarts = 'recovery failed';
+  await settle(hub);
+  assert.equal((await savedLead(c, id)).lead_start_error.message, 'recovery failed');
+  hub.failStarts = null;
+  await require('../app/boards.js').createGroup(hub, { machine: 'hub', project, name: 'Ideas' });
+  const stub = await seed(c, { stub: true, context: 'A saved idea' });
+  assert.deepEqual(await projectLead.requestAutoGroup(hub, stub), { requested: true, mode: 'restarted' });
+  const replacement = (await savedLead(c, id)).sessions.at(-1);
+  assert.equal(replacement.live, true);
+  assert.equal((await api(c, `/threads/${id}/chat`)).body.thread.lead_start_error, undefined);
+  kill(c, replacement.name); await settle(hub);
+  const shown = (await api(c, `/threads/${id}/chat`)).body.thread;
+  assert.equal(shown.sessions.at(-1).status, 'ended');
+  assert.equal(shown.lead_start_error, undefined);
+});
+
+test('recovery: a replacement that dies with only attempted entries starts nothing; a later fresh message qualifies', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const first = await leadWithQueue(c, id, ['queued']);
+  kill(c, first.name); await settle(hub);
+  assert.equal(starts(c, id).length, 2);
+  const replacement = (await savedLead(c, id)).sessions.at(-1);
+  kill(c, replacement.name); await settle(hub);
+  assert.equal(starts(c, id).length, 2);
+  let record = await savedLead(c, id);
+  assert.equal(record.sessions.at(-1).status, 'ended');
+  assert.deepEqual(userTexts(record.sessions.at(-1)), ['queued']);
+  assert.equal(record.lead_start_error, undefined);
+  // Restart by hand; the carried entry keeps its attempted mark.
+  assert.equal((await post(c, `/threads/${id}/restart`)).status, 201);
+  const third = (await savedLead(c, id)).sessions.at(-1);
+  assert.equal(third.queue.find((m) => m.text === 'queued').recovery_attempted, true);
+  assert.equal((await sendMessage(c, id, 'later')).status, 202);
+  assert.equal(starts(c, id).length, 3);
+  kill(c, third.name); await settle(hub);
+  assert.equal(starts(c, id).length, 4);
+  const fourth = (await savedLead(c, id)).sessions.at(-1);
+  assert.deepEqual(userTexts(fourth), ['queued', 'later']);
+  assert.ok(fourth.queue.every((m) => m.source !== 'user' || m.recovery_attempted === true));
+});
+
+test('recovery: the latest start error is persisted, replaced by a later failure and cleared by a start', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  // An ordinary failed send publishes nothing by itself.
+  c.machine.startOk = false;
+  const first = await sendMessage(c, id, 'plain');
+  assert.equal(first.status, 202); assert.match(first.body.start_error, /\S/);
+  assert.equal((await savedLead(c, id)).lead_start_error, undefined);
+  c.machine.startOk = true;
+  assert.equal((await post(c, `/threads/${id}/restart`)).status, 201);
+  const lead = (await savedLead(c, id)).sessions.at(-1);
+  await hub.withThread(id, async () => { await hub.enqueue(await hub.thread(id), lead.name, 'waiting', 'user', false, { deliver: false }); });
+  kill(c, lead.name);
+  hub.failStarts = 'first recovery failure';
+  await settle(hub);
+  let record = await savedLead(c, id);
+  assert.equal(record.lead_start_error.message, 'first recovery failure');
+  const shown = (await api(c, `/threads/${id}/chat`)).body.thread;
+  assert.equal(shown.lead_start_error.message, 'first recovery failure');
+  // A later message whose start fails replaces it with the latest error.
+  c.machine.startOk = false;
+  assert.equal((await sendMessage(c, id, 'again')).status, 202);
+  record = await savedLead(c, id);
+  assert.match(record.lead_start_error.message, /start refused|machine/i);
+  assert.notEqual(record.lead_start_error.message, 'first recovery failure');
+  // A manual Restart that fails does the same through the hub.
+  hub.failStarts = 'manual failure';
+  await assert.rejects(() => hub.restartLead(id), /manual failure/);
+  assert.equal((await savedLead(c, id)).lead_start_error.message, 'manual failure');
+  assert.ok((await savedLead(c, id)).lead_start_error.at);
+  // Every queued message is still on the latest lead, and a successful start clears the error.
+  hub.failStarts = null; c.machine.startOk = true;
+  assert.equal((await post(c, `/threads/${id}/restart`)).status, 201);
+  record = await savedLead(c, id);
+  assert.equal(record.lead_start_error, undefined);
+  assert.deepEqual(userTexts(record.sessions.at(-1)), ['plain', 'waiting', 'again']);
+});
+
+// ---- Gaps found in review: poll independence, waiting starts, which error the pages show ----
+const pauseAccounts = (hub, paused) => settings.update(hub, (value) => { value.lead_order = ['gpt', 'any']; value.accounts.forEach((account) => { account.paused = paused; }); });
+const leadsOf = (record) => record.sessions.filter((item) => item.role === 'lead');
+const stamp = '2026-01-01T00:00:00.000Z';
+
+test('recovery: a held recovery start does not hold up the next poll sweep for another project', async (t) => {
+  const c = await setup(); t.after(() => close(c));
+  await seed(c); const other = await seed(c, { project: '/another/project' });
+  assert.equal((await preferences(c, { project_leads: 'on' })).status, 200);
+  const a = (await create(c)).body.thread; const b = (await create(c, 'hub', other.project)).body.thread;
+  const leadA = await leadWithQueue(c, a, ['queued']);
+  const leadB = await leadWithQueue(c, b, []);
+  const hub = recoveryHub(c);
+  let open; hub.holdStart = { thread: a, reached: false, gate: new Promise((resolve) => { open = resolve; }) };
+  try {
+    kill(c, leadA.name);
+    await sessions.pollDead(hub); // sweep 1: A's exit is confirmed and its recovery starts detached
+    assert.equal(await until(() => hub.holdStart.reached), true, 'the recovery start never reached the machine');
+    assert.equal(hub._recoveries.has(a), true);
+    kill(c, leadB.name);
+    // Sweep 2 must finish while A's start is still open; a deadline fails it instead of hanging.
+    const sweep = sessions.pollDead(hub);
+    const outcome = await Promise.race([sweep.then(() => 'done'), new Promise((resolve) => setTimeout(() => resolve('blocked'), 3000))]);
+    assert.equal(outcome, 'done', 'the sweep waited for the thread whose start is in flight');
+    const ended = leadsOf(await savedLead(c, b)).at(-1);
+    assert.equal(ended.live, false); assert.equal(ended.status, 'ended');
+    assert.equal(hub._recoveries.has(a), true);
+    assert.equal(leadsOf(await savedLead(c, a)).length, 2);
+  } finally { open(); await projectLead.whenIdle(hub); }
+  // Once A's start settles, its replacement is live with the queue.
+  assert.equal(leadsOf(await savedLead(c, a)).at(-1).live, true);
+  assert.deepEqual(userTexts(leadsOf(await savedLead(c, a)).at(-1)), ['queued']);
+});
+
+test('recovery: a start that waits for a slot keeps the published error, then a real failure is published once and not repeated', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const lead = await leadWithQueue(c, id, ['queued']);
+  await pauseAccounts(hub, true);
+  kill(c, lead.name);
+  await settle(hub);
+  assert.equal(starts(c, id).length, 1);
+  let record = await savedLead(c, id);
+  let waiting = leadsOf(record).at(-1);
+  assert.equal(waiting.live, true); assert.equal(waiting.status, 'waiting');
+  assert.equal(waiting.recovery_start, true);
+  assert.deepEqual(userTexts(waiting), ['queued']);
+  assert.equal(waiting.queue.find((m) => m.source === 'user').recovery_attempted, true);
+  assert.equal(record.lead_start_error, undefined);
+  // Waiting is pending: nothing is published, and a second poll starts nothing.
+  await settle(hub);
+  assert.equal(leadsOf(await savedLead(c, id)).length, 2);
+  // The slot opens, the machine refuses: the failure is published and the attempt is spent.
+  await pauseAccounts(hub, false);
+  hub.failStarts = 'slot start failed';
+  const before = hub.startAttempts;
+  await sessions.retryWaiting(hub);
+  assert.equal(hub.startAttempts, before + 1);
+  record = await savedLead(c, id);
+  waiting = leadsOf(record).at(-1);
+  assert.equal(record.lead_start_error.message, 'slot start failed');
+  assert.equal(waiting.live, false); assert.equal(waiting.status, 'failed');
+  assert.equal(waiting.recovery_start, undefined); assert.equal(waiting.pending_start, undefined);
+  assert.deepEqual(userTexts(waiting), ['queued']);
+  assert.equal(waiting.queue.find((m) => m.source === 'user').recovery_attempted, true);
+  assert.equal(leadsOf(record).filter((item) => (item.queue || []).length).length, 1);
+  // Neither the retry sweep nor the poll tries the same attempt again.
+  await sessions.retryWaiting(hub); await settle(hub); await settle(hub);
+  assert.equal(hub.startAttempts, before + 1);
+  assert.equal(leadsOf(await savedLead(c, id)).length, 2);
+  // Restart still works and clears the error once it really starts.
+  hub.failStarts = null;
+  assert.equal((await post(c, `/threads/${id}/restart`)).status, 201);
+  record = await savedLead(c, id);
+  assert.equal(record.lead_start_error, undefined);
+  assert.deepEqual(userTexts(leadsOf(record).at(-1)), ['queued']);
+});
+
+test('recovery: a waiting start that finally succeeds clears the error a failed start published earlier', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const lead = await leadWithQueue(c, id, ['queued']);
+  await edit(c, id, (record) => { record.lead_start_error = { message: 'earlier failure', at: stamp }; });
+  await pauseAccounts(hub, true);
+  kill(c, lead.name);
+  await settle(hub);
+  let record = await savedLead(c, id);
+  assert.equal(leadsOf(record).at(-1).status, 'waiting');
+  assert.equal(record.lead_start_error.message, 'earlier failure');
+  // A user send while it waits is queued on the waiting lead (the route's path for any live lead);
+  // it neither clears the error nor starts a second lead, and a manual Restart is refused.
+  await hub.withThread(id, async () => { const thread = await hub.thread(id); await hub.enqueue(thread, leadsOf(thread).at(-1).name, 'during', 'user', false, { deliver: false }); });
+  await assert.rejects(() => hub.restartLead(id), /still live/);
+  record = await savedLead(c, id);
+  assert.equal(record.lead_start_error.message, 'earlier failure');
+  assert.equal(leadsOf(record).length, 2);
+  assert.equal(starts(c, id).length, 1);
+  // Still no slot: the retry leaves the lead waiting and the error where it was.
+  await sessions.retryWaiting(hub);
+  record = await savedLead(c, id);
+  assert.equal(leadsOf(record).at(-1).status, 'waiting'); assert.equal(record.lead_start_error.message, 'earlier failure');
+  // A slot opens and the start works: now the error is cleared and the intent is gone.
+  await pauseAccounts(hub, false);
+  await sessions.retryWaiting(hub);
+  record = await savedLead(c, id);
+  const started = leadsOf(record).at(-1);
+  assert.equal(started.live, true); assert.notEqual(started.status, 'waiting');
+  assert.equal(started.recovery_start, undefined);
+  assert.equal(record.lead_start_error, undefined);
+  assert.equal(starts(c, id).length, 2);
+  assert.deepEqual(userTexts(started), ['queued', 'during']);
+});
+
+test('recovery: a manual restart or a send that only waits for a slot keeps the published error', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  await leadWithQueue(c, id, ['queued']);
+  await edit(c, id, (record) => { const last = leadsOf(record).at(-1); last.live = false; last.status = 'stopped'; record.lead_start_error = { message: 'earlier failure', at: stamp }; });
+  await pauseAccounts(hub, true);
+  assert.equal((await hub.restartLead(id)).status, 'waiting');
+  assert.equal((await savedLead(c, id)).lead_start_error.message, 'earlier failure');
+  // The waiting lead ends without starting (stopped by hand); a send then waits for a slot too.
+  await edit(c, id, (record) => { const last = leadsOf(record).at(-1); last.live = false; last.status = 'stopped'; delete last.pending_start; });
+  await hub.withThread(id, async () => { assert.equal((await projectLead.message(hub, await hub.thread(id), 'sent')).start_error, undefined); });
+  const record = await savedLead(c, id);
+  assert.equal(leadsOf(record).at(-1).status, 'waiting');
+  assert.equal(record.lead_start_error.message, 'earlier failure');
+  assert.equal(starts(c, id).length, 1);
+  // Once a start really works, the next successful restart path clears it.
+  await pauseAccounts(hub, false);
+  await sessions.retryWaiting(hub);
+  assert.equal((await savedLead(c, id)).lead_start_error, undefined);
+});
+
+test('recovery: an ordinary waiting start that fails publishes nothing new', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const lead = await leadWithQueue(c, id, ['queued']);
+  await edit(c, id, (record) => { const last = leadsOf(record).at(-1); last.live = false; last.status = 'stopped'; });
+  await pauseAccounts(hub, true);
+  await hub.withThread(id, async () => { assert.equal((await projectLead.message(hub, await hub.thread(id), 'plain')).queued, true); });
+  let record = await savedLead(c, id);
+  const waiting = leadsOf(record).at(-1);
+  assert.equal(waiting.status, 'waiting'); assert.equal(waiting.recovery_start, undefined);
+  await pauseAccounts(hub, false);
+  hub.failStarts = 'ordinary failure';
+  await sessions.retryWaiting(hub);
+  record = await savedLead(c, id);
+  assert.equal(leadsOf(record).at(-1).status, 'failed');
+  assert.equal(record.lead_start_error, undefined);
+  assert.deepEqual(userTexts(leadsOf(record).at(-1)), ['queued', 'plain']);
+  assert.ok(lead.name);
+});
+
+test('recovery: an ordinary waiting start survives a transient admission failure and retries its queue', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  await leadWithQueue(c, id, ['queued']);
+  await edit(c, id, (record) => { const last = leadsOf(record).at(-1); last.live = false; last.status = 'stopped'; });
+  await pauseAccounts(hub, true);
+  await hub.withThread(id, async () => { await projectLead.message(hub, await hub.thread(id), 'plain'); });
+  const initial = leadsOf(await savedLead(c, id)).at(-1);
+  assert.equal(initial.status, 'waiting'); assert.equal(initial.recovery_start, undefined);
+  const pending = structuredClone(initial.pending_start);
+  const key = settings.projectKey(await settings.canonicalMachine(hub, 'hub'), project);
+  hub.removingProjects = new Set([key]);
+  await pauseAccounts(hub, false);
+  const before = hub.startAttempts;
+  await sessions.retryWaiting(hub);
+  let record = await savedLead(c, id);
+  let waiting = leadsOf(record).at(-1);
+  assert.equal(hub.startAttempts, before);
+  assert.equal(waiting.live, true); assert.equal(waiting.status, 'waiting');
+  assert.deepEqual(waiting.pending_start, pending);
+  assert.deepEqual(userTexts(waiting), ['queued', 'plain']);
+  assert.equal(record.lead_start_error, undefined);
+  hub.removingProjects.clear();
+  await sessions.retryWaiting(hub);
+  record = await savedLead(c, id);
+  waiting = leadsOf(record).at(-1);
+  assert.equal(hub.startAttempts, before + 1);
+  assert.equal(waiting.name, initial.name); assert.equal(waiting.live, true);
+  assert.notEqual(waiting.status, 'waiting');
+  assert.deepEqual(userTexts(waiting), ['queued', 'plain']);
+});
+
+test('recovery: an automatic waiting start refused at admission ends once and publishes the error', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const lead = await leadWithQueue(c, id, ['queued']);
+  await pauseAccounts(hub, true);
+  kill(c, lead.name);
+  await settle(hub);
+  const initial = leadsOf(await savedLead(c, id)).at(-1);
+  assert.equal(initial.status, 'waiting'); assert.equal(initial.recovery_start, true);
+  const key = settings.projectKey(await settings.canonicalMachine(hub, 'hub'), project);
+  hub.removingProjects = new Set([key]);
+  await pauseAccounts(hub, false);
+  const before = hub.startAttempts;
+  await sessions.retryWaiting(hub);
+  let record = await savedLead(c, id);
+  const failed = leadsOf(record).at(-1);
+  assert.equal(hub.startAttempts, before);
+  assert.equal(failed.live, false); assert.equal(failed.status, 'failed');
+  assert.equal(failed.pending_start, undefined); assert.equal(failed.recovery_start, undefined);
+  assert.deepEqual(userTexts(failed), ['queued']);
+  assert.match(record.lead_start_error.message, /project is being removed/i);
+  hub.removingProjects.clear();
+  await sessions.retryWaiting(hub); await settle(hub);
+  record = await savedLead(c, id);
+  assert.equal(hub.startAttempts, before);
+  assert.equal(leadsOf(record).length, 2);
+});
+
+test('recovery: the thread page data carries the latest published error over an older failed restart', async (t) => {
+  const { c, id } = await fixture(t);
+  await leadWithQueue(c, id, ['queued']);
+  await edit(c, id, (record) => { record.lead_start_error = { message: 'first published', at: stamp }; });
+  assert.equal((await api(c, `/threads/${id}/chat`)).body.thread.lead_start_error.message, 'first published');
+  await edit(c, id, (record) => { record.lead_start_error = { message: 'second published', at: '2026-01-01T00:00:05.000Z' }; });
+  const shown = (await api(c, `/threads/${id}/chat`)).body.thread.lead_start_error;
+  assert.equal(shown.message, 'second published');
+  assert.equal(shown.at, '2026-01-01T00:00:05.000Z');
 });
