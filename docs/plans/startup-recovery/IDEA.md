@@ -9,7 +9,7 @@ created: 2026-12-04
 
 ## What we're building
 
-When Wheelchair can tell that a lead is waiting for sign-in, the assistant tells you which account to sign into and on which machine. If contact with the machine drops before Wheelchair sends the launch request, an accepted start can keep waiting and resume when the machine returns.
+When the login check confirms that a waiting lead needs sign-in, the assistant names the provider, account and machine. If contact with the machine drops before Wheelchair sends the launch request, an accepted start can keep waiting and resume when the machine returns.
 
 ## Why — the problem
 
@@ -24,6 +24,7 @@ A startup notice can tell you a lead is waiting without telling you where to sig
 ## Not doing
 
 - Changes to sign-in itself, usage-limit behavior, general assistant notices, or failures after Wheelchair sends a launch request.
+- Diagnosing Codex refresh refusals when Settings shows the account signed in. That and the longer checks go into a follow-up.
 
 ## Constraints
 
