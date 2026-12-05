@@ -2566,7 +2566,7 @@
 
   // The newest chat item this page has shown, for the pop-up's unread dot. Only moves forward.
   function rememberSeen() {
-    const newest = [...data.items.map((i) => i.at), ...data.cards.map((c) => c.at || c.created_at)].filter((x) => Number.isFinite(Date.parse(x))).sort((a, b) => Date.parse(a) - Date.parse(b)).pop();
+    const newest = [...data.items.map((i) => (thread().assistant && i.type === 'peer' && Date.parse(i.last_at) > Date.parse(i.at) ? i.last_at : i.at)), ...data.cards.map((c) => c.at || c.created_at)].filter((x) => Number.isFinite(Date.parse(x))).sort((a, b) => Date.parse(a) - Date.parse(b)).pop();
     if (!newest) return;
     try {
       const key = 'wc-seen:' + id;   // the pop-up reads the same key

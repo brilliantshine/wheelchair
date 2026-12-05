@@ -13,6 +13,8 @@
   /* The Agents tree also keeps room for its docked terminal. */
   html:has(.wc-asst-float:not([hidden])) .agents-main { padding-bottom: calc(84px + var(--agents-terminal-height, 0px)); }
 }
+/* The personal assistant's closed button keeps a 129px floor; the project lead's button sizes to its name. */
+.wc-asst-float[data-kind="assistant"] { min-width: 129px; }
 .wc-asst-float:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--accent-hover-ink); }
 .wc-asst-unread { position: absolute; right: 2px; top: 1px; width: 12px; height: 12px; border-radius: 50%;
   background: var(--warn); border: 2px solid var(--bg); }

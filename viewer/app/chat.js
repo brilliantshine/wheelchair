@@ -98,7 +98,8 @@ function shownPins(thread) {
 
 // Lead-to-lead traffic as "Talked with" lines (no message text). Entries before an import cutoff
 // drop first (the page's rule), then sent/received entries to one thread fold while each is within
-// 30 minutes of the previous one for that thread; each limit entry is its own item.
+// 30 minutes of the previous one for that thread; each limit entry is its own item. A folded item
+// keeps its first entry's `at` (its place in the chat) and carries the newest entry's time as `last_at`.
 const PEER_FOLD_MS = 30 * 60 * 1000;
 function peerItems(thread) {
   const cutoff = thread.imported ? Date.parse(thread.imported.at) : NaN;
@@ -114,9 +115,9 @@ function peerItems(thread) {
     const last = open.get(entry.thread);
     const when = Date.parse(entry.at);
     if (last && Number.isFinite(when) && when - last.lastAt <= PEER_FOLD_MS) {
-      last.item.count++; last.item.title = entry.title; last.lastAt = when;
+      last.item.count++; last.item.title = entry.title; last.item.last_at = entry.at; last.lastAt = when;
     } else {
-      const item = { type: 'peer', at: entry.at, thread: entry.thread, title: entry.title, count: 1 };
+      const item = { type: 'peer', at: entry.at, last_at: entry.at, thread: entry.thread, title: entry.title, count: 1 };
       out.push(item);
       open.set(entry.thread, { item, lastAt: when });
     }
