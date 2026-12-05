@@ -102,8 +102,9 @@ button {
 ul#list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 ul#list li.group-label {
   font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
-  color: var(--dim); padding: 14px 10px 6px; display: flex; align-items: center; gap: 6px;
+  color: var(--dim); min-height: 41px; padding: 14px 10px 6px; overflow-wrap: anywhere;
 }
+ul#list li.assistant-row + li.group-label { margin-top: 3px; }
 ul#list li.row { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 10px; border-radius: 8px; color: var(--ink-2); }
 ul#list li.row a.row-link { color: inherit; text-decoration: none; }
 .row .top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
