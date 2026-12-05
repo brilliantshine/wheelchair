@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: GPT-6.2 Sol
     checks: Standard Gemini 4 Hydrogen, Claude Sonnet 5.5, and GPT-6.1 Terra
+  - round: 2
+    lane: GPT-6.2 Sol
+    checks: GPT-6.1 Terra remediation across S2, S3 and S4
 ---
 
 # Completion Report — Project lead follow-up
@@ -119,3 +122,10 @@ The independent verifier checked `5f939d827828a9734ae66da61e64561b897365cb`. All
 - Successful background grouping starts clear a previous recovery error. The recovery and assistant test rerun passed 105 tests. [R1](reports/R1.md)
 - Registered projects are included in path ownership even before they have threads. The project-lead and saved-path Node run passed 80 tests. The saved-path test and original isolated reproduction passed again after limiting the additional discovery to registrations. [R2](reports/R2.md)
 - Five mockups reconcile the Threads spacings, shared composer, phone launcher offsets and Usage page behind the desktop pop-up. The isolated comparison captured all eight at their approved sizes. The S4 browser rerun passed 259 tests with 2 skipped. [R3](reports/R3.md)
+
+### Remediation 2
+
+The independent verifier checked `8eac534b76aef7646bccad6299065bcd7fc9e5c2`. The initial reproductions, all Spec commands and the picker commands passed. Manual checks found a queued-press display gap and two remaining mockup differences. [Remediation record](REMEDIATION-2.md)
+
+- Pending chat now renders project lead presses from entries with the card queue source. The existing user-only counts and actions remain in effect. The isolated machine-route reproduction passed and the browser rerun passed 69 tests. [R4](reports/R4.md)
+- The lead conversation mockups now match the inner composer control positions at both sizes. The desktop pop-up's Usage background composer aligns with the measured app. The isolated comparison and 259 S4 browser tests passed, with 2 skipped. [R5](reports/R5.md)
