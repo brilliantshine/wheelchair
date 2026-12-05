@@ -10,9 +10,7 @@ created: 2026-12-04
 
 ## Open Questions
 
-### How sensitive should the early warning be to a return to work?
-
-Keep the advance forecast in either case. The default caps the projected pace using the last three hours of the observed stretch. A more sensitive cap uses one hour. Both require measured increases more than five hours apart before predicting a shortage. The shorter window can warn or hold back agents after a brief return to work, while the longer window needs more sustained recent usage.
+None.
 
 ## Watch List
 
@@ -36,6 +34,7 @@ Keep the advance forecast in either case. The default caps the projected pace us
 | 11 | Average measured increases over a fixed rolling day and require the later qualifying increase to be bounded within the last six hours. | A fixed denominator cannot shrink as data expires, and a delayed reading alone cannot prove when older usage occurred. | review-round-5 |
 | 12 | Estimate the pace over the observed stretch and cap it at the rate supported by the last three hours of that stretch. | A small return to work should not carry a much heavier burst forward. Sustained consumption can still warn before a near refill. | review-round-6 |
 | 13 | Recheck a live switch deferred by the forecast. | Some sessions should resume on another eligible account once the projected reserve clears, even before the original account refills. | review-round-6 |
+| 14 | Favor fewer false alarms and keep the three-hour cap. | Collin chose a forecast that gives less weight to a brief return to work. | user |
 
 ## Spec
 
@@ -57,7 +56,7 @@ For each unpaused, non-spend account, collect adjacent increases from its weekly
 
 Establish sustained use at the provider level. Require two measured increases with strictly more than five hours from the end of the earlier interval to the start of the later one, possibly on different accounts. Both bounds of that later interval must fall in the past six hours. A higher reading first collected after a long gap does not prove the increase was recent. An unchanged reading does not refresh an increase.
 
-Measure the pace for each qualifying pair over two fixed ranges. The overall range starts at the earlier interval's lower bound and ends at the later interval's upper bound. The recent range is the last three hours of that overall range. For each range, sum only increases fully bounded within it, weighting by account capacity, and divide by 100, total provider capacity and the range's hours. The pair's supported rate is the lesser of its overall and recent rates. Use the highest supported rate across qualifying pairs.
+Measure the pace for each qualifying pair over two fixed ranges. The overall range starts at the earlier interval's lower bound and ends at the later interval's upper bound. The recent range is the last three hours of that overall range. For each range, sum only increases fully bounded within it, weighting by account capacity, and divide by 100, total provider capacity and the range's hours. The pair's supported rate is the lesser of its overall and recent rates. Use the highest supported rate across qualifying pairs. Reuse weighted range totals across candidates instead of scanning every increase for every pair.
 
 The recent cap keeps a small return to work from projecting a much faster earlier burst. The overall range counts the elapsed time between observed increases, including downtime. A candidate's time range is tied to its observations, so the advancing clock cannot shorten its denominator. A pair or increase can age out. At a constant refill horizon and with unchanged account capacity and readings, passage of time by itself cannot make risk worse. If there is no positive supported rate, skip the run-out date and forecast warning.
 
@@ -187,6 +186,15 @@ Update affected fixtures to use timestamped weekly history. Cover a five-hour bu
 | Mechanics | major | A refill can change the time horizon without a new reading. | upheld | S2 preserves refill transitions and S4 checks them separately from aging evidence. |
 | Mechanics | minor | An equal reading does not lower the estimate at a fixed evaluation time. | upheld | S4 separates an unchanged reading from aging evidence. |
 | Mechanics | minor | The Settings dot fixture can pass because of the current usage threshold alone. | upheld | S4 requires a hub-level forecast-only dot check. |
+
+### Round 7 — 2026-12-05
+
+**Lanes:** Starting.
+
+**Changed since the last round:** Use measured rates with a three-hour cap, as confirmed by Collin. Recheck live switches held by forecast reserve. Validate aging evidence separately from refill transitions, and isolate the forecast-only notification dot.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
