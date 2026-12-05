@@ -221,7 +221,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T2 | Lead eligibility and diagnosis from machine evidence (tricky) | viewer/app/balancer.js, viewer/app/usage.js, app-usage and selection fixtures | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-3 | Spec selection, usage and switch Node suites | in_progress |
 | T3 | Persist and reconcile sign-in requests and notices (tricky) | Hub session transitions, restart cleanup, notices, public projection and lifecycle Node tests | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-4 | Spec hub lifecycle Node suites | in_progress |
 | T4 | Match the request in Accounts and show the thread waiting line | Settings account labels, thread and Settings pages, browser specs | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-2 | Spec Settings and Threads browser suites | in_progress |
-| T5 | Update guides, guide index and viewer API | docs/guide/, viewer/app/API.md | Standard | — | New links and source references checked against integrated code | pending |
+| T5 | Update guides, guide index and viewer API | docs/guide/, viewer/app/API.md | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-5 | New links and source references checked against integrated code | in_progress |
 
 ## Log
 
