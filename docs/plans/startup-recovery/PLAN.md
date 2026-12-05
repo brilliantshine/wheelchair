@@ -219,7 +219,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Connector login and tool observations, slot inventory | connectors/, machine status, machine API and tests | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-6 | Spec machine Node suites and connector contract | in_progress |
 | T2 | Lead eligibility and diagnosis from machine evidence (tricky) | viewer/app/balancer.js, viewer/app/usage.js, app-usage and selection fixtures | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-3 | Spec selection, usage and switch Node suites | done |
-| T3 | Persist and reconcile sign-in requests and notices (tricky) | Hub session transitions, restart cleanup, notices, public projection and lifecycle Node tests | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-4 | Spec hub lifecycle Node suites | in_progress |
+| T3 | Persist and reconcile sign-in requests and notices (tricky) | Hub session transitions, restart cleanup, notices, public projection and lifecycle Node tests | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-7 | Spec hub lifecycle Node suites | in_progress |
 | T4 | Match the request in Accounts and show the thread waiting line | Settings account labels, thread and Settings pages, browser specs | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-2 | Spec Settings and Threads browser suites | in_progress |
 | T5 | Update guides, guide index and viewer API | docs/guide/, viewer/app/API.md | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-5 | New links and source references checked against integrated code | done |
 
@@ -243,3 +243,5 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 
 - 2026-12-05 — Redispatched T1 on its existing branch after bigger-scout review found successful malformed tool output accepted as ready, ambiguous login evidence, and an Antigravity legacy login interpretation change. The revised brief requires complete recognized observations and compatible legacy behavior.
 - 2026-12-05 — Choice: T2, inventory validation: reject an asserted complete inventory with any invalid slot name. A targeted cache test checks this boundary.
+
+- 2026-12-05 — Redispatched T3 on its existing branch after acceptance review found a sign-in notice could be hidden by aggregation with another new needs card. The revised brief also requires real T2 integration coverage and removes branch-only production fallbacks.
