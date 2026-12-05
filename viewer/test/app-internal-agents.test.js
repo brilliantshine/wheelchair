@@ -90,6 +90,16 @@ test('late child activity for a stopped parent stays within nonworking retention
   assert.equal(nodes.at(-1).status, 'unknown');
 });
 
+test('a delayed Claude start reconciles the known completion before trimming a stopped parent', () => {
+  const parent = { name: 'stopped', live: false };
+  for (let i = 1; i <= 30; i++) put(parent, `old-${i}`, 'finished', i * 2, 'run');
+  internal.ingest(parent, { payload: { child_id: 'delayed', label: 'Delayed', state: 'finished', at: at(62) } });
+  assert.equal(internal.nodes(parent).length, 30);
+  put(parent, 'delayed', 'working', 1);
+  assert.equal(internal.nodes(parent).length, 30);
+  assert.equal(internal.nodes(parent).find(child => child.title === 'Delayed')?.status, 'finished');
+});
+
 test('unknown Kimi ending establishes existence and preserves a reported start or finish', () => {
   const parent = { name: 'kimi', live: true };
   put(parent, 'child', 'unknown', 5, 'run');

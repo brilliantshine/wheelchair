@@ -76,14 +76,22 @@ function apply(session, event, { confirmedLoss = false } = {}) {
     return false;
   }
   if (!entry) {
-    list.push({ id: event.child_id, key: keyFor(session, event.child_id), ...(event.label ? { label: event.label } : {}), started_at: event.at, at: event.at, state: event.state, ...(event.run_id ? { run_id: event.run_id } : {}) });
-    session.internal_agents = trim(session, list);
-    const pending = session.internal_agent_pending || [];
-    const stop = pending.find(e => e.child_id === event.child_id);
-    if (event.state === 'working' && !event.run_id && stop && stop.at >= event.at) {
-      session.internal_agent_pending = pending.filter(e => e !== stop);
-      apply(session, stop);
+    let latest = event;
+    if (event.state === 'working' && !event.run_id) {
+      const pending = session.internal_agent_pending || [];
+      const stop = pending.find(item => item.child_id === event.child_id);
+      if (stop) {
+        session.internal_agent_pending = pending.filter(item => item !== stop);
+        if (stop.at >= event.at) latest = stop;
+      }
     }
+    const label = latest.label || event.label;
+    list.push({
+      id: event.child_id, key: keyFor(session, event.child_id), started_at: event.at,
+      at: latest.at, state: latest.state, ...(label ? { label } : {}),
+      ...(event.run_id ? { run_id: event.run_id } : {}),
+    });
+    session.internal_agents = trim(session, list);
     return true;
   }
   const differentRun = Boolean(event.run_id && entry.run_id && event.run_id !== entry.run_id);
