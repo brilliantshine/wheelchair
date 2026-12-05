@@ -1,6 +1,6 @@
 ---
 slug: assistant-updates
-status: ready-for-review
+status: approved
 created: 2026-12-04
 ---
 
@@ -50,6 +50,24 @@ created: 2026-12-04
 
 Follow Deferred row 2 in `docs/plans/personal-assistant/PLAN.md`. The UI and action fixes from that plan were handled separately in PR #309.
 
+```mermaid
+flowchart TD
+  change[A thread posts Done, stalls, or starts needing you] --> enabled{Is the assistant switched on?}
+  enabled -->|Yes| history[Keep the update with the thread]
+  history --> visible[Show a short notice and link in assistant chat]
+  enabled -->|No| skip[Skip the notice]
+```
+
+```mermaid
+flowchart TD
+  ask[You ask about a project] --> available{Is its project lead available?}
+  available -->|Yes| consult[Ask the project lead]
+  consult --> reply{Did the lead reply in time?}
+  reply -->|Yes| answer[Answer using the reply and thread details as needed]
+  available -->|No| fallback[Answer from the project threads]
+  reply -->|No| fallback
+```
+
 ### 1. Short notices in the assistant chat
 
 - Watch persisted changes to project threads and package coordinators across all machines. Exclude archived and handed-off threads, unopened stubs, and the assistant and project lead conversations. Compare the previous persisted thread with the new version using `status.js`. Treat a thread copied or imported from existing state as a baseline. Its later changes qualify the same way as any other thread's.
@@ -70,7 +88,7 @@ Follow Deferred row 2 in `docs/plans/personal-assistant/PLAN.md`. The UI and act
 - Cover first Done, a new Done after follow-up work, an accepted Done for an already-merged PR, import baseline, a package member's Done and a coordinator's roadmap question. Assert one work-ready notice per done card and no notice from a later merge alone. Cover blocked archive, a distinct ordinary need and a stuck notice while another need is open, a recorded waiting start and repeated updates, recorded start failure including uncertain delivery, usage-limit pauses and switches, remote replay, direct sweep writes, simultaneous sources and save/setting overlap, hub restart, disabled intervals, and notice visibility and unread state with busy and stopped assistants. Assert ordinary public thread payloads omit the stored notices. Use hub fixtures with the machine event interface for replay and lock behavior.
 - Change the recorded reason for a waiting lead from a capacity wait to an existing Settings blocker. Verify a notice appears once and subsequent retry-estimate updates add no notice.
 - Drive repeated Codex preflight failures through the waiting lead retry path. Verify the existing cards are still recorded and that there is one notice for that blocker. Assert the fixed provider-disabled and model-settings labels separately.
-- Delay the publication of an earlier Done notice until after the user has seen a newer chat item. Verify the unread dot appears. In both chat views, verify the notice clears when it enters the viewport. Cover an earlier notice arriving above the viewport after chat has opened and verify it remains unread until it is brought into view.
+- Delay the publication of an earlier Done notice until after the user has seen a newer chat item. Include enough history to place the earlier notice above the viewport. Verify the unread dot appears. In both chat views, verify the notice remains unread until it enters the viewport.
 
 ### 2. Project lead first for project questions
 
@@ -81,6 +99,7 @@ Follow Deferred row 2 in `docs/plans/personal-assistant/PLAN.md`. The UI and act
 - For both consultation actions, derive the authenticated machine identity from the matched machine secret. Require its canonical identity to match the machine of the recorded calling session. A match to distinct machines is ambiguous and must be refused. Preserve existing machine route behavior for unrelated actions. Continue to require the exact recorded session and request ID for a reply.
 - Use a hub-side request waiter that releases thread locks before it waits. Return the answer, `unavailable`, or `timed_out` in a structured response on the same call. Delivery retries share the original deadline. Reuse the queue's submit ID and drop entries before submission when the request is expired, missing, or its sessions are superseded. At the durable assistant opt-out boundary, invalidate pending consultations and resolve their waiters. Order dispatch against that boundary by rechecking the request, sessions and settings after asynchronous machine lookup and credential loading. Use the setting's serialization to start the actual HTTP submit synchronously after that check, then release the setting lock before awaiting the HTTP result. Starting the HTTP request is the submission point. An earlier request can finish, with any reply refused after invalidation. A later attempt must not send the question even after re-enable. Fresh hub restart cancels outstanding requests. Late, duplicate, mismatched, or post-disable replies cannot attach to another request or wake the assistant. If the lead is already responding when its deadline expires, finish the current turn normally and refuse its late reply. Keep the bridge and machine timeout above the consult deadline, and use a fixture clock or short injected deadline in tests.
 - At dispatch and reply acceptance, apply project eligibility again even if the target session is still recorded live. Fail as `unavailable` while the project is disconnecting or after project leads are switched off, the project is disconnected or its multi-repo identity is removed. Invalidate matching pending requests when any durable revocation takes effect, so restoring the setting cannot revive them. Check this in the same final admission step that orders HTTP submission against assistant opt-out.
+- When the hub records that the target project lead session has ended, resolve any pending waiter for that session as `unavailable`, including a request that has already been submitted. A replacement session cannot answer the old request.
 - Set the 30-second deadline on receipt of the authenticated consultation call before waiting for any thread lock. Return timeout to the caller at the deadline even if queue admission is still waiting. After acquiring a lock, check that the request is active and within its deadline before writing to a queue. A lock that becomes available after expiry cannot enqueue or dispatch the request.
 - If delivery discards an invalid consultation at the front of the queue, continue to the next eligible entry in the same pass. Keep the existing readiness and hold checks before submitting any entry.
 - Keep consultations out of the user-message queued count and chat transcript. Filter their entries out of serialized thread and session queues, sent-history records, and public responses built from those fields. Redact consultation tool details before connector transcript clipping, including shell-wrapper calls to the consultation CLI whose result includes the correlated reply. Tag the CLI response as a consultation result, and correlate yielded consultation calls to `wait` and `write_stdin` by cell or shell session ID through completion, including when other tool calls intervene. Both chat views can show a neutral “Project lead consultation” step with no raw inputs, reply, or request metadata. Classify consultation and reply CLI invocations with the same neutral label before emitting session activity. Do not include raw arguments in activity targets, labels, or public Agents steps. The assistant can identify an accepted reply in the answer it writes for Collin. Collin's authenticated raw terminal pane continues to show what the session sees.
@@ -95,6 +114,7 @@ Follow Deferred row 2 in `docs/plans/personal-assistant/PLAN.md`. The UI and act
 - Check that scratch-file preparation and CLI invocation both omit question and reply text from chat and Agents steps.
 - Disable project leads or disconnect the target while the machine still reports a live lead. Assert that a pending consultation returns unavailable and neither retries nor submits after access is restored.
 - Submit a consultation before revoking project access, then restore access. Verify the original reply is rejected even if the project lead session remains recorded as live.
+- Submit a consultation and then record that the target session ended. Verify the caller gets `unavailable` before the deadline.
 - Reject both a consultation and a reply sent with a different registered machine's secret. Reject authentication that matches distinct registered machines. Accept a round trip with the recorded `hub` alias resolving to the registered hostname. Hold the target thread lock past the deadline and verify the caller times out and no consultation is queued when the lock becomes available. Put an ordinary user message behind an expired consultation and assert that the same delivery pass submits it.
 
 ### 3. Guide and routing
@@ -305,6 +325,8 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | minor | Opening chat could mark an earlier, offscreen notice seen. | upheld | Mark notice IDs only when visible and bring an earlier unread notice into view on opening. |
+| Mechanics | minor | Rendering history above the viewport can incorrectly clear unread. | upheld | Verify an offscreen notice with enough history to put it out of view. |
+| Mechanics | minor | A lead that ends after submission can leave the consultation waiting. | upheld | Resolve its waiter as unavailable when the hub records the end. |
 
 ## Prior Work
 
