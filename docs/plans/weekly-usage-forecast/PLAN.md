@@ -10,9 +10,7 @@ created: 2026-12-04
 
 ## Open Questions
 
-### Use periodic checks or build the forecast from agent updates?
-
-The draft uses the existing read-only provider usage checks about every nine minutes on eligible accounts, including during live sessions. The alternative uses readings sent by agents and the existing idle checks. That avoids adding checks during live sessions but needs more handling for timestamps and delayed delivery. Codex may have less forecast evidence during long turns. Both approaches preserve the three-hour cap and use the same forecast for the warning and reserve.
+None.
 
 ## Watch List
 
@@ -50,6 +48,7 @@ The draft uses the existing read-only provider usage checks about every nine min
 | 25 | Establish recent continuity over six hours and keep the chosen rate cap at three hours. | Sparse adjacent readings need room to establish continuity without mistaking a brief return for a sustained pace. | review-round-11 |
 | 26 | Use only hub-timed usage probes for forecast history and keep live event delivery and account eligibility on their existing paths. | A read-only probe already supplies weekly values. One observation clock removes cross-machine replay and ordering from the forecast. | review-round-12 |
 | 27 | Anchor the three-hour cap at the latest measured increase and require proven separation in the recent six-hour window. | An unchanged poll cannot move the cap, and adjacent bounds do not prove separate stretches of recent use. | review-round-12 |
+| 28 | Use periodic read-only checks, including during live sessions, for weekly forecast history. | Collin selected a regular source of weekly observations without changing the existing live event path. | user |
 
 ## Spec
 
@@ -301,6 +300,15 @@ Run the other file-specific test-picker commands for the implementation's files.
 | Mechanics | major | The normal timestamp sort can accept an older probe after a newer live reading. | upheld | S1's queued snapshot check protects the live reading. |
 | Mechanics | major | A five-hour-only update can move the cap backward. | upheld | S2 takes its anchor from forecast history only. |
 | Mechanics | major | A rejected probe observation can lose a genuine hard limit. | upheld | S1 records explicit provider limits independently. |
+
+### Round 13 — 2026-12-05
+
+**Lanes:** Starting.
+
+**Changed since the last round:** Collin chose periodic read-only forecast checks. Use hub-timed probe observations for history, preserve current live readings during an in-flight probe, and carry explicit provider limits separately. Anchor the three-hour cap at the latest increase and require recent measured separation.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
