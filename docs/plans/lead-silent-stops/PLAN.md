@@ -1,6 +1,6 @@
 ---
 slug: lead-silent-stops
-status: planning
+status: ready-for-review
 created: 2026-12-05
 ---
 
@@ -10,11 +10,7 @@ created: 2026-12-05
 
 ## Open Questions
 
-### When should a problem report trigger investigation?
-
-- A direct request to act, a clear go-ahead, or a correction to active work triggers follow-through. A question that has been answered, an explicit pause, or a real dependency gives the lead a reason to stop or wait.
-- The open boundary is a problem described in chat without an explicit request. The options are to discuss it until the user asks to proceed, or start a read-only investigation when the next check is clear.
-- Recommend the investigation default when a concrete problem has a low-risk next check. Changing things still requires a request or agreement.
+Empty.
 
 ## Watch List
 
@@ -31,14 +27,21 @@ Empty. W1 settled in D6.
 | D5 | Apply the mark to the message being composed and keep regular Send as the default. | The user can ask a question in the same thread without turning it into a task. | defaulted |
 | D6 | Add missed turn-end recovery first for Codex sessions with an already bound rollout. Preserve Antigravity and Kimi behavior. | Codex records a completion event. The first Codex turn has no bound rollout, and the checked Claude and Pi records do not establish a comparable completion signal. | defaulted |
 | D7 | Follow through automatically, including for chat. Remove the per-message mark and the idle-lead recovery card from the proposed behavior. Supersedes D3–D5. | Stopping early should not turn into another click the user has to make. | idea-change |
+| D8 | Investigate a problem report when there is an obvious read-only first check. | A lead can bring back concrete evidence before asking about a fix. | user |
+| D9 | Use one automatic recovery turn and require thread evidence for structured workflow steps. | A missed report should get another chance without repeating already completed work or spending turns in a loop. | defaulted |
 
 ## Spec
 
-### The lead follows through automatically
+### Follow-through in the normal lead workflow
 
-Track work already authorized by a recognizable workflow event, including accepted build approval, and by clear requests in normal chat. Record work remaining and actual dependencies so the app can help a lead that ends its turn early. The chat boundary for a problem report without a direct ask is open. Regular chat remains the entry point.
-
-After turn end, let ordinary delivery and state updates settle. If an authorized step is still actionable and no legitimate wait applies, have the lead resume automatically within the same scope. Recognize an explicit stop or pause, a completed request, a decision or permission needed from the user, and running delegated work or commands. Results and cleared holds should let the same work resume through normal delivery. A real blocker should name the dependency in the thread. An idle turn alone does not open a new user card or ask the user to press Keep going. Recovery prompts need bounded retries and must account for completed actions whose state may arrive late.
+- Make the lead role instructions explicit. A direct action request, a go-ahead in context, or a correction to active work means take the next in-scope step. When the user reports a concrete problem with an obvious read-only check, do that check and report evidence. A completed answer, a clear request to stop or pause, and a genuine decision, permission, or dependency can end the turn. A suggested next step or interim status leaves work open if the lead can take the next step under existing authorization. Investigation alone authorizes no repository edits or side effects.
+- Track an obligation on acknowledged delivery to a normal thread lead for user chat, accepted Start building, and an expected child result. Use trusted enqueue metadata for workflow actions and result delivery, rather than matching text that a user could type. Exclude special, package coordinator, archived, and handed-off threads, role-only startup, passive app notices, and technical retry messages. Scope the task to the received instruction and existing approvals. Ordinary chat has no new control or visible marker.
+- Give each tracked input an opaque receipt ID derived from the queued message ID. Add it and short completion instructions to the text submitted to the agent, outside user-authored text. Preserve the original user message in hub history and exports. Reuse the ID when retrying delivery. Only a successful submit opens the obligation, and queued messages removed before delivery create none. Authenticate an internal lead-only disposition card through the existing machine and hub card path. It acknowledges a current receipt as answered, paused on explicit user instruction, or blocked with a concise reason. The lead records it after the requested work or answer is ready, then sends its normal reply. The card is stored as state, hidden from public cards and press routes. Cross-thread, wrong-role, unknown, stale, and superseded receipts cannot settle current work. Repeat submissions of the same valid disposition are idempotent.
+- A chat disposition can complete a request or honor an explicit pause. For Start building and child results, check the associated workflow action or phase changed through its normal durable hub or repository evidence, or posted a real user decision or blocker. A bare disposition that claims completion cannot waive that evidence. Before retrying Start building, check the approved plan and whether a sub-lead is already starting or live. Retry reminders refer to the current unanswered input and require checking the current thread state before taking any action, so a late action does not start another build or open another PR.
+- Use the existing queue retry timer, thread lock, delivery path, and 30-second quiet grace to reconcile receipts with a normal turn end. Use one automatic recovery turn for a still-open obligation. Prefer queued user input and valid pending child results over a reminder. Temporarily suspend recovery during permission, limit, compact or switch holds, open user decisions, running commands, and delegated work still expected to report. Sub-lead and reviewer result delivery can wake the same pending work. Resume from the new authoritative state after the wait resolves. An interrupted or stale end does not arm recovery.
+- Correlate early or late receipts with the originating input, including acknowledged submit retries and Send now. If a newer instruction is delivered before recovery, merge it into the lead's current context and let that turn settle before checking pending work, so a stop or scope change takes precedence. Keep at most one scheduled or submitted recovery for the same unresolved work. Revalidate before submitting a queued reminder and cancel it on resolution, handoff, archive, or replacement of the lead. Persist its consumed budget with the stable submission identity, including across service restart and submit retry.
+- After automatic recovery is spent, an actual blocker belongs in the normal reply or a decision card required by the existing workflow. Ending a turn alone adds no banner, recovery card, or user confirmation step. Retain the unfinished state for diagnostics and clear it when the obligation is completed or superseded. A lead that falsely reports completion of an ordinary chat request remains a limit of this design. Do not perform additional model calls to guess intent, change model selection, or automatically replace the lead.
+- Add coverage to `viewer/test/app-quiet.test.js` or a focused neighboring integration suite for acknowledged delivery, absent versus valid disposition, late disposition, Start building still owed versus claimed in prose, child result, genuine dependency, hold, explicit pause, duplicate submit or turn end, Send now supersession, and no extra user-visible card. Keep child quiet detection intact. Verify the prompt rule with `node --test viewer/test/protocol-rules.test.js`. Update the thread behavior in the relevant guide entry and `docs/guide/README.md`.
 
 ### Wheelchair misses a turn end
 
@@ -49,6 +52,8 @@ A late real hook and the inferred completion must be correlated before either mu
 Keep the existing Antigravity pane/transcript fallback and Kimi wire polling. First Codex turns without a bound rollout and Claude/Pi misses have no new automatic recovery path in this plan. Evidence: `connectors/codex/machine.js:140-148,190-196`, `connectors/codex/hub.js:48`, `machine/test/aside-probe.sh:91`, `connectors/agy/machine.js:272-294`, `connectors/kimi/machine.js:188-230`.
 
 Use the isolated service test pattern in `machine/test/agy-submit-recovery.test.js`. Cover a missed hook with queued input, real-before-recovery and real-after-recovery, including after the next delivery starts, and recovery across restart. Exercise unbound, ambiguous, interrupted, partial, and replaced file cases. Include a focused fixture for the paired Codex notification and rollout evidence, with all message text synthetic.
+
+Targeted validation before handoff: `node --test viewer/test/app-quiet.test.js viewer/test/app-hub.test.js viewer/test/protocol-rules.test.js` and `node --test machine/test/agy-submit-recovery.test.js machine/test/codex-submit-recovery.test.js`. The latter Codex file is new.
 
 ## Accepted Risks
 
@@ -61,6 +66,15 @@ Use the isolated service test pattern in `machine/test/agy-submit-recovery.test.
 |---|---------------|-------|
 
 ## Review Rounds
+
+### Round 1 — 2026-12-05
+
+**Lanes:** intent and mechanics. Providers will be recorded from the session start receipts.
+
+**Changed since Round N-1:** n/a (first round, whole Spec).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
