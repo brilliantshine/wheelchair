@@ -344,7 +344,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 | T5 | Update the guide and source citations | docs/guide, applicable routers; after code | Standard, resolving | — | Citation comparison and diff check | pending |
 | T6 | tricky — Identify notice-producing events | System-card and waiting-start producers; hub, package, balancer and Done tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-5 | Hub, package, balancer and Done Node tests | in_progress |
 | T7 | tricky — Resolve exact existing lead and machine identity | viewer/app/project-lead.js and machine-client.js, project-lead tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-6 | Project-lead Node tests | in_progress |
-| T8 | tricky — Finish notice boundaries and integration tests | viewer/app/assistant-notices.js, viewer/test/assistant.test.js | Standard, resolving | — | Assistant, chat and list Node tests | pending |
+| T8 | tricky — Finish notice boundaries and integration tests | viewer/app/assistant-notices.js, viewer/test/assistant.test.js | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-7 | Assistant, chat and list Node tests | in_progress |
 
 ## Log
 
