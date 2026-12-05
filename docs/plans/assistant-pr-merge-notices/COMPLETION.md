@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: GPT 6.2 Sol
     checks: GPT 6.1 Terra workers and GPT sub-lead integration
+  - round: 2
+    lane: GPT 6.2 Sol
+    checks: GPT 6.1 Terra workers and GPT sub-lead integration
 ---
 
 # Completion Report — Pull request merge updates from the personal assistant
@@ -121,7 +124,7 @@ None.
 
 ## Known gaps / residual risks
 
-The plan's accepted risk covers an old malformed Done hiding a Done-stage import when no usable Done survives. This release retains the existing package callback path. The separate Package finish notices thread owns coordinator status, dependencies, archive, finishing and callback recovery.
+The plan's accepted risk covers an old malformed Done hiding a Done-stage import when no usable Done survives. A usable legacy multi-repo Done behind a malformed Done still needs one complete successful sweep for its fallback effects. This release retains the existing package callback path. The separate Package finish notices thread owns coordinator status, dependencies, archive, finishing and callback recovery.
 
 ## Remediation rounds
 
@@ -134,3 +137,7 @@ The independent verifier checked `7c50a2aea3adf8f0c0d93da51819f66a64032201`. The
 The watcher combines saved terminal per-PR observations for the exact completion with fresh observations. This retains a known conflicting head when one lookup is unavailable without borrowing evidence for a different accepted completion. A no-stage import keeps its watcher when there is no usable later Done. Historical system merged cards remain raw reporting evidence when their primary URL is reused, including older cards without a stored system flag. A package row requires an accepted Done boundary before newer canonical work takes precedence over an existing package merge marker.
 
 The starter reran the remediation workers' checks on their committed tips. R1 passed 128 sweep, Done gate, status and package tests and 28 handoff, CI and name guard tests. R2 passed the existing package-search regression in Chromium and Firefox, 12 package Chromium tests, and the Threads list tests. The initial regression and the passes at the comparison commit are recorded in `REMEDIATION-1.md`.
+
+### Attempt 2
+
+The independent verifier checked `04dbfd0dd5aaa4ed1d9e6add6171bac3f48ab740` and confirmed all four original remediation cases. The hub again selected GPT when asked to avoid it. The five approved commands passed with 66, 126, 28 and 181 Node tests and 12 Chromium tests. The original package-search fixture passed in Chromium and Firefox. The verifier identified an older auto-merge attempt that could add a failure need after its completion merged and a handed-off row still showing its local stage. It also identified the accepted rare path for legacy fallback observations described above. The starter corrected an existing hub fixture that still expected newer progress to be unpinned. Details are in `REMEDIATION-2.md`.
