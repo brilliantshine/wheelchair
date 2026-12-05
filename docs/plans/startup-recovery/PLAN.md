@@ -226,7 +226,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T7 | Keep malformed Kimi configuration unknown | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-15 | Kimi and connector contract Node suites | done |
 | T8 | Restore the shared command result and preflight response | Machine service and service tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-14 | Machine service and name guard Node suites | done |
 | T9 | Validate Kimi TOML and recognize the documented login shape | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-18 | Kimi and connector contract Node suites | in_progress |
-| T10 | Render sign-in account names literally | Needs card rendering and Threads browser test | Light / gpt-6-luna | wc-9979df47138b-worker-16 | Focused Chromium and Firefox check | in_progress |
+| T10 | Render sign-in account names literally | Needs card rendering and Threads browser test | Light / gpt-6-luna | wc-9979df47138b-worker-16 | Focused Chromium and Firefox check | done |
 | T11 | Close a stale request if fallback identifies a new target | Hub request reconciliation and focused lifecycle test | Standard / gpt-6.1-terra | wc-9979df47138b-worker-17 | Hub request and selection Node suites | in_progress |
 
 ## Log
@@ -282,3 +282,6 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 - 2026-12-05 — T6 accepted (band: scout): reproduced the stale request on the original commit, verified the fallback and tool-loss fixes and independently reran 342 passing viewer checks.
 
 - 2026-12-05 — Verification attempt 2 confirmed the original four fixes and found additional Kimi TOML, literal display and fallback target cases. Dispatched the three disjoint remediation lanes on GPT.
+
+- 2026-12-05 — Choice: T10, browser fixture: save the sign-in request and waiting session together so the test exercises literal display without requiring the earlier lead to post a card.
+- 2026-12-05 — T10 accepted (band: scout): verified the literal account text while preserving the existing needs layout and independently reran the focused Chromium and Firefox checks.
