@@ -4,6 +4,7 @@ const path = require('node:path');
 const { currentStatus } = require('./views.js');
 const { collectNeeds, resolveThreadStatus } = require('./status.js');
 const { publicSession } = require('./sessions.js');
+const internalAgents = require('./internal-agents.js');
 
 function displayTitle(session, thread) {
   if (session.role === 'lead') return thread.title;
@@ -89,7 +90,7 @@ function buildAgents(threads, stages = {}, accounts = []) {
     for (const s of visible) {
       const node = nodes.get(s.name);
       node.question = questionFor(s, cards, sessions);
-      delete node.switches; delete node.steps; delete node.pending_ends; delete node.turns; delete node.step_counts;
+      delete node.switches; delete node.internal_agents; delete node.steps; delete node.pending_ends; delete node.turns; delete node.step_counts;
     }
     for (const s of visible.filter((item) => item !== lead)) {
       let parent = leadNames.has(s.started_by) ? root : nodes.get(s.started_by);
@@ -102,10 +103,16 @@ function buildAgents(threads, stages = {}, accounts = []) {
       (parent && parent !== nodes.get(s.name) ? parent : root).children.push(nodes.get(s.name));
     }
     const counts = { total: 0, working: 0, waiting: 0, not_started: 0, finished: 0, idle: 0 };
+    // Internal children hang under the managed session that observed them; they are visible only.
+    for (const s of visible) {
+      const internal = internalAgents.nodes(s);
+      for (const child of internal) { counts.total++; if (child.status === 'working') counts.working++; else if (child.status === 'finished') counts.finished++; else counts.unknown = (counts.unknown || 0) + 1; }
+      nodes.get(s.name).children.push(...internal);
+    }
     for (const s of visible) {
       const node = nodes.get(s.name);
       if (s.turn_ended !== true && !node.turn_started_at && s.created_at) node.turn_started_at = s.created_at;
-      node.children.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+      node.children.sort((a, b) => String(a.created_at || a.started_at || '').localeCompare(String(b.created_at || b.started_at || '')));
       let waiting = null;
       if (s.turn_ended === true) {
         const starter = leadNames.has(s.started_by) ? lead : sessions.find((item) => item.name === s.started_by);
