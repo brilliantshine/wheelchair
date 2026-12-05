@@ -24,7 +24,7 @@ Source: `viewer/app/balancer.js:52-53`, `viewer/app/balancer.js:59`, `viewer/app
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2397`, `viewer/pages/settings.js:2403`, `viewer/pages/settings.js:2683`, `viewer/pages/settings.js:2720`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:145-170`, `viewer/app/usage.js:198-210`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:818-825`
+Source: `viewer/pages/settings.js:2397`, `viewer/pages/settings.js:2403`, `viewer/pages/settings.js:2683`, `viewer/pages/settings.js:2720`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:147-180`, `viewer/app/usage.js:206-218`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:818-825`
 
 ### How are models chosen?
 
