@@ -182,6 +182,8 @@ async function chatWithSnapshot(hub, id) {
     parent_pr_url: prOf(parent),
     ...(require('./multi-repo.js').isMultiRepoThread(parent) ? { parent_prs: require('./cards.js').currentDone(parent)?.prs } : {}),
   };
+  publicThread.queues = Object.fromEntries(Object.entries(thread.queues || {}).map(([name, queue]) => [name, queue.filter(entry => entry.source !== 'consultation')]));
+  publicThread.sent = (thread.sent || []).filter(entry => entry.source !== 'consultation');
   delete publicThread._assistant_notices;
   delete publicThread._assistant_notice_episodes;
   if (require('./assistant.js').special(thread)) delete publicThread.board;
@@ -196,7 +198,7 @@ async function chatWithSnapshot(hub, id) {
     // Only messages waiting for a lead count: the note under the composer is about what the
     // user sent. Queues for workers, sub-leads or reviewers (often left behind by stopped ones)
     // are not the user's and never say the lead is busy.
-    queued: Object.entries(thread.queues || {}).flatMap(([name, queue]) => { const session = (thread.sessions || []).find((item) => item.name === name); if (!session) return queue.filter((entry) => entry.source !== 'app'); return session.role === 'lead' ? queue.filter((entry) => entry.source !== 'app' && !require('./peer-log.js').heldEntry(session, entry)) : []; }).length,
+    queued: Object.entries(thread.queues || {}).flatMap(([name, queue]) => { const session = (thread.sessions || []).find((item) => item.name === name); if (!session) return queue.filter((entry) => entry.source !== 'app' && entry.source !== 'consultation'); return session.role === 'lead' ? queue.filter((entry) => entry.source !== 'app' && entry.source !== 'consultation' && !require('./peer-log.js').heldEntry(session, entry)) : []; }).length,
   };
   return { result, thread };
 }

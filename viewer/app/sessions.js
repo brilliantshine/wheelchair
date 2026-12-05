@@ -220,6 +220,7 @@ function refreshProjectTools(thread) {
 
 function publicSession(session) {
   const { token, brief, pending_initial, pending_start, unanswered_start: unanswered, ...value } = session;
+  if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation');
   return value;
 }
 
@@ -308,6 +309,7 @@ async function resumeUnanswered(hub, thread, session) {
     live: true,
     first_message: pending.first_message,
   });
+  if (thread.project_lead) session.consultation_supported = started.project_lead_consultation === true;
   delete session.project_tools;
   if (session.first_message) { session.turn_started_at = new Date().toISOString(); beginTurn(session, session.turn_started_at); }
   delete session.ended_at;
@@ -508,6 +510,7 @@ async function startSession(hub, thread, input) {
     // session is ready; without one, a ready session is idle and may take the queue at once.
     first_message: PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief),
   });
+  if (thread.project_lead) session.consultation_supported = started.project_lead_consultation === true;
   delete session.project_tools;
   if (session.first_message) { session.turn_started_at = new Date().toISOString(); beginTurn(session, session.turn_started_at); }
   delete session.ended_at;
@@ -634,6 +637,10 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     await hub.save(thread);
     if (!canDeliver(hub, thread, target, midTurn)) return false;
   }
+  while (target.queue[0]?.source === 'consultation' && (!hub.consultations.has(target.queue[0].request_id) || Date.now() >= target.queue[0].deadline)) {
+    target.queue.shift(); thread.queues[target.name] = target.queue; dropped = true;
+  }
+  if (dropped) { await hub.save(thread); if (!canDeliver(hub, thread, target, midTurn)) return false; }
   const next = target.queue[0];
   let submitted = next.text;
   let deliveredStyleVersion;
@@ -650,7 +657,9 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   const hadSubmitId = Boolean(next.submit_id);
   next.submit_id ||= crypto.randomUUID();
   try {
-    const result = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`, 'POST', { text: submitted, submit_id: next.submit_id, ...(midTurn ? { mid_turn: true } : {}) }, 10_000);
+    const payload = { text: submitted, submit_id: next.submit_id, ...(midTurn ? { mid_turn: true } : {}) };
+    const result = next.source === 'consultation' ? await require('./consultation.js').submit(hub, thread, target, next, payload) : await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`, 'POST', payload, 10_000);
+    if (result === null) { target.queue.shift(); thread.queues[target.name] = target.queue; await hub.save(thread); return deliver(hub, thread, target, { midTurn }); }
     if (midTurn && Number.isInteger(result?.turn_end_seq)) target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, result.turn_end_seq);
   } catch (error) {
     if (error.status === 409 && error.message?.includes('session is compacting')) {
@@ -661,7 +670,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
       await hub.save(thread);
       return false;
     }
-    if (!hadSubmitId && !error.status && (error.code === 'ECONNREFUSED' || error.cause?.code === 'ECONNREFUSED')) delete next.submit_id;
+    if (next.source !== 'consultation' && !hadSubmitId && !error.status && (error.code === 'ECONNREFUSED' || error.cause?.code === 'ECONNREFUSED')) delete next.submit_id;
     target.delivery_error = { text: error.message || String(error), at: new Date().toISOString() };
     await hub.save(thread);
     return false;
@@ -681,7 +690,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   thread.queues ||= {};
   thread.queues[target.name] = target.queue;
   thread.sent ||= [];
-  thread.sent.push({ to: target.name, text: submitted, source: next.source, at: new Date().toISOString() });
+  if (next.source !== 'consultation') thread.sent.push({ to: target.name, text: submitted, source: next.source, at: new Date().toISOString() });
   const trimmed = thread.sent.splice(0, Math.max(0, thread.sent.length - 500));
   await hub.appendSent(thread, trimmed);
   await hub.save(thread);
