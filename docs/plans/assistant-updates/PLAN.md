@@ -385,3 +385,17 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 - 2026-12-04 — Choice: T5, guide organization: group notice types under one indexed FAQ and project consultation under another.
 - 2026-12-04 — Choice: T5, guide wording: distinguish automatic notices from assistant-authored replies.
 - 2026-12-04 — T5 accepted (band: scout): guide questions, router entries, remapped source links and all 11 index anchors checked. Starter will rerun the line map after consultation delivery merges.
+- 2026-12-04 — Choice: T4, waiters: keep active requests in a per-hub map with an injectable timeout for fixtures.
+- 2026-12-04 — Choice: T4, unresolved target: cancel on intervening settings writes while project identity is unresolved.
+- 2026-12-04 — Choice: T4, legacy result: return unavailable with restart_required for an already-running lead with old instructions.
+- 2026-12-04 — Choice: T4, delivery text: place the target project and machine on separate labeled lines followed by the scoped question.
+- 2026-12-04 — Choice: T4, stored queue: omit consultation sends from sent history and drop expired queue entries when delivery next examines them.
+- 2026-12-04 — Choice: T4, privacy projection: apply public queue filtering to both session/chat projections and the common response serializer.
+- 2026-12-04 — Choice: T4, fixtures: combine fake-machine HTTP paths with direct hub lock and deadline controls. T5 owns the router entry.
+- 2026-12-04 — Choice: T4, final integration: cap questions at 16 KiB of UTF-8, keep style trailers out of consultation turns, and recheck expiry after the last asynchronous eligibility lookup before submit or reply.
+- 2026-12-04 — Choice: T9, hub fixture: combine ordinary, permission, startup, replay and quiet assertions with real production paths.
+- 2026-12-04 — Choice: T9, wait fixture: switch actual provider/model settings and seed a stale estimate before retry.
+- 2026-12-04 — Choice: T9, Done fixture: use the isolated hub and fake gh for member Done and merge-polling assertions.
+- 2026-12-04 — Choice: T9, package fixture: use the abandoned completion case for notice absence.
+- 2026-12-04 — Choice: T9, usage fixture: run pause episodes for both providers in the existing no-alternate-account test.
+- 2026-12-04 — Choice: T9, mutation fixture: change the Done reason in a scratch test copy.
