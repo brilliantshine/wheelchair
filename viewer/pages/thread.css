@@ -602,9 +602,20 @@ body.assistant-thread #composer .composer-box:has(textarea:focus-visible) { outl
 body.assistant-thread #composer .send-row { grid-template-columns: 1fr auto; grid-template-areas: "ta btn"; align-items: end; }
 body.assistant-thread #composer textarea { height: 36px; min-height: 36px; max-height: 120px; line-height: 20px; overflow-y: hidden; border: 0; padding: 8px 0; }
 body.assistant-thread #composer textarea:focus-visible { outline: 0; }
+body.personal-assistant-thread #attachments, body.personal-assistant-thread #attachment-error { display: none; }
+body.personal-assistant-thread #composer .composer-box { padding: 10px; }
+@media (min-width: 900px) {
+  body.personal-assistant-thread .col-edge-list { display: none; }
+  body.personal-assistant-thread .shell.on-thread.list-collapsed .col-list { display: flex; }
+  body.personal-assistant-thread .shell.on-thread.list-collapsed,
+  body.personal-assistant-thread .shell.on-thread.list-collapsed.side-collapsed { grid-template-columns: var(--list-track) minmax(0, 1fr); }
+  body.personal-assistant-thread .chat-wrap { max-width: 820px; }
+  body.personal-assistant-thread #chat { gap: 14px; }
+}
 @media (max-width: 899px) {
   body.assistant-thread .col-main { min-height: calc(100dvh - var(--nav-h)); }
   body.assistant-thread #composer textarea { height: 44px; min-height: 44px; padding: 12px 0; }
+  body.personal-assistant-thread #composer .composer-box { padding: 6px 8px; }
 }
 
 .package-roadmap { margin-bottom: 8px; border-color: var(--accent-line); }
