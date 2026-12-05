@@ -409,7 +409,7 @@ Both reviewers reported no findings.
 | T4 | tricky — Preserve a known retry floor when another window has an unknown refill | `viewer/app/balancer.js`, `viewer/test/app-balancer.test.js` | Light / gpt-6-luna | wc-fcd4be3c51e4-worker-10 | `node --test viewer/test/app-balancer.test.js` | done |
 | T5 | tricky — End a forecast series at a changed known probe reset | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-11 | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | done |
 | T6 | tricky — Keep superseded probe evidence out after live-window expiry | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-12 | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | done |
-| T7 | tricky — Apply the timing-only ceiling when the cap anchor ages backward | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-13 | Usage and OpenRouter Node checks plus the two timing replays | in_progress |
+| T7 | tricky — Apply the timing-only ceiling when the cap anchor ages backward | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-13 | Usage and OpenRouter Node checks plus the two timing replays | pending |
 
 ## Log
 
@@ -445,3 +445,4 @@ Both reviewers reported no findings.
 - 2026-12-05 — T6 accepted (band: self): 47 targeted checks passed. The verifier's prior failing reproduction now stays at 38% headroom with the same refill, no forecast warning, and no reserve hold before or after live-window expiry. The changed-probe-reset regression and 250-history oracle still pass.
 - 2026-12-05 — Verification attempt 3 confirmed both earlier fixes, passed the Spec and file-specific checks, and found a clock-only anchor regression on timed-series expiry and 24-hour aging. Recorded both reproductions and asked the lead to settle the conservative anchor guard in REMEDIATION-3.md.
 - 2026-12-05 — The lead approved the timing-only ceiling for a backward cap anchor. Keep the normal cap and take the lower rate using eligible evidence at the newer bound. The bound contributes no measured consumption.
+- 2026-12-05 — T7 retry: both clock-only replays and 16,000 randomized fixed-horizon clock steps passed on the draft, but the positive test asserted a rate below the ceiling when it equaled that ceiling. The replacement brief supplies the exact rate and bound spacing.
