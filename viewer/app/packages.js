@@ -7,6 +7,7 @@ const completion = require('./completion-merges.js');
 const status = require('./status.js');
 
 const privateFields = new Set(['_package_reconcile']);
+const LIVE_FINISH = Symbol.for('wheelchair.packageLiveFinish');
 
 function loadMemberCompletion() {
   try {
@@ -226,6 +227,7 @@ async function recompute(hub, coordinator) {
       const linkedIds = new Set((coordinator.package.items || []).map(i => i.thread).filter(Boolean));
       processedMembers = [];
       const prevRec = coordinator._package_reconcile || {};
+      const prevFinishedAt = coordinator.package.finished_at || null;
       const processedCoordinatorSeq = prevRec.seq || 0;
       const consumed = { ...(prevRec.consumed || {}) };
       const invalidatedMembers = new Set();
@@ -250,9 +252,11 @@ async function recompute(hub, coordinator) {
       const finished = confirmed && states.length > 0 && states.every(i => ['merged', 'archived'].includes(i.state));
       let changed = anyPending || anyInvalidation;
       let retained = prevRec.retained_finish ? { ...prevRec.retained_finish } : null;
+      let lastFinishedAt = prevRec.last_finished_at || retained?.finished_at || prevFinishedAt || null;
       let requireClosingFinishedAt = Boolean(prevRec.require_closing_finished_at);
       let restoredFinishAt = null;
       let finishQueueText = null;
+      delete coordinator[LIVE_FINISH];
 
       if (anyInvalidation) {
         if (coordinator.package.finished_at || retained) requireClosingFinishedAt = true;
@@ -275,14 +279,22 @@ async function recompute(hub, coordinator) {
             coordinator.package.finished_at = retained.finished_at;
             restoredFinishAt = retained.finished_at;
           } else {
-            const nowIso = new Date().toISOString();
+            let nowMs = hub.now ? hub.now() : Date.now();
+            if (lastFinishedAt) {
+              const prevMs = Date.parse(lastFinishedAt);
+              if (Number.isFinite(prevMs) && nowMs <= prevMs) nowMs = prevMs + 1;
+            }
+            const nowIso = new Date(nowMs).toISOString();
             coordinator.package.finished_at = nowIso;
+            coordinator[LIVE_FINISH] = nowIso;
+            lastFinishedAt = nowIso;
             retained = { finished_at: nowIso, rev: coordinator.package.confirmed_rev, signatures };
             finishQueueText = 'every part is merged or archived';
           }
           changed = true;
         } else if (!retained) {
           retained = { finished_at: coordinator.package.finished_at, rev: coordinator.package.confirmed_rev, signatures };
+          lastFinishedAt = coordinator.package.finished_at;
           changed = true;
         }
       } else {
@@ -333,6 +345,7 @@ async function recompute(hub, coordinator) {
         seq: processedCoordinatorSeq,
         consumed,
         retained_finish: retained,
+        ...(lastFinishedAt ? { last_finished_at: lastFinishedAt } : {}),
         eligible_items: currentEligible,
         ...(requireClosingFinishedAt ? { require_closing_finished_at: true } : {}),
         ...(restoredFinishAt ? { restored_finish_at: restoredFinishAt } : {}),
@@ -524,6 +537,7 @@ module.exports = {
   canConvert,
   hasClosing,
   assertClosing,
+  effectiveFinishedAt,
   itemStates,
   memberStage,
   prepareThreadWrite,

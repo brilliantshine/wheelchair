@@ -914,14 +914,12 @@ test('package finish notices cover new finish, stopped, re-finish, disabled inte
   const mem1 = await hub1.thread('mem-1');
   assert.deepEqual(mem1._assistant_notices.map(n => n.text), ['Pull request merged']);
 
-  // (3) Re-finish: reopen -> retract -> fresh timestamp & notice
-  now += 5000;
+  // (3) Re-finish: reopen -> retract -> fresh timestamp & notice even within the same clock tick
   await hub1.updateThread('mem-1', (t) => {
     t.cards.push({ id: 'prog-1', kind: 'progress', stage: 'build', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-02-01T00:02:00.000Z' });
   });
   await packages.reconcileCoordinator(hub1, 'coord-1');
   assert.equal((await hub1.thread('coord-1')).package.finished_at, null);
-  now += 5000;
   await hub1.updateThread('mem-1', (t) => {
     t.cards[1].retracted_at = '2026-02-01T00:03:00.000Z';
   });
@@ -929,6 +927,17 @@ test('package finish notices cover new finish, stopped, re-finish, disabled inte
   const coord1Refinish = await hub1.thread('coord-1');
   assert.ok(coord1Refinish.package.finished_at && coord1Refinish.package.finished_at !== firstFinishAt);
   assert.deepEqual(coord1Refinish._assistant_notices.map(n => n.text), ['Package finished', 'Package finished']);
+
+  // Non-reconciliation finished_at write (e.g. handoff import/advance) emits no package finish notice
+  await hub1.save({
+    id: 'coord-non-reconcile', title: 'Imported Pkg', project: '/srv/proj',
+    package: { created_at: '2026-02-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, items: [], finished_at: null },
+    cards: [], sessions: [],
+  });
+  await hub1.updateThread('coord-non-reconcile', (t) => {
+    t.package.finished_at = '2026-02-01T00:04:00.000Z';
+  });
+  assert.deepEqual((await hub1.thread('coord-non-reconcile'))._assistant_notices, []);
 
   // (6) Closing replay: assertClosing + package_done adds no duplicate notice
   await assert.rejects(() => packages.assertClosing(hub1, coord1Refinish, ''), /requires finished_at/);
