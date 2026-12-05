@@ -232,10 +232,29 @@ class MachineClient {
     if (typeof supplied !== 'string') return false;
     for (const machine of Object.values(await this.state.machines())) {
       const expected = await this.secret(machine).catch(() => '');
-      if (!expected || expected.length !== supplied.length) continue;
-      if (crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(supplied))) return true;
+      const a = Buffer.from(expected), b = Buffer.from(supplied);
+      if (!a.length || a.length !== b.length) continue;
+      if (crypto.timingSafeEqual(a, b)) return true;
     }
     return false;
+  }
+
+  // Unlike the ordinary boolean check, consultation authentication must bind the
+  // caller to exactly one canonical registered machine.
+  async authenticatedMachine(request) {
+    const supplied = request.headers['x-wheelchair-machine-secret'];
+    if (typeof supplied !== 'string') return null;
+    const registry = await this.state.machines();
+    const matches = new Set();
+    const bytes = Buffer.from(supplied);
+    const local = await this.state.resolveMachine(registry, 'hub');
+    for (const [name, machine] of Object.entries(registry)) {
+      const expected = Buffer.from(await this.secret(machine).catch(() => ''));
+      if (!expected.length || expected.length !== bytes.length || !crypto.timingSafeEqual(expected, bytes)) continue;
+      matches.add(local && machine.name && machine.name === local.name
+        ? 'hub' : await require('./settings.js').canonicalMachine({ state: this.state }, name, registry));
+    }
+    return matches.size === 1 ? [...matches][0] : null;
   }
 }
 

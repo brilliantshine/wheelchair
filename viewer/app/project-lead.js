@@ -55,6 +55,46 @@ async function find(hub, registry, threads, key) {
   return null;
 }
 
+// Pure admission against a caller's settings snapshot, suitable for rechecking inside
+// the settings serialization. canonical is the settings machine identity (hub alias included).
+function eligibility(thread, value, canonical, removingProjects) {
+  if (!thread?.project_lead) return null;
+  const multi = require('./multi-repo.js');
+  if (multi.isMultiRepoKey(thread.project) && !(value.multi_repo_projects || []).some(group => group.id === multi.multiRepoId(thread.project))) return { status: 422, error: 'this multi-repo project was deleted' };
+  if (removingProjects?.has(settings.projectKey(canonical, thread.project))) return { status: 409, error: 'This project is being removed' };
+  if (settings.isDisconnected(value, canonical, thread.project)) return { status: 409, error: 'this project is disconnected' };
+  if (value.project_leads !== 'on') return { status: 404, error: 'project leads are off' };
+  return null;
+}
+
+// Discovery never consults the creation catalog or writes thread metadata.
+async function discoverExisting(hub, query, value, registry, threads) {
+  let { machine, project } = query || {};
+  if (query?.thread != null) {
+    const source = threads.find(item => item.id === query.thread);
+    if (!source || special(source) || source.handed_off) return { status: 'unavailable' };
+    machine = source.machine; project = source.project;
+  }
+  const key = await identity(hub, registry, machine, project);
+  if (!key) return { status: 'unavailable' };
+  const candidates = [];
+  for (const thread of threads) {
+    if (thread.project_lead && !thread.assistant && !thread.handed_off && await identity(hub, registry, thread.machine, thread.project) === key) candidates.push(thread);
+  }
+  // Reuse the existing finder while preferring the newest matching live session.
+  const live = candidates.flatMap(thread => (thread.sessions || []).map((session, index) => ({ thread, session, index })))
+    .filter(item => item.session.role === 'lead' && item.session.live && item.session.status !== 'waiting' && item.session.status !== 'pending')
+    .sort((a, b) => (b.session.created_at || '').localeCompare(a.session.created_at || '') || b.index - a.index);
+  const thread = live[0]?.thread || await find(hub, registry, candidates, key);
+  if (!thread) return { status: 'unavailable' };
+  const canonical = await settings.canonicalMachine(hub, thread.machine, registry);
+  if (eligibility(thread, value, canonical, hub.removingProjects)) return { status: 'unavailable' };
+  if (!live.length) return { status: 'unavailable' };
+  const session = live[0].session;
+  if (!session.consultation_supported) return { status: 'restart_required' };
+  return { status: 'available', thread: thread.id, session: session.name, canonical };
+}
+
 function serialize(hub, action) {
   const previous = hub.projectLeadChange || Promise.resolve();
   const work = previous.catch(() => {}).then(action);
@@ -278,13 +318,12 @@ async function guard(hub, thread) {
     if (JSON.stringify(thread.multi_repo) !== JSON.stringify(group)) { thread.multi_repo = structuredClone(group); await hub.save(thread); }
   }
   const canonical = await settings.canonicalMachine(hub, thread.machine);
-  if (hub.removingProjects?.has(settings.projectKey(canonical, thread.project))) throw appError(409, 'This project is being removed');
-  if (settings.isDisconnected(await settings.load(hub), canonical, thread.project)) throw appError(409, 'this project is disconnected');
-  if (!await isOn(hub)) throw appError(404, 'project leads are off');
+  const refusal = eligibility(thread, await settings.load(hub), canonical, hub.removingProjects);
+  if (refusal) throw appError(refusal.status, refusal.error);
 }
 
 async function inboundRefusal(hub) {
   return `a project lead takes messages only from ${(await settings.load(hub)).user_name || 'the user'}`;
 }
 
-module.exports = { hasPendingUserDecision, requestAutoGroup, scheduleAutoGroup, whenIdle, deleted, stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, inboundRefusal };
+module.exports = { hasPendingUserDecision, requestAutoGroup, scheduleAutoGroup, whenIdle, deleted, stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, eligibility, discoverExisting, inboundRefusal };

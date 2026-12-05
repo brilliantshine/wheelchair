@@ -1171,3 +1171,61 @@ test('HTTP list poll can finish while a large project read is scanning', async (
   assert.equal(poll.status, 200); assert.equal(finished, false);
   assert.equal((await scan).status, 200);
 });
+
+test('read-only existing lead discovery uses exact project identity and current eligibility', async () => {
+  const pl = require('../app/project-lead.js');
+  const hub = new Hub({ stateDir: await makeDir('consult-discovery-') }); await hub.state.init();
+  const registry = { local: { name: 'local', address: 'host', port: 7374 }, remote: { name: 'remote', address: 'other' } };
+  await fs.writeFile(path.join(hub.state.dir, 'machine.json'), JSON.stringify({ host: 'host', port: 7374 }));
+  const value = { project_leads: 'on', multi_repo_projects: [{ id: 'group', name: 'Current' }], disconnected_projects: [] };
+  const source = { id: 'source', machine: 'hub', project: '/p/', archived: true };
+  const lead = { id: 'pl', machine: 'local', project: '/p', project_lead: true, sessions: [
+    { name: 'old', role: 'lead', live: true, created_at: '2020', consultation_supported: true },
+    { name: 'new', role: 'lead', live: true, created_at: '2021', consultation_supported: true },
+  ] };
+  const remote = { ...lead, id: 'remote', machine: 'remote', sessions: [{ name: 'remote', role: 'lead', live: true, consultation_supported: true }] };
+  const multi = require('../app/multi-repo.js');
+  const grouped = { ...lead, id: 'grouped', project: multi.multiRepoKey('group'), multi_repo: { id: 'group', name: 'Old' } };
+  const records = [source, lead, remote, grouped];
+  const before = structuredClone(records);
+  const get = query => pl.discoverExisting(hub, query, value, registry, records);
+  assert.equal((await get({ thread: 'source' })).session, 'new');
+  assert.equal((await get({ machine: 'remote', project: '/p/' })).thread, 'remote');
+  assert.equal((await get({ machine: 'hub', project: grouped.project })).thread, 'grouped');
+  assert.equal((await get({ machine: 'remote', project: grouped.project })).status, 'unavailable');
+  assert.equal((await get({ thread: 'pl' })).status, 'unavailable');
+  assert.equal((await get({ machine: 'hub', project: '/absent' })).status, 'unavailable');
+  assert.deepEqual(records, before);
+  assert.equal(pl.eligibility(grouped, { ...value, multi_repo_projects: [] }, 'hub', new Set()).status, 422);
+  assert.equal(pl.eligibility(lead, { ...value, project_leads: 'off' }, 'hub', new Set()).status, 404);
+  assert.equal(pl.eligibility(lead, { ...value, disconnected_projects: [{ machine: 'hub', path: '/p/' }] }, 'hub', new Set()).status, 409);
+  assert.equal(pl.eligibility(lead, value, 'hub', new Set([settings.projectKey('hub', '/p')])).status, 409);
+  lead.sessions = [{ role: 'lead', live: true, status: 'waiting' }];
+  assert.equal((await get({ thread: 'source' })).status, 'unavailable');
+  lead.sessions = [{ role: 'lead', live: false, status: 'stopped' }];
+  assert.equal((await get({ thread: 'source' })).status, 'unavailable');
+  lead.sessions = [{ role: 'lead', live: true, status: 'running' }];
+  assert.equal((await get({ thread: 'source' })).status, 'restart_required');
+  lead.handed_off = { at: 'now' };
+  assert.equal((await get({ thread: 'source' })).status, 'unavailable');
+});
+
+test('consultation machine authentication binds a unique canonical identity', async () => {
+  const { MachineClient } = require('../app/machine-client.js');
+  const hub = new Hub({ stateDir: await makeDir('consult-secret-') }); await hub.state.init();
+  const local = { name: 'local', address: 'host', secret: 'one' };
+  let registry = { local, remote: { name: 'remote', address: 'other', secret: 'two' } };
+  await fs.writeFile(path.join(hub.state.dir, 'machine.json'), JSON.stringify({ host: 'host' }));
+  hub.state.machines = async () => registry;
+  const client = new MachineClient(hub.state);
+  const request = secret => ({ headers: { 'x-wheelchair-machine-secret': secret } });
+  assert.equal(await client.authenticatedMachine(request('one')), 'hub');
+  assert.equal(await client.authenticatedMachine(request('two')), 'remote');
+  assert.equal(await client.authenticatedMachine(request('wrong')), null);
+  assert.equal(await client.authenticates(request('two')), true);
+  registry = { hub: { ...local }, local: { ...local }, remote: registry.remote };
+  assert.equal(await client.authenticatedMachine(request('one')), 'hub');
+  registry = { ...registry, remote: { ...registry.remote, secret: 'one' } };
+  assert.equal(await client.authenticatedMachine(request('one')), null);
+  assert.equal(await client.authenticates(request('one')), true);
+});
