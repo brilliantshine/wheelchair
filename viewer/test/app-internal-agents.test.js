@@ -54,3 +54,24 @@ test('serialized event semantics, projection, ownership and stripped sessions', 
   const replacement = { name: 'replacement', role: 'worker', live: true, started_by: 'lead' };
   thread.sessions.push(replacement); assert.equal(buildAgents([thread])[0].session.children.find(x => x.name === 'replacement').children.length, 0);
 });
+
+test('stale tracking loss and source labels cannot overwrite newer evidence', () => {
+  const s = { name: 'p', live: true };
+  const send = payload => internal.ingest(s, { payload });
+  send({ child_id: 'c', run_id: 'new', state: 'working', at: at(20), label: 'Current' });
+  assert.equal(send({ state: 'untracked', child_id: 'c', at: at(19) }), false);
+  assert.equal(internal.nodes(s)[0].status, 'working');
+  assert.equal(send({ child_id: 'c', run_id: 'old', state: 'finished', at: at(18), label: 'Old' }), false);
+  assert.equal(send({ child_id: 'c', run_id: 'old', state: 'working', at: at(20), label: 'Tied old' }), false);
+  assert.equal(send({ child_id: 'c', run_id: 'new', state: 'working', at: at(19), label: 'Stale' }), false);
+  assert.equal(internal.nodes(s)[0].title, 'Current');
+  assert.equal(send({ state: 'untracked', at: at(21) }), true);
+  const before = JSON.stringify(s);
+  assert.equal(internal.markRecovered(s, at(22)), false);
+  assert.equal(internal.markRecovered(s, at(23)), false);
+  assert.equal(JSON.stringify(s), before);
+  send({ child_id: 'c', run_id: 'new', state: 'finished', at: at(20), label: 'Current' });
+  assert.equal(internal.nodes(s)[0].status, 'finished');
+  assert.equal(send({ child_id: 'c', run_id: 'new', state: 'working', at: at(20), label: 'Delayed' }), false);
+  assert.equal(internal.nodes(s)[0].title, 'Current');
+});

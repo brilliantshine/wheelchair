@@ -90,7 +90,7 @@ function buildAgents(threads, stages = {}, accounts = []) {
     for (const s of visible) {
       const node = nodes.get(s.name);
       node.question = questionFor(s, cards, sessions);
-      delete node.switches; delete node.internal_agents; delete node.steps; delete node.pending_ends; delete node.turns; delete node.step_counts;
+      delete node.switches; delete node.steps; delete node.pending_ends; delete node.turns; delete node.step_counts;
     }
     for (const s of visible.filter((item) => item !== lead)) {
       let parent = leadNames.has(s.started_by) ? root : nodes.get(s.started_by);

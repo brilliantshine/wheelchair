@@ -59,8 +59,8 @@ function apply(session, event) {
     let changed = false;
     for (const entry of list) {
       if (event.child_id && entry.id !== event.child_id) continue;
-      if (entry.state !== 'working') continue;
-      if (!entry.untracked_at || event.at > entry.untracked_at) { entry.untracked_at = event.at; changed = true; }
+      if (entry.state !== 'working' || entry.untracked_at || event.at < entry.at) continue;
+      entry.untracked_at = event.at; changed = true;
     }
     if (changed) session.internal_agents = trim(list);
     return changed;
@@ -87,23 +87,26 @@ function apply(session, event) {
     return true;
   }
   let changed = false;
-  if (event.label && entry.label !== event.label && (event.state !== 'unknown' || !entry.label)) { entry.label = event.label; changed = true; }
+  const differentRun = Boolean(event.run_id && entry.run_id && event.run_id !== entry.run_id);
+  const originalAt = entry.at;
+  if (event.label && !entry.label) { entry.label = event.label; changed = true; }
   // Rediscovered existence never overwrites a tracked run.
   if (event.state === 'unknown') {
     if (changed) session.internal_agents = trim(list);
     return changed;
   }
-  const differentRun = Boolean(event.run_id && entry.run_id && event.run_id !== entry.run_id);
+  const labelOnly = changed;
+  changed = false;
   const settle = () => {
     entry.state = event.state; entry.at = event.at;
     if (event.run_id) entry.run_id = event.run_id;
     delete entry.untracked_at;
   };
-  if (entry.state === 'unknown') { settle(); changed = true; }
-  else if (differentRun) {
+  if (differentRun) {
     // A later run replaces the record; an older run's evidence is stale.
     if (event.at > entry.at) { settle(); changed = true; }
-  } else if (event.state === 'finished') {
+  } else if (entry.state === 'unknown') { settle(); changed = true; }
+  else if (event.state === 'finished') {
     if (entry.state === 'working') {
       // Same run: a terminal beats a start at the same time. Without a run id, an earlier
       // terminal belongs to an earlier run and cannot end this one.
@@ -113,8 +116,9 @@ function apply(session, event) {
     // A start is a new run only when it is later than the recorded terminal.
     if (event.at > entry.at && !(event.run_id && entry.run_id && event.run_id === entry.run_id)) { settle(); changed = true; }
   } else if (event.at > entry.at) { entry.at = event.at; if (event.run_id) entry.run_id = event.run_id; changed = true; }
-  if (changed) session.internal_agents = trim(list);
-  return changed;
+  if (changed && event.at >= originalAt && event.label && entry.label !== event.label) entry.label = event.label;
+  if (changed || labelOnly) session.internal_agents = trim(list);
+  return changed || labelOnly;
 }
 
 // Machine event entry point. Invalid payloads are a successful no-op.
