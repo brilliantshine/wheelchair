@@ -2680,7 +2680,7 @@
     const lines = [];
     if (f.all_paused) lines.push(h('p', { class: 'usage-line', text: (f.accounts || []).length ? 'All accounts paused' : 'No accounts added' }));
     else if (left === null) lines.push(h('p', { class: 'usage-line dim', text: 'no reading yet' }));
-    if (f.amber && f.runs_out_at) lines.push(h('p', { class: 'usage-line amber', text: `At this pace, estimated to run out ${dayPart(f.runs_out_at)}, before the first refill ${f.first_refill ? dayTime(f.first_refill) : ''}`.trim() }));
+    if (f.amber && f.runs_out_at) lines.push(h('p', { class: 'usage-line amber', text: `At this sustained pace, estimated to run out ${dayPart(f.runs_out_at)}, before the first refill ${f.first_refill ? dayTime(f.first_refill) : ''}`.trim() }));
     if (f.below_notify) lines.push(h('p', { class: 'usage-line amber', text: 'Under your notify line for this week.' }));
     const open = openProvider === provider;
     if (f.spend) {

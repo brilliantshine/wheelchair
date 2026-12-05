@@ -324,7 +324,7 @@ for (const [label, size] of [['phone', { width: 375, height: 800 }], ['desktop',
       await expect(page.locator('.catview h1')).toHaveText('Usage and balancing');
       const claude = page.locator('.usage-prov[data-provider="claude"]');
       await expect(claude.locator('.usage-left')).toHaveText('40% left');
-      await expect(claude.locator('.usage-line.amber').first()).toContainText(/^At this pace, estimated to run out \w+ (morning|afternoon|evening|night), before the first refill/);
+      await expect(claude.locator('.usage-line.amber').first()).toContainText(/^At this sustained pace, estimated to run out \w+ (morning|afternoon|evening|night), before the first refill/);
       await expect(claude).toContainText('Under your notify line');
       const gpt = page.locator('.usage-prov[data-provider="gpt"]');
       await expect(gpt).toContainText('All accounts paused');
@@ -405,7 +405,7 @@ for (const [label, size] of [['phone', { width: 375, height: 800 }], ['desktop',
       await expect(claude).not.toContainText('run out');
       Object.assign(usage.providers.claude, { amber: true, runs_out_at: iso(30 * HOUR) });
       await page.reload();
-      await expect(claude.locator('.usage-line.amber')).toContainText('At this pace, estimated to run out');
+      await expect(claude.locator('.usage-line.amber')).toContainText('At this sustained pace, estimated to run out');
       await expect(claude.locator('.usage-line.amber')).toContainText('before the first refill');
       await expect(claude).not.toContainText('Under your notify line');
     });
@@ -696,7 +696,7 @@ test('persisted probes drive the real summary, Settings and forecast dot', async
   const reset = iso(60 * HOUR);
   const id = 'default-claude';
   const week = { used: 60, resets_at: reset };
-  const runs = [[-5.9, 10], [-4.5, 20], [-3, 30], [-1.5, 45], [0, 60]].map(([hours, used]) => {
+  const runs = [[-5.95, 10], [-5.6, 20], [-3.1, 30], [-0.4, 45], [0, 60]].map(([hours, used]) => {
     const at = iso(hours * HOUR - 10000);
     return { used, first_at: at, last_at: at };
   });
@@ -709,7 +709,7 @@ test('persisted probes drive the real summary, Settings and forecast dot', async
   await open(page, 'usage');
   const claude = page.locator('.usage-prov[data-provider="claude"]');
   await expect(claude.locator('.usage-left')).toHaveText('40% left');
-  await expect(claude).toContainText('At this pace, estimated to run out');
+  await expect(claude).toContainText('At this sustained pace, estimated to run out');
   await claude.locator('.usage-toggle').click();
   await expect(claude.locator(`tr[data-account="${id}"] td[data-label="Week used"]`)).toHaveText('60%');
   await page.evaluate(() => { location.hash = 'providers'; });
