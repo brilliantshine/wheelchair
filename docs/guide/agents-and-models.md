@@ -12,13 +12,13 @@ Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/wo
 
 The app lists Claude, GPT, Antigravity, Kimi Code and OpenRouter. Antigravity provides access to Gemini. An account is a login for a provider; use **Settings → AI providers** to manage providers and accounts, including **Leave it out** to disable a provider.
 
-Source: `connectors/claude/manifest.js:7`, `connectors/codex/manifest.js:6`, `connectors/kimi/manifest.js:7`, `connectors/pi/manifest.js:7`, `viewer/pages/settings.js:12`, `viewer/pages/settings.js:3279`, `connectors/agy/manifest.js:5`, `connectors/agy/manifest.js:6`, `viewer/app/providers.js:4`
+Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:6`, `connectors/kimi/manifest.js:7`, `connectors/pi/manifest.js:7`, `viewer/pages/settings.js:12`, `viewer/pages/settings.js:3279`, `connectors/agy/manifest.js:5`, `connectors/agy/manifest.js:6`, `viewer/app/providers.js:4`
 
 ### What happens when an account reaches its usage limit?
 
 The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching: the app can move a running session to another available Claude account.
 
-Source: `viewer/app/balancer.js:167`, `viewer/app/balancer.js:210`, `viewer/app/sessions.js:840`, `connectors/registry.json:24`, `viewer/app/balancer.js:198`
+Source: `viewer/app/balancer.js:167`, `viewer/app/balancer.js:210`, `viewer/app/sessions.js:840`, `connectors/registry.json:21`, `viewer/app/balancer.js:198`
 
 ### How are models chosen?
 
