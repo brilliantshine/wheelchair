@@ -156,7 +156,9 @@ function effectiveFinishedAt(coordinator, threadsById) {
     && states.every(i => ['merged', 'archived'].includes(i.state));
   if (!finished) return null;
   const finishedAt = coordinator.package.finished_at;
-  if (coordinator._package_reconcile?.retained_finish?.finished_at !== finishedAt) {
+  const retained = coordinator._package_reconcile?.retained_finish;
+  if (retained?.finished_at === finishedAt && retained.rev !== coordinator.package.confirmed_rev) return null;
+  if (retained?.finished_at !== finishedAt) {
     const map = threadsById instanceof Map ? threadsById : new Map(Object.entries(threadsById));
     if (staleStamp(coordinator, map, finishedAt, states, confirmed).stale) return null;
   }
@@ -173,6 +175,7 @@ async function assertClosing(hub, thread, finishedAt) {
   if (!current || current !== finishedAt) {
     throw appError(409, 'package finish state changed; refresh package status before posting package_done');
   }
+  if (hasClosing(thread)) throw appError(422, 'already posted');
 }
 
 function sameSignatures(a = {}, b = {}) {
@@ -251,7 +254,7 @@ async function reconcileInto(hub, coordinator, { startup }) {
   const consumed = { ...(prevRec.consumed || {}) };
   const consumedDepBlocks = { ...(prevRec.consumed_dep_blocks || {}) };
   const depBlockedMembers = new Set();
-  let anyInvalidation = false;
+  let anyInvalidation = Boolean(prevRec.retained_finish && prevRec.retained_finish.rev !== coordinator.package.rev);
   let anyPending = Boolean(prevRec.pending);
 
   for (const t of all) {
