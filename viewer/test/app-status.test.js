@@ -138,11 +138,33 @@ test('completion identity and pending evidence stay scoped across replacement', 
   const thread = { cards: [older] };
   const first = c.canonical(thread);
   thread._completion_pending = [first];
-  older.replaced = true;
   thread.cards.push({ kind: 'done', id: 'new', pr_url: url, head: 'b', at: t2 });
   assert.equal(c.watchers({ cards: [older, { kind: 'done', pr_url: 'broken', at: t2 }] })[0].identity, first.identity);
   assert.equal(c.record(thread, first, [{ pr_url: url, state: 'MERGED', head: 'a' }]).merged, true);
   assert.equal(c.pending(thread).length, 0);
   assert.equal(c.isMerged(thread), false);
   assert.equal(c.match(c.canonical(thread), [{ pr_url: url, state: 'MERGED', head: 'a' }]).anyMismatch, true);
+});
+
+
+test('completion evidence retains observations and attribution respects boundary and complete heads', () => {
+  const c = require('../app/completion-merges');
+  const a = 'https://github.com/o/a/pull/1', b = 'https://github.com/o/b/pull/2';
+  const thread = { cards: [{ kind: 'done', id: 'a', at: t1, prs: [{ pr_url: a, head: 'a' }, { pr_url: b, head: 'b' }] }] };
+  const snap = c.canonical(thread);
+  const obs = [{ pr_url: a, state: 'MERGED', head: 'wrong' }, { pr_url: b, state: 'MERGED' }];
+  const result = c.record(thread, snap, obs);
+  assert.equal(result.anyMismatch, true); assert.equal(result.conflict, false); assert.equal(result.pending, true);
+  assert.deepEqual(c.evidence(thread, snap).observations, obs);
+  assert.equal(c.match(snap, [obs[0], { ...obs[1], head: 'b' }]).conflict, true);
+  const first = { kind: 'done', id: 'first', at: t1, pr_url: a };
+  const second = { kind: 'done', id: 'second', at: t2, pr_url: a };
+  const history = { cards: [first, second, { kind: 'merged', at: t3, pr_url: a }], merge_noticed_url: a, merge_noticed_at: t3 };
+  assert.equal(c.historicalCard(history, c.snapshot(history, first, 0)), false);
+  assert.equal(c.isMerged(history, c.snapshot(history, first, 0)), false);
+  assert.equal(c.historicalCard(history, c.canonical(history)), true);
+  history.cards[2].prs = [{ pr_url: a }, { pr_url: b }];
+  assert.equal(c.historicalCard(history, c.canonical(history)), false);
+  first.replaced = true;
+  assert.deepEqual(c.watchers({ imported: { at: t2, pr_url: b }, cards: [first] }).map(s => s.prs[0].pr_url), [b]);
 });

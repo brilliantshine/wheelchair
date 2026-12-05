@@ -21,7 +21,7 @@ function watchers(thread) {
   const current = canonical(thread);
   if (current?.usable) return [current];
   const cards = thread.cards || [];
-  for (let i = cards.length - 1; i >= 0; i--) if (cards[i].kind === 'done' && !cards[i].retracted_at) {
+  for (let i = cards.length - 1; i >= 0; i--) if (cards[i].kind === 'done' && !cards[i].retracted_at && !cards[i].replaced && (!thread.imported?.at || time(cards[i]) > time(thread.imported))) {
     const candidate = snapshot(thread, cards[i], i);
     if (candidate.usable && candidate.identity !== current?.identity) return [candidate];
   }
@@ -35,21 +35,31 @@ function match(s, observations = []) {
   const anyMismatch = results.some(({p,o}) => o?.state === 'MERGED' && p.head && o.head && p.head !== o.head);
   const allRawMerged = results.length > 0 && results.every(({o}) => o?.state === 'MERGED');
   const merged = s.usable && allRawMerged && results.every(({p,o}) => !p.head || (o.head && p.head === o.head));
-  return { merged: Boolean(merged), conflict: Boolean(allRawMerged && anyMismatch), pending: !merged && !(allRawMerged && anyMismatch), allRawMerged, anyMismatch: Boolean(anyMismatch) };
+  const completeHeads = results.every(({p,o}) => !p.head || Boolean(o?.head));
+  const conflict = Boolean(allRawMerged && completeHeads && anyMismatch);
+  return { merged: Boolean(merged), conflict, pending: !merged && !conflict, allRawMerged, anyMismatch: Boolean(anyMismatch) };
+}
+function boundaries(thread) {
+  const list = [];
+  if (thread.imported?.pr_url) list.push({ snapshot: snapshot(thread, thread.imported, -1, true), index: -1 });
+  for (const [index, card] of (thread.cards || []).entries()) {
+    if (card.kind === 'done' && !card.retracted_at && !card.replaced && (!thread.imported?.at || time(card) > time(thread.imported))) list.push({ snapshot: snapshot(thread, card, index), index });
+  }
+  return list;
+}
+function attributable(thread, s, at, index = Infinity) {
+  const candidates = boundaries(thread).filter(b => !at || b.snapshot.at < at || (b.snapshot.at === at && b.index < index));
+  if (!at) return candidates.length === 1 && sameSnapshot(candidates[0].snapshot, s);
+  candidates.sort((a, b) => b.snapshot.at - a.snapshot.at || b.index - a.index);
+  return sameSnapshot(candidates[0]?.snapshot, s);
 }
 function historicalCard(thread, s) {
-  const boundaries = (thread.cards || []).flatMap((c, i) => c.kind === 'done' && !c.retracted_at ? [snapshot(thread, c, i)] : []);
-  if (thread.imported?.pr_url) boundaries.push(snapshot(thread, thread.imported, -1, true));
-  return (thread.cards || []).some(c => {
+  return (thread.cards || []).some((c, index) => {
     if (c.kind !== 'merged' || c.retracted_at || c.replaced) return false;
     const urls = Array.isArray(c.prs) ? c.prs.map(p => p.pr_url) : [c.pr_url];
-    if (!s.prs.every(p => urls.includes(p.pr_url))) return false;
+    if (urls.length !== s.prs.length || !s.prs.every(p => urls.includes(p.pr_url))) return false;
     if (c.completion_identity) return c.completion_identity === s.identity;
-    const at = time(c);
-    const candidates = boundaries.filter(b => (!at || b.at <= at));
-    if (!at) return candidates.length === 1 && sameSnapshot(candidates[0], s);
-    candidates.sort ( (a,b) => b.at - a.at );
-    return sameSnapshot(candidates[0], s);
+    return attributable(thread, s, time(c), index);
   });
 }
 function evidence(thread, s) { return thread._completion_evidence?.[s?.identity]; }
@@ -59,8 +69,7 @@ function isMerged(thread, s = canonical(thread)) {
   if (e && sameSnapshot(e.snapshot, s)) return !!e.merged;
   if (s.prs.some(p => p.head)) return false;
   if (historicalCard(thread, s)) return true;
-  const boundaries = (thread.cards || []).filter(c => c.kind === 'done' && !c.retracted_at && (c.pr_url === s.prs[0].pr_url || c.prs?.some(p => p.pr_url === s.prs[0].pr_url)));
-  return s.prs.length === 1 && thread.merge_noticed_url === s.prs[0].pr_url && (thread.merge_noticed_at ? (Date.parse(thread.merge_noticed_at) || 0) >= s.at : boundaries.length <= 1);
+  return s.prs.length === 1 && thread.merge_noticed_url === s.prs[0].pr_url && attributable(thread, s, Date.parse(thread.merge_noticed_at) || 0);
 }
 function record(thread, s, observations) {
   const current = canonical(thread), queued = pending(thread).find(p => sameSnapshot(p, s));
@@ -69,7 +78,7 @@ function record(thread, s, observations) {
   const prior = evidence(thread, s);
   if (prior?.merged && sameSnapshot(prior.snapshot, s)) return prior;
   thread._completion_evidence ||= {};
-  thread._completion_evidence[s.identity] = { snapshot: s, ...result, historical: result.merged && historicalCard(thread, s) };
+  thread._completion_evidence[s.identity] = { snapshot: s, observations: observations.filter(o => s.prs.some(p => p.pr_url === o.pr_url)).map(({ pr_url, state, head }) => ({ pr_url, state, ...(head === undefined ? {} : { head }) })), ...result, historical: result.merged && historicalCard(thread, s) };
   if (queued && (result.merged || result.anyMismatch)) thread._completion_pending = pending(thread).filter(p => !sameSnapshot(p, s));
   return result;
 }
