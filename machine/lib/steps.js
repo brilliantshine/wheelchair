@@ -17,6 +17,7 @@ function classify(cli, toolName, input, ctx = {}) {
   const name = String(toolName || ''), data = input && typeof input === 'object' ? input : {};
   let command = typeof input === 'string' ? input : (data.command || data.cmd || '');
   if (Array.isArray(command)) command = command.length === 3 && ['-lc', '-c'].includes(command[1]) ? command[2] : command.join(' ');
+  if (/WC_PROJECT_LEAD_CONSULTATION|\b(?:assistant\s+consult|project-lead\s+consult-reply)\b/.test(typeof input === 'string' ? input : JSON.stringify(input || {}))) return { kind: 'shell', label: 'Project lead consultation', key: 'shell:project-lead-consultation' };
   const card = vocab.card.includes(name) && /(?:^|[\s/])card\.js\s+(message|result)\b(?:\s+([^\s;&|]+))?/.exec(command);
   let kind, label, target = '', verb = '';
   if (card) {

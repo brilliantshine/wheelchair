@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn } = require('../hub-common');
+const { textOf, unwrap, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool } = require('../hub-common');
 
 function parseAgy(raw, thread, sessionName) {
   resetAt();
@@ -16,13 +16,13 @@ function parseAgy(raw, thread, sessionName) {
       const text = typeof row.content === 'string' ? unwrap(row.content) : '';
       if (text) turns.at(-1).replies.push({ type: 'assistant', text, at: itemAt(row) });
       for (const call of Array.isArray(row.tool_calls) ? row.tool_calls : []) {
-        const tool = { type: 'tool', text: call.name || 'tool call', at: itemAt(row), detail: toolDetail(call.args) };
+        const tool = makeTool(call.name, call.args, itemAt(row));
         turns.at(-1).replies.push(tool);
         calls.push({ item: tool, input: call.args });
       }
     } else if (turns.length && row.type === 'GENERIC') {
       const call = calls.shift();
-      if (call) call.item.detail = toolDetail(call.input, resultText(row.content).replace(/^(?:(?:Created At|Completed At):[^\r\n]*(?:\r?\n|$))+/, ''));
+      if (call) foldResults(new Map([[0, call]]), [[0, resultText(row.content).replace(/^(?:(?:Created At|Completed At):[^\r\n]*(?:\r?\n|$))+/, '')]]);
     }
   }
   if (!recognised && raw.trim()) return [{ type: 'notice', text: "Couldn't read this Antigravity transcript", at: new Date(0).toISOString() }];

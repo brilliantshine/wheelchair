@@ -53,3 +53,35 @@ test('script headers control completion and failure, not error words in the body
   events = readLines(plainPoll, [call('plain-poll','wait',{}), output('plain-poll','Wall time: 35.0 seconds\nSleep completed.')]);
   assert.deepEqual([events[0].step.clean, events[0].step.failed], [true, false]);
 });
+
+test('consultation activity hides the whole enclosing command', () => {
+  const events = readLines({}, [call('private', 'exec', 'tools.exec_command({cmd:"WC_PROJECT_LEAD_CONSULTATION=1; echo secret; node wc.js assistant consult t"})')]);
+  assert.equal(events[0].step.label, 'Project lead consultation');
+  assert.doesNotMatch(JSON.stringify(events), /secret|consult t/);
+});
+
+test('consultation transcript keeps yielded cell and shell polls private across intervening calls', () => {
+  const { parseChat } = require('../../connectors/codex/hub');
+  const rows = [{type:'turn_context'}, {type:'response_item',payload:{type:'message',role:'user',content:[{type:'input_text',text:'hello'}]}},
+    call('a','exec','x'.repeat(3000) + ' WC_PROJECT_LEAD_CONSULTATION=1; secret question'), output('a','Script running with cell ID abc'),
+    call('other','exec','unrelated'), output('other','ordinary result'),
+    call('b','wait',{cell_id:'abc'}), output('b','{"session_id":42}'),
+    call('c','write_stdin',{session_id:42}), output('c','private answer'),
+    call('d','exec','ordinary command'), output('d','{"consultation_result":true,"answer":"tagged secret"}')];
+  const chat = parseChat(rows.map(JSON.stringify).join('\n'), {});
+  const text = JSON.stringify(chat);
+  assert.doesNotMatch(text, /secret question|private answer|tagged secret/);
+  assert.match(text, /ordinary result/);
+  assert.equal(chat.filter(x => x.text === 'Project lead consultation').length, 4);
+});
+
+test('consultation CLI builds the two target forms and reply without changing ordinary actions', () => {
+  const { assistantRequest } = require('../../viewer/app/wc');
+  const file = path.join(__dirname, 'fixtures/codex-steps/instant.jsonl');
+  const text = fs.readFileSync(file, 'utf8');
+  assert.deepEqual(assistantRequest('consult', ['thread-id', '--text-file', file]).body, {action:'consult', thread:'thread-id', text});
+  assert.deepEqual(assistantRequest('consult', ['--machine','machine','--project','project','--text-file',file]).body, {action:'consult', machine:'machine', project:'project', text});
+  assert.deepEqual(assistantRequest('consult-reply', ['req','--text-file',file], true).body, {action:'consult-reply', request_id:'req', text});
+  assert.deepEqual(assistantRequest('thread', ['thread-id']).body, {action:'thread',thread:'thread-id'});
+  assert.throws(() => assistantRequest('consult', ['thread-id','--machine','m','--text-file',file]));
+});

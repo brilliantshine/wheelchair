@@ -360,3 +360,8 @@ document it here.
 Connector halves must not require another connector folder. Shared step vocabularies live in `common.js` as `stepVocabularies.claudeStyle` and `stepVocabularies.codexStyle`.
 
 Machine halves must not export `provider`; the manifest is the source of provider identity.
+
+Consultation privacy applies to all five transcript parsers: each can surface raw tool
+inputs or outputs. The shared hub helpers recognize the enclosing consultation marker and
+result tag before clipping; the Codex parser additionally follows yielded cell and shell
+session IDs through polling calls.

@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn } = require('../hub-common');
+const { textOf, unwrap, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool } = require('../hub-common');
 
 function kimiReport(raw, turnId) {
   const turns = [];
@@ -45,7 +45,7 @@ function parseKimi(raw, thread, sessionName) {
         }
         reply.text += event.part.text || '';
       } else if (event.type === 'tool.call') {
-        const tool = { type: 'tool', text: event.name || 'tool call', at: at(row), detail: toolDetail(event.args) };
+        const tool = makeTool(event.name, event.args, at(row));
         turns.at(-1).replies.push(tool);
         if (event.toolCallId) calls.set(event.toolCallId, { item: tool, input: event.args });
       } else if (event.type === 'tool.result') foldResults(calls, [[event.toolCallId, event.result?.output]]);
