@@ -86,6 +86,8 @@ These are called only when present; they need no flag in the manifest.
 | `retryStartupEnter` | boolean | Retry an Enter press while a session is starting (Pi). |
 | `onTurnEnded` | `async onTurnEnded(session, event)` returns `{ ignored?, reading?, … }` | Tool-specific work when a `turn-ended` event arrives; `ignored: true` drops the event (Codex binds its thread id here). |
 | `beforeTurnEvent` | `async beforeTurnEvent(service, session, event)` returns the event | Runs before a turn event is handled; may copy the transcript or rewrite the event (Pi). |
+| `internalAgentHook` | `internalAgentHook(payload)` returns a sanitized payload or null | Validates provider-native child lifecycle evidence received through the agent hook bridge. |
+| `internalAgentSource` | `internalAgentSource(session)` returns a source descriptor or null | Reads child evidence under an existing parent binding. The descriptor gives the directory `root`, account `scope`, binding `key`, maximum `depth`, and optionally a bound main file `anchor` with device and inode. `candidate(parts)` selects file paths, and optional `descend(parts)` prunes directories. `identify(firstRow, parts)` returns minimal identity or null. `evidence(row, child)` returns minimal lifecycle evidence or null. The shared reader bounds directory and file work, checks containment, persists a private cursor and spools authenticated events. |
 | `loginCwd` | `loginCwd(stateDir)` returns a folder | Where the login pane starts. |
 | `loginPrompt` | `loginPrompt(pane)` returns keys or `null` | Answer a prompt inside a login pane. |
 | `loginDone` | `loginDone(pane)` returns boolean | Recognise a finished login from the pane. |
