@@ -646,6 +646,8 @@ test('weekly probe values and holds reach both placement paths', async (t) => {
     const settingsValue = await settings.load(hub);
     const ranked = usage.rank(settingsValue.accounts.filter((a) => a.provider === 'gpt'), await usage.placementReadings(hub), await usage.machineAccounts(hub), settingsValue, 'hub');
     assert.equal(ranked.find((a) => a.id === 'default-gpt').reason, `skipped: under the ${settingsValue.leave}% left for you`);
+    const visible = await usage.summary(hub, false);
+    assert.deepEqual(visible.providers.gpt.accounts.find((a) => a.id === 'default-gpt').weekly, { used: 92, resets_at: null });
     const saved = JSON.parse(await require('node:fs/promises').readFile(path.join(hub.state.dir, 'usage.json'), 'utf8'));
     assert.equal(saved.weekly_history?.['default-gpt'], undefined);
   });
