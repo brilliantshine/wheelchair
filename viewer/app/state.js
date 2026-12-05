@@ -20,7 +20,7 @@ function json(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-async function atomicWrite(file, value, mode = 0o600) {
+async function atomicWrite(file, value, mode = 0o600, shouldPublish) {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temporary = path.join(
     path.dirname(file),
@@ -29,6 +29,10 @@ async function atomicWrite(file, value, mode = 0o600) {
   try {
     await fs.writeFile(temporary, value, { mode });
     await fs.chmod(temporary, mode);
+    if (shouldPublish && !shouldPublish()) {
+      await fs.unlink(temporary).catch(() => {});
+      return false;
+    }
     await fs.rename(temporary, file);
   } catch (error) {
     await fs.unlink(temporary).catch(() => {});
@@ -73,7 +77,8 @@ function normalizeThread(record) {
 }
 
 class State {
-  constructor(stateDir = DEFAULT_STATE) {
+  constructor(stateDir = DEFAULT_STATE, now = Date.now) {
+    this.now = now;
     this.dir = path.resolve(stateDir);
     this.threadsDir = path.join(this.dir, 'threads');
     this.machinesPath = path.join(this.dir, 'machines.json');
@@ -145,11 +150,20 @@ class State {
     return normalizeThread(thread);
   }
 
-  async save(thread) {
+  async save(thread, { shouldCommit, shouldPublish } = {}) {
     const file = this.threadPath(thread.id);
     return this.queued(file, async () => {
-      thread.updated_at = new Date().toISOString();
-      await atomicWrite(file, json(thread));
+      const previous = await readJson(file, null);
+      const committed = await this.withSettingsLock(async () => {
+        const settings = await this.settings(null);
+        if (shouldCommit && !(await shouldCommit(settings))) return false;
+        require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
+        thread.updated_at = new Date().toISOString();
+        if (await atomicWrite(file, json(thread), 0o600, shouldPublish) === false) return false;
+        this.afterThreadWrite?.(thread);
+        return true;
+      });
+      if (!committed) return null;
       this.threadCache.delete(file);
       return thread;
     });
@@ -161,9 +175,15 @@ class State {
       const thread = await readJson(file, null);
       if (!thread) throw appError(404, 'thread not found');
       normalizeThread(thread);
+      const previous = structuredClone(thread);
       const result = await operation(thread);
-      thread.updated_at = new Date().toISOString();
-      await atomicWrite(file, json(thread));
+      await this.withSettingsLock(async () => {
+        const settings = await this.settings(null);
+        require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
+        thread.updated_at = new Date().toISOString();
+        await atomicWrite(file, json(thread));
+        this.afterThreadWrite?.(thread);
+      });
       this.threadCache.delete(file);
       return result;
     });
@@ -245,8 +265,10 @@ class State {
     return readJson(this.settingsPath, fallback);
   }
 
+  withSettingsLock(operation) { return this.queued(this.settingsPath, operation); }
+
   saveSettings(value) {
-    return this.queued(this.settingsPath, () => atomicWrite(this.settingsPath, json(value)));
+    return this.queued(this.settingsPath, async () => { await atomicWrite(this.settingsPath, json(value)); this.afterSettingsWrite?.(value); });
   }
 
   // Settings saves are edited independently by the page.  Keep reading, changing, and
@@ -257,6 +279,7 @@ class State {
       const current = await readJson(this.settingsPath, null);
       const updated = await change(current);
       await atomicWrite(this.settingsPath, json(updated));
+      this.afterSettingsWrite?.(updated);
       return updated;
     });
   }

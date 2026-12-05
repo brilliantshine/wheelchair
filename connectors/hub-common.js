@@ -77,11 +77,23 @@ function resultText(content) {
   return content === undefined ? '' : JSON.stringify(content);
 }
 
+const consultationPattern = /WC_PROJECT_LEAD_CONSULTATION|\b(?:assistant\s+consult|project-lead\s+consult-reply)\b/;
+function consultationText(value) { return typeof value === 'string' ? value : JSON.stringify(value ?? ''); }
+function consultationCall(input) { return consultationPattern.test(consultationText(input)); }
+function consultationTool(item) { item.text = 'Project lead consultation'; item.detail = ''; }
+function makeTool(name, input, at) {
+  const item = { type: 'tool', text: name || 'tool call', at, detail: '' };
+  if (consultationCall(input)) consultationTool(item); else item.detail = toolDetail(input);
+  return item;
+}
 // Folds a result row into the tool item its id names. Returns true when the row was a result.
 function foldResults(calls, found) {
   for (const [id, result] of found) {
     const call = calls.get(id);
-    if (call) call.item.detail = toolDetail(call.input, resultText(result));
+    if (call) {
+      if (call.item.text === 'Project lead consultation' || /consultation_result\\*[\"']\s*:\s*true/.test(resultText(result))) consultationTool(call.item);
+      else call.item.detail = toolDetail(call.input, resultText(result));
+    }
   }
   return found.length > 0;
 }
@@ -139,4 +151,4 @@ function renderTurn(turn, thread) {
 
 
 
-module.exports = { textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn };
+module.exports = { textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool, consultationTool, consultationCall };

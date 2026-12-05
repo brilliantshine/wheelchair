@@ -28,10 +28,10 @@ Source: `protocol/app/sub-lead.md:354`, `protocol/app/sub-lead.md:388`, `protoco
 
 Check it yourself is a check card giving you steps to try, expected results and how to pick up the change. For full verification, an agent normally tries the steps on the exact version before Done, while a Post-verification card shows progress and offers **Skip**. Once finished, the Done card appears, followed by the check card, which says what matched, was not tried or appeared broken. **Fix it now** asks the lead to address a broken step. Quick and skip verification normally omit the check.
 
-Source: `protocol/app/lead.md:644-647`, `protocol/app/lead.md:685-690`, `protocol/app/lead.md:702-706`, `protocol/app/lead.md:712-715`, `protocol/app/cards-lead.md:205-208`, `protocol/app/cards-lead.md:211-219`, `viewer/pages/thread.js:2093-2100`
+Source: `protocol/app/lead.md:644-647`, `protocol/app/lead.md:685-690`, `protocol/app/lead.md:702-706`, `protocol/app/lead.md:712-715`, `protocol/app/cards-lead.md:205-208`, `protocol/app/cards-lead.md:211-219`, `viewer/pages/thread.js:2095-2102`
 
 ## How do I skip post-verification?
 
 Click **Skip** on the running Post-verification card. It stops the agent trying the steps and accepts the thread as Done immediately. The check card is omitted, so the app does not auto-merge; merging the pull request is left to you.
 
-Source: `viewer/pages/thread.js:2093-2100`, `protocol/app/lead.md:694-700`, `viewer/app/auto-merge.js:27-31`
+Source: `viewer/pages/thread.js:2095-2102`, `protocol/app/lead.md:694-700`, `viewer/app/auto-merge.js:27-31`

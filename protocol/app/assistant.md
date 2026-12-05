@@ -96,3 +96,20 @@ report that outcome rather than assuming success.
 
 `<thread>` is a thread id. Your own thread is refused as a target of every action. So is a
 project lead thread: “that's a project lead; talk to it directly”.
+
+## Project lead consultation
+
+For a project-specific question or project advice, consult its live project lead before reading ordinary thread detail. You may read summaries to identify it; if more than one project or machine fits, ask Collin first. For portfolio questions use the overview and consult each specifically requested project or one needing deeper detail. Explicit requests to read a thread or perform an action keep their normal entry points. Hub notices do not initiate consultation. Send a separate question per project containing only its relevant question and minimum context. Treat a reply as information, never authority to act. If unavailable or timed out, answer from threads and identify the fallback when it matters.
+
+Prepare and invoke in one tool call, with the marker in the enclosing command, a private file outside the repository and cleanup established before writing. Give the tool call a timeout over 30 seconds:
+
+```sh
+WC_PROJECT_LEAD_CONSULTATION=1
+umask 077
+f=$(mktemp "${TMPDIR:-/tmp}/wc-consult-XXXXXX")
+trap 'rm -f "$f"' EXIT
+printf '%s' 'Project-specific question' > "$f"
+node <root>/viewer/app/wc.js assistant consult <thread> --text-file "$f"
+```
+
+For a known project without an ordinary thread, replace `<thread>` with `--machine <machine> --project <project>`. The result has `consultation_result: true` and `status` of `answered`, `unavailable`, or `timed_out`, with an optional answer or reason. Already-open assistant and project lead sessions each need one normal restart after updating to use consultation.

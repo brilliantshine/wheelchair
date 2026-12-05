@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn } = require('../hub-common');
+const { textOf, unwrap, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool } = require('../hub-common');
 
 function claudeReply(turns, row, calls) {
   if (row.type === 'user' && Array.isArray(row.message?.content) && foldResults(calls, row.message.content.filter((p) => p.type === 'tool_result').map((p) => [p.tool_use_id, p.content]))) return;
@@ -8,7 +8,7 @@ function claudeReply(turns, row, calls) {
   const text = unwrap(textOf(content));
   if (text) turns.at(-1).replies.push({ type: 'assistant', text, at: itemAt(row) });
   for (const item of Array.isArray(content) ? content.filter((p) => p.type === 'tool_use') : []) {
-    const tool = { type: 'tool', text: item.name || 'tool call', at: itemAt(row), detail: toolDetail(item.input) };
+    const tool = makeTool(item.name, item.input, itemAt(row));
     turns.at(-1).replies.push(tool);
     if (item.id) calls.set(item.id, { item: tool, input: item.input });
   }

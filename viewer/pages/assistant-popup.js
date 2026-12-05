@@ -150,11 +150,11 @@
   }
   function newestAny(d, kind) {
     let best = newestAt(d, kind);
-    for (const i of d.items || []) { const at = activityAt(i, kind); if (at > best) best = at; }
+    for (const i of d.items || []) { const at = window.WCNotices.isSourceNotice(i) ? '' : activityAt(i, kind); if (at > best) best = at; }
     return best;
   }
   function syncDot() {
-    dot.hidden = !(cur.data && cur.newest && cur.newest > getSeen(cur));
+    dot.hidden = !(cur.data && ((cur.newest && cur.newest > getSeen(cur)) || (cur.kind === 'assistant' && window.WCNotices.unread(cur.thread, cur.data.items))));
     button.setAttribute('aria-label', dot.hidden ? nameOf(cur) : nameOf(cur) + ', new message');
   }
 
@@ -184,8 +184,8 @@
     input.value = c.draft; sig = ''; convo.textContent = '';
     showError(c, c.error);
     paintChrome();
+    if (isOpen) { opening = true; if (c.data) setSeen(c, newestAny(c.data, c.kind)); }
     render();
-    if (isOpen) { if (c.data) { setSeen(c, newestAny(c.data, c.kind)); syncDot(); } chat.scrollTop = chat.scrollHeight; }
     poll();
   }
 
@@ -200,6 +200,11 @@
   function md(text, into) {
     if (window.WCMarkdown) window.WCMarkdown.render(text, into); else into.textContent = text;
   }
+  let opening = false;
+  function markNotices() { if (!isOpen || !cur || cur.kind !== 'assistant') return; const r = chat.getBoundingClientRect(); window.WCNotices.mark(cur.thread, convo, r.top, r.bottom); syncDot(); }
+  chat.addEventListener('scroll', markNotices, { passive: true });
+  document.addEventListener('visibilitychange', markNotices);
+  window.addEventListener('resize', markNotices);
   function draw(c) {
     const d = c.data;
     convo.textContent = '';
@@ -228,6 +233,8 @@
         const by = el('div', 'wc-asst-by'); by.append(el('span', 'wc-asst-avatar', c.kind === 'lead' ? 'L' : 'A'), document.createTextNode(' ' + nameOf(c)));
         const ans = el('div', 'wc-asst-answer'); md(e.item.text, ans);
         convo.append(by, ans);
+      } else if (e.item && c.kind === 'assistant' && window.WCNotices.isSourceNotice(e.item)) {
+        convo.append(window.WCNotices.row(e.item, 'wc-asst-context'));
       } else if (e.item && e.item.type === 'context') {
         const context = el('div', 'wc-asst-context');
         if (e.item.context === 'stub') { const details = el('details'); details.append(el('summary', '', e.item.text), el('div', '', (d.thread.title ? d.thread.title + ': ' : '') + (d.thread.context || ''))); context.append(details); }
@@ -409,7 +416,9 @@
     sig = next;
     const near = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
     draw(c);
-    if (near || !isOpen) chat.scrollTop = chat.scrollHeight;
+    if (near || !isOpen || opening) chat.scrollTop = chat.scrollHeight;
+    if (opening && isOpen) { const first = c.kind === 'assistant' && window.WCNotices.first(c.thread, convo); if (first && first.getBoundingClientRect().top < chat.getBoundingClientRect().top) first.scrollIntoView({ block: 'start' }); opening = false; }
+    markNotices();
   }
 
   // Opening the panel on a project lead with no record makes it; that starts nothing.
@@ -507,7 +516,8 @@
   function open() {
     isOpen = true; panel.hidden = false; button.hidden = true;
     shade.hidden = false;
-    if (cur.data) { setSeen(cur, newestAny(cur.data, cur.kind)); syncDot(); sig = ''; render(); chat.scrollTop = chat.scrollHeight; }
+    opening = true;
+    if (cur.data) { setSeen(cur, newestAny(cur.data, cur.kind)); sig = ''; render(); }
     poll(); startPolling(); input.focus();
   }
   function shut() {
@@ -559,6 +569,8 @@
     button.remove(); shade.remove(); panel.remove();
     document.removeEventListener('keydown', onKeydown);
     window.removeEventListener('resize', schedulePosition);
+    document.removeEventListener('visibilitychange', markNotices);
+    window.removeEventListener('resize', markNotices);
     window.removeEventListener('scroll', schedulePosition, true);
     if (composerObserver) composerObserver.disconnect();
     if (chatObserver) chatObserver.disconnect();

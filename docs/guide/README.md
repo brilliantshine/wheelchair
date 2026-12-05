@@ -59,6 +59,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Where do I open a project lead?](assistant-and-project-lead.md#where-do-i-open-a-project-lead)
 - [What can the personal assistant do?](assistant-and-project-lead.md#what-can-the-personal-assistant-do)
 - [What can the personal assistant not do?](assistant-and-project-lead.md#what-can-the-personal-assistant-not-do)
+- [What automatic notices does the assistant show?](assistant-and-project-lead.md#what-automatic-notices-does-the-assistant-show)
+- [When does the assistant consult a project lead?](assistant-and-project-lead.md#when-does-the-assistant-consult-a-project-lead)
 - [What happens when a card press from the assistant is queued?](assistant-and-project-lead.md#what-happens-when-a-card-press-from-the-assistant-is-queued)
 - [How do I know the assistant has something new?](assistant-and-project-lead.md#how-do-i-know-the-assistant-has-something-new)
 - [What can a project lead do?](assistant-and-project-lead.md#what-can-a-project-lead-do)

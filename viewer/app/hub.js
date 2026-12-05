@@ -41,8 +41,11 @@ class Hub {
     this.registerGraph = registerGraph;
     this.graphCacheRoot = graphCacheRoot;
     this.saveGraph = saveGraph;
-    this.state = new State(stateDir);
+    this.state = new State(stateDir, now);
     this.client = new MachineClient(this.state);
+    this.consultations = new Map();
+    this.state.afterSettingsWrite = value => require('./consultation.js').settingsChanged(this, value);
+    this.state.afterThreadWrite = thread => require('./consultation.js').threadChanged(this, thread);
     this.stateDir = this.state.dir;
     this.threadsDir = this.state.threadsDir;
     this.lastSeen = new Map();
@@ -161,7 +164,7 @@ class Hub {
   machine(name) { return this.state.machine(name); }
   threadPath(id) { return this.state.threadPath(id); }
   async thread(id) { const thread = await this.state.thread(id); if (!thread.provider && thread.cli && thread.sessions?.length) { thread.provider = require('./providers.js').providerOf(thread.cli); await this.state.save(thread); } return thread; }
-  save(thread) { return this.state.save(thread); }
+  save(thread, options) { return this.state.save(thread, options); }
   updateThread(id, operation) { return this.state.updateThread(id, operation); }
   // State's queue makes a single write atomic. This separate lock covers the read, remote
   // call, mutation and save that make up one thread operation; nested save() calls remain safe.

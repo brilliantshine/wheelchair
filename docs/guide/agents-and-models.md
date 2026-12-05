@@ -18,7 +18,7 @@ Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:5`, `co
 
 The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching: the app can move a running session to another available Claude account.
 
-Source: `viewer/app/balancer.js:109`, `viewer/app/balancer.js:149`, `viewer/app/sessions.js:820`, `connectors/registry.json:21`, `viewer/app/balancer.js:137`
+Source: `viewer/app/balancer.js:109`, `viewer/app/balancer.js:149`, `viewer/app/sessions.js:824`, `connectors/registry.json:21`, `viewer/app/balancer.js:137`
 
 ### How are models chosen?
 
@@ -30,7 +30,7 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. A thread header (**Open in terminal**) and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
 
-Source: `viewer/pages/agents.js:159`, `viewer/pages/agents.js:272`, `viewer/pages/agents.js:34`, `viewer/pages/agents.html:22`, `viewer/pages/thread.js:550`, `viewer/pages/thread.js:1994`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
+Source: `viewer/pages/agents.js:159`, `viewer/pages/agents.js:272`, `viewer/pages/agents.js:34`, `viewer/pages/agents.html:22`, `viewer/pages/thread.js:550`, `viewer/pages/thread.js:1996`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
 
 ### Where can I see archived packages?
 

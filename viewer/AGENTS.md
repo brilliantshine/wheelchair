@@ -41,6 +41,8 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/documents.js` | Plan document eligibility, listing and live reads. |
 | `app/remote-plan.js` | Remote document reads and background discovery cache. |
 | `app/zip.js`, `app/html-download.js` | Stored ZIP creation and inert HTML download transformation. |
+| `app/assistant-notices.js` | Derives persistent assistant notices from qualifying source-thread changes. |
+| `app/consultation.js` | Project lead consultation requests, admission, delivery and replies. |
 | `app/assistant.js` | Assistant setting visibility, thread lifecycle and page status, and the shared `special` check for conversation threads. |
 | `app/boards.js` | Per-project kanban board store, groups, lane and group placement, and lifecycle hooks. |
 | `app/project-lead.js` | Project lead lifecycle, status, project identity and stopping sessions when switched off. |

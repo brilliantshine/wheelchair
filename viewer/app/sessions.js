@@ -220,6 +220,7 @@ function refreshProjectTools(thread) {
 
 function publicSession(session) {
   const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, ...value } = session;
+  if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation');
   return value;
 }
 
@@ -308,6 +309,7 @@ async function resumeUnanswered(hub, thread, session) {
     live: true,
     first_message: pending.first_message,
   });
+  if (thread.project_lead) session.consultation_supported = started.project_lead_consultation === true;
   delete session.project_tools;
   if (session.first_message) { session.turn_started_at = new Date().toISOString(); beginTurn(session, session.turn_started_at); }
   delete session.ended_at;
@@ -385,7 +387,7 @@ async function startSession(hub, thread, input) {
       if (machineState[machineName]) machineState[machineName].accounts[selection.account.id] = false;
       selection = await choose(hub, thread, role, input.tier, input);
       if (selection.wait) {
-        if (role === 'lead') { addCard(thread, { kind: 'needs', title: 'Codex preflight failed', body: `Codex preflight failed: ${error.body?.output || error.message}` }, { system: true }); await hub.save(thread); }
+        if (role === 'lead') { addCard(thread, { kind: 'needs', title: 'Codex preflight failed', body: `Codex preflight failed: ${error.body?.output || error.message}`, ...(input._waiting ? { waiting_session: input._waiting.name, blocker_type: 'codex_preflight' } : {}) }, { system: true }); await hub.save(thread); }
         throw appError(409, `Codex preflight failed: ${error.body?.output || error.message}`);
       }
       cli = cliOf(selection.provider);
@@ -508,6 +510,7 @@ async function startSession(hub, thread, input) {
     // session is ready; without one, a ready session is idle and may take the queue at once.
     first_message: PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief),
   });
+  if (thread.project_lead) session.consultation_supported = started.project_lead_consultation === true;
   delete session.project_tools;
   if (session.first_message) { session.turn_started_at = new Date().toISOString(); beginTurn(session, session.turn_started_at); }
   delete session.ended_at;
@@ -625,19 +628,18 @@ function canDeliver(hub, thread, target, midTurn = false) {
 async function deliver(hub, thread, target, { midTurn = false } = {}) {
   if (!canDeliver(hub, thread, target, midTurn)) return false;
   let dropped = false;
-  while (thread.project_lead && target.queue[0]?.auto_group === true && require('./project-lead.js').hasPendingUserDecision(thread)) {
-    target.queue.shift();
-    thread.queues[target.name] = target.queue;
-    dropped = true;
+  while (target.queue.length) {
+    const head = target.queue[0];
+    const obsoleteGroup = thread.project_lead && head.auto_group === true && require('./project-lead.js').hasPendingUserDecision(thread);
+    const invalidConsultation = head.source === 'consultation' && (!hub.consultations.has(head.request_id) || Date.now() >= head.deadline);
+    if (!obsoleteGroup && !invalidConsultation) break;
+    target.queue.shift(); thread.queues[target.name] = target.queue; dropped = true;
   }
-  if (dropped) {
-    await hub.save(thread);
-    if (!canDeliver(hub, thread, target, midTurn)) return false;
-  }
+  if (dropped) { await hub.save(thread); if (!canDeliver(hub, thread, target, midTurn)) return false; }
   const next = target.queue[0];
   let submitted = next.text;
   let deliveredStyleVersion;
-  if (target.role === 'lead' && target.live) {
+  if (next.source !== 'consultation' && target.role === 'lead' && target.live) {
     const settings = await settingsStore.load(hub);
     const version = target.style_version ?? 0;
     if (version < settings.style_version) {
@@ -650,7 +652,9 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   const hadSubmitId = Boolean(next.submit_id);
   next.submit_id ||= crypto.randomUUID();
   try {
-    const result = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`, 'POST', { text: submitted, submit_id: next.submit_id, ...(midTurn ? { mid_turn: true } : {}) }, 10_000);
+    const payload = { text: submitted, submit_id: next.submit_id, ...(midTurn ? { mid_turn: true } : {}) };
+    const result = next.source === 'consultation' ? await require('./consultation.js').submit(hub, thread, target, next, payload) : await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`, 'POST', payload, 10_000);
+    if (result === null) { target.queue.shift(); thread.queues[target.name] = target.queue; await hub.save(thread); return deliver(hub, thread, target, { midTurn }); }
     if (midTurn && Number.isInteger(result?.turn_end_seq)) target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, result.turn_end_seq);
   } catch (error) {
     if (error.status === 409 && error.message?.includes('session is compacting')) {
@@ -661,7 +665,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
       await hub.save(thread);
       return false;
     }
-    if (!hadSubmitId && !error.status && (error.code === 'ECONNREFUSED' || error.cause?.code === 'ECONNREFUSED')) delete next.submit_id;
+    if (next.source !== 'consultation' && !hadSubmitId && !error.status && (error.code === 'ECONNREFUSED' || error.cause?.code === 'ECONNREFUSED')) delete next.submit_id;
     target.delivery_error = { text: error.message || String(error), at: new Date().toISOString() };
     await hub.save(thread);
     return false;
@@ -681,7 +685,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   thread.queues ||= {};
   thread.queues[target.name] = target.queue;
   thread.sent ||= [];
-  thread.sent.push({ to: target.name, text: submitted, source: next.source, at: new Date().toISOString() });
+  if (next.source !== 'consultation') thread.sent.push({ to: target.name, text: submitted, source: next.source, at: new Date().toISOString() });
   const trimmed = thread.sent.splice(0, Math.max(0, thread.sent.length - 500));
   await hub.appendSent(thread, trimmed);
   await hub.save(thread);
@@ -850,7 +854,7 @@ async function event(hub, payload) {
       const starter = await enqueue(hub, thread, target.started_by, `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`, 'app', false, { save: false, deliver: false });
       deliveryTargets.add(starter.name);
     } else if (target.role === 'lead') {
-      addCard(thread, { kind: 'needs', title: "The lead's turn failed", body: `${payload.error}. The lead is still running: reply in the thread to have it try again.` }, { system: true, session: target.name });
+      addCard(thread, { kind: 'needs', title: "The lead's turn failed", reason: 'lead_turn_failure', body: `${payload.error}. The lead is still running: reply in the thread to have it try again.` }, { system: true, session: target.name });
     }
   }
   if (type === 'switch-failed') {
@@ -896,7 +900,7 @@ async function event(hub, payload) {
     const body = `${target.name} needs attention before messages can continue.${type === 'stuck' ? (payload.note || '') : ''}`;
     target.needs_card = addCard(
       thread,
-      { kind: 'needs', title, body },
+      { kind: 'needs', title, body, reason: type === 'stuck' ? 'startup_stuck' : 'permission_prompt' },
       { system: true, session: target.name },
     ).id;
   }
@@ -1082,7 +1086,7 @@ async function notifyEnded(hub, thread, target) {
     const text = `[wc:from app] your session ${target.name} ended${target.end_reason ? `: ${target.end_reason}` : ''}`;
     await enqueue(hub, thread, target.started_by, text, 'app');
     if (target.end_reason) {
-      addCard(thread, { kind: 'needs', title: 'Session ended', body: `${target.name} ended: ${target.end_reason}. Its starter has been told.` }, { system: true });
+      addCard(thread, { kind: 'needs', title: 'Session ended', reason: 'sessions_ended', body: `${target.name} ended: ${target.end_reason}. Its starter has been told.` }, { system: true });
     }
   } else if (target.role === 'lead') {
     addCard(
@@ -1090,6 +1094,7 @@ async function notifyEnded(hub, thread, target) {
       {
         kind: 'needs',
         title: 'Sessions ended',
+        reason: 'sessions_ended',
         body: `The lead session ended${target.end_reason ? `: ${target.end_reason}` : ''}. Restart it to continue.`,
       },
       { system: true },

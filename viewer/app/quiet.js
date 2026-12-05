@@ -26,7 +26,7 @@ function alert(hub, thread, s, reason) {
   const body = reason === 'dead' ? `${s.name} ended its turns without reporting back, and a reminder to it didn't help. ${s.started_by}, which started it, is no longer running.`
     : reason === 'timer' ? `${s.name} hasn't reported back in the ${Math.round(hub.quietEscalateMs / 60000)} minutes since ${s.started_by} was told it had gone quiet.`
       : `${s.name} keeps ending its turns without reporting back; reminders to it and to ${s.started_by} didn't help.`;
-  s.quiet_card = require('./cards.js').addCard(thread, { kind: 'needs', title: 'An agent stopped without reporting', body: `${body} Open it from the Agents tab to see what it's doing, or tell the lead.` }, { system: true, session: s.name }).id;
+  s.quiet_card = require('./cards.js').addCard(thread, { kind: 'needs', title: 'An agent stopped without reporting', reason: 'quiet_agent', body: `${body} Open it from the Agents tab to see what it's doing, or tell the lead.` }, { system: true, session: s.name }).id;
   s.quiet_stage = 3; delete s.quiet_check_at;
 }
 async function checkQuiet(hub) {

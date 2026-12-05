@@ -117,7 +117,7 @@ function sessionRequest(operation, tail) {
 }
 
 function assistantRequest(operation, tail, projectLead = false) {
-  if (!(projectLead ? ['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea'] : ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting']).includes(operation)) throw new Error('unsupported assistant action');
+  if (!(projectLead ? ['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'consult-reply'] : ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting', 'consult']).includes(operation)) throw new Error('unsupported assistant action');
   let ifAuto = false;
   const args = [];
   for (let i = 0; i < tail.length;) {
@@ -136,6 +136,14 @@ function assistantRequest(operation, tail, projectLead = false) {
     try { payload = JSON.parse(text); } catch { throw new Error('setting --file must contain a JSON object'); }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('setting --file must contain a JSON object');
     Object.assign(body, { target: parsed._[0], payload });
+  }
+  if (operation === 'consult' || operation === 'consult-reply') {
+    if (!parsed['text-file']) throw new Error('consultation requires --text-file');
+    if (operation === 'consult-reply') { if (parsed._.length !== 1) throw new Error('consult-reply requires a request id'); body.request_id = parsed._[0]; }
+    else if (parsed._.length === 1 && !parsed.machine && !parsed.project) body.thread = parsed._[0];
+    else if (!parsed._.length && parsed.machine && parsed.project) Object.assign(body, { machine: parsed.machine, project: parsed.project });
+    else throw new Error('consult requires a thread or --machine and --project');
+    body.text = fs.readFileSync(parsed['text-file'], 'utf8');
   }
   if (operation === 'threads') body.archived = tail.includes('--archived');
   if (['thread', 'message', 'press', 'restart', 'archive'].includes(operation)) { if (!parsed._[0]) throw new Error('thread is required'); body.thread = parsed._[0]; }
@@ -281,17 +289,18 @@ async function main(argv) {
           ? winRequest(operation, tail)
       : null;
   if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead|package|session <start|stop|list|leads [--all-projects]>|screen|win …');
+  const consultation = (group === 'assistant' && operation === 'consult') || (group === 'project-lead' && operation === 'consult-reply');
   const result = (group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board'] : [])].includes(operation)))
     ? await postSessionWithRetry(`${base}${input.path}`, token, input.body)
     : await request(`${base}${input.path}`, token, input.body);
   if (['assistant', 'project-lead', 'package'].includes(group) && (result.status < 200 || result.status >= 300)) {
     let failure; try { failure = JSON.parse(result.output); } catch { failure = {}; }
-    process.stdout.write(`${JSON.stringify({ ok: false, ...failure, error: result.status === 503 ? 'hub unavailable' : (failure.error || 'request failed'), ok: false })}\n`); return;
+    process.stdout.write(`${JSON.stringify({ ok: false, ...failure, ...(consultation ? { consultation_result: true } : {}), error: result.status === 503 ? 'hub unavailable' : (failure.error || 'request failed'), ok: false })}\n`); return;
   }
   if (result.status < 200 || result.status >= 300) {
     throw new Error(result.status === 503 ? 'hub unavailable' : result.output);
   }
-  if (['assistant', 'project-lead', 'package'].includes(group)) { process.stdout.write(`${JSON.stringify(JSON.parse(result.output))}\n`); return; }
+  if (['assistant', 'project-lead', 'package'].includes(group)) { process.stdout.write(`${JSON.stringify({ ...JSON.parse(result.output), ...(consultation ? { consultation_result: true } : {}) })}\n`); return; }
   if (group === 'win' && operation === 'info') {
     const response = JSON.parse(result.output);
     for (const warning of response.disk?.warnings || []) process.stderr.write(`${warning}\n`);
@@ -315,9 +324,9 @@ async function main(argv) {
 
 if (require.main === module) {
   main(process.argv.slice(2)).catch((error) => {
-    if (['assistant', 'project-lead', 'package'].includes(process.argv[2])) process.stdout.write(`${JSON.stringify({ ok: false, error: ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND'].includes(error.code) ? 'hub unavailable' : error.message })}\n`);
+    if (['assistant', 'project-lead', 'package'].includes(process.argv[2])) process.stdout.write(`${JSON.stringify({ ok: false, ...((process.argv[2] === 'assistant' && process.argv[3] === 'consult') || (process.argv[2] === 'project-lead' && process.argv[3] === 'consult-reply') ? { consultation_result: true } : {}), error: ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND'].includes(error.code) ? 'hub unavailable' : error.message })}\n`);
     else { process.stderr.write(`wc: ${error.message}\n`); process.exitCode = 1; }
   });
 }
 
-module.exports = { flags, gitRequest, sessionRequest, screenRequest, winRequest };
+module.exports = { flags, gitRequest, sessionRequest, screenRequest, winRequest, assistantRequest };

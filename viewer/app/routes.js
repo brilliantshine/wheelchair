@@ -41,7 +41,7 @@ function send(response, status, body) {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
   });
-  response.end(JSON.stringify(body));
+  response.end(JSON.stringify(body, (key, value) => ['_assistant_notices', '_assistant_notice_episodes'].includes(key) || value?.source === 'consultation' ? undefined : Array.isArray(value) ? value.filter(entry => entry?.source !== 'consultation') : value));
 }
 
 async function handle(hub, request, response, url, machineAuthenticated) {
@@ -294,9 +294,10 @@ async function removeProject(hub, body) {
   const machine = await settings.canonicalMachine(hub, body.machine, machines);
   const path = normalizeProjectPath(body.path.trim());
   const key = settings.projectKey(machine, path);
-  await hub.withProject(key, () => {
+  await hub.withProject(key, async () => {
     if (hub.removingProjects.has(key)) throw appError(409, 'This project is already being removed');
     hub.removingProjects.add(key);
+    require('./consultation.js').projectRemoving(hub, key);
   });
   try {
     const matching = [];
@@ -883,11 +884,11 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     return send(response, 200, await require('./cards.js').sudoOutcome(hub, body));
   }
   if (bits[1] === 'assistant' && request.method === 'POST') {
-    try { return send(response, 200, await require('./assistant-actions.js').dispatch(hub, body)); }
+    try { return send(response, 200, body.action === 'consult' ? await require('./consultation.js').consult(hub, body, await hub.client.authenticatedMachine(request)) : await require('./assistant-actions.js').dispatch(hub, body)); }
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'project-lead' && request.method === 'POST') {
-    try { return send(response, 200, await require('./project-lead-actions.js').dispatch(hub, body)); }
+    try { return send(response, 200, body.action === 'consult-reply' ? await require('./consultation.js').reply(hub, body, await hub.client.authenticatedMachine(request)) : await require('./project-lead-actions.js').dispatch(hub, body)); }
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'board' && request.method === 'POST') {
@@ -949,6 +950,8 @@ async function listThreads(hub, lean = true, options = {}) {
       const thread = { ...record, ...visibility.get(record.id), ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
       delete thread._planStatus;
+      delete thread._assistant_notices;
+      delete thread._assistant_notice_episodes;
       if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: require('./packages.js').itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
@@ -1206,7 +1209,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (request.method === 'POST' && bits[2] === 'open') {
     if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
     const result = await hub.openStub(id, { start_now: body?.start_now });
-    const clean = (thread) => ({ ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), sessions: thread.sessions.map(publicSession) });
+    const clean = ({ _assistant_notices, _assistant_notice_episodes, ...thread }) => ({ ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), sessions: thread.sessions.map(publicSession) });
     return send(response, 200, result.waiting ? { ...result, thread: clean(result.thread) } : clean(result));
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'undo-handoff') return send(response, 200, await hub.undoHandoff(id));

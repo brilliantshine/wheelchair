@@ -13,6 +13,27 @@
     document.addEventListener('visibilitychange', onShow);
     return { stop() { stopped = true; clearInterval(id); document.removeEventListener('visibilitychange', onShow); } };
   };
+  // Notice identities are shared by the full assistant thread and its popup.
+  window.WCNotices = {
+    isSourceNotice(item) { return item.type === 'notice' && typeof item.id === 'string' && !!item.id && typeof item.thread === 'string' && !!item.thread; },
+    seen(thread) { try { const value = JSON.parse(localStorage.getItem('wc-seen-notices:' + thread) || '[]'); return new Set(Array.isArray(value) ? value : []); } catch (e) { return new Set(); } },
+    unread(thread, items) { const seen = this.seen(thread); return (items || []).some(i => this.isSourceNotice(i) && !seen.has(i.id)); },
+    mark(thread, root, top, bottom) {
+      if (document.visibilityState !== 'visible') return;
+      const seen = this.seen(thread); let changed = false;
+      root.querySelectorAll('[data-notice-id]').forEach(row => { const r = row.getBoundingClientRect(); if (r.height && r.bottom > top && r.top < bottom && !seen.has(row.dataset.noticeId)) { seen.add(row.dataset.noticeId); changed = true; } });
+      if (changed) try { localStorage.setItem('wc-seen-notices:' + thread, JSON.stringify([...seen])); } catch (e) { /* storage blocked */ }
+    },
+    first(thread, root) { const seen = this.seen(thread); return [...root.querySelectorAll('[data-notice-id]')].find(row => !seen.has(row.dataset.noticeId)); },
+    row(item, cls) {
+      const row = document.createElement('div'); row.className = cls; row.dataset.noticeId = item.id;
+      const date = new Date(item.at); const stamp = Number.isNaN(date.getTime()) ? '' : date.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      row.append(document.createTextNode([stamp, item.text, item.project].filter(Boolean).join(' · ') + ' · '));
+      const link = document.createElement(/^[a-z0-9][a-z0-9-]*$/.test(item.thread || '') ? 'a' : 'span'); link.textContent = item.title || 'Thread';
+      if (link.tagName === 'A') link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.thread);
+      row.append(link); return row;
+    }
+  };
   // The header every app page shares: logo, hub line, the Projects / Threads / Agents control
   // with the live agent count and the Needs you count.
   const host = document.getElementById('app-nav');

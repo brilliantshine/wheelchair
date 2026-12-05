@@ -343,6 +343,7 @@ test('records a press and lets a lead resolve an open question only in its threa
     assert.equal(systemNeed.status, 202);
     const chat = await api(context, `/threads/${made.id}/chat`);
     const system = chat.body.cards.find((item) => item.kind === 'needs' && item.system);
+    assert.equal(system.reason, 'permission_prompt');
     const systemRefused = await card(context, made.id, lead.name, {
       kind: 'resolve', card: system.id, note: 'No.',
     });
@@ -523,6 +524,7 @@ test('posts and clears a stuck-session need', async () => {
     await event(context, made.id, lead.name, 'ready');
     const chat = await api(context, `/threads/${made.id}/chat`);
     const need = chat.body.cards.find((item) => item.title === 'Session stuck at startup');
+    assert.equal(need.reason, 'startup_stuck');
     assert.match(need.body, /Pi version note/);
     assert.equal(need.answered, true);
   });
@@ -725,7 +727,7 @@ test('raises Sessions ended when the lead dies', async () => {
     await hub.init();
     await hub.pollDead();
     const chat = await api(context, `/threads/${made.id}/chat`);
-    assert.ok(chat.body.cards.some((item) => item.title === 'Sessions ended'));
+    assert.equal(chat.body.cards.find((item) => item.title === 'Sessions ended').reason, 'sessions_ended');
   });
 });
 
@@ -1558,6 +1560,8 @@ test('runs Codex preflight before a lead start and records its failure as a need
     assert.equal(result.status, 409);
     const [stored] = await (new Hub({ stateDir: context.state })).allThreads();
     assert.equal(stored.cards.at(-1).title, 'Codex preflight failed');
+    assert.equal(stored.cards.at(-1).waiting_session, undefined);
+    assert.equal(stored.cards.at(-1).blocker_type, undefined);
     assert.equal(stored.lead_name, undefined);
     assert.equal(stored.sessions.length, 0);
     assert.ok(context.machine.calls.some((call) => call.path === '/v1/preflight'));
@@ -1588,6 +1592,7 @@ test('unreachable sessions are public and marked unreachable', async () => {
 test('a kept rebase makes a need and leaves the thread open', async () => {
   await withContext(async (context) => {
     const made = await thread(context);
+    await require('../app/settings.js').update(new Hub({ stateDir: context.state }), s => { s.assistant = 'on'; });
     context.machine.archiveKept = [{ worktree: '/tmp/wc-rebase', reason: 'rebase in progress' }];
     const result = await api(context, `/threads/${made.id}/archive`, { method: 'POST', body: {} });
     assert.equal(result.status, 200);
@@ -1595,6 +1600,7 @@ test('a kept rebase makes a need and leaves the thread open', async () => {
     assert.equal(stored.archived, false);
     const need = stored.cards.find((card) => card.title === 'Rebase needs attention');
     assert.match(need.body, /finish or abort the rebase in \/tmp\/wc-rebase/);
+    assert.deepEqual(stored._assistant_notices.map(n => n.text), ['Rebase needs attention']);
   });
 });
 
@@ -2730,6 +2736,25 @@ test('take-back eligibility, history cap and lead priority', async () => {
   t.archived = true; await assert.rejects(sessions.takeBack(h, t, { id: 'missing' }), { status: 409 });
 });
 
+test('queue head cleanup skips an expired consultation and obsolete auto-group before a user message', async () => {
+  const sessions = require('../app/sessions.js'); const settings = require('../app/settings.js');
+  const original = settings.load; settings.load = async () => ({ style_version: 0 });
+  try {
+    const lead = { name: 'lead', role: 'lead', live: true, ready: true, turn_ended: true, queue: [
+      { source: 'consultation', request_id: 'expired', deadline: Date.now() - 1, text: 'Expired.' },
+      { source: 'app', auto_group: true, text: 'Obsolete.' },
+      { source: 'user', text: 'Keep me.' },
+    ] };
+    const thread = { project_lead: true, sessions: [lead], queues: { lead: lead.queue }, cards: [{ kind: 'question' }], sent: [] };
+    const calls = []; const saves = [];
+    const hub = { consultations: new Map([['expired', {}]]), save: async () => saves.push(lead.queue.map(entry => entry.text)), call: async (...args) => { calls.push(args); return {}; }, appendSent: async () => {} };
+    assert.equal(await sessions.deliver(hub, thread, lead), true);
+    assert.deepEqual(calls.map(args => args[3].text), ['Keep me.']);
+    assert.deepEqual(saves[0], ['Keep me.']);
+    assert.deepEqual(thread.queues.lead, []);
+  } finally { settings.load = original; }
+});
+
 test('submit failures retain uncertainty except an initial refused connection', async () => {
   const sessions = require('../app/sessions.js'); const settings = require('../app/settings.js');
   const original = settings.load; settings.load = async () => ({ style_version: 0 });
@@ -2762,5 +2787,31 @@ test('take-back HTTP refuses frozen, archived, ineligible and uncertain entries'
     assert.equal((await take('eligible')).status, 409);
     record.archived = false; record.handed_off = { at: 'now' }; await fs.writeFile(file, JSON.stringify(record));
     assert.equal((await take('eligible')).status, 409);
+  });
+});
+
+
+test('replayed machine needs retain one annotated card and quiet escalation is annotated', async () => {
+  await withContext(async context => {
+    const made = await thread(context);
+    const lead = made.sessions[0];
+    const hub = new Hub({ stateDir: context.state });
+    await require('../app/settings.js').update(hub, s => { s.assistant = 'on'; });
+    await card(context, made.id, lead.name, { kind: 'needs', title: 'Ordinary need', body: 'Please help' });
+    const payload = { delivery_id: 'needs-replay', notification_type: 'permission_prompt' };
+    await event(context, made.id, lead.name, 'prompt', payload);
+    await event(context, made.id, lead.name, 'stuck', { note: 'startup' });
+    const history = (await hub.thread(made.id))._assistant_notices;
+    assert.deepEqual(history.map(n => n.text), ['Ordinary need', 'Permission needed', 'Session stuck at startup']);
+    await event(context, made.id, lead.name, 'prompt', payload);
+    assert.deepEqual((await hub.thread(made.id))._assistant_notices, history);
+    let stored = await hub.thread(made.id);
+    assert.equal(stored.cards.filter(c => c.reason === 'permission_prompt').length, 1);
+    stored.sessions.push({ name: 'quiet-worker', role: 'worker', live: true, started_by: 'missing', owes_reply: true, queue: [], quiet_stage: 2 });
+    await hub.save(stored);
+    await require('../app/quiet.js').checkQuiet(hub);
+    stored = await hub.thread(made.id);
+    assert.equal(stored.cards.find(c => c.title === 'An agent stopped without reporting').reason, 'quiet_agent');
+    assert.deepEqual(stored._assistant_notices.map(n => n.text), ['Ordinary need', 'Permission needed', 'Session stuck at startup', 'Agent needs attention']);
   });
 });

@@ -152,6 +152,13 @@ async function chatWithSnapshot(hub, id) {
   const settings = await settingsStore.load(hub);
   const { tool_steps: toolSteps } = settings;
   const shown = withPeerItems(toolSteps === 'hide' ? items.filter((item) => item.type !== 'tool') : items, thread);
+  if (thread.assistant) {
+    for (const source of await hub.allThreads()) {
+      if (!/^[a-z0-9][a-z0-9-]*$/.test(source.id)) continue;
+      shown.push(...(source._assistant_notices || []).map(entry => ({ ...entry, thread: source.id })));
+    }
+    shown.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+  }
   // The pull request each thread produced, from its latest done card, so the page can link it
   // and a stub can link the one it waits on.
   const prOf = (item) => item ? require('./handoff.js').donePr(item, { includeReplaced: true }) : null;
@@ -175,6 +182,10 @@ async function chatWithSnapshot(hub, id) {
     parent_pr_url: prOf(parent),
     ...(require('./multi-repo.js').isMultiRepoThread(parent) ? { parent_prs: require('./cards.js').currentDone(parent)?.prs } : {}),
   };
+  publicThread.queues = Object.fromEntries(Object.entries(thread.queues || {}).map(([name, queue]) => [name, queue.filter(entry => entry.source !== 'consultation')]));
+  publicThread.sent = (thread.sent || []).filter(entry => entry.source !== 'consultation');
+  delete publicThread._assistant_notices;
+  delete publicThread._assistant_notice_episodes;
   if (require('./assistant.js').special(thread)) delete publicThread.board;
   const result = {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },
@@ -187,7 +198,7 @@ async function chatWithSnapshot(hub, id) {
     // Only messages waiting for a lead count: the note under the composer is about what the
     // user sent. Queues for workers, sub-leads or reviewers (often left behind by stopped ones)
     // are not the user's and never say the lead is busy.
-    queued: Object.entries(thread.queues || {}).flatMap(([name, queue]) => { const session = (thread.sessions || []).find((item) => item.name === name); if (!session) return queue.filter((entry) => entry.source !== 'app'); return session.role === 'lead' ? queue.filter((entry) => entry.source !== 'app' && !require('./peer-log.js').heldEntry(session, entry)) : []; }).length,
+    queued: Object.entries(thread.queues || {}).flatMap(([name, queue]) => { const session = (thread.sessions || []).find((item) => item.name === name); if (!session) return queue.filter((entry) => entry.source !== 'app' && entry.source !== 'consultation'); return session.role === 'lead' ? queue.filter((entry) => entry.source !== 'app' && entry.source !== 'consultation' && !require('./peer-log.js').heldEntry(session, entry)) : []; }).length,
   };
   return { result, thread };
 }
