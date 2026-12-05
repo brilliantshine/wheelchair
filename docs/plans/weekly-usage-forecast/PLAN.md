@@ -96,7 +96,7 @@ Update affected fixtures to use timestamped weekly history. Cover a five-hour bu
 
 ### Round 2 — 2026-12-04
 
-**Lanes:** Starting.
+**Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol), cross-family: no.
 
 **Changed since the last round:** Separate limit-only writes from observations and apply the same reserve to account switches. Match Claude windows at their shared reset precision. Drop the full-day wait, explain the reserve comparison, and expand targeted validation.
 
