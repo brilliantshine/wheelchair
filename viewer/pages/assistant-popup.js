@@ -184,8 +184,8 @@
     input.value = c.draft; sig = ''; convo.textContent = '';
     showError(c, c.error);
     paintChrome();
+    if (isOpen) { opening = true; if (c.data) setSeen(c, newestAny(c.data, c.kind)); }
     render();
-    if (isOpen) { opening = true; if (c.data) { setSeen(c, newestAny(c.data, c.kind)); sig = ''; render(); } }
     poll();
   }
 
