@@ -338,9 +338,9 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | tricky — Record and serve thread notices | Hub-side viewer/app except CLI; seven section 1 Node suites | Standard, resolving | — | Section 1 Node command | pending |
-| T2 | tricky — Consultation CLI, prompts and privacy | viewer/app/wc.js, machine, connectors, role prompts, protocol tests | Standard, resolving | — | Section 2 machine command, protocol-rules | pending |
-| T3 | tricky — Render notices and track unread rows | viewer/pages, both assistant browser specs, Firefox list | Standard, resolving | — | Section 1 browser command | pending |
+| T1 | tricky — Record and serve thread notices | Hub-side viewer/app except CLI; seven section 1 Node suites | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker | Section 1 Node command | in_progress |
+| T2 | tricky — Consultation CLI, prompts and privacy | viewer/app/wc.js, machine, connectors, role prompts, protocol tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-2 | Section 2 machine command, protocol-rules | in_progress |
+| T3 | tricky — Render notices and track unread rows | viewer/pages, both assistant browser specs, Firefox list | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-3 | Section 1 browser command | in_progress |
 | T4 | tricky — Admit, deliver and cancel consultations | Hub-side viewer/app except CLI, assistant and project-lead tests; after T1 | Standard, resolving | — | Section 2 viewer Node command | pending |
 | T5 | Update the guide and source citations | docs/guide, applicable routers; after code | Standard, resolving | — | Citation comparison and diff check | pending |
 
