@@ -317,6 +317,8 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 | Intent | major | Send now for a different entry could paste into the unresolved draft. | upheld | Hold every app paste into that session until the draft is resolved. |
 | Intent | major | An overlap suspension can have no machine operation after a hub restart. | upheld | Share the operation ID and cancel it durably before restoring inference. |
 | Intent | major | Codex may accept real hooks without a turn ID. | upheld | Require previously demonstrated matching hook identity for recovery and keep legacy sessions on normal handling. |
+| Mechanics | major | A saved overlap fence can outlive an undispatched machine operation. | declined | Duplicate of this round's second intent finding. Spec step 5 uses a shared ID and durable cancellation before restoring inference. |
+| Mechanics | major | Send now on a different entry can paste into an unresolved draft. | declined | Duplicate of this round's first intent finding. Spec step 1 holds every app paste into the affected pane. |
 
 ## Prior Work
 
@@ -339,3 +341,4 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 - 2026-12-05 Collin chose the split. Posted the independent Automatic lead follow-through stub in Agents & workflow. The stub points to the pre-split plan and review record. This thread now covers missed turn-end hooks only.
 - 2026-12-05 The narrowed plan reached its review budget after the split. All fixes from Round 9 are in the Spec. Wait for the user's choice before starting a new review.
 - 2026-12-05 Collin chose ordinary chat turns first. The first release follows D45 and review restarts against the narrower Spec.
+- 2026-12-05 The ordinary-chat plan reached its review budget. Round 12 changes are incorporated. No implementation has started.
