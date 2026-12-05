@@ -6,6 +6,14 @@ const os = require('node:os');
 const { spawnSync, execFile } = require('node:child_process');
 const c = require('../common');
 const home = dir => path.resolve(dir || c.home('KIMI_CODE_HOME', '.kimi-code'));
+const trustTitle = /^[ \t]*Trust this (?:folder|project)\?[ \t]*\r?$/m;
+function trustChoices(pane) {
+  const title = trustTitle.exec(pane);
+  if (!title) return null;
+  const afterTitle = pane.slice(title.index + title[0].length);
+  return /^[ \t]*([❯›])?[ \t]*Trust and continue[ \t]*\r?\n[ \t]*([❯›])?[ \t]*Exit[ \t]*\r?$/m.exec(afterTitle);
+}
+
 function resolveCli() {
   const found = spawnSync('sh', ['-c', 'command -v kimi'], { encoding: 'utf8' });
   const candidate = found.status === 0 ? found.stdout.trim() : path.join(os.homedir(), '.kimi-code/bin/kimi');
@@ -289,7 +297,9 @@ module.exports = {
   },
   validTranscript: (session, stat, offset) => stat.dev === session.kimi_log_id?.dev && stat.ino === session.kimi_log_id?.ino && stat.size >= offset && !session.end_reason,
   turnPoller: poller.turnPoller, bindTranscript: poller.kimiBinding, spoolWaiting: poller.kimiSpoolWaiting,
-  recognizePane(text) { const lines = text.split(/\r?\n/).map(line => line.trim()); return (/^\s*(?:Ask When Needed|Never Ask)\b/im.test(text) && /^\s*context:\s*\d+%/im.test(text)) || (lines.includes('Trust this folder?') && lines.some(line => /^(?:❯\s*)?Trust and continue$/.test(line)) && lines.some(line => /^(?:❯\s*)?Exit$/.test(line))); },
+  recognizePane(text) {
+    return (/^\s*(?:Ask When Needed|Never Ask)\b/im.test(text) && /^\s*context:\s*\d+%/im.test(text)) || Boolean(trustChoices(text));
+  },
   restartLossReason: () => 'Lost track of this Kimi Code session after a machine restart; restart it',
 
   stepVocabulary: c.stepVocabularies.codexStyle,
@@ -315,8 +325,13 @@ module.exports = {
     return { loaded: [], ...(warnings.length ? { warnings } : {}), argv: [context.kimiExecutable || resolveCli(), session.permission_mode === 'bypass' ? '--auto' : '--yolo', ...(input.model ? ['--model', input.model] : [])] };
   },
   firstMessage(input, promptPath, name) { return `[wc:role] Role: ${input.role}\nSession: ${name}\nRead ${promptPath} before responding: it holds your role rules and card rules. Read it again only if it is no longer in your context.\n\n${input.brief || input.first_message || ''}`; },
-  readyText(session, pane) { return /│\s*>/.test(pane) && pane.includes('context:') && !pane.includes('Trust this folder?'); },
-  answerPrompts(session, pane) { if (!pane.includes('Trust this folder?')) return null; if (/❯\s*Trust and continue/.test(pane)) return { step: 'trust', keys: ['Enter'] }; if (/❯\s*Exit/.test(pane)) return { step: 'trust-select', keys: ['Up'] }; return null; },
+  readyText(session, pane) { return /│\s*>/.test(pane) && pane.includes('context:') && !trustTitle.test(pane); },
+  answerPrompts(session, pane) {
+    const [, trustSelected, exitSelected] = trustChoices(pane) || [];
+    if (trustSelected && !exitSelected) return { step: 'trust', keys: ['Enter'] };
+    if (exitSelected && !trustSelected) return { step: 'trust-select', keys: ['Up'] };
+    return null;
+  },
   promptText(pane) {
     if (/│\s*>/.test(pane)) return false;
     const lines = pane.split('\n').filter(line => line.trim()).slice(-15)
