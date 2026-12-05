@@ -308,7 +308,7 @@ test('Spec 1: unseeded named account isolation, failed inventory, and unverified
 
 test('Kimi guidance uses missing named slot evidence, not existing credentials', async () => {
   const accounts = [{ id: 'named-kimi', provider: 'kimi', name: 'Named', plan: 'unknown', weight: 1, paused: false }];
-  const changes = { lead_order: ['kimi'], accounts };
+  const changes = { lead_order: ['kimi'], accounts, retired_accounts: ['default-kimi'] };
   const tool = { installed: true, logged_in: false, tool_observation: 'ready' };
   const base = `default_model = "kimi-code/k3"
 [providers."managed:kimi-code"]
@@ -329,9 +329,17 @@ model = "k3"
     assert.deepEqual(evidence, { logged_in: false, authenticated: false });
     const hub = await setupFixture({ changes, status: { kimi: tool, accounts: [{ id: 'named-kimi', cli: 'kimi', ...evidence }], account_inventory: { complete: true, slots: ['named-kimi'] } } });
     const result = await choose(hub, { machine: 'hub' }, 'lead');
-    assert.ok(result.wait);
+    assert.equal(result.wait.reason, 'no kimi account has room');
     assert.equal(result.signIn, undefined);
   }
+  const defaultUnknown = await setupFixture({
+    changes: { lead_order: ['kimi'], accounts },
+    status: { kimi: tool, accounts: [], account_inventory: { complete: true, slots: [] } },
+  });
+  const defaultResult = await choose(defaultUnknown, { machine: 'hub' }, 'lead');
+  assert.equal(defaultResult.wait.reason, 'no kimi account has room');
+  assert.equal(defaultResult.signIn, undefined);
+
   for (const [inventory, expected] of [
     [{ complete: true, slots: [] }, true],
     [{ complete: true, slots: ['named-kimi'] }, false],
