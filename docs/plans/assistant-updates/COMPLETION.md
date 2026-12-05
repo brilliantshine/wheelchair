@@ -2,7 +2,10 @@
 slug: assistant-updates
 date: 2026-12-04
 implemented-by: Standard GPT gpt-6.1-terra workers
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT gpt-6.2-sol
+    checks: Standard GPT gpt-6.1-terra workers
 ---
 
 # Completion Report — Automatic updates from the personal assistant
@@ -14,16 +17,16 @@ verified-by: []
 | Eligible project threads and package coordinators, copy/import baseline and archive history | this run | `viewer/app/assistant-notices.js:29`, `viewer/app/assistant-notices.js:20` | T8 boundary and restart fixtures |
 | Accepted Done card boundary and no merge or package completion trigger | this run | `viewer/app/assistant-notices.js:31`, `viewer/app/assistant-notices.js:32` | T8 boundary fixture and T9 Done/package integration |
 | Distinct and combined newly actionable needs | this run | `viewer/app/assistant-notices.js:33`, `viewer/app/assistant-notices.js:46` | T1 source writes and T9 hub/package integration |
-| System stall reasons and waiting/failure/preflight dedupe | this run | `viewer/app/sessions.js:390`, `viewer/app/sessions.js:908`, `viewer/app/assistant-notices.js:54`, `viewer/app/assistant-notices.js:58` | T1 recorded waits/failures and T6/T9 hub and retry integration |
-| Usage limit pauses and episodes | this run | `viewer/app/assistant-notices.js:59`, `viewer/app/assistant-notices.js:61` | T1/T8 episode fixtures and T9 switch integration |
-| Opt-in serialized source writes, restart retention, and no assistant wake | this run | `viewer/app/state.js:149`, `viewer/app/state.js:165`, `viewer/app/state.js:261` | T1 settings overlap/concurrent sources and T8 restart fixtures |
+| System stall reasons and waiting/failure/preflight dedupe | this run | `viewer/app/sessions.js:390`, `viewer/app/sessions.js:903`, `viewer/app/assistant-notices.js:54`, `viewer/app/assistant-notices.js:58` | T1 recorded waits/failures and T6/T9 hub and retry integration |
+| Usage limit pauses and episodes | this run | `viewer/app/assistant-notices.js:59`, `viewer/app/assistant-notices.js:63` | T1/T8 episode fixtures and T9 switch integration |
+| Opt-in serialized source writes, restart retention, and no assistant wake | this run | `viewer/app/state.js:149`, `viewer/app/state.js:168`, `viewer/app/state.js:264` | T1 settings overlap/concurrent sources and T8 restart fixtures |
 | Authenticated chat projection, sorting and public-record omission | this run | `viewer/app/chat.js:158`, `viewer/app/chat.js:187`, `viewer/app/routes.js:44` | T1/T8 chat/public record fixtures |
 | Full chat and popup notice display, safe links, visibility-based unread IDs | this run | `viewer/pages/nav.js:18`, `viewer/pages/thread.js:2499`, `viewer/pages/assistant-popup.js:204` | T3 Chromium and Firefox coverage of both chat views |
 | Exact project and machine lookup, available existing lead and rollout capability | this run | `viewer/app/project-lead.js:60`, `viewer/app/project-lead.js:71`, `machine/service.js:1037` | T7 identity and eligibility fixtures and T2 launch fixtures |
 | Assistant consultation-first and project scope, information-only replies | this run | `protocol/app/assistant.md:102`, `protocol/app/project-lead.md:97` | T2 protocol assertions and T4 scoped reply integration |
-| Authenticated CLI, exact matched secret identity and session/request correlation | this run | `viewer/app/wc.js:140`, `viewer/app/machine-client.js:244`, `viewer/app/consultation.js:85` | T2 CLI/relay fixtures, T7 machine matching and T4 route tests |
-| One bounded waiter and queue admission; expiry, retry and skip invalid entries | this run | `viewer/app/consultation.js:44`, `viewer/app/consultation.js:55`, `viewer/app/sessions.js:640` | T4 deadline and queue-head fixtures |
-| Cancellation at opt-out, project access revocation and target end; final HTTP serialization | this run | `viewer/app/consultation.js:25`, `viewer/app/consultation.js:29`, `viewer/app/consultation.js:113` | T4 opt-out, project revocation, delivery race and target-end fixtures |
+| Authenticated CLI, exact matched secret identity and session/request correlation | this run | `viewer/app/wc.js:140`, `viewer/app/machine-client.js:244`, `viewer/app/consultation.js:97` | T2 CLI/relay fixtures, T7 machine matching and T4 route tests |
+| One bounded waiter and queue admission; expiry, retry and skip invalid entries | this run | `viewer/app/consultation.js:44`, `viewer/app/consultation.js:55`, `viewer/app/sessions.js:634` | T4 deadline and queue-head fixtures |
+| Cancellation at opt-out, project access revocation and target end; final HTTP serialization | this run | `viewer/app/consultation.js:25`, `viewer/app/consultation.js:29`, `viewer/app/consultation.js:125` | T4 opt-out, project revocation, delivery race and target-end fixtures |
 | Public queue/sent/count filtering, transcript clipping and tool redaction | this run | `viewer/app/sessions.js:223`, `connectors/hub-common.js:84`, `connectors/codex/hub.js:22` | T2 transcript/activity tests and T4 public queue assertions |
 | Private files and marker, neutral activity and normal restart guidance | this run | `protocol/app/assistant.md:107`, `protocol/app/project-lead.md:102`, `machine/lib/steps.js:20` | T2 protocol, machine and connector tests |
 | User guide, index, routers and source citations | this run | `docs/guide/assistant-and-project-lead.md:31`, `viewer/AGENTS.md:44` | T5 heading link and source-reference audit and final remap |
@@ -102,3 +105,31 @@ The starter tightened viewport handling for structured source notices and rechec
 The approved risk remains that a machine replay beyond the existing transport deduplication window can produce a fresh system card and a repeated notice.
 
 ## Remediation rounds
+
+### Attempt 1
+
+The verifier checked `09264495a1c307ab7b0306f404adbfcd4d6dc2d0`. The prescribed notice, browser, consultation and machine suites passed 313, 88, 168 and 156 tests respectively. Three focused verifier fixtures exposed gaps in usage-pause boundaries, consultation admission, and queue cleanup. The starter also reproduced a pending lead launch returning the legacy restart reason. See `REMEDIATION-1.md` and the four task reports for the reproductions and fixes.
+
+The starter reran the integrated switch suite and the focused hub regression cases after merging the fixes.
+
+```text
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4451.49406
+```
+
+```text
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5150.238627
+```
