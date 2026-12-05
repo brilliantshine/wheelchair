@@ -23,3 +23,13 @@ GAP: S4 — `mockup-settings-phone` puts the Assistant launcher 24 px from the b
 | R1 | Clear the saved recovery error after a successful background grouping start and keep affected guide references current. | Project lead Node tests. |
 | R2 | Include saved project paths without threads, preserving longest ownership and project identity. | Project lead Node tests and dedicated saved-path regression. |
 | R3 | Reconcile the four visual findings in the mockup records. | Isolated screenshots at the approved sizes and S4 browser command. |
+
+## Dispatch
+
+Claude had no available account until December 7 and Antigravity had no available account until December 8. The waiting dispatches had no running worker or worktree. They were stopped. GPT already implemented recovery and supplied the committed filter regression tests. All three remediation workers are running on the available Standard GPT-6.1 Terra lane. The mockup task is confined to the approved design records.
+
+| Task | Session | Ownership | Review |
+|---|---|---|---|
+| R1 | `wc-7943d8c37ef7-worker-14` | `viewer/app/project-lead.js`, `viewer/test/project-lead.test.js`, affected guide citations | tricky |
+| R2 | `wc-7943d8c37ef7-worker-15` | `viewer/app/project-lead-actions.js`, new dedicated Node regression for known paths | tricky |
+| R3 | `wc-7943d8c37ef7-worker-16` | five approved HTML artifacts cited in the four visual gaps | tricky |
