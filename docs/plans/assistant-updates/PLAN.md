@@ -341,7 +341,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 | T2 | tricky — Consultation CLI, prompts and privacy | viewer/app/wc.js, machine, connectors, role prompts, protocol tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-2 | Section 2 machine command, protocol-rules | done |
 | T3 | tricky — Render notices and track unread rows | viewer/pages, both assistant browser specs, Firefox list | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-3 | Section 1 browser command | done |
 | T4 | tricky — Admit, deliver and cancel consultations | Hub queue, waiter, revocation and route integration; after T1 and T7 | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-8 | Section 2 viewer Node command | in_progress |
-| T5 | Update the guide and source citations | docs/guide, applicable routers; after code | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-10 | Citation comparison and diff check | in_progress |
+| T5 | Update the guide and source citations | docs/guide, applicable routers; after code | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-10 | Citation comparison and diff check | done |
 | T6 | tricky — Identify notice-producing events | System-card and waiting-start producers; hub, package, balancer and Done tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-5 | Hub, package, balancer and Done Node tests | done |
 | T7 | tricky — Resolve exact existing lead and machine identity | viewer/app/project-lead.js and machine-client.js, project-lead tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-6 | Project-lead Node tests | done |
 | T8 | tricky — Finish notice boundaries and integration tests | viewer/app/assistant-notices.js, viewer/test/assistant.test.js | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-7 | Assistant, chat and list Node tests | done |
@@ -382,3 +382,6 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 - 2026-12-04 — Choice: T6, quiet fixture: drive direct escalation using a persisted worker with an ended starter.
 - 2026-12-04 — Choice: T6, ended-session annotation: tag both worker and lead ended needs.
 - 2026-12-04 — T6 accepted (band: self): producer tags and preserved repeated preflight cards verified by 236 passing tests. T9 adds integrated notice assertions against those real transitions.
+- 2026-12-04 — Choice: T5, guide organization: group notice types under one indexed FAQ and project consultation under another.
+- 2026-12-04 — Choice: T5, guide wording: distinguish automatic notices from assistant-authored replies.
+- 2026-12-04 — T5 accepted (band: scout): guide questions, router entries, remapped source links and all 11 index anchors checked. Starter will rerun the line map after consultation delivery merges.
