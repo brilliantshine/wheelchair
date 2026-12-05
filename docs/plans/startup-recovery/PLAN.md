@@ -228,8 +228,8 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T9 | Validate Kimi TOML and recognize the documented login shape | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-18 | Kimi and connector contract Node suites | done |
 | T10 | Render sign-in account names literally | Needs card rendering and Threads browser test | Light / gpt-6-luna | wc-9979df47138b-worker-16 | Focused Chromium and Firefox check | done |
 | T11 | Close a stale request if fallback identifies a new target | Hub request reconciliation and focused lifecycle test | Standard / gpt-6.1-terra | wc-9979df47138b-worker-17 | Hub request and selection Node suites | done |
-| T12 | Recognize installed version output and reject invalid readiness evidence | Connector version observations and machine tests | Standard | — | Machine service, version and connector tests | pending |
-| T13 | Close a sign-in request after known capacity loss | Hub diagnosis and lifecycle tests | Standard | — | Focused lifecycle and diagnosis tests | pending |
+| T12 | Recognize installed version output and reject invalid readiness evidence | Connector version observations and machine tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-20 | Machine service, version and connector tests | in_progress |
+| T13 | Close a sign-in request after known capacity loss | Hub diagnosis and lifecycle tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-19 | Focused lifecycle and diagnosis tests | in_progress |
 
 ## Log
 
@@ -293,3 +293,5 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 
 - 2026-12-05 — Choice: T9, Kimi validation: use optional Python tomllib on the original bytes with a 1 MiB input limit and one-second deadline. Keep legacy extraction, recognize the documented managed provider parent, and leave explicit evidence unknown when standards validation is unavailable.
 - 2026-12-05 — T9 accepted (band: scout): checked raw-byte validation and legacy fields, the documented managed config with and without its credential, and the malformed cases. Independently reran 46 passing Kimi and connector tests.
+
+- 2026-12-05 — Verification attempt 3 confirmed both prior sets of remediation. Started version and capacity fixes after the verifier exercised installed Antigravity output, malformed version syntax and a known capacity change with an unknown fallback.
