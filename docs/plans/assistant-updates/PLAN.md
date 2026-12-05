@@ -12,6 +12,10 @@ created: 2026-12-04
 
 ## Open Questions
 
+### Should startup recovery ship with the notices?
+
+The hub can show when an ordinary lead is waiting to start or when a failed start is recorded. Changing what happens next requires work on account sign-in checks, retry timing, and remote-machine reconnects. One option ships notices for the states the app already records and takes startup recovery into a follow-up. The other handles both here. Both keep project lead consultation scoped and preserve its access checks.
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -266,7 +270,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 
 ## Review pause
 
-The remaining design concerns are startup recovery and consultation access. Wait for Collin's choice before launching another review.
+Collin chose to talk about the remaining scope. Await the startup recovery decision before launching another review.
 
 ## Prior Work
 
