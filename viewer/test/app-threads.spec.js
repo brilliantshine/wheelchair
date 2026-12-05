@@ -594,6 +594,8 @@ for (const [label, size] of SIZES) {
       await expect(page.locator('[data-id="merged"] .dotmark')).toHaveClass(/green.*working/);
       await expect(page.locator('[data-id="merged"]')).toContainText('Merged');
       await expect(page.locator('[data-id="assistant"]')).toContainText('needs you');
+      await expect(page.locator('[data-id="assistant"] .dotmark')).toHaveClass(/blue/);
+      await expect(page.locator('[data-id="assistant"] .dotmark')).not.toHaveClass(/amber/);
       expect(featureRequests).toBeLessThanOrEqual(1);
       featureRequests = 0;
       await page.locator('#show-archived').click();
@@ -1400,5 +1402,46 @@ test.describe('board lane visibility in threads', () => {
     await expect(page.locator('#empty')).toHaveText('No threads in shown priority groups.');
     await ctx.patch(t.id, x => { x.archived = true; }); await page.reload();
     await expect(page.locator('#empty')).toHaveText('No threads yet.');
+  });
+
+  test('pinned assistant row keeps a blue dot beside its amber needs you badge while lead and thread rows stay amber', async ({ page }) => {
+    expect((await api(ctx, '/settings/preferences', { method: 'PUT', body: { assistant: 'on', project_leads: 'on' } })).status).toBe(200);
+    const assistant = await api(ctx, '/assistant');
+    expect(assistant.status).toBe(200);
+    const assistantId = assistant.body.thread;
+    expect(assistantId).toBeTruthy();
+    const now = new Date().toISOString();
+    await ctx.patch(assistantId, t => {
+      t.cards.push(
+        { id: 'ask-1', kind: 'needs', title: 'Decision one', body: 'Choose.', at: now, answered: false },
+        { id: 'ask-2', kind: 'needs', title: 'Decision two', body: 'Choose again.', at: now, answered: false },
+      );
+    });
+    const ordinary = await make('Needs thread');
+    await ctx.post(ordinary.id, { kind: 'needs', title: 'Thread ask', body: 'Choose.' });
+    const lead = await api(ctx, '/project-leads', { method: 'POST', body: { machine: 'hub', path: project } });
+    expect(lead.status).toBe(200);
+    await ctx.patch(lead.body.thread, t => {
+      t.cards.push({ id: 'lead-ask', kind: 'needs', title: 'Lead ask', body: 'Choose.', at: now, answered: false });
+    });
+
+    await openList(page);
+    const assistantRow = page.locator(`.assistant-row[data-id="${assistantId}"]`);
+    await expect(assistantRow).toBeVisible();
+    await expect(assistantRow.locator('.dotmark')).toHaveClass(/blue/);
+    await expect(assistantRow.locator('.dotmark')).not.toHaveClass(/amber/);
+    await expect(assistantRow.locator('.badge.warn')).toHaveText('2 needs you');
+
+    const leadRow = page.locator(`.lead-row[data-id="${lead.body.thread}"]`);
+    await expect(leadRow).toBeVisible();
+    await expect(leadRow.locator('.dotmark')).toHaveClass(/amber/);
+    await expect(leadRow.locator('.badge.warn')).toHaveText('1 needs you');
+
+    await expect(page.locator(`[data-id="${ordinary.id}"] .dotmark`)).toHaveClass(/amber/);
+
+    await page.locator('#list-search').fill('needs you');
+    await expect(assistantRow).toBeVisible();
+    await expect(assistantRow.locator('.dotmark')).toHaveClass(/blue/);
+    await expect(assistantRow.locator('.badge.warn')).toHaveText('2 needs you');
   });
 });
