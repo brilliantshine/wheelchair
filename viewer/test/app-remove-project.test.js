@@ -41,6 +41,22 @@ test('removal validates and checks freshness without changing state', async () =
   assert.equal(f.threads[0].archived, false);
 });
 
+test('removal synchronously invalidates only consultations for its canonical project', async () => {
+  const f = fixture();
+  const results = [];
+  f.hub.consultations = new Map();
+  for (const [id, canonical, project] of [['match', 'hub', '/a/'], ['other', 'remote', '/a']]) {
+    f.hub.consultations.set(id, { id, canonical, target: { project }, resolve: value => results.push([id, value]) });
+  }
+  f.hub.allThreads = async () => {
+    assert.deepEqual(results, [['match', { status: 'unavailable' }]]);
+    assert.equal(f.hub.consultations.has('other'), true);
+    throw new Error('read failed');
+  };
+  await assert.rejects(removeProject(f.hub, { machine: 'host', path: '/a' }), /read failed/);
+  assert.equal(f.hub.removingProjects.size, 0);
+});
+
 test('removal archives matching threads and preserves other machines', async () => {
   const f = fixture();
   f.value.saved_dirs.push({name:'a', machine:'host', path:'/a/'}, {name:'b', machine:'remote', path:'/a'});

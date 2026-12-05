@@ -26,6 +26,12 @@ function settingsChanged(hub, value) {
   hub.consultationSettingsEpoch = (hub.consultationSettingsEpoch || 0) + 1;
   for (const request of hub.consultations.values()) if (!request.target || !eligible(hub, request, value)) finish(hub, request, { status: 'unavailable' });
 }
+function projectRemoving(hub, key) {
+  if (!hub.consultations) return;
+  for (const request of hub.consultations.values()) {
+    if (request.target && settings.projectKey(request.canonical, request.target.project) === key) finish(hub, request, { status: 'unavailable' });
+  }
+}
 function threadChanged(hub, thread) {
   for (const request of hub.consultations.values()) {
     if (thread.id === request.target?.id && latestLead(thread)?.name !== request.lead) finish(hub, request, { status: 'unavailable' });
@@ -129,4 +135,4 @@ async function submit(hub, thread, target, entry, payload) {
   if (result.status < 200 || result.status >= 300) throw appError(result.status || 502, result.body.error || 'machine refused request');
   return result.body;
 }
-module.exports = { consult, reply, submit, settingsChanged, threadChanged };
+module.exports = { consult, reply, submit, settingsChanged, threadChanged, projectRemoving };

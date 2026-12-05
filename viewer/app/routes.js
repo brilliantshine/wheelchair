@@ -297,7 +297,7 @@ async function removeProject(hub, body) {
   await hub.withProject(key, async () => {
     if (hub.removingProjects.has(key)) throw appError(409, 'This project is already being removed');
     hub.removingProjects.add(key);
-    require('./consultation.js').settingsChanged(hub, await settings.load(hub));
+    require('./consultation.js').projectRemoving(hub, key);
   });
   try {
     const matching = [];
