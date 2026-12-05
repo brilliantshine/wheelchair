@@ -405,7 +405,7 @@ Both reviewers reported no findings.
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 | T1 | tricky — Store weekly observations and calculate weekly reserve | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-6 | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | done |
-| T2 | tricky — Connect periodic probes and both placement paths | `viewer/app/{usage-poll,hub,sessions,balancer}.js`, `viewer/AGENTS.md`, `viewer/test/{app-balancer,app-switch,app-hub,char-hub-dispatch}.test.js` | Standard / gpt-6.1-terra (high) | wc-fcd4be3c51e4-worker-9 | S4 Node command and focused placement fixture | in_progress |
+| T2 | tricky — Connect periodic probes and both placement paths | `viewer/app/{usage-poll,hub,sessions,balancer}.js`, `viewer/AGENTS.md`, `viewer/test/{app-balancer,app-switch,app-hub,char-hub-dispatch}.test.js` | Standard / gpt-6.1-terra (high) | wc-fcd4be3c51e4-worker-9 | S4 Node command and focused placement fixture | done |
 | T3 | tricky — Show forecast and weekly usage in Settings and guide | Settings page and two specs, agent models and Settings guides and index | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-8 | Spec browser command | in_progress |
 
 ## Log
@@ -421,3 +421,8 @@ Both reviewers reported no findings.
 - 2026-12-05 — Choice: T1, app-usage.test.js: Seed persisted histories directly for deterministic multi-account and retention fixtures and pause the named Claude fixture in the machine-selection test.
 - 2026-12-05 — T1 accepted (band: self): 44 targeted tests passed. Delayed sustained use, burst, aging and flat-reading fixtures passed independently, and 250 multi-account histories matched an exhaustive rate calculation.
 - 2026-12-05 — T2 retry: the second integrated gate passed 273 tests. The forecast switch control had two eligible accounts, because the fixture omitted the original account limit that precedes a real switch call. The replacement brief specifies that limit and raises Standard effort one step.
+- 2026-12-05 — Choice: T2, usage-poll.js: Read publication eligibility and the current snapshot for each fallback machine request.
+- 2026-12-05 — Choice: T2, char-hub-dispatch.test.js: Use a Kimi fixture to cover the existing fallback across machines.
+- 2026-12-05 — Choice: T2, app-hub.test.js: Stub the event handler and thread-lock callback to pin the receipt timestamp.
+- 2026-12-05 — Choice: T2, app-balancer.test.js and app-switch.test.js: Use a 30% reserve and evenly spaced historical observations, assert the forecast premise, and give the switch control the same initial provider hold.
+- 2026-12-05 — T2 accepted (band: self): 275 tests passed in both scratch integrations with T1 in the checkout that the nested Git fixture clones. The passing placement case uses the same hard limit in the forecast and no-evidence scenarios.
