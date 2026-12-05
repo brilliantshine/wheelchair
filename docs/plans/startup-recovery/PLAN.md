@@ -104,6 +104,8 @@ None.
 
 ### Round 2 — 2026-12-05
 
+**Lanes** — Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family, no.
+
 **Changed since Round 1** — Account-specific Settings action and recurring requests. Lightweight readiness and version gating, asynchronous short preflight, and final admission. Restart cleanup, lock scope, and targeted coverage.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
