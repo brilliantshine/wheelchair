@@ -1172,6 +1172,15 @@ test.describe('sign-in waiting line', () => {
         waiting_until: refillAt,
         created_at: new Date().toISOString(),
       }];
+      t.cards.push({
+        id: 'sign-in-literal-label',
+        kind: 'needs',
+        title: 'Sign in to GPT',
+        body: 'Sign in to Team *Backup* on office machine.',
+        blocker_type: 'sign_in',
+        at: new Date().toISOString(),
+        answered: false,
+      });
     });
 
     let waitingForSignIn = true;
@@ -1187,6 +1196,8 @@ test.describe('sign-in waiting line', () => {
     });
 
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const signInCard = page.locator('.card-needs').filter({ hasText: 'Sign in to GPT' });
+    await expect(signInCard.locator('.md > p')).toHaveText('Sign in to Team *Backup* on office machine.');
     const waitEl = page.locator('#lead-wait');
     await expect(waitEl).toBeVisible();
     await expect(waitEl).toHaveText('Waiting for sign-in');
