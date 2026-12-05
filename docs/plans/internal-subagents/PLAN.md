@@ -14,11 +14,7 @@ None.
 
 ## Watch List
 
-| # | Noticed | What needs looking into | Raised to user? | Outcome |
-|---|---------|-------------------------|-----------------|---------|
-| 1 | Claude documents subagent hooks with a shared agent ID | Separate a child run from the parent turn | Yes | Use the dedicated hooks. Preserve unknown status when child evidence is missing. |
-| 2 | Codex can expose child identity and status from different sources | Find usable evidence across Codex modes without changing hook trust | Yes | Three local Wheelchair child rollouts contained explicit parent IDs and child turn records. Use those records. |
-| 3 | Kimi's main wire reader skips non-main agents | Check for a supported child log location and turn markers | No | Kimi documents one wire log per agent. Reuse the bound session directory and recognize the existing compatible turn markers in child logs. |
+None.
 
 ## Decision Log
 
@@ -28,7 +24,7 @@ None.
 | 2 | Confirmed IDEA.md | Collin agreed to show terminal-less internal subagents in the Agents tree with status where available. | user |
 | 3 | Label the role **Internal** | Collin wrote “just label it "internal". but looks good otherwise” | user |
 | 4 | Use the revised desktop and phone mockups | Collin approved the layout with the label change. The v2 files below incorporate it. | user |
-| 5 | Use observed child lifecycles for Claude, Codex and Kimi | Their hooks or local records give the app a way to identify children. Use a conservative fallback if the child’s status is missing. | defaulted |
+| 5 | Use observed child lifecycles for Claude, Codex and Kimi | Claude documents dedicated hooks. Three local Codex child rollouts had explicit parent IDs and child turn records. Kimi documents per-agent wire logs. Fall back when status evidence is missing. | defaulted |
 | 6 | Keep children attached to the Wheelchair session that observed them | A retry or replacement session cannot claim old work. Display the latest run when a provider reuses a child ID. | defaulted |
 | 7 | Show children directly under their owning Wheelchair session, and omit them from finished review decks | The approved display shows one level. Internals have no Wheelchair review rounds or controls. | defaulted |
 
