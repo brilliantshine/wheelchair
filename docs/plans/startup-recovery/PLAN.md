@@ -225,7 +225,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T6 | Clear stale requests after fallback or verified tool loss | Viewer selection, sessions, request reconciliation and focused tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-13 | Hub and diagnosis Node suites | done |
 | T7 | Keep malformed Kimi configuration unknown | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-15 | Kimi and connector contract Node suites | done |
 | T8 | Restore the shared command result and preflight response | Machine service and service tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-14 | Machine service and name guard Node suites | done |
-| T9 | Validate Kimi TOML and recognize the documented login shape | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-18 | Kimi and connector contract Node suites | in_progress |
+| T9 | Validate Kimi TOML and recognize the documented login shape | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-18 | Kimi and connector contract Node suites | done |
 | T10 | Render sign-in account names literally | Needs card rendering and Threads browser test | Light / gpt-6-luna | wc-9979df47138b-worker-16 | Focused Chromium and Firefox check | done |
 | T11 | Close a stale request if fallback identifies a new target | Hub request reconciliation and focused lifecycle test | Standard / gpt-6.1-terra | wc-9979df47138b-worker-17 | Hub request and selection Node suites | done |
 
@@ -288,3 +288,6 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 
 - 2026-12-05 — Choice: T11, fallback target change: close the old occurrence in the refusal save and let the ordinary next retry offer the different sign-in target.
 - 2026-12-05 — T11 accepted (band: scout): checked the different, same and unknown target behavior and independently reran eight lifecycle and nine diagnosis tests.
+
+- 2026-12-05 — Choice: T9, Kimi validation: use optional Python tomllib on the original bytes with a 1 MiB input limit and one-second deadline. Keep legacy extraction, recognize the documented managed provider parent, and leave explicit evidence unknown when standards validation is unavailable.
+- 2026-12-05 — T9 accepted (band: scout): checked raw-byte validation and legacy fields, the documented managed config with and without its credential, and the malformed cases. Independently reran 46 passing Kimi and connector tests.
