@@ -10,12 +10,6 @@ created: 2026-12-05
 
 ## Open Questions
 
-### Q1: Overlap with b614c16d6c5f (Pull request merge notices): who builds the shared merge checks?
-
-- **Context:** Both threads need to match a merge to the current Done card and keep newer progress visible. The package notice also needs that check to decide whether dependencies and archiving are ready.
-- **Options:** Keep the shared changes in this plan, or have Pull request merge notices build them first and use them here.
-- **Recommendation:** Let Pull request merge notices build the shared completion check and sweep changes first. Keep package decisions, recovery, and finish notices in this plan.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -29,18 +23,21 @@ created: 2026-12-05
 | 2 | Reuse the existing assistant notice and package layouts. Skip mockups for this copy-only change. | The package title, link, and notice text use the existing chat notice row. | defaulted |
 | 3 | Keep the original finish and stop rules. | The split keeps the parent draft's behavior for stopped packages and uses the existing finish transition. | adopted |
 
+| 4 | Overlap with b614c16d6c5f: Pull request merge notices is building current-completion merge evidence and keeping newer progress visible in the merge sweep. Let it land first and reuse it here. | Both features need the same answer about what merged. Package gates and recovery still belong here. (overlap card 4b606a6f-f459-46b3-8315-cea53c231c68) | user |
+
 ## Spec
 
 ### 1. Use current merge evidence for owned members
 
-- Use a single owned-member check in package item status, finish recompute, opening dependent items, and coordinator archive admission. Start with the current unretracted Done card, or the imported Done boundary. Treat active unretracted progress newer than that boundary as open work from build through verification, including verified progress, until superseded by a new Done or withdrawn. Use persisted card order to settle equal timestamps between cards. Without newer progress, require merge evidence tied to the current boundary. Use boundary/card identity and URL or PR set as applicable. For older saved records, use matching merge cards and timestamps at or after the Done/import boundary, or the matching complete multi-repo head and all-MERGED PR states. Older evidence or a URL match alone cannot satisfy a later Done on the same URL. Preserve valid older records with current evidence from their existing merge cards.
-- Use the same completion identity when selecting merge-sweep candidates and checking the result under the member lock. A result for a superseded Done is discarded. Poll a new boundary even if it reuses a previously noticed URL or the same primary PR. Verify every PR in a multi-repo completion. Keep the existing merge-card and state updates, binding new evidence to the boundary, and preserve an active progress pin newer than the merge's Done boundary.
+**Prerequisite:** Build and verify on top of the landed Pull request merge notices work, tracked by thread `b614c16d6c5f` and `docs/plans/assistant-pr-merge-notices/PLAN.md` on `wc/b614c16d6c5f`. Its Spec items 1–3 own completion identity, accepted head evidence, merge-sweep attribution, legacy matching, and visibility of newer progress. Plan review can proceed against that contract. Before starting implementation, bring the landed change into this branch and confirm the helpers and test fixtures match the contract.
+
+- Use a single owned-member check in package item status, finish recompute, opening dependent items, and coordinator archive admission. Start with the current Done/import boundary and use Pull request merge notices' current-boundary merge result, including its legacy handling. Reject the raw PR-level URL marker as evidence for package admission. Treat unretracted active progress newer than the boundary as open work through build, verifying and verified. Use the shared active-progress check and use persisted card order to settle equal timestamps if the prerequisite does not already do so. Reuse the existing running post-verification status precedence where it identifies newer work even before a replacement Done. A new Done closes superseded progress, and retraction restores the underlying completion if no newer active work remains.
 - Keep archive eligibility for archived members and carried outcomes for away members. Archived-only is enough for package finish and coordinator archive and still does not satisfy a dependency that requires a merged member. Dependencies block admission of new work while reopened, and existing opened work keeps running.
 
 ### 2. Reconcile the coordinator from saved member state
 
-- In both thread persistence paths, mark relevant changes to a member in the same atomic write as the state change. Compare saved versus incoming package ownership, archive status, completion boundary, current merge evidence and whether newer active progress exists. A build-to-verifying update that keeps the member open needs no new mark. Ensure the marker identifies the change so an unrelated save preserves it and a newer change supersedes it.
-- Promptly reconcile after relevant source writes, outside the member lock. Also retry outstanding work at startup and on the existing periodic sweep. Under the coordinator lock, read current member records and recompute the confirmed roadmap's existing finish rule. A package that has reopened clears its finished state. Preserve existing member event messages to the coordinator, and keep recompute independent of their delivery and once-only deduplication. Avoid holding a member lock while acquiring a coordinator lock. Clear consumed marks only after the coordinator write succeeds, comparing the mark under the member lock so a newer mark survives. Account for handoff and away-member updates through their existing ownership and recompute paths. Synthetic startup scans of finished packages are outside scope.
+- In both thread persistence paths, mark relevant changes to a member in the same atomic write as the state change. Compare saved versus incoming package ownership, archive status, completion boundary, current merge evidence and whether newer active progress or newer running post-verification exists. A build-to-verifying update that keeps the member open needs no new mark. Ensure the marker identifies the change so an unrelated save preserves it and a newer change supersedes it.
+- Promptly reconcile after relevant source writes, outside the member lock. Also retry outstanding work at startup and on the existing periodic sweep. Under the coordinator lock, read current member records and recompute the confirmed roadmap's existing finish rule. A package that has reopened clears its finished state. Preserve existing member event messages to the coordinator, and keep recompute independent of their delivery and once-only deduplication. Avoid holding a member lock while acquiring a coordinator lock. Clear consumed marks only after the coordinator write succeeds, comparing the mark under the member lock so a newer mark survives. Keep existing handoff and away-member eligibility. Where a carried member outcome is changed on the coordinator record itself, save the outcome and resulting finish state together or leave durable work on that record for the same retry path. Startup recovers pending persisted work and leaves historical finished records alone.
 - Keep coordinator finish and archive gates tied to the current calculation even while a refresh is outstanding. Persist a finish and the existing coordinator completion queue entry together when a lead exists, then deliver via the existing queue mechanism. When reconciliation finds unchanged finished state, do not enqueue it again.
 
 ### 3. Show one assistant notice per package finish
@@ -52,10 +49,10 @@ created: 2026-12-05
 ### Validation
 
 - `node --test viewer/test/app-packages.test.js viewer/test/app-merged.test.js`
-  - Cover stale single-repo and multi-repo merge evidence, reused PR URLs, equal-time card ordering, a new done boundary already merged, and a superseded merge-poll response. Exercise reopened build, verifying, verified, retraction, dependency admission, coordinator archive and preserved pinned progress through machine event routes. Retain archived and away cases.
+  - Cover package decisions with stale single-repo and multi-repo evidence, reused primary PR URLs, equal-time card ordering, and a new Done already merged. Exercise reopened build, verifying, Verified, newer running post-verification, retraction, dependency admission and coordinator archive through machine event routes. Assert that observing an earlier merge while newer progress is pinned leaves the package open. Retain archived and away cases.
   - Restart an isolated hub after saving a relevant member change and before coordinator recompute. Cover a pending mark during startup and retry, and a second member change while a mark is being processed. Check the current coordinator result, durable recovery, and no duplicate finish on replay.
 - `node --test viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-thread-list.test.js`
-  - Cover coordinator-sourced finish text, stopped with unopened work, stopped then genuinely finished, re-finish, disabled interval, historical records on startup, closing-card replay, existing member Done notices, notice visibility and no private fields in public thread payloads.
+  - Cover coordinator-sourced finish text, stopped with unopened work, stopped then genuinely finished, re-finish, disabled interval, historical records on startup, closing-card replay, existing member Done notices, notice visibility and no private notice or reconciliation fields in public thread payloads.
 
 ## Accepted Risks
 
