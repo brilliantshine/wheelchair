@@ -59,14 +59,13 @@ For multi-repo lighter-mode “Defer them and finish”, persist the target map 
 3. **Resuming.** If `status` was already `implementing` when you started, an earlier
    sub-lead died partway. Reconcile before dispatching anything: read the Implementation
    Tasks table and the committed `docs/plans/<slug>/reports/`, check each row claiming
-   completion against the tree, and trust the tree over the table. A row a worker claimed
-   but did not land and has no live worker returns to `pending` with its existing ID.
-   Record genuinely completed work in Prior Work and keep its row in Implementation Tasks
-   as `done`. Run `wc.js session list` and keep rows with live workers under their existing
-   IDs as `in_progress`, so you do not start a worker that is still alive. Right after
-   reconciling the table and live sessions, post a refreshed build `progress` card from
-   all Implementation Tasks rows, deriving `done` and `total` from that snapshot as
-   described under While workers run. Re-dispatch the reset rows.
+   completion against the tree and the acceptance log. Mark a landed task `done` only
+   when acceptance is recorded or you finish its required checks yourself. A row a
+   worker claimed but did not land and has no live worker returns to `pending` with its
+   existing ID unless it is blocked. Record accepted work in Prior Work and keep its
+   row in Implementation Tasks. Run `wc.js session list` and keep rows with live workers
+   under their existing IDs as `in_progress`. Commit the reconciled table before
+   re-dispatching the reset rows.
 
 ## Decomposing and briefing
 
@@ -157,14 +156,16 @@ Record each task's lane in the table: the tier plus the resolved model
 
 - If a command you or a worker cannot run, or that needs the user's say-so, is needed, send the lead a `message` with `asks: true` and the exact command, what it does and why, including what blocked the agent.
 
-- Post a `progress` card (`done`, `total`, the machines in use, `choice_waiting` false)
-  when a task is dispatched and when you accept one. The lead sets `choice_waiting` while
-  a question is with the user. For each build post, include `tasks` reflecting every row
-  of PLAN.md’s Implementation Tasks: its ID (such as `T1`), a short single-line title,
-  and its current `pending`, `in_progress`, `done` or `blocked` status. Derive `done`
-  and `total` from that snapshot; follow the `tasks` limits in cards.md. Once `status: verifying`
-  is committed, dispatch re-posts the current `verify` line unchanged and acceptance
-  re-posts it with `fixed` + 1; never post a `build` card after `verifying`.
+- The committed Implementation Tasks table drives the build progress card. Commit it
+  with `wc.js git commit` after decomposition and each dispatch, reassignment, blocked
+  outcome, acceptance or restart reconciliation that changes a row. Keep the same ID
+  for a retry or replacement and record the new session in that row after a successful
+  start. If a task is waiting for a new attempt, use `pending`. Use `in_progress` from
+  successful dispatch through review and validation. Put explanations in the Log and
+  use only `pending`, `in_progress`, `done` or `blocked` in the Status column.
+  The lead sets `choice_waiting` while a question is with the user. Once
+  `status: verifying` is committed, dispatch re-posts the current `verify` line
+  unchanged and acceptance re-posts it with `fixed` + 1.
 - A worker that asks something the plan did not settle sends its question to the lead, not
   to you. If you hit something the plan does not settle, send the lead a `message` with `asks: true` too. If you pass on a question received from below, add `passes_on` with the id from its `[question <id>]` tag.
 - On a starter nudge about a quiet session, message the agent, or stop and replace it.
@@ -211,13 +212,13 @@ A worker's `result` card is a claim, not a fact. When one arrives:
    left without a good reason is a reason to send the task back.
 3. If it passes and its report has screenshots, first post one `image` card per screenshot,
    setting `mockup` when the report names one. Title each with the task and parts built, for
-   example "Built: header and filters (rest comes in later tasks)". Then, for every passing
-   task, record `- <date> — T<n> accepted (band: scout): ...` in the Log, using the
-   actual band. Merge the worker's branch into the feature branch with
-   `wc.js git merge <worker branch>`, mark the task done in the table, stop the worker,
-   and post `progress` using the full Implementation Tasks snapshot described under While
-   workers run. Then remove its worktree with `wc.js git worktree-remove <worker
-   session>`; the service refuses unless the worker is stopped and its branch is merged.
+   example "Built: header and filters (rest comes in later tasks)". For every passing
+   task, merge the worker's branch into the feature branch with
+   `wc.js git merge <worker branch>`. After the merge succeeds, mark the task `done`
+   and record `- <date> — T<n> accepted (band: scout): ...` in the Log, using the
+   actual band. Commit both changes to PLAN.md before stopping the worker and removing
+   its worktree with `wc.js git worktree-remove <worker session>`; the service refuses
+   removal unless the worker is stopped and its branch is merged.
    Once `status: verifying` is committed, dispatch re-posts the current `verify` line
    unchanged and acceptance re-posts it with `fixed` + 1; never post a `build` card after
    `verifying`.

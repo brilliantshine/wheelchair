@@ -152,6 +152,18 @@ async function acceptCard(hub, payload, doneHead, doneDeadline) {
     }
     const checked = validate(payload.kind, input, session.role, { machine: true });
     if (!checked.ok) throw appError(payload.kind === 'lesson' ? 400 : 422, checked.reason);
+    if (session.role === 'sub-lead' && checked.card.kind === 'progress' && (!checked.card.stage || checked.card.stage === 'build')) {
+      const previous = thread.pinned.progress;
+      if (previous?.stage === 'verify') return { replay: { ok: true, id: previous.id } };
+      const currentBuild = previous && (!previous.stage || previous.stage === 'build') ? previous : null;
+      if (currentBuild) checked.card.choice_waiting = currentBuild.choice_waiting;
+      if (!checked.card.machines.length) checked.card.machines = currentBuild?.machines.length
+        ? currentBuild.machines : [thread.machine];
+      const fields = ['done', 'total', 'tasks', 'machines', 'choice_waiting'];
+      if (currentBuild && fields.every(field => JSON.stringify(checked.card[field]) === JSON.stringify(currentBuild[field]))) {
+        return { replay: { ok: true, id: currentBuild.id } };
+      }
+    }
     const activePostVerify = c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at;
     if (checked.card.kind === 'post_verify') {
       const multi = require('./multi-repo.js').isMultiRepoThread(thread);

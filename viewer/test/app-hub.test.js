@@ -131,6 +131,31 @@ test('lead progress retains a live sub-lead snapshot, but replaces it without a 
   }
 });
 
+test('sub-lead build snapshots advance the pin without clearing a question or replacing verification', async () => {
+  await withContext(async context => {
+    const made = await thread(context), lead = made.sessions[0];
+    const sublead = await startSublead(context, made, lead);
+    const post = (session, value) => card(context, made.id, session.name, { kind: 'progress', machines: [], choice_waiting: false, ...value });
+    const pin = async () => (await api(context, `/threads/${made.id}/chat`)).body.pinned.find(item => item.kind === 'progress');
+    const tasks = Array.from({ length: 7 }, (_, i) => ({ id: `T${i + 1}`, title: `Task ${i + 1}`, status: 'in_progress' }));
+    await post(sublead, { done: 0, total: 7, tasks });
+    await post(lead, { done: 0, total: 7, choice_waiting: true });
+    const updated = { stage: 'build', done: 5, total: 7, tasks: tasks.map((task, i) => ({ ...task, status: i < 5 ? 'done' : task.status })) };
+    const published = await post(sublead, updated);
+    const current = await pin();
+    assert.equal(current.id, published.body.id);
+    assert.equal(current.done, 5);
+    assert.equal(current.total, 7);
+    assert.deepEqual(current.tasks, updated.tasks);
+    assert.equal(current.choice_waiting, true);
+    await post(sublead, updated);
+    assert.equal((await pin()).id, current.id);
+    const verification = await post(sublead, { stage: 'verify', phase: 'checking', pass: 1 });
+    await post(sublead, updated);
+    assert.equal((await pin()).id, verification.body.id);
+  });
+});
+
 test('verify progress replaces build progress in the pin', async () => {
   await withContext(async (context) => {
     const made = await thread(context);

@@ -497,6 +497,7 @@ for (const [label, size] of SIZES) {
       await expect(chatList).toBeHidden();
       if (label === 'desktop') expect((await pin.locator('.card-progress.has-tasks').boundingBox()).height).toBeLessThanOrEqual(48);
       await toggle.click(); await expect(list).toBeVisible();
+      await expect(pin.locator('.progress-task-note')).toBeVisible();
       if (label === 'desktop') expect((await pin.locator('.progress-head').boundingBox()).height).toBeLessThanOrEqual(46);
       for (let i = 0; i < 4; i++) {
         const row = list.locator('.progress-task').nth(i);
@@ -515,6 +516,7 @@ for (const [label, size] of SIZES) {
       const updated = tasks.map((t, i) => i === 1 ? { ...t, status: 'done' } : t);
       await ctx.post(made.id, { ...base, done: 6, tasks: updated });
       await expect(pin.locator('[data-task-id="T2"] .progress-task-status')).toHaveText('Done');
+      await expect(pin.locator('.progress-text')).toHaveText('6 of 20 tasks done');
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
       expect(await scroll.evaluate((el) => el.scrollTop)).toBe(before);
     });
