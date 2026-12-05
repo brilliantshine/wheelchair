@@ -114,11 +114,12 @@ function buildPlacementReadings(data) {
 function extractIncreases(active, ctx, nowMs) {
   const dayStart = nowMs - DAY;
   const increases = [];
+  const timingBounds = [];
   for (const a of active) {
     const series = ctx.weekly_history?.[a.id];
     if (!series || !Array.isArray(series.runs) || series.runs.length < 2) continue;
     const seriesResetMs = Date.parse(series.resets_at);
-    if (!Number.isFinite(seriesResetMs) || seriesResetMs <= nowMs) continue;
+    if (!Number.isFinite(seriesResetMs)) continue;
     const latestProbeMs = Date.parse(series.runs[series.runs.length - 1].last_at);
     if (!Number.isFinite(latestProbeMs)) continue;
     const cur = currentWeeklyFor(ctx, a.id);
@@ -136,17 +137,14 @@ function extractIncreases(active, ctx, nowMs) {
       const lo = Date.parse(r0.last_at);
       const hi = Date.parse(r1.first_at);
       if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) continue;
-      if (lo < dayStart || hi > nowMs) continue;
-      increases.push({ lo, hi, deltaPts: a.weight * (r1.used - r0.used) });
+      if (hi > nowMs || hi >= seriesResetMs || hi - lo > DAY) continue;
+      if (seriesResetMs <= nowMs || lo < dayStart) timingBounds.push(hi);
+      else increases.push({ lo, hi, deltaPts: a.weight * (r1.used - r0.used) });
     }
   }
-  return increases;
+  return { increases, timingBounds };
 }
-function cappedRate(increases, capacity, nowMs) {
-  if (!increases.length || !(capacity > 0)) return 0;
-  let anchor = -Infinity;
-  for (const x of increases) if (x.hi > anchor) anchor = x.hi;
-  if (nowMs - anchor > 3 * HOUR) return 0;
+function threeHourCap(increases, capacity, anchor) {
   const mid = anchor - 3 * HOUR;
   const start = anchor - 6 * HOUR;
   const inR1 = [];
@@ -167,7 +165,17 @@ function cappedRate(increases, capacity, nowMs) {
   const frac1 = sum1Pts / (100 * capacity);
   const frac2 = sum2Pts / (100 * capacity);
   if (frac1 < 0.02 - CAP_EPSILON || frac2 < 0.02 - CAP_EPSILON) return 0;
-  const capRate = Math.min(frac1 / 3, frac2 / 3);
+  return Math.min(frac1 / 3, frac2 / 3);
+}
+function cappedRate({ increases, timingBounds }, capacity, nowMs) {
+  if (!increases.length || !(capacity > 0)) return 0;
+  let anchor = -Infinity;
+  for (const x of increases) if (x.hi > anchor) anchor = x.hi;
+  if (nowMs - anchor > 3 * HOUR) return 0;
+  let capRate = threeHourCap(increases, capacity, anchor);
+  for (const bound of timingBounds) {
+    if (bound > anchor) capRate = Math.min(capRate, threeHourCap(increases, capacity, bound));
+  }
   const sixHoursAgo = nowMs - 6 * HOUR;
   const recent = increases.filter((x) => x.lo >= sixHoursAgo && x.hi <= nowMs);
   if (!recent.length) return 0;
