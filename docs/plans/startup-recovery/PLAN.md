@@ -141,6 +141,8 @@ The pre-split refresh timeout risk belongs to the follow-up. Its record is in th
 
 ### Round 4 — 2026-12-05
 
+**Lanes** — Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family, no.
+
 **Changed since Round 3** — Collin chose the first release. Keep confirmed sign-out instructions and reconnect recovery with the existing short checks. Remove the long preflight, full-status scheduling changes and request-specific Settings action. Recheck the new scope across the whole Spec.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
