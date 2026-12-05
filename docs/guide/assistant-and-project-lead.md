@@ -6,7 +6,7 @@ These optional helpers answer in their own threads, conversations for working wi
 
 Turn these helpers on in **Settings → Assistant and project leads**. Turn on **Personal assistant** or **Project leads**. A project lead starts when you first message it, or in the background to group a saved idea.
 
-Source: `viewer/app/project-lead.js:205-251`, `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1360`
+Source: `viewer/app/project-lead.js:206-252`, `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1360`
 
 ### Where do I open a project lead?
 
@@ -38,7 +38,7 @@ With **Personal assistant** on, the app records short notices about ordinary pro
 
 Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archive, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
 
-Source: `viewer/app/assistant-notices.js:6-16`, `viewer/app/assistant-notices.js:18-62`, `viewer/app/state.js:155`, `viewer/app/state.js:175`, `viewer/app/chat.js:155-160`, `viewer/pages/nav.js:28-34`
+Source: `viewer/app/assistant-notices.js:6-16`, `viewer/app/assistant-notices.js:18-64`, `viewer/app/state.js:156`, `viewer/app/state.js:178`, `viewer/app/chat.js:155-160`, `viewer/pages/nav.js:28-34`
 
 ### When does the assistant consult a project lead?
 
@@ -46,7 +46,7 @@ For a project-specific question or project advice, the assistant consults the re
 
 Consultation is information only. It does not create or restart a project lead or authorize actions. If the lead is unavailable or does not reply in time, the assistant answers from threads and says when that fallback matters. After updating, restart each already-open assistant and project lead once through the normal restart so they load consultation instructions. Immediate notices do not need those restarts.
 
-Source: `protocol/app/assistant.md:102`, `protocol/app/assistant.md:115`, `protocol/app/project-lead.md:95-97`, `viewer/app/project-lead.js:58-95`
+Source: `protocol/app/assistant.md:102`, `protocol/app/assistant.md:115`, `protocol/app/project-lead.md:95-97`, `viewer/app/project-lead.js:58-96`
 
 ### What happens when a card press from the assistant is queued?
 
@@ -72,7 +72,7 @@ Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:78`, `pr
 
 Yes, when asked. It can inspect the project's Board with `wc.js project-lead board`, save an idea as an unopened stub with `save-idea` (in `backlog` by default, or with `--lane` and `--group`), move items with `board-move`, and create, rename or delete groups with `board-group create|rename|delete`. When you save an idea with Group on **Auto**, the project lead can also place it in a fitting existing group in the background. Threads it starts land in `up_next`. Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board; you can find and open them from that board.
 
-Source: `viewer/app/project-lead.js:205-251`, `protocol/app/project-lead.md:47`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:93-96`, `viewer/pages/threads.js:222-224`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `protocol/app/project-lead.md:44`, `protocol/app/project-lead.md:59`, `protocol/app/project-lead.md:78`, `protocol/app/project-lead.md:79`, `protocol/app/project-lead.md:80`, `protocol/app/project-lead.md:81`, `protocol/app/project-lead.md:82`, `protocol/app/project-lead.md:83`, `protocol/app/project-lead.md:85`
+Source: `viewer/app/project-lead.js:206-252`, `protocol/app/project-lead.md:47`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:93-96`, `viewer/pages/threads.js:222-224`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `protocol/app/project-lead.md:44`, `protocol/app/project-lead.md:59`, `protocol/app/project-lead.md:78`, `protocol/app/project-lead.md:79`, `protocol/app/project-lead.md:80`, `protocol/app/project-lead.md:81`, `protocol/app/project-lead.md:82`, `protocol/app/project-lead.md:83`, `protocol/app/project-lead.md:85`
 
 ### What can a project lead not do?
 

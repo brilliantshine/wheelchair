@@ -35,7 +35,7 @@ While a Claude, Codex, or Antigravity lead is busy on a turn, tap **Send now** o
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`, so pressing Enter directly in an Antigravity session's browser terminal while it is busy also joins the running turn, matching Claude and Codex. Antigravity sessions started before this update need a restart to pick up the setting.
 
-Source: `viewer/pages/thread.js:1394`, `viewer/app/sessions.js:624`, `viewer/app/sessions.js:628`, `viewer/app/sessions.js:661`, `viewer/app/sessions.js:663`, `viewer/app/sessions.js:724`, `viewer/app/sessions.js:727`, `viewer/app/sessions.js:747`, `viewer/app/sessions.js:811`, `machine/service.js:1676`, `connectors/agy/machine.js:169`
+Source: `viewer/pages/thread.js:1394`, `viewer/app/sessions.js:624`, `viewer/app/sessions.js:628`, `viewer/app/sessions.js:656`, `viewer/app/sessions.js:658`, `viewer/app/sessions.js:719`, `viewer/app/sessions.js:722`, `viewer/app/sessions.js:742`, `viewer/app/sessions.js:806`, `machine/service.js:1676`, `connectors/agy/machine.js:169`
 
 ### Can I take back a queued message?
 
@@ -43,7 +43,7 @@ Tap **Take back** on a queued message to remove it from the queue and put its te
 
 If the message was already delivered, the app tells you. If delivery already started and may have reached the lead, it shows **may already be sent** instead.
 
-Source: `viewer/pages/thread.js:1395`, `viewer/app/sessions.js:714`, `viewer/app/sessions.js:719`, `viewer/pages/thread.js:1477`, `viewer/pages/thread.js:1480`, `viewer/pages/thread.js:1485`, `viewer/pages/thread.js:1487`, `viewer/pages/thread.js:2693`, `viewer/pages/assistant-popup.js:443`, `viewer/pages/assistant-popup.js:445`, `viewer/pages/thread.js:1510`, `viewer/pages/assistant-popup.js:480`, `viewer/pages/thread.js:1397`, `viewer/pages/assistant-popup.js:260`
+Source: `viewer/pages/thread.js:1395`, `viewer/app/sessions.js:709`, `viewer/app/sessions.js:714`, `viewer/pages/thread.js:1477`, `viewer/pages/thread.js:1480`, `viewer/pages/thread.js:1485`, `viewer/pages/thread.js:1487`, `viewer/pages/thread.js:2693`, `viewer/pages/assistant-popup.js:443`, `viewer/pages/assistant-popup.js:445`, `viewer/pages/thread.js:1510`, `viewer/pages/assistant-popup.js:480`, `viewer/pages/thread.js:1397`, `viewer/pages/assistant-popup.js:260`
 
 ### How does the lead choose between a small fix and a planned feature?
 

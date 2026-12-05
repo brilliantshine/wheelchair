@@ -58,7 +58,7 @@ function derive(before, after, enabled, now) {
       if (session.status === 'failed' && !session.live && (prior?.status !== 'failed' || prior?.live)) add(`failed:${session.name}`, session.unanswered_start ? "Couldn't confirm the lead started" : "Lead couldn't start");
       const paused = session.live && !!session.limited_until && Date.parse(session.limited_until) > now;
       const deadline = Date.parse(prior?.limited_until);
-      const resumed = deadline <= now && (old.sent || []).some(message => message.to === session.name && Date.parse(message.at) > deadline);
+      const resumed = deadline <= now && (old.sent || []).some(message => message.to === session.name && Date.parse(message.at) >= deadline);
       const wasPaused = !!prior?.limited_until && !resumed;
       if (paused && !wasPaused) { episode[session.name] = (episode[session.name] || 0) + 1; add(`pause:${session.name}:${episode[session.name]}`, 'Lead paused at a usage limit'); }
     }

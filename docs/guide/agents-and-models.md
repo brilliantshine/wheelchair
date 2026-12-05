@@ -18,7 +18,7 @@ Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:5`, `co
 
 The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching: the app can move a running session to another available Claude account.
 
-Source: `viewer/app/balancer.js:109`, `viewer/app/balancer.js:149`, `viewer/app/sessions.js:829`, `connectors/registry.json:21`, `viewer/app/balancer.js:137`
+Source: `viewer/app/balancer.js:109`, `viewer/app/balancer.js:149`, `viewer/app/sessions.js:824`, `connectors/registry.json:21`, `viewer/app/balancer.js:137`
 
 ### How are models chosen?
 

@@ -401,3 +401,14 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 - 2026-12-04 — Choice: T9, mutation fixture: change the Done reason in a scratch test copy.
 - 2026-12-04 — T4 accepted (band: self): authenticated, scoped consultations and cancellation landed. The starter's integrated assistant, project-lead and protocol check passed 168 tests, including expiry during final eligibility lookup.
 - 2026-12-04 — T9 accepted (band: self): hub producer assertions landed. The integrated five-file check passed 249 tests.
+- 2026-12-04 — Choice: T10, pause detection: use accepted sent history addressed to the lead. The starter treats delivery exactly at the deadline as resumed because the normal delivery gate allows it.
+- 2026-12-04 — Choice: T10, fixtures: drive a Gemini lead without an alternate, expire the stored limit without waiting, and exercise both an expired-but-unreleased extension and accepted delivery.
+- 2026-12-04 — T10 accepted (band: self): new pause after resumed delivery and unchanged episode before delivery. Integrated switch tests passed 14.
+- 2026-12-04 — Choice: T11, guarded write: return null for declined guarded saves and otherwise preserve the existing save result.
+- 2026-12-04 — Choice: T11, admission recheck: verify active assistant and newest eligible lead before commit, and finish an active ineligible request as unavailable.
+- 2026-12-04 — Choice: T11, fixture: make the destination ready so it could submit if the queue write erroneously passed.
+- 2026-12-04 — T11 accepted (band: self): blocked settings writes cannot admit a consultation after its deadline.
+- 2026-12-04 — Choice: T12, fixture: retain the expired request in the active map and assert the persisted intermediate queue and submitted message.
+- 2026-12-04 — T12 accepted (band: self): obsolete auto-group and expired consultation entries are skipped in one delivery pass.
+- 2026-12-04 — Choice: T13, fixture: pause a real machine start with an older supported lead present and test false and absent legacy capability markers.
+- 2026-12-04 — T13 accepted (band: self): a lead still launching reports unavailable without a restart reason.
