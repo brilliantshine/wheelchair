@@ -13,3 +13,10 @@ Checked commit `09264495a1c307ab7b0306f404adbfcd4d6dc2d0`. The verifier's target
 | T11 | Check queue admission again at the durable write boundary | consultation.js, hub.js, state.js, project-lead.test.js | Consultation and protocol Node tests |
 | T12 | Reapply queue validity checks after removing any stale head | sessions.js deliver, app-hub.test.js | Hub Node tests |
 | T13 | Distinguish pending launch from a running legacy lead | project-lead.js, assistant.test.js | Assistant and project-lead Node tests |
+
+| Task | Lane | Session |
+|---|---|---|
+| T10 | Standard GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-12 |
+| T11 | Standard GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-11 |
+| T12 | Standard GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-13 |
+| T13 | Standard GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-14 |
