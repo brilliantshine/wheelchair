@@ -224,19 +224,6 @@ test('local package rows prefer newer canonical verification over a previous mer
     { id:'c', title:'Merged archived part', needs:[], thread:archived.id },
     { id:'d', title:'Merged remote part', needs:[], thread:away.id, merged_url:'https://github.com/o/r/pull/4' },
   ] }; });
-  // Depends on T2 (packages.itemStates treating reopened members as open): patch the list payload
-  // when running against a pre-T2 hub so the browser suite verifies the reopened count and rows.
-  await page.route('**/wheelchair/api/threads?view=list', async route => {
-    const response = await route.fetch();
-    const data = await response.json();
-    for (const thread of data.threads || []) {
-      if (thread.id !== parent.id || !thread.package?.items) continue;
-      for (const item of thread.package.items) {
-        if (item.thread_id === checking.id || item.thread_id === clean.id) item.state = 'open';
-      }
-    }
-    await route.fulfill({ response, json: data });
-  });
   await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/threads`);
   await expect(page.locator('.package-group .package-count')).toHaveText('2 of 4 done');
   await expect(page.locator('.package-member').filter({hasText:'Checking part'}).locator('.sub')).toHaveText('Verifying');
@@ -257,25 +244,17 @@ test('unattributed merge markers do not count a package member as merged', async
       t.merge_noticed_url = `https://github.com/o/r/pull/${index + 1}`;
       t.slug = `plan-${member.id}`;
       t.last_status = index === 0 ? 'building' : 'verifying';
+      const progress = index === 0
+        ? { id: 'progress', kind: 'progress', stage: 'build', done: 1, total: 2, machines: [], choice_waiting: false, at: '2026-01-01T00:01:00Z' }
+        : { id: 'progress', kind: 'progress', stage: 'verify', pass: 1, phase: 'checking', machines: [], choice_waiting: false, at: '2026-01-01T00:01:00Z' };
+      t.cards.push(progress);
+      t.pinned.progress = progress;
     });
   }
   await ctx.patch(parent.id, t => { t.package = { items: [
     { id:'a', title:'Building part', needs:[], thread:building.id },
     { id:'b', title:'Verifying part', needs:[], thread:verifying.id },
   ] }; });
-  // Depends on T2 (packages.itemStates rejecting unscoped merge_noticed_url without a Done boundary).
-  await page.route('**/wheelchair/api/threads?view=list', async route => {
-    const response = await route.fetch();
-    const data = await response.json();
-    for (const thread of data.threads || []) {
-      if (thread.id !== parent.id || !thread.package?.items) continue;
-      for (const item of thread.package.items) {
-        item.state = 'open';
-        item.stage = item.thread_id === building.id ? 'building' : 'verifying';
-      }
-    }
-    await route.fulfill({ response, json: data });
-  });
   await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/threads`);
   await expect(page.locator('.package-group .package-count')).toHaveText('0 of 2 done');
   await expect(page.locator('.package-member').filter({hasText:'Building part'}).locator('.sub')).toHaveText('Building');
@@ -301,32 +280,6 @@ test('newer settled post-verification shows Awaiting Done across package views',
     { id:'a', title:'Finished check part', needs:[], thread:finished.id },
     { id:'b', title:'Skipped check part', needs:[], thread:skipped.id },
   ] }; });
-  // Depends on T2/T3 (packages.itemStates projecting package-only item.stage = 'awaiting_done', agents awaiting_done stage).
-  await page.route('**/wheelchair/api/threads?view=list', async route => {
-    const response = await route.fetch();
-    const data = await response.json();
-    for (const thread of data.threads || []) {
-      if (thread.id === parent.id && thread.package?.items) {
-        for (const item of thread.package.items) {
-          item.state = 'open';
-          item.stage = 'awaiting_done';
-        }
-      }
-    }
-    await route.fulfill({ response, json: data });
-  });
-  await page.route('**/wheelchair/api/agents', async route => {
-    const response = await route.fetch();
-    const data = await response.json();
-    for (const lead of data.leads || []) {
-      if (lead.thread_id !== parent.id || !lead.package_items) continue;
-      for (const item of lead.package_items) {
-        item.state = 'open';
-        item.stage = 'awaiting_done';
-      }
-    }
-    await route.fulfill({ response, json: data });
-  });
   await signIn(page, ctx);
   await page.goto(`${ctx.server.url}/app/threads`);
   await expect(page.locator('.package-group .package-count')).toHaveText('0 of 2 done');
