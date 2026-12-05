@@ -44,7 +44,7 @@ test('default placement, strict and preferred constraints, and invalid flags', a
     const failed = await event(c, made.id, lead, 'turn-failed', { error: 'broken' });
     assert.equal(failed.status, 202);
     let current = (await api(c, `/threads/${made.id}/chat`)).body.thread;
-    assert.ok(current.cards.some((card) => card.title === "The lead's turn failed" && !card.answered));
+    assert.ok(current.cards.some((card) => card.title === "The lead's turn failed" && card.reason === 'lead_turn_failure' && !card.answered));
     await event(c, made.id, lead, 'turn-ended');
     current = (await api(c, `/threads/${made.id}/chat`)).body.thread;
     assert.ok(current.cards.some((card) => card.title === "The lead's turn failed" && card.answered));
@@ -557,4 +557,34 @@ test('Not used waits account for pinned, single, multiple and appended candidate
     const afterAppend = await choose(hub, { machine: 'hub' }, 'reviewer', 'heavy', { provider: 'openrouter' });
     assert.match(afterAppend.wait.reason, /All enabled providers.*Not used/);
   } finally { model('reset'); }
+});
+
+
+test('waiting lead preflight retries keep recording cards with stable blocker identity', async () => {
+  const { Hub } = require('../app/hub.js');
+  const settings = require('../app/settings.js');
+  const { retryWaiting } = require('../app/sessions.js');
+  const c = await setup();
+  try {
+    const hub = new Hub({ stateDir: c.state });
+    await settings.update(hub, s => { s.lead_order = ['gpt']; s.accounts.forEach(a => { a.paused = true; }); });
+    const made = (await api(c, '/threads', { method: 'POST', body: { project: '/tmp/preflight-wait' } })).body;
+    const lead = made.sessions[0];
+    assert.equal(lead.status, 'waiting');
+    await settings.update(hub, s => { s.accounts.forEach(a => { a.paused = false; }); });
+    c.machine.preflightOk = false;
+    await retryWaiting(hub);
+    require('../app/usage.js').clearCache(hub);
+    await retryWaiting(hub);
+    const stored = await hub.thread(made.id);
+    const cards = stored.cards.filter(card => card.title === 'Codex preflight failed');
+    assert.equal(cards.length, 2);
+    assert.notEqual(cards[0].id, cards[1].id);
+    for (const card of cards) {
+      assert.equal(card.waiting_session, lead.name);
+      assert.equal(card.blocker_type, 'codex_preflight');
+      assert.equal(card.system, true);
+    }
+    assert.equal(stored.sessions.find(s => s.name === lead.name).status, 'waiting');
+  } finally { await close(c); }
 });

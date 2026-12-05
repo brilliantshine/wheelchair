@@ -343,6 +343,7 @@ test('records a press and lets a lead resolve an open question only in its threa
     assert.equal(systemNeed.status, 202);
     const chat = await api(context, `/threads/${made.id}/chat`);
     const system = chat.body.cards.find((item) => item.kind === 'needs' && item.system);
+    assert.equal(system.reason, 'permission_prompt');
     const systemRefused = await card(context, made.id, lead.name, {
       kind: 'resolve', card: system.id, note: 'No.',
     });
@@ -523,6 +524,7 @@ test('posts and clears a stuck-session need', async () => {
     await event(context, made.id, lead.name, 'ready');
     const chat = await api(context, `/threads/${made.id}/chat`);
     const need = chat.body.cards.find((item) => item.title === 'Session stuck at startup');
+    assert.equal(need.reason, 'startup_stuck');
     assert.match(need.body, /Pi version note/);
     assert.equal(need.answered, true);
   });
@@ -725,7 +727,7 @@ test('raises Sessions ended when the lead dies', async () => {
     await hub.init();
     await hub.pollDead();
     const chat = await api(context, `/threads/${made.id}/chat`);
-    assert.ok(chat.body.cards.some((item) => item.title === 'Sessions ended'));
+    assert.equal(chat.body.cards.find((item) => item.title === 'Sessions ended').reason, 'sessions_ended');
   });
 });
 
@@ -1558,6 +1560,8 @@ test('runs Codex preflight before a lead start and records its failure as a need
     assert.equal(result.status, 409);
     const [stored] = await (new Hub({ stateDir: context.state })).allThreads();
     assert.equal(stored.cards.at(-1).title, 'Codex preflight failed');
+    assert.equal(stored.cards.at(-1).waiting_session, undefined);
+    assert.equal(stored.cards.at(-1).blocker_type, undefined);
     assert.equal(stored.lead_name, undefined);
     assert.equal(stored.sessions.length, 0);
     assert.ok(context.machine.calls.some((call) => call.path === '/v1/preflight'));
@@ -2762,5 +2766,24 @@ test('take-back HTTP refuses frozen, archived, ineligible and uncertain entries'
     assert.equal((await take('eligible')).status, 409);
     record.archived = false; record.handed_off = { at: 'now' }; await fs.writeFile(file, JSON.stringify(record));
     assert.equal((await take('eligible')).status, 409);
+  });
+});
+
+
+test('replayed machine needs retain one annotated card and quiet escalation is annotated', async () => {
+  await withContext(async context => {
+    const made = await thread(context);
+    const lead = made.sessions[0];
+    const payload = { delivery_id: 'needs-replay', notification_type: 'permission_prompt' };
+    await event(context, made.id, lead.name, 'prompt', payload);
+    await event(context, made.id, lead.name, 'prompt', payload);
+    const hub = new Hub({ stateDir: context.state });
+    let stored = await hub.thread(made.id);
+    assert.equal(stored.cards.filter(c => c.reason === 'permission_prompt').length, 1);
+    stored.sessions.push({ name: 'quiet-worker', role: 'worker', live: true, started_by: 'missing', owes_reply: true, queue: [], quiet_stage: 2 });
+    await hub.save(stored);
+    await require('../app/quiet.js').checkQuiet(hub);
+    stored = await hub.thread(made.id);
+    assert.equal(stored.cards.find(c => c.title === 'An agent stopped without reporting').reason, 'quiet_agent');
   });
 });
