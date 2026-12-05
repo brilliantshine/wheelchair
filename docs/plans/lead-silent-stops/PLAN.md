@@ -244,7 +244,7 @@ Validation:
 
 ### Round 8 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent and mechanics (GPT, gpt-6.2-sol). Cross-family: no. Both requests landed on GPT.
 
 **Changed since Round 7:** Bind submit acknowledgements and completions to the same generation. Cover browser-terminal Enter, unresolved generation fencing, restart before input acknowledgement and during end preparation, and report reading bounded to the recovered turn.
 
