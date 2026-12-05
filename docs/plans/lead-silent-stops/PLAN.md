@@ -16,9 +16,7 @@ Review the chat control for marking a request for follow-through, and the card s
 
 ## Watch List
 
-| # | Noticed | What needs looking into | Raised to user? | Outcome |
-|---|---------|-------------------------|-----------------|---------|
-| W1 | Some connectors depend on a hook to know a turn ended. | Check which connectors expose reliable, current-turn completion evidence and how it can share the existing recovery path without racing a real hook. | The scope includes missed turn ends. | Open |
+Empty. W1 settled in D6.
 
 ## Decision Log
 
@@ -29,6 +27,7 @@ Review the chat control for marking a request for follow-through, and the card s
 | D3 | Give the lead one automatic reminder before showing that it stopped. | One attempt can resume the work without leaving the user waiting through repeated nudges. | defaulted |
 | D4 | Let the user mark a chat request for follow-through. | Work can begin in chat. An explicit choice gives Wheelchair a reliable signal and keeps ordinary chat natural. | user |
 | D5 | Apply the mark to the message being composed and keep regular Send as the default. | The user can ask a question in the same thread without turning it into a task. | defaulted |
+| D6 | Add missed turn-end recovery first for Codex sessions with an already bound rollout. Preserve Antigravity and Kimi behavior. | Codex records a completion event. The first Codex turn has no bound rollout, and the checked Claude and Pi records do not establish a comparable completion signal. | defaulted |
 
 ## Spec
 
@@ -44,7 +43,13 @@ Once delivered, the marked request gives Wheelchair an explicit reason to check 
 
 ### Wheelchair misses a turn end
 
-Recover from connector evidence that the same turn has actually finished, then send the signal through the ordinary turn-end path. That path must process the completion once when a real hook arrives late or a new turn has already started. Connector coverage and validation are pending W1.
+For a Codex session with a bound rollout, take a file identity and complete-row position before sending an ordinary turn through Wheelchair. Tie that position to the accepted submission. Look only at newly appended complete records for the current turn. Require matching start and successful completion evidence and a ready pane that stays ready through the existing recovery grace period. A missing or replaced file, a partial row, conflicting turns, interrupted work, a permission prompt, or an unbound session supplies insufficient evidence.
+
+A late real hook and the inferred completion must be correlated before either mutates the current turn, advances its end sequence, copies steps as final, or releases queued input. Confirm that the supported Codex notify payload and rollout expose the same stable turn identity, using metadata only. Use that identity together with the bound session and the local submission generation. If stable identity or successful completion cannot be established for a given turn, leave transcript recovery disabled for it. An arrival-order sequence or unchanged file length alone cannot establish that a late hook belongs to the previous turn. Persist the accepted identity and completion state as needed to survive restart; recheck the active generation at the point of recovery. Pass accepted recovery through the normal machine and hub turn-end handling, including transcript flush and delivery. Keep normal hook behavior for older payloads outside recovery eligibility.
+
+Keep the existing Antigravity pane/transcript fallback and Kimi wire polling. First Codex turns without a bound rollout and Claude/Pi misses have no new automatic recovery path in this plan. Evidence: `connectors/codex/machine.js:140-148,190-196`, `connectors/codex/hub.js:48`, `machine/test/aside-probe.sh:91`, `connectors/agy/machine.js:272-294`, `connectors/kimi/machine.js:188-230`.
+
+Use the isolated service test pattern in `machine/test/agy-submit-recovery.test.js`. Cover a missed hook with queued input, real-before-recovery and real-after-recovery, including after the next delivery starts, and recovery across restart. Exercise unbound, ambiguous, interrupted, partial, and replaced file cases. Include a focused fixture for the paired Codex notification and rollout evidence, with all message text synthetic.
 
 ## Accepted Risks
 
