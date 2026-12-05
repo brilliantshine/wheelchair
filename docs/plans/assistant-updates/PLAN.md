@@ -337,13 +337,14 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-
 | T1 | tricky — Record and serve thread notices | Notice derivation, state/settings, chat, public filtering; assistant, chat and list tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-4 | Assistant, chat and list Node tests | in_progress |
 | T2 | tricky — Consultation CLI, prompts and privacy | viewer/app/wc.js, machine, connectors, role prompts, protocol tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-2 | Section 2 machine command, protocol-rules | in_progress |
 | T3 | tricky — Render notices and track unread rows | viewer/pages, both assistant browser specs, Firefox list | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-3 | Section 1 browser command | in_progress |
-| T4 | tricky — Admit, deliver and cancel consultations | Hub-side viewer/app except CLI, assistant and project-lead tests; after T1 | Standard, resolving | — | Section 2 viewer Node command | pending |
+| T4 | tricky — Admit, deliver and cancel consultations | Hub queue, waiter, revocation and route integration; after T1, T6 and T7 | Standard, resolving | — | Section 2 viewer Node command | pending |
 | T5 | Update the guide and source citations | docs/guide, applicable routers; after code | Standard, resolving | — | Citation comparison and diff check | pending |
 | T6 | tricky — Identify notice-producing events | System-card and waiting-start producers; hub, package, balancer and Done tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-5 | Hub, package, balancer and Done Node tests | in_progress |
+
+| T7 | tricky — Resolve exact existing lead and machine identity | viewer/app/project-lead.js and machine-client.js, project-lead tests | Standard, resolving | — | Project-lead Node tests | pending |
 
 ## Log
 
