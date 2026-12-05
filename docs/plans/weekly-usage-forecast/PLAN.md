@@ -324,7 +324,7 @@ Run the other file-specific test-picker commands for the implementation's files.
 
 ### Round 14 — 2026-12-05
 
-**Lanes:** Starting.
+**Lanes:** intent (Claude / claude-opus-5-5), mechanics (GPT / gpt-6.2-sol), cross-family: yes.
 
 **Changed since the last round:** Use the freshest valid weekly observation consistently for Usage and reserve, independent of five-hour-only events. Preserve the longest effective hard limit. Require separated consumption in both three-hour ranges to support the capped rate.
 
