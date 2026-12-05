@@ -6,6 +6,8 @@ const settings = require('./settings.js');
 const projectLead = require('./project-lead.js');
 const { requestJson } = require('./machine-client.js');
 
+const MAX_QUESTION_BYTES = 16 * 1024;
+
 function latestLead(thread) {
   return (thread.sessions || []).map((session, index) => ({ session, index }))
     .filter(item => item.session.role === 'lead' && item.session.live && !['waiting', 'pending'].includes(item.session.status))
@@ -41,6 +43,7 @@ async function caller(hub, input, machine, kind) {
 async function consult(hub, input, machine) {
   const deadline = Date.now() + (hub.consultationTimeoutMs || 30_000);
   if (typeof input.text !== 'string' || !input.text.trim()) throw appError(400, 'text is required');
+  if (Buffer.byteLength(input.text) > MAX_QUESTION_BYTES) throw appError(413, 'consultation question is too long');
   const settingsEpoch = hub.consultationSettingsEpoch || 0;
   let authTimer;
   const authenticated = await Promise.race([caller(hub, input, machine, 'assistant'), new Promise(resolve => { authTimer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now())); })]).finally(() => clearTimeout(authTimer));
@@ -85,8 +88,10 @@ async function reply(hub, input, machine) {
   return hub.state.withSettingsLock(async () => {
     const request = hub.consultations.get(input.request_id);
     const value = await settings.load(hub);
-    if (!request || request.target?.id !== source.id || request.lead !== input.calling_session || Date.now() >= request.deadline || !eligible(hub, request, value) || !await stillNewest(hub, request, value)) throw appError(409, 'consultation is no longer active');
-    finish(hub, request, { status: 'answered', answer: input.text });
+    if (!request || request.target?.id !== source.id || request.lead !== input.calling_session || !eligible(hub, request, value)) throw appError(409, 'consultation is no longer active');
+    const newest = await stillNewest(hub, request, value);
+    if (Date.now() >= request.deadline) finish(hub, request, { status: 'timed_out' });
+    if (!newest || !eligible(hub, request, value) || !finish(hub, request, { status: 'answered', answer: input.text })) throw appError(409, 'consultation is no longer active');
     return { ok: true };
   });
 }
@@ -100,7 +105,8 @@ async function submit(hub, thread, target, entry, payload) {
     const request = hub.consultations.get(entry.request_id);
     const value = await settings.load(hub);
     const source = request && await hub.thread(request.source).catch(() => null);
-    if (!request || source?.sessions.filter(s => s.live && s.role === 'lead').at(-1)?.name !== request.assistant || Date.now() >= request.deadline || request.target.id !== thread.id || request.lead !== target.name || !target.live || latestLead(thread)?.name !== target.name || !eligible(hub, request, value) || !await stillNewest(hub, request, value)) {
+    const newest = request && await stillNewest(hub, request, value);
+    if (!newest || !hub.consultations.has(request.id) || source?.sessions.filter(s => s.live && s.role === 'lead').at(-1)?.name !== request.assistant || Date.now() >= request.deadline || request.target.id !== thread.id || request.lead !== target.name || !target.live || latestLead(thread)?.name !== target.name || !eligible(hub, request, value)) {
       if (request) finish(hub, request, { status: Date.now() >= request.deadline ? 'timed_out' : 'unavailable' });
       return;
     }

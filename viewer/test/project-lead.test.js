@@ -1309,6 +1309,31 @@ test('consultation deadline includes a held target lock and never enqueues after
   assert.equal(machine.calls.some(call => call.path.endsWith('/submit')), false);
 });
 
+test('consultation checks expiry again after final project eligibility lookup', async (t) => {
+  for (const action of ['submit', 'reply']) {
+    const { hub, target, ordinary, machine } = await consultationFixture(t);
+    const consultation = require('../app/consultation.js');
+    const pending = consultation.consult(hub, { calling_session: 'assistant-test', thread: ordinary.id, text: 'private' }, 'hub');
+    const thread = await waitForConsultQueue(hub, target.id);
+    const entry = thread.sessions[0].queue[0];
+    const request = hub.consultations.get(entry.request_id);
+    const allThreads = hub.allThreads.bind(hub);
+    let checks = 0;
+    hub.allThreads = async () => {
+      const snapshot = await allThreads();
+      if (++checks === (action === 'reply' ? 2 : 1)) request.deadline = Date.now() - 1;
+      return snapshot;
+    };
+    if (action === 'submit') {
+      assert.equal(await consultation.submit(hub, thread, thread.sessions[0], entry, { text: entry.text }), null);
+    } else {
+      await assert.rejects(consultation.reply(hub, { calling_session: 'lead-test', request_id: request.id, text: 'late' }, 'hub'), /no longer active/);
+    }
+    assert.deepEqual(await pending, { status: 'timed_out' });
+    assert.equal(machine.calls.some(call => call.path.endsWith('/submit')), false);
+  }
+});
+
 test('durable opt-out invalidates queued consultations even after re-enable', async (t) => {
   const { hub, target, ordinary, machine } = await consultationFixture(t);
   const pending = require('../app/consultation.js').consult(hub, { calling_session: 'assistant-test', thread: ordinary.id, text: 'private' }, 'hub');

@@ -644,7 +644,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   const next = target.queue[0];
   let submitted = next.text;
   let deliveredStyleVersion;
-  if (target.role === 'lead' && target.live) {
+  if (next.source !== 'consultation' && target.role === 'lead' && target.live) {
     const settings = await settingsStore.load(hub);
     const version = target.style_version ?? 0;
     if (version < settings.style_version) {
