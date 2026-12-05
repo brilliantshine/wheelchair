@@ -228,7 +228,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T9 | Validate Kimi TOML and recognize the documented login shape | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-18 | Kimi and connector contract Node suites | done |
 | T10 | Render sign-in account names literally | Needs card rendering and Threads browser test | Light / gpt-6-luna | wc-9979df47138b-worker-16 | Focused Chromium and Firefox check | done |
 | T11 | Close a stale request if fallback identifies a new target | Hub request reconciliation and focused lifecycle test | Standard / gpt-6.1-terra | wc-9979df47138b-worker-17 | Hub request and selection Node suites | done |
-| T12 | Recognize installed version output and reject invalid readiness evidence | Connector version observations and machine tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-20 | Machine service, version and connector tests | in_progress |
+| T12 | Recognize installed version output and reject invalid readiness evidence | Connector version observations and machine tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-20 | Machine service, version and connector tests | done |
 | T13 | Close a sign-in request after known capacity loss | Hub diagnosis and lifecycle tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-19 | Focused lifecycle and diagnosis tests | done |
 
 ## Log
@@ -298,3 +298,6 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 
 - 2026-12-05 — Choice: T13, capacity evidence: reuse the existing capacity calculation for per-account clearance and use a fresh zero-usage reading to check request recurrence.
 - 2026-12-05 — T13 accepted (band: scout): checked known capacity loss versus unknown-only retention and independently reran nine lifecycle and nine diagnosis tests.
+
+- 2026-12-05 — Choice: T12, version evidence: use one strict SemVer check across the five connectors while leaving product-specific output recognition and existing legacy status interpretation in place.
+- 2026-12-05 — T12 accepted (band: scout): matched the installed Antigravity version output and checked genuine and malformed version fixtures. An interrupted run was retried, and the independent rerun passed 215 tests.
