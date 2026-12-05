@@ -324,10 +324,10 @@ function retractable(thread, cardId) {
   if (target.kind === 'post_verify') {
     if (target.retracted_at) return { ok: false, reason: 'card is already answered' };
     if (target.state === 'running' && !target.answered) return { ok: true, card: target };
-    if (!['finished', 'skipped'].includes(target.state)) return { ok: false, reason: 'card is already answered' };
+    if (!thread.package_of || !['finished', 'skipped'].includes(target.state)) return { ok: false, reason: 'card is already answered' };
     const { doneBoundary, isNewerThanBoundary } = require('./status.js');
     const boundary = doneBoundary(thread);
-    if (boundary && !isNewerThanBoundary(thread, target, boundary)) {
+    if (!boundary || !isNewerThanBoundary(thread, target, boundary)) {
       return { ok: false, reason: 'only a post-verification card newer than the last done card can be retracted' };
     }
     if ((thread.cards || []).some((c) => c.kind === 'done' && !c.retracted_at && c.post_verify_card === target.id)) {

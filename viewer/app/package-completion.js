@@ -8,13 +8,13 @@ const { isMultiRepoThread } = require('./multi-repo.js');
 function completionSignature(snap) {
   if (!snap?.usable) return null;
   const entries = snap.prs
-    .map((p) => [p.repo || '', p.pr_url || '', p.head || ''])
-    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0));
-  return createHash('sha256').update(JSON.stringify(entries)).digest('hex');
+    .map((p) => JSON.stringify([p.repo || '', p.pr_url || '', p.head || '']))
+    .sort();
+  return createHash('sha256').update(entries.join('\n')).digest('hex');
 }
 
 function isSameHeadMatch(thread, boundary, pv) {
-  if (!boundary || !pv || !['finished', 'skipped'].includes(pv.state)) return false;
+  if (!boundary || !pv || !['running', 'finished', 'skipped'].includes(pv.state)) return false;
   const multi = isMultiRepoThread(thread) || Array.isArray(boundary.prs);
   if (!multi) {
     return Boolean(pv.head && boundary.head && pv.head === boundary.head);
@@ -56,7 +56,9 @@ function memberCompletion(thread) {
   const postVerifies = (thread.cards || []).filter((c) => (
     c.kind === 'post_verify' && !c.retracted_at && !c.replaced && isNewerThanBoundary(thread, c, boundary)
   ));
-  const hasRunningPv = postVerifies.some((c) => c.state === 'running' && !c.answered);
+  const hasRunningPv = postVerifies.some((c) => (
+    c.state === 'running' && !c.answered && (Boolean(progress) || !isSameHeadMatch(thread, boundary, c))
+  ));
   const hasOpenSettledPv = postVerifies.some((c) => (
     ['finished', 'skipped'].includes(c.state) && (Boolean(progress) || !isSameHeadMatch(thread, boundary, c))
   ));

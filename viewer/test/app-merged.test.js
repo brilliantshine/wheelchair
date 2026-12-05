@@ -495,6 +495,7 @@ test('finished/skipped post_verify withdrawal restores completion and refuses at
         { ...done(), id: 'd1', head: h1, post_verify_card: 'pv-old', post_verify_state: 'finished', created_at: '2026-02-01T00:00:00Z' },
         { kind: 'post_verify', id: 'pv-new', state, head: h2, answered: true, created_at: '2026-02-02T00:00:00Z' },
       ]);
+      t.package_of = 'pkg1';
       t.sessions = [{ name: 'wc-lead', role: 'lead', live: true }];
       completion.record(t, completion.canonical(t), [{ pr_url: url, state: 'MERGED', head: h1 }]);
       await f.hub.save(t);
@@ -511,6 +512,24 @@ test('finished/skipped post_verify withdrawal restores completion and refuses at
       assert.ok(pv.retracted_at);
       assert.deepEqual(memberCompletion(saved), { merged: true, reopened: false, stage: 'merged', signature: memberCompletion(saved).signature });
     }
+
+    // Ordinary (non-package) thread cannot retract a settled post_verify card.
+    const ordinary = record('pv-ordinary', [
+      { ...done(), id: 'd1', head: h1, created_at: '2026-02-01T00:00:00Z' },
+      { kind: 'post_verify', id: 'pv-new', state: 'finished', head: h2, answered: true, created_at: '2026-02-02T00:00:00Z' },
+    ]);
+    ordinary.sessions = [{ name: 'wc-lead', role: 'lead', live: true }];
+    await f.hub.save(ordinary);
+    await assert.rejects(() => acceptCard(f.hub, { thread_id: ordinary.id, session: 'wc-lead', kind: 'retract', card: 'pv-new', note: 'drop' }), /already answered/);
+
+    // Package member without a Done/import boundary cannot retract a settled post_verify card.
+    const noBoundary = record('pv-noboundary', [
+      { kind: 'post_verify', id: 'pv-new', state: 'finished', head: h2, answered: true, created_at: '2026-02-02T00:00:00Z' },
+    ]);
+    noBoundary.package_of = 'pkg1';
+    noBoundary.sessions = [{ name: 'wc-lead', role: 'lead', live: true }];
+    await f.hub.save(noBoundary);
+    await assert.rejects(() => acceptCard(f.hub, { thread_id: noBoundary.id, session: 'wc-lead', kind: 'retract', card: 'pv-new', note: 'drop' }), /newer than the last done/);
   } finally { f.restore(); }
 });
 
@@ -523,9 +542,11 @@ test('same-head single/multi Resolve and Skip reruns do not reopen without newer
   for (const state of ['finished', 'skipped']) {
     const single = record(`single-${state}`, [
       { ...done(), id: 'd1', head: h1, created_at: '2026-02-01T00:00:00Z' },
-      { kind: 'post_verify', id: 'pv1', state, head: h1, answered: true, created_at: '2026-02-02T00:00:00Z' },
+      { kind: 'post_verify', id: 'pv1', state: 'running', head: h1, answered: false, created_at: '2026-02-02T00:00:00Z' },
     ]);
     completion.record(single, completion.canonical(single), [{ pr_url: url, state: 'MERGED', head: h1 }]);
+    assert.deepEqual(memberCompletion(single), { merged: true, reopened: false, stage: 'merged', signature: memberCompletion(single).signature });
+    Object.assign(single.cards[1], { state, answered: true });
     assert.deepEqual(memberCompletion(single), { merged: true, reopened: false, stage: 'merged', signature: memberCompletion(single).signature });
 
     const singleWithProg = structuredClone(single);
@@ -536,10 +557,13 @@ test('same-head single/multi Resolve and Skip reruns do not reopen without newer
     // Multi-repo Done naming all repos supplies full map.
     const multiAll = record(`multi-all-${state}`, [
       { kind: 'done', id: 'd1', prs: [{ repo: 'a', pr_url: url, head: h1 }, { repo: 'b', pr_url: url2, head: h2 }], created_at: '2026-02-01T00:00:00Z' },
-      { kind: 'post_verify', id: 'pv1', state, commits: { a: h1, b: h2 }, answered: true, created_at: '2026-02-02T00:00:00Z' },
+      { kind: 'post_verify', id: 'pv1', state: 'running', commits: { a: h1, b: h2 }, answered: false, created_at: '2026-02-02T00:00:00Z' },
     ]);
     multiAll.multi_repo = { primary: 'a', repos: [{ alias: 'a', path: '/a' }, { alias: 'b', path: '/b' }] };
     completion.record(multiAll, completion.canonical(multiAll), [{ pr_url: url, state: 'MERGED', head: h1 }, { pr_url: url2, state: 'MERGED', head: h2 }]);
+    assert.equal(memberCompletion(multiAll).merged, true);
+    assert.equal(memberCompletion(multiAll).reopened, false);
+    Object.assign(multiAll.cards[1], { state, answered: true });
     assert.equal(memberCompletion(multiAll).merged, true);
     assert.equal(memberCompletion(multiAll).reopened, false);
 
