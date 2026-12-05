@@ -125,7 +125,7 @@ Scope visuals using the personal assistant identity. The existing `body.assistan
 | T2 | Pending press bubbles, composer, desktop list and conversation (tricky) | thread.js/css/html, app-assistant, app-assistant-phone, app-ui, firefox-specs | Standard / claude / claude-sonnet-5-5 | wc-a59bea4b319b-worker-4 | Browser assistant, phone and UI specs | done |
 | T3 | Folded activity and unread state, closed button width (tricky) | chat.js, assistant-popup.js/css, thread seen logic and script wiring, popup and chat tests | Standard / claude / claude-sonnet-5-5 | wc-a59bea4b319b-worker-7 | Browser popup spec and targeted Node chat tests | done |
 | T4 | Blue pinned row dot beside Needs you | threads.js and app-threads.spec.js | Standard / gemini / gemini-4-hydrogen | wc-a59bea4b319b-worker-3 | Browser threads spec | done |
-| T5 | Guide and source references | docs/guide/ | Standard / claude / claude-sonnet-5-5 | wc-a59bea4b319b-worker-6 | Citation and link check, git diff --check | in_progress |
+| T5 | Guide and source references | docs/guide/ | Standard / claude / claude-sonnet-5-5 | wc-a59bea4b319b-worker-8 | Citation and link check, git diff --check | in_progress |
 
 ## Log
 
@@ -149,3 +149,4 @@ Scope visuals using the personal assistant identity. The existing `body.assistan
 - 2026-12-04 — Choice: T3, activity tests: enable Tool steps, register chat response waits before navigation, and remove the generated Needs you card from the lead test fixture so its timestamp cannot mask which peer timestamp was used.
 - 2026-12-04 — Choice: T3, visual comparison: capture the regular work-thread button in Chromium. Its desktop bottom offset follows the open Files layout.
 - 2026-12-04 — T3 accepted (band: self): implementation and report checked, and task validation re-run independently.
+- 2026-12-04 — T5 first attempt cited the user-message pairing line for queued card presses. Tightened the guide brief to cite the queue rendering and repeated-press key and use card press wording. Started a new Standard attempt at high effort.
