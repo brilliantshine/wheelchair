@@ -405,7 +405,7 @@ Both reviewers reported no findings.
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 | T1 | tricky — Store weekly observations and calculate weekly reserve | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-6 | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | done |
-| T2 | tricky — Connect periodic probes and both placement paths | `viewer/app/{usage-poll,hub,sessions,balancer}.js`, `viewer/AGENTS.md`, `viewer/test/{app-balancer,app-switch,app-hub,char-hub-dispatch}.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-7 | Spec Node command | in_progress |
+| T2 | tricky — Connect periodic probes and both placement paths | `viewer/app/{usage-poll,hub,sessions,balancer}.js`, `viewer/AGENTS.md`, `viewer/test/{app-balancer,app-switch,app-hub,char-hub-dispatch}.test.js` | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-7 | Spec Node command | pending |
 | T3 | tricky — Show forecast and weekly usage in Settings and guide | Settings page and two specs, agent models and Settings guides and index | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-8 | Spec browser command | in_progress |
 
 ## Log
@@ -420,3 +420,4 @@ Both reviewers reported no findings.
 - 2026-12-05 — Choice: T1, usage.js: Compare probe launch and current snapshots structurally inside the usage queue.
 - 2026-12-05 — Choice: T1, app-usage.test.js: Seed persisted histories directly for deterministic multi-account and retention fixtures and pause the named Claude fixture in the machine-selection test.
 - 2026-12-05 — T1 accepted (band: self): 44 targeted tests passed. Delayed sustained use, burst, aging and flat-reading fixtures passed independently, and 250 multi-account histories matched an exhaustive rate calculation.
+- 2026-12-05 — T2 retry: the second integrated gate passed 273 tests. The forecast switch control had two eligible accounts, because the fixture omitted the original account limit that precedes a real switch call. The replacement brief specifies that limit and raises Standard effort one step.
