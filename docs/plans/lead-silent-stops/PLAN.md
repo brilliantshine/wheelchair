@@ -351,7 +351,7 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 
 ### Round 15 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent and mechanics (GPT, gpt-6.2-sol). Cross-family: no. The hub could not place an alternate provider.
 
 **Changed since Round 14:** Carry the prior committed receipt into the next queued send, flush only the recovered Codex turn's steps, check committed recovery before rejecting old-run replay, and keep internal decisions out of agent-originated hooks.
 
