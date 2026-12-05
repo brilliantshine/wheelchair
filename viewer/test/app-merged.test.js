@@ -618,6 +618,20 @@ test('package_done requires finished_at with coordinator refresh prompt and vali
   assert.match(missing.reason, /refresh/i);
 
   const f = await fixture('exit 1');
+  const origUpdateThread = f.hub.updateThread.bind(f.hub);
+  const packages = require('../app/packages');
+  const origAssertClosing = packages.assertClosing;
+  let assertCalls = 0;
+  packages.assertClosing = async (_hub, thread, finishedAt) => {
+    assertCalls++;
+    assert.equal(finishedAt, '2026-02-01T00:00:00.000Z');
+    assert.equal(thread.cards.filter(c => c.kind === 'package_done').length, 0);
+  };
+  f.hub.updateThread = (id, operation, options) => origUpdateThread(id, async (thread) => {
+    const res = await operation(thread);
+    if (options?.beforeCommit) await options.beforeCommit(thread);
+    return res;
+  });
   try {
     const t = record('pkg-close', []);
     t.sessions = [{ name: 'wc-lead', role: 'lead', live: true }];
@@ -629,5 +643,9 @@ test('package_done requires finished_at with coordinator refresh prompt and vali
     );
     const ok = await acceptCard(f.hub, { thread_id: t.id, session: 'wc-lead', kind: 'package_done', title: 'Done', shipped: ['Part 1'], finished_at: '2026-02-01T00:00:00.000Z', delivery_id: 'pd-1' });
     assert.equal(ok.finished_at, '2026-02-01T00:00:00.000Z');
-  } finally { f.restore(); }
+    assert.equal(assertCalls, 1);
+    const replay = await acceptCard(f.hub, { thread_id: t.id, session: 'wc-lead', kind: 'package_done', title: 'Done', shipped: ['Part 1'], finished_at: '2026-02-01T00:00:00.000Z', delivery_id: 'pd-1' });
+    assert.equal(replay.duplicate, true);
+    assert.equal(assertCalls, 1);
+  } finally { packages.assertClosing = origAssertClosing; f.restore(); }
 });

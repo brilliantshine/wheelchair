@@ -134,6 +134,7 @@ async function artifactFallback(plan, name, ext) {
 
 async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
   let pendingClosing = null;
+  let pendingClosingId = null;
   const result = await hub.updateThread(payload.thread_id, async (thread) => {
     const session = hub.session(thread, payload.session);
     if (special(thread)) {
@@ -379,6 +380,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     if (checked.card.kind === 'done' && observations) for (const queued of [...completions.pending(thread)]) completions.record(thread, queued, observations);
     const stored = ['image', 'file'].includes(checked.card.kind) ? { ...checked.card, file: path.basename(checked.card.path) } : checked.card;
     const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, role: session.role, deliveryId: payload.delivery_id });
+    if (card.kind === 'package_done') pendingClosingId = card.id;
     if (crossThread) require('./peer-log.js').append(thread, { at: card.at, thread: crossThread, title: checked.peerTitle, session: card.to, direction: 'sent', text: card.text, ...(card.asks === true ? { question: card.id } : {}) });
     if (card.kind === 'done') {
       const snapshot = completions.canonical(thread);
@@ -427,7 +429,10 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     beforeCommit: async (thread) => {
       if (pendingClosing === null) return;
       const packages = require('./packages.js');
-      if (packages.assertClosing) await packages.assertClosing(hub, thread, pendingClosing);
+      if (packages.assertClosing) {
+        const view = pendingClosingId ? { ...thread, cards: thread.cards.filter((c) => c.id !== pendingClosingId) } : thread;
+        await packages.assertClosing(hub, view, pendingClosing);
+      }
     },
   } : undefined);
   if (result.refusal) throw appError(422, result.refusal);
