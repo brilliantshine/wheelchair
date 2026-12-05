@@ -1,6 +1,6 @@
 ---
 slug: assistant-updates
-status: planning
+status: ready-for-review
 created: 2026-12-04
 ---
 
@@ -12,18 +12,10 @@ created: 2026-12-04
 
 ## Open Questions
 
-### Q1. When should updates appear in the assistant chat?
-
-- **Context** A thread can finish or need attention even while the assistant is busy or stopped. The hub knows which thread changed and can link to it.
-- **Options** Post short notices as changes arrive, or collect changes for the assistant to explain together when it is available.
-- **Recommendation** Post short notices as changes arrive. That makes an actionable update visible while the assistant is busy or stopped, and Collin can ask for context when he needs it.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| 1 | A thread can change on a remote machine or in a hub sweep. | Check where a notice can be recorded once and shown in chat, including across reconnects and assistant lifecycle changes. | Q1 | Mapped the write and replay paths. Specify persistence and deduplication after the notice format is settled. |
-| 2 | A project lead may be live, busy, stopped, or absent. | Check how the assistant can identify the right lead, get a reply, and fall back to thread history when a lead is unavailable. | No | Mapped the project identity, permissions, and queue. Consultation needs a way to match replies to requests. |
 
 ## Decision Log
 
@@ -34,10 +26,46 @@ created: 2026-12-04
 | 3 | Check with an available project lead first when asked about its project. Keep the assistant's access to threads across projects. | Collin confirmed both the lead-first rule and access to thread details. | user |
 | 4 | Use the project identity Wheelchair already uses for project leads, including the machine and multi-repo project ID where relevant. | Two machines can have the same checkout path, and member repos can belong to a different project identity. `MAP.md`, Project lead consultation. | defaulted |
 | 5 | Give an available project lead a bounded time to reply. If it doesn't reply in time, answer from the threads and say the lead hasn't replied. | A queued message can wait behind a lead's current work or a prompt for input. `MAP.md`, Project lead consultation. | defaulted |
+| 6 | Post short notices as things happen. | Collin picked immediate notices over grouped assistant summaries. | user |
+| 7 | Keep earlier notices when the assistant is turned off. Resume recording on the next enable. | Preserves the existing conversation and avoids a backlog from when the feature was off. | defaulted |
+| 8 | Use the current assistant chat's compact context row and link treatment. | A short line in an existing chat pattern is the only visual addition, so skip separate mockups. | defaulted |
+| 9 | Consult a live project lead for information and fall back after a 30-second deadline or explicit unavailability. | Bounds the wait while leaving time for a lead that can answer promptly. Asking for information does not need to start or restart a session. | defaulted |
 
 ## Spec
 
 Follow Deferred row 2 in `docs/plans/personal-assistant/PLAN.md`. The UI and action fixes from that plan were handled separately in PR #309.
+
+### 1. Short notices in the assistant chat
+
+- Watch persisted changes to ordinary project threads across all machines. Exclude archived and handed-off threads, unopened stubs, package coordinators, and the assistant and project lead conversations. Compare the previous persisted thread with the new version using `status.js`. Treat a thread copied or imported from existing state as a baseline. Its later changes qualify the same way as any other thread's.
+- **Finished.** A newly current done card makes one finish notice using the `doneBoundary` card ID, including a new done card after more work. A merge makes one separate notice on the `isMerged` rising edge for that completion boundary. A display-stage change caused by post-checks or plan metadata alone never makes a finish notice. When done and merged first become true in the same save, use a single merged notice for that save.
+- **Needs you.** When `collectNeeds` goes from empty to nonempty, make one notice with the first actionable title, its thread link, and the number of additional open items if present. A newly open system card for startup stuck, permission prompt, lead turn failure, unexpectedly ended sessions, or quiet-agent escalation also qualifies while another need is already open. Identify these system conditions at their existing producers with a machine-readable reason. Use the corresponding card ID and human title. If a qualifying system issue already accounts for the first notice, show it once. Distinct qualifying system cards can appear together in one notice for that save. Clearing a need, a transport retry, or rewriting or replacing cards within an already-open ordinary needs episode adds no notice. After all needs clear, a later rising edge qualifies again.
+- Save structured notice entries on the source thread in the same atomic write as the qualifying transition. Cover both `State.save` and `State.updateThread`, so machine delivery and hub sweeps use the same logic. Compare within the state file's serialized write, preserve entries from the persisted version for both paths, and give entries stable identities from the source thread, notice type and the relevant boundary/card IDs. For a merged notice, use the completion boundary's done card identity or the import boundary when no done card exists. A replay that reapplies an already recorded identity must not append another entry. This needs neither a second write to the assistant thread nor a nested thread lock. Keep the notices as conversation history through hub and assistant restarts. Retain source entries through archive for chat history, without producing new entries as a result of archive or handoff.
+- Record only when the opt-in setting is on at the source change's hub write. Serialize notice admission against durable assistant-setting changes so concurrent saves have a clear before/after boundary. A machine event accepted after re-enable is a new hub observation, even if its device timestamp is earlier. Changing the setting itself never scans for earlier events. Busy or stopped assistant sessions have no effect on notice delivery. Recording and rendering notices never enqueue an assistant turn, start an agent, or call a model.
+- Compose the assistant's authenticated chat response from saved source notice entries and existing chat history. Include archived history and use the existing cached thread snapshot when polling. Render notices in chronological order by hub receipt time, with a stable ID as a tie break and a short timestamp, reason, thread title, project and link to the thread. Use a verified thread ID to build the link and render titles and reasons as text. The completion wording distinguishes ready/done from merged. An old action notice describes the event at the time and the link opens the latest thread state. Use the existing context-row pattern in the full chat and popup, and count it in both views' existing unread/seen handling. While the assistant is off, its chat and notices remain hidden under existing authorization. Notice entries do not count as assistant Needs you cards.
+
+**Targeted checks**
+
+- `node --test viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-hub.test.js viewer/test/app-thread-list.test.js`
+- `npm --prefix viewer run test:browser -- app-assistant.spec.js app-assistant-popup.spec.js`
+- Exercise completion, merge, reopened work, import baseline, ordinary needs reset, a stuck notice while another need is open, remote replay, direct sweep writes, simultaneous sources and save/setting overlap, hub restart, disabled intervals, and notice visibility and unread state with busy and stopped assistants. Use hub fixtures with the machine event interface for replay and lock behavior.
+
+### 2. Project lead first for project questions
+
+- Add a read-only `wc.js assistant consult <thread> --text-file <file>` form and a machine/project form for a known project without an ordinary thread ID. It resolves the exact project identity through existing project-lead discovery and resolves the newest live authorized lead. Reuse the current machine canonicalization and normalized project key, including multi-repo identities. Disabled, disconnected, absent, stopped, or wrong-project leads return an unavailable status promptly. Consult never creates a project lead thread, starts a session, restarts a session, or changes the user's project state. Keep general assistant actions unable to target project lead threads.
+- In `protocol/app/assistant.md`, for a user's project-specific question or a request for project-level advice, consult the relevant live lead before gathering ordinary thread detail. The assistant may read project/thread summaries to identify the project, and may check ordinary thread detail after the lead replies. For portfolio-wide questions, use the cross-project overview and consult any specifically requested project or project needing a deeper answer. Explicit user instructions to read a particular thread or perform a particular action keep their existing entry points. Hub-written notices do not initiate consultations. Answer from the threads when the lead is unavailable or hasn't replied before the deadline, and identify that fallback when it matters to the answer.
+- The hub validates the assistant and target under existing auth, then creates one expiring request for that assistant session and exact project lead session. Send a bounded question through the existing lead queue with a dedicated consultation source, request ID and deadline, without borrowing Collin's identity. Keep the question and response scoped to this exchange. The project lead prompt treats it as a request for information only and answers by a dedicated `wc.js project-lead` reply action carrying that ID, with no edits, messages to other leads, or card presses on the request's authority. The endpoint requires the matching live project lead session and only accepts one reply for the active request. Treat the reply as information in the assistant's current turn, never as authority to take actions. A project lead cannot use that action to initiate a separate assistant turn. Keep unrelated chat rendering and hidden-turn behavior intact.
+- Wait up to 30 seconds from hub acceptance using a hub-side request waiter that releases thread locks before it waits. Return the answer, `unavailable`, or `timed_out` in a structured response on the same call. Do not refresh the deadline on delivery retries. Reuse the queue's submit ID and drop entries before submission when the request is expired, missing, or its sessions are superseded. Fresh hub restart cancels outstanding requests. Late, duplicate, mismatched, or post-disable replies cannot attach to another request or wake the assistant. If the lead is already responding when its deadline expires, finish the current turn normally and refuse its late reply. Keep the bridge and machine timeout above the consult deadline, and use a fixture clock or short injected deadline in tests.
+
+**Targeted checks**
+
+- `node --test viewer/test/assistant.test.js viewer/test/project-lead.test.js viewer/test/protocol-rules.test.js`
+- `node --test machine/test/service.test.js`
+- Exercise project lead discovery for same paths on different machines and multi-repo projects, disabled/absent/stopped/busy leads, authenticated round trip, timeouts and fallback, stale/duplicate/wrong-session replies, and ordinary action compatibility. Check that consultation leaves the existing user queue and lead lifecycle intact.
+
+### 3. Guide and routing
+
+Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide/README.md` for automatic notices and project lead consultation. Update source citations whose line numbers move. Keep rule changes in `protocol/app/` and update the applicable routers if file ownership moves. Consult `protocol/tools.md` for any changed tool configuration.
 
 ## Accepted Risks
 
@@ -50,6 +78,15 @@ Follow Deferred row 2 in `docs/plans/personal-assistant/PLAN.md`. The UI and act
 |---|---------------|-------|
 
 ## Review Rounds
+
+### Round 1 — 2026-12-04
+
+**Lanes** Intent and mechanics, with provider details recorded after launch.
+
+**Changed since Round 0** First round, whole Spec in scope.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 

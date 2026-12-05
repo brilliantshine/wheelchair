@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "title": "How the assistant checks with a project lead",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/assistant-updates/PLAN.md",
+  "explanation": "The assistant gives an available project lead time to answer, then can use project threads to fill in details or carry on. The picture leaves out how the app matches a reply to the question.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "answer",
+      "label": "Answer with the lead’s input and thread details as needed",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 560
+    },
+    {
+      "id": "ask",
+      "label": "You ask about a project",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 173,
+      "y": 0
+    },
+    {
+      "id": "available",
+      "label": "Is the project lead available?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 173,
+      "y": 140
+    },
+    {
+      "id": "consult",
+      "label": "Ask the project lead",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 43,
+      "y": 280
+    },
+    {
+      "id": "fallback",
+      "label": "Answer from the project threads",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 560
+    },
+    {
+      "id": "reply",
+      "label": "Did the lead reply in time?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 86,
+      "y": 420
+    }
+  ],
+  "edges": [
+    {
+      "id": "ask->available",
+      "from": "ask",
+      "to": "available",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "available->consult",
+      "from": "available",
+      "to": "consult",
+      "label": "Yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "available->fallback",
+      "from": "available",
+      "to": "fallback",
+      "label": "No",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "consult->reply",
+      "from": "consult",
+      "to": "reply",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "reply->answer",
+      "from": "reply",
+      "to": "answer",
+      "label": "Yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "reply->fallback",
+      "from": "reply",
+      "to": "fallback",
+      "label": "No",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

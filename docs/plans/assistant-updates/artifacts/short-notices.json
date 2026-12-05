@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "title": "When an update appears in the assistant chat",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/assistant-updates/PLAN.md",
+  "explanation": "Follow a change the app records to see when it becomes a chat notice. The picture leaves out how the app recognizes retries.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "change",
+      "label": "A thread finishes, stalls, or starts needing you",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "enabled",
+      "label": "Is the assistant switched on?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "history",
+      "label": "Keep the update with the thread",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "skip",
+      "label": "Skip the notice",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 280
+    },
+    {
+      "id": "visible",
+      "label": "Show a short notice and a link in assistant chat",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 420
+    }
+  ],
+  "edges": [
+    {
+      "id": "change->enabled",
+      "from": "change",
+      "to": "enabled",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "enabled->history",
+      "from": "enabled",
+      "to": "history",
+      "label": "Yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "enabled->skip",
+      "from": "enabled",
+      "to": "skip",
+      "label": "No",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "history->visible",
+      "from": "history",
+      "to": "visible",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}
