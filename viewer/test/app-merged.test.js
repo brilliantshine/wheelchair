@@ -196,3 +196,34 @@ test('archive reads local and remote plan status before removing worktrees', asy
     await f.hub.archive('local'); await f.hub.archive('remote');
   } finally { f.restore(); }
 });
+
+test('same URL and head replacement discards an in-flight completion result', async () => {
+  const head = 'a'.repeat(40), f = await fixture('');
+  try {
+    await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\nprintf '%s\\n' "$3" >> '${f.log}'\nwhile [ ! -f '${f.gate}' ]; do sleep 0.02; done\nprintf '{"state":"MERGED","headRefOid":"${head}"}'\n`, { mode: 0o755 });
+    await f.hub.save(record('one', [{ ...done(), id: 'old', head }]));
+    const poll = f.hub.pollMerged(); await waitForCall(f);
+    await f.hub.withThread('one', async () => {
+      const t = await f.hub.thread('one');
+      const previous = require('../app/completion-merges').canonical(t);
+      t._completion_pending = [previous]; t.cards.push({ ...done(), id: 'new', head }); await f.hub.save(t);
+    });
+    await fs.writeFile(f.gate, ''); await poll;
+    const t = await f.hub.thread('one');
+    assert.equal(t.merge_noticed_url, undefined); assert.equal(t.cards.filter(c => c.kind === 'merged').length, 0);
+    assert.equal(t._completion_evidence['done:old'].merged, true);
+    assert.equal(t._completion_evidence['done:new'], undefined);
+  } finally { await fs.writeFile(f.gate, ''); f.restore(); }
+});
+
+test('missing observed head retries before recording a completion card', async () => {
+  const head = 'a'.repeat(40), f = await fixture('printf \'{"state":"MERGED"}\'');
+  try {
+    await f.hub.save(record('one', [{ ...done(), id: 'one', head }]));
+    await f.hub.pollMerged(); let t = await f.hub.thread('one');
+    assert.equal(t.merge_noticed_url, url); assert.equal(t.cards.some(c => c.kind === 'merged'), false);
+    await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\nprintf '{"state":"MERGED","headRefOid":"${head}"}'\n`, { mode: 0o755 });
+    await f.hub.pollMerged(); t = await f.hub.thread('one');
+    assert.equal(t.cards.filter(c => c.kind === 'merged').length, 1);
+  } finally { f.restore(); }
+});

@@ -51,7 +51,7 @@ test('archived reads use machine plan files with primary repo', async () => {
   } finally { f.restore(); }
 });
 test('merged polling waits for all PRs and retains prs on the card', async () => {
-  const f = await fixture('printf \'{"state":"MERGED"}\''); try {
+  const f = await fixture(`case "$3" in */1) h=${sha};; *) h=${sha2};; esac\nprintf '{"state":"MERGED","headRefOid":"%s"}' "$h"`); try {
     const t = record(); t.cards.push({ kind: 'done', prs, head: multi.compositeDoneHead(prs) }); await f.hub.save(t);
     await f.hub.pollMerged(); const fresh = await f.hub.thread(t.id); const card = fresh.cards.find(c => c.kind === 'merged');
     assert.equal(card.pr_url, prs[1].pr_url); assert.deepEqual(card.prs, prs);
@@ -309,7 +309,7 @@ test('an independent stub snapshots the current definition and falls back after 
 });
 test('merged poll discards results when the done head changes under the lock', async () => {
   const f = await fixture(); const signal = path.join(f.dir, 'signal'), release = path.join(f.dir, 'release'); try {
-    await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\ntouch '${signal}'\nwhile [ ! -f '${release}' ]; do sleep 0.02; done\nprintf '{"state":"MERGED"}'\n`, { mode: 0o755 });
+    await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\ntouch '${signal}'\nwhile [ ! -f '${release}' ]; do sleep 0.02; done\ncase "$3" in */1) h=${sha};; *) h=${sha2};; esac\nprintf '{"state":"MERGED","headRefOid":"%s"}' "$h"\n`, { mode: 0o755 });
     const t = record(); t.cards.push({ kind: 'done', prs, head: multi.compositeDoneHead(prs) }); await f.hub.save(t); const polling = f.hub.pollMerged(); await waitFile(signal);
     await f.hub.withThread(t.id, async () => { const fresh = await f.hub.thread(t.id); fresh.cards.push({ kind: 'done', prs, head: 'f'.repeat(40) }); await f.hub.save(fresh); });
     await fs.writeFile(release, ''); await polling; assert.equal((await f.hub.thread(t.id)).cards.some(c => c.kind === 'merged'), false);
@@ -401,6 +401,6 @@ test('partial manual merges persist states without posting merged', async () => 
   const f = await fixture(`case "$3" in */1) printf '{"state":"MERGED"}';; *) printf '{"state":"OPEN"}';; esac`); try {
     const t = record(); t.cards.push({ kind: 'done', prs, head: multi.compositeDoneHead(prs) }); await f.hub.save(t); await f.hub.pollMerged();
     let fresh = await f.hub.thread(t.id); assert.deepEqual(fresh.pr_states, { [prs[0].pr_url]: 'MERGED', [prs[1].pr_url]: 'OPEN' }); assert.equal(fresh.pr_states_head, t.cards[0].head); assert.equal(fresh.cards.some(c => c.kind === 'merged'), false);
-    await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\nprintf '{"state":"MERGED"}'\n`, { mode: 0o755 }); await f.hub.pollMerged(); fresh = await f.hub.thread(t.id); assert.ok(fresh.cards.some(c => c.kind === 'merged'));
+    await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\ncase "$3" in */1) h=${sha};; *) h=${sha2};; esac\nprintf '{"state":"MERGED","headRefOid":"%s"}' "$h"\n`, { mode: 0o755 }); await f.hub.pollMerged(); fresh = await f.hub.thread(t.id); assert.ok(fresh.cards.some(c => c.kind === 'merged'));
   } finally { f.restore(); }
 });
