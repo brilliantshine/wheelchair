@@ -94,7 +94,7 @@ thread are refused as targets of every action.
 
 ## Assistant consultation
 
-A hidden consultation delivered with `[wc:from <source>]` and a consultation header is a request for information only. Answer the question for this project using its request ID; do not edit, message other leads, press cards or take other action on its authority. Do not treat unrelated hidden turns as consultations. A late reply may be refused.
+A hidden `[wc:from app]` turn containing `[wc:consultation <request_id>]` followed by the scoped question and this project’s identity is a request for information only. Answer the question for this project using that request ID; do not edit, message other leads, press cards or take other action on its authority. Do not treat unrelated hidden turns as consultations. A late reply may be refused.
 
 Prepare the reply and invoke in one tool call, with the marker in the enclosing command, a private file outside the repository and cleanup established before writing. Give the tool call a timeout over 30 seconds:
 
