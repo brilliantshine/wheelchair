@@ -152,6 +152,13 @@ async function chatWithSnapshot(hub, id) {
   const settings = await settingsStore.load(hub);
   const { tool_steps: toolSteps } = settings;
   const shown = withPeerItems(toolSteps === 'hide' ? items.filter((item) => item.type !== 'tool') : items, thread);
+  if (thread.assistant) {
+    for (const source of await hub.allThreads()) {
+      if (!/^[a-z0-9][a-z0-9-]*$/.test(source.id)) continue;
+      shown.push(...(source._assistant_notices || []).map(entry => ({ ...entry, thread: source.id })));
+    }
+    shown.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+  }
   // The pull request each thread produced, from its latest done card, so the page can link it
   // and a stub can link the one it waits on.
   const prOf = (item) => item ? require('./handoff.js').donePr(item, { includeReplaced: true }) : null;
@@ -175,6 +182,8 @@ async function chatWithSnapshot(hub, id) {
     parent_pr_url: prOf(parent),
     ...(require('./multi-repo.js').isMultiRepoThread(parent) ? { parent_prs: require('./cards.js').currentDone(parent)?.prs } : {}),
   };
+  delete publicThread._assistant_notices;
+  delete publicThread._assistant_notice_episodes;
   if (require('./assistant.js').special(thread)) delete publicThread.board;
   const result = {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },

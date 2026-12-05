@@ -643,3 +643,96 @@ test('verified stub uploads are exposed only to eligible assistant and project l
     }
   } finally { await close(c); }
 });
+
+test('saved source transitions record durable assistant notices through both write paths', async () => {
+  const { State } = require('../app/state.js');
+  const dir = await require('./helpers/server.js').makeDir('assistant-notices-');
+  const state = new State(dir, () => Date.parse('2026-01-01T00:00:00Z'));
+  await state.init();
+  await state.saveSettings({ assistant: 'on' });
+  const source = { id: 'notice-source', title: 'Source', project: '/project', cards: [{ id: 'baseline', kind: 'done' }], sessions: [] };
+  await state.save(source);
+  assert.equal((await state.thread(source.id))._assistant_notices.length, 0);
+  source.cards.push({ id: 'done-2', kind: 'done' });
+  await state.save(source);
+  await state.updateThread(source.id, t => { t.cards.push({ id: 'q1', kind: 'question', title: 'Choose' }, { id: 'q2', kind: 'needs', title: 'Help' }); });
+  let saved = await state.thread(source.id);
+  assert.deepEqual(saved._assistant_notices.map(n => n.text), ['Lead posted Done', 'Choose and 1 more']);
+  await state.updateThread(source.id, t => { t.cards[1].title = 'rewritten'; });
+  await state.saveSettings({ assistant: 'off' });
+  await state.updateThread(source.id, t => { t.cards.push({ id: 'off', kind: 'done' }); });
+  await state.saveSettings({ assistant: 'on' });
+  await state.updateThread(source.id, t => { t.cards.push({ id: 'done-3', kind: 'done' }); });
+  saved = await state.thread(source.id);
+  assert.equal(saved._assistant_notices.length, 3);
+  assert.equal(new Set(saved._assistant_notices.map(n => n.id)).size, 3);
+  await state.updateThread(source.id, t => { t.archived = true; });
+  assert.equal((await new State(dir).thread(source.id))._assistant_notices.length, 3);
+});
+
+test('waiting categories, failures, replayed needs and pause episodes are recorded once', async () => {
+  const { State } = require('../app/state.js');
+  const dir = await require('./helpers/server.js').makeDir('assistant-notice-episodes-');
+  const state = new State(dir, () => Date.parse('2026-01-01T00:00:00Z'));
+  await state.init(); await state.saveSettings({ assistant: 'on' });
+  await state.save({ id: 'episodes', title: 'Episodes', cards: [], sessions: [] });
+  const edit = fn => state.updateThread('episodes', fn);
+  await edit(t => { t.sessions.push({ name: 'lead', role: 'lead', live: true, status: 'waiting', waiting_reason: 'no account has room' }); });
+  await edit(t => { t.sessions[0].waiting_reason = 'GPT is left out in Settings'; });
+  await edit(t => { t.sessions[0].waiting_until = '2026-01-02'; });
+  await edit(t => { t.sessions[0].waiting_reason = 'No enabled provider in this role’s provider ladder in Settings → Models'; });
+  await edit(t => { Object.assign(t.sessions[0], { live: false, status: 'failed', unanswered_start: {} }); });
+  await edit(t => { t.cards.push({ id: 'a', kind: 'needs', reason: 'startup_stuck', title: 'Stuck' }, { id: 'b', kind: 'question', title: 'Choose' }); });
+  await edit(t => { t.cards = []; });
+  await edit(t => { t.cards.push({ id: 'a', kind: 'needs', reason: 'startup_stuck', title: 'Stuck' }); });
+  await edit(t => { Object.assign(t.sessions[0], { live: true, status: 'running', limited_until: '2026-01-02' }); });
+  await edit(t => { t.sessions[0].limited_until = '2026-01-03'; });
+  await edit(t => { delete t.sessions[0].limited_until; });
+  await edit(t => { t.sessions[0].limited_until = '2026-01-04'; });
+  assert.deepEqual((await state.thread('episodes'))._assistant_notices.map(n => n.text), [
+    'Lead is waiting to start', 'Provider is left out in Settings', 'Check provider settings in Models', "Couldn't confirm the lead started", 'Session stuck at startup and 1 more', 'Lead paused at a usage limit', 'Lead paused at a usage limit',
+  ]);
+});
+
+test('assistant chat projects archived source notices and public records hide storage', async () => {
+  const c = await setup();
+  try {
+    const source = await thread(c);
+    await api(c, '/settings/preferences', { method: 'PUT', body: { assistant: 'on' } });
+    const assistant = (await api(c, '/assistant')).body.thread;
+    const file = path.join(c.state, 'threads', `${source.id}.json`);
+    const { State } = require('../app/state.js');
+    const state = new State(c.state);
+    await state.updateThread(source.id, t => { t.cards.push({ id: 'notice-done', kind: 'done' }); });
+    const stored = JSON.parse(await fs.readFile(file, 'utf8'));
+    assert.equal(stored._assistant_notices.length, 1);
+    await state.updateThread(source.id, t => { t.archived = true; });
+    const chat = (await api(c, `/threads/${assistant}/chat`)).body;
+    const notice = chat.items.find(i => i.id === stored._assistant_notices[0].id);
+    assert.equal(notice.thread, source.id); assert.equal(notice.text, 'Lead posted Done');
+    for (const route of ['/threads', '/threads?view=list', `/threads/${source.id}/chat`]) {
+      const response = await api(c, route);
+      assert.equal(JSON.stringify(response.body).includes('_assistant_notice'), false, route);
+    }
+  } finally { await close(c); }
+});
+
+test('settings lock orders admission and concurrent source saves retain both histories', async () => {
+  const { State } = require('../app/state.js');
+  const dir = await require('./helpers/server.js').makeDir('assistant-notice-lock-');
+  const state = new State(dir);
+  await state.init(); await state.saveSettings({ assistant: 'on' });
+  for (const id of ['one', 'two']) await state.save({ id, title: id, cards: [], sessions: [] });
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let entered;
+  const acquired = new Promise(resolve => { entered = resolve; });
+  const setting = state.updateSettings(async () => { entered(); await gate; return { assistant: 'off' }; });
+  await acquired;
+  const writes = ['one', 'two'].map(id => state.updateThread(id, t => { t.cards.push({ kind: 'done', id: `${id}-off` }); }));
+  release(); await setting; await Promise.all(writes);
+  assert.deepEqual((await state.thread('one'))._assistant_notices, []);
+  await state.saveSettings({ assistant: 'on' });
+  await Promise.all(['one', 'two'].map(id => state.updateThread(id, t => { t.cards.push({ kind: 'done', id: `${id}-on` }); })));
+  for (const id of ['one', 'two']) assert.equal((await state.thread(id))._assistant_notices.length, 1);
+});

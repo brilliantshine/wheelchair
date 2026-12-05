@@ -73,7 +73,8 @@ function normalizeThread(record) {
 }
 
 class State {
-  constructor(stateDir = DEFAULT_STATE) {
+  constructor(stateDir = DEFAULT_STATE, now = Date.now) {
+    this.now = now;
     this.dir = path.resolve(stateDir);
     this.threadsDir = path.join(this.dir, 'threads');
     this.machinesPath = path.join(this.dir, 'machines.json');
@@ -148,8 +149,13 @@ class State {
   async save(thread) {
     const file = this.threadPath(thread.id);
     return this.queued(file, async () => {
-      thread.updated_at = new Date().toISOString();
-      await atomicWrite(file, json(thread));
+      const previous = await readJson(file, null);
+      await this.withSettingsLock(async () => {
+        const settings = await this.settings(null);
+        require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
+        thread.updated_at = new Date().toISOString();
+        await atomicWrite(file, json(thread));
+      });
       this.threadCache.delete(file);
       return thread;
     });
@@ -161,9 +167,14 @@ class State {
       const thread = await readJson(file, null);
       if (!thread) throw appError(404, 'thread not found');
       normalizeThread(thread);
+      const previous = structuredClone(thread);
       const result = await operation(thread);
-      thread.updated_at = new Date().toISOString();
-      await atomicWrite(file, json(thread));
+      await this.withSettingsLock(async () => {
+        const settings = await this.settings(null);
+        require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
+        thread.updated_at = new Date().toISOString();
+        await atomicWrite(file, json(thread));
+      });
       this.threadCache.delete(file);
       return result;
     });
@@ -244,6 +255,8 @@ class State {
   async settings(fallback) {
     return readJson(this.settingsPath, fallback);
   }
+
+  withSettingsLock(operation) { return this.queued(this.settingsPath, operation); }
 
   saveSettings(value) {
     return this.queued(this.settingsPath, () => atomicWrite(this.settingsPath, json(value)));
