@@ -12,6 +12,9 @@ verified-by:
   - round: 3
     lane: GPT gpt-6.2-sol
     checks: Standard GPT gpt-6.1-terra workers
+  - round: 4
+    lane: GPT gpt-6.2-sol
+    checks: Standard GPT gpt-6.1-terra workers
 ---
 
 # Completion Report — Automatic updates from the personal assistant
@@ -110,6 +113,8 @@ The starter tightened viewport handling for structured source notices and rechec
 
 The approved risk remains that a machine replay beyond the existing transport deduplication window can produce a fresh system card and a repeated notice.
 
+A local atomic rename already started before the deadline may finish after the caller times out. The verifier reproduced one expired private queue entry and zero submissions by delaying the rename after the final eligibility and deadline check. Queue delivery discards it. PLAN.md records the accepted risk.
+
 ## Remediation rounds
 
 ### Attempt 1
@@ -180,3 +185,7 @@ The verifier checked `96ccbcb31bf2195def962d690c28e3d1ee4eef68`. Both attempt 2 
 # todo 0
 # duration_ms 65.820598
 ```
+
+### Attempt 4
+
+The verifier checked `c8a901a60a5813c831c9269d85f51513a28b20b3`. The required notice, browser, consultation and machine targets passed 315, 90, 171 and 157 tests respectively. The usage-limit switch check passed 14 tests, and the exact captured Codex transcript reproduced no consultation disclosure. The adjudicated result has no outstanding normal-use gaps. The artificially delayed local rename was accepted as a rare path.

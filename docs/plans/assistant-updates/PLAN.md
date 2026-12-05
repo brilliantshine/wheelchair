@@ -126,6 +126,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | A machine event replayed after its transport ID ages out may get a new system card and produce a repeat notice. | The normal spool stops at a retryable failure and retries that file first, so the same event must remain replayable while over 500 other deliveries for that thread succeed. Existing hub replay behavior remains the baseline. `machine/service.js:2043`, `viewer/app/sessions.js:786`. | review-round-1 |
+| A local atomic rename already started before a consultation deadline may finish after the waiter times out. | The verifier delayed the filesystem rename after the final in-lock deadline check and observed one private queue entry and zero machine submissions. The rename must straddle expiry after staging and admission have completed. The expired request is inert, filtered from public payloads, and dropped at delivery. | verification-4 |
 
 ## Check Once Built
 
@@ -421,3 +422,4 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 - 2026-12-04 — Choice: T16, correlation: flatten arrays with the existing result text helper while retaining object input serialization.
 - 2026-12-04 — Choice: T16, fixture: use the captured Codex content-wrapper format, including intervening calls, and independently tag a long uncorrelated result.
 - 2026-12-04 — T16 accepted (band: self): captured-format privacy reproduction and Codex step tests passed.
+- 2026-12-04 — Verification attempt 4: all approved targeted checks and the captured privacy reproduction passed. The remaining finding required delaying an already-started atomic rename across expiry. Accepted as a rare path after confirming the expired entry was private and never submitted.
