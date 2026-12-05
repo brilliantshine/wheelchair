@@ -439,7 +439,7 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 
 ### Round 20 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
 
 **Changed since Round 19:** Verify live machine instance outside the thread lock and require a nonwaiting lock acquisition afterward. Retry temporary check failures, keep tentative Codex usage reads non-mutating, and retain the real winner's original sequence through preparation and replay.
 
