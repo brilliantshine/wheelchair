@@ -237,7 +237,9 @@
       else convo.append(el('div', 'wc-asst-human wc-asst-pending', p.text));
     }
     for (const q of waiting) {
-      const bubble = el('div', 'wc-asst-human wc-asst-pending', q.text);
+      const fromProjectLead = /^\[wc:project-lead\](?:\s|$)/.test(String(q.text || ''));
+      const bubble = el('div', 'wc-asst-human wc-asst-pending', fromProjectLead ? String(q.text).replace(/^\[wc:project-lead\]\s*/, '') : q.text);
+      if (fromProjectLead) bubble.prepend(el('span', 'wc-asst-tag', 'From your project lead'));
       bubble.append(el('span', 'wc-asst-queued-tag', 'queued'));
       if (!d.thread.archived && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(q.text || ''))) {
         if (q.submit_id) bubble.append(el('span', 'wc-asst-queued-tag', 'may already be sent'));

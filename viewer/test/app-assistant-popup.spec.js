@@ -530,8 +530,12 @@ test('pop-up renders project-lead attribution, answered card label, and take-bac
   await expect(panel.locator('[data-card="q-pl"]')).toContainText('by your project lead');
   await expect(panel.locator('[data-card="q-asst"]')).toContainText('by your assistant');
 
-  const plPending = panel.locator('.wc-asst-pending', { hasText: '[wc:project-lead] internal' });
+  const plPending = panel.locator('.wc-asst-pending', { hasText: 'internal' });
   await expect(plPending).toBeVisible();
+  await expect(plPending.locator('.wc-asst-tag')).toHaveText('From your project lead');
+  await expect(plPending.locator('.wc-asst-queued-tag')).toHaveText('queued');
+  await expect(plPending).not.toContainText('[wc:project-lead]');
+  await expect(panel).not.toContainText('[wc:project-lead]');
   await expect(plPending.locator('.wc-asst-take-back')).toHaveCount(0);
   const userPending = panel.locator('.wc-asst-pending', { hasText: 'ordinary user queued' });
   await expect(userPending.locator('.wc-asst-take-back')).toHaveCount(1);
