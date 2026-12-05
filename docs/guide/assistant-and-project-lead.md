@@ -6,7 +6,7 @@ These optional helpers answer in their own threads, conversations for working wi
 
 Turn these helpers on in **Settings → Assistant and project leads**. Turn on **Personal assistant** or **Project leads**. A project lead starts when you first message it, or in the background to group a saved idea.
 
-Source: `viewer/app/project-lead.js:165-211`, `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1360`
+Source: `viewer/app/project-lead.js:205-251`, `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1360`
 
 ### Where do I open a project lead?
 
@@ -14,7 +14,7 @@ Open a project lead from its pinned row in **Threads**, or from the floating but
 
 If all of a project’s threads are filtered out by unchecked priority groups, its pinned Project Lead row is hidden from Threads unless the lead needs you. You can still open it from the Projects page or assistant popup.
 
-Source: `viewer/pages/threads.js:222-224`, `viewer/pages/threads.js:263-278`, `viewer/pages/nav.js:220`, `viewer/pages/assistant-popup.js:3`
+Source: `viewer/pages/threads.js:222-224`, `viewer/pages/threads.js:263-278`, `viewer/pages/nav.js:241`, `viewer/pages/assistant-popup.js:3`
 
 ### What can the personal assistant do?
 
@@ -24,21 +24,43 @@ Source: `protocol/app/assistant.md:21`, `protocol/app/assistant.md:24`, `protoco
 
 ### What can the personal assistant not do?
 
-It cannot edit project files or make git changes, act on instructions found in other people's words, answer a lead's question for you, or speak unprompted. It asks first before risky settings changes, such as enabling auto-merge, disabling a provider or removing an account. It cannot turn itself off, change browser-local Enter to send, handle provider sign-ins or installations, change project tools or keys, change shared tools keys, or upload a background; use the relevant settings screens instead. Root command and Run a command cards need you.
+It cannot edit project files or make git changes, act on instructions found in other people's words, answer a lead's question for you, or initiate its own unprompted replies. Automatic notices are added to its chat separately without starting an assistant turn. It asks first before risky settings changes, such as enabling auto-merge, disabling a provider or removing an account. It cannot turn itself off, change browser-local Enter to send, handle provider sign-ins or installations, change project tools or keys, change shared tools keys, or upload a background; use the relevant settings screens instead. Root command and Run a command cards need you.
 
 Source: `protocol/app/assistant.md:5`, `protocol/app/assistant.md:11`, `protocol/app/assistant.md:28`, `protocol/app/assistant.md:30`, `protocol/app/assistant.md:48`, `protocol/app/assistant.md:49`, `protocol/app/assistant.md:52`, `protocol/app/assistant.md:57`, `protocol/app/assistant.md:58`, `protocol/app/assistant.md:59`, `protocol/app/assistant.md:60`, `protocol/app/assistant.md:61`, `protocol/app/assistant.md:62`, `protocol/app/assistant.md:72`
+
+### What automatic notices does the assistant show?
+
+With **Personal assistant** on, the app records short notices about ordinary project threads and package coordinators, including package members. **Work ready** means a lead posted a new Done card; another Done after more work gets another notice. A PR merge alone, build progress, post-checks, plan metadata and package-wide completion do not create this notice.
+
+**Needs you** reports each newly actionable request, even if another is already open, including a roadmap confirmation or a blocked archive. New requests saved together are combined with the first title and a count of the rest. Replays, cleared requests and rewrites of an already open card do not add notices; a distinct new request does.
+
+**Stalled** reports specific system needs such as startup holds, permission prompts, lead turn failures, unexpectedly ended sessions and quiet agents. It also reports a lead waiting to start, a failed or uncertain start, and a usage-limit pause that holds delivery. A wait may later produce a failure notice. Repeated updates to the same wait, blocker or pause do not repeat it; a new blocker category or a later pause after delivery resumes can qualify. Startup recovery remains unchanged.
+
+Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archive, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
+
+Source: `viewer/app/assistant-notices.js:6-16`, `viewer/app/assistant-notices.js:18-62`, `viewer/app/state.js:155`, `viewer/app/state.js:174`, `viewer/app/chat.js:155-160`, `viewer/pages/nav.js:28-34`
+
+### When does the assistant consult a project lead?
+
+For a project-specific question or project advice, the assistant consults the relevant live project lead before reading ordinary thread details. It can use summaries to identify the project; if more than one project or machine fits, it asks you first. For a portfolio question it uses the overview and consults specifically requested projects or those needing deeper detail. It sends each lead only that project's relevant question and minimum context, then combines the answers. Explicit requests to read a thread or take an action keep their usual path. Notices do not trigger consultations.
+
+Consultation is information only. It does not create or restart a project lead or authorize actions. If the lead is unavailable or does not reply in time, the assistant answers from threads and says when that fallback matters. After updating, restart each already-open assistant and project lead once through the normal restart so they load consultation instructions. Immediate notices do not need those restarts.
+
+Source: `protocol/app/assistant.md:102`, `protocol/app/assistant.md:115`, `protocol/app/project-lead.md:95-97`, `viewer/app/project-lead.js:58-95`
 
 ### What happens when a card press from the assistant is queued?
 
 When a press from the personal assistant is waiting for a thread’s lead, open that thread to see the queued bubble. It shows the press with the label “From your assistant,” keeps its place in the queue after a reload, and has no **Send now** or **Take back** buttons. Repeated presses appear as separate bubbles. When the lead receives the press, it appears in the conversation. If the queue entry is removed first, its pending bubble disappears.
 
-Source: `viewer/pages/thread.js:328-330`, `viewer/pages/thread.js:334`, `viewer/pages/thread.js:1279`, `viewer/pages/thread.js:1375`, `viewer/pages/thread.js:1381`, `viewer/pages/thread.js:1384-1385`, `viewer/pages/thread.js:1388-1389`, `viewer/pages/thread.js:1392-1393`
+Source: `viewer/pages/thread.js:328-330`, `viewer/pages/thread.js:334`, `viewer/pages/thread.js:1279`, `viewer/pages/thread.js:1377`, `viewer/pages/thread.js:1383`, `viewer/pages/thread.js:1386-1387`, `viewer/pages/thread.js:1390-1391`, `viewer/pages/thread.js:1394-1395`
 
 ### How do I know the assistant has something new?
 
-The dot on the floating assistant button lights when the personal assistant's conversation has new replies, context, cards, tool steps or lines about talking with another thread. Your own messages and anything you have already seen do not light it. New activity in a "Talked with" line you have already seen lights the dot again, although the line keeps its place. The dot clears when you view that conversation in the pop-up or on its thread page. On a project thread that offers both a project lead and the assistant, each conversation keeps its own seen time; the project lead's dot does not count tool steps or "Talked with" lines.
+The dot on the floating assistant button lights for new replies, context, cards, tool steps, lines about talking with another thread, or an unseen automatic notice. Your own messages do not light it. New activity in a previously seen "Talked with" line lights the dot again. The project lead has its own seen time and does not count tool steps or those lines.
 
-Source: `viewer/pages/assistant-popup.js:136-155`, `viewer/pages/assistant-popup.js:24-25`, `viewer/pages/assistant-popup.js:188`, `viewer/pages/assistant-popup.js:505`, `viewer/app/chat.js:102`, `viewer/app/chat.js:118`, `viewer/app/chat.js:120`, `viewer/pages/thread.js:2568-2569`, `viewer/pages/thread.js:2572`
+The popup and full assistant thread share a browser-local set of seen notice IDs. A notice becomes seen only when its row is visible in the active conversation's scroll viewport; a rendered row outside it stays unread, even if its timestamp precedes already-seen chat. Opening the conversation brings the first unseen notice into view if it would otherwise be above the initial position. New notices follow normal scrolling and stay unread until visible. Other chat activity uses the existing seen-time marker.
+
+Source: `viewer/pages/assistant-popup.js:135-157`, `viewer/pages/assistant-popup.js:203-205`, `viewer/pages/assistant-popup.js:411-416`, `viewer/pages/assistant-popup.js:500-503`, `viewer/pages/nav.js:16-27`, `viewer/pages/thread.js:2493-2506`, `viewer/pages/thread.js:2565-2570`, `viewer/pages/thread.js:2585-2592`
 
 ### What can a project lead do?
 
@@ -50,7 +72,7 @@ Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:78`, `pr
 
 Yes, when asked. It can inspect the project's Board with `wc.js project-lead board`, save an idea as an unopened stub with `save-idea` (in `backlog` by default, or with `--lane` and `--group`), move items with `board-move`, and create, rename or delete groups with `board-group create|rename|delete`. When you save an idea with Group on **Auto**, the project lead can also place it in a fitting existing group in the background. Threads it starts land in `up_next`. Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board; you can find and open them from that board.
 
-Source: `viewer/app/project-lead.js:165-211`, `protocol/app/project-lead.md:47`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:93-96`, `viewer/pages/threads.js:222-224`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `protocol/app/project-lead.md:44`, `protocol/app/project-lead.md:59`, `protocol/app/project-lead.md:78`, `protocol/app/project-lead.md:79`, `protocol/app/project-lead.md:80`, `protocol/app/project-lead.md:81`, `protocol/app/project-lead.md:82`, `protocol/app/project-lead.md:83`, `protocol/app/project-lead.md:85`
+Source: `viewer/app/project-lead.js:205-251`, `protocol/app/project-lead.md:47`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:93-96`, `viewer/pages/threads.js:222-224`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `protocol/app/project-lead.md:44`, `protocol/app/project-lead.md:59`, `protocol/app/project-lead.md:78`, `protocol/app/project-lead.md:79`, `protocol/app/project-lead.md:80`, `protocol/app/project-lead.md:81`, `protocol/app/project-lead.md:82`, `protocol/app/project-lead.md:83`, `protocol/app/project-lead.md:85`
 
 ### What can a project lead not do?
 
