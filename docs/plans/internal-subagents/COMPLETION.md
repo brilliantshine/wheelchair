@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: GPT gpt-6.2-sol
     checks: GPT and carried Claude implementation
+  - round: 2
+    lane: GPT gpt-6.2-sol
+    checks: GPT and carried Claude implementation
 ---
 
 # Completion Report — Internal subagents on Agents
@@ -17,10 +20,10 @@ verified-by:
 | S1. Claude native lifecycle | This run | `connectors/claude/machine.js:75`, `connectors/claude/machine.js:107`, `machine/service.js:2123` | Actual authenticated hook bridge replay from the Claude configuration in `machine/test/internal-agents.test.js`, using synthetic evidence. |
 | S1. Codex bound child rollouts | This run | `connectors/codex/machine.js:105` | Sanitized named metadata and lifecycle fixtures, machine poll replay with overlapping children, sibling isolation, late completion, restart and symlink tests. |
 | S1. Kimi bound compatible sibling wires | This run | `connectors/kimi/machine.js:108`, `connectors/kimi/machine.js:121` | Sanitized turn-zero fixture and actual Kimi main-wire binding inside the machine test, with peer and anchor cases. |
-| S1. Bounded discovery and polling | This run | `machine/lib/internal-agent-files.js:29`, `machine/lib/internal-agent-files.js:81`, `machine/lib/internal-agent-files.js:166`, `machine/service.js:1398` | Machine tests for bounded chunks, partial rows, persisted cursors and parent turn independence. Connector contract and name guard. |
+| S1. Bounded discovery and polling | This run | `machine/lib/internal-agent-files.js:29`, `machine/lib/internal-agent-files.js:81`, `machine/lib/internal-agent-files.js:168`, `machine/service.js:1398` | Machine tests for bounded chunks, partial rows, persisted cursors and parent turn independence. Connector contract and name guard. |
 | S2. Durable hub lifecycle, source ordering and tracking loss | This run | `machine/service.js:1417`, `machine/service.js:2182`, `viewer/app/sessions.js:797`, `viewer/app/sessions.js:1159`, `viewer/app/internal-agents.js:56` | Hub tests for authenticated concurrent deliveries, repeats, time order, late terminal evidence, and recovered versus unavailable machine listings. |
-| S2. Retention, ownership and API privacy | This run | `viewer/app/internal-agents.js:43`, `viewer/app/internal-agents.js:47`, `viewer/app/internal-agents.js:141`, `viewer/app/sessions.js:222`, `machine/service.js:152` | Focused hub caps, ownership and stripping checks, and the machine public session listing check. |
-| S3. Internal tiles, selection, details and count behavior | This run | `viewer/app/agents.js:106`, `viewer/pages/agents.js:59`, `viewer/pages/agents.js:70`, `viewer/pages/agents.js:86`, `viewer/pages/agents.js:186`, `viewer/pages/agents.js:202`, `viewer/pages/agents.js:216` | Chromium and Firefox Agents tests exercise selection across refresh, the three labels, counts, finished toggles, named managed decks and terminal actions. |
+| S2. Retention, ownership and API privacy | This run | `viewer/app/internal-agents.js:43`, `viewer/app/internal-agents.js:47`, `viewer/app/internal-agents.js:155`, `viewer/app/sessions.js:222`, `machine/service.js:152` | Focused hub caps, ownership and stripping checks, and the machine public session listing check. |
+| S3. Internal tiles, selection, details and count behavior | This run | `viewer/app/agents.js:106`, `viewer/pages/agents.js:59`, `viewer/pages/agents.js:70`, `viewer/pages/agents.js:86`, `viewer/pages/agents.js:186`, `viewer/pages/agents.js:202`, `viewer/pages/agents.js:217` | Chromium and Firefox Agents tests exercise selection across refresh, the three labels, counts, finished toggles, named managed decks and terminal actions. |
 | S3. Guide and API docs | This run | `docs/guide/agents-and-models.md:35`, `docs/guide/README.md:56`, `machine/API.md:127`, `viewer/app/API.md:197` | Read against the implemented projections and providers. Remapped existing guide source-line citations after integrating the feature. |
 | Desktop mockup, 1280 × 800 | This run | `artifacts/mockup-agents-desktop-v2.html` | Captured a working Internal selected with Fit and all three public states on screen. |
 | Phone mockup, 390 × 844 | This run | `artifacts/mockup-agents-phone-v2.html` | Captured the Agents list with all three states at the scroll position shown in the mockup. |
@@ -85,3 +88,9 @@ The local Codex and Kimi evidence was inspected structurally, with payload text 
 The first verifier reproduced five gaps and passed all Spec command groups. The hub now retains unknown Kimi child existence without replacing known lifecycle state, classifies delayed starts after parent exit as nonworking, and ignores stale labels. The Agents phone tile text is top-aligned and the desktop details use the approved paragraph spacing.
 
 The targeted machine and hub regressions passed all 15 tests. The focused browser checks passed all 16 tests in Chromium and Firefox. The measured desktop note starts at y=238 in both captures. On the phone, the Explore tile and its role differ from the approved top positions by one pixel. The updated captures use the two mockup leads and four managed sessions for the navigation count.
+
+### Remediation 2
+
+Verification closed the first five gaps and reproduced three additional cases. A pending Claude stop now determines the child's retained state before trimming. This keeps the newest completion when its delayed start arrives after a confirmed parent stop. Finished managed decks sort Internal and managed children by their respective observation and creation times. The phone tree uses the approved role inset for the managed tiles beside Internal children.
+
+The authenticated stop-before-start reproduction now returns the delayed child as Finished with a maximum of 30 nonworking children. The targeted hub run passed all 32 tests, and the focused Chromium and Firefox runs passed all 16 cases. Both managed role labels begin 15 pixels below the phone tile top, matching the mockup.
