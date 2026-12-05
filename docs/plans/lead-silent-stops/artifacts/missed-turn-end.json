@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "title": "When Wheelchair can recover a missed Codex turn end",
+  "title": "When Wheelchair can recover a missed turn end",
   "source": "plan-proposal",
   "source_detail": "Lead silent stops plan, missed turn-end decision",
-  "explanation": "Follow [the recovery path](#recovery) to see when Wheelchair can release queued messages. The picture covers Codex turns that Wheelchair can link to a session record and leaves out lead reminders.",
+  "explanation": "Follow [the recovery path](#recovery) to see when Wheelchair can release queued messages. The picture covers Claude and Codex turns that Wheelchair can link to a session record and leaves out lead reminders.",
   "groups": [
     {
       "id": "recovery",
@@ -31,7 +31,7 @@
     },
     {
       "id": "match",
-      "label": "Does Codex confirm that this same turn finished?",
+      "label": "Does the session record confirm that this same turn finished?",
       "kind": "decision",
       "exclusive": true,
       "ref": null,
