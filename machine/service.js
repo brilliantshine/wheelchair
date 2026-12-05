@@ -155,7 +155,7 @@ function command(program, args, options = {}) {
   const result = spawnSync(program, args, { encoding: 'utf8', ...options });
   // Optional commands (notably systemd-run and tailscale) may be absent.  Their
   // callers select the documented fallback instead of crashing the service.
-  if (result.error) return { ok: false, status: result.status ?? 127, stdout: result.stdout || '', stderr: result.stderr || result.error.message };
+  if (result.error) return { ok: false, status: result.status ?? 127, stdout: result.stdout || '', stderr: result.stderr || result.error.message, error: result.error };
   return { ok: result.status === 0, status: result.status, stdout: result.stdout || '', stderr: result.stderr || '' };
 }
 // git refuses to commit when the machine has no user.name or user.email set ("empty ident
@@ -2320,13 +2320,25 @@ class MachineService {
     const statuses = Object.fromEntries(connectors.list().map(m => [m.cli, this.cliStatus(m.cli, defaults[m.cli])]));
     const accounts = Object.entries(adapters).map(([cli, adapter]) => ({ id: defaultAccount(cli), cli, ...defaults[cli] }));
     const root = path.join(os.homedir(), '.wheelchair', 'accounts');
-    let folders = []; try { folders = fs.readdirSync(root, { withFileTypes: true }); } catch {}
+    let folders = [];
+    let inventoryComplete = false;
+    const slots = [];
+    try {
+      folders = fs.readdirSync(root, { withFileTypes: true });
+      inventoryComplete = true;
+      for (const entry of folders) {
+        if (/^[a-z0-9][a-z0-9-]{0,39}$/.test(entry.name)) slots.push(entry.name);
+      }
+      slots.sort();
+    } catch (error) {
+      if (error?.code === 'ENOENT') inventoryComplete = true;
+    }
     for (const folder of folders.filter(e => e.isDirectory())) {
       try { const record = JSON.parse(fs.readFileSync(path.join(root, folder.name, 'wheelchair-account.json'), 'utf8')); if (record.id !== folder.name || !adapters[record.cli] || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(record.id)) continue; accounts.push({ id: record.id, cli: record.cli, ...adapters[record.cli].loginStatus(path.join(root, folder.name)) }); } catch {}
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, sessions: this.sessionList() };
+    return { version: this.version, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     const reason = adapters[session.cli]?.startupCheck?.(session);
@@ -2351,9 +2363,10 @@ class MachineService {
   cliStatus(cli, login = adapters[cli].loginStatus(null)) {
     if (connectors.manifest(cli).capabilities.versionCheck) return adapters[cli].versionStatus(this, login);
     const version = command('sh', ['-c', `command -v ${cli}`]);
-    if (!version.ok) return { installed: false, logged_in: false };
+    if (!version.ok) return { installed: false, logged_in: false, ...(!version.error ? { tool_observation: 'missing' } : {}) };
     const check = command(cli, ['--version']);
-    return { installed: true, logged_in: login.logged_in, version: check.stdout.trim() || check.stderr.trim() };
+    const out = check.stdout.trim() || check.stderr.trim();
+    return { installed: true, logged_in: login.logged_in, version: out, ...(check.ok && out ? { tool_observation: 'ready' } : {}) };
   }
   // Runs claude -p for the hub's style preview. Asynchronous on purpose: up to a minute of
   // waiting must not block the service's event loop. Never answers with a throw: the

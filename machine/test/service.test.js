@@ -2298,3 +2298,115 @@ test('verifier prompt renders scratch, comparison clone and isolated server guid
     assert.match(prompt, /--state-dir/);
   } finally { await env.close(); }
 });
+
+test('status reports explicit login_observation, tool_observation and account_inventory without seeding', async t => {
+  const root = await temp();
+  const home = path.join(root, 'home');
+  const bin = path.join(root, 'bin');
+  await fs.mkdir(home, { recursive: true });
+  await fs.mkdir(bin, { recursive: true });
+  const priorHome = process.env.HOME;
+  const priorPath = process.env.PATH;
+  const priorClaude = process.env.CLAUDE_CONFIG_DIR;
+  const priorCodex = process.env.CODEX_HOME;
+  const priorKimi = process.env.KIMI_CODE_HOME;
+  const priorPi = process.env.PI_CODING_AGENT_DIR;
+  process.env.HOME = home;
+  delete process.env.CLAUDE_CONFIG_DIR;
+  delete process.env.CODEX_HOME;
+  delete process.env.KIMI_CODE_HOME;
+  delete process.env.PI_CODING_AGENT_DIR;
+  const writeExe = async (name, body) => write(path.join(bin, name), `#!/bin/sh\n${body}\n`, 0o755);
+  await writeExe('sh', 'exec /bin/sh "$@"');
+  await writeExe('tmux', 'exit 1');
+  await writeExe('claude', 'if [ "$1" = "--version" ]; then echo "2.1.337 (Claude Code)"; exit 0; fi\nif [ "$1" = "auth" ]; then if [ -n "${TEST_CLAUDE_AUTH:-}" ]; then printf "%s\\n" "$TEST_CLAUDE_AUTH"; else echo \'{"loggedIn":true}\'; fi; exit "${TEST_CLAUDE_EXIT:-0}"; fi');
+  await writeExe('codex', 'if [ "$1" = "--version" ]; then if [ -n "${TEST_CODEX_EMPTY_VER:-}" ]; then exit 0; fi; if [ -n "${TEST_CODEX_BAD_VER:-}" ]; then echo fail >&2; exit 1; fi; echo "codex-cli 0.172.0"; exit 0; fi\nif [ "$1" = "login" ]; then if [ -n "${TEST_CODEX_STDERR:-}" ]; then printf "%s\\n" "$TEST_CODEX_STDERR" >&2; fi; exit "${TEST_CODEX_EXIT:-0}"; fi');
+  await writeExe('agy', 'if [ "$1" = "--version" ]; then echo "1.5.25"; exit 0; fi\nif [ "$1" = "models" ]; then if [ -n "${TEST_AGY_OUT:-}" ]; then printf "%s\\n" "$TEST_AGY_OUT" >&2; fi; exit "${TEST_AGY_EXIT:-0}"; fi');
+  process.env.PATH = bin;
+  const machine = new MachineService({ win: noWsl, stateDir: path.join(root, 'state') });
+  try {
+    // 1. Absent ~/.wheelchair/accounts root is complete with empty slots and never seeded by status.
+    let s = machine.status();
+    assert.deepEqual(s.account_inventory, { complete: true, slots: [] });
+    assert.equal(await fs.access(path.join(home, '.wheelchair', 'accounts')).then(() => true, () => false), false);
+    assert.equal(s.claude.tool_observation, 'ready');
+    assert.equal(s.codex.tool_observation, 'ready');
+    assert.equal(s.agy.tool_observation, 'ready');
+    assert.equal(s.kimi.tool_observation, 'missing');
+    assert.equal(s.pi.tool_observation, 'missing');
+    const byId = id => s.accounts.find(a => a.id === id);
+    assert.equal(byId('default-claude').login_observation, 'signed_in');
+    assert.equal(byId('default-gpt').login_observation, 'signed_in');
+    assert.equal(byId('default-gemini').login_observation, 'signed_in');
+    assert.equal(byId('default-kimi').login_observation, 'signed_out');
+    assert.equal(byId('default-openrouter').login_observation, 'signed_out');
+
+    // 2. Provider-specific sign-out formats (exit 1 with JSON loggedIn:false, stderr Not logged in, agy Please sign in).
+    process.env.TEST_CLAUDE_AUTH = '{"loggedIn":false}';
+    process.env.TEST_CLAUDE_EXIT = '1';
+    process.env.TEST_CODEX_STDERR = 'Not logged in';
+    process.env.TEST_CODEX_EXIT = '1';
+    process.env.TEST_AGY_OUT = 'Error: Please sign in to view available models.';
+    process.env.TEST_AGY_EXIT = '1';
+    s = machine.status();
+    assert.equal(byId('default-claude').logged_in, false);
+    assert.equal(byId('default-claude').login_observation, 'signed_out');
+    assert.equal(byId('default-gpt').logged_in, false);
+    assert.equal(byId('default-gpt').login_observation, 'signed_out');
+    assert.equal(byId('default-gemini').logged_in, false);
+    assert.equal(byId('default-gemini').login_observation, 'signed_out');
+
+    // 3. Malformed/failed/unrecognized probe and version outputs remain unknown (omitted).
+    process.env.TEST_CLAUDE_AUTH = 'not-json';
+    process.env.TEST_CLAUDE_EXIT = '1';
+    process.env.TEST_CODEX_STDERR = 'Error loading configuration: unexpected failure';
+    process.env.TEST_CODEX_EXIT = '1';
+    process.env.TEST_AGY_OUT = 'Network timeout';
+    process.env.TEST_AGY_EXIT = '1';
+    process.env.TEST_CODEX_BAD_VER = '1';
+    s = machine.status();
+    assert.equal('login_observation' in byId('default-claude'), false);
+    assert.equal('login_observation' in byId('default-gpt'), false);
+    assert.equal('login_observation' in byId('default-gemini'), false);
+    assert.equal('tool_observation' in s.codex, false);
+    delete process.env.TEST_CODEX_BAD_VER;
+    process.env.TEST_CODEX_EMPTY_VER = '1';
+    s = machine.status();
+    assert.equal('tool_observation' in s.codex, false);
+    delete process.env.TEST_CODEX_EMPTY_VER;
+
+    // 4. Valid seeded slot + unverified valid-name entries (missing marker, bad JSON, regular file) + invalid names.
+    const accountsRoot = path.join(home, '.wheelchair', 'accounts');
+    await write(path.join(accountsRoot, 'work', 'wheelchair-account.json'), JSON.stringify({ id: 'work', cli: 'codex' }));
+    await fs.mkdir(path.join(accountsRoot, 'unseeded-dir'), { recursive: true });
+    await write(path.join(accountsRoot, 'bad-marker', 'wheelchair-account.json'), '{not-json');
+    await write(path.join(accountsRoot, 'file-slot'), 'blocking-file');
+    await fs.mkdir(path.join(accountsRoot, 'INVALID_NAME'), { recursive: true });
+    s = machine.status();
+    assert.deepEqual(s.account_inventory, { complete: true, slots: ['bad-marker', 'file-slot', 'unseeded-dir', 'work'] });
+    assert.ok(s.accounts.some(a => a.id === 'work' && a.cli === 'codex'));
+    assert.equal(s.accounts.some(a => ['bad-marker', 'file-slot', 'unseeded-dir', 'INVALID_NAME'].includes(a.id)), false);
+
+    // 5. Unreadable accounts root marks inventory incomplete.
+    if (process.getuid?.() !== 0) {
+      await fs.chmod(accountsRoot, 0o000);
+      s = machine.status();
+      assert.deepEqual(s.account_inventory, { complete: false, slots: [] });
+      await fs.chmod(accountsRoot, 0o755);
+    } else t.diagnostic('chmod unreadable accounts root check skipped as root');
+  } finally {
+    delete process.env.TEST_CLAUDE_AUTH;
+    delete process.env.TEST_CLAUDE_EXIT;
+    delete process.env.TEST_CODEX_STDERR;
+    delete process.env.TEST_CODEX_EXIT;
+    delete process.env.TEST_AGY_OUT;
+    delete process.env.TEST_AGY_EXIT;
+    delete process.env.TEST_CODEX_BAD_VER;
+    delete process.env.TEST_CODEX_EMPTY_VER;
+    process.env.HOME = priorHome;
+    process.env.PATH = priorPath;
+    for (const [k, v] of [['CLAUDE_CONFIG_DIR', priorClaude], ['CODEX_HOME', priorCodex], ['KIMI_CODE_HOME', priorKimi], ['PI_CODING_AGENT_DIR', priorPi]]) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+});

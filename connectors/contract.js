@@ -54,7 +54,10 @@ function validateManifest(m) {
   check('shortName',str,false);
   if (m.capabilities.aside) check('asideParentField',str); else if ('asideParentField' in m) throw new Error(`${m.cli}: asideParentField`);
   for (const field of ['asideRequiresFullAccess', 'asideSeedContext']) { if (field in m && (!m.capabilities.aside || !bool(m[field]))) throw new Error(`${m.cli}: ${field}`); }
+  check('login', obj, false);
   check('login.killTarget',v=>['pane','session','name'].includes(v),false);
+  check('login.isolatedNamedCredentials', bool, false);
+  if (m.singleAccount && m.login?.isolatedNamedCredentials) throw new Error(`${m.cli}: login.isolatedNamedCredentials`);
   check('install.lookup',v=>['path','absolute','fallback'].includes(v));
   if (m.install.lookup === 'fallback') check('install.fallbackPath', v => str(v) && v.length > 0);
   check('install.versionArgs',v=>v===null||(arr(v)&&v.every(str)),false);

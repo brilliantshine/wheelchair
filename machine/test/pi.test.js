@@ -187,3 +187,62 @@ test('Pi warns that project tools, including Windows-side ones, are not loaded',
   assert.equal(pi.command({ role: 'reviewer' }, session, root, { stateDir: root, promptPath: '/prompt', tools: false, mcp }).warnings, undefined);
   assert.equal(pi.command({ role: 'worker' }, session, root, { stateDir: root, promptPath: '/prompt', tools: true, mcp: { names: [] } }).warnings, undefined);
 });
+
+test('Pi login_observation and tool_observation distinguish signed_in, signed_out, ready, outdated, missing and unknown', async t => {
+  const missingDir = path.join(makeTempSync('pi-missing-'), 'absent');
+  assert.equal(pi.loginStatus(missingDir).login_observation, 'signed_out');
+  const emptyAuthDir = makeTempSync('pi-empty-auth-');
+  fs.writeFileSync(path.join(emptyAuthDir, 'auth.json'), '{}');
+  assert.equal(pi.loginStatus(emptyAuthDir).login_observation, 'signed_out');
+  const validAuthDir = makeTempSync('pi-valid-auth-');
+  fs.writeFileSync(path.join(validAuthDir, 'auth.json'), JSON.stringify({ openrouter: { key: 'sk-or-v1-0000synthetic0000' } }));
+  assert.equal(pi.loginStatus(validAuthDir).login_observation, 'signed_in');
+  const badJsonDir = makeTempSync('pi-bad-json-');
+  fs.writeFileSync(path.join(badJsonDir, 'auth.json'), '{bad');
+  assert.equal('login_observation' in pi.loginStatus(badJsonDir), false);
+  fs.writeFileSync(path.join(badJsonDir, 'auth.json'), 'null');
+  assert.equal('login_observation' in pi.loginStatus(badJsonDir), false);
+
+  const bin = makeTempSync('pi-obs-bin-'), file = path.join(bin, 'pi'), old = process.env.PATH;
+  try {
+    process.env.PATH = `${bin}:/usr/bin:/bin`;
+    const machine = Object.create(MachineService.prototype);
+    assert.deepEqual(machine.cliStatus('pi', { logged_in: false }), { installed: false, logged_in: false, tool_observation: 'missing' });
+
+    fs.writeFileSync(file, '#!/bin/sh\necho 1.5.1\n', { mode: 0o755 });
+    const pending = machine.cliStatus('pi', { logged_in: true });
+    assert.equal(pending.installed, true);
+    assert.equal('tool_observation' in pending, false);
+    await machine.checkVersion('pi');
+    const outdated = machine.cliStatus('pi', { logged_in: true });
+    assert.equal(outdated.tool_observation, 'outdated');
+    assert.equal(outdated.logged_in, false);
+
+    fs.writeFileSync(file, '#!/bin/sh\necho 1.5.2\n', { mode: 0o755 });
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 2000));
+    await machine.checkVersion('pi');
+    assert.equal(machine.cliStatus('pi', { logged_in: true }).tool_observation, 'ready');
+
+    fs.writeFileSync(file, '#!/bin/sh\necho 1.6.0\n', { mode: 0o755 });
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 4000));
+    await machine.checkVersion('pi');
+    const newer = machine.cliStatus('pi', { logged_in: true });
+    assert.equal(newer.tool_observation, 'ready');
+    assert.match(newer.warning, /1\.6\.0/);
+
+    fs.writeFileSync(file, '#!/bin/sh\necho 1.5.2\nexit 1\n', { mode: 0o755 });
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 6000));
+    await machine.checkVersion('pi');
+    const failed = machine.cliStatus('pi', { logged_in: true });
+    assert.equal(failed.installed, true);
+    assert.equal('tool_observation' in failed, false);
+
+    fs.writeFileSync(file, '#!/bin/sh\necho bad-version\n', { mode: 0o755 });
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 8000));
+    await machine.checkVersion('pi');
+    const malformed = machine.cliStatus('pi', { logged_in: true });
+    assert.equal(malformed.installed, true);
+    assert.equal('tool_observation' in malformed, false);
+  } finally { process.env.PATH = old; }
+  void t;
+});

@@ -51,13 +51,19 @@ function readConfig(dir) {
   return result;
 }
 function loginStatus(dir) {
-  const isFile = p => { try { return fs.statSync(p).isFile(); } catch { return false; } };
-  const config = readConfig(dir), credentials = path.join(home(dir), 'credentials'); let authenticated = false;
-  if (config.problem) { try { authenticated = fs.readdirSync(credentials).some(f => f.endsWith('.json') && isFile(path.join(credentials, f))); } catch {} }
-  else if (/^oauth\/[A-Za-z0-9._-]+$/.test(config.key || '')) authenticated = isFile(path.join(credentials, `${config.key.slice(6)}.json`));
+  const statFile = p => { try { return { ok: true, isFile: fs.statSync(p).isFile() }; } catch (e) { return { ok: e.code === 'ENOENT' || e.code === 'ENOTDIR', isFile: false }; } };
+  const config = readConfig(dir), credentials = path.join(home(dir), 'credentials'); let authenticated = false, conclusive = !config.problem;
+  if (config.problem) { try { authenticated = fs.readdirSync(credentials).some(f => f.endsWith('.json') && statFile(path.join(credentials, f)).isFile); } catch {} }
+  else if (/^oauth\/[A-Za-z0-9._-]+$/.test(config.key || '')) {
+    const checked = statFile(path.join(credentials, `${config.key.slice(6)}.json`));
+    authenticated = checked.isFile;
+    if (!checked.ok) conclusive = false;
+  }
   if (config.problem) return { logged_in: false, authenticated, problem: config.problem };
   let global = false; try { global = new URL(config.oauth_host).hostname === 'auth.kimi.ai'; } catch {}
-  return { logged_in: authenticated && global, authenticated, ...(authenticated && !global ? { problem: "signed in to Kimi's China region; log in again" } : {}) };
+  const logged_in = authenticated && global;
+  const login_observation = logged_in ? 'signed_in' : (!authenticated && conclusive ? 'signed_out' : undefined);
+  return { logged_in, authenticated, ...(login_observation ? { login_observation } : {}), ...(authenticated && !global ? { problem: "signed in to Kimi's China region; log in again" } : {}) };
 }
 const USAGE_URL = 'https://api.kimi.ai/coding/v1/usages';
 async function usageProbe(dir, { timeout = 10000, url = USAGE_URL } = {}) {
@@ -249,7 +255,7 @@ module.exports = {
   shellToolsOnly() { return true; },
   keyedToolsByMachine() { return true; },
   checkVersion: (service, executable) => module.exports.checkKimiVersion.call(service, executable),
-  versionStatus(service, login) { const executable = resolveCli(); if (!executable) return { installed: false, logged_in: false }; let mtime; try { mtime = fs.statSync(executable).mtimeMs; } catch { return { installed: false, logged_in: false }; } service.checkVersion('kimi'); return module.exports.kimiVersionStatus(service.kimiVersions.get(JSON.stringify([executable, mtime])), login); },
+  versionStatus(service, login) { const executable = resolveCli(); if (!executable) return { installed: false, logged_in: false, tool_observation: 'missing' }; let mtime; try { mtime = fs.statSync(executable).mtimeMs; } catch (error) { return { installed: false, logged_in: false, ...(error?.code === 'ENOENT' ? { tool_observation: 'missing' } : {}) }; } service.checkVersion('kimi'); return module.exports.kimiVersionStatus(service.kimiVersions.get(JSON.stringify([executable, mtime])), login); },
   launchPath: service => module.exports.kimiLaunchPath.call(service),
   launchContext: async service => ({ kimiExecutable: (await service.launchPath('kimi')).executable }),
   checkKimiVersion(executable = resolveCli()) {
@@ -285,7 +291,8 @@ module.exports = {
     const firstLine = output.split(/\r?\n/, 1)[0].replace(/^(?:kimi-code|kimi code|kimi)(?:\s+|,\s*)/i, '').replace(/^version\s+/i, '');
     const match = (firstLine.split(/\s+/)[0] || '').match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
     const valid = !entry.failed && match && (Number(match[1]) > 2 || Number(match[1]) === 2 && (Number(match[2]) > 6 || Number(match[2]) === 6 && (Number(match[3]) > 3 || Number(match[3]) === 3 && !match[4])));
-    return { installed: true, logged_in: !!valid && login.logged_in, version: output, ...(!valid ? { problem: `Kimi Code 2.6.3 or newer is needed (found ${output})` } : {}) };
+    const tool_observation = !entry.failed && match ? (valid ? 'ready' : 'outdated') : undefined;
+    return { installed: true, logged_in: !!valid && login.logged_in, version: output, ...(tool_observation ? { tool_observation } : {}), ...(!valid ? { problem: `Kimi Code 2.6.3 or newer is needed (found ${output})` } : {}) };
   },
   validTranscript: (session, stat, offset) => stat.dev === session.kimi_log_id?.dev && stat.ino === session.kimi_log_id?.ino && stat.size >= offset && !session.end_reason,
   turnPoller: poller.turnPoller, bindTranscript: poller.kimiBinding, spoolWaiting: poller.kimiSpoolWaiting,

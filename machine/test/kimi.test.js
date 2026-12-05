@@ -15,7 +15,7 @@ function fixture() {
   fs.writeFileSync(path.join(dir, 'config.toml'), `default_model = "kimi-code/k3"\n[services.search.oauth]\nkey = "oauth/wrong"\n[providers."managed:kimi-code".oauth]\noauth_host = "https://auth.kimi.ai"\nkey = "oauth/dummy"\n[models."kimi-code/k3"]\nsupport_efforts = [ "low", "high", "max" ]\n[models."kimi-code/light"]\nmodel = "light"\n`); return dir;
 }
 test('Kimi config, authentication, region, and effort', () => {
-  const dir = fixture(); assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true });
+  const dir = fixture(); assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true, login_observation: 'signed_in' });
   assert.equal(kimi.command({}, { effort: 'medium' }, '', { accountDir: dir }).env, undefined);
   assert.equal(kimi.command({ model: 'kimi-code/light' }, { effort: 'max' }, '', { accountDir: dir }).env, undefined);
   const file = path.join(dir, 'config.toml'); fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('auth.kimi.ai', 'auth.kimi.com'));
@@ -23,14 +23,14 @@ test('Kimi config, authentication, region, and effort', () => {
   fs.appendFileSync(file, '\nvalue = """\n[providers."managed:kimi-code".oauth]\n"""\n');
   assert.equal(kimi.loginStatus(dir).authenticated, true); assert.match(kimi.loginStatus(dir).problem, /multi-line/);
   fs.unlinkSync(file); fs.mkdirSync(file); assert.match(kimi.loginStatus(dir).problem, /can't be read/);
-  assert.deepEqual(kimi.loginStatus(makeTempSync('kimi-empty-')), { logged_in: false, authenticated: false });
+  assert.deepEqual(kimi.loginStatus(makeTempSync('kimi-empty-')), { logged_in: false, authenticated: false, login_observation: 'signed_out' });
 });
 test('Kimi authentication requires regular credential files', () => {
   const dir = fixture(), credential = path.join(dir, 'credentials', 'dummy.json');
   fs.unlinkSync(credential); fs.mkdirSync(credential);
-  assert.deepEqual(kimi.loginStatus(dir), { logged_in: false, authenticated: false });
+  assert.deepEqual(kimi.loginStatus(dir), { logged_in: false, authenticated: false, login_observation: 'signed_out' });
   fs.rmdirSync(credential); fs.writeFileSync(credential, '{}');
-  assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true });
+  assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true, login_observation: 'signed_in' });
 
   const untrusted = makeTempSync('kimi-untrusted-');
   fs.mkdirSync(path.join(untrusted, 'credentials', 'x.json'), { recursive: true });
@@ -83,21 +83,21 @@ test('config reader skips multiline arrays before the managed oauth table', () =
   const dir = fixture(), file = path.join(dir, 'config.toml');
   fs.writeFileSync(file, `default_model = "kimi-code/k3"\n[models."kimi-code/k3"]\nsupport_efforts = [\n  "low",\n  [x],\n  "max",\n]\n[providers."managed:kimi-code".oauth]\nkey = "oauth/dummy"\noauth_host = "https://auth.kimi.ai"\n`);
   assert.deepEqual(kimi.readConfig(dir), { default_model: 'kimi-code/k3', key: 'oauth/dummy', oauth_host: 'https://auth.kimi.ai' });
-  assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true });
+  assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true, login_observation: 'signed_in' });
 });
 
 test('config reader tracks nested brackets outside quoted strings and comments', () => {
   const dir = fixture(), file = path.join(dir, 'config.toml');
   fs.writeFileSync(file, `default_model = "kimi-code/k3"\nignored = [\n  "]",\n  [\n    [1, 2],\n    [3],\n  ],\n] # ] in comment\n[providers."managed:kimi-code".oauth]\noauth_host = "https://auth.kimi.ai"\nkey = "oauth/dummy"\n`);
   assert.deepEqual(kimi.readConfig(dir), { default_model: 'kimi-code/k3', key: 'oauth/dummy', oauth_host: 'https://auth.kimi.ai' });
-  assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true });
+  assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true, login_observation: 'signed_in' });
 });
 
 test('config reader treats single-quoted literal strings like quoted text', () => {
   const dir = fixture(), file = path.join(dir, 'config.toml');
   fs.writeFileSync(file, `default_model = "kimi-code/k3"\nignored = [\n  'a]b',\n  'c#d',\n  '[e]',\n]\nnote = 'x # y' # comment\n[providers."managed:kimi-code".oauth]\nkey = "oauth/dummy" # note\noauth_host = "https://auth.kimi.ai"\n`);
   assert.deepEqual(kimi.readConfig(dir), { default_model: 'kimi-code/k3', key: 'oauth/dummy', oauth_host: 'https://auth.kimi.ai' });
-  assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true });
+  assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true, login_observation: 'signed_in' });
 });
 
 test('China or absent oauth host prevents eligibility despite authentication', () => {
@@ -513,7 +513,7 @@ test('config comments preserve hashes and escapes inside quoted values', () => {
     assert.deepEqual(kimi.readConfig(dir), { default_model: 'kimi-code/k3', oauth_host: 'https://auth.kimi.ai/#device', key: 'oauth/dummy' });
   } finally { JSON.parse = parse; }
   assert.deepEqual(arrays, [['a#b', 'c']]);
-  assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true });
+  assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true, login_observation: 'signed_in' });
   fs.writeFileSync(file, '[providers."managed:kimi-code".oauth]\nkey = "oauth/x" # note\noauth_host = "https://auth.kimi.ai/\\\"#device" # comment\n');
   assert.deepEqual(kimi.readConfig(dir), { key: 'oauth/x', oauth_host: 'https://auth.kimi.ai/"#device' });
 });
@@ -545,4 +545,53 @@ test('usage probe reads without changing Kimi files', async () => {
     credentials(Date.now() / 1000 - 1); const count = requests.length;
     await assert.rejects(probe(), /login key has expired/); assert.equal(requests.length, count);
   } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('Kimi tool_observation distinguishes missing, pending, ready, outdated, failed and malformed', async t => {
+  const dir = makeTempSync('kimi-obs-'), file = path.join(dir, 'kimi'), old = process.env.PATH, oldHome = process.env.HOME;
+  try {
+    process.env.HOME = dir;
+    process.env.PATH = `${dir}:/usr/bin:/bin`;
+    const machine = Object.create(MachineService.prototype);
+    assert.deepEqual(machine.cliStatus('kimi', { logged_in: false }), { installed: false, logged_in: false, tool_observation: 'missing' });
+
+    fs.writeFileSync(file, '#!/bin/sh\necho 2.6.2\n', { mode: 0o755 });
+    const pending = machine.cliStatus('kimi', { logged_in: true });
+    assert.equal(pending.installed, true);
+    assert.equal('tool_observation' in pending, false);
+    await machine.checkVersion('kimi');
+    const outdated = machine.cliStatus('kimi', { logged_in: true });
+    assert.equal(outdated.tool_observation, 'outdated');
+    assert.equal(outdated.logged_in, false);
+
+    fs.writeFileSync(file, '#!/bin/sh\necho 2.6.3\n', { mode: 0o755 });
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 2000));
+    await machine.checkVersion('kimi');
+    const ready = machine.cliStatus('kimi', { logged_in: true });
+    assert.equal(ready.tool_observation, 'ready');
+    assert.equal(ready.logged_in, true);
+
+    fs.writeFileSync(file, '#!/bin/sh\necho 2.6.3\nexit 1\n', { mode: 0o755 });
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 4000));
+    await machine.checkVersion('kimi');
+    const failed = machine.cliStatus('kimi', { logged_in: true });
+    assert.equal(failed.installed, true);
+    assert.equal('tool_observation' in failed, false);
+
+    fs.writeFileSync(file, '#!/bin/sh\necho "not a version"\n', { mode: 0o755 });
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 6000));
+    await machine.checkVersion('kimi');
+    const malformed = machine.cliStatus('kimi', { logged_in: true });
+    assert.equal(malformed.installed, true);
+    assert.equal('tool_observation' in malformed, false);
+  } finally { process.env.PATH = old; process.env.HOME = oldHome; }
+  const credDir = fixture(), credFile = path.join(credDir, 'credentials', 'dummy.json');
+  if (process.getuid?.() !== 0) {
+    fs.chmodSync(path.join(credDir, 'credentials'), 0);
+    const unreadable = kimi.loginStatus(credDir);
+    assert.equal(unreadable.logged_in, false);
+    assert.equal('login_observation' in unreadable, false);
+    fs.chmodSync(path.join(credDir, 'credentials'), 0o755);
+    assert.equal(fs.existsSync(credFile), true);
+  } else t.diagnostic('chmod unreadable credentials check skipped as root');
 });

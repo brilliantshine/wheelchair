@@ -344,6 +344,13 @@ module.exports = {
     return url ? { url, code: null, wantsCode: /paste the authorization code/i.test(pane) } : null;
   },
   loginDone(pane) { return pane.includes('? for shortcuts') && !pane.includes('Welcome to Antigravity CLI!') && !onboarding.some(s => pane.includes(s)); },
-  loginStatus() { return c.status('agy', ['models'], {}, out => !/Please sign in/i.test(out)); },
+  loginStatus() {
+    return c.status('agy', ['models'], {}, (out, r) => {
+      const combined = `${out || ''}\n${r.stderr || ''}`;
+      if (/Please sign in/i.test(combined)) return { logged_in: false, login_observation: 'signed_out' };
+      if (r.status === 0) return { logged_in: true, login_observation: 'signed_in' };
+      return { logged_in: false };
+    });
+  },
   seed() {},
 };

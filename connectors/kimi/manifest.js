@@ -1,7 +1,7 @@
 'use strict';
 module.exports = {
   "usage": { "probeWhileLive": true, "tryEveryMachine": true, "defaultProblem": true },
-  "login": { "killTarget": "session" },
+  "login": { "killTarget": "session", "isolatedNamedCredentials": true },
   "cli": "kimi",
   "provider": "kimi",
   "label": "Kimi Code",

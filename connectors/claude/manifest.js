@@ -1,6 +1,7 @@
 'use strict';
 module.exports = {
   "stylePreview": true,
+  "login": { "isolatedNamedCredentials": true },
   "cli": "claude",
   "provider": "claude",
   "label": "Claude",
