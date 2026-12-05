@@ -96,10 +96,9 @@ function addCard(thread, card, meta = {}) {
     if (old) old.replaced = true;
     thread.pinned.approval = record;
   }
-  if (card.kind === 'done' || card.kind === 'merged') delete thread.pinned.progress;
+  if (card.kind === 'done') delete thread.pinned.progress;
   if (card.kind === 'done' && Array.isArray(card.prs)) {
-    const states = thread.pr_states || {};
-    thread.pr_states = Object.fromEntries(card.prs.filter((pr) => states[pr.pr_url] === 'MERGED').map((pr) => [pr.pr_url, 'MERGED']));
+    thread.pr_states = {};
     if (card.head) thread.pr_states_head = card.head;
   }
   thread.cards.push(record);
@@ -133,7 +132,7 @@ async function artifactFallback(plan, name, ext) {
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }
 }
 
-async function acceptCard(hub, payload, doneHead, doneDeadline) {
+async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
   const result = await hub.updateThread(payload.thread_id, async (thread) => {
     const session = hub.session(thread, payload.session);
     if (special(thread)) {
@@ -362,10 +361,20 @@ async function acceptCard(hub, payload, doneHead, doneDeadline) {
       const normalized = value => JSON.stringify(fields.map(key => key === 'prs' && Array.isArray(value.prs) ? value.prs.map(({ repo, pr_url, head }) => [repo, pr_url, head]) : value[key] ?? null));
       if (latest && normalized(latest) === normalized(checked.card)) return { replay: { id: latest.id, kind: 'done', head: latest.head } };
     }
+    const completions = require('./completion-merges.js');
+    const previousCompletion = checked.card.kind === 'done' ? completions.canonical(thread) : null;
+    if (previousCompletion?.usable && !completions.isMerged(thread, previousCompletion) && !completions.evidence(thread, previousCompletion)?.anyMismatch) {
+      thread._completion_pending ||= [];
+      if (!thread._completion_pending.some(p => completions.sameSnapshot(p, previousCompletion))) thread._completion_pending.push(previousCompletion);
+      completions.record(thread, previousCompletion, observations || []);
+    }
+    if (checked.card.kind === 'done' && observations) for (const queued of [...completions.pending(thread)]) completions.record(thread, queued, observations);
     const stored = ['image', 'file'].includes(checked.card.kind) ? { ...checked.card, file: path.basename(checked.card.path) } : checked.card;
     const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, role: session.role, deliveryId: payload.delivery_id });
     if (crossThread) require('./peer-log.js').append(thread, { at: card.at, thread: crossThread, title: checked.peerTitle, session: card.to, direction: 'sent', text: card.text, ...(card.asks === true ? { question: card.id } : {}) });
     if (card.kind === 'done') {
+      const snapshot = completions.canonical(thread);
+      if (snapshot && observations) completions.record(thread, snapshot, observations);
       for (const needs of thread.cards) if (needs.kind === 'needs' && needs.auto_merge === true && !needs.answered && needs.auto_merge_head !== card.head) resolveCard(needs, 'app', 'Replaced by a newer version');
     }
     if (card.kind === 'sudo') thread.sudo_index[card.request_id] = card.id;

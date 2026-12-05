@@ -45,21 +45,7 @@ function doneBoundary(thread) {
   return null;
 }
 
-function isMerged(thread, boundary = doneBoundary(thread)) {
-  if (!boundary) return false;
-  const importAt = thread.imported?.at ? Date.parse(thread.imported.at) : 0;
-  const cutoff = Math.max(boundary.at, importAt);
-  const multi = boundary.prs && boundary.prs.length > 0;
-  const mergedCard = (thread.cards || []).some((c) => c.kind === 'merged' && !c.retracted_at && !c.replaced
-    && (Date.parse(c.created_at || c.at) || 0) >= cutoff
-    && (!boundary.pr_url || !c.pr_url || c.pr_url === boundary.pr_url)
-    && (!multi || !c.prs || boundary.prs.filter((pr) => typeof pr.pr_url === 'string' && pr.pr_url.trim())
-      .every((pr) => c.prs.some((p) => p.pr_url === pr.pr_url))));
-  if (mergedCard) return true;
-  if (multi) return Boolean((boundary.pr_url && thread.merge_noticed_url === boundary.pr_url && (Date.parse(thread.merge_noticed_at) || 0) >= boundary.at)
-    || (boundary.head && thread.pr_states_head === boundary.head && boundary.prs.every((pr) => thread.pr_states?.[pr.pr_url] === 'MERGED')));
-  return Boolean(boundary.pr_url && thread.merge_noticed_url === boundary.pr_url);
-}
+function isMerged(thread) { return require('./completion-merges.js').isMerged(thread); }
 
 function activeProgress(thread, boundary = doneBoundary(thread)) {
   const pinned = thread.pinned?.progress;
@@ -91,8 +77,8 @@ function resolveThreadStatus(thread, planStatus) {
   let key = null;
   let label = null;
   if (activePostVerify(thread)) { key = 'verifying'; label = 'Verifying'; }
-  else if (merged) { key = 'merged'; label = 'Merged'; }
   else if (boundary && pStage) ({ key, label } = pStage);
+  else if (merged) { key = 'merged'; label = 'Merged'; }
   else if (boundary) { key = 'done'; label = 'Done'; }
   else if (pStage?.key === 'verified') { key = 'verified'; label = 'Verified'; }
   else if (normalizedPlan === 'done') {

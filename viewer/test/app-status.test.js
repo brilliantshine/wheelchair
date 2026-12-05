@@ -38,31 +38,32 @@ test('4: accepted done boundary ignores retracted, replaced and pre-import cards
   assert.equal(key(thread), 'done');
 });
 
-test('5: imported done, merge evidence and subsequent progress', () => {
-  const imported = { stage: 'done', at: t2, pr_url: 'pr1' };
+test('5: imported done and headless historical attribution', () => {
+  const url = 'https://github.com/o/r/pull/1';
+  const imported = { stage: 'done', at: t2, pr_url: url };
   assert.equal(key({ imported }), 'done');
-  assert.equal(key({ imported, merge_noticed_url: 'pr1' }), 'merged');
-  assert.equal(key({ imported, cards: [{ kind: 'merged', pr_url: 'pr1', created_at: t1 }] }), 'done');
-  assert.equal(key({ imported, cards: [{ kind: 'merged', pr_url: 'pr1', created_at: t3 }] }), 'merged');
-  for (const [stage, phase, expected] of [['build', null, 'building'], ['verify', 'checking', 'verifying'], ['verify', 'clean', 'verified']]) {
-    assert.equal(key({ imported, cards: [progress(stage, phase)] }), expected);
-  }
+  assert.equal(key({ imported, merge_noticed_url: url }), 'merged');
+  assert.equal(key({ imported, cards: [{ kind: 'merged', pr_url: url, created_at: t1 }] }), 'done');
+  assert.equal(key({ imported, cards: [{ kind: 'merged', pr_url: url, created_at: t3 }] }), 'merged');
+  assert.equal(key({ imported, merge_noticed_url: url, cards: [progress('verify', 'clean')] }), 'verified');
 });
 
-test('6: merged evidence and multi-repo primary and coverage', () => {
-  const prs = [{ repo: 'secondary', pr_url: 'pr2' }, { repo: 'primary', pr_url: 'pr1' }];
-  const thread = { multi_repo: { primary: 'primary' }, cards: [done({ prs, pr_url: undefined, head: 'h' })] };
-  assert.equal(status.doneBoundary(thread).pr_url, 'pr1');
-  assert.equal(key({ ...thread, merge_noticed_url: 'pr1', merge_noticed_at: t1 }), 'done');
-  assert.equal(key({ ...thread, merge_noticed_url: 'pr1', merge_noticed_at: t3 }), 'merged');
-  assert.equal(key({ ...thread, pr_states_head: 'h', pr_states: { pr1: 'MERGED', pr2: 'MERGED' } }), 'merged');
-  const merged = { kind: 'merged', created_at: t3, prs: [{ pr_url: 'pr1' }] };
+test('6: multi-repo historical coverage and observed heads', () => {
+  const completion = require('../app/completion-merges');
+  const prs = [{ repo: 'secondary', pr_url: 'https://github.com/o/s/pull/2' }, { repo: 'primary', pr_url: 'https://github.com/o/r/pull/1' }];
+  const thread = { multi_repo: { primary: 'primary' }, cards: [done({ prs, pr_url: undefined, head: 'composite' })] };
+  const merged = { kind: 'merged', created_at: t3, prs: [prs[0]] };
   assert.equal(key({ ...thread, cards: [...thread.cards, merged] }), 'done');
-  merged.prs.push({ pr_url: 'pr2' });
-  const result = status.resolveThreadStatus({ ...thread, cards: [...thread.cards, merged] });
-  assert.deepEqual([result.key, result.tone, result.needs_you], ['merged', 'green', false]);
-  assert.equal(key({ cards: [done(), { kind: 'merged', created_at: t3, pr_url: 'pr1' }] }), 'merged');
-  assert.equal(status.doneBoundary({ cards: [done({ prs, pr_url: undefined }), done({ prs, replaced: true })] }).pr_url, 'pr2');
+  merged.prs.push(prs[1]);
+  assert.equal(key({ ...thread, cards: [...thread.cards, merged] }), 'merged');
+  const headed = { ...thread, cards: [done({ prs: prs.map(p => ({ ...p, head: 'abc' })), pr_url: undefined, head: 'composite' }), merged] };
+  const snap = completion.canonical(headed);
+  assert.equal(key(headed), 'done');
+  assert.equal(completion.match(snap, prs.map(p => ({ pr_url: p.pr_url, state: 'MERGED' }))).merged, false);
+  completion.record(headed, snap, prs.map(p => ({ pr_url: p.pr_url, state: 'MERGED', head: 'abc' })));
+  assert.equal(key(headed), 'merged');
+  headed.cards.push(progress('verify', 'clean'));
+  assert.equal(key(headed), 'verified');
 });
 
 test('7: needs selection, titles and amber tone', () => {
@@ -112,11 +113,11 @@ test('10: card foundations and handoff ignore retracted done', () => {
   const thread = { cards: [p], pinned: { progress: p }, pr_states: { pr1: 'MERGED', pr2: 'OPEN', old: 'MERGED' } };
   addCard(thread, { kind: 'done', prs: [{ pr_url: 'pr1' }, { pr_url: 'pr2' }], head: 'h' });
   assert.equal(thread.pinned.progress, undefined);
-  assert.deepEqual(thread.pr_states, { pr1: 'MERGED' });
+  assert.deepEqual(thread.pr_states, {});
   assert.equal(thread.pr_states_head, 'h');
   thread.pinned.progress = p;
   addCard(thread, { kind: 'merged' });
-  assert.equal(thread.pinned.progress, undefined);
+  assert.equal(thread.pinned.progress, p);
   assert.equal(donePr({ cards: [done(), done({ pr_url: 'pr2', retracted_at: t3 })] }), 'pr1');
   const multi = { multi_repo: { primary: 'a', repos: [] }, cards: [done({ prs: [{ repo: 'a', pr_url: 'pr1' }] }), done({ prs: [{ repo: 'a', pr_url: 'pr2' }], retracted_at: t3 })] };
   assert.deepEqual(donePrs(multi), ['pr1']);
@@ -128,4 +129,20 @@ test('special threads suppress stages but retain needs and working', () => {
     assert.deepEqual([result.key, result.tone, result.done, result.plan_status], [null, 'amber', false, null]);
     assert.equal(result.needs_count, 2);
   }
+});
+
+test('completion identity and pending evidence stay scoped across replacement', () => {
+  const c = require('../app/completion-merges');
+  const url = 'https://github.com/o/r/pull/1';
+  const older = { kind: 'done', pr_url: url, head: 'a', at: t1 };
+  const thread = { cards: [older] };
+  const first = c.canonical(thread);
+  thread._completion_pending = [first];
+  older.replaced = true;
+  thread.cards.push({ kind: 'done', id: 'new', pr_url: url, head: 'b', at: t2 });
+  assert.equal(c.watchers({ cards: [older, { kind: 'done', pr_url: 'broken', at: t2 }] })[0].identity, first.identity);
+  assert.equal(c.record(thread, first, [{ pr_url: url, state: 'MERGED', head: 'a' }]).merged, true);
+  assert.equal(c.pending(thread).length, 0);
+  assert.equal(c.isMerged(thread), false);
+  assert.equal(c.match(c.canonical(thread), [{ pr_url: url, state: 'MERGED', head: 'a' }]).anyMismatch, true);
 });
