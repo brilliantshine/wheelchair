@@ -54,15 +54,15 @@ Source: `protocol/app/project-lead.md:52`, `protocol/app/lead.md:27`, `viewer/pa
 
 ### What happens to my message while the project lead is not running?
 
-It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, the queue is delivered. You can **Take back** a message you typed while it waits, but not a queued message from a project lead or the assistant.
+It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages. **Take back** is available for messages you typed while they are still waiting.
 
-Source: `viewer/pages/thread.js:1360`, `viewer/pages/thread.js:1374`, `viewer/pages/thread.js:2539`, `viewer/pages/thread.js:1369`, `viewer/pages/assistant-popup.js:244`, `viewer/app/sessions.js:691-692`
+Source: `viewer/pages/thread.js:1360`, `viewer/pages/thread.js:1374`, `viewer/pages/thread.js:2539`, `viewer/pages/thread.js:1369`, `viewer/pages/assistant-popup.js:232-244`, `viewer/pages/assistant-popup.js:482`, `viewer/app/sessions.js:691-692`
 
 ### What happens if a project lead stops unexpectedly?
 
-When wheelchair confirms that a project lead ended on its own and you have a message still waiting, it tries once to start a replacement and hands the queue to it. It does not retry if the replacement also stops with only messages it already tried, but a message you send later can trigger another attempt. It does nothing if you stopped the lead, turned **Project leads** off, the machine is merely unreachable, only a background grouping wake is waiting, or no message from you is queued. A start waiting for a free slot is treated as pending, not as a failure. Sending a message or **Restart** still works.
+When wheelchair confirms that a project lead ended on its own and you have a message still waiting, it tries once to start a replacement and hands the queue to it. It does not retry if the replacement also stops with only messages it already tried, but a message you send later can trigger another attempt. It does nothing if you stopped the lead, turned **Project leads** off, the machine is merely unreachable, only a background grouping wake is waiting, or no message from you is queued. A start waiting for a free slot stays pending. Sending a message or **Restart** still works.
 
-Source: `viewer/app/sessions.js:1178`, `viewer/app/project-lead.js:204-215`, `viewer/app/project-lead.js:218-232`
+Source: `viewer/app/sessions.js:1178`, `viewer/app/project-lead.js:204-215`, `viewer/app/project-lead.js:218-239`, `viewer/app/threads.js:340-355`
 
 ### Where do I see a failed start, and how do I restart?
 
