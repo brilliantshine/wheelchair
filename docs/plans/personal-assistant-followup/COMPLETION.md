@@ -2,7 +2,10 @@
 slug: personal-assistant-followup
 date: 2026-12-04
 implemented-by: "Standard Gemini / gemini-4-hydrogen (T1, T4), Standard Claude / claude-sonnet-5-5 (T2, T3, T5)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: "Claude / claude-opus-5-5"
+    checks: "Gemini T1/T4 and Claude T2/T3/T5"
 ---
 
 # Completion Report — Personal assistant fixes
@@ -86,3 +89,34 @@ $ npm --prefix viewer run test:browser -- app-assistant.spec.js app-assistant-ph
 ```
 
 The one browser failure matches the reproduced baseline failure above. The guide check found 149 citations to changed source files in bounds and resolved all nine index links to the assistant guide.
+
+
+## Full verification
+
+Claude / claude-opus-5-5 passed verification on `52902cd6132608df783ac879d767e0bcd5002baa`. The requested Gemini verifier fell back to the same Claude lane, so the duplicate session was stopped. The verifier reran the Spec, reproduced the Chromium S4 assertion at `13e338e36c82cd0005c24c3dcf784d66d41d3d9f`, and compared the six phone and desktop screens to the original mockups.
+
+The verifier measured a 58 px empty composer at both reference sizes, 44 px phone text and send controls, 820 px desktop wrapper and 772 px content with a 14 px gap, and a 129 px closed button at both sizes. With the collapsed-list preference set, the assistant’s desktop list stayed visible and the saved preference still applied on the other threads. The pinned assistant row showed its blue dot beside the amber badge at both sizes.
+
+```text
+commit 52902cd6132608df783ac879d767e0bcd5002baa
+suite viewer-browser exit 1 seconds 891
+suite viewer-node exit 1 seconds 201
+suite machine exit 0 seconds 209
+suite test-support exit 0 seconds 40
+suite sensitivity exit 0 seconds 5
+suite codex exit 0 seconds 23
+suite install exit 0 seconds 66
+suite sudo-helper exit 0 seconds 10
+```
+
+Failures reproduced on comparison commit `13e338e36c82cd0005c24c3dcf784d66d41d3d9f`:
+
+| Full-run check | Same error on the comparison commit |
+|---|---|
+| `viewer/test/app-snapshot.test.js`, list matches the captured response without rereading unchanged files | Deep-equality mismatch. The response adds `board_lane: 'active'` and `show_in_threads: true` to the captured fixture's records. |
+| Chromium `app-asides.spec.js`, archiving makes all aside controls read-only and hides creation controls | Test timeout at 30000 ms followed by `page.unrouteAll: Target page, context or browser has been closed`. |
+| Chromium `app-hidden-tabs.spec.js`, an aside poll pauses while hidden, and a closed aside is not polled on show | The sidebar's `.group-toggle` intercepts the requested aside button click until the 30000 ms timeout. |
+| Chromium `app-threads.spec.js`, S4 double tap | The `.answered-tag` expectation `/You picked Not quite/` received `" Answered"`. |
+| Chromium and Firefox `background-rendering.spec.js`, Features groups Needs you and the stages into two panels (390 px and 1280 px) | The `.v-group` count was 9. The expected count was 8. |
+
+The viewer browser suite recorded 2,536 passes and 47 skips alongside seven comparison-commit failures. The viewer Node suite recorded 1,497 passes and one comparison-commit failure. Every other suite exited 0. Full verification passed under the baseline rule. No rare paths were accepted.
