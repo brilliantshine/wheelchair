@@ -41,7 +41,7 @@ class Hub {
     this.registerGraph = registerGraph;
     this.graphCacheRoot = graphCacheRoot;
     this.saveGraph = saveGraph;
-    this.state = new State(stateDir);
+    this.state = new State(stateDir, now);
     this.client = new MachineClient(this.state);
     this.stateDir = this.state.dir;
     this.threadsDir = this.state.threadsDir;
