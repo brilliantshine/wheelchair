@@ -9,7 +9,7 @@ created: 2026-12-04
 
 ## What we're building
 
-When Wheelchair can tell that a lead is waiting for sign-in, the assistant tells you which account to sign into and on which machine. A lead start that Wheelchair has already accepted can keep waiting through a brief machine disconnect and resume when the machine returns.
+When Wheelchair can tell that a lead is waiting for sign-in, the assistant tells you which account to sign into and on which machine. If contact with the machine drops before Wheelchair sends the launch request, an accepted start can keep waiting and resume when the machine returns.
 
 ## Why — the problem
 
@@ -19,11 +19,11 @@ A startup notice can tell you a lead is waiting without telling you where to sig
 
 - When sign-in is needed, the notice gives a specific next step in Settings and names the account and machine.
 - While the same sign-in issue persists, retries keep one request. It closes when it stops blocking the start.
-- If the machine briefly drops out before the lead starts, Wheelchair keeps the start and the first message and retries when it can reach the machine again.
+- If the machine briefly drops out while Wheelchair is still getting ready to launch, it keeps the start and the first message and retries when it can reach the machine again.
 
 ## Not doing
 
-- Changes to sign-in itself, usage-limit behavior, or general assistant notices.
+- Changes to sign-in itself, usage-limit behavior, general assistant notices, or failures after Wheelchair sends a launch request.
 
 ## Constraints
 
