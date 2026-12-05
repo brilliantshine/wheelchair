@@ -1,6 +1,6 @@
 ---
 slug: package-finish-notices
-status: planning
+status: ready-for-review
 created: 2026-12-05
 ---
 
@@ -65,6 +65,13 @@ created: 2026-12-05
 |---|---------------|-------|
 
 ## Review Rounds
+
+### Round 1 — 2026-12-05
+
+**Changed since the earlier draft:** Pull request merge notices owns shared completion evidence and merge sweep changes. This Spec owns package decisions, recovery and the assistant's package finish notice. Review the whole Spec.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
