@@ -150,6 +150,7 @@ created: 2026-12-05
 | Mechanics | minor | Changing the multi-repo array order can look like new work. | upheld | Compare the individual PR entries without order. |
 
 ### Round 6 — 2026-12-05
+**Lanes:** Intent GPT / gpt-6.2-sol. Mechanics GPT / gpt-6.2-sol. Cross-family: no.
 
 **Changed since Round 5:** Cross-hub handoff moved to a user-approved follow-up. This Spec retains package notices, current owned-member checks, dependency and archive admission, local restart recovery, and existing away outcomes. The shared merge code from #320 is now in the review worktree.
 
