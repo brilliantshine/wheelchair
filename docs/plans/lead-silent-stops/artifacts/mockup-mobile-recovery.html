@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=390, initial-scale=1">
+<title>Wheelchair — Stalled lead recovery card (Mobile 390×844)</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --band: #161a20;
+    --line: #2a2f38; --line-2: #3a3f48;
+    --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+    --accent: #5b9dd9; --accent-ink: #0e1114; --accent-soft: #1a2230; --accent-line: #3a5778;
+    --accent-text: #7fb4e6; --accent-hi: #a9cdf0; --accent-chip: #1f2b3a; --accent-vis: #5b9dd9;
+    --warn: #d9a441; --warn-bg: #241f15; --warn-line: #5c4a24; --warn-tint: #1a1813;
+    --human: #23303f; --code-bg: #23262d;
+    --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    --nav-h: 52px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 390px; height: 844px; overflow: hidden; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans); }
+  a { color: var(--accent-text); text-decoration: none; }
+  button, .btn {
+    font: inherit; font-size: 13px; min-height: 36px; padding: 6px 14px; border-radius: 8px;
+    border: 1px solid var(--line); background: transparent; color: var(--ink-2);
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .badge { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+  .badge.warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); }
+
+  #app-nav {
+    height: var(--nav-h); display: flex; align-items: center; gap: 10px;
+    padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  .logo { width: 24px; height: 24px; border-radius: 6px; background: var(--accent); color: var(--accent-ink); display: flex; align-items: center; justify-content: center; flex: none; }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }
+  .seg a { padding: 4px 8px; border-radius: 6px; color: var(--ink-2); font-size: 12px; }
+  .seg a[aria-current="page"] { background: var(--line); color: var(--ink); font-weight: 600; }
+  .spacer { flex: 1; }
+  .needs-count { font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--warn-line); background: var(--warn-bg); color: var(--warn); }
+
+  .col-main { display: flex; flex-direction: column; height: calc(844px - var(--nav-h)); }
+  .thread-head {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+    background: var(--bg); border-bottom: 1px solid var(--line);
+  }
+  .back { font-size: 22px; line-height: 1; color: var(--ink-2); min-width: 24px; text-align: center; }
+  .title-block { flex: 1; min-width: 0; }
+  .thread-title-line { display: flex; align-items: center; gap: 6px; }
+  .thread-head h1 { margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thread-head .meta { font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .head-phone-controls { display: flex; align-items: center; gap: 6px; }
+  .head-phone-controls .btn { min-height: 40px; padding: 5px 9px; font-size: 12px; }
+  .head-menu-toggle { min-width: 40px; font-size: 20px; color: var(--ink); padding: 0; }
+
+  .chat-wrap { flex: 1; padding: 16px 12px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+  #chat, #cards { display: flex; flex-direction: column; gap: 14px; }
+  #cards { margin-top: 14px; }
+  .bubble { max-width: 90%; font-size: 14px; line-height: 1.5; }
+  .bubble.human { align-self: flex-end; padding: 10px 13px; border-radius: 12px 12px 4px 12px; background: var(--human); }
+  .lead-by { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); }
+  .lead-avatar {
+    width: 22px; height: 22px; border-radius: 50%; background: var(--accent-chip); border: 1px solid var(--accent-line);
+    color: var(--accent-text); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .bubble.assistant { align-self: flex-start; max-width: 94%; margin-top: -6px; }
+  .bubble.assistant p { margin: 0; }
+  .bubble.assistant code { font-family: var(--mono); font-size: 12px; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+
+  /* Needs card */
+  .card { background: var(--panel); border: 1.5px solid var(--line); border-radius: 12px; padding: 14px; }
+  .card-needs { background: var(--warn-tint); border-color: var(--warn-line); }
+  .eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 5px; }
+  .eyebrow.warn { color: var(--warn); }
+  .card h3 { font-size: 15px; font-weight: 600; line-height: 1.35; margin: 0; }
+  .card .md { margin-top: 8px; font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+  .card .md p { margin: 0; }
+  .card ul { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--ink); line-height: 1.45; }
+  .card .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .card .actions button { min-height: 40px; }
+
+  /* Mobile composer (back to unmarked default) */
+  #composer { padding: 10px 12px 14px; background: var(--bg); border-top: 1px solid var(--line); }
+  .composer-box { padding: 8px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--panel); }
+  .send-row {
+    display: grid; grid-template-columns: 1fr auto auto; grid-template-areas: 'ta attach btn'; gap: 8px; align-items: end;
+  }
+  .draft-placeholder {
+    grid-area: ta; min-height: 44px; line-height: 20px;
+    border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px;
+    background: var(--bg); font-size: 14px; color: var(--dim);
+  }
+  #attach { grid-area: attach; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 10px; }
+  #send { grid-area: btn; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 10px; opacity: .5; }
+
+  .follow-row {
+    margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .follow-pill {
+    min-height: 32px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--line); background: transparent; color: var(--dim);
+  }
+  .follow-hint { font-size: 11px; color: var(--dim); text-align: right; }
+</style>
+</head>
+<body>
+  <header id="app-nav">
+    <span class="logo" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="27" cy="41" r="17"></circle>
+        <path d="M27 24A17 17 0 0 1 44 41"></path>
+        <path d="M10 6l4 1.5 5 22.5h26l3 17"></path>
+        <circle cx="27" cy="41" r="4" fill="currentColor" stroke="none"></circle>
+        <circle cx="51" cy="56" r="4.6" fill="currentColor" stroke="none"></circle>
+      </svg>
+    </span>
+    <nav class="seg" aria-label="Views">
+      <a href="#">Projects</a>
+      <a href="#" aria-current="page">Threads</a>
+      <a href="#">Agents</a>
+    </nav>
+    <div class="spacer"></div>
+    <span class="needs-count">1</span>
+  </header>
+
+  <main class="col-main">
+    <section class="thread-head">
+      <a class="back" href="#">‹</a>
+      <div class="title-block">
+        <div class="thread-title-line">
+          <h1>Fix flaky login tests</h1>
+          <span class="badge warn">Needs you</span>
+        </div>
+        <div class="meta">webapp · main · wc-8f12</div>
+      </div>
+      <div class="head-phone-controls">
+        <button type="button" class="btn">Files</button>
+        <button type="button" class="btn head-menu-toggle" aria-label="Thread menu">⋯</button>
+      </div>
+    </section>
+
+    <div class="chat-wrap">
+      <section id="chat">
+        <div class="bubble human">Check why the login tests are flaky on Linux and fix the root cause.</div>
+        <div class="lead-by"><span class="lead-avatar">C</span><span>Claude lead</span></div>
+        <div class="bubble assistant">
+          <p>I found the race in <code>src/auth/cookies.js</code> where <code>flushJar()</code> returns before the write completes on Linux.</p>
+        </div>
+      </section>
+
+      <section id="cards">
+        <article class="card card-needs amber">
+          <div class="eyebrow warn">Needs you</div>
+          <h3>Lead stopped with work waiting</h3>
+          <div class="md">
+            <p>The lead ended its turn while your marked request was still unfinished, and did not continue after one automatic reminder.</p>
+          </div>
+          <ul>
+            <li>Waiting on: "Check why the login tests are flaky on Linux and fix the root cause."</li>
+          </ul>
+          <div class="actions">
+            <button type="button" class="primary">Keep going</button>
+            <button type="button">Dismiss</button>
+          </div>
+        </article>
+      </section>
+    </div>
+
+    <form id="composer">
+      <div class="composer-box">
+        <div class="send-row">
+          <div class="draft-placeholder">Message the lead</div>
+          <button type="button" id="attach" aria-label="Attach files">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 11.5 12.5 20a6 6 0 0 1-8.5-8.5L13 2.5a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8-8"/></svg>
+          </button>
+          <button type="submit" class="primary" id="send" disabled aria-label="Send">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+          </button>
+        </div>
+        <div class="follow-row">
+          <button type="button" class="follow-pill" aria-pressed="false">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="m8.5 12.5 2.5 2.5 4.5-5"></path>
+            </svg>
+            <span>Follow through</span>
+          </button>
+          <span class="follow-hint">Optional · this message only</span>
+        </div>
+      </div>
+    </form>
+  </main>
+</body>
+</html>
