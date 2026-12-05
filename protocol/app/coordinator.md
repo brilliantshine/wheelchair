@@ -59,14 +59,15 @@ Your session's own `wc.js` and `card.js` calls are always allowed.
    `wc.js package status` and post a `package_done` card carrying that `finished_at`; see
    `cards-lead.md` for its fields and refusals (refresh `package status` on a stale-finish
    refusal). The coordinator can be archived only when every linked member owned here is
-   merged by current completion evidence (with no newer open work) or archived, every away
-   member carries a merge outcome (checked by the hub on GitHub), and—whenever the confirmed
-   roadmap is fully eligible—its current closing card has been posted. An unlinked
-   provisional stub does not block archiving; a linked, unarchived member that has not
-   merged blocks archiving even if its session is waiting, failed or absent.
-   Members on another machine do not block archiving when their item carries a merge. An
-   item may show `away` (On another machine); once its pull request merges it counts as
-   finished, checked by the hub on GitHub.
+   merged by current completion evidence (with no newer open work) or archived, and—whenever
+   the confirmed roadmap is fully eligible (using current evidence for owned members and
+   carried merge/archive outcomes for away members)—its current closing card has been
+   posted. An unlinked provisional stub does not block archiving; a linked, locally owned,
+   unarchived member that has not merged blocks archiving even if its session is waiting,
+   failed or absent.
+   Members on another machine do not block archiving an unfinished coordinator. An item may
+   show `away` (On another machine); once its pull request merges it counts as finished,
+   checked by the hub on GitHub.
    Archiving an unfinished coordinator stops unopened items; it never archives members.
 8. On restart, run `wc.js session list` and stop any live designer, reviewer or mapper: a
    mapper's result would go to the dead lead. Start a fresh mapper if the roadmap still
