@@ -2,7 +2,10 @@
 slug: startup-recovery
 date: 2026-12-05
 implemented-by: "Antigravity gemini-4-hydrogen, Claude claude-sonnet-5-5, GPT gpt-6.1-terra, sub-lead integration"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT / gpt-6.2-sol
+    checks: integrated Antigravity, Claude and GPT build
 ---
 
 # Completion Report — Sign-in instructions for waiting leads
@@ -11,13 +14,13 @@ verified-by: []
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| 1. Separate explicit login and tool observations; preserve legacy scheduling inputs | this run | `machine/service.js:2341`, `connectors/common.js:16`, `connectors/codex/machine.js:201`, `connectors/agy/machine.js:350`, `connectors/claude/machine.js:124`, `connectors/kimi/machine.js:89`, `connectors/pi/machine.js:137`, `viewer/app/usage.js:74` | Machine connector, service and usage tests, T1 and T2 reports |
-| 1. Completed slot inventory distinguishes absence from unverified present slots | this run | `machine/service.js:2341`, `viewer/app/usage.js:105`, `viewer/app/balancer.js:57` | Service inventory fixtures and production manifest integration test |
-| 1. Diagnose only conclusive sign-out with a ready tool and room after sign-in | this run | `viewer/app/balancer.js:44`, `viewer/app/balancer.js:75` | Sign-in diagnosis, balancer, usage and account-switch tests |
-| 1. Existing waiting, start failure and assistant notice eligibility | pre-existing | `viewer/app/assistant-notices.js:29`, `viewer/app/assistant-notices.js:68`, `viewer/app/sessions.js:401` | Existing assistant and account-switch fixtures |
+| 1. Separate explicit login and tool observations; preserve legacy scheduling inputs | this run | `machine/service.js:2344`, `connectors/common.js:16`, `connectors/codex/machine.js:201`, `connectors/agy/machine.js:350`, `connectors/claude/machine.js:124`, `connectors/kimi/machine.js:103`, `connectors/pi/machine.js:137`, `viewer/app/usage.js:74` | Machine connector, service and usage tests, T1 and T2 reports |
+| 1. Completed slot inventory distinguishes absence from unverified present slots | this run | `machine/service.js:2344`, `viewer/app/usage.js:105`, `viewer/app/balancer.js:57` | Service inventory fixtures and production manifest integration test |
+| 1. Diagnose only conclusive sign-out with a ready tool and room after sign-in | this run | `viewer/app/balancer.js:44`, `viewer/app/balancer.js:77` | Sign-in diagnosis, balancer, usage and account-switch tests |
+| 1. Existing waiting, start failure and assistant notice eligibility | pre-existing | `viewer/app/assistant-notices.js:29`, `viewer/app/assistant-notices.js:68`, `viewer/app/sessions.js:406` | Existing assistant and account-switch fixtures |
 | 1. Named sign-in request and notice, existing Settings action, and thread waiting line | this run | `viewer/app/signin-requests.js:11`, `viewer/app/assistant-notices.js:43`, `viewer/app/settings.js:674`, `viewer/pages/settings.js:2466`, `viewer/pages/thread.js:2467` | Hub and assistant tests plus Chromium and Firefox checks |
-| 2. Persist card and occurrence together; maintain identity through retry, dismissal and restart | this run | `viewer/app/signin-requests.js:99`, `viewer/app/sessions.js:379`, `viewer/app/assistant-notices.js:43` | Concurrent retries, dismissal and hub restart fixtures |
-| 2. Reconcile Settings and machine evidence before machine refusals; close in same save on terminal transitions | this run | `viewer/app/sessions.js:362`, `viewer/app/sessions.js:385`, `viewer/app/signin-requests.js:110`, `viewer/app/state.js:160`, `viewer/app/threads.js:347`, `viewer/app/sessions.js:222` | Lifecycle, real-balancer integration, restart, notice and public projection fixtures |
+| 2. Persist card and occurrence together; maintain identity through retry, dismissal and restart | this run | `viewer/app/signin-requests.js:92`, `viewer/app/sessions.js:379`, `viewer/app/assistant-notices.js:43` | Concurrent retries, dismissal and hub restart fixtures |
+| 2. Reconcile Settings and machine evidence before machine refusals; close in same save on terminal transitions | this run | `viewer/app/sessions.js:362`, `viewer/app/sessions.js:385`, `viewer/app/signin-requests.js:103`, `viewer/app/state.js:160`, `viewer/app/threads.js:347`, `viewer/app/sessions.js:222` | Lifecycle, real-balancer integration, restart, notice and public projection fixtures |
 | 2. Settings collisions and sign-in action; thread wait clears | this run | `viewer/test/app-settings.spec.js:1308`, `viewer/test/app-threads.spec.js:1157` | Both browser cases in Chromium and Firefox |
 | 3. Guide, index, machine API and viewer API | this run | `docs/guide/assistant-and-project-lead.md:39`, `docs/guide/assistant-and-project-lead.md:107`, `docs/guide/README.md:63`, `machine/API.md:40`, `viewer/app/API.md:162` | Guide links, source references and contract review |
 
@@ -105,3 +108,13 @@ The comparison tree `fa073ec815d6dca839bf80b7d9cdac625a4e2d44` reproduced the ph
 None from implementation acceptance.
 
 ## Remediation rounds
+
+### Attempt 1
+
+GPT gpt-6.2-sol checked `41d2b87047c1c23d40db77ea7d72be4a9ef494d5` and reported four gaps. Selection passed 131 tests, machine passed 202, and hub lifecycle passed 331. The two feature browser tests passed in Chromium and Firefox. The existing Chromium phone S4 failure reproduced at the comparison commit with the same answered-label assertion.
+
+The hub now clears the old occurrence when the fallback selector observes sign-in or when its own tool is confirmed missing or outdated. Kimi leaves malformed or unsupported configuration and invalid OAuth hosts unknown. The machine keeps subprocess details internal to the tool evidence checks and returns the original preflight response fields.
+
+- T6 viewer and diagnosis tests: 342 passed. The new fallback regression failed on the earlier commit and passed on the corrected code.
+- T7 Kimi and connector contract tests: 45 passed. The regression detects the old confirmed sign-out result for malformed configuration.
+- T8 machine service and name guard tests: 149 passed. Preflight success, refusal, and spawn failure assertions require the original four fields.
