@@ -689,14 +689,27 @@ test('weekly probe values and holds reach both placement paths', async (t) => {
     await usage.record(control, { account: 'default-claude', at: at(Date.now() - H), week: { used: 67, resets_at: at(Date.now() + 10 * H) } }, { receivedAt: at(Date.now() - H) });
     await usage.record(control, { account: 'claude-two', at: at(Date.now() - H), week: { used: 67, resets_at: at(Date.now() + 10 * H) } }, { receivedAt: at(Date.now() - H) });
     const thread = { machine: 'hub' };
-    for (const role of ['worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher']) {
+    const accounts = (await settings.load(withForecast)).accounts.filter(a => a.provider === 'claude');
+    const supported = usage.forecast(accounts, await usage.placementReadings(withForecast));
+    const withoutEvidence = usage.forecast(accounts, await usage.placementReadings(control));
+    assert.ok(supported.pace > 0);
+    assert.equal(usage.belowMargin(supported, changes.margin), true);
+    assert.equal(withoutEvidence.pace, 0);
+    assert.ok(withoutEvidence.left > changes.margin / 100);
+    assert.equal(usage.belowMargin(withoutEvidence, changes.margin), false);
+    const roles = ['worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'];
+    for (const role of roles) {
       assert.equal((await choose(withForecast, thread, role)).provider, 'gpt', `${role} start held back`);
       assert.equal((await choose(control, thread, role)).provider, 'claude', `${role} start not held without evidence`);
-      await usage.recordProbe(withForecast, { account: 'default-claude', at: at(Date.now() - 1000), limited_until: at(Date.now() + H) }, { publishCurrent: false });
+    }
+    assert.equal((await choose(withForecast, thread, 'lead')).provider, 'claude');
+    const hold = { account: 'default-claude', at: at(Date.now()), limited_until: at(Date.now() + H) };
+    await usage.record(withForecast, hold, { limitOnly: true });
+    await usage.record(control, hold, { limitOnly: true });
+    for (const role of roles) {
       assert.equal(await chooseSwitch(withForecast, thread, { provider: 'claude', role }), null, `${role} switch held back`);
       assert.equal((await chooseSwitch(control, thread, { provider: 'claude', role })).account.id, 'claude-two');
     }
-    assert.equal((await choose(withForecast, thread, 'lead')).provider, 'claude');
     assert.equal((await chooseSwitch(withForecast, thread, { provider: 'claude', role: 'lead' })).account.id, 'claude-two');
   });
 
