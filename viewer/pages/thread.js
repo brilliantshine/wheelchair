@@ -2757,6 +2757,8 @@
   $('jump-bottom').addEventListener('click', () => { window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); });
   window.addEventListener('scroll', syncJump, { passive: true });
   window.addEventListener('resize', syncJump);
+  // Images and embeds can grow the page after a chat render without firing a scroll event.
+  if (window.ResizeObserver) new ResizeObserver(syncJump).observe(document.body);
 
   // Desktop mouse drag-to-resize for the files sidebar, bounded so it stays comfortable.
   const colSideEl = shellEl && shellEl.querySelector('.col-side');
