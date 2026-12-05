@@ -123,7 +123,7 @@ Scope visuals using the personal assistant identity. The existing `body.assistan
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Imported chat cutoff and real busy-target assistant press regression (tricky) | assistant-actions.js, assistant.test.js, project-lead.test.js | Standard / gemini / gemini-4-hydrogen | wc-a59bea4b319b-worker | Node assistant and project-lead tests | done |
 | T2 | Pending press bubbles, composer, desktop list and conversation (tricky) | thread.js/css/html, app-assistant, app-assistant-phone, app-ui, firefox-specs | Standard / claude / claude-sonnet-5-5 | wc-a59bea4b319b-worker-4 | Browser assistant, phone and UI specs | done |
-| T3 | Folded activity and unread state, closed button width (tricky) | chat.js, assistant-popup.js/css, thread seen logic and script wiring, popup and chat tests | Standard / claude / claude-sonnet-5-5 | wc-a59bea4b319b-worker-7 | Browser popup spec and targeted Node chat tests | in_progress |
+| T3 | Folded activity and unread state, closed button width (tricky) | chat.js, assistant-popup.js/css, thread seen logic and script wiring, popup and chat tests | Standard / claude / claude-sonnet-5-5 | wc-a59bea4b319b-worker-7 | Browser popup spec and targeted Node chat tests | done |
 | T4 | Blue pinned row dot beside Needs you | threads.js and app-threads.spec.js | Standard / gemini / gemini-4-hydrogen | wc-a59bea4b319b-worker-3 | Browser threads spec | done |
 | T5 | Guide and source references | docs/guide/ | Standard / claude / claude-sonnet-5-5 | wc-a59bea4b319b-worker-6 | Citation and link check, git diff --check | in_progress |
 
@@ -143,3 +143,9 @@ Scope visuals using the personal assistant identity. The existing `body.assistan
 - 2026-12-04 — T4 recheck: 223 browser tests passed. The Chromium S4 double-tap check failed with the identical assertion on the worktree and on comparison commit 13e338e36, where six Chromium repeats reproduced it.
 - 2026-12-04 — T4 accepted (band: scout): implementation and report checked, and task validation re-run independently.
 - 2026-12-04 — T3 first attempt widened the project lead’s button, used folded timestamps in its seen marker, and included screenshot binaries outside its ownership. Tightened the brief to preserve the existing project-lead behavior and use scratch screenshots. Started a new Standard attempt at high effort.
+- 2026-12-04 — Choice: T3, peer metadata: use `last_at` on every non-limit peer item, with the first event’s `at` retained for position.
+- 2026-12-04 — Choice: T3, pop-up style: set `data-kind` on the button and use a 129 px minimum width for the personal assistant so longer content can grow.
+- 2026-12-04 — Choice: T3, unread eligibility: gate tool steps and peer lines on personal-assistant identity at the pop-up’s timestamp calculation.
+- 2026-12-04 — Choice: T3, activity tests: enable Tool steps, register chat response waits before navigation, and remove the generated Needs you card from the lead test fixture so its timestamp cannot mask which peer timestamp was used.
+- 2026-12-04 — Choice: T3, visual comparison: capture the regular work-thread button in Chromium. Its desktop bottom offset follows the open Files layout.
+- 2026-12-04 — T3 accepted (band: self): implementation and report checked, and task validation re-run independently.
