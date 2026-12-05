@@ -1,0 +1,30 @@
+---
+slug: assistant-updates
+status: draft
+mode: thorough
+created: 2026-12-04
+---
+
+# Automatic updates from the personal assistant
+
+## What we're building
+
+The personal assistant chat shows an update when a thread finishes, stalls, or needs Collin, across all projects. When Collin asks about a project with an available project lead, the assistant checks with that lead first. It can still read threads across projects for details.
+
+## Why — the problem
+
+Collin has to ask the assistant or check the thread list to find out what changed. When he asks about a project, the assistant can read its threads but cannot ask the project lead for context.
+
+## What good looks like
+
+- Collin can open the assistant chat and see what changed, which thread it concerns, and what needs his attention.
+- The same event produces one notice, including when a machine reconnects and resends it.
+- When a project lead is available, Collin gets an answer informed by that lead. If the lead is unavailable, the assistant can still answer from the threads it can read.
+
+## Not doing
+
+The existing personal assistant UI and action fixes are covered by the separate follow-up. Updates to other communication channels are outside this plan.
+
+## Constraints
+
+The personal assistant stays opt-in. The assistant's existing access to threads across projects and machines remains available.
