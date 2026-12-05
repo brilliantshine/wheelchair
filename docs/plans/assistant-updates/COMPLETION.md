@@ -1,0 +1,104 @@
+---
+slug: assistant-updates
+date: 2026-12-04
+implemented-by: Standard GPT gpt-6.1-terra workers
+verified-by: []
+---
+
+# Completion Report — Automatic updates from the personal assistant
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|---|---|---|---|
+| Eligible project threads and package coordinators, copy/import baseline and archive history | this run | `viewer/app/assistant-notices.js:29`, `viewer/app/assistant-notices.js:20` | T8 boundary and restart fixtures |
+| Accepted Done card boundary and no merge or package completion trigger | this run | `viewer/app/assistant-notices.js:31`, `viewer/app/assistant-notices.js:32` | T8 boundary fixture and T9 Done/package integration |
+| Distinct and combined newly actionable needs | this run | `viewer/app/assistant-notices.js:33`, `viewer/app/assistant-notices.js:46` | T1 source writes and T9 hub/package integration |
+| System stall reasons and waiting/failure/preflight dedupe | this run | `viewer/app/sessions.js:390`, `viewer/app/sessions.js:908`, `viewer/app/assistant-notices.js:54`, `viewer/app/assistant-notices.js:58` | T1 recorded waits/failures and T6/T9 hub and retry integration |
+| Usage limit pauses and episodes | this run | `viewer/app/assistant-notices.js:59`, `viewer/app/assistant-notices.js:61` | T1/T8 episode fixtures and T9 switch integration |
+| Opt-in serialized source writes, restart retention, and no assistant wake | this run | `viewer/app/state.js:149`, `viewer/app/state.js:165`, `viewer/app/state.js:261` | T1 settings overlap/concurrent sources and T8 restart fixtures |
+| Authenticated chat projection, sorting and public-record omission | this run | `viewer/app/chat.js:158`, `viewer/app/chat.js:187`, `viewer/app/routes.js:44` | T1/T8 chat/public record fixtures |
+| Full chat and popup notice display, safe links, visibility-based unread IDs | this run | `viewer/pages/nav.js:18`, `viewer/pages/thread.js:2499`, `viewer/pages/assistant-popup.js:204` | T3 Chromium and Firefox coverage of both chat views |
+| Exact project and machine lookup, available existing lead and rollout capability | this run | `viewer/app/project-lead.js:60`, `viewer/app/project-lead.js:71`, `machine/service.js:1037` | T7 identity and eligibility fixtures and T2 launch fixtures |
+| Assistant consultation-first and project scope, information-only replies | this run | `protocol/app/assistant.md:102`, `protocol/app/project-lead.md:97` | T2 protocol assertions and T4 scoped reply integration |
+| Authenticated CLI, exact matched secret identity and session/request correlation | this run | `viewer/app/wc.js:140`, `viewer/app/machine-client.js:244`, `viewer/app/consultation.js:85` | T2 CLI/relay fixtures, T7 machine matching and T4 route tests |
+| One bounded waiter and queue admission; expiry, retry and skip invalid entries | this run | `viewer/app/consultation.js:44`, `viewer/app/consultation.js:55`, `viewer/app/sessions.js:640` | T4 deadline and queue-head fixtures |
+| Cancellation at opt-out, project access revocation and target end; final HTTP serialization | this run | `viewer/app/consultation.js:25`, `viewer/app/consultation.js:29`, `viewer/app/consultation.js:113` | T4 opt-out, project revocation, delivery race and target-end fixtures |
+| Public queue/sent/count filtering, transcript clipping and tool redaction | this run | `viewer/app/sessions.js:223`, `connectors/hub-common.js:84`, `connectors/codex/hub.js:22` | T2 transcript/activity tests and T4 public queue assertions |
+| Private files and marker, neutral activity and normal restart guidance | this run | `protocol/app/assistant.md:107`, `protocol/app/project-lead.md:102`, `machine/lib/steps.js:20` | T2 protocol, machine and connector tests |
+| User guide, index, routers and source citations | this run | `docs/guide/assistant-and-project-lead.md:31`, `viewer/AGENTS.md:44` | T5 heading link and source-reference audit and final remap |
+
+## Deviations from plan
+
+The starter tightened viewport handling for structured source notices and rechecked consultation expiry after the last asynchronous project eligibility lookup. Consultation questions are bounded at 16 KiB of UTF-8, and hidden consultation messages omit the ordinary writing-style trailer.
+
+## Routers
+
+`viewer/AGENTS.md` routes notice persistence and consultation delivery. `connectors/README.md` records transcript privacy coverage.
+
+## Validation evidence
+
+- T1 and T8 starter reruns of the assistant, chat and thread-list Node files passed 74 and 76 tests respectively.
+- T2 starter reruns passed 156 machine tests and 57 protocol tests.
+- T3 worker browser run passed 88. In the starter’s rerun, one existing configuration-wait assertion timed out and passed in an isolated two-browser rerun. The four new notice cases passed after integration.
+- T6 starter rerun passed 236 tests. T7 starter rerun passed 64.
+- T5 confirmed all 11 assistant guide index links and source citations were checked after the final remap.
+
+`node --test viewer/test/assistant.test.js viewer/test/project-lead.test.js viewer/test/protocol-rules.test.js`
+
+```text
+1..168
+# tests 168
+# suites 0
+# pass 168
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 39655.652033
+```
+
+`node --test viewer/test/app-hub.test.js viewer/test/app-packages.test.js viewer/test/app-balancer.test.js viewer/test/app-done-gate.test.js viewer/test/app-switch.test.js`
+
+```text
+1..236
+# tests 249
+# suites 0
+# pass 249
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 69927.710672
+```
+
+`node --test machine/test/service.test.js machine/test/name-guard.test.js machine/test/codex-steps.test.js`
+
+```text
+1..156
+# tests 156
+# suites 0
+# pass 156
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 91008.058446
+```
+
+`npm --prefix viewer run test:browser -- app-assistant.spec.js app-assistant-popup.spec.js --grep 'delayed older notice|notices reveal earlier unseen'`
+
+```text
+  ✓  1 [chromium] › test/app-assistant-popup.spec.js:666:1 › popup keeps a delayed older notice unread until opening reveals it (4.8s)
+(Use `node --trace-warnings ...` to show where the warning was created)
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  3 [firefox] › test/app-assistant-popup.spec.js:666:1 › popup keeps a delayed older notice unread until opening reveals it (6.2s)
+  ✓  4 [firefox] › test/app-assistant.spec.js:425:1 › assistant notices reveal earlier unseen history and persist when visible (5.8s)
+  4 passed (14.9s)
+```
+
+## Known gaps / residual risks
+
+The approved risk remains that a machine replay beyond the existing transport deduplication window can produce a fresh system card and a repeated notice.
+
+## Remediation rounds
