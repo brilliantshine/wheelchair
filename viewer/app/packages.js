@@ -9,47 +9,7 @@ const status = require('./status.js');
 const privateFields = new Set(['_package_reconcile']);
 const LIVE_FINISH = Symbol.for('wheelchair.packageLiveFinish');
 
-function loadMemberCompletion() {
-  try {
-    return require('./package-completion.js').memberCompletion;
-  } catch (error) {
-    if (error.code !== 'MODULE_NOT_FOUND') throw error;
-    return fallbackMemberCompletion;
-  }
-}
-
-function canonicalSignature(snapshot) {
-  if (!snapshot?.prs?.length) return null;
-  const entries = snapshot.prs
-    .map((p) => ({ repo: p.repo || '', pr_url: p.pr_url || '', head: p.head || '' }))
-    .sort((a, b) => a.repo.localeCompare(b.repo) || a.pr_url.localeCompare(b.pr_url) || a.head.localeCompare(b.head));
-  return crypto.createHash('sha256').update(JSON.stringify(entries)).digest('hex');
-}
-
-function fallbackMemberCompletion(thread) {
-  const boundary = status.doneBoundary(thread);
-  const canonical = completion.canonical(thread);
-  const mergedRaw = completion.isMerged(thread, canonical);
-  const activeProg = status.activeProgress(thread, boundary);
-  const newerPv = (thread.cards || []).filter((c) => (
-    c.kind === 'post_verify' && !c.retracted_at && (!boundary || (Date.parse(c.created_at || c.at) || 0) > boundary.at)
-  ));
-  const runningPv = newerPv.some((c) => c.state === 'running' && !c.answered);
-  const settledPv = newerPv.some((c) => c.state !== 'running' || c.answered);
-  const reopened = Boolean(activeProg || newerPv.length > 0);
-  const merged = Boolean(mergedRaw && !reopened);
-  const stage = runningPv ? 'verifying'
-    : activeProg ? (status.progressStage(activeProg)?.key || null)
-      : settledPv ? 'awaiting_done'
-        : merged ? 'merged'
-          : boundary ? 'done'
-            : null;
-  return { merged, reopened, stage, signature: canonicalSignature(canonical) };
-}
-
-function memberCompletion(thread) {
-  return loadMemberCompletion()(thread);
-}
+const { memberCompletion, completionSignature, isSameHeadMatch } = require('./package-completion.js');
 
 function canConvert(thread) {
   return !thread.package && !thread.package_of && !thread.parent && !thread.cards.some(c => c.kind === 'done' || (c.kind === 'approval' && c.answered_action === 'start-building'));
@@ -137,6 +97,8 @@ function prepareThreadWrite(previous, thread) {
     const nextItem = thread.package_item || null;
     const prevComp = previous ? memberCompletion(previous) : { merged: false, reopened: false, stage: null, signature: null };
     const nextComp = memberCompletion(thread);
+    const prevCanonical = previous ? completion.canonical(previous) : null;
+    const prevConflict = Boolean(prevCanonical && completion.evidence(previous, prevCanonical)?.conflict);
     const nextCanonical = completion.canonical(thread);
     const nextConflict = Boolean(nextCanonical && completion.evidence(thread, nextCanonical)?.conflict);
     const relevantChanged = !previous
@@ -147,7 +109,7 @@ function prepareThreadWrite(previous, thread) {
       || prevComp.merged !== nextComp.merged
       || prevComp.reopened !== nextComp.reopened
       || prevComp.signature !== nextComp.signature
-      || nextConflict;
+      || prevConflict !== nextConflict;
     if (!relevantChanged) return;
     const rec = { ...(thread._package_reconcile || {}) };
     rec.coordinator = nextPkg || prevPkg;
@@ -157,8 +119,14 @@ function prepareThreadWrite(previous, thread) {
     const transitionedOut = prevComp.merged && !nextComp.merged && (nextComp.reopened || nextConflict || signatureChanged);
     const supersededMerged = prevComp.merged && nextComp.merged && signatureChanged;
     const newlyReopened = !prevComp.reopened && nextComp.reopened;
+    const hadUntrackedReopen = prevComp.reopened && !previous?._package_reconcile?.seq;
+    const newConflict = !prevConflict && nextConflict;
+    const materialSignature = Boolean(prevComp.signature && nextComp.signature && prevComp.signature !== nextComp.signature);
     const ownershipOrArchiveLost = (prevOwned && !nextOwned) || (prevArch && !nextArch) || (prevPkg && prevPkg !== nextPkg);
-    if (transitionedOut || supersededMerged || newlyReopened || ownershipOrArchiveLost) {
+    if (prevComp.merged && !nextComp.merged) {
+      rec.dep_blocked_id = crypto.randomUUID();
+    }
+    if (transitionedOut || supersededMerged || newlyReopened || hadUntrackedReopen || newConflict || materialSignature || ownershipOrArchiveLost) {
       rec.invalidation_id = crypto.randomUUID();
     }
     thread._package_reconcile = rec;
@@ -177,15 +145,22 @@ function effectiveFinishedAt(coordinator, threadsById) {
   const consumed = coordinator._package_reconcile?.consumed || {};
   for (const item of coordinator.package.items || []) {
     const member = item.thread && (threadsById instanceof Map ? threadsById.get(item.thread) : threadsById[item.thread]);
-    if (!ownedHere(member)) continue;
+    if (!member) continue;
     const inv = member._package_reconcile?.invalidation_id;
     if (inv && inv !== consumed[member.id]) return null;
   }
   const states = itemStates(coordinator, threadsById);
-  const finished = coordinator.package.rev === coordinator.package.confirmed_rev
+  const confirmed = coordinator.package.rev === coordinator.package.confirmed_rev;
+  const finished = confirmed
     && states.length > 0
     && states.every(i => ['merged', 'archived'].includes(i.state));
-  return finished ? coordinator.package.finished_at : null;
+  if (!finished) return null;
+  const finishedAt = coordinator.package.finished_at;
+  if (coordinator._package_reconcile?.retained_finish?.finished_at !== finishedAt) {
+    const map = threadsById instanceof Map ? threadsById : new Map(Object.entries(threadsById));
+    if (staleStamp(coordinator, map, finishedAt, states, confirmed).stale) return null;
+  }
+  return finishedAt;
 }
 
 async function assertClosing(hub, thread, finishedAt) {
@@ -217,178 +192,272 @@ async function notify(hub, coordinator, text) {
   if (lead.live) await hub.deliver(coordinator, lead.name);
 }
 
-async function recompute(hub, coordinator) {
-  if (!ownedHere(coordinator) || !coordinator.package || coordinator.archived || special(coordinator)) return;
-  let processedMembers = [];
-  let deliverLead = null;
-  await hub.save(coordinator, {
-    shouldCommit: async () => {
-      const all = await hub.allThreads();
-      const map = new Map(all.map(t => [t.id, t]));
-      const linkedIds = new Set((coordinator.package.items || []).map(i => i.thread).filter(Boolean));
-      processedMembers = [];
-      const prevRec = coordinator._package_reconcile || {};
-      const prevFinishedAt = coordinator.package.finished_at || null;
-      const processedCoordinatorSeq = prevRec.seq || 0;
-      const consumed = { ...(prevRec.consumed || {}) };
-      const invalidatedMembers = new Set();
-      let anyInvalidation = false;
-      let anyPending = Boolean(prevRec.pending);
+const timeOf = item => Date.parse(item?.created_at || item?.at) || 0;
 
-      for (const t of all) {
-        if (t.package_of !== coordinator.id || !t._package_reconcile) continue;
-        if (t._package_reconcile.pending) {
-          anyPending = true;
-          processedMembers.push({ id: t.id, seq: t._package_reconcile.seq });
-        }
-        if (linkedIds.has(t.id) && t._package_reconcile.invalidation_id && t._package_reconcile.invalidation_id !== consumed[t.id]) {
-          consumed[t.id] = t._package_reconcile.invalidation_id;
-          invalidatedMembers.add(t.id);
-          anyInvalidation = true;
-        }
+// The completion signature a member carried when `stampMs` was written: the latest done card
+// (or imported done) at or before the stamp, counting a card retracted only after it.
+function priorSignature(member, stampMs) {
+  let best = null;
+  (member.cards || []).forEach((c, index) => {
+    if (c.kind !== 'done') return;
+    if (c.retracted_at && (Date.parse(c.retracted_at) || 0) <= stampMs) return;
+    if (member.imported?.at && timeOf(c) <= timeOf(member.imported)) return;
+    const at = timeOf(c);
+    if (at <= stampMs && (!best || at >= best.at)) best = { card: c, index, at };
+  });
+  if (best) return completionSignature(completion.snapshot(member, best.card, best.index));
+  if (member.imported?.stage === 'done' && timeOf(member.imported) <= stampMs) {
+    return completionSignature(completion.snapshot(member, member.imported, -1, true));
+  }
+  return null;
+}
+
+// Whether a stamp written before this reconciliation existed can still be trusted. A same-signature
+// repost after the stamp is equivalent; reopened or withdrawn work, a conflict or a changed
+// signature is not. Evidence that is merely missing stays pending (the retained stamp restores).
+function staleStamp(coordinator, map, finishedAt, states, confirmed) {
+  if (!confirmed || !states.length) return { stale: true };
+  const stampMs = Date.parse(finishedAt) || 0;
+  const signatures = {};
+  for (const item of coordinator.package.items || []) {
+    const m = item.thread && map.get(item.thread);
+    if (!ownedHere(m)) continue;
+    const comp = memberCompletion(m);
+    if (comp.signature) signatures[m.id] = comp.signature;
+    if (m.archived) continue;
+    const canonical = completion.canonical(m);
+    const conflict = Boolean(canonical && completion.evidence(m, canonical)?.conflict);
+    const boundary = status.doneBoundary(m);
+    const withdrawn = (m.cards || []).some(c => c.retracted_at && timeOf(c) > stampMs
+      && (c.kind === 'progress' || (c.kind === 'post_verify' && !isSameHeadMatch(m, boundary, c))));
+    const prior = priorSignature(m, stampMs);
+    if (comp.reopened || conflict || withdrawn || !prior || !comp.signature || prior !== comp.signature) return { stale: true };
+  }
+  return { stale: false, signatures };
+}
+
+// Applies every pending reconciliation mark to `coordinator`, a fresh record read under the
+// file queue. Runs in State.updateThread's beforeCommit under the settings lock. Returns
+// { processed, deliverLead } when the record changed, null when nothing needs writing.
+async function reconcileInto(hub, coordinator, { startup }) {
+  const all = await hub.allThreads();
+  const map = new Map(all.map(t => [t.id, t]));
+  map.set(coordinator.id, coordinator);
+  const linkedIds = new Set((coordinator.package.items || []).map(i => i.thread).filter(Boolean));
+  const processed = [];
+  const prevRec = coordinator._package_reconcile || {};
+  const prevFinishedAt = coordinator.package.finished_at || null;
+  const processedCoordinatorSeq = prevRec.seq || 0;
+  const consumed = { ...(prevRec.consumed || {}) };
+  const consumedDepBlocks = { ...(prevRec.consumed_dep_blocks || {}) };
+  const depBlockedMembers = new Set();
+  let anyInvalidation = false;
+  let anyPending = Boolean(prevRec.pending);
+
+  for (const t of all) {
+    const rec = t._package_reconcile;
+    if (!rec || t.id === coordinator.id) continue;
+    if (t.package_of !== coordinator.id && rec.coordinator !== coordinator.id && !linkedIds.has(t.id)) continue;
+    if (rec.pending) {
+      anyPending = true;
+      processed.push({ id: t.id, seq: rec.seq });
+    }
+    if (linkedIds.has(t.id) && rec.invalidation_id && rec.invalidation_id !== consumed[t.id]) {
+      consumed[t.id] = rec.invalidation_id;
+      anyInvalidation = true;
+    }
+    if (linkedIds.has(t.id) && rec.dep_blocked_id && rec.dep_blocked_id !== consumedDepBlocks[t.id]) {
+      consumedDepBlocks[t.id] = rec.dep_blocked_id;
+      depBlockedMembers.add(t.id);
+    }
+  }
+
+  const states = itemStates(coordinator, map);
+  const confirmed = coordinator.package.rev === coordinator.package.confirmed_rev;
+  const finished = confirmed && states.length > 0 && states.every(i => ['merged', 'archived'].includes(i.state));
+  let changed = anyPending || anyInvalidation;
+  let retained = prevRec.retained_finish ? { ...prevRec.retained_finish } : null;
+  let lastFinishedAt = prevRec.last_finished_at || retained?.finished_at || prevFinishedAt || null;
+  let requireClosingFinishedAt = Boolean(prevRec.require_closing_finished_at);
+  let restoredFinishAt = null;
+  let finishQueueText = null;
+  let liveFinish = null;
+  delete coordinator[LIVE_FINISH];
+
+  // A stamp from before reconciliation existed is checked once; clearing a stale one is silent.
+  const baselineMode = Boolean(prevFinishedAt) && retained?.finished_at !== prevFinishedAt && !anyInvalidation;
+  if (baselineMode) {
+    const check = staleStamp(coordinator, map, prevFinishedAt, states, confirmed);
+    if (check.stale) {
+      coordinator.package.finished_at = null;
+      retained = null;
+      requireClosingFinishedAt = true;
+    } else if (!finished) {
+      retained = { finished_at: prevFinishedAt, rev: coordinator.package.confirmed_rev, signatures: check.signatures };
+    }
+    changed = true;
+  }
+
+  if (anyInvalidation) {
+    if (coordinator.package.finished_at || retained) requireClosingFinishedAt = true;
+    coordinator.package.finished_at = null;
+    retained = null;
+    changed = true;
+  }
+
+  if (finished) {
+    const signatures = {};
+    for (const item of coordinator.package.items || []) {
+      const m = item.thread && map.get(item.thread);
+      if (ownedHere(m)) {
+        const comp = memberCompletion(m);
+        if (comp.signature) signatures[m.id] = comp.signature;
       }
-
-      const states = itemStates(coordinator, map);
-      const confirmed = coordinator.package.rev === coordinator.package.confirmed_rev;
-      const finished = confirmed && states.length > 0 && states.every(i => ['merged', 'archived'].includes(i.state));
-      let changed = anyPending || anyInvalidation;
-      let retained = prevRec.retained_finish ? { ...prevRec.retained_finish } : null;
-      let lastFinishedAt = prevRec.last_finished_at || retained?.finished_at || prevFinishedAt || null;
-      let requireClosingFinishedAt = Boolean(prevRec.require_closing_finished_at);
-      let restoredFinishAt = null;
-      let finishQueueText = null;
-      delete coordinator[LIVE_FINISH];
-
-      if (anyInvalidation) {
-        if (coordinator.package.finished_at || retained) requireClosingFinishedAt = true;
-        coordinator.package.finished_at = null;
-        retained = null;
-        changed = true;
-      }
-
-      if (finished) {
-        const signatures = {};
-        for (const item of coordinator.package.items || []) {
-          const m = item.thread && map.get(item.thread);
-          if (ownedHere(m)) {
-            const comp = memberCompletion(m);
-            if (comp.signature) signatures[m.id] = comp.signature;
-          }
-        }
-        if (!coordinator.package.finished_at) {
-          if (!anyInvalidation && retained && retained.rev === coordinator.package.confirmed_rev && sameSignatures(retained.signatures, signatures)) {
-            coordinator.package.finished_at = retained.finished_at;
-            restoredFinishAt = retained.finished_at;
-          } else {
-            let nowMs = hub.now ? hub.now() : Date.now();
-            if (lastFinishedAt) {
-              const prevMs = Date.parse(lastFinishedAt);
-              if (Number.isFinite(prevMs) && nowMs <= prevMs) nowMs = prevMs + 1;
-            }
-            const nowIso = new Date(nowMs).toISOString();
-            coordinator.package.finished_at = nowIso;
-            coordinator[LIVE_FINISH] = nowIso;
-            lastFinishedAt = nowIso;
-            retained = { finished_at: nowIso, rev: coordinator.package.confirmed_rev, signatures };
-            finishQueueText = 'every part is merged or archived';
-          }
-          changed = true;
-        } else if (!retained) {
-          retained = { finished_at: coordinator.package.finished_at, rev: coordinator.package.confirmed_rev, signatures };
-          lastFinishedAt = coordinator.package.finished_at;
-          changed = true;
-        }
+    }
+    if (!coordinator.package.finished_at) {
+      if (!anyInvalidation && retained && retained.rev === coordinator.package.confirmed_rev && sameSignatures(retained.signatures, signatures)) {
+        coordinator.package.finished_at = retained.finished_at;
+        restoredFinishAt = retained.finished_at;
       } else {
-        if (coordinator.package.finished_at) {
-          coordinator.package.finished_at = null;
-          changed = true;
+        let nowMs = hub.now ? hub.now() : Date.now();
+        if (lastFinishedAt) {
+          const prevMs = Date.parse(lastFinishedAt);
+          if (Number.isFinite(prevMs) && nowMs <= prevMs) nowMs = prevMs + 1;
         }
-        const canRetain = !anyInvalidation && retained && confirmed && retained.rev === coordinator.package.confirmed_rev
-          && states.every((s) => {
-            if (['merged', 'archived'].includes(s.state)) return true;
-            const m = s.thread_id && map.get(s.thread_id);
-            if (!ownedHere(m)) return false;
-            const comp = memberCompletion(m);
-            const canonical = completion.canonical(m);
-            const conflict = Boolean(canonical && completion.evidence(m, canonical)?.conflict);
-            return !comp.reopened && !conflict && Boolean(comp.signature) && comp.signature === retained.signatures?.[m.id];
-          });
-        if (!canRetain && retained) {
-          retained = null;
-          requireClosingFinishedAt = true;
-          changed = true;
+        const nowIso = new Date(nowMs).toISOString();
+        coordinator.package.finished_at = nowIso;
+        requireClosingFinishedAt = true;
+        lastFinishedAt = nowIso;
+        retained = { finished_at: nowIso, rev: coordinator.package.confirmed_rev, signatures };
+        if (!baselineMode && (!startup || anyPending)) {
+          liveFinish = nowIso;
+          finishQueueText = 'every part is merged or archived';
         }
       }
+      changed = true;
+    } else if (!retained) {
+      retained = { finished_at: coordinator.package.finished_at, rev: coordinator.package.confirmed_rev, signatures };
+      lastFinishedAt = coordinator.package.finished_at;
+      changed = true;
+    }
+  } else {
+    if (coordinator.package.finished_at) {
+      coordinator.package.finished_at = null;
+      changed = true;
+    }
+    const canRetain = !anyInvalidation && retained && confirmed && retained.rev === coordinator.package.confirmed_rev
+      && states.every((s) => {
+        if (['merged', 'archived'].includes(s.state)) return true;
+        const m = s.thread_id && map.get(s.thread_id);
+        if (!ownedHere(m)) return false;
+        const comp = memberCompletion(m);
+        const canonical = completion.canonical(m);
+        const conflict = Boolean(canonical && completion.evidence(m, canonical)?.conflict);
+        return !comp.reopened && !conflict && Boolean(comp.signature) && comp.signature === retained.signatures?.[m.id];
+      });
+    if (!canRetain && retained) {
+      retained = null;
+      requireClosingFinishedAt = true;
+      changed = true;
+    }
+  }
 
-      const prevEligible = Array.isArray(prevRec.eligible_items) ? prevRec.eligible_items : null;
-      const currentEligible = confirmed && !coordinator.package.stopped_at
-        ? states.filter(s => s.state === 'not_started').map(s => s.item_id)
-        : [];
-      const newlyEligible = [];
-      if (confirmed && !coordinator.package.stopped_at) {
-        const prevSet = prevEligible ? new Set(prevEligible) : null;
-        for (const s of states) {
-          if (s.state !== 'not_started') continue;
-          const depInvalidated = s.needs.some((depId) => {
-            const depItem = coordinator.package.items.find(i => i.id === depId);
-            return depItem?.thread && invalidatedMembers.has(depItem.thread);
-          });
-          if ((prevSet && !prevSet.has(s.item_id)) || depInvalidated) newlyEligible.push(s);
-        }
-      }
-      if (!prevEligible || JSON.stringify(prevEligible) !== JSON.stringify(currentEligible)) changed = true;
-      const eligibleText = newlyEligible.length ? `${newlyEligible.map(i => i.title).join(', ')} ready to open` : null;
-      if (eligibleText) changed = true;
-      if (!changed) return false;
+  const prevEligible = Array.isArray(prevRec.eligible_items) ? prevRec.eligible_items : null;
+  const currentEligible = confirmed && !coordinator.package.stopped_at
+    ? states.filter(s => s.state === 'not_started').map(s => s.item_id)
+    : [];
+  const newlyEligible = [];
+  if (confirmed && !coordinator.package.stopped_at) {
+    const prevSet = prevEligible ? new Set(prevEligible) : null;
+    for (const s of states) {
+      if (s.state !== 'not_started') continue;
+      // Only a dependency that was actually blocked (merged, then not) wakes an item again.
+      const depBlocked = s.needs.some((depId) => {
+        const depItem = coordinator.package.items.find(i => i.id === depId);
+        return depItem?.thread && depBlockedMembers.has(depItem.thread);
+      });
+      if ((prevSet && !prevSet.has(s.item_id)) || depBlocked) newlyEligible.push(s);
+    }
+  }
+  if (!prevEligible || JSON.stringify(prevEligible) !== JSON.stringify(currentEligible)) changed = true;
+  const eligibleText = newlyEligible.length ? `${newlyEligible.map(i => i.title).join(', ')} ready to open` : null;
+  if (eligibleText) changed = true;
+  if (!changed) return null;
 
-      coordinator._package_reconcile = {
-        pending: false,
-        seq: processedCoordinatorSeq,
-        consumed,
-        retained_finish: retained,
-        ...(lastFinishedAt ? { last_finished_at: lastFinishedAt } : {}),
-        eligible_items: currentEligible,
-        ...(requireClosingFinishedAt ? { require_closing_finished_at: true } : {}),
-        ...(restoredFinishAt ? { restored_finish_at: restoredFinishAt } : {}),
-      };
+  coordinator._package_reconcile = {
+    pending: false,
+    seq: processedCoordinatorSeq,
+    consumed,
+    consumed_dep_blocks: consumedDepBlocks,
+    retained_finish: retained,
+    ...(lastFinishedAt ? { last_finished_at: lastFinishedAt } : {}),
+    eligible_items: currentEligible,
+    ...(requireClosingFinishedAt ? { require_closing_finished_at: true } : {}),
+    ...(restoredFinishAt ? { restored_finish_at: restoredFinishAt } : {}),
+  };
+  if (liveFinish) coordinator[LIVE_FINISH] = liveFinish;
 
-      const messages = [finishQueueText, eligibleText].filter(Boolean);
-      if (messages.length) {
-        const lead = [...(coordinator.sessions || [])].reverse().find(s => s.role === 'lead' && s.live)
-          || [...(coordinator.sessions || [])].reverse().find(s => s.role === 'lead');
-        if (lead) {
-          lead.queue ||= [];
-          const at = new Date().toISOString();
-          for (const text of messages) lead.queue.push({ text: `[wc:from app] package: ${text}`, source: 'session', at });
-          coordinator.queues ||= {};
-          coordinator.queues[lead.name] = lead.queue;
-          if (lead.live) deliverLead = lead.name;
-        }
-      }
-      return true;
+  let deliverLead = null;
+  const messages = [finishQueueText, eligibleText].filter(Boolean);
+  if (messages.length) {
+    const lead = [...(coordinator.sessions || [])].reverse().find(s => s.role === 'lead' && s.live)
+      || [...(coordinator.sessions || [])].reverse().find(s => s.role === 'lead');
+    if (lead) {
+      lead.queue ||= [];
+      const at = new Date().toISOString();
+      for (const text of messages) lead.queue.push({ text: `[wc:from app] package: ${text}`, source: 'session', at });
+      coordinator.queues ||= {};
+      coordinator.queues[lead.name] = lead.queue;
+      if (lead.live) deliverLead = lead.name;
+    }
+  }
+  return { processed, deliverLead };
+}
+
+// Reconciles a coordinator against a fresh read of its record: the mutation, finish stamp and
+// wake queue are one atomic write under the file queue and settings lock. The caller's object
+// is refreshed afterwards, so it can keep using it.
+async function recompute(hub, coordinator, { startup = false } = {}) {
+  if (!ownedHere(coordinator) || !coordinator.package || coordinator.archived || special(coordinator)) return;
+  let outcome = null;
+  await hub.updateThread(coordinator.id, () => {}, {
+    beforeCommit: async (fresh) => {
+      if (!ownedHere(fresh) || !fresh.package || fresh.archived || special(fresh)) return false;
+      outcome = await reconcileInto(hub, fresh, { startup });
+      return outcome ? true : false;
     },
   });
-  if (deliverLead) await hub.deliver(coordinator, deliverLead).catch(() => {});
-  for (const { id, seq } of processedMembers) {
-    await hub.withThread(id, () => hub.updateThread(id, (member) => {
+  if (!outcome) return;
+  const saved = await hub.thread(coordinator.id).catch(() => null);
+  if (saved) {
+    for (const key of Object.keys(coordinator)) delete coordinator[key];
+    Object.assign(coordinator, saved);
+  }
+  // Delivery follows the durable write; each member's mark clears only if it is still the one processed.
+  for (const { id, seq } of outcome.processed) {
+    await hub.updateThread(id, (member) => {
       if (member._package_reconcile?.seq === seq) {
         member._package_reconcile.pending = false;
         delete member._package_reconcile.invalidation_id;
+        delete member._package_reconcile.dep_blocked_id;
       }
-    })).catch(() => {});
+    }).catch(() => {});
   }
+  if (outcome.deliverLead) await hub.deliver(coordinator, outcome.deliverLead).catch(() => {});
 }
 
-async function reconcileCoordinator(hub, coordinatorId) {
+async function reconcileCoordinator(hub, coordinatorId, { startup = false } = {}) {
   if (hub.closed) return;
   await hub.withThread(coordinatorId, async () => {
     if (hub.closed) return;
     const coordinator = await hub.thread(coordinatorId).catch(() => null);
     if (!ownedHere(coordinator) || !coordinator.package || coordinator.archived || special(coordinator)) return;
-    await recompute(hub, coordinator);
+    await recompute(hub, coordinator, { startup });
   });
 }
 
+// Startup and the periodic sweep: every coordinator with a stamp or a pending mark, so a mark
+// left by a crash or a lost schedule is still processed.
 async function reconcileAll(hub, { startup = false } = {}) {
   if (hub.closed) return;
   const all = await hub.allThreads();
@@ -397,29 +466,34 @@ async function reconcileAll(hub, { startup = false } = {}) {
     if (t.package && ownedHere(t) && !t.archived && !special(t)) {
       if (startup || t._package_reconcile?.pending || t.package.finished_at) coordinators.add(t.id);
     }
-    if (t.package_of && t._package_reconcile?.pending) coordinators.add(t.package_of);
+    const target = t.package_of || t._package_reconcile?.coordinator;
+    if (target && t._package_reconcile?.pending) coordinators.add(target);
+    if (t._package_reconcile?.coordinator && t._package_reconcile.pending) coordinators.add(t._package_reconcile.coordinator);
   }
   for (const id of coordinators) {
     if (hub.closed) return;
-    await reconcileCoordinator(hub, id);
+    await reconcileCoordinator(hub, id, { startup }).catch(() => {});
   }
 }
 
-function scheduleReconcile(hub, coordinatorId) {
+// Runs once the writing thread's own lock is released, so reconciliation never waits on a
+// member operation that is still running; the sweep retries anything missed.
+function scheduleReconcile(hub, coordinatorId, sourceId) {
   if (hub.closed) return;
   hub.reconcileScheduled ||= new Set();
   if (hub.reconcileScheduled.has(coordinatorId)) return;
   hub.reconcileScheduled.add(coordinatorId);
-  const timer = setImmediate(() => {
-    hub.reconcileTimers?.delete(timer);
+  const sourceLock = sourceId && hub.threadLocks?.get(sourceId);
+  const promise = (async () => {
+    if (sourceLock) await sourceLock.catch(() => {});
+    await new Promise(resolve => setImmediate(resolve));
     hub.reconcileScheduled.delete(coordinatorId);
     if (hub.closed) return;
-    const promise = reconcileCoordinator(hub, coordinatorId).catch(() => {}).finally(() => {
-      hub.reconcilePromises?.delete(promise);
-    });
-    hub.reconcilePromises?.add(promise);
+    await reconcileCoordinator(hub, coordinatorId);
+  })().catch(() => { hub.reconcileScheduled.delete(coordinatorId); }).finally(() => {
+    hub.reconcilePromises?.delete(promise);
   });
-  hub.reconcileTimers?.add(timer);
+  hub.reconcilePromises?.add(promise);
 }
 
 function afterThreadWrite(hub, thread) {
@@ -427,7 +501,7 @@ function afterThreadWrite(hub, thread) {
   const rec = thread?._package_reconcile;
   if (!rec?.pending) return;
   const coordinatorId = thread.package ? thread.id : rec.coordinator;
-  if (coordinatorId) scheduleReconcile(hub, coordinatorId);
+  if (coordinatorId) scheduleReconcile(hub, coordinatorId, thread.id);
 }
 
 async function memberEvent(hub, id, event, { force = false } = {}) {
@@ -437,6 +511,7 @@ async function memberEvent(hub, id, event, { force = false } = {}) {
     if (!ownedHere(member) || !member.package_of || (member.package_noticed?.[event] && !(event === 'merged' && force))) return;
     const coordinator = await hub.thread(member.package_of).catch(() => null);
     if (!ownedHere(coordinator)) return;
+    if (!(coordinator.package?.items || []).some(i => i.thread === id && i.id === member.package_item)) return;
     member.package_noticed ||= {}; member.package_noticed[event] = new Date().toISOString();
     parent = { id: member.package_of, title: member.title || member.id };
     await hub.save(member);
@@ -455,7 +530,8 @@ async function dispatch(hub, input) {
   const source = threads.find(t => t.package && t.sessions.filter(s => s.role === 'lead' && s.live).at(-1)?.name === input.calling_session);
   if (!source) throw appError(403, "only a package's coordinator may do that");
   if (['thread', 'press', 'restart', 'archive'].includes(input.action)) {
-    const policy = { source, include: t => t.package_of === source.id && ownedHere(t), target: async id => { const target = threads.find(t => t.id === id); if (!ownedHere(target) && source.package.items.some(i => i.thread === id)) throw appError(403, 'that part is on another machine'); if (!target || target.package_of !== source.id) throw appError(403, 'that thread is not a member of this package'); if (!ownedHere(target)) throw appError(403, 'that part is on another machine'); } };
+    const linkedIds = new Set((source.package.items || []).map(i => i.thread).filter(Boolean));
+    const policy = { source, include: t => linkedIds.has(t.id) && t.package_of === source.id && ownedHere(t), target: async id => { const target = threads.find(t => t.id === id); if (!ownedHere(target) && linkedIds.has(id)) throw appError(403, 'that part is on another machine'); if (!target || !linkedIds.has(id) || target.package_of !== source.id) throw appError(403, 'that thread is not a member of this package'); if (!ownedHere(target)) throw appError(403, 'that part is on another machine'); } };
     return require('./project-lead-actions.js').runPolicy(hub, input, policy);
   }
   if (input.action === 'status') {
@@ -472,7 +548,14 @@ async function dispatch(hub, input) {
   if (!['roadmap', 'open', 'stop'].includes(input.action)) throw appError(400, 'unsupported package action');
   return hub.withThread(source.id, async () => {
     const coordinator = await hub.thread(source.id), pkg = coordinator.package;
-    if (input.action === 'stop') { pkg.stopped_at ||= new Date().toISOString(); await hub.save(coordinator); return { ok: true, stopped_at: pkg.stopped_at }; }
+    if (coordinator.archived) throw appError(409, 'this thread is archived');
+    if (input.action === 'stop') {
+      return hub.updateThread(coordinator.id, (fresh) => {
+        if (fresh.archived) throw appError(409, 'this thread is archived');
+        fresh.package.stopped_at ||= new Date().toISOString();
+        return { ok: true, stopped_at: fresh.package.stopped_at };
+      });
+    }
     if (input.action === 'roadmap') {
       const items = input.items;
       if (!Array.isArray(items) || !items.length) throw appError(422, 'roadmap must have at least one item');
@@ -481,19 +564,26 @@ async function dispatch(hub, input) {
         if (!item || Object.keys(item).some(k => !['id', 'title', 'scope', 'needs'].includes(k)) || !['id', 'title', 'scope'].every(k => typeof item[k] === 'string' && item[k].trim()) || !Array.isArray(item.needs) || item.needs.some(n => !seen.has(n)) || seen.has(item.id)) throw appError(422, 'invalid roadmap item or dependency');
         seen.add(item.id);
       }
-      for (const old of pkg.items.filter(i => i.thread)) {
-        const next = items.find(i => i.id === old.id);
-        if (!next || next.title !== old.title || next.scope !== old.scope || JSON.stringify(next.needs) !== JSON.stringify(old.needs)) throw appError(422, 'started items cannot be removed or changed');
-      }
-      pkg.items = items.map(i => { const old = pkg.items.find(o => o.id === i.id); return { ...i, thread: old?.thread || null, ...(old && Object.hasOwn(old, 'merged_url') ? { merged_url: old.merged_url } : {}), ...(old && Object.hasOwn(old, 'archived') ? { archived: old.archived } : {}) }; });
-      pkg.rev++; await hub.save(coordinator); await recompute(hub, coordinator); return { rev: pkg.rev };
+      const result = await hub.updateThread(coordinator.id, (fresh) => {
+        if (fresh.archived) throw appError(409, 'this thread is archived');
+        const current = fresh.package;
+        for (const old of current.items.filter(i => i.thread)) {
+          const next = items.find(i => i.id === old.id);
+          if (!next || next.title !== old.title || next.scope !== old.scope || JSON.stringify(next.needs) !== JSON.stringify(old.needs)) throw appError(422, 'started items cannot be removed or changed');
+        }
+        current.items = items.map(i => { const old = current.items.find(o => o.id === i.id); return { ...i, thread: old?.thread || null, ...(old && Object.hasOwn(old, 'merged_url') ? { merged_url: old.merged_url } : {}), ...(old && Object.hasOwn(old, 'archived') ? { archived: old.archived } : {}) }; });
+        current.rev++;
+        return { rev: current.rev };
+      });
+      await recompute(hub, coordinator);
+      return result;
     }
-    if (coordinator.archived) throw appError(409, 'this thread is archived');
     if (pkg.stopped_at) throw appError(422, 'this package was stopped');
     const item = pkg.items.find(i => i.id === input.item);
     if (!item) throw appError(422, 'no such roadmap item');
     let member;
     if (item.thread) {
+      // A linked part may be retried even if the roadmap moved on or a dependency reopened.
       member = await hub.thread(item.thread).catch(() => null);
       if (!ownedHere(member)) throw appError(403, 'that part is on another machine');
       if (member.id === coordinator.id || member.package_of !== coordinator.id || member.package_item !== item.id) throw appError(403, 'that thread is not a member of this package');
@@ -503,20 +593,27 @@ async function dispatch(hub, input) {
       const states = itemStates(coordinator, map);
       const blocked = item.needs.filter(id => states.find(i => i.item_id === id)?.state !== 'merged');
       if (blocked.length) throw appError(422, `waiting on: ${blocked.join(', ')}`);
-      const summary = `Package: ${coordinator.title || coordinator.id}\nPart: ${item.title}\n${item.scope}\nCoordinator: ${input.calling_session}\nRoadmap:\n${states.map((i, n) => `${n + 1}. ${i.title}: ${i.scope} (${i.state})`).join('\n')}\nBuilds on: ${item.needs.map(id => { const need = pkg.items.find(i => i.id === id); return `${need.title} (${need.thread})`; }).join(', ') || 'none'}${coordinator.slug ? `\nNotes: git show wc/${coordinator.id}:docs/plans/${coordinator.slug}/` : ''}`;
-      const card = { title: item.title, summary, depends_on_parent: false, package_of: coordinator.id, package_item: item.id };
-      member = await require('./threads.js').createStub(hub, coordinator, card);
-      await hub.save(coordinator, {
-        shouldCommit: async () => {
-          if (coordinator.archived) throw appError(409, 'this thread is archived');
-          if (coordinator.package.stopped_at) throw appError(422, 'this package was stopped');
-          if (!coordinator.package.rev || coordinator.package.confirmed_rev !== coordinator.package.rev) throw appError(422, 'confirm the current roadmap first');
+      // A stub left by an admission that stopped before linking is reused, not duplicated.
+      const leftover = [...map.values()].find(t => t.package_of === coordinator.id && t.package_item === item.id && t.stub && !t.sessions.length && !t.archived && !t.handed_off);
+      if (leftover) member = leftover;
+      else {
+        const summary = `Package: ${coordinator.title || coordinator.id}\nPart: ${item.title}\n${item.scope}\nCoordinator: ${input.calling_session}\nRoadmap:\n${states.map((i, n) => `${n + 1}. ${i.title}: ${i.scope} (${i.state})`).join('\n')}\nBuilds on: ${item.needs.map(id => { const need = pkg.items.find(i => i.id === id); return `${need.title} (${need.thread})`; }).join(', ') || 'none'}${coordinator.slug ? `\nNotes: git show wc/${coordinator.id}:docs/plans/${coordinator.slug}/` : ''}`;
+        const card = { title: item.title, summary, depends_on_parent: false, package_of: coordinator.id, package_item: item.id };
+        member = await require('./threads.js').createStub(hub, coordinator, card);
+      }
+      await hub.updateThread(coordinator.id, (fresh) => {
+        const target = fresh.package.items.find(i => i.id === item.id);
+        if (target.thread && target.thread !== member.id) throw appError(409, 'that part was already started');
+        target.thread = member.id;
+      }, {
+        beforeCommit: async (fresh) => {
+          if (fresh.archived) throw appError(409, 'this thread is archived');
+          if (fresh.package.stopped_at) throw appError(422, 'this package was stopped');
+          if (!fresh.package.rev || fresh.package.confirmed_rev !== fresh.package.rev) throw appError(422, 'confirm the current roadmap first');
           const freshMap = new Map((await hub.allThreads()).map(t => [t.id, t]));
-          const freshStates = itemStates(coordinator, freshMap);
+          const freshStates = itemStates(fresh, freshMap);
           const freshBlocked = item.needs.filter(id => freshStates.find(i => i.item_id === id)?.state !== 'merged');
           if (freshBlocked.length) throw appError(422, `waiting on: ${freshBlocked.join(', ')}`);
-          item.thread = member.id;
-          return true;
         },
       });
     }
