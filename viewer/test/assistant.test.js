@@ -1021,6 +1021,9 @@ test('package finish notices cover new finish, stopped, re-finish, disabled inte
   const histStale = await hub2.thread('hist-stale');
   assert.equal(histStale.package.finished_at, null);
   assert.deepEqual(histStale._assistant_notices, []);
+  const staleStates = packages.itemStates(histStale, new Map((await hub2.allThreads()).map(t => [t.id, t])));
+  assert.equal(staleStates[0].state, 'open');
+  assert.equal(staleStates[0].stage, 'awaiting_done');
   // Ensure direct derive never creates a notice on restored finish
   const restored = structuredClone(histValid);
   restored._package_reconcile = { restored_finish_at: '2026-01-02T00:00:00.000Z' };

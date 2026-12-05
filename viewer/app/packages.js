@@ -92,7 +92,8 @@ function itemStates(coordinator, threadsById) {
     const blocking = item.needs.findIndex(id => { const needed = items.find(i => i.id === id); return !needed || !merged(needed); });
     let state = merged(item) ? 'merged' : owned && member.archived || !owned && item.thread && item.archived === true ? 'archived' : owned ? 'open' : item.thread ? 'away' : coordinator.package.stopped_at ? 'stopped' : blocking >= 0 ? 'waiting' : 'not_started';
     const waiting_on = state === 'waiting' ? items.findIndex(i => i.id === item.needs[blocking]) + 1 : null;
-    return { item_id: item.id, title: item.title, scope: item.scope, needs: item.needs, thread_id: item.thread || null, state, waiting_on, owned };
+    const stage = owned ? (memberStage(member, member._planStatus ?? member.last_status ?? null).key || null) : null;
+    return { item_id: item.id, title: item.title, scope: item.scope, needs: item.needs, thread_id: item.thread || null, state, stage, waiting_on, owned };
   });
 }
 
