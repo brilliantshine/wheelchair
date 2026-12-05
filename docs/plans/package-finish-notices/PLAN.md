@@ -31,7 +31,7 @@ created: 2026-12-05
 
 ### 1. Use current merge evidence for owned members
 
-**Prerequisite:** Build and verify on top of the landed Pull request merge notices work, tracked by thread `b614c16d6c5f` and `docs/plans/assistant-pr-merge-notices/PLAN.md` on `wc/b614c16d6c5f`. Its Spec items 1–3 own completion identity, accepted head evidence, merge-sweep attribution, legacy matching, and visibility of newer progress. Plan review can proceed against that contract. Before starting implementation, bring the landed change into this branch and confirm the helpers and test fixtures match the contract.
+**Shared merge evidence:** Pull request merge notices ([#320](https://github.com/brilliantshine/wheelchair/pull/320)) has landed and is included in this branch. Use `viewer/app/completion-merges.js`'s canonical completion and `isMerged`, and the progress handling in `viewer/app/status.js`. Those own current Done/import identity, accepted head evidence, merge-sweep attribution, legacy matching, and the existing visible progress stage.
 
 - Use a single owned-member check in package item status, finish recompute, opening dependent items, and coordinator archive admission. Start with the current Done/import boundary and use Pull request merge notices' current-boundary merge result, including its legacy handling. Reject the raw PR-level URL marker as evidence for package admission. Treat unretracted active progress newer than the boundary as open work through build, verifying and verified. Use the shared active-progress check and use persisted card order to settle equal timestamps if the prerequisite does not already do so. An unretracted post-verification card newer than the current Done/import boundary is also open work, whether running, finished, or skipped. Resolving or skipping the check leaves it open until the replacement Done is accepted. Retracting newer work restores the underlying completion only when no other newer work remains. When the user drops reopened work, allow the member lead to retract a finished or skipped post-verification card that is newer than the last Done and is unbound to any accepted Done. Use the existing retract card and reason, preserve the recorded check outcome in history, and leave other answered cards and cards bound to an accepted Done under the existing rules. Document this lead action in the post-verification and retract rules.
 - Keep archive eligibility for archived members and carried outcomes for away members. Archived-only is enough for package finish and coordinator archive and still does not satisfy a dependency that requires a merged member. Dependencies block admission of new work while reopened, and existing opened work keeps running.
@@ -151,7 +151,7 @@ created: 2026-12-05
 
 ### Round 6 — 2026-12-05
 
-**Changed since Round 5:** Cross-hub handoff moved to a user-approved follow-up. This Spec retains package notices, current owned-member checks, dependency and archive admission, local restart recovery, and existing away outcomes.
+**Changed since Round 5:** Cross-hub handoff moved to a user-approved follow-up. This Spec retains package notices, current owned-member checks, dependency and archive admission, local restart recovery, and existing away outcomes. The shared merge code from #320 is now in the review worktree.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
