@@ -14,7 +14,7 @@ function inspectCli() {
     catch { return { executable: null, missing: false }; }
   }
   const candidate = found.status === 0 ? found.stdout.trim() : path.join(os.homedir(), '.kimi-code/bin/kimi');
-  if (!candidate) return { executable: null, missing: true };
+  if (!candidate) return { executable: null, missing: false };
   try {
     fs.accessSync(candidate, fs.constants.X_OK);
     return { executable: path.resolve(candidate), missing: false };
@@ -67,7 +67,7 @@ function inspectConfig(dir) {
     let raw = kv[2];
     scan(kv[2], (char, i) => { if (char === '#') { raw = kv[2].slice(0, i); return false; } });
     const valueDepth = bracketDelta(raw);
-    if (valueDepth > 0) { depth = valueDepth; continue; }
+    if (valueDepth > 0) { if (table === 'providers."managed:kimi-code".oauth' && ['key', 'oauth_host'].includes(kv[1])) unrecognized = true; depth = valueDepth; continue; }
     let value;
     try { value = JSON.parse(raw.trim()); }
     catch {
@@ -111,7 +111,8 @@ function loginStatus(dir) {
           typeof cred.expires_at === 'number' && Number.isFinite(cred.expires_at);
       } catch { credentialValid = false; }
     }
-  } else {
+  }
+  if (!authenticated) {
     try {
       const entries = fs.readdirSync(credentials);
       if (entries.length > 0) conclusive = false;
@@ -351,7 +352,7 @@ module.exports = {
     const firstLine = output.split(/\r?\n/, 1)[0].replace(/^(?:kimi-code|kimi code|kimi)(?:\s+|,\s*)/i, '').replace(/^version\s+/i, '');
     const match = (firstLine.split(/\s+/)[0] || '').match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
     const valid = !entry.failed && match && (Number(match[1]) > 2 || Number(match[1]) === 2 && (Number(match[2]) > 6 || Number(match[2]) === 6 && (Number(match[3]) > 3 || Number(match[3]) === 3 && !match[4])));
-    const tool_observation = !entry.failed && match ? (valid ? 'ready' : 'outdated') : undefined;
+    const tool_observation = !entry.failed && match && firstLine === firstLine.split(/\s+/)[0] && !/[\r\n]/.test(output.trim()) ? (valid ? 'ready' : 'outdated') : undefined;
     return { installed: true, logged_in: !!valid && login.logged_in, version: output, ...(tool_observation ? { tool_observation } : {}), ...(!valid ? { problem: `Kimi Code 2.6.3 or newer is needed (found ${output})` } : {}) };
   },
   validTranscript: (session, stat, offset) => stat.dev === session.kimi_log_id?.dev && stat.ino === session.kimi_log_id?.ino && stat.size >= offset && !session.end_reason,

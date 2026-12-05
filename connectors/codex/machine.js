@@ -202,7 +202,7 @@ module.exports = {
     return c.status('codex', ['login', 'status'], loginEnv(dir), (out, r) => {
       const lines = `${out || ''}\n${r.stderr || ''}`.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
       if (r.status === 0) {
-        const signedIn = lines.some(line => line === 'Logged in using ChatGPT' || line === 'Logged in using an API key');
+        const signedIn = lines.some(line => ['Logged in using ChatGPT', 'Logged in using an API key', 'Logged in using access token', 'Logged in using personal access token', 'Logged in using Amazon Bedrock API key', 'Logged in using Amazon Bedrock AWS access keys'].includes(line) || /^(?:API key configured|Logged in using an API key) - \S+$/.test(line));
         return { logged_in: true, ...(signedIn ? { login_observation: 'signed_in' } : {}) };
       }
       if (r.status === 1 && lines.includes('Not logged in')) return { logged_in: false, login_observation: 'signed_out' };

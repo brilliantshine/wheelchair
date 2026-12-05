@@ -18,7 +18,7 @@ function inspectCli() {
   if (result.error || result.signal) return { executable: null, missing: false };
   if (result.status === 0) {
     const executable = result.stdout.trim() || null;
-    return { executable, missing: !executable };
+    return { executable, missing: false };
   }
   return { executable: null, missing: result.status === 1 || result.status === 127 };
 }

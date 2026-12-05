@@ -218,6 +218,9 @@ test('Pi login_observation and tool_observation distinguish signed_in, signed_ou
     const machine = Object.create(MachineService.prototype);
     assert.deepEqual(machine.cliStatus('pi', { logged_in: false }), { installed: false, logged_in: false });
 
+    fs.writeFileSync(path.join(badShBin, 'sh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    assert.deepEqual(machine.cliStatus('pi', { logged_in: false }), { installed: false, logged_in: false });
+
     process.env.PATH = `${bin}:/usr/bin:/bin`;
     assert.deepEqual(machine.cliStatus('pi', { logged_in: false }), { installed: false, logged_in: false, tool_observation: 'missing' });
 

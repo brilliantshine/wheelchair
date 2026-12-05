@@ -2349,6 +2349,15 @@ test('status reports explicit login_observation, tool_observation and account_in
     assert.equal(byId('default-gpt').logged_in, true);
     assert.equal(byId('default-gpt').login_observation, 'signed_in');
 
+    for (const line of ['API key configured - sk-...fake', 'Logged in using an API key - sk-...fake', 'Logged in using access token', 'Logged in using personal access token', 'Logged in using Amazon Bedrock API key', 'Logged in using Amazon Bedrock AWS access keys']) {
+      delete process.env.TEST_CODEX_OUT;
+      process.env.TEST_CODEX_STDERR = line;
+      s = machine.status();
+      assert.equal(byId('default-gpt').login_observation, 'signed_in');
+      assert.equal(JSON.stringify(byId('default-gpt')).includes('sk-...fake'), false);
+    }
+    delete process.env.TEST_CODEX_STDERR;
+
     // 2. Provider-specific sign-out formats (exit 1 with JSON loggedIn:false, exact Not logged in, agy fixture).
     delete process.env.TEST_CODEX_OUT;
     delete process.env.TEST_AGY_OUT;

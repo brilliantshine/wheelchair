@@ -551,6 +551,10 @@ test('Kimi tool_observation distinguishes missing, pending, ready, outdated, fai
   const dir = makeTempSync('kimi-obs-'), file = path.join(dir, 'kimi'), old = process.env.PATH, oldHome = process.env.HOME;
   try {
     process.env.HOME = dir;
+    fs.writeFileSync(path.join(dir, 'sh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    process.env.PATH = dir;
+    assert.deepEqual(Object.create(MachineService.prototype).cliStatus('kimi', { logged_in: false }), { installed: false, logged_in: false });
+    fs.unlinkSync(path.join(dir, 'sh'));
     process.env.PATH = `${dir}:/usr/bin:/bin`;
     const machine = Object.create(MachineService.prototype);
     assert.deepEqual(machine.cliStatus('kimi', { logged_in: false }), { installed: false, logged_in: false, tool_observation: 'missing' });
@@ -621,6 +625,24 @@ test('Kimi login_observation validates credentials and rejects malformed TOML or
     const status = kimi.loginStatus(dir);
     assert.equal(status.logged_in, false);
     assert.equal('login_observation' in status, false);
+  }
+
+  const malformedArray = makeTempSync('kimi-array-');
+  fs.writeFileSync(path.join(malformedArray, 'config.toml'), '[providers."managed:kimi-code".oauth]\nkey = [\n');
+  fs.mkdirSync(path.join(malformedArray, 'credentials'));
+  assert.deepEqual(kimi.readConfig(malformedArray), {});
+  assert.equal('login_observation' in kimi.loginStatus(malformedArray), false);
+
+  const alternate = fixture();
+  fs.unlinkSync(path.join(alternate, 'credentials', 'dummy.json'));
+  fs.writeFileSync(path.join(alternate, 'credentials', 'other.json'), '{}');
+  assert.equal('login_observation' in kimi.loginStatus(alternate), false);
+
+  for (const output of ['2.6.3 diagnostic error', '2.6.2 malformed']) {
+    const status = kimi.kimiVersionStatus({ output, failed: false }, { logged_in: true });
+    assert.equal('tool_observation' in status, false);
+    assert.equal(status.version, output);
+    assert.equal(status.logged_in, output.startsWith('2.6.3'));
   }
 
   const orphanDir = makeTempSync('kimi-orphan-cred-');
