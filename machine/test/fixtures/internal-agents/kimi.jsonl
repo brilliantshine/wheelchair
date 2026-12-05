@@ -1,5 +1,5 @@
 {"type":"metadata","protocol_version":"1.5","min_protocol_version":"1.5"}
-{"type":"turn.prompt","agentId":"child-1","turnId":0,"time":1767225601000,"origin":{"kind":"agent","name":"subagent"}}
+{"type":"turn.prompt","agentId":"child-1","turnId":0,"time":1767225601000,"origin":{"kind":"system_trigger","name":"subagent"}}
 {"type":"turn.ended","agentId":"child-1","turnId":0,"time":1767225602000,"reason":"completed"}
-{"type":"turn.prompt","agentId":"child-1","turnId":1,"time":1767225603000,"origin":{"kind":"agent","name":"subagent"}}
+{"type":"turn.prompt","agentId":"child-1","turnId":1,"time":1767225603000,"origin":{"kind":"system_trigger","name":"subagent"}}
 {"type":"turn.ended","agentId":"child-1","turnId":1,"time":1767225604000,"reason":"cancelled"}
