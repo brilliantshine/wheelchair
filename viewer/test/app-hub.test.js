@@ -2736,6 +2736,25 @@ test('take-back eligibility, history cap and lead priority', async () => {
   t.archived = true; await assert.rejects(sessions.takeBack(h, t, { id: 'missing' }), { status: 409 });
 });
 
+test('queue head cleanup skips an expired consultation and obsolete auto-group before a user message', async () => {
+  const sessions = require('../app/sessions.js'); const settings = require('../app/settings.js');
+  const original = settings.load; settings.load = async () => ({ style_version: 0 });
+  try {
+    const lead = { name: 'lead', role: 'lead', live: true, ready: true, turn_ended: true, queue: [
+      { source: 'consultation', request_id: 'expired', deadline: Date.now() - 1, text: 'Expired.' },
+      { source: 'app', auto_group: true, text: 'Obsolete.' },
+      { source: 'user', text: 'Keep me.' },
+    ] };
+    const thread = { project_lead: true, sessions: [lead], queues: { lead: lead.queue }, cards: [{ kind: 'question' }], sent: [] };
+    const calls = []; const saves = [];
+    const hub = { consultations: new Map([['expired', {}]]), save: async () => saves.push(lead.queue.map(entry => entry.text)), call: async (...args) => { calls.push(args); return {}; }, appendSent: async () => {} };
+    assert.equal(await sessions.deliver(hub, thread, lead), true);
+    assert.deepEqual(calls.map(args => args[3].text), ['Keep me.']);
+    assert.deepEqual(saves[0], ['Keep me.']);
+    assert.deepEqual(thread.queues.lead, []);
+  } finally { settings.load = original; }
+});
+
 test('submit failures retain uncertainty except an initial refused connection', async () => {
   const sessions = require('../app/sessions.js'); const settings = require('../app/settings.js');
   const original = settings.load; settings.load = async () => ({ style_version: 0 });

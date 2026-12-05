@@ -628,16 +628,11 @@ function canDeliver(hub, thread, target, midTurn = false) {
 async function deliver(hub, thread, target, { midTurn = false } = {}) {
   if (!canDeliver(hub, thread, target, midTurn)) return false;
   let dropped = false;
-  while (thread.project_lead && target.queue[0]?.auto_group === true && require('./project-lead.js').hasPendingUserDecision(thread)) {
-    target.queue.shift();
-    thread.queues[target.name] = target.queue;
-    dropped = true;
-  }
-  if (dropped) {
-    await hub.save(thread);
-    if (!canDeliver(hub, thread, target, midTurn)) return false;
-  }
-  while (target.queue[0]?.source === 'consultation' && (!hub.consultations.has(target.queue[0].request_id) || Date.now() >= target.queue[0].deadline)) {
+  while (target.queue.length) {
+    const head = target.queue[0];
+    const obsoleteGroup = thread.project_lead && head.auto_group === true && require('./project-lead.js').hasPendingUserDecision(thread);
+    const invalidConsultation = head.source === 'consultation' && (!hub.consultations.has(head.request_id) || Date.now() >= head.deadline);
+    if (!obsoleteGroup && !invalidConsultation) break;
     target.queue.shift(); thread.queues[target.name] = target.queue; dropped = true;
   }
   if (dropped) { await hub.save(thread); if (!canDeliver(hub, thread, target, midTurn)) return false; }
