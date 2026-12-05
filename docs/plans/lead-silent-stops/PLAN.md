@@ -203,7 +203,7 @@ Targeted validation before handoff: `node --test viewer/test/app-quiet.test.js v
 
 ### Round 6 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent and mechanics (GPT, gpt-6.2-sol). Cross-family: no. Both requests landed on GPT.
 
 **Changed since Round 5:** Restart-safe submission applies to tracked inputs. Child asks and failure notices are actionable, dependencies hold only their own work, typed needs answers carry linkage, canceled account waits cannot start, and accepted build decisions survive replacement before launch.
 
