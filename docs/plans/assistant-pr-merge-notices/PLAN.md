@@ -124,6 +124,8 @@ None.
 
 ### Round 4 — 2026-12-05
 
+**Lanes** GPT gpt-6.2-sol (intent), GPT gpt-6.2-sol (mechanics). Cross-family: no.
+
 **Changed since Round 3** Pending earlier completions survive replacement and restart for notice-only checks. Existing current completion effects retain their boundary. Expanded targeted fixtures and guide coverage. Collin chose to keep watching earlier sets after a newer Done.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
