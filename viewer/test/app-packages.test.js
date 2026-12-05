@@ -1362,13 +1362,19 @@ test('R17 startup replaces a stale historical stamp and keeps an equivalent hist
   const finish = '2026-01-02T00:00:00.000Z';
   const completion = require('../app/completion-merges.js');
   const writeLegacy = record => fs.writeFile(oldHub.state.threadPath(record.id), JSON.stringify(record));
-  for (const [id, currentHead] of [['stale', SHA2], ['equivalent', SHA1], ['reopened', SHA1]]) {
+  for (const [id, currentHead] of [
+    ['stale', SHA2], ['equivalent', SHA1], ['reopened', SHA1],
+    ['reopened-archived', SHA1], ['archived-only', SHA1],
+  ]) {
+    const archived = id.endsWith('archived') || id === 'archived-only';
     const member = {
-      id: `${id}-member`, package_of: id, package_item: 'a', sessions: [], cards: [
+      id: `${id}-member`, package_of: id, package_item: 'a', sessions: [],
+      ...(archived ? { archived, archived_at: id === 'archived-only' ? '2026-01-01T01:00:00.000Z' : '2026-01-04T00:00:00.000Z' } : {}),
+      cards: id === 'archived-only' ? [] : [
         { id: 'old-done', kind: 'done', pr_url: PR1, head: SHA1, at: '2026-01-01T00:00:00.000Z' },
-        ...(id === 'reopened' ? [{ id: 'build', kind: 'progress', stage: 'build', at: '2026-01-02T12:00:00.000Z' }] : []),
+        ...(id.startsWith('reopened') ? [{ id: 'build', kind: 'progress', stage: 'build', at: '2026-01-02T12:00:00.000Z' }] : []),
         ...(id === 'equivalent' ? [{ id: 'rerun', kind: 'post_verify', state: 'finished', head: SHA1, at: '2026-01-02T12:00:00.000Z' }] : []),
-        { id: 'reposted', kind: 'done', pr_url: PR1, head: currentHead, at: '2026-01-03T00:00:00.000Z' },
+        ...(!archived ? [{ id: 'reposted', kind: 'done', pr_url: PR1, head: currentHead, at: '2026-01-03T00:00:00.000Z' }] : []),
       ],
     };
     completion.record(member, completion.canonical(member), [{ pr_url: PR1, head: currentHead, state: 'MERGED' }]);
@@ -1393,6 +1399,13 @@ test('R17 startup replaces a stale historical stamp and keeps an equivalent hist
     assert.equal(hasClosing(equivalent), true);
     assert.equal(hasClosing(reopened), false);
     assert.deepEqual(reopened._assistant_notices, []);
+    const reopenedArchived = await fresh.thread('reopened-archived');
+    assert.ok(reopenedArchived.package.finished_at && reopenedArchived.package.finished_at !== finish);
+    assert.equal(hasClosing(reopenedArchived), false);
+    assert.deepEqual(reopenedArchived._assistant_notices, []);
+    const archivedOnly = await fresh.thread('archived-only');
+    assert.equal(archivedOnly.package.finished_at, finish);
+    assert.equal(hasClosing(archivedOnly), true);
   } finally { await fresh.close(); }
 });
 

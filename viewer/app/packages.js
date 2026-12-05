@@ -241,10 +241,14 @@ function staleStamp(coordinator, map, finishedAt, states, confirmed) {
     if (!ownedHere(m)) continue;
     const comp = memberCompletion(m);
     if (comp.signature) signatures[m.id] = comp.signature;
-    if (m.archived) continue;
-    const conflict = conflictingMerge(m);
     const prior = priorSignature(m, stampMs);
-    if (comp.reopened || conflict || reopenedSinceStamp(m, stampMs) || !prior || prior !== comp.signature) return { stale: true };
+    // A later archive can satisfy the roadmap again. It cannot revive the old finish.
+    if (reopenedSinceStamp(m, stampMs) || (prior && comp.signature && prior !== comp.signature)) return { stale: true };
+    if (m.archived) {
+      if (Date.parse(m.archived_at) > stampMs && (comp.reopened || conflictingMerge(m))) return { stale: true };
+      continue;
+    }
+    if (comp.reopened || conflictingMerge(m) || !prior || prior !== comp.signature) return { stale: true };
   }
   return { stale: false, signatures };
 }

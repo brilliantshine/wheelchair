@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: "GPT-6.2 Sol"
     checks: "All implementation lanes at 4bf49cbf6"
+  - round: 2
+    lane: "GPT-6.2 Sol"
+    checks: "Remediation and full Spec at dc9b93675"
 ---
 
 # Completion Report — Package finish notices
@@ -97,3 +100,10 @@ The first verifier confirmed the target commit and passed the package, machine a
 - Startup distinguishes an equivalent Done repost from a replacement Done that followed saved reopened progress or a new post-verification check. The upgrade fixture preserves a same-head rerun and invalidates a legacy closing summary for the superseded finish.
 
 The focused remediation run passed five tests.
+
+
+### Remediation 2
+
+The independent retry passed the four earlier cases and all Spec commands (91 package and merge tests, 224 handoff, protocol and machine tests, 23 browser cases, and 80 assistant, chat and thread-list tests). It found that a later archive could hide pre-upgrade reopened work from historical stamp validation.
+
+Saved reopen history is checked before the archived-member exception. An archived member can satisfy the new finish. The old closing card only survives when the old finish is still valid. The regression failed on the archived case before the fix and now passes alongside the archived-only control. The verifier's independent boundary script also passed its archive-dispatch and crash-replay checks and confirmed old closing cards are refused for both reopened cases.
