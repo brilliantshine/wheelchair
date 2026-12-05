@@ -285,7 +285,7 @@ Update affected fixtures to use timestamped weekly history. Cover a five-hour bu
 
 ### Round 12 — 2026-12-05
 
-**Lanes:** Starting.
+**Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol), cross-family: no.
 
 **Changed since the last round:** Replace Codex turn-history batches with the existing read-only probe during live sessions. Use separate continuity and cap windows and anchor the three-hour cap at the latest actual weekly observation. Apply the ordering guard on delayed first sends and document replay metadata.
 
