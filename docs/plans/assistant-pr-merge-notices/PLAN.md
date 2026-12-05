@@ -165,9 +165,8 @@ flowchart TD
 | T3 | Show newer work in chat and Threads, and document merge behavior | Chat pins, Threads view/row, router and guide/protocol updates, chat/list tests and package browser spec | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-5 | Chat, Threads list, protocol and package browser tests | done |
 
 | T4 | tricky — Use current completion evidence in auto-merge | Auto-merge module and tests, including its integration fixtures in the multi-repo suite after T2 | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-6 | Auto-merge tests | done |
-
 | R1 | tricky — Preserve merged observations and legacy raw callback history | Completion helper, watcher and associated Node fixtures | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-9 | Sweep, status, gate, package and CI tests | in_progress |
-| R2 | Preserve merged package search without newer Done progress | Threads row and browser assertions | Standard GPT | — | Package, Threads search and list tests | pending |
+| R2 | Preserve merged package search without newer Done progress | Threads row and browser assertions | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-10 | Package, Threads search and list tests | in_progress |
 
 ## Log
 

@@ -2,7 +2,10 @@
 slug: assistant-pr-merge-notices
 date: 2026-12-05
 implemented-by: Standard GPT 6.1 Terra workers and GPT 6.2 Sol sub-lead integration
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT 6.2 Sol
+    checks: GPT 6.1 Terra workers and GPT sub-lead integration
 ---
 
 # Completion Report — Pull request merge updates from the personal assistant
@@ -122,3 +125,6 @@ The plan's accepted risk covers an old malformed Done hiding a Done-stage import
 
 ## Remediation rounds
 
+### Attempt 1
+
+The independent verifier checked `7c50a2aea3adf8f0c0d93da51819f66a64032201`. The hub reported “Could not avoid gpt; using gpt.” The verifier ran all approved targeted commands and found three gaps in merge observation and legacy coverage. The starter independently found the package-search regression in Chromium and Firefox and reproduced both passes at the comparison commit. The four issues and exact retries are recorded in `REMEDIATION-1.md`.
