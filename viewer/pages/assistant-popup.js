@@ -376,11 +376,13 @@
     const live = liveLead(c.data);
     if (live) c.startError = '';
     // A project lead starts when written to, so one never started is not "stopped".
-    const dead = !live && (c.kind !== 'lead' || leadsOf(c.data).length > 0 || !!c.startError);
+    // The hub keeps the latest start failure on the thread, so it shows again after a reload.
+    const startError = c.startError || (c.data.thread && c.data.thread.lead_start_error && c.data.thread.lead_start_error.message) || '';
+    const dead = !live && (c.kind !== 'lead' || leadsOf(c.data).length > 0 || !!startError);
     stopped.hidden = !dead;
     if (dead) {
       const what = el('p', '', c.kind === 'lead' ? "The project lead isn't running" : "The assistant isn't running");
-      if (c.startError) what.append(el('span', 'wc-asst-start-error', 'Could not start the lead: ' + c.startError));
+      if (startError) what.append(el('span', 'wc-asst-start-error', 'Could not start the lead: ' + startError));
       stopped.append(what);
       const r = el('button', 'primary', 'Restart'); r.type = 'button';
       r.addEventListener('click', async () => {
