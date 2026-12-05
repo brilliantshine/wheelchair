@@ -10,9 +10,7 @@ created: 2026-12-05
 
 ## Open Questions
 
-### Should the assistant keep watching earlier pull requests after a newer Done?
-
-The latest Done can add an open PR while the earlier set is still waiting to merge. Keeping the earlier set eligible gives it a separate update when the last of its own PRs merges. Watching only the latest Done can miss that earlier update once the new Done is accepted. The plan currently keeps watching the earlier set. Choice card `26c87a64-daa5-4d4d-a8b6-82ab82ea73d6`.
+None.
 
 ## Watch List
 
@@ -33,6 +31,7 @@ The latest Done can add an open PR while the earlier set is still waiting to mer
 | 7 | Keep legacy sweep lookups attached to their source records. | An older PR found as a fallback must never be treated as proof that a newer Done merged. | review-round-1 |
 | 8 | Use evidence from a replacement Done to report a just-confirmed earlier merge. | A new multi-repo Done can retain the entire earlier PR set and add an open PR before the sweep sees the earlier merge. | review-round-2 |
 | 9 | Keep unresolved replaced completions eligible for an assistant update. | Earlier PRs can merge while the replacement gate runs or after a replacement Done is accepted. | review-round-3 |
+| 10 | Keep watching earlier PR sets after a newer Done. | Report the earlier merge even when a PR added by the newer Done is still open. | user |
 
 ## Spec
 
@@ -123,6 +122,13 @@ The latest Done can add an open PR while the earlier set is still waiting to mer
 | Mechanics | minor | The Pull requests guide also describes the Check and held-need behavior. | upheld | Update both guide answers, their source references and the index. |
 
 
+### Round 4 — 2026-12-05
+
+**Changed since Round 3** Pending earlier completions survive replacement and restart for notice-only checks. Existing current completion effects retain their boundary. Expanded targeted fixtures and guide coverage. Collin chose to keep watching earlier sets after a newer Done.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
@@ -138,3 +144,4 @@ The latest Done can add an open PR while the earlier set is still waiting to mer
 - Earlier proposal and review history are in `docs/plans/assistant-updates/PLAN.md` at `69d7e41a9`. This plan starts from the confirmed follow-up scope and current source.
 - The Package finish notices thread (882f95dd5cf9) also needs completion evidence and newer progress. This plan supplies those while preserving existing package bookkeeping and archived-member polling. Package-wide admission, status and callback recovery remain in the separate follow-up.
 - Review is paused at the planning review limit. The open choice is whether to review the revised handling of earlier completions or discuss narrowing that behavior.
+- Collin chose Keep watching. The review budget resets with that decision.
