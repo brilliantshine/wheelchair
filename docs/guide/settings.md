@@ -28,9 +28,9 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 ### Can I save capacity for leads?
 
-Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the provider whose capacity is reserved for leads, and checkboxes select workers, reviewers, verifiers, mappers, designers and researchers to hold back when capacity falls below it. The separate preference to try other providers first does not itself hold anyone back; selected work can wait if no account, a provider login, has room.
+Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the provider whose capacity is reserved for leads, and checkboxes select workers, reviewers, verifiers, mappers, designers and researchers to hold back when capacity falls below it. When a weekly forecast estimate is available, the reserve compares the provider's projected capacity left at refill against that margin; when there is no estimate, it compares current capacity left against the margin instead. Both comparisons require a known future refill. The separate preference to try other providers first does not itself hold anyone back; selected work can wait if no account, a provider login, has room.
 
-Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2632`, `viewer/pages/settings.js:2737`, `viewer/pages/settings.js:2738`, `viewer/pages/settings.js:2739`, `viewer/pages/settings.js:2741`, `viewer/pages/settings.js:2742`, `viewer/app/balancer.js:53`, `viewer/app/balancer.js:149`, `viewer/pages/settings.js:2629`, `viewer/pages/settings.js:2740`
+Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2644`, `viewer/pages/settings.js:2750-2755`, `viewer/app/balancer.js:53`, `viewer/app/balancer.js:149`, `viewer/app/usage.js:212-213`
 
 ### How often will agents draw diagrams?
 
