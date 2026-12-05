@@ -169,7 +169,7 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 | T2 | Recover queued project lead messages (S2, tricky) | Recovery server, thread/pop-up and S2 Node/browser tests after T1 | standard / gpt-6.1-terra (retry, xhigh effort) | wc-7943d8c37ef7-worker-9 | S2 Node and browser commands | done |
 | T3 | Filter other projects’ pull requests and paths (S3, tricky) | `viewer/app/project-lead-actions.js` only | standard / claude-sonnet-5-5 (retry, high effort) | wc-7943d8c37ef7-worker-7 | `node --test viewer/test/project-lead.test.js` | done |
 | T4 | Compare the shipped screens with the eight mockups (S4) | Approved mockup artifacts and visual observations only | standard / gemini-4-hydrogen | wc-7943d8c37ef7-worker-2 | S4 browser command at both agreed viewport sizes | done |
-| T5 | Update the guide and verify source references (S5) | Affected guide pages after T1–T2 | standard / claude-sonnet-5-5 | wc-7943d8c37ef7-worker-8 | Guide anchors and source references | in_progress |
+| T5 | Update the guide and verify source references (S5) | Affected guide pages after T1–T2 | standard / claude-sonnet-5-5 | wc-7943d8c37ef7-worker-8 | Guide anchors and source references | done |
 
 | T6 | Add project filtering regression cases (S3, tricky) | `viewer/test/project-lead.test.js` after T2 and T3 | standard / gpt-6.1-terra | wc-7943d8c37ef7-worker-10 | `node --test viewer/test/project-lead.test.js` | in_progress |
 
@@ -192,3 +192,5 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 - 2026-12-04 — Choice: T2, polling: skip the thread while its recovery owns its lock and check it in a later sweep. An already-live or slot-waiting lead's Restart refusal does not replace a published failure.
 - 2026-12-04 — Choice: T2, tests: use a failed send for the locally remembered browser error, and a reversible project-removal check for pre-machine refusal. Check both ordinary and automatic waiting starts.
 - 2026-12-04 — T2 accepted (band: self): 101 Node and 69 browser tests passed. The two waiting paths and independent poll sweep are covered.
+- 2026-12-04 — Choice: T5, guide: add four entries and index links. Remap existing references from the merge-base and resolve two changed lines against the text they cite.
+- 2026-12-04 — T5 accepted (band: scout): source references checked against the worker tree and all 13 local guide links resolved. Integration cited the queue transfer and pop-up reload sources directly.
