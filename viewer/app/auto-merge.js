@@ -131,7 +131,7 @@ function multiNotice(thread, head, text) {
 }
 function attemptConfirmed(thread, attempt) {
   const sameMembers = snapshot => snapshot?.usable && snapshot.prs.length === attempt.prs?.length &&
-    snapshot.prs.every(p => attempt.prs.some(a => a.pr_url === p.pr_url && a.head === p.head));
+    snapshot.prs.every(p => attempt.prs.some(a => a.repo === p.repo && a.pr_url === p.pr_url && a.head === p.head));
   const entries = attempt.completion_identity
     ? [thread._completion_evidence?.[attempt.completion_identity]]
     : Object.values(thread._completion_evidence || {});

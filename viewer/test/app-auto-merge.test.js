@@ -333,7 +333,7 @@ test('reconciliation suppresses a need only for proof of the attempted multi-PR 
     { repo: 'one', pr_url: 'https://github.com/o/one/pull/1', head },
     { repo: 'two', pr_url: 'https://github.com/o/two/pull/2', head: 'b'.repeat(40) },
   ];
-  for (const variant of ['bound', 'legacy', 'different identity', 'different set', 'wrong head']) {
+  for (const variant of ['bound', 'legacy', 'different identity', 'different set', 'different member', 'wrong head']) {
     const f = await fixture(`printf '{"state":"OPEN"}'`);
     try {
       const t = await f.hub.thread('one');
@@ -343,6 +343,7 @@ test('reconciliation suppresses a need only for proof of the attempted multi-PR 
       const completion = require('../app/completion-merges');
       const snapshot = completion.snapshot(t, earlier, 0);
       if (variant === 'different set') snapshot.prs[1].pr_url = 'https://github.com/o/other/pull/2';
+      if (variant === 'different member') snapshot.prs[1].repo = 'other';
       const observations = snapshot.prs.map(p => ({ pr_url: p.pr_url, state: 'MERGED', head: p.head }));
       if (variant === 'wrong head') observations[1].head = 'e'.repeat(40);
       t._completion_evidence = { [snapshot.identity]: { snapshot, observations, merged: true } };
