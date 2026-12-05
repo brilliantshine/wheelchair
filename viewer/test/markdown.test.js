@@ -48,6 +48,10 @@ function withFakeDocument(fn) {
   }
 }
 
+function codeBlock(parent) {
+  return parent.children.find((node) => node.className === 'md-code-block')?.children[0];
+}
+
 test('frontmatter, headings, tables and lists parse as the document page expects', () => {
   const parsed = parseMarkdown('---\nslug: dark\nstatus: approved # note\n---\n\n# Title\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- one\n- two\n');
   assert.deepEqual(parsed.frontmatter, [['slug', 'dark'], ['status', 'approved']]);
@@ -124,15 +128,15 @@ test('chat renderer renders indented fenced code blocks inside list items', () =
     assert.equal(ol.children.length, 3);
 
     const li2 = ol.children[1];
-    const pre2 = li2.children.find((c) => c.tagName === 'PRE');
-    assert.ok(pre2, 'second list item should contain a <pre> code block');
+    const pre2 = codeBlock(li2);
+    assert.equal(pre2.tagName, 'PRE');
     assert.equal(pre2.className, 'md-code');
     assert.equal(pre2.children[0].dataset.lang, 'powershell');
     assert.equal(pre2.children[0].textContent, 'cd "C:\\path\\to\\YourUnityProject"');
 
     const li3 = ol.children[2];
-    const pre3 = li3.children.find((c) => c.tagName === 'PRE');
-    assert.ok(pre3, 'third list item should contain a <pre> code block');
+    const pre3 = codeBlock(li3);
+    assert.equal(pre3.tagName, 'PRE');
     assert.equal(pre3.children[0].dataset.lang, 'powershell');
     assert.equal(
       pre3.children[0].textContent,
@@ -167,10 +171,10 @@ test('fenced code block inside a bullet list supports tildes and longer fences',
     const ul = root.children[0];
     assert.equal(ul.tagName, 'UL');
     assert.equal(ul.children.length, 2);
-    const pre0 = ul.children[0].children.find((c) => c.tagName === 'PRE');
+    const pre0 = codeBlock(ul.children[0]);
     assert.equal(pre0.children[0].dataset.lang, 'markdown');
     assert.equal(pre0.children[0].textContent, '```js\nconsole.log(1);\n```');
-    const pre1 = ul.children[1].children.find((c) => c.tagName === 'PRE');
+    const pre1 = codeBlock(ul.children[1]);
     assert.equal(pre1.children[0].dataset.lang, 'sh');
     assert.equal(pre1.children[0].textContent, 'echo ok');
   });
@@ -198,7 +202,7 @@ test('unclosed fence inside a list item stops at the list item boundary', () => 
     chatMd.render(md, root);
     assert.deepEqual(root.children.map((c) => c.tagName), ['OL', 'P']);
     assert.equal(root.children[0].children.length, 2);
-    const pre = root.children[0].children[0].children.find((c) => c.tagName === 'PRE');
+    const pre = codeBlock(root.children[0].children[0]);
     assert.equal(pre.children[0].textContent, 'echo one');
     assert.equal(root.children[0].children[1].textContent, 'Second item');
     assert.equal(root.children[1].textContent, 'After list.');
@@ -222,8 +226,9 @@ test('two-space fence after a blank line under a numbered item stays standalone'
   withFakeDocument((doc) => {
     const root = doc.createElement('div');
     chatMd.render(md, root);
-    assert.deepEqual(root.children.map((c) => c.tagName), ['OL', 'PRE']);
-    assert.equal(root.children[1].children[0].textContent, 'echo standalone');
+    assert.equal(root.children.length, 2);
+    assert.equal(root.children[0].tagName, 'OL');
+    assert.equal(codeBlock(root).children[0].textContent, 'echo standalone');
   });
 });
 
@@ -243,7 +248,7 @@ test('tab-indented fences inside bullets work in both document and chat renderer
     const root = doc.createElement('div');
     chatMd.render(md, root);
     assert.equal(root.children.length, 1);
-    const pre = root.children[0].children[0].children.find((c) => c.tagName === 'PRE');
+    const pre = codeBlock(root.children[0].children[0]);
     assert.ok(pre);
     assert.equal(pre.children[0].textContent, 'echo tabbed');
   });
@@ -276,7 +281,7 @@ test('nested bullet list with a fenced code block stays nested inside its number
     assert.equal(ol.children.length, 2);
     const nestedUl = ol.children[0].children.find((c) => c.tagName === 'UL');
     assert.ok(nestedUl, 'nested bullet list should stay inside first <li>');
-    const pre = nestedUl.children[0].children.find((c) => c.tagName === 'PRE');
+    const pre = codeBlock(nestedUl.children[0]);
     assert.ok(pre);
     assert.equal(pre.children[0].textContent, 'echo nested');
     assert.equal(ol.children[1].textContent, 'Second');

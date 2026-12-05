@@ -79,6 +79,17 @@ button.small, .btn.small { min-height: 30px; padding: 5px 11px; font-size: 12px;
 button.link { border: 0; background: transparent; min-height: 0; padding: 0; color: var(--accent-text); }
 button.link:hover { color: var(--accent-hi); }
 button:disabled { opacity: .5; cursor: not-allowed; }
+.md-code-block { display: flex; flex-direction: column; max-width: 100%; margin: 0 0 10px;
+  background: var(--term-bg); border: 1px solid var(--line); border-radius: 8px; }
+li > .md-code-block { margin: 6px 0; }
+.md-code-controls { align-self: flex-end; margin: 6px 6px 0; }
+.md-code-controls::part(copy) { font: inherit; font-size: 12px; min-height: 32px; padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink-2);
+  cursor: pointer; user-select: none; }
+.md-code-controls::part(copy):hover { border-color: var(--line-2); color: var(--ink); }
+.md-code-controls::part(copy):focus-visible { outline: 2px solid var(--accent-vis); outline-offset: 1px; }
+.md-code-block > .md-code { margin: 0; padding: 10px 12px; overflow: auto; }
+.md-code-block > .md-code > code { font: 12px var(--mono); background: none; padding: 0; white-space: pre; }
 input, select, textarea { font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 8px; min-height: 38px;
   border: 1px solid var(--line); background: var(--bg); color: var(--ink); max-width: 100%; }
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible {

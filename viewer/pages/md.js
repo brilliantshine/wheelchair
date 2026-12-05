@@ -159,11 +159,37 @@
   }
 
   function renderCodeBlock(lang, text) {
+    const block = el('div', 'md-code-block');
     const pre = el('pre', 'md-code');
     const code = el('code', '', text);
     if (lang) code.dataset.lang = lang;
     pre.appendChild(code);
-    return pre;
+
+    const clipboard = typeof navigator !== 'undefined' && navigator.clipboard;
+    if (typeof clipboard?.writeText === 'function') {
+      const controls = el('span', 'md-code-controls');
+      // Keep the button label out of the message text used to anchor asides.
+      const shadow = controls.attachShadow({ mode: 'open' });
+      const copy = el('button', '', 'Copy');
+      copy.type = 'button';
+      copy.setAttribute('part', 'copy');
+      copy.setAttribute('aria-live', 'polite');
+      let reset;
+      copy.addEventListener('click', async () => {
+        try {
+          await clipboard.writeText(text);
+          copy.textContent = 'Copied';
+        } catch {
+          copy.textContent = 'Copy failed';
+        }
+        clearTimeout(reset);
+        reset = setTimeout(() => { copy.textContent = 'Copy'; }, 2000);
+      });
+      shadow.appendChild(copy);
+      block.appendChild(controls);
+    }
+    block.appendChild(pre);
+    return block;
   }
 
   function renderList(rows, startIdx, listIndent) {

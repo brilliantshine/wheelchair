@@ -586,6 +586,40 @@ test.describe('thread page layout', () => {
     await expect(needs.locator('code')).toHaveText('codex login');
     await expect(needs.locator('li')).toHaveText('on beelink');
   });
+
+  test('copies just the selected code block and reports clipboard errors', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => {
+      window.copiedCode = [];
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          async writeText(text) {
+            if (text === 'blocked') throw new Error('Clipboard denied');
+            window.copiedCode.push(text);
+          },
+        },
+      });
+    });
+    const code = '  <tag>&' + 'a'.repeat(200) + '\n\n    indented';
+    const made = await ctx.make({ cli: 'claude' });
+    await ctx.timedTranscript(made.id, [
+      ['human', 'Show me two code blocks.', '2030-01-01T00:00:00.000Z'],
+      ['assistant', ['Use `inline`.', '', '```sh', code, '```', '', '- Nested:', '  ~~~', '  blocked', '  ~~~'].join('\n'), '2030-01-01T00:01:00.000Z'],
+    ]);
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const reply = page.locator('#chat .bubble.assistant');
+    const copy = reply.getByRole('button', { name: 'Copy', exact: true });
+    await expect(copy).toHaveCount(2);
+    const messageText = await reply.textContent();
+    await copy.first().click();
+    await expect(reply.getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => window.copiedCode)).toEqual([code]);
+    await reply.locator('li').getByRole('button', { name: 'Copy', exact: true }).click();
+    await expect(reply.getByRole('button', { name: 'Copy failed', exact: true })).toBeVisible();
+    expect(await reply.textContent()).toBe(messageText);
+    expect(messageText).not.toContain('Copy');
+    await noSideScroll(page);
+  });
 });
 
 test.describe('Threads, Projects and Agents at phone width', () => {
