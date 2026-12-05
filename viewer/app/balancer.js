@@ -60,7 +60,8 @@ function diagnoseLeadSignIn({ settings, machineName, eligibleAccounts, machines,
     return 'unknown';
   };
   const signedIn = eligibleAccounts.filter((a) => loginState(a) === 'signed_in').map((a) => a.id);
-  const unavailable = eligibleAccounts.filter((a) => ['missing', 'outdated'].includes(toolState(a.provider))).map((a) => a.id);
+  const hasRoomAfterSignIn = (a) => usage.hasRoom(a, readings[a.id], { loggedIn: true, leave: settings.leave, now });
+  const unavailable = eligibleAccounts.filter((a) => ['missing', 'outdated'].includes(toolState(a.provider)) || !hasRoomAfterSignIn(a)).map((a) => a.id);
   const evidence = unavailable.length ? { unavailable } : {};
   const readyAccounts = eligibleAccounts.filter((a) => toolState(a.provider) === 'ready');
   const anyReadySignedIn = readyAccounts.some((a) => loginState(a) === 'signed_in');
@@ -74,7 +75,7 @@ function diagnoseLeadSignIn({ settings, machineName, eligibleAccounts, machines,
     if (!signedIn.length && !unavailable.length) return null;
     return { target: null, disproved: false, signedIn, ...evidence };
   }
-  const candidate = readyAccounts.find((a) => usage.hasRoom(a, readings[a.id], { loggedIn: true, leave: settings.leave, now }));
+  const candidate = readyAccounts.find(hasRoomAfterSignIn);
   if (candidate) return { target: { provider: candidate.provider, account: candidate.id, machine: machineName }, disproved: false, signedIn, ...evidence };
   return { target: null, disproved: true, signedIn, ...evidence };
 }
