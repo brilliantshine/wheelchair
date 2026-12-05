@@ -204,6 +204,7 @@ created: 2026-12-05
 | Mechanics | minor | Canonical rule 4 still disallows provisional edits. | upheld | Document editability up to first admission. |
 
 ### Round 9 — 2026-12-05
+**Lanes:** Intent GPT / gpt-6.2-sol. Mechanics Gemini / gemini-4-neon. Cross-family: yes.
 
 **Changed since Round 8:** Collin chose to record first-start admission before provider setup. The coordinator link is the saved admission. Existing linked starts keep their retry behavior, and records never linked cannot start or block archive. Round 8 fixes for multi-repo reruns and closing-card delivery remain.
 
