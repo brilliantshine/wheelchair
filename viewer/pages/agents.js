@@ -209,7 +209,8 @@
     const tree = el('div','agents-tree' + (lead.package_items ? ' agents-package-tree' : ''));
     const parents = new Map(); for (const n of nodes(lead.session)) for (const c of n.children || []) if (!isInternal(c)) parents.set(c.name, n.name); const paths = []; for (const path of lead.question_paths || []) if (Array.isArray(path)) for (let i = 0; i < path.length - 1; i++) { let ancestor = parents.get(path[i]); while (ancestor && ancestor !== path[i+1]) ancestor = parents.get(ancestor); if (ancestor && shown.has(path[0])) paths.push([path[i], path[i+1]]); } const pathNames = new Set(paths.flat()); const pathChildren = new Set(); for (const [start, end] of paths) for (let child = start; child && child !== end; child = parents.get(child)) pathChildren.add(child);
     const kidsShown = node => kidsOf(node).filter(c => showFinished || keeps(c));
-    const byCreated = (a, b) => (Date.parse(a.created_at) || 0) - (Date.parse(b.created_at) || 0);
+    const firstSeen = node => Date.parse(node.created_at || node.started_at) || 0;
+    const byCreated = (a, b) => firstSeen(a) - firstSeen(b);
     // Finished siblings of one role stack into a deck at the newest member's place; the deck is the parent of its members' children.
     function arrange(list) {
       if (!showFinished) return list.map(node => ({ node }));

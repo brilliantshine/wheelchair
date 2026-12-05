@@ -410,13 +410,19 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       });
 
       test('managed finished siblings still deck beside internals', async ({ page }) => {
-        const l = tree({ twoFinished: true }); l.session.children.push(node('v1', 'verifier', 30), node('v2', 'verifier', 32)); l.counts.total = 8; l.counts.finished = 4;
+        const l = tree({ twoFinished: true });
+        const earlier = node('earlier', 'worker', 31, { live: true, state: 'working', display_title: 'First observed' });
+        const later = internal('later', 'Later observed', 'finished', 32);
+        l.session.children.push(node('v1', 'verifier', 30, { children: [earlier, later] }), node('v2', 'verifier', 33));
+        l.counts = { total: 10, working: 4, finished: 5, unknown: 1 };
         await serve(page, () => l);
         await openPage(page, context, '/app/agents?lead=a');
         await page.getByRole('button', { name: /Show 4 finished/ }).click();
         await expect(page.locator('.agents-deck')).toHaveCount(1);
         await expect(page.locator('.agents-deck')).toContainText('×2');
-        await expect(page.locator('.agents-internal.state-finished')).toHaveCount(2);
+        await expect(page.locator('.agents-internal.state-finished')).toHaveCount(3);
+        const children = page.locator('.agents-deck-branch > .agents-children > .agents-branch > .agents-box .agents-box-title');
+        await expect(children).toHaveText(['First observed', 'Later observed']);
       });
 
       test('a managed agent still opens its terminal', async ({ page }) => {
