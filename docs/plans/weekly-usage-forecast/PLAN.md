@@ -407,6 +407,7 @@ Both reviewers reported no findings.
 | T2 | tricky — Connect periodic probes and both placement paths | `viewer/app/{usage-poll,hub,sessions,balancer}.js`, `viewer/AGENTS.md`, `viewer/test/{app-balancer,app-switch,app-hub,char-hub-dispatch}.test.js` | Standard / gpt-6.1-terra (high) | wc-fcd4be3c51e4-worker-9 | S4 Node command and focused placement fixture | done |
 | T3 | tricky — Show forecast and weekly usage in Settings and guide | Settings page and two specs, agent models and Settings guides and index | Standard / gpt-6.1-terra | wc-fcd4be3c51e4-worker-8 | `npm --prefix viewer run test:browser -- test/app-accounts.spec.js test/app-settings.spec.js` | done |
 | T4 | tricky — Preserve a known retry floor when another window has an unknown refill | `viewer/app/balancer.js`, `viewer/test/app-balancer.test.js` | Light / gpt-6-luna | wc-fcd4be3c51e4-worker-10 | `node --test viewer/test/app-balancer.test.js` | done |
+| T5 | tricky — End a forecast series at a changed known probe reset | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard | — | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | pending |
 
 ## Log
 
@@ -434,3 +435,4 @@ Both reviewers reported no findings.
 - 2026-12-05 — Choice: T4, app-balancer.test.js: Assert existing hard-limit reason precedence when a reset-less week and an explicit limit both block the account.
 - 2026-12-05 — T4 accepted (band: self): 53 tests passed independently, including the later known retry expiry and the Settings summary for a 92% weekly reading with no reset.
 - 2026-12-05 — Choice: guide integration: Remapped shifted source links from the approved tree and clarified current weekly use, provider limits, reserve and the separate placement threshold.
+- 2026-12-05 — Verification attempt 1: requested a Claude verifier and the hub assigned GPT. Its 275 Node checks and 386 browser checks passed. The verifier found, and I reproduced, a stale-series reserve hold after a newer observation reported a different, already-expired known reset. Recorded T5 as required by the Spec.
