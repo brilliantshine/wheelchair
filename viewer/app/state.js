@@ -159,6 +159,8 @@ class State {
         const settings = await this.settings(null);
         if (shouldCommit && !(await shouldCommit(settings))) return false;
         if (beforeCommit) await beforeCommit(thread, previous);
+        // A caller can save a thread it read before reconciliation updated its private record.
+        if (previous?._package_reconcile) thread._package_reconcile = previous._package_reconcile;
         require('./packages.js').prepareThreadWrite(previous, thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         thread.updated_at = new Date().toISOString();
@@ -181,7 +183,7 @@ class State {
       const previous = structuredClone(thread);
       const result = await operation(thread);
       await this.withSettingsLock(async () => {
-        if (beforeCommit) await beforeCommit(thread, previous);
+        if (beforeCommit && (await beforeCommit(thread, previous)) === false) return;
         const settings = await this.settings(null);
         require('./packages.js').prepareThreadWrite(previous, thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
