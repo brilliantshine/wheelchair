@@ -93,6 +93,7 @@ created: 2026-12-05
 | Mechanics | minor | Include targeted name guard validation. | upheld | Add the picker-selected command. |
 
 ### Round 2 — 2026-12-05
+**Lanes:** Intent GPT / gpt-6.2-sol. Mechanics GPT / gpt-6.2-sol. Cross-family: no.
 
 **Changed since Round 1:** Settled post-verification, pending reopen invalidation, startup baselines, coordinator-internal writes, waiting-work wake-up, and carried evidence at handoff. Validation and coordinator instructions now cover those changes.
 
