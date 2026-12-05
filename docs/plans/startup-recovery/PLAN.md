@@ -218,10 +218,10 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Connector login and tool observations, slot inventory | connectors/, machine status, machine API and tests | Standard / gemini-4-hydrogen | wc-9979df47138b-worker | Spec machine Node suites and connector contract | in_progress |
-| T2 | Lead eligibility and diagnosis from machine evidence (tricky) | viewer/app/balancer.js, viewer/app/usage.js, app-usage and selection fixtures | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-3 | Spec selection, usage and switch Node suites | in_progress |
+| T2 | Lead eligibility and diagnosis from machine evidence (tricky) | viewer/app/balancer.js, viewer/app/usage.js, app-usage and selection fixtures | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-3 | Spec selection, usage and switch Node suites | done |
 | T3 | Persist and reconcile sign-in requests and notices (tricky) | Hub session transitions, restart cleanup, notices, public projection and lifecycle Node tests | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-4 | Spec hub lifecycle Node suites | in_progress |
 | T4 | Match the request in Accounts and show the thread waiting line | Settings account labels, thread and Settings pages, browser specs | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-2 | Spec Settings and Threads browser suites | in_progress |
-| T5 | Update guides, guide index and viewer API | docs/guide/, viewer/app/API.md | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-5 | New links and source references checked against integrated code | in_progress |
+| T5 | Update guides, guide index and viewer API | docs/guide/, viewer/app/API.md | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-5 | New links and source references checked against integrated code | done |
 
 ## Log
 
@@ -236,3 +236,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 - 2026-12-05 — Collin chose to split reconnect recovery into its own thread. This thread now covers confirmed sign-in instructions and the request lifecycle.
 
 - 2026-12-05 — Ready check passed on hearth. The hub and machine responded, service versions matched, and the lead’s enabled Codex account was signed in and passed preflight. Build awaits Collin’s Start building press.
+
+- 2026-12-05 — Choice: T2, observation cache: duplicate account observations are unknown; observed rows may omit the provider when their CLI identifies it, and empty diagnoses are omitted from the selector response.
+- 2026-12-05 — T2 accepted (band: self): reconciled the diff with the Spec and report, and reran 138 viewer tests successfully. T1 integration covers the production manifest flag.
+- 2026-12-05 — T5 accepted (band: scout): checked the API and guide changes and independently verified 123 local guide links. Integrated source lines and the final lifecycle wording are checked after code lands.
