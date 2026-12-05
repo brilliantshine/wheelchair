@@ -10,7 +10,9 @@ created: 2026-12-04
 
 ## Open Questions
 
-None.
+### Keep an early warning or act on current usage?
+
+The draft keeps a weekly prediction once actual readings indicate sustained use. The simpler option is to warn and hold back based on current capacity and remove the run-out date. The early warning is the recommended choice because sustained use can put a weekly refill out of reach while current capacity is still above the warning or reserve thresholds.
 
 ## Watch List
 
