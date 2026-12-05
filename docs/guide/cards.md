@@ -6,7 +6,7 @@ A card is a panel in a thread, the conversation and work for one request. It sho
 
 Cards can ask a question, offer planning, request approval or help, show progress, or report done and check steps. The Post-verification card shows an agent trying the steps and offers **Skip**. **Your idea so far** collects your idea; the deferred list shows items saved for a follow-up or skipped in a proof of concept. You can also see pictures, diagrams, files, follow-up stubs, merged notices and lessons. A stub saves a starting point for another thread; a lesson is guidance saved for agents. A result passed between agents is not shown as a card.
 
-Source: `viewer/pages/thread.js:2097-2104`, `protocol/app/cards.md:46`, `protocol/app/cards.md:56`, `protocol/app/cards.md:66`, `protocol/app/cards.md:71`, `protocol/app/cards.md:134`, `protocol/app/cards.md:153`, `protocol/app/cards-lead.md:32`, `protocol/app/cards-lead.md:50`, `protocol/app/cards-lead.md:223`, `protocol/app/cards-lead.md:229`, `protocol/app/cards-lead.md:273`, `protocol/app/cards-lead.md:285`
+Source: `viewer/pages/thread.js:2103-2110`, `protocol/app/cards.md:46`, `protocol/app/cards.md:56`, `protocol/app/cards.md:66`, `protocol/app/cards.md:71`, `protocol/app/cards.md:134`, `protocol/app/cards.md:153`, `protocol/app/cards-lead.md:32`, `protocol/app/cards-lead.md:50`, `protocol/app/cards-lead.md:223`, `protocol/app/cards-lead.md:229`, `protocol/app/cards-lead.md:273`, `protocol/app/cards-lead.md:285`
 
 ### How do I answer a question?
 
@@ -48,4 +48,4 @@ Source: `protocol/app/cards.md:107-113`, `viewer/pages/thread.js:1966`, `viewer/
 
 The Post-verification card appears before Done while an agent tries the steps; its **Skip** button skips that check. Done describes what you can do, what was left out and where to review the pull request, a proposed change for review. **Check it yourself** gives steps and expected results and says when an agent could not try a step or found it broken. A merged card appears when the pull request is merged; for multiple repositories it appears after all listed requests are merged.
 
-Source: `viewer/pages/thread.js:2097-2104`, `protocol/app/cards-lead.md:172`, `protocol/app/cards-lead.md:173`, `protocol/app/cards-lead.md:174`, `protocol/app/cards-lead.md:211`, `protocol/app/cards-lead.md:213`, `protocol/app/cards-lead.md:223`, `protocol/app/cards-lead.md:224`
+Source: `viewer/pages/thread.js:2103-2110`, `protocol/app/cards-lead.md:172`, `protocol/app/cards-lead.md:173`, `protocol/app/cards-lead.md:174`, `protocol/app/cards-lead.md:211`, `protocol/app/cards-lead.md:213`, `protocol/app/cards-lead.md:223`, `protocol/app/cards-lead.md:224`

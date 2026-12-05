@@ -43,7 +43,7 @@ Tap **Take back** on a queued message to remove it from the queue and put its te
 
 If the message was already delivered, the app tells you. If delivery already started and may have reached the lead, it shows **may already be sent** instead.
 
-Source: `viewer/pages/thread.js:1406`, `viewer/app/sessions.js:725`, `viewer/app/sessions.js:730`, `viewer/pages/thread.js:1488`, `viewer/pages/thread.js:1491`, `viewer/pages/thread.js:1496`, `viewer/pages/thread.js:1498`, `viewer/pages/thread.js:2708`, `viewer/pages/assistant-popup.js:448`, `viewer/pages/assistant-popup.js:450`, `viewer/pages/thread.js:1521`, `viewer/pages/assistant-popup.js:485`, `viewer/pages/thread.js:1408`, `viewer/pages/assistant-popup.js:262`
+Source: `viewer/pages/thread.js:1406`, `viewer/app/sessions.js:725`, `viewer/app/sessions.js:730`, `viewer/pages/thread.js:1488`, `viewer/pages/thread.js:1491`, `viewer/pages/thread.js:1496`, `viewer/pages/thread.js:1498`, `viewer/pages/thread.js:2714`, `viewer/pages/assistant-popup.js:448`, `viewer/pages/assistant-popup.js:450`, `viewer/pages/thread.js:1521`, `viewer/pages/assistant-popup.js:485`, `viewer/pages/thread.js:1408`, `viewer/pages/assistant-popup.js:262`
 
 ### How do I copy a code block from chat?
 
@@ -99,7 +99,7 @@ Source: `viewer/pages/threads.js:53`, `viewer/pages/threads.js:161`
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:473`, `viewer/pages/thread.js:2791`, `viewer/pages/app.css:123`
+Source: `viewer/pages/threads.js:473`, `viewer/pages/thread.js:2797`, `viewer/pages/app.css:123`
 
 ### What files does a planned feature leave behind?
 
