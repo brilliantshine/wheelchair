@@ -3,7 +3,7 @@
   "title": "When the assistant reports a merge",
   "source": "plan-proposal",
   "source_detail": "docs/plans/assistant-pr-merge-notices/PLAN.md, completion evidence and assistant updates",
-  "explanation": "The two paths meet at the same merge update. Follow the commits marked Done to see which work the update describes. Package-wide announcements are outside the picture.",
+  "explanation": "Follow the commits marked Done to see which work each update describes. A later Done can confirm an earlier merge before the next check. The picture covers individual threads.",
   "groups": [],
   "nodes": [
     {
@@ -14,7 +14,7 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 130,
+      "x": 254,
       "y": 0
     },
     {
@@ -25,7 +25,7 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 130,
+      "x": 254,
       "y": 140
     },
     {
@@ -36,7 +36,7 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 130,
+      "x": 224,
       "y": 560
     },
     {
@@ -47,7 +47,7 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 130,
+      "x": 224,
       "y": 700
     },
     {
@@ -58,7 +58,7 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 44,
+      "x": 0,
       "y": 420
     },
     {
@@ -69,8 +69,19 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 0,
+      "x": 124,
       "y": 280
+    },
+    {
+      "id": "replacement",
+      "label": "A new Done confirms all the earlier PRs merged",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 420
     }
   ],
   "edges": [
@@ -129,6 +140,26 @@
       "from": "ready",
       "to": "poll",
       "label": "After Done",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "ready-replacement",
+      "from": "ready",
+      "to": "replacement",
+      "label": "If another Done arrives first",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "replacement-merged",
+      "from": "replacement",
+      "to": "merged",
+      "label": "Report the earlier work",
       "kind": "sequence",
       "value": null,
       "inferred": false,

@@ -29,6 +29,7 @@ None.
 | 5 | Preserve PR-level bookkeeping used by packages. | Thread completion evidence can be stricter without changing coordinator rules. | defaulted |
 | 6 | Require observed merge heads for older completions that already have saved heads. | The previous sweep copied the accepted heads without observing the actual merged heads. | review-round-1 |
 | 7 | Keep legacy sweep lookups attached to their source records. | An older PR found as a fallback must never be treated as proof that a newer Done merged. | review-round-1 |
+| 8 | Use evidence from a replacement Done to report a just-confirmed earlier merge. | A new multi-repo Done can retain the entire earlier PR set and add an open PR before the sweep sees the earlier merge. | review-round-2 |
 
 ## Spec
 
@@ -52,14 +53,16 @@ None.
 ### 3. Show the update and preserve newer work
 
 - Reuse the assistant notice derivation in `State.save` and `State.updateThread`. A newly accepted Done emits one work-ready notice unless its validated PR set is already merged, in which case it emits one merge notice instead. An existing completion that first becomes merged emits one merge notice for that completion. Two successive already-merged Done cards each get their own merge notice. An immediate merge notice stays in history if newer work supersedes its Done before the sweep. Sweep side effects and replays do not add another notice.
-- Use the existing stable notice IDs with the source thread and completion identity, and the same notice history, visibility, opt-out, authenticated response and public-payload stripping rules. First import is a baseline. If a subsequent sweep observes a new merge for that imported completion, it may emit one notice. Package members can get a thread notice. Archive, handoff, plan metadata, progress and post-check updates alone do not produce merge notices. Continue to link the notice to the source thread.
+- When accepting a replacement Done, use its successful gate observations to check the immediately prior canonical completion as loaded under the lock. If every PR from that completion is present in the new gate results and is merged at the earlier accepted head, emit its merge notice if that merge was not already known or announced. Legacy entries with no head still match by URL. Save the earlier notice in the same write, ahead of the new Done's notice, using its own stable identity. For its wording, read the earlier completion and any newer work from the persisted pre-Done record. Perform only the notice effect for the earlier completion. The new Done alone controls current completion status, progress closure, later sweep cards, needs and callbacks.
+- Use the existing stable notice IDs with the source thread and completion identity, and the same notice history, visibility, opt-out, authenticated response and public-payload stripping rules. First import is a baseline. If a subsequent sweep observes a new merge for that imported completion, it may emit one notice. Package members can get a thread notice. Archive, handoff, plan metadata, progress and post-check updates alone do not produce merge notices. Continue to link the notice to the source thread. In an earlier-work update include short PR references derived only from that completion’s validated GitHub URLs, such as `owner/repo#42`, as plain text.
 - Use short wording such as “Pull request merged” or “Pull requests merged”. If a newer progress entry exists at merge time, identify the merge as earlier work and derive the newer work's stage using the same precedence as thread status, including a running post-verification over a clean progress card and Verified when no newer check is running. Keep that progress pin visible through merge recording and chat pin selection. In thread status, show the newer active stage while retaining the older completion's merge evidence for existing consumers. A new Done closes its work, and retracting newer progress reveals the underlying completion as usual. Update the Assistant and Cards guide answers and their index entries. Update both the canonical progress and merged card rules to describe pin preservation, completion matching and legacy support.
-- Validate through `node --test viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-status.test.js viewer/test/app-thread-list.test.js viewer/test/app-done-gate.test.js viewer/test/app-merged.test.js viewer/test/protocol-rules.test.js`. Check exactly-once and ordering for ready then merged, first and consecutive already-merged completions, imports, assistant disabled and re-enabled, current package members, both write paths, restart, and newer progress in Verifying and Verified, including a clean progress card with a running post-verification. Check that saved notices appear through authenticated assistant chat and internal persisted notice fields stay out of public thread payloads.
+- Validate through `node --test viewer/test/assistant.test.js viewer/test/app-chat.test.js viewer/test/app-status.test.js viewer/test/app-thread-list.test.js viewer/test/app-done-gate.test.js viewer/test/app-merged.test.js viewer/test/protocol-rules.test.js`. Check exactly-once and ordering for ready then merged, first and consecutive already-merged completions, imports, assistant disabled and re-enabled, current package members, both write paths, restart, and newer progress in Verifying and Verified, including a clean progress card with a running post-verification. Cover a replacement Done whose gate proves the complete earlier set merged while a newly added PR remains open. The earlier notice includes its PR reference, the new Done stays open, and retries add no duplicate. Check that saved notices appear through authenticated assistant chat and internal persisted notice fields stay out of public thread payloads.
 
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| A Done-stage import can lose its watcher fallback when followed by an old malformed Done with a blank URL and no usable newer PR record. | Accepted Done cards now require a valid URL. This needs both an older import and a malformed historical Done to survive in the same record. Canonical imports and normal legacy lookups remain covered. | review-round-2 |
 
 ## Check Once Built
 
@@ -97,7 +100,16 @@ None.
 | Mechanics | blocking | Current legacy Done without a card ID has no snapshot identity. | upheld | Apply the persisted position, time and PR set identity rule to all legacy Done records. |
 | Mechanics | minor | A late Check can create a held need for a multi-repo completion already merged. | upheld | Have auto-merge use the current completion evidence under the lock. |
 | Mechanics | minor | The existing partial manual merge fixture omits heads even for its final success. | upheld | Give its successful response matching heads and check the missing-head case separately. |
+| Intent | major | A replacement Done can prove the earlier set merged before the sweep sees it, but no notice would be recorded. | upheld | Use the validated replacement gate results for an earlier notice when the entire earlier set qualifies. |
+| Intent | minor | Rare path where a malformed legacy Done hides an otherwise usable import. | accepted-risk | Record the combination in Accepted Risks. |
+| Intent | minor | A thread link alone makes an earlier merge hard to identify. | upheld | Include the earlier completion's PR references as plain text. |
 
+### Round 3 — 2026-12-05
+
+**Changed since Round 2** Legacy Done identity without a card ID, late auto-merge Checks, explicit missing-head regression coverage, replacement Done evidence for earlier notices, and short earlier PR references.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
