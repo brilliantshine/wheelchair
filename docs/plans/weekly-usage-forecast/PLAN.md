@@ -265,7 +265,7 @@ Update affected fixtures to use timestamped weekly history. Cover a five-hour bu
 
 ### Round 11 — 2026-12-05
 
-**Lanes:** Starting.
+**Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol), cross-family: no.
 
 **Changed since the last round:** Preserve adjacent observations during sustained use. Distinguish fresh first sends from replay and canonicalize machine identity. Preserve Codex weekly history behind a five-hour-only final reading and update the existing account-limit guide answer.
 
