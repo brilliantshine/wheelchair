@@ -160,7 +160,7 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky — Accept and persist completion evidence, attribute historical merges and derive assistant updates | Completion helper, status, Done card/gate, assistant notice derivation and corresponding Node tests and public filters | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-4 | Done gate, status and assistant tests | in_progress |
+| T1 | tricky — Accept and persist completion evidence, attribute historical merges and derive assistant updates | Completion helper, status, Done card/gate, assistant notice derivation and corresponding Node tests and public filters | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-4 | Done gate, status and assistant tests | done |
 | T2 | tricky — Poll current and earlier completions and preserve PR-level callbacks | Merge sweep module and merged/multi-repo/package Node tests, except auto-merge integration fixtures | Standard (hub selects model) | — | Sweep, package, handoff, CI and name-guard tests | pending |
 | T3 | Show newer work in chat and Threads, and document merge behavior | Chat pins, Threads view/row, router and guide/protocol updates, chat/list tests and package browser spec | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-5 | Chat, Threads list, protocol and package browser tests | done |
 
@@ -180,3 +180,7 @@ flowchart TD
 - 2026-12-05 — Choice: T3, browser fixture: Used two member rows and isolated row rendering from T1 before integration while asserting the retained merge count.
 - 2026-12-05 — Choice: T3, chat fixture: Checked retraction to show the old completion again.
 - 2026-12-05 — T3 accepted (band: scout): Re-ran 113 Node and 11 Chromium checks on the worker tip. Screenshot posted. Follow-up integration will exercise the browser rows with persisted matching evidence, update new private field filters, and remap guide source references.
+- 2026-12-05 — Choice: T1, persistence: Used identity-keyed evidence and pending snapshots, retained confirmed merge evidence, and omitted unobserved heads from the stored observation.
+- 2026-12-05 — Choice: T1, historical attribution: Use persisted card order for equal-time events. Status tests use GitHub fixture URLs.
+- 2026-12-05 — Choice: T1, notices: Derive an earlier merge before the replacement Done notice from the same state write.
+- 2026-12-05 — T1 accepted (band: self): Re-ran 55 targeted tests after checking exact observation persistence, ambiguous dated and undated history, and head conflicts with other observations missing. Cross-task sweep and multi-repo acceptance remain covered by T2.
