@@ -12,6 +12,9 @@ verified-by:
   - round: 3
     lane: GPT gpt-6.2-sol
     checks: GPT and carried Claude implementation
+  - round: 4
+    lane: GPT gpt-6.2-sol
+    checks: GPT and carried Claude implementation
 ---
 
 # Completion Report — Internal subagents on Agents
@@ -101,3 +104,42 @@ The authenticated stop-before-start reproduction now returns the delayed child a
 ### Remediation 3
 
 Verification confirmed all eight previous cases. Package archive adds a distinct transition into inactive state. The hub now applies the same retention at state reads and writes so inactive parents follow the cap. The authenticated package test verifies both the Agents result and the record on disk. The targeted Hub, package and state tests passed all 74 cases.
+
+
+## Final verification
+
+The fourth verifier returned PASS at `e554e4e697d5eb92b35e5eaad0f2ecf93b67801e`. The authenticated package archive retained 29 Finished children and one No status reported child in both the Agents response and the saved coordinator. A delayed Claude stop moved the final child to Finished using source time. The verifier rechecked all eight previous fixes and the archive path, replayed provider and privacy checks, and compared both approved mockups. Desktop Fit read 69% against the mockup's 70%. The phone Explore tile started one pixel above its mockup position.
+
+The final targeted run passed 201 machine tests, 33 hub tests, 74 hub, state queue and package tests, and 208 browser tests with 34 scheduled skips. No feature gaps or rare paths remained.
+
+### Full pre-push run
+
+```text
+commit e554e4e697d5eb92b35e5eaad0f2ecf93b67801e
+suite viewer-browser exit 1 seconds 1744
+suite viewer-node exit 1 seconds 281
+suite machine exit 0 seconds 319
+suite test-support exit 0 seconds 41
+suite sensitivity exit 0 seconds 8
+suite codex exit 0 seconds 29
+suite install exit 0 seconds 86
+suite sudo-helper exit 0 seconds 10
+```
+
+The viewer Node suite passed 1,563 cases and failed one. The browser suite passed 2,573 cases, skipped 47 and failed nine. All ten failures reproduced on the comparison commit. The remaining six suites exited 0.
+
+### Full-run comparison failures
+
+The comparison checkout was `d45cc66871ec94b053162e92393ee6fd147ac624`. Each test below failed at the verified commit and reproduced the same assertion or timeout in that checkout. The full run used three browser and three Node workers after the initial launch exited before reporting a summary.
+
+| Full-run check | Matching result on the comparison commit |
+| --- | --- |
+| `viewer/test/app-snapshot.test.js:76`, captured Threads list | The object added `board_lane: 'active'` and `show_in_threads: true` against the saved snapshot. |
+| `viewer/test/app-asides.spec.js:51`, Chromium archive controls | The archive case exceeded 30 seconds and `page.unrouteAll` reported that the target was closed. |
+| `viewer/test/app-hidden-tabs.spec.js:79`, Chromium aside visibility and poll | The click on `getByRole('button', { name: /Aside 1 ·/ })` exceeded the test's 30-second limit. |
+| `viewer/test/app-threads.spec.js:973`, Chromium phone double tap | The answered tag returned `Answered` where the test expected `You picked Not quite`. |
+| `viewer/test/background-network.spec.js:218`, Chromium late save and new draft | The DOM image identity assertion at line 232 expected `true` and received `false`. |
+| `viewer/test/background-rendering.spec.js:285`, Chromium and Firefox Features panels at 1280 and 390 px | Both viewports expected eight `.v-group` elements and found nine. |
+| `viewer/test/app-views.spec.js:748`, Chromium project discovery retry | The `#side-projects` assertion timed out waiting for `retry` and kept the same `fresh` sidebar after 5000 ms. |
+
+The comparison runs used the same test files, browser project and named test cases. Where a timing-sensitive test passed on its first replay, repetitions in the unchanged comparison checkout reproduced the failure. The independent verifier also reproduced the snapshot assertion on the comparison commit.
