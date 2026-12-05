@@ -133,6 +133,8 @@ async function artifactFallback(plan, name, ext) {
 }
 
 async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
+  let pendingClosing = null;
+  let pendingClosingId = null;
   const result = await hub.updateThread(payload.thread_id, async (thread) => {
     const session = hub.session(thread, payload.session);
     if (special(thread)) {
@@ -282,6 +284,8 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     if (checked.card.kind === 'package_done') {
       if (!thread.package?.finished_at) throw appError(422, 'this package is not finished');
       if (require('./packages.js').hasClosing(thread)) throw appError(422, 'already posted');
+      if (checked.card.finished_at !== thread.package.finished_at) throw appError(422, 'package finish has changed; refresh package status and try again');
+      pendingClosing = checked.card.finished_at;
     }
 
     if (checked.card.kind === 'check') {
@@ -359,7 +363,13 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       const latest = currentDone(thread);
       const fields = ['title', 'can_do', 'left_as_is', 'prs', 'note', 'verified', 'verification'];
       const normalized = value => JSON.stringify(fields.map(key => key === 'prs' && Array.isArray(value.prs) ? value.prs.map(({ repo, pr_url, head }) => [repo, pr_url, head]) : value[key] ?? null));
-      if (latest && normalized(latest) === normalized(checked.card)) return { replay: { id: latest.id, kind: 'done', head: latest.head } };
+      if (latest && normalized(latest) === normalized(checked.card)) {
+        const replacement = thread.package_of
+          && checked.card.post_verify_card
+          && checked.card.post_verify_card !== latest.post_verify_card
+          && require('./package-completion.js').isReopenedForDone(thread, checked.card.post_verify_card);
+        if (!replacement) return { replay: { id: latest.id, kind: 'done', head: latest.head } };
+      }
     }
     const completions = require('./completion-merges.js');
     const previousCompletion = checked.card.kind === 'done' ? completions.canonical(thread) : null;
@@ -370,6 +380,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     if (checked.card.kind === 'done' && observations) for (const queued of [...completions.pending(thread)]) completions.record(thread, queued, observations);
     const stored = ['image', 'file'].includes(checked.card.kind) ? { ...checked.card, file: path.basename(checked.card.path) } : checked.card;
     const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, role: session.role, deliveryId: payload.delivery_id });
+    if (card.kind === 'package_done') pendingClosingId = card.id;
     if (crossThread) require('./peer-log.js').append(thread, { at: card.at, thread: crossThread, title: checked.peerTitle, session: card.to, direction: 'sent', text: card.text, ...(card.asks === true ? { question: card.id } : {}) });
     if (card.kind === 'done') {
       const snapshot = completions.canonical(thread);
@@ -414,7 +425,16 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     // The card, queue and durable delivery id commit together. Delivery happens afterwards:
     // a dead target must not turn a valid card into a rejected one.
     return { card, targetName, ...(crossThread ? { targetThread: crossThread, senderTitle: require('./peers.js').threadName(thread) } : {}) };
-  });
+  }, payload.kind === 'package_done' ? {
+    beforeCommit: async (thread) => {
+      if (pendingClosing === null) return;
+      const packages = require('./packages.js');
+      if (packages.assertClosing) {
+        const view = pendingClosingId ? { ...thread, cards: thread.cards.filter((c) => c.id !== pendingClosingId) } : thread;
+        await packages.assertClosing(hub, view, pendingClosing);
+      }
+    },
+  } : undefined);
   if (result.refusal) throw appError(422, result.refusal);
   if (result.replay) return Object.defineProperty(result.replay, REPLAY, { value: true });
   if (result.card?.kind === 'check') require('./auto-merge.js').afterCheck(hub, payload.thread_id, result.card.id);
