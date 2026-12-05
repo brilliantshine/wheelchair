@@ -126,13 +126,13 @@ function internalAgentSource(session) {
   if (rel.length !== 5 || !safe(rel[0]) || !safe(rel[1]) || rel[1] !== id || rel[2] !== 'agents' || rel[3] !== 'main' || rel[4] !== 'wire.jsonl') return null;
   const candidate = parts => Array.isArray(parts) && parts.length === 2 && safe(parts[0]) && parts[0] !== 'main' && parts[1] === 'wire.jsonl';
   return {
-    root: path.dirname(path.dirname(file)), depth: 2, anchor: { file, dev: log.dev, ino: log.ino }, candidate,
+    root: path.dirname(path.dirname(file)), scope: home(session.account_dir), key: JSON.stringify([log.dev, log.ino]), depth: 2, anchor: { file, dev: log.dev, ino: log.ino }, candidate,
     identify(row, parts) { return candidate(parts) && compatibleWire(row) ? { child_id: parts[0] } : null; },
     evidence(row, child) {
       if (!child || !safe(child.child_id) || row?.agentId !== child.child_id || !Number.isInteger(row.turnId) || typeof row.time !== 'number' || !Number.isFinite(row.time)) return null;
       const date = new Date(row.time); if (!Number.isFinite(date.getTime())) return null;
       let state;
-      if (row.type === 'turn.prompt' && row.origin?.name === 'subagent') state = 'working';
+      if (row.type === 'turn.prompt') state = 'working';
       else if (row.type === 'turn.ended' && ['completed', 'cancelled', 'failed'].includes(row.reason)) state = 'finished';
       else return null;
       return { state, at: date.toISOString(), run_id: String(row.turnId) };

@@ -104,16 +104,17 @@ function codexOverrides(mcp, { wsl = false, mount = '/mnt', replaceEntries = {},
 }
 function internalAgentSource(session) {
   if (typeof session.codex_thread_id !== 'string' || !session.codex_thread_id) return null;
-  const root = path.resolve(session.account_dir || usual(), 'sessions');
-  const candidate = parts => Array.isArray(parts) && parts.length === 4 && /^\d{4}$/.test(parts[0]) && /^\d{2}$/.test(parts[1]) && /^\d{2}$/.test(parts[2]) && /^rollout-[A-Za-z0-9T:_-]+\.jsonl$/.test(parts[3]);
+  const scope = path.resolve(session.account_dir || usual());
+  const root = path.join(scope, 'sessions');
+  const candidate = parts => Array.isArray(parts) && parts.length === 4 && /^\d{4}$/.test(parts[0]) && /^\d{2}$/.test(parts[1]) && /^\d{2}$/.test(parts[2]) && /^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-[A-Za-z0-9_-]+\.jsonl$/.test(parts[3]);
   const iso = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
   return {
-    root, depth: 4, candidate,
+    root, scope, key: session.codex_thread_id, depth: 4, candidate,
     identify(row, parts) {
       if (!candidate(parts) || row?.type !== 'session_meta') return null;
       const meta = row.payload, spawn = meta?.source?.subagent?.thread_spawn;
       const id = meta?.id;
-      if (!spawn || typeof spawn !== 'object' || spawn.parent_thread_id !== session.codex_thread_id || typeof id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(id) || !parts[3].endsWith(`-${id}.jsonl`)) return null;
+      if (!spawn || typeof spawn !== 'object' || spawn.parent_thread_id !== session.codex_thread_id || typeof id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(id) || parts[3] !== `rollout-${parts[3].slice(8, 27)}-${id}.jsonl`) return null;
       const at = iso(row.timestamp); if (!at) return null;
       const label = [spawn.agent_nickname, spawn.agent_role].find(value => typeof value === 'string' && value.trim() && value.length <= 80 && !/[\x00-\x1f\x7f]/.test(value));
       return { child_id: id, ...(label ? { label } : {}), at };
