@@ -327,3 +327,31 @@ test('pre-import unverified done cards are ignored by auto-merge', async () => {
     } finally { f.restore(); }
   }
 });
+
+test('reconciliation suppresses a need only for proof of the attempted multi-PR completion', async () => {
+  const prs = [
+    { repo: 'one', pr_url: 'https://github.com/o/one/pull/1', head },
+    { repo: 'two', pr_url: 'https://github.com/o/two/pull/2', head: 'b'.repeat(40) },
+  ];
+  for (const variant of ['bound', 'legacy', 'different identity', 'different set', 'wrong head']) {
+    const f = await fixture(`printf '{"state":"OPEN"}'`);
+    try {
+      const t = await f.hub.thread('one');
+      const earlier = { id: 'earlier', kind: 'done', prs, head: 'c'.repeat(40), verified: true };
+      const newer = { id: 'newer', kind: 'done', prs: [...prs, { repo: 'three', pr_url: 'https://github.com/o/three/pull/3', head }], head: 'd'.repeat(40), verified: true };
+      t.cards = [earlier, newer];
+      const completion = require('../app/completion-merges');
+      const snapshot = completion.snapshot(t, earlier, 0);
+      if (variant === 'different set') snapshot.prs[1].pr_url = 'https://github.com/o/other/pull/2';
+      const observations = snapshot.prs.map(p => ({ pr_url: p.pr_url, state: 'MERGED', head: p.head }));
+      if (variant === 'wrong head') observations[1].head = 'e'.repeat(40);
+      t._completion_evidence = { [snapshot.identity]: { snapshot, observations, merged: true } };
+      t.auto_merge_attempts = { [earlier.head]: { outcome: 'started', prs, merged: [], ...(variant === 'legacy' ? {} : { completion_identity: variant === 'different identity' ? 'done:other' : snapshot.identity }) } };
+      await f.hub.save(t);
+      await merge.reconcile(f.hub);
+      const saved = await f.hub.thread('one');
+      assert.equal(saved.auto_merge_attempts[earlier.head].outcome, 'failed', variant);
+      assert.equal(saved.cards.some(c => c.auto_merge), !['bound', 'legacy'].includes(variant), variant);
+    } finally { f.restore(); }
+  }
+});
