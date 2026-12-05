@@ -154,16 +154,37 @@ async function message(hub, thread, text) {
 
 // The caller holds the thread lock. The failure message is persisted on the thread so the
 // thread page and pop-up show it after a reload. A failure only replaces an error that was
-// already published (the automatic recovery publishes the first one); any start that does not
-// throw, including a slot-waiting one that is still pending, clears it.
+// already published (the automatic recovery publishes the first one); a start that really
+// succeeded clears it. A lead still waiting for a slot is pending: it neither fails nor clears.
 async function recordStart(hub, threadId, error, { publish = false } = {}) {
   const thread = await hub.thread(threadId);
   if (error) {
     if (!publish && !thread.lead_start_error) return;
     thread.lead_start_error = { message: error.message, at: new Date().toISOString() };
-  } else if (thread.lead_start_error) delete thread.lead_start_error;
-  else return;
+  } else if (!thread.lead_start_error || thread.sessions.some((item) => item.role === 'lead' && item.live && item.status === 'waiting')) return;
+  else delete thread.lead_start_error;
   await hub.save(thread);
+}
+
+// The slot-waiting retry finished one attempt for a project lead's waiting start (error is null
+// when it did not throw). An automatic recovery that waited still owns its one attempted start:
+// a failure is published and ends the waiting lead so the poll never repeats it, and a start
+// that worked clears the published error. An ordinary waiting start only replaces or clears
+// an error that was already published. The caller holds the thread lock.
+async function waitingStart(hub, threadId, name, error) {
+  const thread = await hub.thread(threadId);
+  const target = thread.project_lead && thread.sessions.find((item) => item.name === name);
+  if (!target) return;
+  const automatic = target.recovery_start === true;
+  if (!error && target.status === 'waiting') return;
+  delete target.recovery_start;
+  if (error && target.live && target.status === 'waiting') {
+    // Refused before the machine call, so the session is still waiting: end it.
+    Object.assign(target, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
+    delete target.pending_start; delete target.waiting_until; delete target.waiting_reason; delete target.waiting_provider;
+  }
+  await hub.save(thread);
+  await recordStart(hub, threadId, error, { publish: automatic });
 }
 
 // Keep every waiting message on the latest ended lead after a failed start.
@@ -209,7 +230,14 @@ async function recover(hub, threadId) {
     for (const item of fresh) item.recovery_attempted = true;
     await hub.save(thread);
     try {
-      await require('./threads.js').restartLead(hub, threadId);
+      const lead = await require('./threads.js').restartLead(hub, threadId);
+      if (lead.status === 'waiting') {
+        // Waiting for a slot is pending; the retry that finally starts it settles this attempt.
+        const current = await hub.thread(threadId);
+        const waiting = current.sessions.find((item) => item.name === lead.name);
+        if (waiting) { waiting.recovery_start = true; await hub.save(current); }
+        return { started: false, reason: 'waiting' };
+      }
     } catch (error) {
       const failed = await hub.thread(threadId);
       consolidateQueues(failed);
@@ -359,4 +387,4 @@ async function inboundRefusal(hub) {
   return `a project lead takes messages only from ${(await settings.load(hub)).user_name || 'the user'}`;
 }
 
-module.exports = { recordStart, recover, scheduleRecovery, hasPendingUserDecision, requestAutoGroup, scheduleAutoGroup, whenIdle, deleted, stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, inboundRefusal };
+module.exports = { recordStart, waitingStart, recover, scheduleRecovery, hasPendingUserDecision, requestAutoGroup, scheduleAutoGroup, whenIdle, deleted, stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, inboundRefusal };

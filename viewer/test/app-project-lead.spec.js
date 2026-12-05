@@ -551,3 +551,42 @@ test('a recovery start error shows in the lead thread and the pop-up after a rel
   await expect(panel.locator('.wc-asst-stopped')).toBeHidden();
   expect((await api(ctx, `/threads/${id}/chat`)).body.thread.lead_start_error).toBeUndefined();
 });
+
+// A tab keeps the start error from its own failed send; when the hub then publishes a newer one
+// (another surface, or the automatic recovery), the persisted one is what both surfaces show.
+test('a newer published start error replaces a tab\'s own older one on the thread page and the pop-up', async ({ page }) => {
+  const usage = await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+  ctx.machine.startOk = false;
+  const published = 'newer failure published by the hub';
+
+  await thread(page, id);
+  await page.locator('#msg').fill('first try');
+  await page.locator('#send').click();
+  await expect(page.locator('#dead .dead-error')).toContainText('Could not start the lead:');
+  const older = (await page.locator('#dead .dead-error').textContent()).replace('Could not start the lead: ', '');
+  expect(older).not.toContain(published);
+  await ctx.patch(id, (t) => { t.lead_start_error = { message: published, at: '2030-01-01T00:00:05.000Z' }; });
+  await expect(page.locator('#dead .dead-error')).toContainText(published, { timeout: 15000 });
+  await expect(page.locator('#dead .dead-error')).not.toContainText(older);
+  await page.reload();
+  await expect(page.locator('#dead .dead-error')).toContainText(published);
+
+  // The pop-up: its own failed send, then the hub's newer published error.
+  await ctx.patch(id, (t) => { delete t.lead_start_error; for (const s of t.sessions) s.queue = []; t.queues = {}; });
+  await thread(page, usage.id);
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  await panel.locator('.wc-asst-input').fill('second try');
+  await panel.getByRole('button', { name: 'Send' }).click();
+  await expect(panel.locator('.wc-asst-stopped')).toContainText('Could not start the lead:');
+  const popupOlder = (await panel.locator('.wc-asst-start-error').textContent()).replace('Could not start the lead: ', '');
+  expect(popupOlder).not.toContain(published);
+  await ctx.patch(id, (t) => { t.lead_start_error = { message: published, at: '2030-01-01T00:00:09.000Z' }; });
+  await expect(panel.locator('.wc-asst-stopped')).toContainText(published, { timeout: 15000 });
+  await expect(panel.locator('.wc-asst-stopped')).not.toContainText(popupOlder);
+  await page.reload();
+  await page.locator('.wc-asst-float').click();
+  await expect(page.locator('.wc-asst-panel .wc-asst-stopped')).toContainText(published);
+});

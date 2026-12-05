@@ -1129,8 +1129,9 @@
   function renderDead() {
     const t = thread();
     if (liveLead()) startError = '';
-    // The hub keeps the latest start failure on the thread, so it shows again after a reload.
-    const shownError = startError || (t.lead_start_error && t.lead_start_error.message) || '';
+    // The hub keeps the latest published start failure on the thread, so it shows again after a
+    // reload and wins over this tab's own older one; a failure never published stays local.
+    const shownError = (t.lead_start_error && t.lead_start_error.message) || startError || '';
     // A project lead that was never started has not stopped; one that failed to start has.
     const dead = !t.archived && !frozen() && (leads().length > 0 || t.imported || t.assistant || shownError) && !liveLead();
     deadEl.hidden = !dead;

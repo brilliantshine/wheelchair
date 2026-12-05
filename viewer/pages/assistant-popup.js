@@ -376,8 +376,9 @@
     const live = liveLead(c.data);
     if (live) c.startError = '';
     // A project lead starts when written to, so one never started is not "stopped".
-    // The hub keeps the latest start failure on the thread, so it shows again after a reload.
-    const startError = c.startError || (c.data.thread && c.data.thread.lead_start_error && c.data.thread.lead_start_error.message) || '';
+    // The hub keeps the latest published start failure on the thread, so it shows again after a
+    // reload and wins over this tab's own older one; a failure never published stays local.
+    const startError = (c.data.thread && c.data.thread.lead_start_error && c.data.thread.lead_start_error.message) || c.startError || '';
     const dead = !live && (c.kind !== 'lead' || leadsOf(c.data).length > 0 || !!startError);
     stopped.hidden = !dead;
     if (dead) {
