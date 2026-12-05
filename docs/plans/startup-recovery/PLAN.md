@@ -217,7 +217,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Connector login and tool observations, slot inventory | connectors/, machine status, machine API and tests | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-11 | Spec machine Node suites and connector contract | in_progress |
+| T1 | Connector login and tool observations, slot inventory | connectors/, machine status, machine API and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-12 | Spec machine Node suites and connector contract | in_progress |
 | T2 | Lead eligibility and diagnosis from machine evidence (tricky) | viewer/app/balancer.js, viewer/app/usage.js, app-usage and selection fixtures | Standard / gemini-4-hydrogen | wc-9979df47138b-worker-3 | Spec selection, usage and switch Node suites | done |
 | T3 | Persist and reconcile sign-in requests and notices (tricky) | Hub session transitions, restart cleanup, notices, public projection and lifecycle Node tests | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-9 | Spec hub lifecycle Node suites | in_progress |
 | T4 | Match the request in Accounts and show the thread waiting line | Settings account labels, thread and Settings pages, browser specs | Standard / claude-sonnet-5-5 | wc-9979df47138b-worker-10 | Spec Settings and Threads browser suites | done |
@@ -252,3 +252,5 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 - 2026-12-05 — T4 accepted (band: scout): both feature checks passed in Chromium and Firefox. Independent Settings and Threads browser run reported 469 passed, two skipped and one phone S4 failure, reproduced at the comparison commit with the same answered-label mismatch.
 
 - 2026-12-05 — Redispatched T1 to resolve narrower issues found on the corrected evidence path: malformed Kimi entries and version lines, unverified credential alternatives, empty tool lookup results and recognized Codex API-key status.
+
+- 2026-12-05 — Resumed the focused machine fixes on GPT in the same worktree after Claude reached its weekly quota.
