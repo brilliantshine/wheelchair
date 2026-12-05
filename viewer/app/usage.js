@@ -125,7 +125,7 @@ function extractIncreases(active, ctx, nowMs) {
     if (cur) {
       const curMs = Date.parse(cur.at);
       const curResetMs = cur.week.resets_at ? Date.parse(cur.week.resets_at) : NaN;
-      if (curMs > latestProbeMs && Number.isFinite(curResetMs) && curResetMs > nowMs && Math.abs(curResetMs - seriesResetMs) >= RESET_TOLERANCE_MS) {
+      if (curMs > latestProbeMs && Number.isFinite(curResetMs) && curResetMs > curMs && Math.abs(curResetMs - seriesResetMs) >= RESET_TOLERANCE_MS) {
         continue;
       }
     }
