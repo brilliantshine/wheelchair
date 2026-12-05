@@ -338,7 +338,7 @@ Run the other file-specific test-picker commands for the implementation's files.
 
 ### Round 15 — 2026-12-05
 
-**Lanes:** Starting.
+**Lanes:** intent (Claude / claude-opus-5-5), mechanics (Antigravity / gemini-4-neon), cross-family: yes.
 
 **Changed since the last round:** Use selected weekly observations for ranking, eligibility, reserve and display. Allow a measured reset to correct an earlier guessed hold. Preserve the existing all-expired display and distinguish it from a missing weekly reading.
 
