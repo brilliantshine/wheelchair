@@ -338,7 +338,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky — Record and serve thread notices | Notice derivation, state/settings, chat, public filtering; assistant, chat and list tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-4 | Assistant, chat and list Node tests | in_progress |
-| T2 | tricky — Consultation CLI, prompts and privacy | viewer/app/wc.js, machine, connectors, role prompts, protocol tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-2 | Section 2 machine command, protocol-rules | in_progress |
+| T2 | tricky — Consultation CLI, prompts and privacy | viewer/app/wc.js, machine, connectors, role prompts, protocol tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-2 | Section 2 machine command, protocol-rules | done |
 | T3 | tricky — Render notices and track unread rows | viewer/pages, both assistant browser specs, Firefox list | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-3 | Section 1 browser command | in_progress |
 | T4 | tricky — Admit, deliver and cancel consultations | Hub queue, waiter, revocation and route integration; after T1, T6 and T7 | Standard, resolving | — | Section 2 viewer Node command | pending |
 | T5 | Update the guide and source citations | docs/guide, applicable routers; after code | Standard, resolving | — | Citation comparison and diff check | pending |
@@ -350,3 +350,9 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 - 2026-12-04. Ready check passed. The hub and thread machine answered, the machine version matched, and the configured Codex login and preflight passed. Build awaits Collin's Start building press.
 
 - 2026-12-04. T1 first attempt reported blocked after confirming the pre-change notice suites (304 passed), with no implementation diff. Split persistence from producer annotations and sent narrower briefs.
+- 2026-12-04 — Choice: T2, connector transcript helpers: one recognizer and a neutral item with empty detail across five connectors.
+- 2026-12-04 — Choice: T2, Codex transcript: retain correlated IDs for the lifetime of transcript parsing.
+- 2026-12-04 — Choice: T2, CLI: reject mixed target forms and export the action builder for focused tests.
+- 2026-12-04 — Choice: T2, capability test: simulate a legacy record by removing the flag from a launched fixture.
+- 2026-12-04 — Choice: T2, test organization: add project-lead relay coverage and a Codex privacy fixture for intervening tools and clipping.
+- 2026-12-04 — T2 accepted (band: self): consultation CLI, prompt and role-scoped privacy landed. Starter reproduced the machine and protocol passes (156 and 57 tests).
