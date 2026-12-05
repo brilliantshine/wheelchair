@@ -1187,12 +1187,10 @@ async function pollDead(hub) {
 }
 
 async function retryWaiting(hub) {
-  const packages = require('./packages.js');
   const threads = await hub.allThreads();
-  const byId = new Map(threads.map((t) => [t.id, t]));
   const waiting = threads.flatMap((t) => t.sessions.filter((s) => s.live && s.status === 'waiting').map((s) => ({ thread: t.id, name: s.name, role: s.role, package_of: t.package_of || null, at: s.created_at }))).sort((a, b) => a.at.localeCompare(b.at));
   for (const item of waiting) {
-    const runMember = () => hub.withThread(item.thread, async () => {
+    const retry = async () => {
       const thread = await hub.thread(item.thread);
       const target = thread.sessions.find((s) => s.name === item.name && s.live && s.status === 'waiting');
       if (target) {
@@ -1206,10 +1204,11 @@ async function retryWaiting(hub) {
         await projectLead.waitingStart(hub, thread.id, item.name, null);
         if (thread.imported && started.role === 'lead' && started.status !== 'waiting') await deliver(hub, thread, started);
       }
-    });
-    const coordinator = item.role === 'lead' && item.package_of ? byId.get(item.package_of) : null;
-    const run = packages.ownedHere(coordinator) ? () => hub.withThread(item.package_of, runMember) : runMember;
-    await run().catch(() => {});
+    };
+    const start = item.role === 'lead' && item.package_of
+      ? hub.withCoordinatedThread(item.thread, retry)
+      : hub.withThread(item.thread, retry);
+    await start.catch(() => {});
   }
 }
 async function releaseLimits(hub) {
