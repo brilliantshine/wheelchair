@@ -171,7 +171,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 
 ### Round 5 — 2026-12-04
 
-**Lanes** Intent and mechanics, with provider details recorded after launch.
+**Lanes** Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family review unavailable.
 
 **Changed since Round 4** Merge notices and display through reopened verification, accepted state for already-merged PRs, terminal or retryable pre-start refusals, and neutral consultation activity labels with additional targeted checks.
 
