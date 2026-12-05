@@ -121,4 +121,8 @@ flowchart LR
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|
 
+| T1 | tricky — Read and deliver native child evidence | machine service, machine tests and API, connectors | Standard | | Spec machine commands and focused tests | pending |
+| T2 | tricky — Persist and project internal agents | viewer/app JavaScript and API, viewer Node tests | Standard | | Spec viewer Node commands and focused tests | pending |
+| T3 | tricky — Show internal agents and update the guide | viewer/pages, viewer browser tests, docs/guide | Standard | | Spec browser command and desktop/phone captures | pending |
+
 ## Log
