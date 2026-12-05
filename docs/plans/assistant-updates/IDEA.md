@@ -9,7 +9,7 @@ created: 2026-12-04
 
 ## What we're building
 
-The personal assistant chat shows an update when a thread finishes, stalls, or needs Collin, across all projects. When Collin asks about a project with an available project lead, the assistant checks with that lead first. It can still read threads across projects for details.
+The personal assistant chat shows an update when a thread is ready for Collin, stalls, or needs him, across all projects. When Collin asks about a project with an available project lead, the assistant checks with that lead first. It can still read threads across projects for details.
 
 ## Why — the problem
 
@@ -23,7 +23,7 @@ Collin has to ask the assistant or check the thread list to find out what change
 
 ## Not doing
 
-The separate **Package completion notices** follow-up covers when a whole package is finished. This plan covers updates from member threads and requests from the package coordinator. The existing personal assistant UI and action fixes are covered by their own follow-up. Updates to other communication channels are outside this plan.
+The **Pull request merge notices** follow-up covers a separate update when a pull request merges. The **Package completion notices** follow-up covers when a whole package is finished. This plan covers updates from member threads and requests from the package coordinator. The existing personal assistant UI and action fixes are covered by their own follow-up. Updates to other communication channels are outside this plan.
 
 ## Constraints
 
