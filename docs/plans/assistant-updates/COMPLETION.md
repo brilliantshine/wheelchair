@@ -214,3 +214,9 @@ suite codex exit 0 seconds 18
 suite install exit 0 seconds 50
 suite sudo-helper exit 0 seconds 9
 ```
+
+### Pull request conflict repair
+
+Merged `origin/main` at `0ff09b2ed9a119b23292fc8d644f030a681d449d` and resolved overlaps with project lead recovery, attribution, and guide citations. Verification found a deadlock when consultation dispatch read an older assistant record that needed a provider migration. Dispatch now uses the same read-only state accessor as queue admission while it holds the settings lock. The round-trip regression failed before the fix and passed afterward.
+
+Independent verification passed at `2f68add15107ee7fbcff7d949d015317b43c9c9c`. The full run passed 1,552 viewer Node tests, 2,555 browser tests, and the machine, test-support, sensitivity, Codex, installer, and sudo-helper suites. One viewer Node failure and seven browser failures reproduced with the same errors on `0ff09b2ed9a119b23292fc8d644f030a681d449d`. These were the list snapshot, two Chromium aside timeouts, the Chromium phone double-tap assertion, and four browser stage-count checks.
