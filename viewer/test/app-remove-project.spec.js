@@ -151,32 +151,26 @@ test.describe('desktop', () => {
   test('a direct link stays hidden while the hub hostname is unresolved', async ({ page }) => {
     const removed = await api(ctx, '/projects/remove', { method: 'POST', body: { machine: 'hub', path: ALPHA } });
     expect(removed.status).toBe(200);
-    const machineRoute = '**/wheelchair/api/sessions';
-    let recover;
-    const recovered = new Promise((resolve) => { recover = resolve; });
-    let first = true;
-    await page.route(machineRoute, async (route) => {
-      if (first) {
-        first = false;
-        return route.fulfill({ status: 503, json: {} });
-      }
-      await recovered;
-      return route.fulfill({ json: [{ machine: 'hearth', hub: true, reachable: true }] });
+    let online = false;
+    const failures = [];
+    page.on('response', (response) => {
+      if (response.url().endsWith('/api/sessions') && response.status() === 503) failures.push(response);
     });
-    const failed = page.waitForResponse((response) => response.url().endsWith('/api/sessions') && response.status() === 503);
+    await page.route('**/wheelchair/api/sessions', (route) => online
+      ? route.fulfill({ json: [{ machine: 'hearth', hub: true, reachable: true }] })
+      : route.fulfill({ status: 503, json: {} }));
     const settings = page.waitForResponse('**/wheelchair/api/settings');
-    try {
-      const url = new URL(settingsUrl());
-      url.searchParams.set('machine', 'hearth');
-      await page.goto(url.href);
-      expect(await (await failed).finished()).toBeNull();
-      expect(await (await settings).finished()).toBeNull();
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      await expect(page.locator('#project-head')).toBeHidden();
-      await expect(row(page, ALPHA)).toHaveCount(0);
-    } finally {
-      recover();
-    }
+    const url = new URL(settingsUrl());
+    url.searchParams.set('machine', 'hearth');
+    await page.goto(url.href);
+    // The navigation bar and Projects page each make their own machine request.
+    await expect.poll(() => failures.length).toBeGreaterThanOrEqual(2);
+    await Promise.all(failures.map((response) => response.finished()));
+    expect(await (await settings).finished()).toBeNull();
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page.locator('#project-head')).toBeHidden();
+    await expect(row(page, ALPHA)).toHaveCount(0);
+    online = true;
     await expect(page).toHaveURL(/\/app\/projects$/, { timeout: 15000 });
     await expect(row(page, BETA)).toHaveCount(1);
     await expect(row(page, ALPHA)).toHaveCount(0);
