@@ -233,8 +233,8 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T13 | Close a sign-in request after known capacity loss | Hub diagnosis and lifecycle tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-19 | Focused lifecycle and diagnosis tests | done |
 | T14 | Qualify Kimi credential storage and optional TOML validation | Kimi connector and tests | Standard / gpt-6.1-terra (high) | wc-9979df47138b-worker-23 | Kimi and connector tests with both Python modes | done |
 | T15 | Require guaranteed directory isolation for named slot evidence | Claude capability, registry and focused tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-22 | Connector and viewer diagnosis tests | done |
-| T16 | Require complete recognized Kimi credential configuration | Kimi connector and tests | Standard | — | Kimi and connector tests | pending |
-| T17 | Preserve literal account names in the assistant pop-up | Assistant pop-up browser renderer and tests | Standard | — | Assistant pop-up browser checks | pending |
+| T16 | Require complete recognized Kimi credential configuration | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-25 | Kimi and connector tests | in_progress |
+| T17 | Preserve literal account names in the assistant pop-up | Assistant pop-up browser renderer and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-24 | Assistant pop-up browser checks | in_progress |
 
 ## Log
 
@@ -316,3 +316,5 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 
 - 2026-12-05 — Choice: T14, Kimi method qualification: require file-backed OAuth and an absent or empty managed API key for file-based evidence. Check the optional TOML module once when setting test expectations, while retaining legacy status checks in both modes.
 - 2026-12-05 — T14 accepted (band: scout): verified supported and unsupported credential configurations, and independently reran 47 tests with standard TOML validation and 39 with a missing-module shim.
+
+- 2026-12-05 — Verification attempt 5 confirmed the previous fixes and found incomplete or alternate Kimi authentication and a second sign-in card renderer in the assistant pop-up. Dispatched the corresponding scoped fixes.
