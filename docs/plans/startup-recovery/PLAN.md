@@ -236,7 +236,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T15 | Require guaranteed directory isolation for named slot evidence | Claude capability, registry and focused tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-22 | Connector and viewer diagnosis tests | done |
 | T16 | Require complete recognized Kimi credential configuration | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-25 | Kimi and connector tests | done |
 | T17 | Preserve literal account names in the assistant pop-up | Assistant pop-up browser renderer and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-24 | Assistant pop-up browser checks | done |
-| T18 | Apply confirmed slot absence only for Kimi sign-in guidance (tricky) | Kimi connector, machine fixtures and viewer sign-in regression fixtures | Standard / gpt-6.1-terra | wc-9979df47138b-worker-26 | Kimi, connector contract and viewer diagnosis Node suites | in_progress |
+| T18 | Apply confirmed slot absence only for Kimi sign-in guidance (tricky) | Kimi connector, machine fixtures and viewer sign-in regression fixtures | Standard / gpt-6.1-terra | wc-9979df47138b-worker-27 | Kimi, connector contract and viewer diagnosis Node suites | in_progress |
 
 ## Log
 
@@ -328,3 +328,4 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 
 - 2026-12-05 — Verification attempt 6 confirmed the earlier cases and identified missing Kimi OAuth storage and model-level credential precedence. Escalated the surviving credential-evidence gap to the lead after corrective attempts T14 and T16. See REMEDIATION-6.md.
 - 2026-12-05 — Collin chose “Use confirmed absence only” for Kimi. Supersedes the existing-setup credential interpretation in T7, T9, T14 and T16.
+- 2026-12-05 — T18 connector changes preserve the legacy parser and login fields. The initial fixture omitted the default Kimi account, which Settings restored as eligible, and the service assertion still expected explicit sign-out. Redispatched T18 with both fixture corrections.
