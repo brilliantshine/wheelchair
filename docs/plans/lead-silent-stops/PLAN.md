@@ -387,6 +387,16 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 |------|----------|---------|--------------|------------|
 | Mechanics | major | A raw duplicate can arrive after the prepared real winner is accepted and unlinked. | upheld | Persist the completed marker before unlink and cover replay after removal. |
 | Mechanics | major | A queued proposal can survive a same-build machine restart. | upheld | Check the current process nonce inside the hub thread lock before applying any uncommitted proposal. |
+| Intent | major | Raw replay can occur after the prepared event is removed. | declined | Duplicate of this round's first mechanics finding. Spec step 3 already persists the completed reservation before unlinking and requires the after-removal fixture. |
+
+### Round 18 — 2026-12-05
+
+**Lanes:** to be recorded from the start receipts.
+
+**Changed since Round 17:** Persist real-hook completion before unlinking its prepared spool file and require a fresh authenticated machine process-instance check inside the hub thread lock for an uncommitted proposal.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
