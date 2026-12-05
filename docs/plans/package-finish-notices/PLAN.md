@@ -114,6 +114,7 @@ created: 2026-12-05
 | Intent | minor | Document away completion in the handoffs guide. | upheld | Include the guide and index. |
 
 ### Round 3 — 2026-12-05
+**Lanes:** Intent GPT / gpt-6.2-sol. Mechanics GPT / gpt-6.2-sol. Cross-family: no.
 
 **Changed since Round 2:** Coordinator handoff waits for known reopened work to settle. The revised Spec also covers claim-head equivalence, scoped evidence after import, superseded finish on export, archive before reconciliation, and a dependent that becomes eligible again between refreshes.
 
