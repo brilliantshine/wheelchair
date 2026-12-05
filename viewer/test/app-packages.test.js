@@ -789,7 +789,7 @@ function retractPayload(member, cardId) {
   return { thread_id: member.id, session: member.sessions[0].name, kind: 'retract', card: cardId, note: 'Withdraw reopened work' };
 }
 
-async function recoveryFixture({ finish = true, dependent = false } = {}) {
+async function recoveryFixture({ finish = true, dependent = false, merged = true } = {}) {
   const h = new Hub({ stateDir: await makeDir('package-reconcile-') });
   await h.state.init();
   await h.state.saveSettings({ assistant: 'on' });
@@ -807,7 +807,7 @@ async function recoveryFixture({ finish = true, dependent = false } = {}) {
     pinned: {},
   };
   const completion = require('../app/completion-merges.js');
-  completion.record(member, completion.canonical(member), [{ pr_url: PR1, state: 'MERGED', head: SHA1 }]);
+  if (merged) completion.record(member, completion.canonical(member), [{ pr_url: PR1, state: 'MERGED', head: SHA1 }]);
   await h.save(coordinator);
   await h.save(member);
   if (finish) await pkgModule.reconcileCoordinator(h, coordinator.id);
@@ -1226,6 +1226,32 @@ test('R12 equivalent and reordered Done preserve finish but changed merged work 
     assert.ok(second && second !== first);
     assert.equal((await notices()).length, 2);
   } finally { await close(ctx); }
+});
+
+test('a late conflicting merge check preserves a finish satisfied by archive alone', async t => {
+  const { h, coordinator, member, pkgModule } = await recoveryFixture({ finish: false, merged: false });
+  t.after(() => h.close());
+  h.call = async () => ({ kept: [], uploads_removed: true });
+  h.prepareCall = async () => async () => ({ kept: [], uploads_removed: true });
+
+  await h.archive(member.id);
+  const { finished_at: finishedAt } = (await h.thread(coordinator.id)).package;
+  assert.ok(finishedAt);
+  await h.acceptCard({
+    thread_id: coordinator.id, session: coordinator.sessions[0].name,
+    kind: 'package_done', title: 'Closed', shipped: ['Archived A'], finished_at: finishedAt,
+  });
+  await withGh(h.stateDir, `printf '{"state":"MERGED","headRefOid":"${SHA2}"}'`, () => h.pollMerged());
+  await pkgModule.reconcileCoordinator(h, coordinator.id);
+
+  const completion = require('../app/completion-merges.js');
+  const archivedMember = await h.thread(member.id);
+  assert.ok(completion.evidence(archivedMember, completion.canonical(archivedMember)).conflict);
+  const saved = await h.thread(coordinator.id);
+  assert.equal(saved.package.finished_at, finishedAt);
+  assert.equal(saved._assistant_notices.filter(n => n.text === 'Package finished').length, 1);
+  await h.archive(coordinator.id);
+  assert.equal((await h.thread(coordinator.id)).archived, true);
 });
 
 test('R13 reopen committed before serialized finish admission prevents publishing it', async t => {
