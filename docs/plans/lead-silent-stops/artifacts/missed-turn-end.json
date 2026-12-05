@@ -1,0 +1,119 @@
+{
+  "schema": 1,
+  "title": "When Wheelchair can recover a missed Codex turn end",
+  "source": "plan-proposal",
+  "source_detail": "Lead silent stops plan, missed turn-end decision",
+  "explanation": "Follow [the recovery path](#recovery) to see when Wheelchair can release queued messages. The picture covers Codex turns that Wheelchair can link to a session record and leaves out lead reminders.",
+  "groups": [
+    {
+      "id": "recovery",
+      "label": null,
+      "note": null,
+      "visible": false,
+      "nodes": [
+        "deliver",
+        "match",
+        "recover"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "deliver",
+      "label": "Queued messages can move again",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 420
+    },
+    {
+      "id": "match",
+      "label": "Does Codex confirm that this same turn finished?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "recover",
+      "label": "Record the end of the turn once",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "start",
+      "label": "The usual turn-end signal hasn’t arrived",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "wait",
+      "label": "Keep waiting for reliable evidence",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "id": "match-recover",
+      "from": "match",
+      "to": "recover",
+      "label": "yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "match-wait",
+      "from": "match",
+      "to": "wait",
+      "label": "no",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "recover-deliver",
+      "from": "recover",
+      "to": "deliver",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "start-match",
+      "from": "start",
+      "to": "match",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}
