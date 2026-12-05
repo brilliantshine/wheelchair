@@ -170,7 +170,7 @@ flowchart TD
 | R3 | tricky — Scope in-flight automatic merge notices to the attempt's completion | Auto-merge writer and Node regression | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-11 | Auto-merge and multi-repo tests | done |
 | R4 | Preserve carried remote merge state in Threads rows | Threads row and package browser regression | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-12 | Package and Threads search browser tests | done |
 | R5 | Correct existing progress fixture for newer work | Hub progress fixture | Sub-lead integration | — | Focused hub progress test | done |
-| R6 | Seed matching merge evidence in the Features browser fixture | Shared Features browser fixture | Light GPT (gpt-6-luna) | wc-b614c16d6c5f-worker-13 | Grouped-status test in Chromium and Firefox | in_progress |
+| R6 | Seed matching merge evidence in the Features browser fixture | Shared Features browser fixture | Light GPT (gpt-6-luna) | wc-b614c16d6c5f-worker-13 | Grouped-status test in Chromium and Firefox | done |
 | R7 | Wait for the Windows copy test to observe completed bytes | Windows sync fixture | Light GPT (gpt-6-luna) | wc-b614c16d6c5f-worker-14 | Windows bridge test file | in_progress |
 
 ## Log
@@ -204,3 +204,4 @@ flowchart TD
 - 2026-12-05 — Choice: R3, attempt proof: Verify persisted observations and the exact PR set before suppressing a need. New attempts carry the completion identity. The reconciliation test covers identity-bound and legacy attempts, wrong heads, and mismatched sets, including a member alias mismatch added in integration.
 - 2026-12-05 — R3 accepted (band: self): Reran both Node files on the worker tip and on the integrated tip with the alias check. All 65 passed.
 - 2026-12-05 — R4 accepted (band: scout): The active stage override now checks item ownership. Reran 12 package browser tests and the original package search in Chromium and Firefox. Screenshot posted. No choices outside the brief.
+- 2026-12-05 — R6 accepted (band: scout): The headed merged fixture records matching observations through the shared recorder. Reran the original Features grouping test in all four Chromium and Firefox viewport variants. No choices outside the brief.
