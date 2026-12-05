@@ -7,6 +7,7 @@ const { judgePr } = require('./pr-gate.js');
 const { currentDone, addCard } = require('./cards.js');
 const settings = require('./settings.js');
 const { special } = require('./assistant.js');
+const { isMerged } = require('./status.js');
 const timing = { retryMs: 20000, waitMs: 120000, mergeTimeoutMs: 60000 };
 const runsByHub = new WeakMap();
 const allRuns = new Set();
@@ -27,7 +28,7 @@ async function attempt(hub, threadId, checkCardId) {
     if (special(thread) || (await settings.load(hub)).auto_merge !== 'on') return;
     const check = thread.cards.find(c => c.id === checkCardId && c.kind === 'check');
     const done = currentDone(thread);
-    if (!check || !done || ['quick', 'skip'].includes(done.verification) || check.head !== done.head) return;
+    if (!check || !done || ['quick', 'skip'].includes(done.verification) || check.head !== done.head || isMerged(thread)) return;
     if (thread.target_pr && done.pr_url === thread.target_pr.url) return;
     const head = done.head;
     if (thread.auto_merge_attempts?.[head]) return;
@@ -41,7 +42,7 @@ async function attempt(hub, threadId, checkCardId) {
     const at = new Date().toISOString();
     if (reason) {
       const record = thread.auto_merge_attempts[head] = { at, outcome: 'held', reason, ...(done.prs ? { merged: [], prs: done.prs } : {}) };
-      if (!thread.cards.some(c => c.kind === 'merged' && c.pr_url === done.pr_url)) record.card = notice(thread, head, reason, 'held').id;
+      record.card = notice(thread, head, reason, 'held').id;
     } else {
       thread.auto_merge_attempts[head] = { at, outcome: 'started', ...(done.prs ? { merged: [], prs: done.prs } : {}) };
       context = { thread, done, head, url: done.pr_url };
@@ -105,7 +106,7 @@ async function attempt(hub, threadId, checkCardId) {
     const fresh = await hub.thread(threadId);
     const record = fresh.auto_merge_attempts[head] = { ...fresh.auto_merge_attempts[head], at: new Date().toISOString(), outcome, reason, ...(branchDeleted === undefined ? {} : { branch_deleted: branchDeleted }) };
     const latest = currentDone(fresh);
-    if (['not-ready', 'failed', 'unknown'].includes(outcome) && !fresh.cards.some(c => c.kind === 'merged' && c.pr_url === url) && (!latest || latest.head === head)) record.card = notice(fresh, head, reason, outcome).id;
+    if (['not-ready', 'failed', 'unknown'].includes(outcome) && !isMerged(fresh) && (!latest || latest.head === head)) record.card = notice(fresh, head, reason, outcome).id;
     await hub.save(fresh);
   });
   if (outcome === 'merged') hub.triggerMergePoll().catch(() => {});
@@ -131,7 +132,7 @@ async function recordMulti(hub, id, head, changes, noticeText) {
     const thread = await hub.thread(id);
     const record = thread.auto_merge_attempts[head];
     Object.assign(record, changes, { at: new Date().toISOString() });
-    if (noticeText) record.card = multiNotice(thread, head, noticeText).id;
+    if (noticeText && !isMerged(thread) && (!currentDone(thread) || currentDone(thread).head === head)) record.card = multiNotice(thread, head, noticeText).id;
     await hub.save(thread);
   });
   if (changes.outcome === 'merged') hub.triggerMergePoll().catch(() => {});

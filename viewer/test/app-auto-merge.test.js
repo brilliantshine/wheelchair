@@ -49,16 +49,25 @@ test('silent gates and held gates', async () => {
     } finally { f.restore(); }
   }
 });
-test('held gate does not add notice when pull request already has a merged card', async () => {
+test('a late eligible check makes no attempt after the merge sweep', async () => {
+  const f = await fixture(`printf '%s' '${view('CLEAN', 'MERGED')}'`); try {
+    await f.hub.pollMerged();
+    const calls = await f.calls();
+    const result = await f.run();
+    assert.equal(result.auto_merge_attempts, undefined);
+    assert.ok(!result.cards.some(c => c.auto_merge));
+    assert.deepEqual(await f.calls(), calls);
+  } finally { f.restore(); }
+});
+test('an older merged card with the same URL does not suppress an unmerged held need', async () => {
   const f = await fixture(); try {
     const t = await f.hub.thread('one');
-    t.cards[1].steps = [{ ...step, agent: 'not-tried' }];
-    t.cards.push({ kind: 'merged', pr_url: url });
+    t.cards.unshift({ kind: 'merged', pr_url: url, created_at: '2025-01-01T00:00:00Z' });
+    t.cards.find(c => c.kind === 'check').steps = [{ ...step, agent: 'not-tried' }];
     await f.hub.save(t);
     const result = await f.run();
     assert.equal(result.auto_merge_attempts[head].outcome, 'held');
-    assert.ok(!result.auto_merge_attempts[head].card);
-    assert.ok(!result.cards.some(c => c.auto_merge));
+    assert.ok(result.cards.some(c => c.auto_merge));
     assert.deepEqual(await f.calls(), []);
   } finally { f.restore(); }
 });
@@ -159,9 +168,12 @@ test('finishing respects concurrent merged, newer done, and unrelated cards', as
     try {
       await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${f.log}'\nwhile [ ! -f '${gate}' ]; do sleep 0.01; done\nprintf '%s' '${view('BLOCKED')}'\n`, { mode: 0o755 });
       merge.afterCheck(f.hub, 'one', 'check'); await waitForCall(f);
+      if (change === 'merged') {
+        await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\nprintf '%s' '${view('CLEAN', 'MERGED')}'\n`, { mode: 0o755 });
+        await f.hub.pollMerged();
+      }
       await f.hub.withThread('one', async () => {
         const t = await f.hub.thread('one');
-        if (change === 'merged') t.cards.push({ kind: 'merged', pr_url: url });
         if (change === 'newer') t.cards.push({ ...done, head: 'b'.repeat(40) });
         if (change === 'unrelated') t.cards.push({ kind: 'needs', id: 'concurrent', title: 'Concurrent writer' });
         await f.hub.save(t);
