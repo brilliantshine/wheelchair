@@ -219,7 +219,7 @@ Validation:
 
 ### Round 7 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent and mechanics (GPT, gpt-6.2-sol). Cross-family: no. Both requests landed on GPT.
 
 **Changed since Round 6:** Lead follow-through moved into an independent stub. Recheck the remaining Claude and Codex turn-end recovery against the narrower IDEA.md, including Send now, compatible hooks, and restart. Findings only about the moved feature are recorded in the earlier rows and carried to the stub.
 
