@@ -417,3 +417,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 - 2026-12-04 — T14 accepted (band: self): publication rechecks the deadline after asynchronous staging. Fifteen consultation checks passed after integration.
 - 2026-12-04 — Choice: T15, fixture: delay the assistant response to populate the inactive popup and inspect stored notice IDs before and after scrolling.
 - 2026-12-04 — T15 accepted (band: self): only rows visible after switching and scrolling are marked. Four targeted Chromium and Firefox cases passed.
+- 2026-12-04 — Choice: T16, result tag: recognize multiple JSON escape backslashes before the closing quote in nested wrapper formats.
+- 2026-12-04 — Choice: T16, correlation: flatten arrays with the existing result text helper while retaining object input serialization.
+- 2026-12-04 — Choice: T16, fixture: use the captured Codex content-wrapper format, including intervening calls, and independently tag a long uncorrelated result.
+- 2026-12-04 — T16 accepted (band: self): captured-format privacy reproduction and Codex step tests passed.

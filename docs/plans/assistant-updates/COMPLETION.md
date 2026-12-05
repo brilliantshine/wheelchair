@@ -9,6 +9,9 @@ verified-by:
   - round: 2
     lane: GPT gpt-6.2-sol
     checks: Standard GPT gpt-6.1-terra workers
+  - round: 3
+    lane: GPT gpt-6.2-sol
+    checks: Standard GPT gpt-6.1-terra workers
 ---
 
 # Completion Report — Automatic updates from the personal assistant
@@ -161,4 +164,19 @@ The starter reproduced the publication regression check with a held staged file 
   ✓  4 [firefox] › test/app-assistant-popup.spec.js:705:1 › popup keeps a delayed older notice unread until opening reveals it (3.2s)
 
   4 passed (6.4s)
+```
+
+### Attempt 3
+
+The verifier checked `96ccbcb31bf2195def962d690c28e3d1ee4eef68`. Both attempt 2 reproductions passed, including popup switching in both browsers and cancellation before queue publication. The verifier found that wrapped Codex shell output could carry a consultation reply into chat. T16 now correlates wrapped tool results and recognizes nested consultation tags before clipping. The starter passed the verifier's captured-format reproduction and the Codex step tests.
+
+```text
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 65.820598
 ```
