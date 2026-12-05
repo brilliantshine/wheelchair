@@ -13,8 +13,7 @@ created: 2026-12-05
 ### Agree the mockups
 
 - **Context** — The Agents tree needs to show internal subagents beneath the session that started them.
-- **Options** — Agree to the desktop and phone drafts after seeing them, or revise the drafts.
-- **Recommendation** — Reuse the existing tree and make a child’s status and lack of a terminal clear at a glance.
+- **Outcome** — Collin approved the layout with one copy change. Update the role label in both drafts to **Internal** before recording the agreed files.
 
 ## Watch List
 
@@ -30,12 +29,13 @@ created: 2026-12-05
 |---|----------|-----------|--------|
 | 1 | Use Thorough planning | Collin selected Thorough. | user |
 | 2 | Confirmed IDEA.md | Collin agreed to show terminal-less internal subagents in the Agents tree with status where available. | user |
+| 3 | Label the role **Internal** | Collin wrote: “just label it "internal". but looks good otherwise” | user |
 
 ## Spec
 
 ### Behavior
 
-Show internal subagents under the Wheelchair session where they were observed. The screen needs to distinguish a subagent’s own lifecycle from the parent’s request to create it. Missing evidence must leave the child’s current status uncertain. A successful spawn tool result proves that a child was created. A parent turn ending does not establish what the child did. On the local Codex 0.172.0 install, `codex features list` reports the legacy multi-agent feature enabled and the v2 feature disabled. Per-thread and per-machine configurations may differ.
+Show internal subagents under the Wheelchair session where they were observed. Use **Internal** as the role label on their tiles and in the details panel. The screen needs to distinguish a subagent’s own lifecycle from the parent’s request to create it. Missing evidence must leave the child’s current status uncertain. A successful spawn tool result proves that a child was created. A parent turn ending does not establish what the child did. On the local Codex 0.172.0 install, `codex features list` reports the legacy multi-agent feature enabled and the v2 feature disabled. Per-thread and per-machine configurations may differ.
 
 ### Mockups
 
