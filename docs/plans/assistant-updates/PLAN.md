@@ -278,7 +278,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 
 ### Round 11 — 2026-12-04
 
-**Lanes** Intent and mechanics, with provider details recorded after launch.
+**Lanes** Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family review unavailable.
 
 **Changed since Round 10** Consultation machine identity and queue deadline, plus fixed startup labels and one notice per repeated preflight blocker.
 
