@@ -33,3 +33,5 @@ Claude had no available account until December 7 and Antigravity had no availabl
 | R1 | `wc-7943d8c37ef7-worker-14` | `viewer/app/project-lead.js`, `viewer/test/project-lead.test.js`, affected guide citations | tricky |
 | R2 | `wc-7943d8c37ef7-worker-15` | `viewer/app/project-lead-actions.js`, new dedicated Node regression for known paths | tricky |
 | R3 | `wc-7943d8c37ef7-worker-16` | five approved HTML artifacts cited in the four visual gaps | tricky |
+
+- R1 accepted (band: self). The shared start-error handler now runs after a background grouping start. The existing slot-waiting behavior and grouping failure paths remain covered. The regression uses the recovery fixture and chat API, and direct rerun passed 105 Node tests. Four guide citations were updated for shifted lines.
