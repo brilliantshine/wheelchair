@@ -228,3 +228,24 @@ test('local package rows prefer newer canonical verification over a previous mer
   await expect(page.locator('.package-member').filter({hasText:'Merged archived part'}).locator('.sub')).toHaveText('Merged');
   if (process.env.WC_SCREENS_DIR) await page.screenshot({path:`${process.env.WC_SCREENS_DIR}/newer-verification.png`});
 });
+
+test('a plan stage without a Done boundary preserves a package merge marker', async ({ page }) => {
+  const parent = await ctx.make({ title: 'Plan package' });
+  const building = await ctx.make({ title: 'Building part' });
+  const verifying = await ctx.make({ title: 'Verifying part' });
+  for (const [index, member] of [building, verifying].entries()) {
+    await ctx.patch(member.id, t => {
+      t.package_of = parent.id;
+      t.package_item = ['a', 'b'][index];
+      t.merge_noticed_url = `https://github.com/o/r/pull/${index + 1}`;
+      t.slug = `plan-${member.id}`;
+      t.last_status = index === 0 ? 'building' : 'verifying';
+    });
+  }
+  await ctx.patch(parent.id, t => { t.package = { items: [
+    { id:'a', title:'Building part', needs:[], thread:building.id },
+    { id:'b', title:'Verifying part', needs:[], thread:verifying.id },
+  ] }; });
+  await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/threads`);
+  await expect(page.locator('.package-member .sub')).toHaveText(['Merged', 'Merged']);
+});
