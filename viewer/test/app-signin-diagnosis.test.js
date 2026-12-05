@@ -102,6 +102,7 @@ test('Spec 1: missing or outdated fallback tool does not veto ready sign-in path
       target: { provider: 'claude', account: 'default-claude', machine: 'hub' },
       disproved: false,
       signedIn: [],
+      unavailable: ['default-gpt'],
     });
   }
 });

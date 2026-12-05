@@ -3242,3 +3242,115 @@ test('sign-in requests: real balancer and fake machine status drive the request 
     assert.equal(seen.stored.cards.filter((c) => c.blocker_type === 'sign_in' && !c.answered).length, 0);
   });
 });
+
+test('sign-in requests: fresh fallback selection clears the request before preflight refusal', async (t) => {
+  await withContext(async (context) => {
+    const sessions = require('../app/sessions.js');
+    const settings = require('../app/settings.js');
+    const threads = require('../app/threads.js');
+    const usage = require('../app/usage.js');
+    const hub = new Hub({ stateDir: context.state });
+    const status = context.machine.status;
+
+    await settings.update(hub, (s) => {
+      s.assistant = 'on';
+      s.lead_order = ['claude', 'gpt'];
+    });
+    const evidence = (claude, gpt, gptLoggedIn = gpt === 'signed_in') => {
+      status.claude = { installed: true, logged_in: claude === 'signed_in', tool_observation: 'ready' };
+      status.codex = { installed: true, logged_in: gptLoggedIn, tool_observation: 'ready' };
+      status.accounts = [
+        { id: 'default-claude', cli: 'claude', login_observation: claude },
+        { id: 'default-gpt', cli: 'codex', login_observation: gpt },
+      ];
+      usage.clearCache(hub);
+    };
+
+    evidence('signed_out', 'signed_out');
+    const record = threads.emptyThread({ project: '/tmp/signin-fallback', machine: 'hub' });
+    await hub.save(record);
+    await hub.withThread(record.id, async () => {
+      await sessions.startSession(hub, await hub.thread(record.id), { role: 'lead', brief: '', tier: 'top' });
+    });
+    const waiting = await hub.thread(record.id);
+    const request = waiting.sessions[0].sign_in_request;
+    assert.equal(request.account, 'default-claude');
+    assert.equal(waiting.cards.find(c => c.id === request.card_id).answered, false);
+
+    const now = new Date();
+    await usage.record(hub, {
+      account: 'default-claude',
+      at: now.toISOString(),
+      five_hour: { used: 100, resets_at: new Date(now.getTime() + 3600000).toISOString() },
+    });
+    // The original selection sees an admissible GPT account, and only unknown explicit evidence
+    // for it. While that preflight is running, Claude signs in but has no room to start.
+    evidence('signed_out', undefined, true);
+    const originalCall = hub.call.bind(hub);
+    t.mock.method(hub, 'call', async (machine, route, ...args) => {
+      if (route === '/v1/preflight') {
+        evidence('signed_in', undefined, true);
+        throw new Error('fixture preflight refusal');
+      }
+      return originalCall(machine, route, ...args);
+    });
+    await assert.rejects(hub.withThread(record.id, async () => {
+      const current = await hub.thread(record.id);
+      const target = current.sessions[0];
+      await sessions.startSession(hub, current, { ...target.pending_start, _waiting: target });
+    }), /Codex preflight failed/);
+
+    const stored = await hub.thread(record.id);
+    assert.equal(stored.sessions[0].sign_in_request, undefined);
+    assert.equal(stored.cards.find(c => c.id === request.card_id).answered, true);
+    assert.equal(stored.cards.filter(c => c.blocker_type === 'codex_preflight' && !c.answered).length, 1);
+  });
+});
+
+test('sign-in requests: unavailable target clears despite unknown fallback, while unknown target remains', async () => {
+  await withContext(async (context) => {
+    const sessions = require('../app/sessions.js');
+    const settings = require('../app/settings.js');
+    const threads = require('../app/threads.js');
+    const usage = require('../app/usage.js');
+    const hub = new Hub({ stateDir: context.state });
+    await settings.update(hub, s => { s.lead_order = ['claude', 'gpt']; });
+    const status = context.machine.status;
+    const evidence = (claudeTool, gptTool) => {
+      status.claude = { installed: claudeTool !== 'missing', logged_in: false, tool_observation: claudeTool };
+      status.codex = { installed: true, logged_in: false, tool_observation: gptTool };
+      status.accounts = [
+        { id: 'default-claude', cli: 'claude', login_observation: 'signed_out' },
+        { id: 'default-gpt', cli: 'codex', login_observation: 'signed_out' },
+      ];
+      usage.clearCache(hub);
+    };
+    for (const unavailable of ['missing', 'outdated']) {
+      evidence('ready', 'ready');
+      const record = threads.emptyThread({ project: `/tmp/signin-${unavailable}`, machine: 'hub' });
+      await hub.save(record);
+      await hub.withThread(record.id, async () => sessions.startSession(hub, await hub.thread(record.id), { role: 'lead', brief: '', tier: 'top' }));
+      let stored = await hub.thread(record.id);
+      const cardId = stored.sessions[0].sign_in_request.card_id;
+      evidence('failed', 'ready');
+      await hub.withThread(record.id, async () => {
+        const current = await hub.thread(record.id);
+        await sessions.startSession(hub, current, { ...current.sessions[0].pending_start, _waiting: current.sessions[0] });
+      });
+      stored = await hub.thread(record.id);
+      assert.equal(stored.sessions[0].sign_in_request.card_id, cardId);
+      assert.equal(sessions.publicSession(stored.sessions[0]).waiting_for_sign_in, true);
+      evidence(unavailable, 'failed');
+      await hub.withThread(record.id, async () => {
+        const current = await hub.thread(record.id);
+        await sessions.startSession(hub, current, { ...current.sessions[0].pending_start, _waiting: current.sessions[0] });
+      });
+      stored = await hub.thread(record.id);
+      const publicSession = sessions.publicSession(stored.sessions[0]);
+      assert.equal(stored.sessions[0].sign_in_request, undefined);
+      assert.equal(stored.cards.find(c => c.id === cardId).answered, true);
+      assert.equal(publicSession.waiting_for_sign_in, undefined);
+      assert.equal(publicSession.waiting_reason, 'no account has room');
+    }
+  });
+});
