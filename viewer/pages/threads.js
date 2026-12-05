@@ -136,7 +136,7 @@
   function needsYouOf(t) { return t ? (t.status ? !!t.status.needs_you : waiting[t.id] > 0) : false; }
   function isWorking(t) { return t ? (t.status ? !!t.status.working : !t.archived && (t.sessions || []).some(s => s.role === 'lead' && s.live && s.ready && s.turn_ended === false)) : false; }
   function packageItemStatus(item, member) {
-    if (member) return item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : (member.status ? (member.status.label || 'Not started') : stages[member.id] || (member.done_card ? 'Done' : QUICK_STAGE[member.progress_stage]) || 'Idea');
+    if (member) return item.state === 'away' ? 'On another machine' : item.state === 'archived' || member.archived ? 'Archived' : item.state === 'merged' && !['building', 'review', 'verifying', 'verified'].includes(member.status?.key) ? 'Merged' : (member.status ? (member.status.label || 'Not started') : stages[member.id] || (member.done_card ? 'Done' : QUICK_STAGE[member.progress_stage]) || 'Idea');
     return item.state === 'away' ? 'On another machine' : item.state === 'merged' ? 'Merged' : item.state === 'archived' ? 'Archived' : item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : item.state === 'stopped' ? 'Stopped' : 'Not started';
   }
   function stageSearchText(stage) {

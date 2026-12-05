@@ -89,7 +89,7 @@ function lastAssistantText(cli, raw, turnId, entryId) {
 function shownPins(thread) {
   const built = thread.cards.some((card) => card.kind === 'approval' && card.answered_action === 'start-building');
   return Object.values(thread.pinned).filter((card) => {
-    if (card.kind === 'progress') { const { activeProgress, doneBoundary, isMerged } = require('./status.js'); const boundary = doneBoundary(thread); if (!activeProgress(thread, boundary) || isMerged(thread, boundary)) return false; }
+    if (card.kind === 'progress') { const { activeProgress, doneBoundary } = require('./status.js'); if (!activeProgress(thread, doneBoundary(thread))) return false; }
     if (card.kind === 'offer') return !thread.cards.find((item) => item.id === card.id)?.answered;
     if (card.kind === 'idea') return !built;
     return true;
@@ -186,6 +186,8 @@ async function chatWithSnapshot(hub, id) {
   publicThread.sent = (thread.sent || []).filter(entry => entry.source !== 'consultation');
   delete publicThread._assistant_notices;
   delete publicThread._assistant_notice_episodes;
+  delete publicThread._completion_evidence;
+  delete publicThread._completion_pending;
   if (require('./assistant.js').special(thread)) delete publicThread.board;
   const result = {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },

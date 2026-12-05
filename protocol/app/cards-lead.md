@@ -220,8 +220,8 @@ a current head, an unanswered card and a live lead. They answer the card and sen
 
 ### `merged`
 
-The app posts this card when the thread's pull request is merged. It carries `kind`,
-`title` and `pr_url`, along with the usual stored card fields. For multi-repo it carries `prs` and is posted only once all entries in the current `done.prs` are merged. Archive (with confirmation)
+The app posts this card when a completion's pull requests are confirmed merged at their saved heads (or by URL for a headless completion). It carries `kind`,
+`title` and `pr_url`, along with the usual stored card fields. For multi-repo it carries `prs` and requires the full set to match. An attributable historical card satisfies this effect after matching evidence is confirmed; legacy fallback sources retain their own cards without changing the current completion. A merge for earlier work leaves newer progress pinned. Archive (with confirmation)
 and Keep it are handled by the app; nothing reaches the lead, and no session may post it.
 
 ### `artifact`
