@@ -338,6 +338,12 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
+| T1 | tricky — Record and serve thread notices | Hub-side viewer/app except CLI; seven section 1 Node suites | Standard, resolving | — | Section 1 Node command | pending |
+| T2 | tricky — Consultation CLI, prompts and privacy | viewer/app/wc.js, machine, connectors, role prompts, protocol tests | Standard, resolving | — | Section 2 machine command, protocol-rules | pending |
+| T3 | tricky — Render notices and track unread rows | viewer/pages, both assistant browser specs, Firefox list | Standard, resolving | — | Section 1 browser command | pending |
+| T4 | tricky — Admit, deliver and cancel consultations | Hub-side viewer/app except CLI, assistant and project-lead tests; after T1 | Standard, resolving | — | Section 2 viewer Node command | pending |
+| T5 | Update the guide and source citations | docs/guide, applicable routers; after code | Standard, resolving | — | Citation comparison and diff check | pending |
+
 ## Log
 
 - 2026-12-04. Ready check passed. The hub and thread machine answered, the machine version matched, and the configured Codex login and preflight passed. Build awaits Collin's Start building press.
