@@ -10,7 +10,9 @@ created: 2026-12-04
 
 ## Open Questions
 
-None.
+### Use periodic checks or build the forecast from agent updates?
+
+The draft uses the existing read-only provider usage checks about every nine minutes on eligible accounts, including during live sessions. The alternative uses readings sent by agents and the existing idle checks. That avoids adding checks during live sessions but needs more handling for timestamps and delayed delivery. Codex may have less forecast evidence during long turns. Both approaches preserve the three-hour cap and use the same forecast for the warning and reserve.
 
 ## Watch List
 
