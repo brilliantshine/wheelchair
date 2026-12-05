@@ -3169,3 +3169,76 @@ test('sign-in requests: (8) offline pause/removal/recurrence, (9) rename/collisi
     assert.equal(stoppedStored.cards.find(c => c.id === stopCardId).answered, true);
   });
 });
+
+test('sign-in requests: real balancer and fake machine status drive the request and card pair as evidence changes', async (t) => {
+  await withContext(async (context) => {
+    const sessions = require('../app/sessions.js');
+    const settings = require('../app/settings.js');
+    const threads = require('../app/threads.js');
+    const usage = require('../app/usage.js');
+    const hub = new Hub({ stateDir: context.state });
+    const entry = Object.values(await hub.machines())[0];
+    // Registry key 'hearth' differs from the entry's own name; the key is the label.
+    await fs.writeFile(hub.state.machinesPath, JSON.stringify({ hearth: { ...entry, name: 'Hearth Box' } }));
+    await fs.writeFile(path.join(context.state, 'machine.json'), JSON.stringify({ host: entry.address, port: entry.port, secret_file: entry.secret_file }));
+    await settings.update(hub, (s) => {
+      s.assistant = 'on';
+      s.lead_order = ['claude', 'gpt'];
+    });
+    const status = context.machine.status;
+    const evidence = ({ claudeTool = 'ready', claude = 'signed_out', gpt = 'signed_out' }) => {
+      status.claude = { installed: true, logged_in: claude === 'signed_in', tool_observation: claudeTool };
+      status.codex = { installed: true, logged_in: gpt === 'signed_in', tool_observation: 'ready' };
+      status.accounts = [
+        { id: 'default-claude', cli: 'claude', logged_in: claude === 'signed_in', login_observation: claude },
+        { id: 'default-gpt', cli: 'codex', logged_in: gpt === 'signed_in', login_observation: gpt },
+      ];
+      usage.clearCache(hub);
+    };
+    const request = async (id) => {
+      const stored = await hub.thread(id);
+      const req = stored.sessions[0].sign_in_request;
+      return { stored, req, card: req && stored.cards.find((c) => c.id === req.card_id) };
+    };
+
+    evidence({});
+    const record = threads.emptyThread({ project: '/tmp/signin-integrated', machine: 'hub' });
+    await hub.save(record);
+    await hub.withThread(record.id, async () => {
+      await sessions.startSession(hub, await hub.thread(record.id), { role: 'lead', brief: '', tier: 'top' });
+    });
+    let seen = await request(record.id);
+    assert.equal(seen.stored.sessions[0].status, 'waiting');
+    assert.deepEqual({ provider: seen.req.provider, account: seen.req.account, machine: seen.req.machine }, { provider: 'claude', account: 'default-claude', machine: 'hearth' });
+    assert.match(seen.card.body, /default on hearth in Settings/);
+    assert.doesNotMatch(seen.card.body, /Hearth Box/);
+    assert.equal(seen.stored._assistant_notices.length, 1);
+    const firstCard = seen.card.id;
+
+    // The same evidence again keeps the same pair and adds no notice.
+    usage.clearCache(hub);
+    await sessions.retryWaiting(hub);
+    seen = await request(record.id);
+    assert.equal(seen.card.id, firstCard);
+    assert.equal(seen.stored._assistant_notices.length, 1);
+
+    // The claude tool goes missing: the target moves to gpt, the old card closes, a new pair appears.
+    evidence({ claudeTool: 'missing' });
+    await sessions.retryWaiting(hub);
+    seen = await request(record.id);
+    assert.deepEqual({ provider: seen.req.provider, account: seen.req.account }, { provider: 'gpt', account: 'default-gpt' });
+    assert.notEqual(seen.card.id, firstCard);
+    assert.equal(seen.stored.cards.find((c) => c.id === firstCard).answered, true);
+    assert.equal(seen.stored.cards.filter((c) => c.blocker_type === 'sign_in' && !c.answered).length, 1);
+    assert.match(seen.card.body, /on hearth in Settings/);
+    assert.equal(seen.stored._assistant_notices.length, 2);
+
+    // gpt signs in and has room: the lead starts and the request closes with its card.
+    evidence({ claudeTool: 'missing', gpt: 'signed_in' });
+    await sessions.retryWaiting(hub);
+    seen = await request(record.id);
+    assert.notEqual(seen.stored.sessions[0].status, 'waiting');
+    assert.equal(seen.req, undefined);
+    assert.equal(seen.stored.cards.filter((c) => c.blocker_type === 'sign_in' && !c.answered).length, 0);
+  });
+});

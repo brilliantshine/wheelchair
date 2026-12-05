@@ -4,41 +4,12 @@ const { PROVIDERS } = require('./providers.js');
 const { addCard, resolveCard } = require('./cards.js');
 const settingsStore = require('./settings.js');
 
-function accountDisplayName(accounts, account) {
-  if (typeof settingsStore.accountDisplayName === 'function') {
-    return settingsStore.accountDisplayName(accounts, account);
-  }
-  const same = (accounts || []).filter((a) => a.provider === account.provider && a.name === account.name);
-  return same.length > 1 ? `${account.name} (${account.id})` : (account.name || account.id);
-}
-
-function machineDisplayName(machines, machineKey) {
-  return machines?.[machineKey]?.name || machineKey;
-}
-
 function formatSignInCard(provider, accountLabel, machineLabel) {
   const providerLabel = PROVIDERS[provider]?.label || provider;
   return {
     title: `Sign in to ${providerLabel}`,
     body: `Sign in to ${providerLabel} account ${accountLabel} on ${machineLabel} in Settings → AI providers → Accounts → Sign in.`,
   };
-}
-
-async function checkEligibility(hub, thread, tier) {
-  const balancer = require('./balancer.js');
-  if (typeof balancer.signInEligibility === 'function') {
-    return balancer.signInEligibility(hub, thread, tier);
-  }
-  const [settings, configured] = await Promise.all([
-    settingsStore.load(hub),
-    typeof hub.machines === 'function' ? hub.machines() : {},
-  ]);
-  const resolved = hub.state && typeof hub.state.resolveMachine === 'function'
-    ? await hub.state.resolveMachine(configured, thread.machine)
-    : null;
-  const machine = Object.keys(configured).find((name) => configured[name] === resolved || configured[name]?.name === resolved?.name) || thread.machine;
-  const accounts = (settings.accounts || []).filter((a) => !a.paused && settings.harnesses?.[a.provider]);
-  return { settings, machine, accounts };
 }
 
 function closeRequest(thread, session, note = 'Sign-in no longer needed') {
@@ -52,12 +23,11 @@ function closeRequest(thread, session, note = 'Sign-in no longer needed') {
   return true;
 }
 
-function refreshCardText(thread, req, settings, machines, accountRecord) {
+function refreshCardText(thread, req, settings, accountRecord) {
   const card = (thread.cards || []).find((item) => item.id === req.card_id);
   if (!card || card.answered || card.retracted_at || card.replaced) return false;
-  const accountLabel = accountDisplayName(settings.accounts || [], accountRecord);
-  const machineLabel = machineDisplayName(machines, req.machine);
-  const { title, body } = formatSignInCard(req.provider, accountLabel, machineLabel);
+  const accountLabel = settingsStore.accountDisplayName(settings.accounts || [], accountRecord);
+  const { title, body } = formatSignInCard(req.provider, accountLabel, req.machine);
   if (card.title === title && card.body === body) return false;
   card.title = title;
   card.body = body;
@@ -68,15 +38,19 @@ function refreshCardText(thread, req, settings, machines, accountRecord) {
 async function reconcileLocal(hub, thread, waiting, tier = 'top') {
   const req = waiting?.sign_in_request;
   if (!req?.active) return { changed: false };
-  const [{ settings, machine, accounts }, machines] = await Promise.all([
-    checkEligibility(hub, thread, tier),
-    typeof hub.machines === 'function' ? hub.machines() : {},
-  ]);
-  const accountRecord = (accounts || []).find((a) => a.id === req.account && a.provider === req.provider);
+  let eligibility;
+  try {
+    eligibility = await require('./balancer.js').signInEligibility(hub, thread, tier);
+  } catch {
+    return { changed: false };
+  }
+  const { settings, machine, accounts } = eligibility || {};
+  if (!settings || !machine || !Array.isArray(accounts)) return { changed: false };
+  const accountRecord = accounts.find((a) => a.id === req.account && a.provider === req.provider);
   if (!accountRecord || req.machine !== machine) {
     return { changed: closeRequest(thread, waiting, 'Account no longer eligible') };
   }
-  return { changed: refreshCardText(thread, req, settings, machines, accountRecord) };
+  return { changed: refreshCardText(thread, req, settings, accountRecord) };
 }
 
 // Reconcile selection output (for lead sessions) before preflight, version checks, or saving.
@@ -98,19 +72,25 @@ async function reconcileSelection(hub, thread, waiting, selection) {
     }
     return { changed: false };
   }
-  const [settings, machines] = await Promise.all([
-    settingsStore.load(hub),
-    typeof hub.machines === 'function' ? hub.machines() : {},
-  ]);
-  const accountRecord = (settings.accounts || []).find((a) => a.id === target.account && a.provider === target.provider)
-    || { id: target.account, provider: target.provider, name: target.account };
+  let settings;
+  try {
+    settings = await settingsStore.load(hub);
+  } catch {
+    return { changed: false };
+  }
+  const accountRecord = (settings.accounts || []).find(
+    (a) => a.id === target.account && a.provider === target.provider && !a.paused,
+  );
+  if (!accountRecord || !settings.harnesses?.[target.provider]) {
+    if (req) return { changed: closeRequest(thread, waiting, 'Account no longer eligible') };
+    return { changed: false };
+  }
   if (req && req.provider === target.provider && req.account === target.account && req.machine === target.machine) {
-    return { changed: refreshCardText(thread, req, settings, machines, accountRecord) };
+    return { changed: refreshCardText(thread, req, settings, accountRecord) };
   }
   if (req) closeRequest(thread, waiting, 'Superseded by another sign-in request');
-  const accountLabel = accountDisplayName(settings.accounts || [], accountRecord);
-  const machineLabel = machineDisplayName(machines, target.machine);
-  const { title, body } = formatSignInCard(target.provider, accountLabel, machineLabel);
+  const accountLabel = settingsStore.accountDisplayName(settings.accounts || [], accountRecord);
+  const { title, body } = formatSignInCard(target.provider, accountLabel, target.machine);
   const card = addCard(
     thread,
     { kind: 'needs', title, body, waiting_session: waiting.name, blocker_type: 'sign_in' },
@@ -141,9 +121,6 @@ function cleanupTerminal(thread) {
 }
 
 module.exports = {
-  accountDisplayName,
-  machineDisplayName,
-  formatSignInCard,
   reconcileLocal,
   reconcileSelection,
   cleanupTerminal,

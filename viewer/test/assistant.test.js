@@ -940,3 +940,28 @@ test('sign-in notices: (3) initial vs later diagnosis, (12) assistant restart, (
     assert.equal((afterAssistant._assistant_notices || []).length, 0);
   } finally { await close(c); }
 });
+
+test('sign-in notices: a sign-in card and another needs card in one save get their own notices, once', () => {
+  const { derive } = require('../app/assistant-notices.js');
+  const body = 'Sign in to Claude (work) on hearth in Settings → AI providers → Accounts → Sign in, then this lead starts on its own.';
+  const before = { id: 'thr-1', title: 'T', cards: [], sessions: [] };
+  const after = {
+    id: 'thr-1', title: 'T',
+    cards: [
+      { id: 'c-signin', kind: 'needs', title: 'Sign in to Claude', body, waiting_session: 'lead-1', blocker_type: 'sign_in' },
+      { id: 'c-perm', kind: 'needs', title: 'Permission needed', reason: 'permission_prompt' },
+    ],
+    sessions: [{ name: 'lead-1', role: 'lead', status: 'waiting', waiting_reason: 'no account has room' }],
+  };
+  derive(before, after, true, Date.now());
+  const texts = after._assistant_notices.map((n) => n.text);
+  assert.equal(texts.length, 2);
+  assert.ok(texts.includes(body), 'sign-in notice carries the full card body');
+  assert.ok(texts.includes('Permission needed'), 'other need has its own normal notice');
+  assert.equal(texts.includes('Lead is waiting to start'), false);
+  const first = JSON.stringify(after._assistant_notices);
+  // Retry: the same cards are already stored, so a later save adds nothing.
+  const retry = JSON.parse(JSON.stringify(after));
+  derive(after, retry, true, Date.now() + 1000);
+  assert.equal(JSON.stringify(retry._assistant_notices), first);
+});

@@ -32,24 +32,28 @@ function derive(before, after, enabled, now) {
     if (done?.id && !priorCards.has(done.id)) add(`done:${done.id}`, 'Lead posted Done');
     const previousNeeds = new Set(collectNeeds(old).map(n => n.card_id));
     const newNeeds = collectNeeds(after).filter(n => n.card_id && !previousNeeds.has(n.card_id));
-    const unique = newNeeds.filter(n => {
-      if (episode[`need:${n.card_id}`]) return false;
-      const card = (after.cards || []).find(c => c.id === n.card_id);
-      if (!card?.waiting_session || !card?.blocker_type || card.blocker_type === 'sign_in') return true;
-      const key = `blocker:${card.waiting_session}:${card.blocker_type}`;
-      if (episode[key]) return false;
-      if (enabled) episode[key] = true; return true;
-    });
     const signInWaitSessions = new Set();
-    if (unique.length) {
-      if (enabled) for (const need of unique) episode[`need:${need.card_id}`] = true;
-      for (const need of unique) {
-        const card = (after.cards || []).find(c => c.id === need.card_id);
-        if (card?.blocker_type === 'sign_in' && card.waiting_session) signInWaitSessions.add(card.waiting_session);
+    const otherNeeds = [];
+    for (const need of newNeeds) {
+      if (episode[`need:${need.card_id}`]) continue;
+      const card = (after.cards || []).find(c => c.id === need.card_id);
+      if (card?.blocker_type === 'sign_in') {
+        if (enabled) episode[`need:${need.card_id}`] = true;
+        if (card.waiting_session) signInWaitSessions.add(card.waiting_session);
+        add(`need:${need.card_id}`, card.body || need.title);
+        continue;
       }
-      const first = unique[0], card = (after.cards || []).find(c => c.id === first.card_id);
-      const label = card?.blocker_type === 'sign_in' && card.body ? card.body : (reasons[card?.reason] || first.title);
-      add(`needs:${unique.map(n => n.card_id).sort().join(':')}`, `${label}${unique.length > 1 ? ` and ${unique.length - 1} more` : ''}`);
+      if (card?.waiting_session && card?.blocker_type) {
+        const key = `blocker:${card.waiting_session}:${card.blocker_type}`;
+        if (episode[key]) continue;
+        if (enabled) episode[key] = true;
+      }
+      otherNeeds.push(need);
+    }
+    if (otherNeeds.length) {
+      if (enabled) for (const need of otherNeeds) episode[`need:${need.card_id}`] = true;
+      const first = otherNeeds[0], card = (after.cards || []).find(c => c.id === first.card_id);
+      add(`needs:${otherNeeds.map(n => n.card_id).sort().join(':')}`, `${reasons[card?.reason] || first.title}${otherNeeds.length > 1 ? ` and ${otherNeeds.length - 1} more` : ''}`);
     }
     const previous = new Map((old.sessions || []).map(s => [s.name, s]));
     for (const session of after.sessions || []) {
