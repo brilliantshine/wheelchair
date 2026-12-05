@@ -444,8 +444,10 @@ test('target thread renders project-lead attribution for queued/delivered turns,
   await ctx.patch(made.id, (t) => {
     const queue = [
       { id: 'q-pl', source: 'user', at: '2030-01-01T00:00:00.000Z', text: '[wc:project-lead] queued lead msg' },
-      { id: 'q-pl-press', source: 'user', at: '2030-01-01T00:00:01.000Z', text: '[wc:project-lead] [card q2] picked: Option B' },
+      { id: 'q-pl-press', source: 'card', at: '2030-01-01T00:00:01.000Z', text: '[wc:project-lead] [card q2] picked: Option B' },
       { id: 'q-user', source: 'user', at: '2030-01-01T00:00:02.000Z', text: 'ordinary queued msg' },
+      { id: 'q-other-card', source: 'card', at: '2030-01-01T00:00:03.000Z', text: '[card q3] private card entry' },
+      { id: 'q-assistant-card', source: 'card', at: '2030-01-01T00:00:04.000Z', text: '[wc:assistant] [card q4] picked: hidden assistant card' },
     ];
     t.sessions[0].queue = queue;
     t.queues = { [t.sessions[0].name]: queue };
@@ -456,6 +458,8 @@ test('target thread renders project-lead attribution for queued/delivered turns,
     );
   });
 
+  const chat = (await api(ctx, '/threads/' + made.id + '/chat')).body;
+  expect(chat.thread.sessions.flatMap((s) => s.queue || []).find((q) => q.id === 'q-pl-press').source).toBe('card');
   await thread(page, made.id);
   const deliveredLead = page.locator('#chat .bubble.human:not(.pending)', { hasText: 'delivered lead msg' });
   await expect(deliveredLead.locator('.by-assistant')).toHaveText('From your project lead');
@@ -471,10 +475,13 @@ test('target thread renders project-lead attribution for queued/delivered turns,
   const queuedPlPress = page.locator('#chat .bubble.human.pending', { hasText: 'Picked Option B' });
   await expect(queuedPlPress.locator('.by-assistant')).toHaveText('From your project lead');
   await expect(queuedPlPress).toContainText('Your project lead: Picked Option B');
-  await expect(queuedPlPress.locator('.take-back')).toHaveCount(0);
+  await expect(queuedPlPress.locator('.bubble-actions button')).toHaveCount(0);
 
   const queuedUser = page.locator('#chat .bubble.human.pending', { hasText: 'ordinary queued msg' });
   await expect(queuedUser.locator('.take-back')).toHaveCount(1);
+  await expect(page.locator('#chat .bubble.human.pending')).toHaveText([/queued lead msg/, /Picked Option B/, /ordinary queued msg/]);
+  await expect(page.locator('#chat')).not.toContainText('private card entry');
+  await expect(page.locator('#chat')).not.toContainText('hidden assistant card');
 
   await expect(page.locator('#chat')).not.toContainText('[wc:project-lead]');
   await expect(page.locator('.card', { hasText: 'PL question?' }).locator('.answered-tag')).toContainText('by your project lead');
