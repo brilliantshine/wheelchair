@@ -1005,7 +1005,7 @@
     }, () => {
       // Keep the last machine list and discovery; only stop waiting for it.
       sessionsSettled = true;
-      settleAlias();
+      // Keep an unresolved direct link pending until the hub's hostname is known.
       refreshView();
     });
   }

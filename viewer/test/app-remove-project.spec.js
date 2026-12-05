@@ -122,7 +122,9 @@ test.describe('desktop', () => {
     await page.route('**/wheelchair/api/settings', holdSettings);
     try {
       const history = page.waitForResponse('**/wheelchair/api/threads?view=list');
+      const discovery = page.waitForRequest('**/wheelchair/api/new-thread?machine=hub');
       await page.reload();
+      await discovery;
       expect(await (await history).finished()).toBeNull();
       // Let the page handle the history response while disconnect settings are still pending.
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -144,6 +146,40 @@ test.describe('desktop', () => {
     await expect(page.locator('#saved-list li')).toHaveCount(1);
     await page.goto(`${ctx.server.url}/app/projects`);
     await expect(row(page, ALPHA)).toHaveCount(1);
+  });
+
+  test('a direct link stays hidden while the hub hostname is unresolved', async ({ page }) => {
+    const removed = await api(ctx, '/projects/remove', { method: 'POST', body: { machine: 'hub', path: ALPHA } });
+    expect(removed.status).toBe(200);
+    const machineRoute = '**/wheelchair/api/sessions';
+    let recover;
+    const recovered = new Promise((resolve) => { recover = resolve; });
+    let first = true;
+    await page.route(machineRoute, async (route) => {
+      if (first) {
+        first = false;
+        return route.fulfill({ status: 503, json: {} });
+      }
+      await recovered;
+      return route.fulfill({ json: [{ machine: 'hearth', hub: true, reachable: true }] });
+    });
+    const failed = page.waitForResponse((response) => response.url().endsWith('/api/sessions') && response.status() === 503);
+    const settings = page.waitForResponse('**/wheelchair/api/settings');
+    try {
+      const url = new URL(settingsUrl());
+      url.searchParams.set('machine', 'hearth');
+      await page.goto(url.href);
+      expect(await (await failed).finished()).toBeNull();
+      expect(await (await settings).finished()).toBeNull();
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await expect(page.locator('#project-head')).toBeHidden();
+      await expect(row(page, ALPHA)).toHaveCount(0);
+    } finally {
+      recover();
+    }
+    await expect(page).toHaveURL(/\/app\/projects$/, { timeout: 15000 });
+    await expect(row(page, BETA)).toHaveCount(1);
+    await expect(row(page, ALPHA)).toHaveCount(0);
   });
 
   test('a removal made elsewhere drops the open project on the next poll', async ({ page }) => {
