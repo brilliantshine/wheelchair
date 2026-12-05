@@ -116,7 +116,22 @@ test.describe('desktop', () => {
     await expect(page.locator('#project-picker option', { hasText: /^alpha$/ })).toHaveCount(0);
     expect((await threads()).every((t) => t.archived)).toBe(true);
 
-    await page.reload();
+    let releaseSettings;
+    const settingsHeld = new Promise((resolve) => { releaseSettings = resolve; });
+    const holdSettings = async (route) => { await settingsHeld; await route.continue(); };
+    await page.route('**/wheelchair/api/settings', holdSettings);
+    try {
+      const history = page.waitForResponse('**/wheelchair/api/threads?view=list');
+      await page.reload();
+      expect(await (await history).finished()).toBeNull();
+      // Let the page handle the history response while disconnect settings are still pending.
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await expect(row(page, ALPHA)).toHaveCount(0);
+      await expect(page.locator('#project-picker option', { hasText: /^alpha$/ })).toHaveCount(0);
+    } finally {
+      releaseSettings();
+      await page.unroute('**/wheelchair/api/settings', holdSettings);
+    }
     await expect(row(page, BETA)).toHaveCount(1);
     await expect(row(page, ALPHA)).toHaveCount(0);
 

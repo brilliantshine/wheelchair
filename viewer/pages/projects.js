@@ -908,6 +908,9 @@
   }
 
   function refreshView() {
+    // Thread history can name disconnected projects. Apply the saved exclusions
+    // before showing the catalog or a project named in the URL.
+    if (!settings || aliasPending) return;
     dropDisconnected();
     dropDeletedGroup();
     renderNewProjectLink();
