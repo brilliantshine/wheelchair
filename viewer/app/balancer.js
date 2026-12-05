@@ -53,7 +53,7 @@ function heldBack(settings, reserved, role, provider, accounts, readings, now) {
   return provider === reserved && !['lead', 'sub-lead'].includes(role) && settings.held_back[role] === true && usage.belowMargin(usage.forecast(accounts, readings, now), settings.margin, now);
 }
 async function chooseSwitch(hub, thread, target) {
-  const [settings, readings, machines, last, threads, machineName] = await Promise.all([settingsStore.load(hub), usage.readings(hub), usage.machineAccounts(hub), usage.lastChosen(hub), hub.allThreads(), machineNameOf(hub, thread)]);
+  const [settings, readings, machines, last, threads, machineName] = await Promise.all([settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub), usage.lastChosen(hub), hub.allThreads(), machineNameOf(hub, thread)]);
   const now = Date.now(), provider = target.provider;
   const accounts = providerAccounts(settings, threads, provider);
   if (heldBack(settings, reservedProvider(settings, machines, machineName), target.role, provider, accounts, readings, now)) return null;
@@ -71,7 +71,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   let { provider, not_provider: excluded } = constraints;
   if ((provider || excluded) && (!['worker', 'reviewer', 'verifier'].includes(role) || (provider && excluded) || (provider && !Object.hasOwn(PROVIDERS, provider)) || (excluded && !Object.hasOwn(PROVIDERS, excluded)))) throw appError(400, 'invalid provider constraint');
   const slot = await slotFor(hub, role, tier, thread);
-  const [settings, readings, machines, last, threads] = await Promise.all([settingsStore.load(hub), usage.readings(hub), usage.machineAccounts(hub), usage.lastChosen(hub), hub.allThreads()]);
+  const [settings, readings, machines, last, threads] = await Promise.all([settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub), usage.lastChosen(hub), hub.allThreads()]);
   const now = Date.now();
   const machineName = await machineNameOf(hub, thread);
   const reserved = reservedProvider(settings, machines, machineName);
@@ -137,10 +137,14 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   const resets = settings.accounts.filter((a) => relevant.includes(a.provider) && !a.paused && machines[machineName]?.accounts?.[a.id]).flatMap((a) => {
     const reading = usage.effective(readings[a.id], now);
     const blockers = [];
-    if (Date.parse(reading?.limited_until) > now) blockers.push(Date.parse(reading.limited_until));
+    const hardLimit = Date.parse(reading?.limited_until);
+    if (hardLimit > now) blockers.push(hardLimit);
     for (const key of ['five_hour', 'week']) if (reading?.[key] && reading[key].used >= 100 - settings.leave) {
       const reset = Date.parse(reading[key].resets_at);
-      if (!(reset > now)) return [];
+      if (!(reset > now)) {
+        if (hardLimit > now) continue;
+        return [];
+      }
       blockers.push(reset);
     }
     return blockers.length ? [new Date(Math.max(...blockers)).toISOString()] : [];

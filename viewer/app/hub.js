@@ -267,7 +267,7 @@ class Hub {
   sendNow(id, at) { return this.withThread(id, async () => { const thread = await this.thread(id); handoff.refuseFrozen(this, thread); return sessions.sendNow(this, thread, String(at || '')); }); }
   deliver(thread, name, options) { return sessions.deliver(this, thread, sessions.session(thread, name), options); }
   appendSent(thread, entries) { return this.state.appendSent(thread.id, entries); }
-  async event(payload) { const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload)); if (payload.reading && !result.duplicate) await sessions.retryWaiting(this); return result; }
+  async event(payload) { const receivedAt = new Date().toISOString(); const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload, receivedAt)); if (payload.reading && !result.duplicate) await sessions.retryWaiting(this); return result; }
   async sessionRequest(payload) {
     const thread = await threads.threadBySession(this, payload.calling_session);
     return this.withThread(thread.id, () => sessions.sessionRequest(this, payload));

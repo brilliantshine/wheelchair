@@ -50,6 +50,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What do the different agents do?](agents-and-models.md#what-do-the-different-agents-do)
 - [Which AI providers can I use?](agents-and-models.md#which-ai-providers-can-i-use)
 - [What happens when an account reaches its usage limit?](agents-and-models.md#what-happens-when-an-account-reaches-its-usage-limit)
+- [How do observed usage, the weekly forecast and actual limits differ?](agents-and-models.md#how-do-observed-usage-the-weekly-forecast-and-actual-limits-differ)
 - [How are models chosen?](agents-and-models.md#how-are-models-chosen)
 - [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)
 - [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals)

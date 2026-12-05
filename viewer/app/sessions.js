@@ -787,7 +787,7 @@ async function requestCompact(hub, threadId, name, turnEndedAt, machine) {
     if (!accepted) await deliver(hub, thread, target);
   });
 }
-async function event(hub, payload) {
+async function event(hub, payload, receivedAt = new Date().toISOString()) {
   const thread = await hub.thread(payload.thread_id);
   thread.delivered_ids ||= [];
   if (payload.delivery_id && thread.delivered_ids.includes(payload.delivery_id)) {
@@ -811,7 +811,7 @@ async function event(hub, payload) {
     target.last_turn_id = payload.turn_id;
   }
   if (payload.reading) {
-    await usage.record(hub, { ...payload.reading, machine: thread.machine });
+    await usage.record(hub, { ...payload.reading, machine: thread.machine }, { receivedAt });
   }
   const limit = type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
   const limitEnded = type === 'limit-hit' || Boolean(payload.reading?.limited_until);
@@ -819,7 +819,7 @@ async function event(hub, payload) {
     if (!staleTurnEnd) endTurn(target, new Date().toISOString());
     const readings = await usage.readings(hub);
     const prior = readings[target.account] || { account: target.account, machine: thread.machine, five_hour: null, week: null };
-    await usage.record(hub, { ...prior, at: new Date(Math.max(Date.now(), Date.parse(prior.at) + 1 || 0)).toISOString(), limited_until: limit });
+    await usage.record(hub, { ...prior, at: new Date(Math.max(Date.now(), Date.parse(prior.at) + 1 || 0)).toISOString(), limited_until: limit }, { receivedAt, limitOnly: true });
     target.limited_until = limit;
     if (target.live && !target.switching && connectors.byProvider(target.provider)?.capabilities.liveSwitch) {
       const selection = await chooseSwitch(hub, thread, target);

@@ -12,13 +12,19 @@ Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/wo
 
 The app lists Claude, GPT, Antigravity, Kimi Code and OpenRouter. Antigravity provides access to Gemini. An account is a login for a provider; use **Settings → AI providers** to manage providers and accounts, including **Leave it out** to disable a provider.
 
-Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:5`, `connectors/kimi/manifest.js:7`, `connectors/pi/manifest.js:7`, `viewer/pages/settings.js:12`, `viewer/pages/settings.js:3268`, `connectors/agy/manifest.js:5`, `connectors/agy/manifest.js:6`, `viewer/app/providers.js:4`
+Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:5`, `connectors/kimi/manifest.js:7`, `connectors/pi/manifest.js:7`, `viewer/pages/settings.js:12`, `viewer/pages/settings.js:3281`, `connectors/agy/manifest.js:5`, `connectors/agy/manifest.js:6`, `viewer/app/providers.js:4`
 
 ### What happens when an account reaches its usage limit?
 
-The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching: the app can move a running session to another available Claude account.
+The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching: the app can move a running session to another available Claude account, unless that role is held back by the **Keep for leads (%)** reserve. If no switch happens, the original account stays in place and automatically receives `Continue.` when its limit expires.
 
-Source: `viewer/app/balancer.js:109`, `viewer/app/balancer.js:149`, `viewer/app/sessions.js:824`, `connectors/registry.json:21`, `viewer/app/balancer.js:137`
+Source: `viewer/app/balancer.js:52-53`, `viewer/app/balancer.js:59`, `viewer/app/balancer.js:109`, `viewer/app/balancer.js:137`, `viewer/app/balancer.js:153`, `viewer/app/sessions.js:824-825`, `viewer/app/sessions.js:844`, `viewer/app/sessions.js:1209-1211`, `connectors/registry.json:21`
+
+### How do observed usage, the weekly forecast and actual limits differ?
+
+**Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
+
+Source: `viewer/pages/settings.js:2397`, `viewer/pages/settings.js:2403`, `viewer/pages/settings.js:2683`, `viewer/pages/settings.js:2720`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:147-180`, `viewer/app/usage.js:206-218`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:818-825`
 
 ### How are models chosen?
 
