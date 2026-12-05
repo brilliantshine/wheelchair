@@ -13,6 +13,7 @@
     ['building', 'Building'],
     ['verifying', 'Verifying'],
     ['verified', 'Verified'],
+    ['awaiting_done', 'Awaiting Done'],
     ['done', 'Done'],
     ['merged', 'Merged'],
   ];

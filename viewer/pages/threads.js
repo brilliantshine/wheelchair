@@ -44,8 +44,9 @@
   try { showArchived = sessionStorage.getItem(ARCHIVED_KEY) === '1'; } catch (e) { /* off */ }
   const currentId = new URLSearchParams(location.search).get('id') || '';
   const STAGE = {
-    idea: 'Idea', planning: 'Planning', review: 'Review', ready: 'Ready to build', building: 'Building', verifying: 'Verifying', done: 'Done',
+    idea: 'Idea', planning: 'Planning', review: 'Review', ready: 'Ready to build', building: 'Building', verifying: 'Verifying', awaiting_done: 'Awaiting Done', done: 'Done',
   };
+  const PACKAGE_STAGE = { ...STAGE, verified: 'Verified', merged: 'Merged' };
   const QUICK_STAGE = { building: 'Building', verifying: 'Verifying', verified: 'Verified' };
   const PROVIDER_LABEL = Object.fromEntries((window.WHEELCHAIR_TOOLS || []).map((t) => [t.provider, t.label]));
   let threads = [];
@@ -138,10 +139,11 @@
   function packageItemStatus(item, member) {
     if (item.state === 'away') return 'On another machine';
     if (item.state === 'merged') {
-      const newerStage = item.owned && member && !member.archived && member.status?.done && ['building', 'review', 'verifying', 'verified'].includes(member.status?.key);
+      const newerStage = item.owned && member && !member.archived && member.status?.done && ['building', 'review', 'verifying', 'verified', 'awaiting_done'].includes(member.status?.key);
       if (!newerStage) return 'Merged';
     }
     if (item.state === 'archived') return 'Archived';
+    if (item.stage && (PACKAGE_STAGE[item.stage] || item.stage)) return PACKAGE_STAGE[item.stage] || item.stage;
     if (member) return stageOf(member) || (member.status ? 'Not started' : 'Idea');
     return item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : item.state === 'stopped' ? 'Stopped' : 'Not started';
   }
