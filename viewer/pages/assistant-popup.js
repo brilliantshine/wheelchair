@@ -150,7 +150,7 @@
   }
   function newestAny(d, kind) {
     let best = newestAt(d, kind);
-    for (const i of d.items || []) { const at = i.type === 'notice' ? '' : activityAt(i, kind); if (at > best) best = at; }
+    for (const i of d.items || []) { const at = window.WCNotices.isSourceNotice(i) ? '' : activityAt(i, kind); if (at > best) best = at; }
     return best;
   }
   function syncDot() {
@@ -204,6 +204,7 @@
   function markNotices() { if (!isOpen || !cur || cur.kind !== 'assistant') return; const r = chat.getBoundingClientRect(); window.WCNotices.mark(cur.thread, convo, r.top, r.bottom); syncDot(); }
   chat.addEventListener('scroll', markNotices, { passive: true });
   document.addEventListener('visibilitychange', markNotices);
+  window.addEventListener('resize', markNotices);
   function draw(c) {
     const d = c.data;
     convo.textContent = '';
@@ -232,7 +233,7 @@
         const by = el('div', 'wc-asst-by'); by.append(el('span', 'wc-asst-avatar', c.kind === 'lead' ? 'L' : 'A'), document.createTextNode(' ' + nameOf(c)));
         const ans = el('div', 'wc-asst-answer'); md(e.item.text, ans);
         convo.append(by, ans);
-      } else if (e.item && e.item.type === 'notice' && c.kind === 'assistant') {
+      } else if (e.item && c.kind === 'assistant' && window.WCNotices.isSourceNotice(e.item)) {
         convo.append(window.WCNotices.row(e.item, 'wc-asst-context'));
       } else if (e.item && e.item.type === 'context') {
         const context = el('div', 'wc-asst-context');
@@ -563,6 +564,8 @@
     button.remove(); shade.remove(); panel.remove();
     document.removeEventListener('keydown', onKeydown);
     window.removeEventListener('resize', schedulePosition);
+    document.removeEventListener('visibilitychange', markNotices);
+    window.removeEventListener('resize', markNotices);
     window.removeEventListener('scroll', schedulePosition, true);
     if (composerObserver) composerObserver.disconnect();
     if (chatObserver) chatObserver.disconnect();

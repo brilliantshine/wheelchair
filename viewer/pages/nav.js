@@ -15,8 +15,9 @@
   };
   // Notice identities are shared by the full assistant thread and its popup.
   window.WCNotices = {
+    isSourceNotice(item) { return item.type === 'notice' && typeof item.id === 'string' && !!item.id && typeof item.thread === 'string' && !!item.thread; },
     seen(thread) { try { const value = JSON.parse(localStorage.getItem('wc-seen-notices:' + thread) || '[]'); return new Set(Array.isArray(value) ? value : []); } catch (e) { return new Set(); } },
-    unread(thread, items) { const seen = this.seen(thread); return (items || []).some(i => i.type === 'notice' && i.id && !seen.has(i.id)); },
+    unread(thread, items) { const seen = this.seen(thread); return (items || []).some(i => this.isSourceNotice(i) && !seen.has(i.id)); },
     mark(thread, root, top, bottom) {
       if (document.visibilityState !== 'visible') return;
       const seen = this.seen(thread); let changed = false;

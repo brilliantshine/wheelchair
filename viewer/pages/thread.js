@@ -1343,7 +1343,7 @@
           c.appendChild(line);
           return c;
         });
-      } else if (it.type === 'notice' && thread().assistant) {
+      } else if (thread().assistant && window.WCNotices.isSourceNotice(it)) {
         add(uniq(base), JSON.stringify(it), () => window.WCNotices.row(it, 'ctx'));
       } else if (it.type === 'context') {
         add(uniq(base), JSON.stringify([it, thread().title, thread().context]), () => {
@@ -2491,13 +2491,18 @@
   }
 
   let noticeOpening = true;
+  function noticeViewportTop() {
+    let top = 0;
+    for (const node of [headEl, deadEl, pinnedEl]) if (node && !node.hidden) top = Math.max(top, node.getBoundingClientRect().bottom);
+    return top;
+  }
   function markVisibleNotices() {
     if (!data || !thread().assistant) return;
-    let top = 0; for (const n of [headEl, deadEl, pinnedEl]) if (n && !n.hidden) top = Math.max(top, n.getBoundingClientRect().bottom);
     const composer = $('composer'); const r = composer && !composer.hidden ? composer.getBoundingClientRect() : null;
-    window.WCNotices.mark(id, chatEl, top, r && r.height ? Math.min(window.innerHeight, r.top) : window.innerHeight);
+    window.WCNotices.mark(id, chatEl, noticeViewportTop(), r && r.height ? Math.min(window.innerHeight, r.top) : window.innerHeight);
   }
   window.addEventListener('scroll', markVisibleNotices, { passive: true });
+  window.addEventListener('resize', markVisibleNotices);
   document.addEventListener('visibilitychange', markVisibleNotices);
   function render({ keepPlace = false } = {}) {
     if (!data) return;
@@ -2561,7 +2566,7 @@
     if (window.WCAside && !special(t)) window.WCAside.update(data, changed);
     if (changed && nearBottom && !keepPlace) window.scrollTo(0, document.body.scrollHeight);
     else restorePlace(place);
-    if (noticeOpening && t.assistant) { const first = window.WCNotices.first(id, chatEl); if (first && first.getBoundingClientRect().top < 0) first.scrollIntoView({ block: 'center' }); noticeOpening = false; }
+    if (noticeOpening && t.assistant) { const first = window.WCNotices.first(id, chatEl); if (first && first.getBoundingClientRect().top < noticeViewportTop()) first.scrollIntoView({ block: 'center' }); noticeOpening = false; }
     markVisibleNotices();
     // Spot-comment buttons follow the composer's eligibility in place (never part of a card's signature).
     const sendOk = canSendNow();
@@ -2579,7 +2584,7 @@
 
   // The newest chat item this page has shown, for the pop-up's unread dot. Only moves forward.
   function rememberSeen() {
-    const newest = [...data.items.filter((i) => i.type !== 'notice').map((i) => (thread().assistant && i.type === 'peer' && Date.parse(i.last_at) > Date.parse(i.at) ? i.last_at : i.at)), ...data.cards.map((c) => c.at || c.created_at)].filter((x) => Number.isFinite(Date.parse(x))).sort((a, b) => Date.parse(a) - Date.parse(b)).pop();
+    const newest = [...data.items.filter((i) => !window.WCNotices.isSourceNotice(i)).map((i) => (thread().assistant && i.type === 'peer' && Date.parse(i.last_at) > Date.parse(i.at) ? i.last_at : i.at)), ...data.cards.map((c) => c.at || c.created_at)].filter((x) => Number.isFinite(Date.parse(x))).sort((a, b) => Date.parse(a) - Date.parse(b)).pop();
     if (!newest) return;
     try {
       const key = 'wc-seen:' + id;   // the pop-up reads the same key
