@@ -16,19 +16,19 @@ verified-by:
 |-----------|--------|----------------|--------------|
 | 1.1 Completion identity and full expected PR set | this run | `viewer/app/completion-merges.js:7`, `viewer/app/completion-merges.js:13` | Done gate, status and multi-repo checks |
 | 1.2 Accepted gate observations and serialized Done write | this run | `viewer/app/pr-gate.js:47`, `viewer/app/hub.js:319`, `viewer/app/cards.js:376` | Done gate and multi-repo validation, replay and deadline fixtures |
-| 1.3 Per-PR observed-head matching and pending or conflicting evidence | this run | `viewer/app/completion-merges.js:34`, `viewer/app/completion-merges.js:79` | Completion status and raw multi-PR merge regression |
-| 1.4 Historical cards with saved heads and effect deduplication | this run | `viewer/app/completion-merges.js:61`, `viewer/app/completion-merges.js:75` | Historical earlier merge and status fixtures |
-| 1.5 Headless markers, import boundary and historical attribution | this run | `viewer/app/completion-merges.js:51`, `viewer/app/completion-merges.js:71` | Status, import and sweep fixtures |
+| 1.3 Per-PR observed-head matching and pending or conflicting evidence | this run | `viewer/app/completion-merges.js:36`, `viewer/app/completion-merges.js:93` | Completion status and raw multi-PR merge regression |
+| 1.4 Historical cards with saved heads and effect deduplication | this run | `viewer/app/completion-merges.js:63`, `viewer/app/completion-merges.js:77` | Historical earlier merge and status fixtures |
+| 1.5 Headless markers, import boundary and historical attribution | this run | `viewer/app/completion-merges.js:53`, `viewer/app/completion-merges.js:73` | Status, import and sweep fixtures |
 | 1.6 Approved Done, status and multi-repo test command | this run | Evidence below | Targeted 1 |
-| 2.1 Current sweep, terminal state, missing observations and CI | this run | `viewer/app/threads.js:834`, `viewer/app/threads.js:914` | Individual and multi-PR missing-head retry and terminal conflict fixtures |
-| 2.2 Scoped legacy watchers | this run | `viewer/app/completion-merges.js:21`, `viewer/app/threads.js:880` | Legacy import, malformed newer Done and archived member sweep fixtures |
-| 2.3 Locked recheck, once-per-completion card, pins and auto-merge needs | this run | `viewer/app/threads.js:923`, `viewer/app/threads.js:852`, `viewer/app/auto-merge.js:31` | Stale poll, concurrent poll, late Check and in-flight outcome fixtures |
-| 2.4 Independent raw marker, package callback and away members | this run | `viewer/app/threads.js:893`, `viewer/app/threads.js:944`, `viewer/app/threads.js:965` | Raw multi-PR merge regression and existing package tests |
+| 2.1 Current sweep, terminal state, missing observations and CI | this run | `viewer/app/threads.js:834`, `viewer/app/threads.js:910` | Individual and multi-PR missing-head retry and terminal conflict fixtures |
+| 2.2 Scoped legacy watchers | this run | `viewer/app/completion-merges.js:21`, `viewer/app/threads.js:875` | Legacy import, malformed newer Done and archived member sweep fixtures |
+| 2.3 Locked recheck, once-per-completion card, pins and auto-merge needs | this run | `viewer/app/threads.js:919`, `viewer/app/threads.js:852`, `viewer/app/auto-merge.js:31` | Stale poll, concurrent poll, late Check and in-flight outcome fixtures |
+| 2.4 Independent raw marker, package callback and away members | this run | `viewer/app/threads.js:889`, `viewer/app/threads.js:940`, `viewer/app/threads.js:961` | Raw multi-PR merge regression and existing package tests |
 | 2.5 Approved sweep, package, handoff, CI and name guard checks | this run | Evidence below | Targeted 2 and 3 |
 | 3.1 Immediate or delayed single merge notice per accepted completion | this run | `viewer/app/assistant-notices.js:28`, `viewer/app/assistant-notices.js:42` | Consecutive already-merged Done, authenticated ready then merged history and replay |
 | 3.2 Queue earlier unresolved work and reuse replacement gate evidence | this run | `viewer/app/cards.js:365`, `viewer/app/cards.js:370` | Replacement gate with a newly added open PR |
-| 3.3 Retire or keep watching earlier sets independently | this run | `viewer/app/threads.js:872`, `viewer/app/completion-merges.js:87` | Earlier merge after restart, in-flight poll, wrong head and historical card fixtures |
-| 3.4 Earlier PR references and current completion isolation | this run | `viewer/app/assistant-notices.js:20`, `viewer/app/threads.js:884` | Actual earlier PR references and pending newer effects in multi-repo tests |
+| 3.3 Retire or keep watching earlier sets independently | this run | `viewer/app/threads.js:867`, `viewer/app/completion-merges.js:102` | Earlier merge after restart, in-flight poll, wrong head and historical card fixtures |
+| 3.4 Earlier PR references and current completion isolation | this run | `viewer/app/assistant-notices.js:20`, `viewer/app/threads.js:879` | Actual earlier PR references and pending newer effects in multi-repo tests |
 | 3.5 Notice IDs, opt-out, import baseline and authenticated storage projection | this run | `viewer/app/assistant-notices.js:55`, `viewer/app/state.js:160`, `viewer/app/routes.js:46`, `viewer/app/chat.js:190` | State save and update, assistant opt-out, restart, import and chat payload fixtures |
 | 3.6 Canonical progress, package member rows and guide and card rule updates | this run | `viewer/app/status.js:80`, `viewer/app/chat.js:90`, `viewer/pages/threads.js:141`, `protocol/app/cards.md:88`, `protocol/app/cards-lead.md:224` | Chat retraction, status precedence, package browser and protocol checks |
 | 3.7 Approved assistant, chat, status, Threads and browser tests | this run | Evidence below | Targeted 4 and 5 |
@@ -128,3 +128,9 @@ The plan's accepted risk covers an old malformed Done hiding a Done-stage import
 ### Attempt 1
 
 The independent verifier checked `7c50a2aea3adf8f0c0d93da51819f66a64032201`. The hub reported “Could not avoid gpt; using gpt.” The verifier ran all approved targeted commands and found three gaps in merge observation and legacy coverage. The starter independently found the package-search regression in Chromium and Firefox and reproduced both passes at the comparison commit. The four issues and exact retries are recorded in `REMEDIATION-1.md`.
+
+### Remediation 1
+
+The watcher combines saved terminal per-PR observations for the exact completion with fresh observations. This retains a known conflicting head when one lookup is unavailable without borrowing evidence for a different accepted completion. A no-stage import keeps its watcher when there is no usable later Done. Historical system merged cards remain raw reporting evidence when their primary URL is reused, including older cards without a stored system flag. A package row requires an accepted Done boundary before newer canonical work takes precedence over an existing package merge marker.
+
+The starter reran the remediation workers' checks on their committed tips. R1 passed 128 sweep, Done gate, status and package tests and 28 handoff, CI and name guard tests. R2 passed the existing package-search regression in Chromium and Firefox, 12 package Chromium tests, and the Threads list tests. The initial regression and the passes at the comparison commit are recorded in `REMEDIATION-1.md`.

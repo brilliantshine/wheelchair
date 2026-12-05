@@ -369,7 +369,7 @@ test('historical system merged primary suppresses raw callback despite a newer m
   const packages = require('../app/packages'); const original = packages.memberEvent; let callbacks = 0;
   packages.memberEvent = async () => { callbacks++; };
   try {
-    const t = record('historical-callback', [{ kind: 'merged', system: true, pr_url: url, at: '2026-01-01T00:00:00Z' }, { ...done(url), at: '2026-01-02T00:00:00Z' }]);
+    const t = record('historical-callback', [{ kind: 'merged', pr_url: url, at: '2026-01-01T00:00:00Z' }, { ...done(url), at: '2026-01-02T00:00:00Z' }]);
     t.merge_noticed_url = 'https://github.com/owner/repo/pull/2';
     await f.hub.save(t); await f.hub.pollMerged();
     const saved = await f.hub.thread(t.id);

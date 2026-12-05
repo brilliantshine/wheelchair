@@ -885,7 +885,7 @@ function applyMergeObservations(current, canonical, selected, observations) {
     if (result.allRawMerged) {
       current._completion_pr_reports ||= {};
       if (current.merge_noticed_url) current._completion_pr_reports[current.merge_noticed_url] = true;
-      const historicalRaw = current.cards.some(c => c.kind === 'merged' && c.system && !c.retracted_at && !c.replaced && c.pr_url === primary);
+      const historicalRaw = current.cards.some(c => c.kind === 'merged' && !c.retracted_at && !c.replaced && c.pr_url === primary);
       callback = !current._completion_pr_reports[primary] && !historicalRaw;
       current._completion_pr_reports[primary] = true;
       current.merge_noticed_url = primary;
