@@ -20,7 +20,7 @@ function json(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-async function atomicWrite(file, value, mode = 0o600) {
+async function atomicWrite(file, value, mode = 0o600, shouldPublish) {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temporary = path.join(
     path.dirname(file),
@@ -29,10 +29,11 @@ async function atomicWrite(file, value, mode = 0o600) {
   try {
     await fs.writeFile(temporary, value, { mode });
     await fs.chmod(temporary, mode);
+    if (shouldPublish && !shouldPublish()) return false;
     await fs.rename(temporary, file);
-  } catch (error) {
+    return true;
+  } finally {
     await fs.unlink(temporary).catch(() => {});
-    throw error;
   }
 }
 
@@ -146,7 +147,7 @@ class State {
     return normalizeThread(thread);
   }
 
-  async save(thread, { shouldCommit } = {}) {
+  async save(thread, { shouldCommit, shouldPublish } = {}) {
     const file = this.threadPath(thread.id);
     return this.queued(file, async () => {
       const previous = await readJson(file, null);
@@ -155,7 +156,7 @@ class State {
         if (shouldCommit && !(await shouldCommit(settings))) return false;
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         thread.updated_at = new Date().toISOString();
-        await atomicWrite(file, json(thread));
+        if (!(await atomicWrite(file, json(thread), 0o600, shouldPublish))) return false;
         this.afterThreadWrite?.(thread);
         return true;
       });
