@@ -676,6 +676,40 @@ key = "oauth/kimi-code"
   }
 });
 
+test('Kimi evidence requires the complete recognized provider authentication shape', () => {
+  const dir = makeTempSync('kimi-auth-shape-'), file = path.join(dir, 'config.toml');
+  const provider = '[providers."managed:kimi-code"]\ntype = "kimi"\napi_key = ""\nbase_url = "https://api.kimi.ai/coding/v1"\n';
+  const oauth = '[providers."managed:kimi-code".oauth]\nkey = "oauth/dummy"\noauth_host = "https://auth.kimi.ai"\n';
+  fs.mkdirSync(path.join(dir, 'credentials'));
+  const credential = path.join(dir, 'credentials', 'dummy.json');
+  for (const present of [false, true]) {
+    if (present) fs.writeFileSync(credential, JSON.stringify({ access_token: 'synthetic', expires_at: 9999999999 }));
+    else fs.rmSync(credential, { force: true });
+    for (const config of [provider + oauth, provider + oauth + 'storage = "file"\n']) {
+      fs.writeFileSync(file, config);
+      assert.deepEqual(kimi.loginStatus(dir), { logged_in: present, authenticated: present, ...(hasTomllib ? { login_observation: present ? 'signed_in' : 'signed_out' } : {}) });
+    }
+    for (const config of [
+      provider + 'api_key_env = "SECRET_NAME"\n' + oauth,
+      provider.replace('api_key = ""', 'api_key = "secret"') + oauth,
+      provider + 'other_auth = "value"\n' + oauth,
+      provider + oauth + 'extra_auth = "value"\n',
+      provider + oauth + '[providers.other]\ntype = "kimi"\n',
+      provider + oauth.replace('key = "oauth/dummy"\n', ''),
+      provider + oauth.replace('oauth_host = "https://auth.kimi.ai"\n', ''),
+      provider,
+      provider.replace('type = "kimi"', 'type = "other"') + oauth,
+      provider.replace('https://api.kimi.ai/coding/v1', 'https://example.com') + oauth,
+    ]) {
+      fs.writeFileSync(file, config);
+      const status = kimi.loginStatus(dir);
+      assert.equal(status.authenticated, present && config.includes('key = "oauth/dummy"'));
+      assert.equal('login_observation' in status, false);
+      assert.doesNotMatch(JSON.stringify(status), /SECRET_NAME|secret|synthetic|example\.com/);
+    }
+  }
+});
+
 test('Kimi login_observation validates credentials and rejects malformed TOML or unverified entries', t => {
   const validDir = fixture();
   fs.writeFileSync(path.join(validDir, 'credentials', 'dummy.json'), JSON.stringify({ access_token: 'tok', expires_at: 9999999999 }));

@@ -30,13 +30,23 @@ function validToml(bytes) {
 data = tomllib.loads(sys.stdin.buffer.read().decode('utf-8'))
 providers = data.get('providers', {})
 assert isinstance(providers, dict)
+assert set(providers) <= {'managed:kimi-code'}
 provider = providers.get('managed:kimi-code', {})
 assert isinstance(provider, dict)
+assert set(provider) <= {'type', 'api_key', 'base_url', 'oauth'}
+assert provider.get('type', 'kimi') == 'kimi'
+assert provider.get('base_url', 'https://api.kimi.ai/coding/v1') == 'https://api.kimi.ai/coding/v1'
 api_key = provider.get('api_key', '')
 assert isinstance(api_key, str) and not api_key
 oauth = provider.get('oauth', {})
 assert isinstance(oauth, dict)
-assert oauth.get('storage', 'file') == 'file'`],
+assert set(oauth) <= {'storage', 'key', 'oauth_host'}
+assert oauth.get('storage', 'file') == 'file'
+if provider:
+    assert 'oauth' in provider
+if 'oauth' in provider:
+    assert isinstance(oauth.get('key'), str) and oauth['key']
+    assert isinstance(oauth.get('oauth_host'), str) and oauth['oauth_host']`],
     { input: bytes, stdio: ['pipe', 'ignore', 'ignore'], timeout: 1000, maxBuffer: 1024 });
   return !result.error && !result.signal && result.status === 0;
 }
