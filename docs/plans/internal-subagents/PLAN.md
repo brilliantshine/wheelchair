@@ -1,6 +1,6 @@
 ---
 slug: internal-subagents
-status: ready-for-review
+status: approved
 created: 2026-12-05
 ---
 
@@ -28,8 +28,17 @@ None.
 | 6 | Keep children attached to the Wheelchair session that observed them | A retry or replacement session cannot claim old work. Display the latest run when a provider reuses a child ID. | defaulted |
 | 7 | Show children directly under their owning Wheelchair session, and omit them from finished review decks | The approved display shows one level. Internals have no Wheelchair review rounds or controls. | defaulted |
 | 8 | Keep finished internal tiles individual and exclude unknown statuses from the sidebar numerator | Their tiles remain selectable without implying live work or opening a managed-session deck. | review-round-1 |
+| 9 | Correct the desktop example to 3/5 agents | Two working managed sessions and one working internal make three active entries. The finished and unknown entries remain in the total. | review-round-2 |
 
 ## Spec
+
+```mermaid
+flowchart LR
+  A[Provider records child activity] --> B[Machine matches child to its managed parent]
+  B --> C[Hub records child status]
+  C --> D[Agents shows the Internal tile]
+  D --> E[Select tile to see details]
+```
 
 ### S1. Read provider evidence
 
@@ -99,6 +108,8 @@ None.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Desktop sidebar example includes unknown status in the active count | upheld | Corrected the sample to 3/5 in the approved desktop file. |
+| Mechanics | minor | Desktop example conflicts with the sidebar counting rule | upheld | Same sample correction. |
 
 ## Prior Work
 
