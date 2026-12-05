@@ -166,7 +166,7 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 | T1 | Attribute forwarded messages and card presses (S1, tricky) | Attribution server, connectors, thread/pop-up, marker protocol and S1 Node/browser tests | standard / claude-sonnet-5-5 (retry, high effort) | wc-7943d8c37ef7-worker-3 | S1 Node and browser commands | done |
-| T2 | Recover queued project lead messages (S2, tricky) | Recovery server, thread/pop-up and S2 Node/browser tests after T1 | standard / gpt-6.1-terra (retry, xhigh effort) | wc-7943d8c37ef7-worker-9 | S2 Node and browser commands | in_progress |
+| T2 | Recover queued project lead messages (S2, tricky) | Recovery server, thread/pop-up and S2 Node/browser tests after T1 | standard / gpt-6.1-terra (retry, xhigh effort) | wc-7943d8c37ef7-worker-9 | S2 Node and browser commands | done |
 | T3 | Filter other projects’ pull requests and paths (S3, tricky) | `viewer/app/project-lead-actions.js` only | standard / claude-sonnet-5-5 (retry, high effort) | wc-7943d8c37ef7-worker-7 | `node --test viewer/test/project-lead.test.js` | done |
 | T4 | Compare the shipped screens with the eight mockups (S4) | Approved mockup artifacts and visual observations only | standard / gemini-4-hydrogen | wc-7943d8c37ef7-worker-2 | S4 browser command at both agreed viewport sizes | done |
 | T5 | Update the guide and verify source references (S5) | Affected guide pages after T1–T2 | standard / claude-sonnet-5-5 | wc-7943d8c37ef7-worker-8 | Guide anchors and source references | in_progress |
@@ -188,3 +188,7 @@ Update `docs/guide/assistant-and-project-lead.md` and `docs/guide/README.md` for
 - 2026-12-04 — Choice: T3, paths: exclude filesystem roots from path token matching, preserve trailing backslash normalization for Windows-style matching, and treat letters, digits, marks, underscore, hyphen, plus, at sign and tilde as continuations. Common prose punctuation remains a delimiter.
 - 2026-12-04 — Choice: T3, links: normalize leading zeroes as strings for exact numeric comparison and retain the prior exact-link check for non-GitHub URLs.
 - 2026-12-04 — T3 accepted (band: self): 62 Node tests passed on the implementation branch. The worker's isolated scratch check also covered short paths, component boundaries, link variants and numeric precision. T6 adds the checked-in regression cases after recovery lands.
+- 2026-12-04 — Choice: T2, persistence: store `lead_start_error` on the thread, `recovery_attempted` on the queued message, and `recovery_start` on a slot-waiting automatic replacement. An ordinary send, Restart or waiting start updates an already published error. The existing non-silent restart path transfers the messages.
+- 2026-12-04 — Choice: T2, polling: skip the thread while its recovery owns its lock and check it in a later sweep. An already-live or slot-waiting lead's Restart refusal does not replace a published failure.
+- 2026-12-04 — Choice: T2, tests: use a failed send for the locally remembered browser error, and a reversible project-removal check for pre-machine refusal. Check both ordinary and automatic waiting starts.
+- 2026-12-04 — T2 accepted (band: self): 101 Node and 69 browser tests passed. The two waiting paths and independent poll sweep are covered.
