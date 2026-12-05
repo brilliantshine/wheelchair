@@ -98,7 +98,7 @@ Source: `viewer/pages/thread.js:1387`, `viewer/pages/thread.js:1402`, `viewer/pa
 
 When wheelchair confirms that a project lead ended on its own and you have a message still waiting, it tries once to start a replacement and hands the queue to it. It does not retry if the replacement also stops with only messages it already tried, but a message you send later can trigger another attempt. It does nothing if you stopped the lead, turned **Project leads** off, the machine is merely unreachable, only a background grouping wake is waiting, or no message from you is queued. A start waiting for a free slot stays pending. Sending a message or **Restart** still works.
 
-Source: `viewer/app/sessions.js:1183`, `viewer/app/project-lead.js:245-256`, `viewer/app/project-lead.js:259-280`, `viewer/app/threads.js:340-355`
+Source: `viewer/app/sessions.js:1193`, `viewer/app/project-lead.js:245-256`, `viewer/app/project-lead.js:259-280`, `viewer/app/threads.js:340-355`
 
 ### Where do I see a failed start, and how do I restart?
 

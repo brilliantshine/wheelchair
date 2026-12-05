@@ -18,7 +18,7 @@ Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:5`, `co
 
 The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching: the app can move a running session to another available Claude account.
 
-Source: `viewer/app/balancer.js:109`, `viewer/app/balancer.js:149`, `viewer/app/sessions.js:824`, `connectors/registry.json:21`, `viewer/app/balancer.js:137`
+Source: `viewer/app/balancer.js:109`, `viewer/app/balancer.js:149`, `viewer/app/sessions.js:831`, `connectors/registry.json:21`, `viewer/app/balancer.js:137`
 
 ### How are models chosen?
 
@@ -30,18 +30,18 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. A thread header (**Open in terminal**) and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
 
-Source: `viewer/pages/agents.js:159`, `viewer/pages/agents.js:272`, `viewer/pages/agents.js:34`, `viewer/pages/agents.html:22`, `viewer/pages/thread.js:550`, `viewer/pages/thread.js:1998`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
+Source: `viewer/pages/agents.js:190`, `viewer/pages/agents.js:308`, `viewer/pages/agents.js:34`, `viewer/pages/agents.html:22`, `viewer/pages/thread.js:550`, `viewer/pages/thread.js:1998`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
 
 ### What are Internal agents on the Agents tree?
 
-Open **Agents** and select a lead to see its tree. An **Internal** tile appears beneath the managed session that started it when wheelchair observes a native subagent in Claude Code, Codex or Kimi Code. Antigravity and OpenRouter do not have this coverage. Select a tile for its details; it runs inside its parent session and has no terminal of its own.
+Open **Agents** and select a lead to see its tree. An **Internal** tile appears beneath the managed session that started it when wheelchair observes a native subagent in Claude Code, Codex or Kimi Code. Antigravity and OpenRouter do not have this coverage. Select a tile for its details. It runs inside its parent session and has no terminal of its own.
 
-**Working** means a start was observed. **Finished** means the subagent stopped responding, including after failure or cancellation; it does not mean success. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to reveal finished Internal tiles; they remain individual tiles. Unknown entries count in the total but not as active in the sidebar fraction.
+**Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to reveal finished Internal tiles. Each child has its own tile. The sidebar includes unknown entries only in the total.
 
-Source: `docs/plans/internal-subagents/PLAN.md:45`, `docs/plans/internal-subagents/PLAN.md:54`, `docs/plans/internal-subagents/PLAN.md:61`, `viewer/pages/agents.js:56`, `viewer/pages/agents.js:174`, `viewer/pages/agents.js:207`, `viewer/pages/agents.js:276`
+Source: `connectors/claude/machine.js:107`, `connectors/codex/machine.js:105`, `connectors/kimi/machine.js:121`, `viewer/app/agents.js:107`, `viewer/pages/agents.js:56`, `viewer/pages/agents.js:70`, `viewer/pages/agents.js:205`
 
 ### Where can I see archived packages?
 
 On **Agents**, open **Archived packages** in the sidebar to see archived coordinators and their member leads and items. The section starts closed each visit and appears when there are archived packages with a coordinator lead record. These trees are read-only; double-click a coordinator or member to open its thread.
 
-Source: `viewer/app/agents.js:136`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:162`, `viewer/pages/agents.js:222`, `viewer/pages/agents.js:272`, `viewer/app/agents.js:72`, `viewer/app/agents.js:75`
+Source: `viewer/app/agents.js:143`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:193`, `viewer/pages/agents.js:254`, `viewer/pages/agents.js:308`, `viewer/app/agents.js:73`, `viewer/app/agents.js:76`
