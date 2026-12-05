@@ -455,10 +455,11 @@ test('slugless coordinator import and retry preserve carried package; cancel pre
 test('import of last merged member recomputes its coordinator', async () => {
   const f = await operationFixture();
   const coordinatorId = 'abcdefabcdef';
+  const prUrl = 'https://github.com/a/b/pull/1';
   const coordinator = { id: coordinatorId, title: 'Package', machine: 'hub', project: '/project', sessions: [{ name: 'lead', role: 'lead', live: false }], queues: {}, package: { created_at: file.exported_at, rev: 1, confirmed_rev: 1, finished_at: null, items: [{ id: 'one', title: 'Part', scope: 'Scope', needs: [], thread: file.thread.id }] } };
   await f.hub.save(coordinator);
-  const member = { id: file.thread.id, machine: 'hub', project: '/project', slug: 'title', sessions: [], cards: [], pinned: {}, merge_noticed_url: 'https://github.com/a/b/pull/1', handed_off: { head: file.head } };
+  const member = { id: file.thread.id, machine: 'hub', project: '/project', slug: 'title', sessions: [], cards: [], pinned: {}, merge_noticed_url: prUrl, handed_off: { head: file.head } };
   await f.hub.save(member);
-  await require('../app/handoff-ops.js').startAdvance(f.hub, member, { ...file, version: 4, package_of: { id: coordinatorId, title: 'Package', item: 'one', item_title: 'Part', scope: 'Scope' } });
+  await require('../app/handoff-ops.js').startAdvance(f.hub, member, { ...file, version: 4, stage: 'done', pr_url: prUrl, package_of: { id: coordinatorId, title: 'Package', item: 'one', item_title: 'Part', scope: 'Scope' } });
   assert.ok((await f.hub.thread(coordinatorId)).package.finished_at);
 });

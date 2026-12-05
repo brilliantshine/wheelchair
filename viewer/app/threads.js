@@ -484,7 +484,9 @@ async function archive(hub, id, by) {
     await hub.save(thread);
     return result;
   }
-  for (const card of commands) if (card.state === 'starting') card.state = 'declined';
+  for (const card of thread.cards) {
+    if (card.kind === 'command' && !card.replaced && card.state === 'starting') card.state = 'declined';
+  }
   for (const card of thread.cards) if (card.kind === 'post_verify' && card.state === 'running' && !card.answered && !card.retracted_at) require('./cards.js').retractCard(card, 'app', 'Thread archived');
   thread.archived = true;
   thread.archived_at = new Date().toISOString();

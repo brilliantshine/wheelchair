@@ -12,6 +12,9 @@ verified-by:
   - round: 3
     lane: "GPT-6.2 Sol"
     checks: "Archived-member recovery, Spec tests and picker files at 1e7fad2b1"
+  - round: 4
+    lane: "GPT-6.2 Sol"
+    checks: "All Spec tests, project-lead fixtures and recovery at b4bd7335a"
 ---
 
 # Completion Report — Package finish notices
@@ -40,7 +43,7 @@ verified-by:
 
 ## Deviations from plan
 
-The requested product scope is unchanged. Provider cooldowns interrupted implementation sessions. The sub-lead recovered their saved drafts, completed the serialized recovery and test fixtures, and ran the integrated checks.
+Provider cooldowns interrupted implementation sessions. The sub-lead recovered their saved drafts, completed the serialized recovery and test fixtures, and ran the integrated checks.
 
 ## Routers
 
@@ -117,3 +120,12 @@ Saved reopen history is checked before the archived-member exception. An archive
 The independent verifier confirmed archived-only recovery and the superseded historical closing behavior. All four Spec commands passed (91 package and merge tests, 224 handoff, protocol and machine tests, 23 browser cases, 80 assistant and thread-view tests). One picker test failed because its nested package fixture declared ownership without a saved roadmap link. Adding the link preserves both the membership guard and the fixture's sibling-state and export assertions.
 
 The post-verification card description and both PR-wait rules now point to the same package-member withdrawal exception. Protocol tests check those references alongside the canonical rule.
+
+
+### Remediation 4
+
+Independent verification passed at `b4bd7335a`. Its repository-wide run identified a command settlement regression and three fixtures that depended on pre-change package admission. The archive success path now settles starting commands from the reloaded thread. The handoff, Board and search fixtures supply the current Done or roadmap link that the behavior under test requires.
+
+- Affected Node files: 95 passed.
+- Chromium and Firefox package search: both passed with current merge evidence.
+- The comparison commit reproduced the snapshot failure and seven browser failures listed in REMEDIATION-4.md with the same test names and errors.
