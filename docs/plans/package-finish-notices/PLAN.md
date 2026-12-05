@@ -131,6 +131,7 @@ created: 2026-12-05
 | Mechanics | major | First member export can lose the repository stamp across restart. | upheld | Persist the repository at member freeze and recover it through reconciliation. |
 
 ### Round 4 — 2026-12-05
+**Lanes:** Intent GPT / gpt-6.2-sol. Mechanics GPT / gpt-6.2-sol. Cross-family: no.
 
 **Changed since Round 3:** The final export check shares the member write boundary. Ordinary away-member lookup stays in place. A member handoff persists the lookup repository at freeze for restart recovery.
 
