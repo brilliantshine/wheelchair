@@ -525,11 +525,11 @@ test('weekly probe store preserves ordering, independent holds, and real history
   assert.equal((await usage.placementReadings(hub)).a.week.resets_at, null);
   await usage.recordProbe(hub, probe(1, 58));
   let data = JSON.parse(await fs.readFile(path.join(dir, 'usage.json')));
-  assert.deepEqual(data.weekly_history.a.runs, [{ used: 58, first_at: iso(1), last_at: iso(1) }]);
+  assert.deepEqual(data.weekly_history.a.runs.map(r => r.used), [55, 56, 58]);
   await usage.recordProbe(hub, probe(2, 58));
   await usage.recordProbe(hub, probe(3, 59));
   data = JSON.parse(await fs.readFile(path.join(dir, 'usage.json')));
-  assert.equal(data.weekly_history.a.runs[0].last_at, iso(2));
+  assert.equal(data.weekly_history.a.runs.at(-2).last_at, iso(2));
   await usage.recordProbe(hub, probe(4, 60, new Date(Date.parse(reset) + 1000).toISOString()));
   data = JSON.parse(await fs.readFile(path.join(dir, 'usage.json')));
   assert.equal(data.weekly_history.a.runs.length, 1); // any reset change, even one second
@@ -605,4 +605,48 @@ test('probe history retains 512 runs and trims a day without inventing bounds', 
   await usage.recordProbe(hub, { account: 'a', at: iso(now + 25 * 3600000), week: { used: 51.2, resets_at: null } });
   data = JSON.parse(await fs.readFile(path.join(dir, 'usage.json')));
   assert.equal(data.weekly_history.a.runs.length, 0);
+});
+
+test('forecast cap gates, shared boundaries, late spikes and refill rollover', async () => {
+  const fs = require('node:fs/promises'); const path = require('node:path'); const { State } = require('../app/state.js');
+  const dir = await makeTemp('weekly-cap-'); const hub = { state: new State(dir) };
+  const iso = h => new Date(now + h * 3600000).toISOString();
+  async function evaluate(points, extra = {}) {
+    const runs = points.map(([h, used, last = h]) => ({ used, first_at: iso(h), last_at: iso(last) }));
+    const data = { readings: {}, weekly_probes: { a: { at: iso(points.at(-1)[2] ?? points.at(-1)[0]), week: { used: points.at(-1)[1], resets_at: reset } } }, weekly_history: { a: { resets_at: reset, runs } }, ...extra };
+    await fs.writeFile(path.join(dir, 'usage.json'), JSON.stringify(data)); usage.clearCache(hub);
+    return usage.forecast([account], await usage.placementReadings(hub), now);
+  }
+  // The cap ranges are [-7,-4] and [-4,-1], with an older qualifying increase.
+  const points = [[-9, 0], [-8, 4, -5], [-4, 6, -2], [-1, 8]];
+  const exact = await evaluate(points);
+  assert.ok(Math.abs(exact.pace - 0.02 / 3) < 1e-12);
+  assert.equal((await evaluate([[-9, 0], [-8, 4, -5], [-4, 5.999, -2], [-1, 7.999]])).pace, 0);
+  // A late spike is capped by the earlier range; a crossing interval cannot enter it.
+  assert.ok(Math.abs((await evaluate([[-9, 0], [-8, 4, -5], [-4, 6, -2], [-1, 56]])).pace - 0.02 / 3) < 1e-12);
+  assert.equal((await evaluate([[-9, 0], [-8, 4, -5], [-3.5, 6, -2], [-1, 8]])).pace, 0);
+  // Shared endpoints are included when other intervals provide the required separation.
+  const adjacent = [[-10, 0], [-9, 4, -7], [-6, 6], [-4, 8], [-3, 10], [-2, 12], [-1, 14]];
+  assert.ok((await evaluate(adjacent)).pace > 0);
+  // An expired live window with a different reset cannot veto the fresh probe series.
+  const old = { at: iso(-0.5), week: { used: 99, resets_at: iso(-0.25) } };
+  assert.ok((await evaluate(points, { current_weekly: { a: old } })).pace > 0);
+  assert.equal((await evaluate(points, { current_weekly: { a: { ...old, week: { used: 99, resets_at: iso(10) } } } })).pace, 0);
+});
+
+test('reset-less probes retain non-decreasing evidence and clear it on decrease', async () => {
+  const fs = require('node:fs/promises'); const path = require('node:path'); const { State } = require('../app/state.js');
+  const dir = await makeTemp('weekly-resetless-'); const hub = { state: new State(dir) };
+  const iso = h => new Date(now + h * 3600000).toISOString();
+  for (const [h, used] of [[-9, 0], [-8, 4], [-5, 4], [-4, 6], [-2, 6], [-1, 8]]) {
+    await usage.recordProbe(hub, { account: 'a', at: iso(h), week: { used, resets_at: reset } });
+  }
+  const rate = () => usage.placementReadings(hub).then(m => usage.forecast([account], m, now).pace);
+  const before = await rate(); assert.ok(before > 0);
+  await usage.recordProbe(hub, { account: 'a', at: iso(-0.5), week: { used: 8, resets_at: null } });
+  assert.equal(await rate(), before);
+  await usage.recordProbe(hub, { account: 'a', at: iso(-0.25), week: { used: 7, resets_at: null } });
+  assert.equal(await rate(), 0);
+  const data = JSON.parse(await fs.readFile(path.join(dir, 'usage.json')));
+  assert.equal(data.weekly_history.a, undefined);
 });

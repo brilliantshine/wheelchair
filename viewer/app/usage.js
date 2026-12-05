@@ -122,8 +122,6 @@ function extractIncreases(active, ctx, nowMs) {
     const latestProbeMs = Date.parse(series.runs[series.runs.length - 1].last_at);
     if (!Number.isFinite(latestProbeMs)) continue;
     const cur = currentWeeklyFor(ctx, a.id);
-    const newestProbe = ctx.weekly_probes?.[a.id];
-    if (newestProbe && !newestProbe.week?.resets_at && Date.parse(newestProbe.at) > latestProbeMs) continue;
     if (cur) {
       const curMs = Date.parse(cur.at);
       const curResetMs = cur.week.resets_at ? Date.parse(cur.week.resets_at) : NaN;
@@ -299,9 +297,10 @@ async function recordProbe(hub, reading, { publishCurrent = false, snapshotAtLau
         const timed = Number.isFinite(resetMs) && resetMs > probeMs;
         const lastRun = series?.runs?.[series.runs.length - 1];
         const lastMs = lastRun ? Date.parse(lastRun.last_at) : NaN;
-        const brokenByResetLess = Number.isFinite(prevProbeMs) && !prevProbe.week?.resets_at && prevProbeMs > lastMs;
+        const decreased = prevProbe && isValidWeek(prevProbe.week) && week.used < prevProbe.week.used;
+        if (!timed && decreased) delete data.weekly_history[id];
         if (timed && !(probeMs <= lastMs)) {
-          const continues = series && lastRun && !brokenByResetLess && Date.parse(series.resets_at) === resetMs && week.used >= lastRun.used;
+          const continues = series && lastRun && !decreased && Date.parse(series.resets_at) === resetMs && week.used >= lastRun.used;
           if (!continues) data.weekly_history[id] = { resets_at: week.resets_at, runs: [{ used: week.used, first_at: reading.at, last_at: reading.at }] };
           else if (week.used === lastRun.used) lastRun.last_at = reading.at;
           else series.runs.push({ used: week.used, first_at: reading.at, last_at: reading.at });
