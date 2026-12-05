@@ -404,6 +404,10 @@ Both reviewers reported no findings.
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
+| T1 | tricky — Store weekly observations and calculate weekly reserve | `viewer/app/usage.js`, `viewer/test/app-usage.test.js` | Standard | — | `node --test viewer/test/app-usage.test.js viewer/test/app-openrouter-usage.test.js` | pending |
+| T2 | tricky — Connect periodic probes and both placement paths | Hub usage polling, event handling, balancer and their service tests | Standard | — | Spec Node command | pending |
+| T3 | Show forecast and weekly usage in Settings and guide | Settings page and two specs, agent models and Settings guides and index | Standard | — | Spec browser command | pending |
+
 ## Log
 
 - Ready check passed on the hub machine. The service version matched the hub checkout and Codex preflight passed.
