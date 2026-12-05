@@ -1422,6 +1422,25 @@ test('recovery: a failed automatic start keeps the queue and a repeat poll does 
   assert.deepEqual(userTexts((await savedLead(c, id)).sessions.at(-1)), ['queued']);
 });
 
+test('auto-group restart clears a published recovery error before a later exit', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const first = await leadWithQueue(c, id, ['queued']);
+  kill(c, first.name); hub.failStarts = 'recovery failed';
+  await settle(hub);
+  assert.equal((await savedLead(c, id)).lead_start_error.message, 'recovery failed');
+  hub.failStarts = null;
+  await require('../app/boards.js').createGroup(hub, { machine: 'hub', project, name: 'Ideas' });
+  const stub = await seed(c, { stub: true, context: 'A saved idea' });
+  assert.deepEqual(await projectLead.requestAutoGroup(hub, stub), { requested: true, mode: 'restarted' });
+  const replacement = (await savedLead(c, id)).sessions.at(-1);
+  assert.equal(replacement.live, true);
+  assert.equal((await api(c, `/threads/${id}/chat`)).body.thread.lead_start_error, undefined);
+  kill(c, replacement.name); await settle(hub);
+  const shown = (await api(c, `/threads/${id}/chat`)).body.thread;
+  assert.equal(shown.sessions.at(-1).status, 'ended');
+  assert.equal(shown.lead_start_error, undefined);
+});
+
 test('recovery: a replacement that dies with only attempted entries starts nothing; a later fresh message qualifies', async (t) => {
   const { c, id, hub } = await fixture(t);
   const first = await leadWithQueue(c, id, ['queued']);
