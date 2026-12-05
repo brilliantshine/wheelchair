@@ -44,7 +44,7 @@ If sign-in is confirmed when an ordinary thread first starts waiting, the assist
 
 Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archive, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
 
-Source: `viewer/app/assistant-notices.js:18-75`, `viewer/app/balancer.js:44-81`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:361-386`, `viewer/pages/settings.js:2459-2467`, `viewer/pages/thread.js:2473`, `viewer/app/state.js:158-164`, `viewer/app/state.js:182-186`, `viewer/app/chat.js:155-160`, `viewer/pages/nav.js:28-34`
+Source: `viewer/app/assistant-notices.js:18-75`, `connectors/kimi/machine.js:65-73`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:44-81`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:361-386`, `viewer/pages/settings.js:2459-2467`, `viewer/pages/thread.js:2473`, `viewer/app/state.js:158-164`, `viewer/app/state.js:182-186`, `viewer/app/chat.js:155-160`, `viewer/pages/nav.js:28-34`
 
 ### When does the assistant consult a project lead?
 
