@@ -23,7 +23,7 @@ Collin has to ask the assistant or check the thread list to find out what change
 
 ## Not doing
 
-The existing personal assistant UI and action fixes are covered by the separate follow-up. Updates to other communication channels are outside this plan.
+The separate **Package completion notices** follow-up covers when a whole package is finished. This plan covers updates from member threads and requests from the package coordinator. The existing personal assistant UI and action fixes are covered by their own follow-up. Updates to other communication channels are outside this plan.
 
 ## Constraints
 
