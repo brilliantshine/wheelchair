@@ -253,3 +253,5 @@ flowchart TD
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+- 2026-12-05: Ready check passed. The hub and machine service answered on the same installed commit, the thread's GPT login is available, and Codex preflight passed.
