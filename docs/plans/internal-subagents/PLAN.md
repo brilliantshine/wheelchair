@@ -122,7 +122,7 @@ flowchart LR
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky — Read and deliver native child evidence | machine service, machine tests and API, connectors | Standard GPT gpt-6.1-terra | wc-0ce570ef60dd-worker-4 | Spec machine commands and focused tests | in_progress |
 | T2 | tricky — Persist and project internal agents | viewer/app JavaScript and API, viewer Node tests | Standard GPT gpt-6.1-terra | wc-0ce570ef60dd-worker-5 | Spec viewer Node commands and focused tests | in_progress |
-| T3 | tricky — Show internal agents and update the guide | viewer/pages, viewer browser tests, docs/guide | Standard Claude claude-sonnet-5-5 | wc-0ce570ef60dd-worker-3 | Spec browser command and desktop/phone captures | in_progress |
+| T3 | tricky — Show internal agents and update the guide | viewer/pages, viewer browser tests, docs/guide | Standard GPT gpt-6.1-terra | wc-0ce570ef60dd-worker-6 | Spec browser command and desktop/phone captures | in_progress |
 
 ## Log
 
