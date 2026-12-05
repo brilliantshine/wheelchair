@@ -174,6 +174,27 @@ function isUnopenedStub(hub, thread) {
   return thread.stub === true && !thread.sessions.length && !thread.archived && !require('./handoff.js').frozen(hub, thread);
 }
 
+function isUnlinkedPackageStub(thread, threadsById) {
+  if (!thread?.package_of || !thread.stub || (Array.isArray(thread.sessions) && thread.sessions.length)) return false;
+  const packages = require('./packages.js');
+  const coordinator = threadsById instanceof Map ? threadsById.get(thread.package_of) : threadsById?.[thread.package_of];
+  if (!packages.ownedHere(coordinator) || !coordinator.package) return false;
+  return !(coordinator.package.items || []).some(i => i.thread === thread.id && (!thread.package_item || i.id === thread.package_item));
+}
+
+async function assertPackageMemberStartAllowed(hub, thread) {
+  if (!thread.package_of) return;
+  const packages = require('./packages.js');
+  const coordinator = hub.threadSnapshot
+    ? await hub.threadSnapshot(thread.package_of).catch(() => null)
+    : await hub.thread(thread.package_of).catch(() => null);
+  if (!packages.ownedHere(coordinator)) return;
+  if (coordinator.archived) throw appError(409, 'this package is archived');
+  if (coordinator.package?.stopped_at) throw appError(422, 'this package was stopped');
+  const linked = (coordinator.package?.items || []).some(i => i.thread === thread.id && (!thread.package_item || i.id === thread.package_item));
+  if (!linked) throw appError(403, 'that thread is not a member of this package');
+}
+
 function stubParts(thread) {
   const lines = (thread.context || '').replace(/\r\n/g, '\n').split('\n');
   const explicit = Array.isArray(thread.stub_attachments);
@@ -257,6 +278,7 @@ async function openStub(hub, id, input = {}) {
   require('./handoff.js').refuseFrozen(hub, thread);
   if (thread.archived) throw appError(409, 'this thread is archived');
   if (!thread.stub || thread.sessions.length) return thread;
+  await assertPackageMemberStartAllowed(hub, thread);
   if (thread.depends_on_parent && !thread.ready && !input.start_now) {
     thread.waiting_on_parent = true;
     await hub.save(thread);
@@ -274,8 +296,9 @@ async function openStub(hub, id, input = {}) {
 async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
   if (!thread.assistant) await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
-  if (by === 'assistant' && thread.archived) throw appError(409, 'this thread is archived');
+  if ((by === 'assistant' || thread.package_of) && thread.archived) throw appError(409, 'this thread is archived');
   require('./handoff.js').refuseFrozen(hub, thread);
+  await assertPackageMemberStartAllowed(hub, thread);
   const liveLead = thread.sessions.some((session) => session.role === 'lead' && session.live);
   if (liveLead) {
     throw appError(409, 'lead is still live');
@@ -363,14 +386,9 @@ async function restartLead(hub, id, by, options = {}) {
 }
 
 async function archive(hub, id, by) {
-  const thread = await hub.thread(id);
+  let thread = await hub.thread(id);
   if (special(thread)) throw appError(409, thread.project_lead ? "a project lead can't be archived" : "the assistant can't be archived");
   if (require('./handoff.js').unfinished(hub, thread)) throw appError(409, 'Retry the unfinished import first');
-  if (thread.package) {
-    const members = (await hub.allThreads()).filter(t => t.package_of === thread.id);
-    if (members.some(t => require('./packages.js').ownedHere(t) && !t.archived && !t.merge_noticed_url && !thread.package.items.find(i => i.thread === t.id)?.merged_url)) throw appError(409, 'parts are still running: archive or merge them first');
-    if (thread.package.finished_at && !require('./packages.js').hasClosing(thread)) throw appError(409, "the coordinator hasn't posted its closing summary yet");
-  }
   const commands = (thread.cards || []).filter(card => card.kind === 'command' && !card.replaced);
   if (commands.some(card => card.state === 'running')) throw appError(409, 'A command is still running. Wait for it to finish before archiving.');
   const now = hub.now ? hub.now() : Date.now();
@@ -396,7 +414,28 @@ async function archive(hub, id, by) {
     }
     await hub.save(thread);
   }
-  const result = await hub.call(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
+  let archivePromise;
+  if (thread.package) {
+    const packages = require('./packages.js');
+    await packages.recompute(hub, thread);
+    thread = await hub.thread(id);
+    const withLock = hub.state?.withSettingsLock ? fn => hub.state.withSettingsLock(fn) : fn => fn();
+    await withLock(async () => {
+      const map = new Map((await hub.allThreads()).map(t => [t.id, t]));
+      const states = packages.itemStates(thread, map);
+      if (states.some(i => i.owned && !['merged', 'archived'].includes(i.state))) {
+        throw appError(409, 'parts are still running: archive or merge them first');
+      }
+      const fullyEligible = thread.package.rev === thread.package.confirmed_rev && states.length > 0 && states.every(i => ['merged', 'archived'].includes(i.state));
+      if (fullyEligible && (!packages.effectiveFinishedAt(thread, map) || !packages.hasClosing(thread))) {
+        throw appError(409, "the coordinator hasn't posted its closing summary yet");
+      }
+      archivePromise = hub.call(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
+    });
+  } else {
+    archivePromise = hub.call(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
+  }
+  const result = await archivePromise;
   const stoppedTurns = new Set(Array.isArray(result?.aside_turns_stopped) ? result.aside_turns_stopped : []);
   if (thread.package && !thread.package.finished_at) thread.package.stopped_at ||= new Date().toISOString();
   for (const aside of thread.asides || []) {
@@ -1014,6 +1053,8 @@ module.exports = {
   dismiss,
   openStub,
   isUnopenedStub,
+  isUnlinkedPackageStub,
+  assertPackageMemberStartAllowed,
   stubParts,
   joinStubContext,
   updateStub,
