@@ -345,7 +345,7 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 | T6 | tricky — Identify notice-producing events | System-card and waiting-start producers; hub, package, balancer and Done tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-5 | Hub, package, balancer and Done Node tests | done |
 | T7 | tricky — Resolve exact existing lead and machine identity | viewer/app/project-lead.js and machine-client.js, project-lead tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-6 | Project-lead Node tests | done |
 | T8 | tricky — Finish notice boundaries and integration tests | viewer/app/assistant-notices.js, viewer/test/assistant.test.js | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-7 | Assistant, chat and list Node tests | done |
-| T9 | tricky — Test notices through real hub producers | Hub, package, balancer, Done and switch tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-9 | Targeted Node integration suites | in_progress |
+| T9 | tricky — Test notices through real hub producers | Hub, package, balancer, Done and switch tests | Standard, GPT gpt-6.1-terra | wc-19c7d51c7f55-worker-9 | Targeted Node integration suites | done |
 
 ## Log
 
@@ -400,3 +400,4 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 - 2026-12-04 — Choice: T9, usage fixture: run pause episodes for both providers in the existing no-alternate-account test.
 - 2026-12-04 — Choice: T9, mutation fixture: change the Done reason in a scratch test copy.
 - 2026-12-04 — T4 accepted (band: self): authenticated, scoped consultations and cancellation landed. The starter's integrated assistant, project-lead and protocol check passed 168 tests, including expiry during final eligibility lookup.
+- 2026-12-04 — T9 accepted (band: self): hub producer assertions landed. The integrated five-file check passed 249 tests.
