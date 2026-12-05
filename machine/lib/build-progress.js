@@ -1,0 +1,43 @@
+'use strict';
+
+const STATUSES = new Set(['pending', 'in_progress', 'done', 'blocked']);
+
+function cells(line) {
+  return line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(cell => cell.trim());
+}
+
+// PLAN.md is a hand-edited document. Reject an incomplete snapshot rather than
+// publishing a lower total by silently skipping a malformed row.
+function buildProgress(markdown) {
+  if (markdown.match(/^status:[ \t]*([^\r\n]*)/m)?.[1].trim() !== 'implementing') return undefined;
+  const section = markdown.split(/^## Implementation Tasks[ \t]*$/m)[1]?.split(/^#{1,2} /m)[0];
+  if (!section) return null;
+  const lines = section.split('\n').map(line => line.trim());
+  const headerAt = lines.findIndex(line => line.startsWith('|'));
+  if (headerAt === -1) return null;
+  const header = cells(lines[headerAt]);
+  const idColumn = header.findIndex(cell => ['#', 'ID', 'Task'].includes(cell));
+  const titleColumn = header.indexOf('Objective');
+  const statusColumn = header.indexOf('Status');
+  if ([idColumn, titleColumn, statusColumn].includes(-1)) return null;
+  const separator = cells(lines[headerAt + 1] || '');
+  if (separator.length !== header.length || !separator.every(cell => /^:?-{3,}:?$/.test(cell))) return null;
+
+  const tasks = [];
+  const ids = new Set();
+  for (const line of lines.slice(headerAt + 2)) {
+    if (!line.startsWith('|')) break;
+    const row = cells(line);
+    if (row.length !== header.length) return null;
+    const id = row[idColumn].replace(/^`([^`]+)`$/, '$1');
+    const title = row[titleColumn].replace(/\\\|/g, '|').replace(/[\v\f\u0085\u2028\u2029]/g, ' ').slice(0, 200);
+    const status = row[statusColumn].replace(/^`([^`]+)`$/, '$1');
+    if (!id || id.length > 40 || ids.has(id) || !title || !STATUSES.has(status)) return null;
+    ids.add(id);
+    tasks.push({ id, title, status });
+  }
+  const done = tasks.filter(task => task.status === 'done').length;
+  return { done, total: tasks.length, ...(tasks.length > 0 && tasks.length <= 100 ? { tasks } : {}) };
+}
+
+module.exports = { buildProgress };

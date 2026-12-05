@@ -1977,7 +1977,9 @@
               el('span', 'progress-task-status', labels[task.status]));
             list.appendChild(row);
           }
-          box.appendChild(list);
+          const note = el('p', 'progress-task-note', 'In progress includes tasks awaiting review or checks.');
+          note.hidden = !open;
+          box.append(list, note);
         }
         break;
       }

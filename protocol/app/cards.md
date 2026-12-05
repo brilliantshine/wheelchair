@@ -108,6 +108,10 @@ The thread UI shows an expandable task dropdown on build progress cards (both pi
 in the thread) when `tasks` is present. Cards without `tasks`, and `review` and `verify`
 cards render without a dropdown.
 
+While a planned build is implementing, a sub-lead commit of PLAN.md publishes the
+card from its Implementation Tasks table. The summary counts and expanded rows come
+from the same snapshot. An `in_progress` task can be awaiting review or required checks.
+
 `done` and `total` are forbidden for `review` and `verify`; `found` and `fixed` are
 forbidden with `checking` and verify `clean`. Review `clean` carries both counts or neither.
 
