@@ -161,7 +161,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky — Accept and persist completion evidence, attribute historical merges and derive assistant updates | Completion helper, status, Done card/gate, assistant notice derivation and corresponding Node tests and public filters | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-4 | Done gate, status and assistant tests | done |
-| T2 | tricky — Poll current and earlier completions and preserve PR-level callbacks | Merge sweep module and merged/multi-repo/package Node tests, except auto-merge integration fixtures | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-7 | Sweep, package, handoff, CI and name-guard tests | in_progress |
+| T2 | tricky — Poll current and earlier completions and preserve PR-level callbacks | Merge sweep module and merged/multi-repo/package Node tests, except auto-merge integration fixtures | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-8 | Sweep, package, handoff, CI and name-guard tests | in_progress |
 | T3 | Show newer work in chat and Threads, and document merge behavior | Chat pins, Threads view/row, router and guide/protocol updates, chat/list tests and package browser spec | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-5 | Chat, Threads list, protocol and package browser tests | done |
 
 | T4 | tricky — Use current completion evidence in auto-merge | Auto-merge module and tests, including its integration fixtures in the multi-repo suite after T2 | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-6 | Auto-merge tests | done |
@@ -184,3 +184,5 @@ flowchart TD
 - 2026-12-05 — Choice: T1, historical attribution: Use persisted card order for equal-time events. Status tests use GitHub fixture URLs.
 - 2026-12-05 — Choice: T1, notices: Derive an earlier merge before the replacement Done notice from the same state write.
 - 2026-12-05 — T1 accepted (band: self): Re-ran 55 targeted tests after checking exact observation persistence, ambiguous dated and undated history, and head conflicts with other observations missing. Cross-task sweep and multi-repo acceptance remain covered by T2.
+- 2026-12-05 — T2 returned a partial build with passing original suites and identified missing scenario coverage. Kept its branch, restarted at High effort with a narrower brief for legacy/source checks, and assigned remaining multi-repo cases to integration.
+- 2026-12-05 — Integration uses canonical status for the stage named in assistant updates, a shared list of private completion fields, and real persisted matching evidence in the package browser fixture.
