@@ -10,7 +10,7 @@ async function dispatch(hub, input) {
   const assistant = (await hub.allThreads()).find((thread) => thread.assistant);
   const lead = assistant?.sessions.filter((s) => s.role === 'lead' && s.live).at(-1);
   if (!lead || lead.name !== input.calling_session) throw appError(403, 'only the personal assistant may do that');
-  return run(hub, input, { allowSettings: true, source: assistant, target: async (id) => {
+  return run(hub, input, { allowSettings: true, filterImported: true, source: assistant, target: async (id) => {
     if (id === assistant.id) throw appError(403, 'the assistant thread cannot be a target');
     const target = (await hub.allThreads()).find((thread) => thread.id === id);
     if (target?.project_lead) throw appError(403, "that's a project lead; talk to it directly");
@@ -81,7 +81,13 @@ async function run(hub, input, policy) {
     const queued = policy.clean ? Object.values((await cleanVal(leadQueues)) || {}).flatMap((q) => Array.isArray(q) ? q.map((e) => e?.text).filter((t) => t !== undefined) : []) : Object.values(leadQueues).flatMap((q) => q.map((e) => e.text));
     const chat = await hub.chat(input.thread);
     if (chat?.thread && !policy.include(chat.thread)) throw appError(404, 'thread not found');
-    const relevant = chat.items.filter((item) => ['human', 'assistant', 'context'].includes(item.type));
+    const cutoff = policy.filterImported ? Date.parse((chat?.thread || entry.snapshot)?.imported?.at) : NaN;
+    const relevant = chat.items.filter((item) => {
+      if (!['human', 'assistant', 'context'].includes(item.type)) return false;
+      if (!Number.isFinite(cutoff)) return true;
+      const when = Date.parse(item.at);
+      return !Number.isFinite(when) || when >= cutoff;
+    });
     let recent;
     if (policy.cleanChat) {
       recent = [];
