@@ -1,0 +1,78 @@
+---
+slug: internal-subagents
+date: 2026-12-05
+implemented-by: "GPT Standard gpt-6.1-terra and GPT sub-lead gpt-6.2-sol, with partial Claude Standard claude-sonnet-5-5 work carried into the hub and UI"
+verified-by: []
+---
+
+# Completion Report — Internal subagents on Agents
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at | Validated by |
+| --- | --- | --- | --- |
+| S1. Claude native lifecycle | This run | `connectors/claude/machine.js:75`, `connectors/claude/machine.js:107`, `machine/service.js:2123` | Actual authenticated hook bridge replay from the Claude configuration in `machine/test/internal-agents.test.js`, using synthetic evidence. |
+| S1. Codex bound child rollouts | This run | `connectors/codex/machine.js:105` | Sanitized named metadata and lifecycle fixtures, machine poll replay with overlapping children, sibling isolation, late completion, restart and symlink tests. |
+| S1. Kimi bound compatible sibling wires | This run | `connectors/kimi/machine.js:108`, `connectors/kimi/machine.js:121` | Sanitized turn-zero fixture and actual Kimi main-wire binding inside the machine test, with peer and anchor cases. |
+| S1. Bounded discovery and polling | This run | `machine/lib/internal-agent-files.js:29`, `machine/lib/internal-agent-files.js:81`, `machine/lib/internal-agent-files.js:166`, `machine/service.js:1398` | Machine tests for bounded chunks, partial rows, persisted cursors and parent turn independence. Connector contract and name guard. |
+| S2. Durable hub lifecycle, source ordering and tracking loss | This run | `machine/service.js:1417`, `machine/service.js:2182`, `viewer/app/sessions.js:797`, `viewer/app/sessions.js:1159`, `viewer/app/internal-agents.js:56` | Hub tests for authenticated concurrent deliveries, repeats, time order, late terminal evidence, and recovered versus unavailable machine listings. |
+| S2. Retention, ownership and API privacy | This run | `viewer/app/internal-agents.js:43`, `viewer/app/internal-agents.js:47`, `viewer/app/internal-agents.js:141`, `viewer/app/sessions.js:222`, `machine/service.js:152` | Focused hub caps, ownership and stripping checks, and the machine public session listing check. |
+| S3. Internal tiles, selection, details and count behavior | This run | `viewer/app/agents.js:106`, `viewer/pages/agents.js:59`, `viewer/pages/agents.js:70`, `viewer/pages/agents.js:86`, `viewer/pages/agents.js:186`, `viewer/pages/agents.js:202`, `viewer/pages/agents.js:216` | Chromium and Firefox Agents tests exercise selection across refresh, the three labels, counts, finished toggles, named managed decks and terminal actions. |
+| S3. Guide and API docs | This run | `docs/guide/agents-and-models.md:35`, `docs/guide/README.md:56`, `machine/API.md:127`, `viewer/app/API.md:197` | Read against the implemented projections and providers. Remapped existing guide source-line citations after integrating the feature. |
+| Desktop mockup, 1280 × 800 | This run | `artifacts/mockup-agents-desktop-v2.html` | Captured a working Internal selected with Fit and all three public states on screen. |
+| Phone mockup, 390 × 844 | This run | `artifacts/mockup-agents-phone-v2.html` | Captured the Agents list with all three states at the scroll position shown in the mockup. |
+
+## Deviations from plan
+
+The captures use one fixture lead with two live managed sessions. The mockups show an additional sidebar lead on desktop and a combined managed navigation count of four. The phone list retains the existing Leads back control above the captured scroll position. The tile order, state treatments and detail content match the approved states.
+
+## Routers
+
+The machine router now names the bounded child log reader. The viewer router names the private lifecycle module and its opaque projection. The connector router documents both optional entry points.
+
+## Validation evidence
+
+### Provider evidence
+
+- Claude Code documents `SubagentStart` and `SubagentStop` with `agent_id` and `agent_type`. The fixture exercises the installed hook configuration and machine bridge with synthetic IDs. [Claude Code hook input](https://code.claude.com/docs/en/hooks#subagentstart)
+- Codex CLI reported `0.172.0`. Structural inspection of 17 local child rollouts in Wheelchair account homes found a first `session_meta` record with `source.subagent.thread_spawn`, `parent_thread_id`, `agent_nickname`, `agent_role`, `agent_path` and `depth`. All 17 had child `task_started` and `task_complete` records with string `turn_id` and an outer timestamp among their first 1,000 lines. Abort behavior is covered by synthetic replay and the release's policy. [Codex 0.172.0 rollout policy](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/rollout/src/policy.rs)
+- Kimi Code reported `2.9.0`. Five local non-main wire logs with main siblings had protocol and minimum protocol `1.5`. Each child prompt and end matched its directory's `agentId` and carried integer `turnId` 0 and millisecond `time`. All five observed ends carried `reason: completed`. The prompt's `origin.name: subagent` identifies the trigger. The fixture substitutes identities and times and omits prompt and result fields. [Kimi session storage](https://github.com/MoonshotAI/kimi-code/blob/main/docs/en/guides/sessions.md#session-storage)
+
+### Targeted checks
+
+`node --test machine/test/steps.test.js machine/test/codex-steps.test.js machine/test/kimi-turns.test.js machine/test/steps-turn-end.test.js machine/test/service.test.js machine/test/internal-agent-sources.test.js machine/test/internal-agents.test.js machine/test/connectors-contract.test.js machine/test/name-guard.test.js`
+
+```text
+# tests 201
+# pass 201
+# fail 0
+```
+
+`node --test viewer/test/app-agents.test.js viewer/test/app-kimi-hub.test.js viewer/test/app-internal-agents.test.js`
+
+```text
+# tests 29
+# pass 29
+# fail 0
+```
+
+`npm --prefix viewer run test:browser -- app-agents-decks.spec.js --grep 'internal agents'`
+
+```text
+16 passed (32.7s)
+```
+
+`npm --prefix viewer run test:browser -- app-views.spec.js app-agents-decks.spec.js`
+
+```text
+34 skipped
+208 passed (5.2m)
+```
+
+`node connectors/export.js --check` and `git diff --check` exited 0.
+
+## Known gaps / residual risks
+
+The local Codex and Kimi evidence was inspected structurally, with payload text and identities excluded from captures and fixtures. Claude coverage was checked through its hook schema and authenticated fixture replay.
+
+## Remediation rounds
