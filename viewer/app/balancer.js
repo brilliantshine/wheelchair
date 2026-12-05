@@ -137,10 +137,14 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   const resets = settings.accounts.filter((a) => relevant.includes(a.provider) && !a.paused && machines[machineName]?.accounts?.[a.id]).flatMap((a) => {
     const reading = usage.effective(readings[a.id], now);
     const blockers = [];
-    if (Date.parse(reading?.limited_until) > now) blockers.push(Date.parse(reading.limited_until));
+    const hardLimit = Date.parse(reading?.limited_until);
+    if (hardLimit > now) blockers.push(hardLimit);
     for (const key of ['five_hour', 'week']) if (reading?.[key] && reading[key].used >= 100 - settings.leave) {
       const reset = Date.parse(reading[key].resets_at);
-      if (!(reset > now)) return [];
+      if (!(reset > now)) {
+        if (hardLimit > now) continue;
+        return [];
+      }
       blockers.push(reset);
     }
     return blockers.length ? [new Date(Math.max(...blockers)).toISOString()] : [];

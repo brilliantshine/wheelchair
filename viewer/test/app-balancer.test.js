@@ -671,8 +671,11 @@ test('weekly probe values and holds reach both placement paths', async (t) => {
     const hub = await fixture({}, ['default-gpt']);
     await usage.record(hub, { account: 'default-gpt', at: at(Date.now() - 600000), five_hour: { used: 5, resets_at: null } });
     const limit = at(Date.now() + 3 * H);
-    await usage.recordProbe(hub, { account: 'default-gpt', at: at(Date.now() - 1000), limited_until: limit }, { publishCurrent: false });
+    await usage.recordProbe(hub, { account: 'default-gpt', at: at(Date.now() - 1000), limited_until: limit, week: { used: 92, resets_at: null } }, { publishCurrent: false });
     assert.equal((await choose(hub, { machine: 'hub' }, 'worker', 'top', { provider: 'gpt' })).wait.until, limit);
+    const configured = await settings.load(hub);
+    const ranked = usage.rank(configured.accounts.filter((a) => a.provider === 'gpt'), await usage.placementReadings(hub), await usage.machineAccounts(hub), configured, 'hub');
+    assert.match(ranked.find((a) => a.id === 'default-gpt').reason, /^skipped: limit until /);
     await usage.record(hub, { account: 'default-gpt', at: at(Date.now() + 1000), five_hour: { used: 5, resets_at: null }, limited_until: at(Date.now() + H) }, { limitOnly: true });
     assert.equal((await choose(hub, { machine: 'hub' }, 'worker', 'top', { provider: 'gpt' })).wait.until, limit);
     assert.equal((await usage.readings(hub))['default-gpt'].limited_until, at(Date.parse((await usage.readings(hub))['default-gpt'].limited_until)));
