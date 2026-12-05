@@ -25,3 +25,4 @@ GAP: S4 — `mockup-popup-desktop` shows a 50 px Usage page composer behind the 
 | R5 | `wc-7943d8c37ef7-worker-18`, Standard GPT-6.1 Terra | Three approved mockup artifacts | tricky |
 
 - R4 accepted (band: self). Only the receiving thread's pending chat includes the project-lead card entries. Its message count and user-only actions continue to use user entries. The 69 browser tests passed, and the original isolated machine-route reproduction showed the card source, correct attribution, and queued press bubble. The altered Send now source line was checked against the guide citation.
+- R5 accepted (band: self, three approved artifact endpoints reviewed). Moving each inner send row 8 px matches the app at both sizes. The desktop pop-up's background composer box is 122 px high, with the divider within one pixel of the app. The isolated measurements were independently reproduced and the S4 browser rerun passed 259 tests with 2 skipped.
