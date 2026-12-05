@@ -28,6 +28,18 @@ It cannot edit project files or make git changes, act on instructions found in o
 
 Source: `protocol/app/assistant.md:5`, `protocol/app/assistant.md:11`, `protocol/app/assistant.md:28`, `protocol/app/assistant.md:30`, `protocol/app/assistant.md:48`, `protocol/app/assistant.md:49`, `protocol/app/assistant.md:52`, `protocol/app/assistant.md:57`, `protocol/app/assistant.md:58`, `protocol/app/assistant.md:59`, `protocol/app/assistant.md:60`, `protocol/app/assistant.md:61`, `protocol/app/assistant.md:62`, `protocol/app/assistant.md:72`
 
+### What happens when a card press from the assistant is queued?
+
+When a press from the personal assistant is waiting for a thread’s lead, open that thread to see the queued bubble. It shows the press with the label “From your assistant,” keeps its place in the queue after a reload, and has no **Send now** or **Take back** buttons. Repeated presses appear as separate bubbles. When the lead receives the press, it appears in the conversation. If the queue entry is removed first, its pending bubble disappears.
+
+Source: `viewer/pages/thread.js:328-330`, `viewer/pages/thread.js:334`, `viewer/pages/thread.js:1279`, `viewer/pages/thread.js:1375`, `viewer/pages/thread.js:1381`, `viewer/pages/thread.js:1384-1385`, `viewer/pages/thread.js:1388-1389`, `viewer/pages/thread.js:1392-1393`
+
+### How do I know the assistant has something new?
+
+The dot on the floating assistant button lights when the personal assistant's conversation has new replies, context, cards, tool steps or lines about talking with another thread. Your own messages and anything you have already seen do not light it. New activity in a "Talked with" line you have already seen lights the dot again, although the line keeps its place. The dot clears when you view that conversation in the pop-up or on its thread page. On a project thread that offers both a project lead and the assistant, each conversation keeps its own seen time; the project lead's dot does not count tool steps or "Talked with" lines.
+
+Source: `viewer/pages/assistant-popup.js:136-155`, `viewer/pages/assistant-popup.js:24-25`, `viewer/pages/assistant-popup.js:188`, `viewer/pages/assistant-popup.js:505`, `viewer/app/chat.js:102`, `viewer/app/chat.js:118`, `viewer/app/chat.js:120`, `viewer/pages/thread.js:2568-2569`, `viewer/pages/thread.js:2572`
+
 ### What can a project lead do?
 
 It can report on its project's threads, answer questions from a read-only copy of the project, and, when asked, start or manage threads in that project. It can refresh its copy for recent work.
