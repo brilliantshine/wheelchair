@@ -41,10 +41,34 @@ test('Kimi authentication requires regular credential files', () => {
   assert.deepEqual(kimi.loginStatus(untrusted), { logged_in: false, authenticated: true, problem: "Kimi Code's config.toml has multi-line strings wheelchair can't read" });
 });
 test('Kimi prompts and role message', () => {
-  assert.deepEqual(kimi.answerPrompts({}, 'Trust this folder?\n❯ Trust and continue'), { step: 'trust', keys: ['Enter'] });
-  assert.deepEqual(kimi.answerPrompts({}, 'Trust this folder?\n❯ Exit'), { step: 'trust-select', keys: ['Up'] });
+  const folderPrompt = 'Trust this folder?\n\n  ❯ Trust and continue\n    Exit';
+  assert.deepEqual(kimi.answerPrompts({}, folderPrompt), { step: 'trust', keys: ['Enter'] });
+  assert.deepEqual(kimi.answerPrompts({}, 'Trust this folder?\n  Trust and continue\n❯ Exit'), { step: 'trust-select', keys: ['Up'] });
   assert.match(kimi.firstMessage({ role: 'worker' }, '/prompt', 'wc-name'), /Session: wc-name/);
   assert.deepEqual(kimi.parseLogin('Opening browser for Kimi device login: https://kimi.ai/device\npaste the URL above and enter code: ABCD'), { url: 'https://kimi.ai/device', code: 'ABCD', wantsCode: false });
+});
+test('Kimi recognizes and answers the project trust dialog at startup', () => {
+  const projectPrompt = [
+    '  Trust this project?',
+    '  ↑↓ navigate · Enter select · Esc exit',
+    '',
+    '  /projects/wheelchair',
+    '',
+    '  Load project instructions',
+    '    Check: /worktrees/wheelchair/wc/example/AGENTS.md',
+    '',
+    '  Trust is remembered for this project, including future project config changes.',
+    '  Tool approvals follow your permission settings.',
+    '',
+    '   › Trust and continue',
+    '     Exit',
+  ].join('\n');
+  assert.equal(kimi.recognizePane(projectPrompt), true);
+  assert.deepEqual(kimi.answerPrompts({}, projectPrompt), { step: 'trust', keys: ['Enter'] });
+  assert.deepEqual(kimi.answerPrompts({}, projectPrompt.replace('› Trust and continue\n     Exit', '  Trust and continue\n   › Exit')), { step: 'trust-select', keys: ['Up'] });
+  assert.equal(kimi.readyText({}, `│ >\ncontext: 0%\n${projectPrompt}`), false);
+  assert.equal(kimi.answerPrompts({}, 'Run this command?\n› Approve once\n  Exit'), null);
+  assert.equal(kimi.answerPrompts({}, 'Trust this project?\n› Trust and continue'), null);
 });
 test('Kimi login results persist and require successful exit', () => {
   const dir = fixture(); const machine = Object.create(MachineService.prototype); machine.logins = { team: { cli: 'kimi', dir } };
