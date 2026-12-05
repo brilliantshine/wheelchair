@@ -2464,6 +2464,7 @@
   function waitingLine() {
     const lead = leads().filter((s) => s.live || s.status === 'waiting').pop();
     if (!lead) return '';
+    if (lead.status === 'waiting' && lead.waiting_for_sign_in) return 'Waiting for sign-in';
     if (lead.status === 'waiting' && lead.waiting_until) {
       if (lead.waiting_reason && lead.waiting_reason.endsWith(' is left out in Settings')) return lead.waiting_reason + '. Turn it back on under Settings → AI providers.';
       if (lead.waiting_reason && lead.waiting_reason.endsWith('in Settings → Models')) return lead.waiting_reason + '.';
@@ -2483,7 +2484,7 @@
       const res = await fetch(API + '/settings');
       if (!res.ok) return;
       const out = await res.json();
-      accountNames = Object.fromEntries((out.accounts || []).map((a) => [a.id, a.name]));
+      accountNames = Object.fromEntries((out.accounts || []).map((a) => [a.id, a.display_name || a.name]));
       sigs.wait = null; render();
     } catch (e) { accountNames = {}; }
   }

@@ -1154,6 +1154,55 @@ test.describe('working indicator', () => {
   });
 });
 
+test.describe('sign-in waiting line', () => {
+  test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
+  test('shows Waiting for sign-in while waiting_for_sign_in is true and restores refill line when cleared', async ({ page }, testInfo) => {
+    const made = await ctx.make({ cli: 'gpt' });
+    const refillAt = new Date(Date.now() + 3600_000).toISOString();
+    await ctx.patch(made.id, (t) => {
+      t.sessions = [{
+        name: 'wc-wait-lead',
+        role: 'lead',
+        live: true,
+        status: 'waiting',
+        provider: 'gpt',
+        waiting_provider: 'gpt',
+        waiting_until: refillAt,
+        created_at: new Date().toISOString(),
+      }];
+    });
+
+    let waitingForSignIn = true;
+    await page.route(`**/api/threads/${made.id}/chat*`, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      if (body.thread && Array.isArray(body.thread.sessions)) {
+        for (const s of body.thread.sessions) {
+          if (s.role === 'lead' && s.status === 'waiting') s.waiting_for_sign_in = waitingForSignIn;
+        }
+      }
+      await route.fulfill({ response, json: body });
+    });
+
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const waitEl = page.locator('#lead-wait');
+    await expect(waitEl).toBeVisible();
+    await expect(waitEl).toHaveText('Waiting for sign-in');
+    await page.screenshot({ path: testInfo.outputPath('thread-waiting-for-sign-in.png') });
+
+    waitingForSignIn = false;
+    await expect(waitEl).toContainText('Waiting for GPT to refill, about ', { timeout: 10000 });
+
+    await ctx.patch(made.id, (t) => {
+      t.sessions[0].status = 'running';
+      delete t.sessions[0].waiting_until;
+    });
+    await expect(waitEl).toBeHidden({ timeout: 10000 });
+  });
+});
+
 test.describe('threads sidebar controls', () => {
   test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));

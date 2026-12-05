@@ -2274,6 +2274,12 @@
     if (live) return live.accounts;
     return (data.accounts || []).filter((a) => a.provider === provider).map((a) => ({ ...a, machines: {}, reading: null, live_sessions: 0 }));
   };
+  function accountDisplayName(account, list) {
+    if (!account) return '';
+    const rows = Array.isArray(list) ? list : accountRows(account.provider);
+    const duplicate = rows.some((other) => other && other.provider === account.provider && other.name === account.name && other.id !== account.id);
+    return duplicate && account.id ? `${account.name} (${account.id})` : account.name;
+  }
   const machineNames = () => {
     const names = new Set();
     for (const p of Object.values((usage && usage.providers) || {})) for (const a of p.accounts) for (const m of Object.keys(a.machines || {})) names.add(m);
@@ -2319,8 +2325,9 @@
     const pasteWrap = h('div', { class: 'paste', hidden: true }, pasteLabel, paste, keyInput, send);
     const termLink = h('a', { class: 'small-link', href: terminal, target: '_blank', rel: 'noopener', text: 'Open terminal' });
     const closeBtn = h('button', { type: 'button', class: 'small', text: 'Close', onclick: closeSignin });
+    const displayName = accountDisplayName(account);
     const root = h('section', { class: 'box signin-card', 'aria-label': 'Sign in', 'data-account': account.id },
-      h('div', { class: 'head-line' }, h('h2', { text: `Sign in ${account.name} on ${machine}` }), closeBtn),
+      h('div', { class: 'head-line' }, h('h2', { text: `Sign in ${displayName} on ${machine}` }), closeBtn),
       status, actions, codeBox, pasteWrap, h('div', { class: 'actions' }, termLink));
     const card = { account: account.id, provider: account.provider, machine, atCards: Boolean(atCards), el: root, waiting: true, started: Date.now(), poll: null, close: null, hadUrl: false, firstUrl: null };
     signCard = card;
@@ -2439,8 +2446,9 @@
     return a.plan !== 'unknown' && chosen.includes(r) ? '' : ` · reported: ${reported}`;
   }
 
-  function accountCard(a) {
+  function accountCard(a, list) {
     const isDefault = a.id === `default-${a.provider}`;
+    const displayName = accountDisplayName(a, list);
     const card = h('div', { class: 'acct', 'data-account': a.id });
     const key = (action) => `account:${a.id}:${action}`;
     const machines = Object.entries(a.machines || {});
@@ -2448,14 +2456,14 @@
     const stateName = (st) => (st && typeof st === 'object' ? st.state : st);
     card.append(
       h('div', { class: 'acct-head' },
-        h('strong', { class: 'acct-name', text: a.name }),
+        h('strong', { class: 'acct-name', text: displayName }),
         h('span', { class: 'v-badge', text: `${planLabel(a.provider, a.plan)}${reportedPlan(a)} · weight ${a.weight}` }),
         a.paused && h('span', { class: 'v-badge', text: 'paused' }),
         h('span', { class: 'in-use' + (a.live_sessions ? ' on' : ''), text: a.live_sessions ? `in use · ${a.live_sessions} ${a.live_sessions === 1 ? 'agent' : 'agents'}` : 'idle' })),
       machines.length && h('ul', { class: 'machines' }, machines.map(([m, st]) => h('li', { 'data-machine': m, 'data-state': stateName(st) },
         h('span', { class: 'mname', text: m }), h('span', { class: 'mstate ' + stateName(st), text: st && st.state === 'problem' ? st.text : (states[stateName(st)] || stateName(st)) }),
         st && st.warning && h('span', { class: 'mstate note', text: st.warning }),
-        stateName(st) !== 'signed_in' && h('button', { type: 'button', class: 'small', text: 'Sign in', 'aria-label': `Sign in ${a.name} on ${m}`, 'data-focus': key('signin:' + m), onclick: () => openSignin(a, m) })))),
+        stateName(st) !== 'signed_in' && h('button', { type: 'button', class: 'small', text: 'Sign in', 'aria-label': `Sign in ${displayName} on ${m}`, 'data-focus': key('signin:' + m), onclick: () => openSignin(a, m) })))),
       h('p', { class: 'hint acct-usage', text: usageLine(a.reading) }));
 
     const edit = editing && editing.id === a.id ? editing.kind : null;
@@ -2476,7 +2484,7 @@
         h('button', { type: 'button', class: 'small', text: 'Cancel', 'data-focus': key('cancel'), onclick: () => { editing = null; paint('accounts'); } })),
       h('span', { class: 'hint', text: 'Weight is how big this account is next to the others. Leave it blank to use the plan\'s.' }));
     } else if (edit === 'remove') {
-      card.append(h('div', { class: 'actions' }, h('span', { text: isDefault ? `Remove the default login? Agents stop using this machine's own ${PROVIDER_NAME[a.provider]} login.` : `Remove ${a.name}?` }),
+      card.append(h('div', { class: 'actions' }, h('span', { text: isDefault ? `Remove the default login? Agents stop using this machine's own ${PROVIDER_NAME[a.provider]} login.` : `Remove ${displayName}?` }),
         h('button', { type: 'button', class: 'danger small', text: 'Remove', 'data-focus': key('confirm-remove'), onclick: () => mutate(card, () => api('/settings/accounts/' + encodeURIComponent(a.id), { method: 'DELETE' })) }),
         h('button', { type: 'button', class: 'small', text: 'Keep', 'data-focus': key('keep'), onclick: () => { editing = null; paint('accounts'); } })));
     } else {
@@ -2488,7 +2496,7 @@
     }
     if (justAdded === a.id) {
       card.append(h('div', { class: 'actions just-added' }, h('span', { text: 'Added. Sign in on:' }),
-        machineNames().map((m) => h('button', { type: 'button', class: 'primary small', text: m, 'aria-label': `Sign in ${a.name} on ${m}`, 'data-focus': key('added:' + m), onclick: () => openSignin(a, m) }))));
+        machineNames().map((m) => h('button', { type: 'button', class: 'primary small', text: m, 'aria-label': `Sign in ${displayName} on ${m}`, 'data-focus': key('added:' + m), onclick: () => openSignin(a, m) }))));
     }
     return card;
   }
@@ -2581,7 +2589,10 @@
         h('h3', { text: label }),
         toolOf(provider).settings.accountPolicy && h('p', { class: 'hint', text: toolOf(provider).settings.accountPolicy }),
         h('div', { class: 'prov-signin' }, signCard && signCard.atCards && signCard.provider === provider ? signCard.el : null),
-        accountRows(provider).filter((a) => !toolOf(provider).singleAccount || a.id === `default-${provider}`).map(accountCard),
+        (() => {
+          const rows = accountRows(provider).filter((a) => !toolOf(provider).singleAccount || a.id === `default-${provider}`);
+          return rows.map((a) => accountCard(a, rows));
+        })(),
         !(data.accounts || []).some((a) => a.id === `default-${provider}`) && restoreDefault(provider),
         canAdd.has(provider) && (adding && adding.provider === provider ? addForm(offered) : addButton(provider)))));
   }
@@ -2701,7 +2712,7 @@
           ' ' + pct(n));
       };
       return h('tr', { class: a.next ? 'next' : '', 'data-account': a.id },
-        h('th', { scope: 'row', 'data-label': 'Account' }, a.name, a.next && h('span', { class: 'v-badge ok', text: 'next' })),
+        h('th', { scope: 'row', 'data-label': 'Account' }, accountDisplayName(a, f.accounts), a.next && h('span', { class: 'v-badge ok', text: 'next' })),
         used('5-hour used', r.five_hour, '5-hour'),
         cell('5-hour resets', r.five_hour && r.five_hour.resets_at && !gone(r.five_hour) ? when(r.five_hour.resets_at) : '–'),
         used('Week used', r.week, 'week'),
