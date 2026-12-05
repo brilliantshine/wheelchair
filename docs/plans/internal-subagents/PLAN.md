@@ -1,0 +1,66 @@
+---
+slug: internal-subagents
+status: planning
+created: 2026-12-05
+---
+
+# Internal subagents on Agents
+
+**Idea:** [IDEA.md](IDEA.md)
+
+## Open Questions
+
+### Agree the mockups
+
+- **Context** — The Agents tree needs to show internal subagents beneath the session that started them.
+- **Options** — Agree to the desktop and phone drafts after seeing them, or revise the drafts.
+- **Recommendation** — Reuse the existing tree and make a child’s status and lack of a terminal clear at a glance.
+
+## Watch List
+
+| # | Noticed | What needs looking into | Raised to user? | Outcome |
+|---|---------|-------------------------|-----------------|---------|
+| 1 | Claude documents [subagent start and stop hooks](https://code.claude.com/docs/en/hooks#subagentstart) with a shared agent ID | Confirm usable start/stop evidence and how resumption, interruptions and hook delivery affect the display | Yes | Open |
+| 2 | Codex 0.172.0 persists [some legacy activity events](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/rollout/src/policy.rs#L1036-L1061) and exposes [agent identity on spawn](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/tools/handlers/multi_agents/spawn.rs#L1102-L1166) plus [per-agent status in wait results](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/tools/handlers/multi_agents/wait.rs#L1389-L1416) | Identify which evidence the version running here actually saves, and when it supports a trustworthy status | Yes | Open |
+| 3 | Existing connector coverage differs | Establish whether any other installed provider already reports dependable child identity and status | No | Open |
+
+## Decision Log
+
+| # | Decision | Rationale | Source |
+|---|----------|-----------|--------|
+| 1 | Use Thorough planning | Collin selected Thorough. | user |
+| 2 | Confirmed IDEA.md | Collin agreed to show terminal-less internal subagents in the Agents tree with status where available. | user |
+
+## Spec
+
+### Behavior
+
+Show internal subagents under the Wheelchair session where they were observed. The screen needs to distinguish a subagent’s own lifecycle from the parent’s request to create it. Missing evidence must leave the child’s current status uncertain.
+
+### Mockups
+
+Pending agreement.
+
+## Accepted Risks
+
+| Risk | Why accepted | Round |
+|------|--------------|-------|
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+
+## Review Rounds
+
+## Prior Work
+
+| Spec item | State | Evidence (file:line) | Confidence |
+|-----------|-------|----------------------|------------|
+
+## Implementation Tasks
+
+| # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
+|---|-----------|--------------------|------|-----------|------------|
+
+## Log
