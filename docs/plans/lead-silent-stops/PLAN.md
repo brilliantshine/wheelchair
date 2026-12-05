@@ -269,7 +269,7 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 
 ### Round 10 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent and mechanics (GPT, gpt-6.2-sol). Cross-family: no. Both requests landed on GPT.
 
 **Changed since Round 9:** Limit the feature to normal user chat sent to an idle, already-linked Claude or Codex lead. Remove recovery for startup, Send now, terminal input, and reports. Keep the exclusion guard, durable completion and eligible-submit reconciliation needed for the smaller scope.
 
