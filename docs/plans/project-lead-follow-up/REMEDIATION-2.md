@@ -23,3 +23,5 @@ GAP: S4 — `mockup-popup-desktop` shows a 50 px Usage page composer behind the 
 |---|---|---|---|
 | R4 | `wc-7943d8c37ef7-worker-17`, Standard GPT-6.1 Terra | Thread chat rendering, faithful browser regression, and shifted guide references | tricky |
 | R5 | `wc-7943d8c37ef7-worker-18`, Standard GPT-6.1 Terra | Three approved mockup artifacts | tricky |
+
+- R4 accepted (band: self). Only the receiving thread's pending chat includes the project-lead card entries. Its message count and user-only actions continue to use user entries. The 69 browser tests passed, and the original isolated machine-route reproduction showed the card source, correct attribution, and queued press bubble. The altered Send now source line was checked against the guide citation.
