@@ -10,7 +10,9 @@ created: 2026-12-04
 
 ## Open Questions
 
-None.
+### Should newer weekly checks also govern account selection?
+
+The draft uses the freshest reported weekly number for both the account's displayed usage and the leave threshold. A narrower change would use the check for the provider's weekly forecast and reserve while keeping account selection on the existing account reading. With conflicting values, the narrower option must identify which number was used for selection.
 
 ## Watch List
 
