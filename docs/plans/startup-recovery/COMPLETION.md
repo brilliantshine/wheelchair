@@ -120,7 +120,7 @@ The comparison tree `fa073ec815d6dca839bf80b7d9cdac625a4e2d44` reproduced the ph
 
 ## Known gaps / residual risks
 
-Kimi config-dependent evidence is unknown where Python tomllib is unavailable. The existing scheduler fields and machine slot evidence still apply. The one-second validation timeout applies per configuration, so duration can accumulate across many Kimi accounts. A synthetic persisted OpenRouter limit can leave incorrect sign-in guidance. The plan records this accepted risk.
+For Kimi, confirmed absence of a named slot is the sign-out evidence used for guidance. Existing configurations stay unknown for this feature. Legacy scheduler inputs still apply. The plan accepts the rare case of incorrect sign-in guidance when an OpenRouter limit is injected into persisted state.
 
 ## Remediation rounds
 
@@ -165,4 +165,4 @@ GPT gpt-6.2-sol checked `a7524e102b2ce29976d279715fdba7cdb03e71f0`. Earlier regr
 
 ### Attempt 6
 
-GPT gpt-6.2-sol checked `5d9be7ac45aee5dddf296d9a6fdcdb6de374219d`. All earlier regression cases passed. Kimi still reported confirmed sign-out for an OAuth record with missing storage and a managed OAuth provider whose selected model supplied its own key. The upstream schema and credential precedence support both findings. The lead received the surviving gap for decision after T14 and T16. Full-suite verification is pending.
+GPT gpt-6.2-sol checked `5d9be7ac45aee5dddf296d9a6fdcdb6de374219d`. All earlier regression cases passed. Kimi still reported confirmed sign-out for an OAuth record with missing storage and a managed OAuth provider whose selected model supplied its own key. The upstream schema and credential precedence support both findings. After T14 and T16, Collin chose to limit Kimi sign-out evidence to confirmed absence of the named slot. Decision 22 records that scope.

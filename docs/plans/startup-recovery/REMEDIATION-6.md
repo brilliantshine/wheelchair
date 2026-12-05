@@ -11,3 +11,7 @@ GAP: Spec 1, alternate Kimi credentials — The same sign-in instruction appears
 The Kimi credential-evidence gap survived two corrective attempts, T14 and T16. The documented provider configuration passed, as did the earlier malformed-input and unsupported-storage tests. The upstream schema requires OAuth storage explicitly, and its effective credential resolution also accounts for the model's credential. The lead needs a scope decision for the evidence design before another fix attempt.
 
 Spec selection and switching passed 131 tests, machine and connectors passed 208, hub lifecycle passed 336, and the pop-up fixture passed in Chromium and Firefox. The Settings and Threads browser suites passed 469 tests with two skipped. Their one Chromium phone S4 failure reproduced with the same assertion at the comparison commit. The full suite awaits a passing independent verdict.
+
+## Scope decision
+
+Collin chose “Use confirmed absence only.” Decision 22 limits Kimi sign-out evidence to inventory that confirms the configured managed named slot is missing. An existing setup with missing OAuth storage or a model API key stays unknown for the sign-in diagnosis. T18 covers both reproductions and an eligible confirmed missing slot while preserving the legacy scheduler.
