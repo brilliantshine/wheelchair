@@ -1,6 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 const internal = require('../app/internal-agents.js');
 const { publicSession, event, pollDead } = require('../app/sessions.js');
 const { buildAgents } = require('../app/agents.js');
@@ -161,4 +163,33 @@ test('a failed machine listing preserves observation and a recovered live parent
   assert.equal(saves, 1);
   assert.equal(parent.live, true);
   assert.deepEqual(internal.nodes(parent).map(child => child.status), ['unknown', 'finished']);
+});
+
+test('archiving a visible package prunes newly nonworking Internal children before persistence', async t => {
+  const ctx = await app.setup();
+  t.after(() => app.close(ctx));
+  const thread = await app.thread(ctx);
+  const lead = thread.sessions[0].name;
+  const offer = await app.card(ctx, thread.id, lead, { kind: 'offer', summary: 'Package retention', package: true });
+  assert.equal(offer.status, 202);
+  const press = await app.api(ctx, `/threads/${thread.id}/cards/${offer.body.id}/press`, {
+    method: 'POST', body: { action: 'picked', value: 'take it on as a package' },
+  });
+  assert.equal(press.status, 202);
+  const events = Array.from({ length: 30 }, (_, index) => ({
+    child_id: `finished-${index}`, state: 'finished', run_id: 'run', at: at(index),
+  }));
+  events.push({ child_id: 'last-active', state: 'working', run_id: 'run', at: at(40) });
+  for (const payload of events) assert.equal((await app.event(ctx, thread.id, lead, 'internal_agent', { payload })).status, 202);
+  const tree = async () => (await app.api(ctx, '/agents')).body.leads.find(node => node.thread_id === thread.id);
+  const before = await tree();
+  assert.equal(before.session.children.filter(node => node.status === 'working').length, 1);
+  assert.equal(before.session.children.length, 31);
+  assert.equal((await app.api(ctx, `/threads/${thread.id}/archive`, { method: 'POST' })).status, 200);
+  const after = await tree();
+  assert.equal(after.archived, true);
+  assert.equal(after.session.children.length, 30);
+  assert.equal(after.session.children.filter(node => node.status === 'unknown').length, 1);
+  const stored = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', thread.id + '.json'), 'utf8'));
+  assert.equal(stored.sessions.find(session => session.name === lead).internal_agents.length, 30);
 });

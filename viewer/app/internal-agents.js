@@ -62,7 +62,10 @@ function apply(session, event, { confirmedLoss = false } = {}) {
       if (entry.state !== 'working' || entry.untracked_at || (!confirmedLoss && event.at < entry.at)) continue;
       entry.untracked_at = event.at; changed = true;
     }
-    if (changed) session.internal_agents = trim(session, list);
+    if (changed || (confirmedLoss && session.live === false && list.length > IDLE_LIMIT)) {
+      session.internal_agents = trim(session, list);
+      return true;
+    }
     return changed;
   }
   const entry = list.find(e => e.id === event.child_id);
