@@ -66,6 +66,8 @@ None.
 
 ### Round 1 — 2026-12-05
 
+**Lanes** GPT gpt-6.2-sol (intent), GPT gpt-6.2-sol (mechanics). Cross-family: no.
+
 **Changed since prior round** First round, whole Spec.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
