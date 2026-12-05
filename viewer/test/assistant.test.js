@@ -939,13 +939,19 @@ test('package finish notices cover new finish, stopped, re-finish, disabled inte
   });
   assert.deepEqual((await hub1.thread('coord-non-reconcile'))._assistant_notices, []);
 
-  // (6) Closing replay: assertClosing + package_done adds no duplicate notice
-  await assert.rejects(() => packages.assertClosing(hub1, coord1Refinish, ''), /requires finished_at/);
-  await assert.rejects(() => packages.assertClosing(hub1, coord1Refinish, firstFinishAt), /finish state changed/);
-  await packages.assertClosing(hub1, coord1Refinish, coord1Refinish.package.finished_at);
-  await hub1.updateThread('coord-1', (t) => {
-    t.cards.push({ id: 'close-1', kind: 'package_done', finished_at: t.package.finished_at, at: new Date(now).toISOString(), title: 'Done', shipped: ['A'] });
-  }, { beforeCommit: async (t) => packages.assertClosing(hub1, t, t.package.finished_at) });
+  // (6) Closing replay leaves the existing package notices alone.
+  await hub1.updateThread('coord-1', t => {
+    t.sessions.push({ name: 'wc-coord-1-lead', role: 'lead', live: true });
+  });
+  const closing = {
+    thread_id: 'coord-1', session: 'wc-coord-1-lead', delivery_id: 'close-1',
+    kind: 'package_done', title: 'Done', shipped: ['A'],
+  };
+  await assert.rejects(() => hub1.acceptCard(closing), /finished_at is required/);
+  await assert.rejects(() => hub1.acceptCard({ ...closing, finished_at: firstFinishAt }), /refresh package status/);
+  closing.finished_at = coord1Refinish.package.finished_at;
+  await hub1.acceptCard(closing);
+  assert.equal((await hub1.acceptCard(closing)).duplicate, true);
   assert.equal((await hub1.thread('coord-1'))._assistant_notices.length, 2);
   assert.equal(packages.hasClosing(await hub1.thread('coord-1')), true);
 
