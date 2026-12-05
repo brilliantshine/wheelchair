@@ -339,3 +339,5 @@ Update `docs/guide/assistant-and-project-lead.md` and its entries in `docs/guide
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+- 2026-12-04. Ready check passed. The hub and thread machine answered, the machine version matched, and the configured Codex login and preflight passed. Build awaits Collin's Start building press.
