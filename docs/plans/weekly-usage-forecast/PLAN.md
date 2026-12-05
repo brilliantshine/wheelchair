@@ -10,7 +10,9 @@ created: 2026-12-04
 
 ## Open Questions
 
-None.
+### How sensitive should the early warning be to a return to work?
+
+Keep the advance forecast in either case. The default caps the projected pace using the last three hours of the observed stretch. A more sensitive cap uses one hour. Both require measured increases more than five hours apart before predicting a shortage. The shorter window can warn or hold back agents after a brief return to work, while the longer window needs more sustained recent usage.
 
 ## Watch List
 
