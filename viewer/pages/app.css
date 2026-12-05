@@ -88,7 +88,7 @@ li > .md-code-block { margin: 6px 0; }
   cursor: pointer; user-select: none; }
 .md-code-controls::part(copy):hover { border-color: var(--line-2); color: var(--ink); }
 .md-code-controls::part(copy):focus-visible { outline: 2px solid var(--accent-vis); outline-offset: 1px; }
-.md-code-block > .md-code { margin: 0; padding: 10px 12px; overflow: auto; }
+.md-code-block > .md-code { margin: 0; padding: 10px 12px; overflow: auto; background: var(--term-bg); border-radius: inherit; }
 .md-code-block > .md-code > code { font: 12px var(--mono); background: none; padding: 0; white-space: pre; }
 input, select, textarea { font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 8px; min-height: 38px;
   border: 1px solid var(--line); background: var(--bg); color: var(--ink); max-width: 100%; }
