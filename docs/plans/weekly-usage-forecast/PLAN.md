@@ -10,9 +10,7 @@ created: 2026-12-04
 
 ## Open Questions
 
-### Keep an early warning or act on current usage?
-
-The draft keeps a weekly prediction once actual readings indicate sustained use. The simpler option is to warn and hold back based on current capacity and remove the run-out date. The early warning is the recommended choice because sustained use can put a weekly refill out of reach while current capacity is still above the warning or reserve thresholds.
+None.
 
 ## Watch List
 
@@ -31,6 +29,7 @@ The draft keeps a weekly prediction once actual readings indicate sustained use.
 | 6 | Establish sustained use across the provider's active accounts and retain both ends of each sampling bucket. | Rotating accounts can spread real work, and a bucket can contain both the first reading and a measured increase. | review-round-2 |
 | 7 | Timestamp usage-source hooks when captured and preserve that timestamp when forwarding or replaying. | Replay time does not establish freshness and can make a stale reading look newer than another machine's observation. | review-round-2 |
 | 8 | Compact consecutive equal readings, and keep earlier intervals eligible when another contributing account has a fresh reading. | Preserve the actual bounds on consumption and let evidence survive a handoff between accounts. | review-round-3 |
+| 9 | Keep the early weekly warning and forecast-based reserve. | Collin chose to keep the advance warning when observed use is sustained. | user |
 
 ## Spec
 
@@ -136,6 +135,15 @@ Update affected fixtures to use timestamped weekly history. Cover a five-hour bu
 | Mechanics | minor | Rare path: a legacy spool filename can order a reading too late. | accepted-risk | Recorded above. |
 | Intent | major | Compaction can widen the first increase interval enough to erase the proved gap. | upheld | S1 compacts only consecutive flat readings. |
 | Intent | major | The early account can age out before a later account supplies sustained-use evidence. | upheld | S2 and S4 cover earlier evidence backed by a fresh observation on the later account. |
+
+### Round 4 — 2026-12-05
+
+**Lanes:** Starting.
+
+**Changed since the last round:** Keep the early forecast as confirmed by Collin. Keep the actual bounds of each increase when compacting flat readings and apply freshness across the contributing accounts. Check the resulting behavior when usage rotates between accounts.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
