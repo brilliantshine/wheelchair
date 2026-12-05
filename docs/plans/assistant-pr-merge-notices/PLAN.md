@@ -171,7 +171,7 @@ flowchart TD
 | R4 | Preserve carried remote merge state in Threads rows | Threads row and package browser regression | Standard GPT (gpt-6.1-terra) | wc-b614c16d6c5f-worker-12 | Package and Threads search browser tests | done |
 | R5 | Correct existing progress fixture for newer work | Hub progress fixture | Sub-lead integration | — | Focused hub progress test | done |
 | R6 | Seed matching merge evidence in the Features browser fixture | Shared Features browser fixture | Light GPT (gpt-6-luna) | wc-b614c16d6c5f-worker-13 | Grouped-status test in Chromium and Firefox | done |
-| R7 | Wait for the Windows copy test to observe completed bytes | Windows sync fixture | Light GPT (gpt-6-luna) | wc-b614c16d6c5f-worker-14 | Windows bridge test file | in_progress |
+| R7 | Wait for the Windows copy test to observe completed bytes | Windows sync fixture | Light GPT (gpt-6-luna) | wc-b614c16d6c5f-worker-14 | Windows bridge test file | done |
 
 ## Log
 
@@ -205,3 +205,4 @@ flowchart TD
 - 2026-12-05 — R3 accepted (band: self): Reran both Node files on the worker tip and on the integrated tip with the alias check. All 65 passed.
 - 2026-12-05 — R4 accepted (band: scout): The active stage override now checks item ownership. Reran 12 package browser tests and the original package search in Chromium and Firefox. Screenshot posted. No choices outside the brief.
 - 2026-12-05 — R6 accepted (band: scout): The headed merged fixture records matching observations through the shared recorder. Reran the original Features grouping test in all four Chromium and Firefox viewport variants. No choices outside the brief.
+- 2026-12-05 — R7 accepted (band: scout): The test waits for the expected copied bytes within the existing bound. Reran the Windows bridge file, all 21 passed. No choices outside the brief.
