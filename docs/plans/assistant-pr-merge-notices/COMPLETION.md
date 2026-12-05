@@ -25,7 +25,7 @@ verified-by:
 | 1.6 Approved Done, status and multi-repo test command | this run | Evidence below | Targeted 1 |
 | 2.1 Current sweep, terminal state, missing observations and CI | this run | `viewer/app/threads.js:834`, `viewer/app/threads.js:910` | Individual and multi-PR missing-head retry and terminal conflict fixtures |
 | 2.2 Scoped legacy watchers | this run | `viewer/app/completion-merges.js:21`, `viewer/app/threads.js:875` | Legacy import, malformed newer Done and archived member sweep fixtures |
-| 2.3 Locked recheck, once-per-completion card, pins and auto-merge needs | this run | `viewer/app/threads.js:919`, `viewer/app/threads.js:852`, `viewer/app/auto-merge.js:31` | Stale poll, concurrent poll, late Check and in-flight outcome fixtures |
+| 2.3 Locked recheck, once-per-completion card, pins and auto-merge needs | this run | `viewer/app/threads.js:919`, `viewer/app/threads.js:852`, `viewer/app/auto-merge.js:32`, `viewer/app/auto-merge.js:132` | Stale poll, concurrent poll, late Check and in-flight outcome fixtures |
 | 2.4 Independent raw marker, package callback and away members | this run | `viewer/app/threads.js:889`, `viewer/app/threads.js:940`, `viewer/app/threads.js:961` | Raw multi-PR merge regression and existing package tests |
 | 2.5 Approved sweep, package, handoff, CI and name guard checks | this run | Evidence below | Targeted 2 and 3 |
 | 3.1 Immediate or delayed single merge notice per accepted completion | this run | `viewer/app/assistant-notices.js:28`, `viewer/app/assistant-notices.js:42` | Consecutive already-merged Done, authenticated ready then merged history and replay |
@@ -141,3 +141,9 @@ The starter reran the remediation workers' checks on their committed tips. R1 pa
 ### Attempt 2
 
 The independent verifier checked `04dbfd0dd5aaa4ed1d9e6add6171bac3f48ab740` and confirmed all four original remediation cases. The hub again selected GPT when asked to avoid it. The five approved commands passed with 66, 126, 28 and 181 Node tests and 12 Chromium tests. The original package-search fixture passed in Chromium and Firefox. The verifier identified an older auto-merge attempt that could add a failure need after its completion merged and a handed-off row still showing its local stage. It also identified the accepted rare path for legacy fallback observations described above. The starter corrected an existing hub fixture that still expected newer progress to be unpinned. Details are in `REMEDIATION-2.md`.
+
+### Remediation 2
+
+The auto-merge writer saves an attempt's outcome and checks matching evidence for the attempted completion before adding a failure or held need. The Threads row uses item ownership so that a handed-off member keeps its carried package stage. The hub fixture now checks both stale and newer progress against a real Done boundary.
+
+The starter reran 65 auto-merge and multi-repo tests, 144 hub tests, 12 package Chromium tests and the original package-search test in Chromium and Firefox. The multi-repo Done card's raw PR rows also passed their focused Chromium and Firefox check.

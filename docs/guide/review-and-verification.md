@@ -16,7 +16,7 @@ Source: `viewer/pages/settings.js:1244`, `protocol/app/lead.md:380`, `protocol/a
 
 For quick to be recorded as passed, a passing result must name the checked commit, the done version, the commit reported as finished, may differ only in plan documents, and no surviving gap may have been pushed as it is. Otherwise the done card, the box reporting finished work, explains the limitation. Quick and skip normally omit Check it yourself and are left for you to merge.
 
-Source: `protocol/app/lead.md:164`, `protocol/app/lead.md:165`, `protocol/app/lead.md:170`, `protocol/app/lead.md:176`, `protocol/app/lead.md:181`, `protocol/app/lead.md:183`, `protocol/app/lead.md:184`, `protocol/app/lead.md:185`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:93`, `protocol/app/sub-lead.md:264`, `protocol/app/sub-lead.md:270`, `protocol/app/sub-lead.md:329`, `protocol/app/lead.md:644-648`, `viewer/app/auto-merge.js:31`
+Source: `protocol/app/lead.md:164`, `protocol/app/lead.md:165`, `protocol/app/lead.md:170`, `protocol/app/lead.md:176`, `protocol/app/lead.md:181`, `protocol/app/lead.md:183`, `protocol/app/lead.md:184`, `protocol/app/lead.md:185`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:93`, `protocol/app/sub-lead.md:264`, `protocol/app/sub-lead.md:270`, `protocol/app/sub-lead.md:329`, `protocol/app/lead.md:644-648`, `viewer/app/auto-merge.js:32`
 
 ### What happens when verification finds a gap?
 
@@ -34,4 +34,4 @@ Source: `protocol/app/lead.md:644-647`, `protocol/app/lead.md:685-690`, `protoco
 
 Click **Skip** on the running Post-verification card. It stops the agent trying the steps and accepts the thread as Done immediately. The check card is omitted, so the app does not auto-merge; merging the pull request is left to you.
 
-Source: `viewer/pages/thread.js:2097-2104`, `protocol/app/lead.md:694-700`, `viewer/app/auto-merge.js:28-32`
+Source: `viewer/pages/thread.js:2097-2104`, `protocol/app/lead.md:694-700`, `viewer/app/auto-merge.js:29-33`
