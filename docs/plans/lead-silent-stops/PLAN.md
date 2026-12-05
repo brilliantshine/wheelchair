@@ -307,7 +307,7 @@ Evidence: `connectors/claude/machine.js:70-74,90-93,104-114`, `connectors/codex/
 
 ### Round 12 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent and mechanics (GPT, gpt-6.2-sol). Cross-family: no. The hub could not place an alternate provider.
 
 **Changed since Round 11:** Steered turns retain their real hook. The overlap guard survives a lost response. Verified unchanged drafts can retire safely without losing the text, and composer provenance excludes the New thread attachment path.
 
