@@ -145,6 +145,7 @@ created: 2026-12-05
 | Intent | major | A different already-merged Done can supersede a finish without intervening progress. | upheld | Treat changed PR set or accepted head as a new completion. |
 
 ### Round 5 — 2026-12-05
+**Lanes:** Intent GPT / gpt-6.2-sol. Mechanics GPT / gpt-6.2-sol. Cross-family: no.
 
 **Changed since Round 4:** Commit-order check for finish admission, source finish before handoff, known superseded merge on a frozen member, a changed already-merged Done, and Archive guide coverage.
 
