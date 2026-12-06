@@ -706,8 +706,10 @@ flowchart TD
 | T3 | tricky — Add Agents restart and show thread queue hold | viewer/pages and app views/threads browser tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-3 | app-views and app-threads browser specs | in_progress |
 | T4 | tricky — Preserve queue entries, restart context and child routing | viewer/app queue, card and lifecycle integration after T2, dedicated queue tests | Standard (hub selects) | | lead messages, session meta, restart queue and hub tests | pending |
 | T5 | Document restart, stopped lead routing and designer continuity | viewer/app/API.md, protocol/app/cards.md, protocol/app/lead.md, docs/guide/ | Standard (hub selects) | | protocol checks and source references | pending |
-| T6 | tricky — Route same-thread cards and record designer feedback eligibility | viewer/app/cards.js, lead recipient helper and routing tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-4 | restart routing and lead messages | in_progress |
+| T6 | tricky — Route same-thread cards and record designer feedback eligibility | viewer/app/cards.js, lead recipient helper and routing tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-4 | restart routing and lead messages | done |
 
 ## Log
 
 - Ready check. The viewer and machine services started from the canonical checkout at `2c7f972bc`. The session list answered, Codex login was active, and Codex preflight passed.
+- 2026-12-06 — Choice: T6, viewer/app/lead-recipient.js: Use a same-thread recipient helper and a `reopen_designer` enqueue marker; the lead protocol remains the authority for when a live designer has an open assignment.
+- 2026-12-06 — T6 accepted (band: self): Re-ran app-restart-routing and app-lead-messages in the worker checkout. All 19 passed. Historical recipients and designer ownership survive routing. T4 still owns delivery-side reopening and child hook reports.
