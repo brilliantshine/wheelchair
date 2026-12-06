@@ -532,6 +532,9 @@ flowchart LR
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
+| T1 | Trace bridge and machine receipt, tricky | Machine hook bridge, service, shared timing helper, machine router and machine fixtures | Standard | — | `node --test machine/test/char-hook.test.js machine/test/service.test.js machine/test/name-guard.test.js` | pending |
+| T2 | Trace saved hub application, tricky | Hub session event handling and viewer fixtures | Standard | — | `node --test viewer/test/app-hub.test.js viewer/test/app-chat.test.js` | pending |
+| T3 | Document trace lookup and interpretation | Machine and viewer APIs and read-only lookup fixture | Standard | — | Synthetic Codex rollout exact-match lookup and privacy check | pending |
 
 ## Log
 
@@ -561,3 +564,5 @@ flowchart LR
 - 2026-12-05 Ready check passed. The hub and machine are reachable and booted from commit `816d4642a2`. The thread uses Codex and its preflight passed. Claude is installed; the planned hook fixtures use synthetic input.
 
 Build accepted: approval a4658097-b99c-48bc-987e-a478c6203c26
+
+- 2026-12-05 — Accepted build approval `a4658097-b99c-48bc-987e-a478c6203c26` for the current three-timestamp Spec.
