@@ -115,7 +115,7 @@ node test-support/check-browser-cleanup.js
 
 ### Round 3 — 2026-12-06
 
-**Lanes:** pending.
+**Lanes:** intent gemini / gemini-4-neon, mechanics gpt / gpt-6.2-sol, cross-family yes.
 
 **Changed since Round 2:** Define nested deadlines and machine post-check ordering, make browser cancellation independent of launcher cleanup, cover additional detached fixture groups, and bound early verifier cancellation and replay.
 
