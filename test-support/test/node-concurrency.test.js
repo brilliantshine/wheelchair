@@ -106,7 +106,6 @@ test('npm viewer test runs default files, filter-only fallback, and explicit fil
   `);
 
   const env = { ...process.env, WHEELCHAIR_NODE_CONCURRENCY: '2' };
-  delete env.WHEELCHAIR_SUPERVISED_REGISTRY;
   delete env.WHEELCHAIR_FULL_RUN;
   delete env.NODE_TEST_CONTEXT;
 
@@ -150,7 +149,6 @@ test('killing only npm cleans up viewer Node test payload', async t => {
 
   const outerRegistry = process.env.WHEELCHAIR_SUPERVISED_REGISTRY;
   const env = { ...process.env };
-  delete env.WHEELCHAIR_SUPERVISED_REGISTRY;
   delete env.WHEELCHAIR_FULL_RUN;
   delete env.NODE_TEST_CONTEXT;
 
@@ -159,16 +157,14 @@ test('killing only npm cleans up viewer Node test payload', async t => {
     detached: true,
     stdio: 'pipe',
   });
-  let npmRecord = null;
-  if (outerRegistry && npmChild.pid) {
-    npmRecord = registry.registerGroup(outerRegistry, npmChild.pid, { label: 'npm-node-fixture', kind: 'detached' });
-  }
   t.after(() => {
-    if (npmRecord) registry.unregisterGroup(outerRegistry, npmRecord.pgid);
     try { process.kill(-npmChild.pid, 'SIGKILL'); } catch {}
   });
 
   assert.ok(await waitFor(() => fs.existsSync(pidFile), 10000), 'payload.pid should be written');
+  if (outerRegistry) {
+    assert.ok(registry.listNestedWatchdogs(outerRegistry).length >= 1, 'npm Node fixture watchdog should register under outer test-support registry');
+  }
   const payloadPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
   const payloadIdentity = ownership.captureIdentity(payloadPid, { group: false });
   assert.ok(payloadIdentity && ownership.verifyIdentity(payloadIdentity), 'payload process should be alive');
@@ -199,7 +195,6 @@ setInterval(() => {}, 1000);
 
   const outerRegistry = process.env.WHEELCHAIR_SUPERVISED_REGISTRY;
   const env = { ...process.env };
-  delete env.WHEELCHAIR_SUPERVISED_REGISTRY;
   delete env.WHEELCHAIR_FULL_RUN;
   delete env.NODE_TEST_CONTEXT;
 
@@ -208,16 +203,14 @@ setInterval(() => {}, 1000);
     detached: true,
     stdio: 'pipe',
   });
-  let npmRecord = null;
-  if (outerRegistry && npmChild.pid) {
-    npmRecord = registry.registerGroup(outerRegistry, npmChild.pid, { label: 'npm-browser-fixture', kind: 'detached' });
-  }
   t.after(() => {
-    if (npmRecord) registry.unregisterGroup(outerRegistry, npmRecord.pgid);
     try { process.kill(-npmChild.pid, 'SIGKILL'); } catch {}
   });
 
   assert.ok(await waitFor(() => fs.existsSync(pidFile), 10000), 'browser-payload.pid should be written');
+  if (outerRegistry) {
+    assert.ok(registry.listNestedWatchdogs(outerRegistry).length >= 1, 'npm browser fixture watchdog should register under outer test-support registry');
+  }
   const payloadPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
   const payloadIdentity = ownership.captureIdentity(payloadPid, { group: false });
   assert.ok(payloadIdentity && ownership.verifyIdentity(payloadIdentity), 'browser payload should be alive');

@@ -3,7 +3,7 @@ set -euo pipefail
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(cd -- "$script_dir/../.." && pwd)
 node_concurrency=$(node "$repo_root/test-support/node-concurrency.js")
-if [[ -n ${WHEELCHAIR_SUPERVISED_REGISTRY:-} ]]; then
+if [[ -n ${WHEELCHAIR_SUPERVISED_REGISTRY:-} && ${WHEELCHAIR_SUPERVISED_LABEL:-} == machine ]]; then
   if [[ $# -eq 0 ]]; then
     exec node --test --test-concurrency="$node_concurrency" "$script_dir"/*.test.js
   else

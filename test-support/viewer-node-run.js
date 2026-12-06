@@ -53,7 +53,10 @@ function run() {
   const fileArgs = hasExplicitFiles(args) ? [] : defaultTestFiles(viewerDir);
   const nodeArgs = ['--test', ...concurrencyArgs, ...args, ...fileArgs];
 
-  const supervised = Boolean(process.env.WHEELCHAIR_SUPERVISED_REGISTRY);
+  const supervised = Boolean(
+    process.env.WHEELCHAIR_SUPERVISED_REGISTRY &&
+    process.env.WHEELCHAIR_SUPERVISED_LABEL === 'viewer-node'
+  );
   const cmdArgs = supervised
     ? nodeArgs
     : [

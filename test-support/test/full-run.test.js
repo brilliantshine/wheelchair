@@ -84,7 +84,6 @@ printf '%s end %s\\n' "$name" "$(date +%s%N)" >> "$EVENTS"
     WHEELCHAIR_FULL_RUN_LOCK: path.join(dir, 'full-run.lock'),
   };
   delete env.WHEELCHAIR_NODE_CONCURRENCY;
-  delete env.WHEELCHAIR_SUPERVISED_REGISTRY;
   delete env.WHEELCHAIR_FULL_RUN;
   return { dir, env, log: path.join(dir, 'logs') };
 }
