@@ -698,7 +698,21 @@ class MachineService {
     if (changed) await this.persistSessions();
     for (const session of Object.values(this.sessions)) if (connectors.manifest(session.cli)?.stopWhenEnded && session.end_reason && session.status !== 'stopped') await this.stopFatal(session);
   }
-  async persistSessions() { await atomicWrite(this.sessionsPath, `${JSON.stringify(this.sessions, (key, value) => key === 'transcript_unsaved' ? undefined : value)}\n`); }
+  async persistSessions() {
+    // Independent sessions share one file. A delayed older rename must not
+    // replace a newer protected switch outcome or submission receipt.
+    const previous = this.sessionWrite || Promise.resolve();
+    const write = previous.catch(() => {}).then(() => atomicWrite(
+      this.sessionsPath,
+      `${JSON.stringify(this.sessions, (key, value) => key === 'transcript_unsaved' ? undefined : value)}\n`,
+    ));
+    this.sessionWrite = write;
+    try {
+      await write;
+    } finally {
+      if (this.sessionWrite === write) delete this.sessionWrite;
+    }
+  }
   log(error) { process.stderr.write(`machine: ${error.message || error}\n`); }
   async secret() {
     if (!this.config.secret_file) return '';

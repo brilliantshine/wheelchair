@@ -3341,3 +3341,41 @@ test('overlapping managed Send Now IDs reconcile independently and Enter-to-ack 
   assert.equal(session.protected_submits['ub-2'].thread_id, 'thread-bound');
   assert.equal(session.protected_submits['ub-2'].created_at, 2002);
 });
+
+test('a delayed old session write cannot roll back a durably ready protected switch', async t => {
+  const machine = Object.create(MachineService.prototype);
+  machine.sessionsPath = path.join(await temp(), 'sessions.json');
+  const lead = { account: 'source', switches: { recover: { state: 'running' } } };
+  machine.sessions = { 'wc-fixture-lead': lead };
+  const rename = fs.rename;
+  let first = true;
+  let entered;
+  let release;
+  const firstRename = new Promise(resolve => { entered = resolve; });
+  const allowRename = new Promise(resolve => { release = resolve; });
+  t.mock.method(fs, 'rename', async (from, to) => {
+    if (to === machine.sessionsPath && first) {
+      first = false;
+      entered();
+      await allowRename;
+    }
+    return rename(from, to);
+  });
+
+  const before = machine.persistSessions();
+  await firstRename;
+  lead.account = 'destination';
+  lead.switches.recover.state = 'done';
+  const ready = machine.persistSessions();
+  let timeout;
+  try {
+    await Promise.race([ready, new Promise(resolve => { timeout = setTimeout(resolve, 1000); })]);
+  } finally {
+    clearTimeout(timeout);
+    release();
+  }
+  await Promise.all([before, ready]);
+  const disk = JSON.parse(await fs.readFile(machine.sessionsPath, 'utf8'));
+  assert.equal(disk['wc-fixture-lead'].account, 'destination');
+  assert.equal(disk['wc-fixture-lead'].switches.recover.state, 'done');
+});
