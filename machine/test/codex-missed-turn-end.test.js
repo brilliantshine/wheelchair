@@ -416,3 +416,119 @@ test('(14) metadata-only diagnostics on rejected rollout or pane observation', a
     assert.ok(e.traces.some(t => t.kind === 'managed-turn' && t.data.reason === 'malformed_record'));
   } finally { await e.close(); }
 });
+
+test('(15) guard precheck requires caughtUp, bound file identity, and ready pane', async () => {
+  const e = await setup({ managedScanBudgetBytes: 256, managedMaxRecordBytes: 4096 });
+  try {
+    const sub1 = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'first', submit_id: 's15-1' });
+    fs.appendFileSync(e.transcript, rowStarted('t1') + rowUser('t1', 'first') + rowComplete('t1'));
+    let completion = null;
+    for (let i = 0; i < 5; i++) {
+      const rec1 = await e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: sub1.body.generation });
+      if (rec1.body.completion) { completion = rec1.body.completion; break; }
+    }
+    assert.ok(completion);
+    const { generation, delivery_id } = completion;
+
+    // Append >256 bytes of response_item followed by a newer task_started(t2) hidden beyond one scan budget
+    const filler = JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: 'x'.repeat(220) } }) + '\n';
+    fs.appendFileSync(e.transcript, filler + rowStarted('t2'));
+
+    // First precheck hits scan budget -> temporarily blocked (must not pass while unscanned records remain)
+    const r1 = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'second', submit_id: 's15-2', guard: { generation, delivery_id } });
+    assert.equal(r1.status, 409);
+    assert.equal(r1.body.error, 'managed turn guard temporarily blocked');
+
+    // Second precheck finishes scan, sees t2 -> superseded
+    const r2 = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'second', submit_id: 's15-2', guard: { generation, delivery_id } });
+    assert.equal(r2.status, 409);
+    assert.equal(r2.body.error, 'managed turn guard superseded');
+  } finally { await e.close(); }
+});
+
+test('(16) transient read failure preserves scan progress', async () => {
+  const e = await setup();
+  const origOpenSync = fs.openSync;
+  try {
+    const sub = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'transient', submit_id: 's16' });
+    fs.appendFileSync(e.transcript, rowStarted('t1') + rowUser('t1', 'transient') + rowComplete('t1'));
+
+    fs.openSync = function(file, ...args) {
+      if (file === e.transcript) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return origOpenSync.call(this, file, ...args);
+    };
+    const r1 = await e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: sub.body.generation });
+    assert.deepEqual(r1.body, { completion: null });
+    assert.notEqual(e.session.managed_turn.scan.status, 'declined');
+
+    fs.openSync = origOpenSync;
+    const r2 = await e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: sub.body.generation });
+    assert.equal(r2.body.completion?.generation, sub.body.generation);
+  } finally {
+    fs.openSync = origOpenSync;
+    await e.close();
+  }
+});
+
+test('(17) distinct start after first unmatched candidate invalidates recovery', async () => {
+  const e = await setup();
+  try {
+    const sub = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'app prompt', submit_id: 's17' });
+    fs.appendFileSync(
+      e.transcript,
+      rowStarted('t1') + rowUser('t1', 'other terminal prompt') + rowComplete('t1') +
+      rowStarted('t2') + rowUser('t2', 'app prompt') + rowComplete('t2')
+    );
+    const rec = await e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: sub.body.generation });
+    assert.deepEqual(rec.body, { completion: null });
+  } finally { await e.close(); }
+});
+
+test('(18) failed durable publication does not return unpersisted prepared completion on retry', async () => {
+  const e = await setup();
+  const origPersist = e.service.persistSessions.bind(e.service);
+  try {
+    const sub = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'persist fail', submit_id: 's18' });
+    fs.appendFileSync(e.transcript, rowStarted('t1') + rowUser('t1', 'persist fail') + rowComplete('t1'));
+
+    e.service.persistSessions = async () => { throw new Error('disk full'); };
+    const r1 = await e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: sub.body.generation });
+    assert.equal(r1.status, 500);
+    const r2 = await e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: sub.body.generation });
+    assert.equal(r2.status, 500);
+
+    e.service.persistSessions = origPersist;
+    const r3 = await e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: sub.body.generation });
+    assert.equal(r3.status, 200);
+    assert.equal(r3.body.completion?.generation, sub.body.generation);
+    assert.equal(r3.body.completion?.turn_end_seq, 1);
+  } finally {
+    e.service.persistSessions = origPersist;
+    await e.close();
+  }
+});
+
+test('(19) empty Enter classifies noop while busy with empty composer, not with draft or overlay', async () => {
+  const e = await setup();
+  try {
+    const sub = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'busy enter', submit_id: 's19' });
+    e.pane(BUSY_PANE);
+    const kBusy = await e.postHub('/v1/sessions/wc-t1-lead/keys', { keys: 'Enter' });
+    assert.equal(kBusy.status, 200);
+    assert.equal(kBusy.body.noop, true);
+
+    // Recovery still works after busy empty Enter
+    e.pane(IDLE_PANE);
+    fs.appendFileSync(e.transcript, rowStarted('t1') + rowUser('t1', 'busy enter') + rowComplete('t1'));
+
+    // Overlay disqualifies noop
+    e.pane('› Ask Codex to do anything\nPress enter to confirm\n');
+    const kOverlay = await e.postHub('/v1/sessions/wc-t1-lead/keys', { keys: 'Enter' });
+    assert.equal(kOverlay.status, 200);
+    assert.equal(kOverlay.body.noop, undefined);
+
+    e.pane(IDLE_PANE);
+    const rec = await e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: sub.body.generation });
+    assert.deepEqual(rec.body, { completion: null });
+  } finally { await e.close(); }
+});

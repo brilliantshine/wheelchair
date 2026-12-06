@@ -32,8 +32,13 @@ function codexComposer(pane) {
   return { found: false, isEmpty: false, hasPendingText: false };
 }
 
+function hasCodexOverlay(pane) {
+  if (typeof pane !== 'string') return false;
+  return /Do you trust the contents|Choose your color scheme|Terms of Service|Requesting permission|Press enter to confirm|Select a model|\[y\/N\]|\(y\/n\)/i.test(pane);
+}
+
 function isCodexIdleReady(pane) {
-  return typeof pane === 'string' && pane.includes('Ask Codex to do anything') && !isCodexWorking(pane) && codexComposer(pane).isEmpty;
+  return typeof pane === 'string' && pane.includes('Ask Codex to do anything') && !isCodexWorking(pane) && !hasCodexOverlay(pane) && codexComposer(pane).isEmpty;
 }
 
 function lastCompleteRowOffset(file) {
@@ -93,11 +98,12 @@ function processCodexRow(scan, row, textDigest, key, usageFrom) {
   const p = row.payload;
   const turnId = typeof p.turn_id === 'string' && p.turn_id ? p.turn_id : null;
   if (p.type === 'task_started' && turnId) {
-    if (scan.matched_turn_id && turnId !== scan.matched_turn_id) {
+    if (scan.first_candidate_turn_id && turnId !== scan.first_candidate_turn_id) {
       scan.superseded = true; scan.status = 'superseded'; scan.reason = 'superseded_turn';
-    } else if (scan.matched_start && !scan.matched_user && scan.active_turn_id && turnId !== scan.active_turn_id) {
+    } else if (scan.matched_turn_id && turnId !== scan.matched_turn_id) {
       scan.superseded = true; scan.status = 'superseded'; scan.reason = 'superseded_turn';
     }
+    if (!scan.first_candidate_turn_id) scan.first_candidate_turn_id = turnId;
     scan.active_turn_id = turnId;
     scan.last_started_turn_id = turnId;
     if (!scan.matched_turn_id && !scan.superseded) {
@@ -194,10 +200,9 @@ function advanceManagedScan(scan, textDigest, key, options = {}) {
       processCodexRow(scan, row, textDigest, key, options.usageFrom);
       if (scan.status === 'declined' || scan.superseded || scan.matched_aborted) return { caughtUp: false };
     }
-    return { caughtUp: scan.scan_offset === stat.size && (scan.scanned_in_line || 0) === 0 };
+    return { caughtUp: scan.scan_offset === stat.size && (scan.scanned_in_line || 0) === 0, transientError: false };
   } catch {
-    scan.status = 'declined'; scan.reason = 'file_unreadable';
-    return { caughtUp: false };
+    return { caughtUp: false, transientError: true, reason: 'read_unavailable' };
   } finally {
     if (fd !== undefined) try { fs.closeSync(fd); } catch {}
   }
@@ -220,14 +225,22 @@ function createManagedTurnHelpers({ usageFrom }) {
     },
     managedTurnClassifyKey(session, pane, keys) {
       if (keys !== 'Enter' && keys !== 'C-m') return 'other';
-      return isCodexIdleReady(pane) ? 'noop' : 'submit';
+      if (typeof pane !== 'string' || !pane.trim() || hasCodexOverlay(pane)) return 'unknown';
+      const composer = codexComposer(pane);
+      if (!composer.found) return 'unknown';
+      return composer.isEmpty ? 'noop' : 'submit';
     },
     managedTurnScan(session, pane, state, key, options = {}) {
       if (!state?.scan) return { outcome: 'superseded', reason: 'missing_scan' };
-      const { caughtUp } = advanceManagedScan(state.scan, state.text_digest, key, { ...options, usageFrom });
+      if (!session?.codex_thread_id || !session?.source_transcript || session.source_transcript !== state.scan.file) {
+        state.scan.status = 'declined'; state.scan.reason = 'file_changed';
+        return { outcome: 'superseded', reason: 'file_changed' };
+      }
+      const { caughtUp, transientError, reason } = advanceManagedScan(state.scan, state.text_digest, key, { ...options, usageFrom });
       if (state.scan.status === 'declined' || state.scan.superseded || state.scan.matched_aborted) {
         return { outcome: 'superseded', reason: state.scan.reason || 'superseded' };
       }
+      if (transientError) return { outcome: 'pending', reason: reason || 'read_unavailable' };
       if (!caughtUp) return { outcome: 'pending', reason: 'scanning' };
       if (state.scan.active_turn_id) return { outcome: 'pending', reason: 'open_turn' };
       if (!(state.scan.matched_turn_id && state.scan.matched_start && state.scan.matched_user && state.scan.matched_end)) {
@@ -238,12 +251,19 @@ function createManagedTurnHelpers({ usageFrom }) {
     },
     managedTurnPreSubmitCheck(session, pane, state, key, options = {}) {
       if (!state?.scan) return { status: 'superseded', reason: 'missing_scan' };
-      advanceManagedScan(state.scan, state.text_digest, key, { ...options, usageFrom });
+      if (!session?.codex_thread_id || !session?.source_transcript || session.source_transcript !== state.scan.file) {
+        state.scan.status = 'declined'; state.scan.reason = 'file_changed';
+        return { status: 'superseded', reason: 'file_changed' };
+      }
+      const { caughtUp, transientError, reason } = advanceManagedScan(state.scan, state.text_digest, key, { ...options, usageFrom });
       if (state.scan.status === 'declined' || state.scan.superseded || state.scan.matched_aborted || state.scan.active_turn_id) {
         return { status: 'superseded', reason: state.scan.reason || 'superseded_turn' };
       }
+      if (transientError) return { status: 'temporarily-blocked', reason: reason || 'read_unavailable' };
+      if (!caughtUp) return { status: 'temporarily-blocked', reason: 'scan_not_caught_up' };
       if (typeof pane !== 'string' || !pane.trim()) return { status: 'temporarily-blocked', reason: 'pane_unreadable' };
       if (isCodexWorking(pane)) return { status: 'temporarily-blocked', reason: 'pane_busy' };
+      if (hasCodexOverlay(pane)) return { status: 'temporarily-blocked', reason: 'pane_overlay' };
       const composer = codexComposer(pane);
       if (!composer.found) return { status: 'temporarily-blocked', reason: 'pane_unreadable' };
       if (composer.hasPendingText) return { status: 'temporarily-blocked', reason: 'unsent_draft' };

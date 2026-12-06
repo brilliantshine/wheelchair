@@ -122,6 +122,7 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
       if (input.guard) {
         const mt = session.managed_turn;
         if (!mt || mt.invalidated || mt.genuine_ended || !mt.prepared ||
+            mt.prepared_durable === false ||
             mt.prepared.generation !== input.guard.generation ||
             mt.prepared.delivery_id !== input.guard.delivery_id) {
           logManagedDiag(service, 'guard_superseded', session, { generation: input.guard.generation, reason: 'mismatch' });
@@ -168,6 +169,7 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
           status: 'scanning',
           reason: 'init',
           active_turn_id: null,
+          first_candidate_turn_id: null,
           candidate_turn_id: null,
           last_started_turn_id: null,
           last_ended_turn_id: null,
@@ -255,6 +257,10 @@ async function managedRecover(service, name, input, { adapters, defaultAccount, 
       return { completion: null };
     }
     if (mt.prepared && mt.prepared.generation === input.generation) {
+      if (mt.prepared_durable === false) {
+        mt.prepared_durable = true;
+        try { await service.persistSessions(); } catch (error) { mt.prepared_durable = false; throw error; }
+      }
       return { completion: buildCompletionEvent(session, mt.prepared) };
     }
     const now = Date.now();
@@ -288,8 +294,14 @@ async function managedRecover(service, name, input, { adapters, defaultAccount, 
       provider_turn_id: result.turn_id,
       ...(reading ? { reading } : {}),
     };
+    mt.prepared_durable = true;
     recordSuppressedTurnId(session, result.turn_id);
-    await service.persistSessions();
+    try {
+      await service.persistSessions();
+    } catch (error) {
+      mt.prepared_durable = false;
+      throw error;
+    }
     logManagedDiag(service, 'recover_prepared', session, { generation: input.generation, reason: 'ok' });
     return { completion: buildCompletionEvent(session, mt.prepared) };
   }));
