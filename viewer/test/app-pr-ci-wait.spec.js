@@ -30,7 +30,7 @@ test('saves modes, reloads, and removes the auto override', async ({ page }) => 
 
 test('shows learned CI for a single repo only when present', async ({ page }) => {
   let seen = {};
-  await page.route('**/api/settings', r => r.fulfill({ json: { project_ci_seen: seen, saved_dirs: [] } }));
+  await page.route('**/api/settings/projects', r => r.fulfill({ json: { project_ci_seen: seen, saved_dirs: [] } }));
   await open(page);
   await expect(page.locator('#pr-ci-wait-seen')).toBeHidden();
   seen = { [REPO]: true };
@@ -42,7 +42,7 @@ test('shows learned CI for a single repo only when present', async ({ page }) =>
 
 test('shows learned member aliases and saves a group override', async ({ page }) => {
   const group = { id: 'group1', name: 'Group', machine: 'hub', repos: [{ alias: 'alpha', path: `${REPO}/` }, { alias: 'beta', path: '/other' }] };
-  await page.route('**/api/settings', r => r.fulfill({ json: { project_ci_seen: { [REPO]: true }, multi_repo_projects: [group], saved_dirs: [] } }));
+  await page.route('**/api/settings/projects', r => r.fulfill({ json: { project_ci_seen: { [REPO]: true }, multi_repo_projects: [group], saved_dirs: [] } }));
   await page.route('**/api/settings/project-pr-ci-wait', r => r.fulfill({ json: {} }));
   await open(page, 'multi:group1');
   await expect(page.locator('#pr-ci-wait-seen')).toHaveText('CI checks were seen on: alpha.');
@@ -54,7 +54,7 @@ test('shows learned member aliases and saves a group override', async ({ page })
 
 test('shows shared paths across machines', async ({ page }) => {
   await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'hearth', hub: true, reachable: true, sessions: [] }, { machine: 'studio', reachable: true, sessions: [] }] }));
-  await page.route('**/api/settings', r => r.fulfill({ json: { saved_dirs: [{ machine: 'hub', path: REPO }, { machine: 'studio', path: REPO }] } }));
+  await page.route('**/api/settings/projects', r => r.fulfill({ json: { saved_dirs: [{ machine: 'hub', path: REPO }, { machine: 'studio', path: REPO }] } }));
   await open(page);
   await expect(page.locator('#pr-ci-wait-shared')).toHaveText('Shared with studio (same path).');
 });
@@ -64,7 +64,7 @@ test('a settings poll during a write preserves the selected mode', async ({ page
   let rev = 1, calls = 0, release;
   const gate = new Promise(resolve => { release = resolve; });
   await page.route('**/api/settings/revision', r => r.fulfill({ json: { settings: `boot:${rev}` } }));
-  await page.route('**/api/settings', r => { calls++; return r.fulfill({ json: { settings_revision: `boot:${rev}`, project_pr_ci_wait: {}, saved_dirs: [] } }); });
+  await page.route('**/api/settings/projects', r => { calls++; return r.fulfill({ json: { settings_revision: `boot:${rev}`, project_pr_ci_wait: {}, saved_dirs: [] } }); });
   await page.route('**/api/settings/project-pr-ci-wait', async r => { await gate; await r.fulfill({ json: {} }); });
   try {
     await open(page);

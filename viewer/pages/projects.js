@@ -45,7 +45,7 @@
   let sessionsOk = false;
   let hubAliases = new Set();
   let hubName = '';
-  let settings = null;      // the last accepted /settings snapshot
+  let settings = null;      // the last accepted /settings/projects snapshot
   let verification = {};    // path -> level, as last saved or read
   let prCiWait = {};
   let repoLaw = {};
@@ -82,7 +82,7 @@
   // The inline "Remove project" confirmation, and the key of the removal now in flight.
   let removal = { open: false, error: '' };
   let removing = '';
-  let removeGen = 0;        // moves when a removal starts or ends: older /settings polls are dropped
+  let removeGen = 0;        // moves when a removal starts or ends: older settings polls are dropped
   const locked = () => busy || Boolean(removing); // no project switching
   const resetRemoval = () => { removal = { open: false, error: '' }; deletion = { open: false, error: '', busy: false }; };
   let deletion = { open: false, error: '', busy: false }; // the inline "Delete group" confirmation
@@ -1109,7 +1109,7 @@
     const pollStartGen = writeGen;
     const pollStartRemove = removeGen;
     let next;
-    try { next = await json('/settings'); } catch { return; }
+    try { next = await json('/settings/projects'); } catch { return; }
     // A snapshot read around a removal could bring the removed project back.
     if (removeGen !== pollStartRemove) return;
     if (isOlderRev(next.settings_revision, settings?.settings_revision)) return;

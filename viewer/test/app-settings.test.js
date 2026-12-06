@@ -745,6 +745,28 @@ test('settings revisions track successful writes by domain and change on hub res
   });
 });
 
+test('Projects gets its saved settings without building the full settings response', async () => {
+  const { invokeSettings } = require('../app/routes.js');
+  const stored = {
+    saved_dirs: [{ machine: 'hub', path: '/tmp/visible', name: 'Visible' }],
+    disconnected_projects: [{ machine: 'hub', path: '/tmp/hidden' }],
+    default_project_folder: '/tmp',
+    multi_repo_projects: [],
+    project_verification: { '/tmp/visible': 'quick' },
+    project_repo_law: { '/tmp/visible': 'AGENTS.md' },
+    project_pr_ci_wait: { '/tmp/visible': 'wait' },
+    project_ci_seen: { '/tmp/visible': true },
+  };
+  // This route needs only a settings read and a revision, even on a cold load.
+  const hub = {
+    state: { settings: async () => stored },
+    settingsRevisions: () => ({ settings: 'boot:1' }),
+  };
+  const result = await invokeSettings(hub, 'GET', '/projects');
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body, { settings_revision: 'boot:1', ...stored });
+});
+
 test('settings snapshot keeps the revision from before describe starts', async () => {
   const { Hub } = require('../app/hub.js');
   const { invokeSettings } = require('../app/routes.js');

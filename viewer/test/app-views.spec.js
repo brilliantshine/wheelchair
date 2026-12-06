@@ -774,7 +774,7 @@ test('discovery refresh rejects superseded results and retries failures', async 
   const held = new Promise(resolve => { release = resolve; });
   await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'hub', hub: true, reachable: true, sessions: [] }, { machine: 'off', reachable: false, sessions: [] }] }));
   await page.route('**/api/settings/revision', r => r.fulfill({ json: { settings: `boot:${revision}` } }));
-  await page.route('**/api/settings', r => r.fulfill({ json: { settings_revision: `boot:${revision}`, saved_dirs: [], project_verification: {}, default_project_folder: revision === 1 ? '/old' : '/new' } }));
+  await page.route('**/api/settings/projects', r => r.fulfill({ json: { settings_revision: `boot:${revision}`, saved_dirs: [], project_verification: {}, default_project_folder: revision === 1 ? '/old' : '/new' } }));
   await page.route('**/api/new-thread*', async r => {
     expect(new URL(r.request().url()).searchParams.get('machine')).toBe('hub');
     const n = ++calls;
@@ -805,7 +805,7 @@ test('settings snapshots reconcile saved projects in revision order', async ({ p
   const held = new Promise(resolve => { release = resolve; });
   await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'hub', hub: true, reachable: false, sessions: [] }] }));
   await page.route('**/api/settings/revision', r => r.fulfill({ json: { settings: `boot:${revision}` } }));
-  await page.route('**/api/settings', async r => {
+  await page.route('**/api/settings/projects', async r => {
     const n = ++calls;
     if (n === 2) await held;
     const seq = n === 1 ? 1 : n === 2 ? 2 : 3;
@@ -833,7 +833,7 @@ test('a sidebar selection made during a sessions failure normalizes when the hub
   let online = false;
   const reads = [];
   await page.route('**/api/sessions', r => online ? r.fulfill({ json: [{ machine: 'hearth', hub: true, reachable: true, sessions: [] }] }) : r.abort());
-  await page.route('**/api/settings', r => r.fulfill({ json: { settings_revision: 'boot:1', saved_dirs: [{ machine: 'hearth', path: '/recovery', name: 'recovery' }], project_verification: {} } }));
+  await page.route('**/api/settings/projects', r => r.fulfill({ json: { settings_revision: 'boot:1', saved_dirs: [{ machine: 'hearth', path: '/recovery', name: 'recovery' }], project_verification: {} } }));
   await page.route('**/api/new-thread*', r => r.fulfill({ json: { found: [{ path: '/recovery' }], previous: [] } }));
   await page.route('**/api/project-tools/read', r => { reads.push(r.request().postDataJSON()); return r.fulfill({ status: 500, json: { error: 'fixture' } }); });
   await openPage(page, context, '/app/projects');
@@ -856,7 +856,7 @@ test('Projects sidebar merges entries that differ only by a trailing slash', asy
   await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'Daybreak', hub: true, reachable: true, sessions: [] }] }));
   await page.route('**/api/threads*', r => r.fulfill({ json: { threads: [{ id: 't1', machine: 'hub', project: '/home/gleam/Projects/wheelchair/', slug: 's1', archived: false, sessions: [] }] } }));
   await page.route('**/api/features', r => r.fulfill({ json: { idea: [{ id: 't1', project: '/home/gleam/Projects/wheelchair/', slug: 's1', status: 'idea' }], planning: [], review: [], building: [], verifying: [], done: [], needs: [] } }));
-  await page.route('**/api/settings', r => r.fulfill({ json: { settings_revision: 'boot:1', saved_dirs: [{ machine: 'hub', path: '/home/gleam/Projects/wheelchair', name: '' }], project_verification: {}, default_project_folder: '/home/gleam/Projects' } }));
+  await page.route('**/api/settings/projects', r => r.fulfill({ json: { settings_revision: 'boot:1', saved_dirs: [{ machine: 'hub', path: '/home/gleam/Projects/wheelchair', name: '' }], project_verification: {}, default_project_folder: '/home/gleam/Projects' } }));
   await page.route('**/api/new-thread*', r => r.fulfill({ json: { found: [{ name: 'wheelchair', path: '/home/gleam/Projects/wheelchair' }], previous: ['/home/gleam/Projects/wheelchair/'] } }));
   await openPage(page, context, '/app/projects?machine=hub&project=%2Fhome%2Fgleam%2FProjects%2Fwheelchair%2F');
   const rows = page.locator('#side-projects button[data-path]');
@@ -913,7 +913,7 @@ test.describe('feature pipeline', () => {
 
   async function mockPipeline(page, { projects, getThreads, getFeatures, onFeatures, waitForThreads }) {
     await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'hub', hub: true, reachable: true, sessions: [] }] }));
-    await page.route('**/api/settings', r => r.fulfill({
+    await page.route('**/api/settings/projects', r => r.fulfill({
       json: {
         settings_revision: 'boot:1',
         saved_dirs: projects.map(p => ({ machine: 'hub', path: p.path, name: p.name })),
