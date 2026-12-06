@@ -73,19 +73,28 @@ function derive(before, after, enabled, now) {
     derivePackageNotices(old, after, add);
     const previousNeeds = new Set(collectNeeds(old).map(n => n.card_id));
     const newNeeds = collectNeeds(after).filter(n => n.card_id && !previousNeeds.has(n.card_id));
-    const unique = newNeeds.filter(n => {
-      if (episode[`need:${n.card_id}`]) return false;
-      const card = (after.cards || []).find(c => c.id === n.card_id);
-      if (!card?.waiting_session || !card?.blocker_type) return true;
-      const key = `blocker:${card.waiting_session}:${card.blocker_type}`;
-      if (episode[key]) return false;
-      if (enabled) episode[key] = true; return true;
-    });
-    if (unique.length) {
-      if (enabled) for (const need of unique) episode[`need:${need.card_id}`] = true;
-      const first = unique[0], card = (after.cards || []).find(c => c.id === first.card_id);
-      const label = reasons[card?.reason] || first.title;
-      add(`needs:${unique.map(n => n.card_id).sort().join(':')}`, `${label}${unique.length > 1 ? ` and ${unique.length - 1} more` : ''}`);
+    const signInWaitSessions = new Set();
+    const otherNeeds = [];
+    for (const need of newNeeds) {
+      if (episode[`need:${need.card_id}`]) continue;
+      const card = (after.cards || []).find(c => c.id === need.card_id);
+      if (card?.blocker_type === 'sign_in') {
+        if (enabled) episode[`need:${need.card_id}`] = true;
+        if (card.waiting_session) signInWaitSessions.add(card.waiting_session);
+        add(`need:${need.card_id}`, card.body || need.title);
+        continue;
+      }
+      if (card?.waiting_session && card?.blocker_type) {
+        const key = `blocker:${card.waiting_session}:${card.blocker_type}`;
+        if (episode[key]) continue;
+        if (enabled) episode[key] = true;
+      }
+      otherNeeds.push(need);
+    }
+    if (otherNeeds.length) {
+      if (enabled) for (const need of otherNeeds) episode[`need:${need.card_id}`] = true;
+      const first = otherNeeds[0], card = (after.cards || []).find(c => c.id === first.card_id);
+      add(`needs:${otherNeeds.map(n => n.card_id).sort().join(':')}`, `${reasons[card?.reason] || first.title}${otherNeeds.length > 1 ? ` and ${otherNeeds.length - 1} more` : ''}`);
     }
     const previous = new Map((old.sessions || []).map(s => [s.name, s]));
     for (const session of after.sessions || []) {
@@ -93,8 +102,9 @@ function derive(before, after, enabled, now) {
       const prior = previous.get(session.name);
       if (session.status === 'waiting') {
         const category = waitCategory(session.waiting_reason);
-        if (prior?.status !== 'waiting') add(`wait:${session.name}:${category}`, waitText(category));
-        else if (category !== 'other' && category !== waitCategory(prior.waiting_reason)) add(`wait:${session.name}:${category}`, waitText(category));
+        if (prior?.status !== 'waiting') {
+          if (!(category === 'other' && signInWaitSessions.has(session.name))) add(`wait:${session.name}:${category}`, waitText(category));
+        } else if (category !== 'other' && category !== waitCategory(prior.waiting_reason)) add(`wait:${session.name}:${category}`, waitText(category));
       }
       if (session.status === 'failed' && !session.live && (prior?.status !== 'failed' || prior?.live)) add(`failed:${session.name}`, session.unanswered_start ? "Couldn't confirm the lead started" : "Lead couldn't start");
       const paused = session.live && !!session.limited_until && Date.parse(session.limited_until) > now;

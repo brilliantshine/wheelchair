@@ -2157,3 +2157,29 @@ test('recovery: the thread page data carries the latest published error over an 
   assert.equal(shown.message, 'second published');
   assert.equal(shown.at, '2026-01-01T00:00:05.000Z');
 });
+
+test('sign-in requests: (12) project-lead restart preserves new waiting request and excludes notices', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const balancer = require('../app/balancer.js');
+  const settings = require('../app/settings.js');
+  const machines = await hub.machines();
+  const machineKey = Object.keys(machines)[0];
+  await settings.update(hub, s => { s.assistant = 'on'; });
+  await edit(c, id, (record) => {
+    for (const s of record.sessions) { s.live = false; s.status = 'stopped'; }
+    record.cards.push({ id: 'old-pl-need', kind: 'needs', title: 'Old PL need', answered: false });
+  });
+  t.mock.method(balancer, 'choose', async () => ({
+    wait: { provider: 'claude', until: new Date(Date.now() + 60000).toISOString(), reason: 'no claude account has room' },
+    signIn: { target: { provider: 'claude', account: 'default-claude', machine: machineKey }, disproved: false, signedIn: [] },
+  }));
+  await hub.restartLead(id);
+  const stored = await savedLead(c, id);
+  assert.equal(stored.cards.find(x => x.id === 'old-pl-need').retracted_note, 'The project lead restarted');
+  const req = stored.sessions.at(-1).sign_in_request;
+  assert.ok(req?.card_id);
+  const newCard = stored.cards.find(x => x.id === req.card_id);
+  assert.equal(newCard.retracted_at, undefined);
+  assert.equal(newCard.answered, false);
+  assert.equal((stored._assistant_notices || []).length, 0);
+});

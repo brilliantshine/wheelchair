@@ -1,7 +1,7 @@
 'use strict';
 module.exports = {
   "usage": { "showWarning": true },
-  "login": { "killTarget": "pane" },
+  "login": { "killTarget": "pane", "isolatedNamedCredentials": true },
   "cli": "pi",
   "provider": "openrouter",
   "label": "OpenRouter",

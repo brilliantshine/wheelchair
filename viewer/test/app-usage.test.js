@@ -503,6 +503,67 @@ test('a reported GPT plan sets the account plan and weight unless the weight was
   assert.equal(settings.reportedPlan({ provider: 'claude', plan: 'pro', weight: 1 }, 'max'), null);
 });
 
+test('machineAccounts caches validated observations separately from scheduler booleans', async () => {
+  const { State } = require('../app/state.js');
+  const dir = await makeTemp('usage-obs-');
+  const statuses = {
+    primary: {
+      claude: { installed: true, logged_in: false, tool_observation: 'ready' },
+      codex: { installed: true, logged_in: true, tool_observation: 'outdated' },
+      agy: { installed: false, logged_in: false, tool_observation: 'missing' },
+      kimi: { installed: true, logged_in: false, tool_observation: 'pending' },
+      pi: { installed: true, logged_in: false, tool_observation: 42 },
+      accounts: [
+        { id: 'default-claude', cli: 'claude', logged_in: false, login_observation: 'signed_out' },
+        { id: 'default-gpt', cli: 'codex', provider: 'claude', logged_in: true, login_observation: 'signed_in' },
+        { id: 'dup', cli: 'claude', logged_in: false, login_observation: 'signed_out' },
+        { id: 'dup', cli: 'claude', logged_in: true, login_observation: 'signed_in' },
+        { id: 'bad-cli', cli: 'bogus', logged_in: false, login_observation: 'signed_out' },
+      ],
+      account_inventory: { complete: true, slots: ['work-claude'] },
+    },
+    legacy: {
+      claude: { installed: true, logged_in: false },
+      codex: { installed: true, logged_in: true },
+    },
+  };
+  const hub = {
+    state: new State(dir),
+    machines: async () => ({ primary: { name: 'primary' }, legacy: { name: 'legacy' }, down: { name: 'down' } }),
+    call: async (name) => {
+      if (name === 'down') throw new Error('offline');
+      return statuses[name];
+    },
+  };
+  const result = await usage.machineAccounts(hub);
+  assert.equal(result.primary.accounts['default-claude'], false);
+  assert.equal(result.primary.accounts['default-gpt'], true);
+  assert.deepEqual(result.primary.loginObservations['default-claude'], { state: 'signed_out', cli: 'claude', provider: 'claude' });
+  assert.equal(result.primary.loginObservations['default-gpt'], undefined);
+  assert.equal(result.primary.loginObservations.dup, undefined);
+  assert.equal(result.primary.loginObservations['bad-cli'], undefined);
+  assert.equal(result.primary.toolObservations.claude, 'ready');
+  assert.equal(result.primary.toolObservations.codex, 'outdated');
+  assert.equal(result.primary.toolObservations.agy, 'missing');
+  assert.equal(result.primary.toolObservations.kimi, 'unknown');
+  assert.equal(result.primary.toolObservations.pi, 'unknown');
+  assert.deepEqual(result.primary.accountInventory, { complete: true, slots: ['work-claude'] });
+
+  assert.equal(result.legacy.accounts['default-gpt'], true);
+  assert.deepEqual(result.legacy.loginObservations, {});
+  assert.equal(result.legacy.toolObservations.claude, 'unknown');
+  assert.deepEqual(result.legacy.accountInventory, { complete: false, slots: [] });
+
+  assert.equal(result.down.reachable, false);
+  assert.deepEqual(result.down.loginObservations, {});
+  assert.deepEqual(result.down.toolObservations, {});
+  assert.deepEqual(result.down.accountInventory, { complete: false, slots: [] });
+
+  statuses.primary.account_inventory.slots = ['invalid slot'];
+  usage.clearCache(hub);
+  assert.deepEqual((await usage.machineAccounts(hub)).primary.accountInventory, { complete: false, slots: [] });
+});
+
 // Forecast fixtures use hub timestamps and the same persisted shape as real probes.
 test('weekly probe store preserves ordering, independent holds, and real history bounds', async () => {
   const fs = require('node:fs/promises'); const path = require('node:path');

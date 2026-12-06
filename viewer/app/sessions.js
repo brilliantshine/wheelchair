@@ -15,7 +15,8 @@ const settingsStore = require('./settings.js');
 const projectLead = require('./project-lead.js');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const usage = require('./usage.js');
-const { choose, chooseSwitch, slotFor, reviewFamilies } = require('./balancer.js');
+const balancer = require('./balancer.js');
+const { chooseSwitch, slotFor, reviewFamilies } = balancer;
 const { PROVIDERS, cliOf, providerOf } = require('./providers.js');
 
 const execFileAsync = promisify(execFile);
@@ -219,8 +220,9 @@ function refreshProjectTools(thread) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, ...value } = session;
   if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation');
+  if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
 }
 
@@ -356,7 +358,11 @@ async function startSession(hub, thread, input) {
     const slot = await slotFor(hub, role, input.tier);
     if (settingsStore.WORK_TIERS.indexOf(slot) > settingsStore.WORK_TIERS.indexOf(maxTier)) throw appError(400, `tier ${slot} is above the highest tier in Settings (${maxTier})`);
   }
-  let selection = await choose(hub, thread, role, input.tier, input);
+  if (role === 'lead' && input._waiting?.sign_in_request?.active) {
+    const local = await require('./signin-requests.js').reconcileLocal(hub, thread, input._waiting, input.tier);
+    if (local.changed) await hub.save(thread);
+  }
+  let selection = await balancer.choose(hub, thread, role, input.tier, input);
   if (selection.wait) {
     const waiting = input._waiting || {
       name: input.name || newSessionName(thread, role), role, started_by: input.started_by || null,
@@ -370,9 +376,14 @@ async function startSession(hub, thread, input) {
     const { _waiting, ...startInput } = input;
     Object.assign(waiting, { live: true, status: 'waiting', waiting_until: selection.wait.until, waiting_reason: selection.wait.reason, waiting_provider: selection.wait.provider, pending_start: waiting.pending_start || startInput });
     if (!input._waiting) thread.sessions.push(waiting);
+    if (role === 'lead') await require('./signin-requests.js').reconcileSelection(hub, thread, waiting, selection);
     if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
     else await hub.save(thread);
     return waiting;
+  }
+  if (role === 'lead' && input._waiting?.sign_in_request?.active) {
+    const reconciled = await require('./signin-requests.js').reconcileSelection(hub, thread, input._waiting, selection);
+    if (reconciled.changed) await hub.save(thread);
   }
   let cli = cliOf(selection.provider);
   checkEffort(await settingsStore.load(hub), role, cli, input.effort);
@@ -385,7 +396,12 @@ async function startSession(hub, thread, input) {
       const resolvedMachine = await hub.state.resolveMachine(configured, thread.machine);
       const machineName = Object.keys(configured).find((name) => configured[name] === resolvedMachine || configured[name].name === resolvedMachine?.name) || thread.machine;
       if (machineState[machineName]) machineState[machineName].accounts[selection.account.id] = false;
-      selection = await choose(hub, thread, role, input.tier, input);
+      selection = await balancer.choose(hub, thread, role, input.tier, input);
+      // Fallback selection can observe a newer machine snapshot. Only reconcile clearance here.
+      if (role === 'lead' && input._waiting?.sign_in_request?.active) {
+        const reconciled = await require('./signin-requests.js').reconcileSelection(hub, thread, input._waiting, selection, { offerRequest: false });
+        if (reconciled.changed && !selection.wait) await hub.save(thread);
+      }
       if (selection.wait) {
         if (role === 'lead') { addCard(thread, { kind: 'needs', title: 'Codex preflight failed', body: `Codex preflight failed: ${error.body?.output || error.message}`, ...(input._waiting ? { waiting_session: input._waiting.name, blocker_type: 'codex_preflight' } : {}) }, { system: true }); await hub.save(thread); }
         throw appError(409, `Codex preflight failed: ${error.body?.output || error.message}`);

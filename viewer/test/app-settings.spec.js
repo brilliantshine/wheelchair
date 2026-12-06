@@ -1325,6 +1325,71 @@ test.describe('one place for sign-in, usage and each draft', () => {
     await page.locator('.add-form button[type="submit"]').click();
     await expect(status).toHaveText('Signed in');
   });
+
+  test('duplicate account names under one provider qualify row and sign-in labels and invoke exact pair', async ({ page }, testInfo) => {
+    const machines = ['hub', 'node-2'];
+    const posts = [];
+    const accounts = [
+      { id: 'work-a', provider: 'gpt', name: 'Work', plan: 'unknown', weight: 1, paused: false },
+      { id: 'work-b', provider: 'gpt', name: 'Work', plan: 'unknown', weight: 1, paused: false },
+      { id: 'claude-work', provider: 'claude', name: 'Work', plan: 'unknown', weight: 1, paused: false },
+    ];
+    await idle(page);
+    await patchSettings(page, () => ({
+      accounts: accounts.map((a) => ({
+        ...a,
+        display_name: a.provider === 'gpt' ? `${a.name} (${a.id})` : a.name,
+      })),
+    }));
+    await page.route('**/api/harnesses**', (r) => r.fulfill({ json: harnessBody({ machines }) }));
+    await page.route('**/api/usage', (r) => r.fulfill({
+      json: {
+        providers: {
+          claude: {
+            label: 'Claude',
+            left: null,
+            accounts: [{ ...accounts[2], machines: { hub: 'signed_out', 'node-2': 'signed_in' }, reading: null, next: false, reason: '', live_sessions: 0 }],
+          },
+          gpt: {
+            label: 'GPT',
+            left: null,
+            accounts: [
+              { ...accounts[0], machines: { hub: 'signed_out', 'node-2': 'signed_in' }, reading: null, next: false, reason: '', live_sessions: 0 },
+              { ...accounts[1], machines: { hub: 'signed_out', 'node-2': 'signed_out' }, reading: null, next: false, reason: '', live_sessions: 0 },
+            ],
+          },
+        },
+      },
+    }));
+    await page.route('**/api/accounts/*/signin', (r) => {
+      posts.push([new URL(r.request().url()).pathname, r.request().postDataJSON()]);
+      return r.fulfill({ json: {} });
+    });
+    await page.route('**/api/accounts/*/signin/*', (r) => r.fulfill({ json: { state: 'waiting', url: 'https://example.test/login' } }));
+
+    await openPage(page, context, '/app/settings#providers');
+
+    await expect(acct(page, 'work-a').locator('.acct-name')).toHaveText('Work (work-a)');
+    await expect(acct(page, 'work-b').locator('.acct-name')).toHaveText('Work (work-b)');
+    await expect(acct(page, 'claude-work').locator('.acct-name')).toHaveText('Work');
+
+    await expect(acct(page, 'work-a').getByRole('button', { name: 'Sign in Work (work-a) on hub' })).toBeVisible();
+    const targetBtn = acct(page, 'work-b').getByRole('button', { name: 'Sign in Work (work-b) on node-2' });
+    await expect(targetBtn).toBeVisible();
+
+    await acct(page, 'work-b').getByRole('button', { name: 'Rename' }).click();
+    await expect(acct(page, 'work-b').getByLabel('Account name')).toHaveValue('Work');
+    await acct(page, 'work-b').getByRole('button', { name: 'Cancel' }).click();
+
+    await targetBtn.click();
+    const card = page.locator('.signin-card');
+    await expect(card).toHaveAttribute('data-account', 'work-b');
+    await expect(card).toContainText('Sign in Work (work-b) on node-2');
+    await expect(card.getByRole('link', { name: 'https://example.test/login' })).toBeVisible();
+    expect(posts).toEqual([['/wheelchair/api/accounts/work-b/signin', { machine: 'node-2' }]]);
+
+    await page.screenshot({ path: testInfo.outputPath('duplicate-accounts-signin.png') });
+  });
 });
 
 test('shared keys follow machine, show refusals and reload on revision conflicts', async ({ page }) => {

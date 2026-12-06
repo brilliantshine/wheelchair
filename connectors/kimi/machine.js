@@ -14,11 +14,23 @@ function trustChoices(pane) {
   return /^[ \t]*([❯›])?[ \t]*Trust and continue[ \t]*\r?\n[ \t]*([❯›])?[ \t]*Exit[ \t]*\r?$/m.exec(afterTitle);
 }
 
-function resolveCli() {
+function inspectCli() {
   const found = spawnSync('sh', ['-c', 'command -v kimi'], { encoding: 'utf8' });
+  if (found.error || found.signal || (found.status !== 0 && found.status !== 1 && found.status !== 127)) {
+    const fallback = path.join(os.homedir(), '.kimi-code/bin/kimi');
+    try { fs.accessSync(fallback, fs.constants.X_OK); return { executable: path.resolve(fallback), missing: false }; }
+    catch { return { executable: null, missing: false }; }
+  }
   const candidate = found.status === 0 ? found.stdout.trim() : path.join(os.homedir(), '.kimi-code/bin/kimi');
-  try { fs.accessSync(candidate, fs.constants.X_OK); return path.resolve(candidate); } catch { return null; }
+  if (!candidate) return { executable: null, missing: false };
+  try {
+    fs.accessSync(candidate, fs.constants.X_OK);
+    return { executable: path.resolve(candidate), missing: false };
+  } catch (error) {
+    return { executable: null, missing: error?.code === 'ENOENT' || error?.code === 'ENOTDIR' };
+  }
 }
+function resolveCli() { return inspectCli().executable; }
 function readConfig(dir) {
   let text;
   try { text = fs.readFileSync(path.join(home(dir), 'config.toml'), 'utf8'); }
@@ -283,7 +295,7 @@ module.exports = {
   shellToolsOnly() { return true; },
   keyedToolsByMachine() { return true; },
   checkVersion: (service, executable) => module.exports.checkKimiVersion.call(service, executable),
-  versionStatus(service, login) { const executable = resolveCli(); if (!executable) return { installed: false, logged_in: false }; let mtime; try { mtime = fs.statSync(executable).mtimeMs; } catch { return { installed: false, logged_in: false }; } service.checkVersion('kimi'); return module.exports.kimiVersionStatus(service.kimiVersions.get(JSON.stringify([executable, mtime])), login); },
+  versionStatus(service, login) { const { executable, missing } = inspectCli(); if (!executable) return { installed: false, logged_in: false, ...(missing ? { tool_observation: 'missing' } : {}) }; let mtime; try { mtime = fs.statSync(executable).mtimeMs; } catch (error) { return { installed: false, logged_in: false, ...(error?.code === 'ENOENT' || error?.code === 'ENOTDIR' ? { tool_observation: 'missing' } : {}) }; } service.checkVersion('kimi'); return module.exports.kimiVersionStatus(service.kimiVersions.get(JSON.stringify([executable, mtime])), login); },
   launchPath: service => module.exports.kimiLaunchPath.call(service),
   launchContext: async service => ({ kimiExecutable: (await service.launchPath('kimi')).executable }),
   checkKimiVersion(executable = resolveCli()) {
@@ -319,7 +331,8 @@ module.exports = {
     const firstLine = output.split(/\r?\n/, 1)[0].replace(/^(?:kimi-code|kimi code|kimi)(?:\s+|,\s*)/i, '').replace(/^version\s+/i, '');
     const match = (firstLine.split(/\s+/)[0] || '').match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
     const valid = !entry.failed && match && (Number(match[1]) > 2 || Number(match[1]) === 2 && (Number(match[2]) > 6 || Number(match[2]) === 6 && (Number(match[3]) > 3 || Number(match[3]) === 3 && !match[4])));
-    return { installed: true, logged_in: !!valid && login.logged_in, version: output, ...(!valid ? { problem: `Kimi Code 2.6.3 or newer is needed (found ${output})` } : {}) };
+    const tool_observation = !entry.failed && match && c.strictSemver(firstLine.replace(/^v/, '')) && firstLine === firstLine.split(/\s+/)[0] && !/[\r\n]/.test(output.trim()) ? (valid ? 'ready' : 'outdated') : undefined;
+    return { installed: true, logged_in: !!valid && login.logged_in, version: output, ...(tool_observation ? { tool_observation } : {}), ...(!valid ? { problem: `Kimi Code 2.6.3 or newer is needed (found ${output})` } : {}) };
   },
   validTranscript: (session, stat, offset) => stat.dev === session.kimi_log_id?.dev && stat.ino === session.kimi_log_id?.ino && stat.size >= offset && !session.end_reason,
   turnPoller: poller.turnPoller, bindTranscript: poller.kimiBinding, spoolWaiting: poller.kimiSpoolWaiting,

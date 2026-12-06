@@ -12,13 +12,72 @@ const exec = promisify(execFile);
 function preferenceRole(role, thread) { return role === 'lead' ? (thread?.assistant ? 'assistant' : thread?.project_lead ? 'project-lead' : 'lead') : role; }
 function isPinnedThreadLead(role, thread) { return role === 'lead' && !thread?.assistant && !thread?.project_lead && Boolean(thread?.provider); }
 function expandOrder(entry, settings) { return (entry === 'lead' ? settings.lead_order : entry === 'worker' ? settings.worker_order : entry).flatMap(p => p === 'any' ? settings.worker_order : [p]); }
-async function slotFor(hub, role, requestedTier = 'top', thread = null) {
-  const settings = await settingsStore.load(hub);
+async function slotFor(hub, role, requestedTier = 'top', thread = null, loadedSettings = null) {
+  const settings = loadedSettings || await settingsStore.load(hub);
   const prefRole = preferenceRole(role, thread);
   if (Object.hasOwn(settings.provider_orders, prefRole)) return settings.other_agents[prefRole];
   const tier = ({ haiku: 'light', sonnet: 'standard', opus: 'heavy' })[requestedTier] || requestedTier;
   try { const slot = settingsStore.tier(tier, 'tier', true); return slot === 'top' ? 'heavy' : slot; }
   catch { throw appError(400, `unknown tier "${requestedTier}"; use light, standard, heavy, critical, or top`); }
+}
+async function configuredForSlot(hub, providers, slot) {
+  const configured = [];
+  for (const p of providers) {
+    try { await exec(path.join(hub.root, 'codex', 'model.sh'), [p, slot]); }
+    catch (e) { if (e.code === 3) continue; throw e; }
+    configured.push(p);
+  }
+  return configured;
+}
+async function signInEligibility(hub, thread, tier) {
+  const settings = await settingsStore.load(hub);
+  const [slot, machine] = await Promise.all([slotFor(hub, 'lead', tier, thread, settings), machineNameOf(hub, thread)]);
+  const threadProvider = !thread?.provider && thread?.cli && thread?.sessions?.length ? providerOf(thread.cli) : thread?.provider;
+  const pinned = isPinnedThreadLead('lead', { ...thread, provider: threadProvider });
+  let order = pinned ? [threadProvider] : Object.hasOwn(settings.provider_orders, preferenceRole('lead', thread)) ? expandOrder(settings.provider_orders[preferenceRole('lead', thread)], settings) : [...settings.worker_order];
+  if (pinned && !settings.harnesses[threadProvider]) return { settings, machine, accounts: [] };
+  order = [...new Set(order.filter(Boolean))].filter((p) => settings.harnesses[p]);
+  const configuredProviders = await configuredForSlot(hub, order, slot);
+  const accounts = configuredProviders.flatMap((p) => settings.accounts.filter((a) => a.provider === p && !a.paused));
+  return { settings, machine, accounts };
+}
+function diagnoseLeadSignIn({ settings, machineName, eligibleAccounts, machines, readings, picked, now }) {
+  if (!eligibleAccounts.length) return null;
+  const state = machines?.[machineName];
+  if (!state || state.reachable === false) return null;
+  const toolState = (provider) => {
+    const cli = PROVIDERS[provider]?.cli;
+    return cli ? (state.toolObservations?.[cli] || 'unknown') : 'unknown';
+  };
+  const loginState = (account) => {
+    const cli = PROVIDERS[account.provider]?.cli;
+    const obs = state.loginObservations?.[account.id];
+    if (obs && obs.cli === cli && (obs.state === 'signed_in' || obs.state === 'signed_out')) return obs.state;
+    const manifest = connectors.byProvider(account.provider);
+    if (manifest?.login?.isolatedNamedCredentials === true && account.id !== `default-${account.provider}` && state.accountInventory?.complete === true && !state.accountInventory.slots.includes(account.id)) {
+      return 'signed_out';
+    }
+    return 'unknown';
+  };
+  const signedIn = eligibleAccounts.filter((a) => loginState(a) === 'signed_in').map((a) => a.id);
+  const hasRoomAfterSignIn = (a) => usage.hasRoom(a, readings[a.id], { loggedIn: true, leave: settings.leave, now });
+  const unavailable = eligibleAccounts.filter((a) => ['missing', 'outdated'].includes(toolState(a.provider)) || !hasRoomAfterSignIn(a)).map((a) => a.id);
+  const evidence = unavailable.length ? { unavailable } : {};
+  const readyAccounts = eligibleAccounts.filter((a) => toolState(a.provider) === 'ready');
+  const anyReadySignedIn = readyAccounts.some((a) => loginState(a) === 'signed_in');
+  if (picked) {
+    if (!anyReadySignedIn && !signedIn.length && !unavailable.length) return null;
+    return { target: null, disproved: anyReadySignedIn, signedIn, ...evidence };
+  }
+  if (anyReadySignedIn) return { target: null, disproved: true, signedIn, ...evidence };
+  const hasUnknownTool = eligibleAccounts.some((a) => toolState(a.provider) === 'unknown');
+  if (hasUnknownTool || readyAccounts.some((a) => loginState(a) === 'unknown')) {
+    if (!signedIn.length && !unavailable.length) return null;
+    return { target: null, disproved: false, signedIn, ...evidence };
+  }
+  const candidate = readyAccounts.find(hasRoomAfterSignIn);
+  if (candidate) return { target: { provider: candidate.provider, account: candidate.id, machine: machineName }, disproved: false, signedIn, ...evidence };
+  return { target: null, disproved: true, signedIn, ...evidence };
 }
 function signedIn(settings, machines, machineName, provider) {
   const states = machineName == null ? Object.values(machines) : [machines[machineName]];
@@ -100,10 +159,9 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   const available = {};
   const margin = {};
   const candidates = settings.harnesses[provider] && connectors.byProvider(provider)?.placement.appendWhenRequested && !order.includes(provider) ? [...order, provider] : order;
-  let configuredCount = 0;
-  for (const p of candidates) {
-    try { await exec(path.join(hub.root, 'codex', 'model.sh'), [p, slot]); } catch (e) { if (e.code === 3) continue; throw e; }
-    configuredCount++;
+  const configuredProviders = await configuredForSlot(hub, candidates, slot);
+  const configuredCount = configuredProviders.length;
+  for (const p of configuredProviders) {
     const accounts = providerAccounts(settings, threads, p);
     margin[p] = heldBack(settings, reserved, role, p, accounts, readings, now);
     available[p] = usage.rank(accounts, readings, machines, settings, machineName, now, last).find((a) => a.next);
@@ -130,7 +188,10 @@ async function choose(hub, thread, role, tier, constraints = {}) {
     else if (constraints.not_provider === picked) note = `Could not avoid ${picked}; using ${picked}.`;
   }
   if (picked && fallbackReview) note = `Reviewers and checkers are set to ${PROVIDERS[fallbackReview].label}, but ${PROVIDERS[fallbackReview].label} is not available; using ${PROVIDERS[picked].label}.`;
-  if (picked) return { provider: picked, account: available[picked], slot, ...(note ? { note } : {}) };
+  const signIn = role === 'lead'
+    ? diagnoseLeadSignIn({ settings, machineName, eligibleAccounts: configuredProviders.flatMap((p) => settings.accounts.filter((a) => a.provider === p && !a.paused)), machines, readings, picked, now })
+    : null;
+  if (picked) return { provider: picked, account: available[picked], slot, ...(note ? { note } : {}), ...(signIn ? { signIn } : {}) };
   if (!candidates.length) return { wait: { provider: null, until: new Date(now + 60000).toISOString(), reason: "No enabled provider in this role's provider ladder in Settings → Models" } };
   if (!configuredCount) return { wait: { provider: candidates.length === 1 ? candidates[0] : null, until: new Date(now + 60000).toISOString(), reason: candidates.length === 1 ? `${DISPLAY_NAMES[candidates[0]]} is set to Not used for ${slot} in Settings → Models` : `All enabled providers on this role's ladder are set to Not used for ${slot} in Settings → Models` } };
   const relevant = provider && role === 'worker' && !margin[provider] ? [provider] : excluded && role === 'worker' ? order.filter((p) => p !== excluded) : order;
@@ -150,6 +211,6 @@ async function choose(hub, thread, role, tier, constraints = {}) {
     return blockers.length ? [new Date(Math.max(...blockers)).toISOString()] : [];
   }).sort();
   const waitingProvider = strictReview || (isPinnedThreadLead(role, thread) ? thread.provider : role === 'worker' && provider && !margin[provider] ? provider : role === 'lead' ? order[0] || null : null);
-  return { wait: { provider: waitingProvider, until: resets[0] || new Date(now + 60000).toISOString(), reason: `no ${relevant.length === 1 ? relevant[0] + ' account' : 'account'} has room` } };
+  return { wait: { provider: waitingProvider, until: resets[0] || new Date(now + 60000).toISOString(), reason: `no ${relevant.length === 1 ? relevant[0] + ' account' : 'account'} has room` }, ...(signIn ? { signIn } : {}) };
 }
-module.exports = { preferenceRole, isPinnedThreadLead, expandOrder, chooseSwitch, choose, slotFor, reservedProvider, reviewFamilies };
+module.exports = { preferenceRole, isPinnedThreadLead, expandOrder, chooseSwitch, choose, slotFor, reservedProvider, reviewFamilies, signInEligibility };

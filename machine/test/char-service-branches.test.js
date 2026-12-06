@@ -206,7 +206,7 @@ test('status version checks retain per-tool results and version messages', async
   try {
     const m = new MachineService({ stateDir: root });
     await m.checkVersion('pi'); await m.checkVersion('kimi');
-    for (const [cli, version] of [['claude', 'claude 3'], ['codex', 'codex 4'], ['agy', 'agy 5'], ['kimi', 'kimi 2.6.3'], ['pi', '1.5.2']]) assert.deepEqual(m.cliStatus(cli, { logged_in: true }), { installed: true, logged_in: true, version }, cli);
+    for (const [cli, version, tool_observation] of [['claude', 'claude 3'], ['codex', 'codex 4'], ['agy', 'agy 5'], ['kimi', 'kimi 2.6.3', 'ready'], ['pi', '1.5.2', 'ready']]) assert.deepEqual(m.cliStatus(cli, { logged_in: true }), { installed: true, logged_in: true, version, ...(tool_observation ? { tool_observation } : {}) }, cli);
   } finally { process.env.PATH = old; }
 });
 

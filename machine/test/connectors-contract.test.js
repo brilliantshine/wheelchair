@@ -129,3 +129,15 @@ test('runtime compaction contract and settings are validated', () => {
   const launch = structuredClone(manifests.find(m => m.cli === 'claude')); launch.settings.compaction.mode = 'runtime'; assert.throws(() => contract.validateManifest(launch), /settings.compaction/);
   assert.doesNotThrow(() => contract.validateManifest(manifest));
 });
+
+test('login.isolatedNamedCredentials is validated and exposed only for isolated connectors', () => {
+  for (const m of manifests) {
+    assert.equal(Boolean(m.login?.isolatedNamedCredentials), ['codex', 'kimi', 'pi'].includes(m.cli));
+  }
+  const badType = structuredClone(manifests[0]);
+  badType.login = { isolatedNamedCredentials: 'yes' };
+  assert.throws(() => contract.validateManifest(badType), /login\.isolatedNamedCredentials/);
+  const single = structuredClone(manifests.find(m => m.singleAccount));
+  single.login = { isolatedNamedCredentials: true };
+  assert.throws(() => contract.validateManifest(single), /login\.isolatedNamedCredentials/);
+});

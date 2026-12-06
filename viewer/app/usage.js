@@ -353,25 +353,46 @@ async function machineAccounts(hub) {
         const accounts = {};
         const logins = {};
         const problems = {};
+        const loginObservations = {};
         const cliProblem = (cli) => (typeof status[cli]?.problem === 'string' && status[cli].problem ? status[cli].problem : null);
         if (Array.isArray(status.accounts)) {
+          const seenIds = new Set();
           for (const row of status.accounts) {
+            if (!row || typeof row !== 'object' || typeof row.id !== 'string' || !row.id) continue;
             logins[row.id] = Boolean(row.logged_in);
             accounts[row.id] = Boolean(logins[row.id] && status[row.cli]?.installed);
             const text = cliProblem(row.cli) && connectors.manifest(row.cli)?.capabilities.versionCheck ? cliProblem(row.cli) : (!row.logged_in && typeof row.problem === 'string' && row.problem ? row.problem : null);
             if (text) problems[row.id] = text;
+            if (seenIds.has(row.id)) {
+              delete loginObservations[row.id];
+              continue;
+            }
+            seenIds.add(row.id);
+            const manifest = typeof row.cli === 'string' ? connectors.manifest(row.cli) : null;
+            const validProvider = row.provider === undefined || row.provider === manifest?.provider;
+            if (manifest && validProvider && (row.login_observation === 'signed_in' || row.login_observation === 'signed_out')) {
+              loginObservations[row.id] = { state: row.login_observation, cli: row.cli, provider: manifest.provider };
+            }
           }
         } else for (const [provider, info] of Object.entries(PROVIDERS)) {
           logins[`default-${provider}`] = Boolean(status[info.cli]?.logged_in);
           accounts[`default-${provider}`] = Boolean(logins[`default-${provider}`] && status[info.cli]?.installed);
           if (connectors.manifest(info.cli)?.capabilities.versionCheck && connectors.manifest(info.cli)?.usage?.defaultProblem && cliProblem(info.cli)) problems[`default-${provider}`] = cliProblem(info.cli);
         }
+        const toolObservations = Object.fromEntries(connectors.list().map((m) => {
+          const obs = status[m.cli]?.tool_observation;
+          return [m.cli, obs === 'ready' || obs === 'missing' || obs === 'outdated' ? obs : 'unknown'];
+        }));
+        const rawInv = status.account_inventory;
+        const accountInventory = rawInv && typeof rawInv === 'object' && !Array.isArray(rawInv) && rawInv.complete === true && Array.isArray(rawInv.slots) && rawInv.slots.every((s) => typeof s === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(s))
+          ? { complete: true, slots: [...rawInv.slots] }
+          : { complete: false, slots: [] };
         const checked = connectors.list().filter(m => m.capabilities.versionCheck);
         const cliProblems = Object.fromEntries(checked.filter(m => cliProblem(m.cli)).map(m => [m.cli, cliProblem(m.cli)]));
         const cliWarnings = Object.fromEntries(checked.filter(m => m.usage?.showWarning && status[m.cli]?.warning).map(m => [m.cli, status[m.cli].warning]));
         const harnesses = Object.fromEntries(Object.entries(PROVIDERS).map(([p, info]) => [p, { installed: Boolean(status[info.cli]?.installed), version: status[info.cli]?.version || null, recipe: status.recipes ? Boolean(status.recipes[p]) : null }]));
-        return [name, { reachable: true, accounts, logins, problems, cliProblems, cliWarnings, harnesses, status }];
-      } catch { return [name, { reachable: false, accounts: {}, problems: {}, cliProblems: {} }]; }
+        return [name, { reachable: true, accounts, logins, problems, cliProblems, cliWarnings, harnesses, loginObservations, toolObservations, accountInventory, status }];
+      } catch { return [name, { reachable: false, accounts: {}, problems: {}, cliProblems: {}, loginObservations: {}, toolObservations: {}, accountInventory: { complete: false, slots: [] } }]; }
     }));
     return Object.fromEntries(entries);
   })();

@@ -18,7 +18,7 @@ Source: `viewer/pages/projects.html:93`, `viewer/pages/projects.html:94`, `viewe
 
 Yes. Under **Models**, **Reviewers and checkers** lets you choose **Mix families**, which uses different AI providers for plan reviewers and the checker where available, or an available provider, a company supplying an AI service. If a selected family is unavailable, the app can fall back and report that.
 
-Source: `viewer/pages/settings.js:1243`, `viewer/pages/settings.js:1244`, `viewer/app/balancer.js:132`
+Source: `viewer/pages/settings.js:1243`, `viewer/pages/settings.js:1244`, `viewer/app/balancer.js:190`
 
 ### Can I set model tiers and escalation?
 
@@ -30,7 +30,7 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the provider whose capacity is reserved for leads, and checkboxes select workers, reviewers, verifiers, mappers, designers and researchers to hold back when capacity falls below it. Both comparisons require a known future refill. With an estimate, Wheelchair compares the projected capacity left at refill with the margin. With too little evidence for an estimate, it compares the current capacity left with the margin. **Save for leads** changes which provider is tried first for sessions without a provider preference. Work can wait when every suitable account lacks room.
 
-Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2644`, `viewer/pages/settings.js:2750-2755`, `viewer/app/balancer.js:53`, `viewer/app/balancer.js:153`, `viewer/app/usage.js:220-221`
+Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2655`, `viewer/pages/settings.js:2761-2766`, `viewer/app/balancer.js:112`, `viewer/app/balancer.js:214`, `viewer/app/usage.js:220-221`
 
 ### How often will agents draw diagrams?
 
@@ -48,7 +48,7 @@ Source: `viewer/pages/settings.js:17`, `viewer/pages/settings.js:1606`, `viewer/
 
 Yes. Under **You**, **Writing style** controls length, lists and headings, technical terms, phrases to avoid and your own instructions; only leads follow it. Theme modes are system, light and dark, with presets and custom colors. **Background Customization** lets you set a background across devices.
 
-Source: `viewer/pages/settings.js:2137`, `viewer/pages/settings.js:2143`, `viewer/pages/settings.js:2144`, `viewer/pages/settings.js:2145`, `viewer/pages/settings.js:2147`, `viewer/pages/settings.js:2151`, `viewer/app/theme.js:4`, `viewer/app/theme.js:5`, `viewer/app/theme.js:28`, `viewer/pages/settings.js:2978`, `viewer/app/theme.js:7`
+Source: `viewer/pages/settings.js:2137`, `viewer/pages/settings.js:2143`, `viewer/pages/settings.js:2144`, `viewer/pages/settings.js:2145`, `viewer/pages/settings.js:2147`, `viewer/pages/settings.js:2151`, `viewer/app/theme.js:4`, `viewer/app/theme.js:5`, `viewer/app/theme.js:28`, `viewer/pages/settings.js:2989`, `viewer/app/theme.js:7`
 
 ### Can I turn the assistant and project leads on or off?
 

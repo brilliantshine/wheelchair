@@ -172,6 +172,7 @@ class State {
         if (previous?._package_reconcile) thread._package_reconcile = previous._package_reconcile;
         require('./packages.js').prepareThreadWrite(previous, thread);
         retainEndedChildren(thread);
+        require('./signin-requests.js').cleanupTerminal(thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         thread.updated_at = new Date().toISOString();
         if (await atomicWrite(file, json(thread), 0o600, shouldPublish) === false) return false;
@@ -197,6 +198,7 @@ class State {
         const settings = await this.settings(null);
         require('./packages.js').prepareThreadWrite(previous, thread);
         retainEndedChildren(thread);
+        require('./signin-requests.js').cleanupTerminal(thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         thread.updated_at = new Date().toISOString();
         await atomicWrite(file, json(thread));
