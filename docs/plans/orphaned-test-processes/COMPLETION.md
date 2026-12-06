@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: gpt-6.2-sol
     checks: gemini-4-hydrogen
+  - round: 2
+    lane: gpt-6.2-sol
+    checks: gemini-4-hydrogen
 ---
 
 # Stop orphaned test processes
@@ -115,3 +118,12 @@ The GPT verifier checked `87df75ee1c15376acbd80c43bfd95fa808799243` against `43f
 - The first combined acceptance run failed after a test-owned port was claimed before the atomic-write fixture could bind. That test now uses the existing isolated startup path and its retry behavior, then kills its own server after the injected hook fires.
 
 The starter reran 41 raw and 41 supervised ownership tests, the forced-`ps` probe, 70 runner tests, 12 run-dir tests, 202 machine tests, 41 command tests, 55 server and port-retry tests, three focused hub tests, and both real browser cancellation modes. All passed. The forced-`ps` simulation supplements the Linux checks. Native macOS execution remains a CI check.
+
+
+## Remediation round 2
+
+The second verifier checked `f4b47124a4bdece816cf92f9f522361faa62c319`. All nine Spec commands and all reported files passed. It reproduced one surviving ownership gap when a TERM handler started an ordinary child and exited after the pre-TERM snapshot. The failure and brief are in [REMEDIATION-2.md](REMEDIATION-2.md).
+
+The anchor now publishes readiness after setting TERM to be ignored. The watchdog retains the live identity through the forced cleanup, and proceeds immediately if only the anchor remains. It waits for actual group cessation after KILL.
+
+Four isolated probes covered a suite or detached launcher on Linux with a filtered child environment and on the forced-`ps` backend with inherited environment. Every baseline probe returned 143 while its child remained live. After the fix, every probe returned 143 in 460–678 ms with its child gone and no cleanup error. The repeat passed 74 runner tests, 14 run-dir tests, and both real browser cancellation variants.
