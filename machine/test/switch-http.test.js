@@ -287,6 +287,18 @@ test('protected switch enforces busy guard, resolves model/effort precedence, an
     assert.equal(readyEv.pane_generation, 2);
     assert.equal(readyEv.model, 'gpt-5.4');
     assert.equal(readyEv.effort, 'high');
+    // Terminal protected POST replay returns full durable status
+    const replayDone = await postSwitch(f, protBody);
+    assert.equal(replayDone.status, 202);
+    assert.deepEqual(replayDone.body, {
+      accepted: true,
+      switch_id: 'prot-1',
+      state: 'done',
+      pane_generation: 2,
+      model: 'gpt-5.4',
+      effort: 'high',
+      project_tools: f.session.project_tools ?? null,
+    });
   } finally { await f.close(); }
 
   // 2. Source effort fallback when session.effort is null (including non-picker Codex effort strings), and explicit no-effort when both are null
@@ -602,7 +614,9 @@ test('ordinary switch retains previous_pane snapshot, forwards stamped source ho
   await waitFor(() => f.session.active_switch === 'ord-src');
   await f.env.instance.checkReady(f.session);
   assert.equal(f.session.pane_generation, 2);
-  assert.ok(f.session.pane_baseline > 0);
+  assert.ok(f.session.pane_started_ms > 0);
+  const copiedStat = await fs.stat(f.session.source_transcript);
+  assert.deepEqual(f.session.pane_baseline, { generation: 2, offset: copiedStat.size });
   assert.equal(f.session.previous_pane.account, 'default-gpt');
   assert.equal(f.session.previous_pane.generation, 1);
   assert.equal(f.session.previous_pane.usage_offset, 150);
@@ -613,7 +627,7 @@ test('ordinary switch retains previous_pane snapshot, forwards stamped source ho
   f.session.last_reading = destLastReading;
 
   // Stamped delayed hook from generation 1 after switch completed uses previous_pane without touching current turn or destination cursor/reading
-  const afterSwitch = await f.env.instance.hook(f.session.name, { type: 'turn-ended', origin: { account: 'default-gpt', generation: 1 } }, { spooled: true, spooledAt: f.session.pane_baseline - 1000 });
+  const afterSwitch = await f.env.instance.hook(f.session.name, { type: 'turn-ended', origin: { account: 'default-gpt', generation: 1 } }, { spooled: true, spooledAt: f.session.pane_started_ms - 1000 });
   assert.equal(afterSwitch.ok, true);
   assert.equal(seenSessions.length, 2);
   assert.equal(seenSessions[1].account, 'default-gpt');
@@ -628,8 +642,8 @@ test('ordinary switch retains previous_pane snapshot, forwards stamped source ho
   assert.equal(f.session.turn_end_seq, 2);
   assert.deepEqual(f.session.last_reading, destLastReading);
 
-  // Unstamped spooled old turn before pane_baseline cannot be attributed to replacement
-  const unstampedOld = await f.env.instance.hook(f.session.name, { type: 'turn-ended', transcript_path: f.session.source_transcript }, { spooled: true, spooledAt: f.session.pane_baseline - 1000 });
+  // Unstamped spooled old turn before pane_started_ms cannot be attributed to replacement
+  const unstampedOld = await f.env.instance.hook(f.session.name, { type: 'turn-ended', transcript_path: f.session.source_transcript }, { spooled: true, spooledAt: f.session.pane_started_ms - 1000 });
   assert.equal(unstampedOld.event.model_evidence, undefined);
 });
 

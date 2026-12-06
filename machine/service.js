@@ -150,7 +150,7 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline']) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms']) delete copy[key];
   return copy;
 }
 function paneSnapshot(record, cli, defaultAcct) {
@@ -1049,7 +1049,7 @@ class MachineService {
   }
   async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt) {
     const worktree = created.worktree;
-    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_baseline: Date.now(),
+    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_started_ms: Date.now(), pane_baseline: { generation: 1, offset: 0 },
       worktree, created_worktree: createdWorktree, attempt_id: input.attempt_id || null, started_by: input.started_by || null,
       branch: input.assistant === true || input.project_lead === true ? null : created.branch || input.branch || null, default_branch: input.assistant === true || input.project_lead === true ? null : created.defaultBranch || input.default_branch || input.defaultBranch || null,
       ...(created.repos ? { repos: created.repos, primary_worktree: created.primary_worktree, multi_repo: input.multi_repo } : {}),
@@ -1143,7 +1143,12 @@ class MachineService {
     if (!dir && input.account.id !== defaultAccount(session.cli)) die('invalid default account');
     session.switches ||= {};
     const prior = Object.hasOwn(session.switches, input.switch_id) ? session.switches[input.switch_id] : null;
-    if (prior) return { accepted: true, switch_id: input.switch_id, state: prior.state };
+    if (prior) {
+      if ((prior.protected || isProtected) && (prior.state === 'done' || prior.state === 'failed')) {
+        return { accepted: true, ...this.getSwitchStatus(name, input.switch_id) };
+      }
+      return { accepted: true, switch_id: input.switch_id, state: prior.state };
+    }
     if (Object.values(session.switches).some(item => item.state === 'running')) throw Object.assign(new Error('switch already running'), { status: 409 });
     const live = this.liveTmux();
     if (!live || !live.has(name)) throw Object.assign(new Error('session is not running'), { status: 409 });
@@ -1233,7 +1238,7 @@ class MachineService {
           session.relaunched_at = sw.relaunched_at || new Date().toISOString();
           session.active_switch = id;
           session.pane_generation = sw.target_generation || ((sw.source_generation || 1) + 1);
-          session.pane_baseline = Date.now();
+          session.pane_started_ms = Date.now();
           if (sw.source_pane) session.previous_pane = sw.source_pane;
           session.model = sw.model ?? session.model ?? null;
           session.effort = sw.effort !== undefined ? sw.effort : (session.effort ?? null);
@@ -1295,6 +1300,7 @@ class MachineService {
       session.model = resolvedModel; session.effort = resolvedEffort;
       session.ready = false; session.source_transcript = destination;
       session.transcript_source = { ...(session.transcript_source || {}), path: destination, ino: stat.ino };
+      session.pane_baseline = { generation: sw.target_generation || ((snapshot.pane_generation || 1) + 1), offset: stat.size };
       delete session.last_reading;
       for (const suffix of ['', '.context']) await fsp.unlink(path.join(this.stateDir, 'statusline', name + suffix)).catch(error => { if (error.code !== 'ENOENT') throw error; });
       if (sw.protected) sw.phase = 'prepared';
@@ -1322,7 +1328,7 @@ class MachineService {
       if (!result.ok) throw new Error(result.stderr.trim() || 'tmux respawn failed');
       respawned = true;
       session.pane_generation = sw.target_generation || ((snapshot.pane_generation || 1) + 1);
-      session.pane_baseline = Date.now();
+      session.pane_started_ms = Date.now();
       if (session.role === 'lead' && typeof adapter?.onTurnEnded === 'function') {
         session.previous_pane = sw.source_pane || paneSnapshot(snapshot, session.cli, defaultAccount(session.cli));
       }
@@ -2565,7 +2571,7 @@ class MachineService {
         const root = adapter.usual ? path.resolve(current.account_dir || adapter.usual()) : (current.account_dir ? path.resolve(current.account_dir) : '');
         const transcript = event.transcript_path || current.source_transcript;
         const matchingRollout = !!(root && transcript && !path.relative(root, path.resolve(transcript)).startsWith('..'));
-        const paneStartMs = Number.isFinite(current.pane_baseline) ? current.pane_baseline : Date.parse(current.relaunched_at || current.created_at || '');
+        const paneStartMs = Number.isFinite(current.pane_started_ms) ? current.pane_started_ms : Date.parse(current.relaunched_at || current.created_at || '');
         const eventMs = sanitizeIsoTimestamp(event.hook_timing?.bridge_started_at) ? Date.parse(event.hook_timing.bridge_started_at) : (Number.isFinite(spooledAt) ? spooledAt : NaN);
         const gen = current.pane_generation || 1;
         if (matchingRollout && ((gen === 1 && !current.relaunched_at) || (Number.isFinite(paneStartMs) && Number.isFinite(eventMs) && eventMs >= paneStartMs))) {
