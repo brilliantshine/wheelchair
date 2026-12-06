@@ -131,4 +131,4 @@ In a regular project thread with a live, ready Codex lead whose rollout is alrea
 
 The startup turn, turns started before upgrading, unbound sessions, **Send now**, browser-terminal **Enter**, direct terminal inputs, and other providers stay outside this recovery. For an already stuck pre-upgrade Codex lead, let the old lead exit cleanly and then press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `viewer/app/sessions.js:278`, `viewer/app/sessions.js:732`, `viewer/app/sessions.js:1048`, `viewer/app/sessions.js:1494`, `viewer/app/sessions.js:1495`, `machine/lib/managed-turns.js:4`, `connectors/codex/managed-turn.js:217`, `connectors/codex/managed-turn.js:237`, `viewer/pages/thread.js:1158`
+Source: `viewer/app/sessions.js:278`, `viewer/app/sessions.js:732`, `viewer/app/sessions.js:1048`, `viewer/app/sessions.js:1494`, `viewer/app/sessions.js:1495`, `machine/lib/managed-turns.js:4`, `connectors/codex/managed-turn.js:256`, `connectors/codex/managed-turn.js:276`, `viewer/pages/thread.js:1158`

@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 
 const DEFAULT_SCAN_BUDGET_BYTES = 256 * 1024;
 const DEFAULT_MAX_RECORD_BYTES = 4 * 1024 * 1024;
+const scanCarry = new WeakMap();
 
 function normalizeManagedText(text) {
   return String(text || '').replace(/\r\n?/g, '\n').trim();
@@ -159,50 +160,88 @@ function processCodexRow(scan, row, textDigest, key, usageFrom) {
 function advanceManagedScan(scan, textDigest, key, options = {}) {
   const budgetBytes = Number.isInteger(options.budgetBytes) && options.budgetBytes > 0 ? options.budgetBytes : DEFAULT_SCAN_BUDGET_BYTES;
   const maxRecordBytes = Number.isInteger(options.maxRecordBytes) && options.maxRecordBytes > 0 ? options.maxRecordBytes : DEFAULT_MAX_RECORD_BYTES;
-  if (!scan || scan.status === 'declined' || scan.superseded || scan.matched_aborted) return { caughtUp: false };
+  if (!scan || scan.status === 'declined' || scan.superseded || scan.matched_aborted) {
+    if (scan) scanCarry.delete(scan);
+    return { caughtUp: false };
+  }
   let fd;
   try {
     fd = fs.openSync(scan.file, 'r');
     const stat = fs.fstatSync(fd);
     if (!stat.isFile() || stat.dev !== scan.dev || stat.ino !== scan.ino || stat.size < scan.scan_offset + (scan.scanned_in_line || 0)) {
       scan.status = 'declined'; scan.reason = 'file_changed';
+      scanCarry.delete(scan);
       return { caughtUp: false };
     }
-    let remaining = budgetBytes;
-    while (remaining > 0) {
-      const cursor = scan.scan_offset + (scan.scanned_in_line || 0);
-      if (cursor >= stat.size) break;
-      const toRead = Math.min(remaining, stat.size - cursor);
-      const chunk = readExact(fd, toRead, cursor);
-      const nl = chunk.indexOf(0x0a);
-      if (nl < 0) {
-        scan.scanned_in_line = (scan.scanned_in_line || 0) + chunk.length;
-        remaining -= chunk.length;
-        if (scan.scanned_in_line > maxRecordBytes) {
+    let carry = scanCarry.get(scan);
+    if (!carry || carry.offset !== scan.scan_offset || carry.bytes !== (scan.scanned_in_line || 0)) {
+      scanCarry.delete(scan);
+      carry = null;
+      scan.scanned_in_line = 0;
+    }
+    if ((scan.scanned_in_line || 0) > maxRecordBytes) {
+      scan.status = 'declined'; scan.reason = 'record_too_large';
+      scanCarry.delete(scan);
+      return { caughtUp: false };
+    }
+    const cursor = scan.scan_offset + (scan.scanned_in_line || 0);
+    const toRead = Math.min(budgetBytes, stat.size - cursor);
+    if (toRead > 0) {
+      const windowBuf = readExact(fd, toRead, cursor);
+      let pos = 0;
+      while (pos < windowBuf.length) {
+        const nl = windowBuf.indexOf(0x0a, pos);
+        if (nl < 0) {
+          const tailLen = windowBuf.length - pos;
+          if ((scan.scanned_in_line || 0) + tailLen > maxRecordBytes) {
+            scan.status = 'declined'; scan.reason = 'record_too_large';
+            scanCarry.delete(scan);
+            return { caughtUp: false };
+          }
+          const tail = pos === 0 ? windowBuf : Buffer.from(windowBuf.subarray(pos));
+          if (!carry) {
+            carry = { offset: scan.scan_offset, parts: [], bytes: 0 };
+            scanCarry.set(scan, carry);
+          }
+          carry.parts.push(tail);
+          carry.bytes += tail.length;
+          scan.scanned_in_line = carry.bytes;
+          break;
+        }
+        const sliceLen = nl - pos;
+        const lineLen = (scan.scanned_in_line || 0) + sliceLen + 1;
+        if (lineLen > maxRecordBytes) {
           scan.status = 'declined'; scan.reason = 'record_too_large';
+          scanCarry.delete(scan);
           return { caughtUp: false };
         }
-        continue;
+        const tail = windowBuf.subarray(pos, nl);
+        let lineBuf;
+        if (carry && carry.parts.length > 0) {
+          lineBuf = tail.length > 0 ? Buffer.concat([...carry.parts, tail], lineLen - 1) : Buffer.concat(carry.parts, lineLen - 1);
+          scanCarry.delete(scan);
+          carry = null;
+        } else {
+          lineBuf = tail;
+        }
+        let row;
+        try { row = JSON.parse(lineBuf.toString('utf8').replace(/\r$/, '')); } catch {
+          scan.status = 'declined'; scan.reason = 'malformed_record';
+          scanCarry.delete(scan);
+          return { caughtUp: false };
+        }
+        scan.next_scan_offset = scan.scan_offset + lineLen;
+        processCodexRow(scan, row, textDigest, key, options.usageFrom);
+        delete scan.next_scan_offset;
+        scan.scan_offset += lineLen;
+        scan.scanned_in_line = 0;
+        pos = nl + 1;
+        if (scan.status === 'declined' || scan.superseded || scan.matched_aborted) {
+          scanCarry.delete(scan);
+          return { caughtUp: false };
+        }
+        if (options.stopAtMatchedUser && scan.matched_user) return { caughtUp: false };
       }
-      const lineLen = (scan.scanned_in_line || 0) + nl + 1;
-      if (lineLen > maxRecordBytes) {
-        scan.status = 'declined'; scan.reason = 'record_too_large';
-        return { caughtUp: false };
-      }
-      const lineBuf = readExact(fd, lineLen - 1, scan.scan_offset);
-      remaining -= (nl + 1);
-      let row;
-      try { row = JSON.parse(lineBuf.toString('utf8').replace(/\r$/, '')); } catch {
-        scan.status = 'declined'; scan.reason = 'malformed_record';
-        return { caughtUp: false };
-      }
-      scan.next_scan_offset = scan.scan_offset + lineLen;
-      processCodexRow(scan, row, textDigest, key, options.usageFrom);
-      delete scan.next_scan_offset;
-      scan.scan_offset += lineLen;
-      scan.scanned_in_line = 0;
-      if (scan.status === 'declined' || scan.superseded || scan.matched_aborted) return { caughtUp: false };
-      if (options.stopAtMatchedUser && scan.matched_user) return { caughtUp: false };
     }
     return { caughtUp: scan.scan_offset === stat.size && (scan.scanned_in_line || 0) === 0, transientError: false };
   } catch {
