@@ -836,6 +836,14 @@ export, persist after-Done fix evidence before push, and treat settled presses a
 | Mechanics | major | A closed-PR reply can be published before its terminal evidence is anchored. | upheld | Register exact outcome evidence before publishing the terminal reply and match it on restart. |
 | Mechanics | major | A settings change can change how the hub classifies a build result. | upheld | Record the actual cycle in the authenticated result and preserve the legacy summary path for untracked results. |
 
+### Round 16 — 2026-12-05
+
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
+**Changed since Round 15:** Reconcile saved account switches before export, preserve each repository's
+push outcome, anchor closed-PR replies to the decision they settle, and record the verification level
+used by the sub-lead.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
@@ -855,3 +863,4 @@ export, persist after-Done fix evidence before push, and treat settled presses a
 - 2026-12-05 Collin chose to simplify the design while keeping the full scope. Review budget reset.
 - 2026-12-05 Collin chose to continue reviewing the simplified plan. Review budget reset.
 - 2026-12-05 Collin chose to continue after the next review pause. Review budget reset.
+- 2026-12-05 Collin chose to continue after the saved switch, push, and verification changes. Review budget reset.
