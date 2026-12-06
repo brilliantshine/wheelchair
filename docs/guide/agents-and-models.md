@@ -12,7 +12,7 @@ Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/wo
 
 The app lists Claude, GPT, Antigravity, Kimi Code and OpenRouter. Antigravity provides access to Gemini. An account is a login for a provider; use **Settings → AI providers** to manage providers and accounts, including **Leave it out** to disable a provider.
 
-Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:6`, `connectors/kimi/manifest.js:7`, `connectors/pi/manifest.js:7`, `viewer/pages/settings.js:12`, `viewer/pages/settings.js:3292`, `connectors/agy/manifest.js:5`, `connectors/agy/manifest.js:6`, `viewer/app/providers.js:4`
+Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:7`, `connectors/kimi/manifest.js:7`, `connectors/pi/manifest.js:7`, `viewer/pages/settings.js:12`, `viewer/pages/settings.js:3292`, `connectors/agy/manifest.js:5`, `connectors/agy/manifest.js:6`, `viewer/app/providers.js:4`
 
 ### What happens when an account reaches its usage limit?
 
@@ -20,19 +20,19 @@ The app chooses an available account with room, or waits for a reset when no sui
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/balancer.js:111-112`, `viewer/app/balancer.js:118`, `viewer/app/balancer.js:167`, `viewer/app/balancer.js:198`, `viewer/app/balancer.js:214`, `viewer/app/sessions.js:875-876`, `viewer/app/sessions.js:895`, `viewer/app/sessions.js:1268-1270`, `connectors/registry.json:21`
+Source: `viewer/app/balancer.js:111-128`, `viewer/app/sessions.js:1412-1422`, `connectors/codex/machine.js:416-455`, `viewer/app/lead-recovery.js:111-122`, `viewer/app/lead-recovery.js:236-305`, `viewer/app/lead-recovery.js:518-684`
 
 ### How do observed usage, the weekly forecast and actual limits differ?
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2404`, `viewer/pages/settings.js:2410`, `viewer/pages/settings.js:2694`, `viewer/pages/settings.js:2731`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:147-180`, `viewer/app/usage.js:206-218`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:869-876`
+Source: `viewer/pages/settings.js:2404`, `viewer/pages/settings.js:2410`, `viewer/pages/settings.js:2694`, `viewer/pages/settings.js:2731`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:149-182`, `viewer/app/usage.js:208-220`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:947-955`
 
 ### How are models chosen?
 
 The app chooses a model using the job's tier, provider order and available accounts on the thread's machine. A tier is a model level: **Light**, **Standard**, **Heavy** or **Critical**. Settings maps models to tiers and sets role preferences; the thread lead stays with its chosen provider.
 
-Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1289`, `viewer/pages/settings.js:1314`, `viewer/app/balancer.js:132`, `viewer/app/balancer.js:152`, `viewer/app/balancer.js:167`, `viewer/pages/settings.js:1325`, `viewer/app/settings.js:31`, `viewer/app/balancer.js:165`
+Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1289`, `viewer/pages/settings.js:1314`, `viewer/app/balancer.js:165`, `viewer/app/balancer.js:185`, `viewer/app/balancer.js:200`, `viewer/pages/settings.js:1325`, `viewer/app/settings.js:31`, `viewer/app/balancer.js:198`
 
 ### Where can I see agents and their terminals?
 
@@ -46,7 +46,7 @@ Open **Agents** and select a lead to see its tree. An **Internal** tile appears 
 
 **Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to reveal finished Internal tiles. Each child has its own tile. The sidebar includes unknown entries only in the total.
 
-Source: `connectors/claude/machine.js:107`, `connectors/codex/machine.js:105`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:107`, `viewer/pages/agents.js:56`, `viewer/pages/agents.js:70`, `viewer/pages/agents.js:205`
+Source: `connectors/claude/machine.js:107`, `connectors/codex/machine.js:148`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:107`, `viewer/pages/agents.js:56`, `viewer/pages/agents.js:70`, `viewer/pages/agents.js:205`
 
 ### Where can I see archived packages?
 
