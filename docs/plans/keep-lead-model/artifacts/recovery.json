@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "title": "How a GPT lead recovers from a switch to Luna",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/keep-lead-model/PLAN.md",
+  "explanation": "Both paths resume the same conversation on its assigned model and reasoning setting. The picture starts at detection, after Codex may already have run a Luna turn, and omits retries.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "detect",
+      "label": "Detect Luna in the finished turn",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "hold",
+      "label": "Hold new messages for the lead",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "resume",
+      "label": "Resume on the assigned model and release messages",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 560
+    },
+    {
+      "id": "room",
+      "label": "Can another GPT account take over?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 280
+    },
+    {
+      "id": "switch",
+      "label": "Move to the other GPT account",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 420
+    },
+    {
+      "id": "wait",
+      "label": "Wait for usage to reset",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 420
+    }
+  ],
+  "edges": [
+    {
+      "id": "detect-hold",
+      "from": "detect",
+      "to": "hold",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "hold-room",
+      "from": "hold",
+      "to": "room",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "room-switch",
+      "from": "room",
+      "to": "switch",
+      "label": "another account has room",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "room-wait",
+      "from": "room",
+      "to": "wait",
+      "label": "no account has room",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "switch-resume",
+      "from": "switch",
+      "to": "resume",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "wait-resume",
+      "from": "wait",
+      "to": "resume",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

@@ -38,6 +38,10 @@ Rules for every card:
   the id it gets, so `retract` and `resolve` can name it.
 - Text fields are plain sentences for a person, not codenames. A card the user sees is read
   on a phone, so write the short version.
+- When you recognize a credential already sent in chat, leave the value out of your reply,
+  warn the user and suggest rotating it if possible. A thread lead can request the replacement
+  privately for a supported tool. Help the user identify the service and operation in plain
+  terms when the tool is unclear, and keep the replacement out of chat.
 
 ## Which kinds exist
 
@@ -61,6 +65,7 @@ Rules for every card:
 | `stub` | yes | lead | no |
 | `sudo` | yes | lead | no |
 | `command` | yes | lead | no |
+| `private_secret` | yes | lead | no |
 | `reach` | yes | lead | no |
 | `permit` | yes | lead | no |
 | `lesson` | yes | lead, sub-lead, worker, mapper | no |

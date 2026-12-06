@@ -7,7 +7,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 // Spec "Security" and "Views": browser and machine callback HTTP routes.
 const { appError, normalizeProjectPath } = require('./state.js');
-const { publicSession } = require('./sessions.js');
+const { publicQueues, publicSession } = require('./sessions.js');
 const { discoverSlug, findSlug } = require('./views.js');
 const settings = require('./settings.js');
 const cards = require('./cards.js');
@@ -249,6 +249,8 @@ async function handle(hub, request, response, url, machineAuthenticated) {
 async function upload(hub, request, response, url, id) {
   const length = request.headers['content-length'];
   if (typeof length !== 'string' || !/^\d+$/.test(length) || Number(length) > UPLOAD_LIMIT) throw appError(413, 'missing or oversized content-length');
+  const name = url.searchParams.get('name') || '';
+  if (require('../pages/credential-guard.js').containsCredential(name)) throw appError(400, 'Remove the credential from the attachment name before uploading.');
   const thread = await hub.withThread(id, async () => {
     const current = await hub.thread(id);
     require('./handoff.js').refuseFrozen(hub, current);
@@ -258,7 +260,7 @@ async function upload(hub, request, response, url, id) {
     hub.uploadsInFlight.set(id, (hub.uploadsInFlight.get(id) || 0) + 1);
     return current;
   });
-  const query = new URLSearchParams({ thread_id: id, name: url.searchParams.get('name') || '', vouched: '1' });
+  const query = new URLSearchParams({ thread_id: id, name, vouched: '1' });
   try {
     const result = await hub.client.stream(thread.machine, `/v1/uploads?${query}`, 'POST', request);
     const chunks = [];
@@ -982,7 +984,11 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread._live_restart;
       delete thread._live_restart_history;
       delete thread._ended_restart_identities;
-      if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
+      delete thread.local_run_id;
+      delete thread.private_secret_admissions;
+      delete thread.private_secret_admissions_by_delivery;
+      delete thread.private_secret_notice_keys;
+      if (!lean) return { ...thread, queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: packages.itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
       const { activeProgress, doneBoundary, progressStage: stageOf } = require('./status.js');
@@ -1001,7 +1007,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (bits.length === 1 && request.method === 'POST') {
     const { _assistant_title, _initial_lane, _skip_auto_group, ...browserInput } = body;
     const thread = await hub.createThread(browserInput);
-    return send(response, 201, { ...thread, sessions: thread.sessions.map(publicSession) });
+    return send(response, 201, { ...thread, queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) });
   }
   if (!bits[1]) throw appError(404, 'route not found');
   const id = bits[1];
@@ -1182,6 +1188,13 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, await require('./threads.js').archivedGraph(hub, id, url.searchParams.get('file'), url.searchParams.has('dir') ? url.searchParams.get('dir') : undefined));
   }
   if (request.method === 'POST' && bits[2] === 'messages') {
+    if (body.text !== undefined && body.text !== null && typeof body.text !== 'string') {
+      throw appError(400, 'message text must be a string');
+    }
+    const messageText = typeof body.text === 'string' ? body.text : '';
+    if (require('../pages/credential-guard.js').containsCredential(messageText)) {
+      throw appError(400, 'Remove the credential from your message before sending. Use a private secret request card instead.');
+    }
     const result = await hub.withThread(id, async () => {
       const thread = await hub.thread(id);
       require('./handoff.js').refuseFrozen(hub, thread);
@@ -1218,6 +1231,9 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'stub-attachments') {
     if (!Array.isArray(body.paths) || body.paths.some(path => typeof path !== 'string' || !path.trim()) || (Object.hasOwn(body, 'done') && body.done !== true)) throw appError(400, 'invalid stub attachments');
+    if (body.paths.some(path => require('../pages/credential-guard.js').containsCredential(path))) {
+      throw appError(400, 'Remove the credential from your attachment name before saving. Use a private secret request card instead.');
+    }
     let stubSnapshot;
     const result = await hub.withThread(id, async () => {
       const thread = await hub.thread(id);
@@ -1245,12 +1261,16 @@ async function handleThreads(hub, request, response, url, bits, body) {
     if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
     const result = await hub.openStub(id, { start_now: body?.start_now });
     const clean = (thread) => {
-      const copy = { ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), sessions: thread.sessions.map(publicSession) };
+      const copy = { ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) };
       delete copy._assistant_notices;
       delete copy._assistant_notice_episodes;
       delete copy._live_restart;
       delete copy._live_restart_history;
       delete copy._ended_restart_identities;
+      delete copy.local_run_id;
+      delete copy.private_secret_admissions;
+      delete copy.private_secret_admissions_by_delivery;
+      delete copy.private_secret_notice_keys;
       for (const field of privateCompletionFields) delete copy[field];
       for (const field of require('./packages.js').privateFields) delete copy[field];
       return copy;
@@ -1306,19 +1326,40 @@ async function handleSessions(hub, request, response, bits, body) {
     const result = await hub.withThread(thread.id, async () => {
       const current = await hub.thread(thread.id);
       require('./handoff.js').refuseFrozen(hub, current);
-      const sent = await hub.call(
-        current.machine,
-        `/v1/sessions/${encoded}/keys`,
-        'POST',
-        { keys: String(body.keys || '') },
-      );
-      if (String(body.keys || '') === 'Enter' || String(body.keys || '') === 'C-m') {
+      const keys = String(body.keys || '');
+      const isSubmitKey = keys === 'Enter' || keys === 'C-m';
+      let sent;
+      try {
+        sent = await hub.call(
+          current.machine,
+          `/v1/sessions/${encoded}/keys`,
+          'POST',
+          { keys },
+        );
+      } catch (error) {
+        if (isSubmitKey) {
+          const target = hub.session(current, bits[1]);
+          if (target.managed_turn_generation !== undefined) {
+            delete target.managed_turn_generation;
+            await hub.save(current);
+          }
+        }
+        throw error;
+      }
+      if (isSubmitKey) {
         const target = hub.session(current, bits[1]);
+        if (sent?.noop === true) return sent;
+        let changed = false;
+        if (target.managed_turn_generation !== undefined) {
+          delete target.managed_turn_generation;
+          changed = true;
+        }
         if (!sent?.compacting) {
           target.turn_ended = false;
           target.turn_started_at = new Date().toISOString();
-          await hub.save(current);
+          changed = true;
         }
+        if (changed) await hub.save(current);
       }
       return sent;
     });

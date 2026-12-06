@@ -150,3 +150,22 @@ test('thread project-tools state does not replace the Settings project tools han
   assert.equal(typeof service.projectTools.read, 'function');
   assert.ok(service.projectToolsState instanceof Map);
 });
+
+test('Linux machine private-tools bridge stays available when project-tools tracking resets', async t => {
+  const f = await fixture(t), s = await f.service();
+  await f.file(f.work, { a: { command: 'missing-program' }, b: { type: 'sse', url: 'https://example.test' } });
+  const seeded = await f.start(s, { cli: 'claude' });
+  assert.equal(seeded.project_tools.programs.length, 1);
+  assert.equal(Object.keys(seeded.project_tools.clis).length, 1);
+  await f.file(f.work, {});
+  const reset = await f.start(s, { cli: 'claude' });
+  assert.deepEqual(reset.project_tools.file, []);
+  assert.deepEqual(reset.project_tools.programs, []);
+  assert.deepEqual(reset.project_tools.clis, {});
+  if (s.platform === 'linux') {
+    assert(reset.command.includes('--mcp-config'));
+    const cfg = JSON.parse(await fsp.readFile(path.join(f.state, 'settings', `${reset.name}.mcp.json`), 'utf8')).mcpServers;
+    assert.deepEqual(Object.keys(cfg), ['wheelchair-private-tools']);
+    assert.match(cfg['wheelchair-private-tools'].args[0], /private-tool-bridge\.js$/);
+  }
+});

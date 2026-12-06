@@ -22,9 +22,11 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/status.js` | Canonical thread status, action needs, working state and finished boundaries. |
 | `app/cards.js`, `card.js` | Hub card handling, including hidden `resolve` and `retract` cards, and the agent-side card validator/CLI. |
 | `app/lead-recipient.js` | Same-thread delivery to a replacement lead and designer feedback eligibility. |
+| `app/private-secrets.js` | Durable private request admission, broker reconciliation, run-local status notices and the archive/handoff gate. |
 | `app/peer-log.js` | Peer message limits, log retention and held-queue cleanup. |
 | `app/peers.js` | Same-machine peer and linked-thread discovery and lead summaries. |
 | `app/sessions.js`, `wc.js` | Session policy, queues, lifecycle events, and the agent-side CLI (including `wc.js git`, the git writes, and `wc.js screen`, the invisible-screen commands). |
+| `app/lead-recovery.js` | Protected GPT lead downgrade detection, durable switch replay, submission boundary reconciliation, and recovery hold/card lifecycle. |
 | `app/signin-requests.js` | Waiting-lead sign-in request persistence, local/selection reconciliation, card text refresh and terminal cleanup. |
 | `app/quiet.js` | The quiet-turn detector: who owes a report, the reminders to an agent and its starter, and the system `needs` card, run on the queue retry timer. |
 | `app/auto-merge.js` | The opt-in auto-merge run after a `check` card is accepted: gates, GitHub readiness re-check, the exact-head REST merge, the attempt record per head and the "Not merged automatically" `needs` card. |
@@ -32,6 +34,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/background.js` | Shared appearance metadata, bounded authenticated image requests, immutable image storage, revision checks and cleanup, both through the settings file queue; one hub writer per state directory. |
 | `app/theme.js` | Shared theme settings (`mode`, `preset`, `accent`, `custom` themes, `revision`), strict validation, revision-checked updates and `GET`/`PUT /settings/theme` routes through the settings file queue. |
 | `pages/background-format.js` | Pure bounded image-container validation and GIF loop normalization shared by hub and local previews. |
+| `pages/credential-guard.js` | Recognized credential patterns shared by browser draft guards and hub ingress validation. |
 | `pages/background.js`, `pages/background.css` | Saved appearance renderer, token-scoped local preview ownership, Settings editor and opaque content surfaces; signed-in top-level pages only. |
 | `pages/theme-palette.js` | Pure dual-environment curated theme presets (dark + light), custom theme surface derivation from five core colors, WCAG 2.1 contrast derivation and checks, and spinner SVG generation. |
 | `pages/theme.js` | Synchronous pre-paint theme bootstrap (built-in and custom themes), monotonic revision gate, `localStorage` cache of the full theme including custom themes, OS `prefers-color-scheme` and hub polling sync, and preview token ownership. |

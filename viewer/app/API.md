@@ -50,7 +50,7 @@ browser cookie or an Origin requirement. This is the contract for the page tasks
 | `GET /sessions` | — | machine groups `{machine,hub,reachable,last_seen,sessions}, `hub:true` on the entry `"hub"` resolves to`; other tmux sessions appear as `{name,managed:false}` (read-only) |
 | `GET /sessions/:name/pane?history=<n>` | Optional integer history, 0–2000 | `{pane}` |
 | `GET /sessions/:name/brief` | — | `{brief}`; 404 if missing |
-| `POST /sessions/:name/keys` | `{keys}` | `{ok:true}` |
+| `POST /sessions/:name/keys` | `{keys}` | `{ok:true,compacting,noop?}`; for `Enter` or `C-m`, runs under the thread lock: a confirmed empty-composer `noop:true` preserves `managed_turn_generation` and `turn_ended`, while any other outcome or error clears `managed_turn_generation` and non-compacting submits set `turn_ended:false` |
 | `POST /machine/cards` | service envelope `{thread_id,session,...card}` | accepted card, `202`; cross-thread messages held for an ended lead include `held: true` |
 | `POST /machine/sudo-outcome` | `{request_id,state,exit_code?,output?,truncated?,reason?,delivery_id}`; `state` is `running`, `ran` (needs an integer `exit_code`), `declined`, `expired` or `failed` | `200 {ok:true,changed}`. Finds the thread by `request_id` (its `sudo_index`) and calls `applySudoState`; a repeat, an older or equal state changes nothing and is still `200`. `409` for an unknown `request_id` (the machine retries later), `400` for a bad body, `401` without the machine secret |
 | `POST /machine/events` | `{thread_id,session,type,...}` | `{ok:true}`, `202` |
@@ -220,6 +220,14 @@ Quiet-turn detection persists `owes_reply`, `quiet_stage`, `quiet_check_at`,
 `quiet_starter_at`, and `quiet_card` on sessions. The hub options `quietGraceMs` and
 `quietEscalateMs` (or `WHEELCHAIR_QUIET_GRACE_MS` and `WHEELCHAIR_QUIET_ESCALATE_MS`)
 set the grace and escalation intervals in milliseconds; defaults are 30000 and 600000.
+
+### Managed-turn recovery
+
+Regular Codex project thread leads (`!special(thread)`, `role: "lead"`, hub connector `managedTurnRecovery: true`) enroll ordinary queued deliveries via `POST /v1/managed-turns/:name/submit` with `{ text, submit_id, guard? }`. On an unguarded first send, an old machine's `404 "not found"` or `501 "managed turns unsupported"` falls back to legacy `POST /v1/sessions/:name/submit`; timeouts, ambiguous errors, and guarded sends never fall back. A response with `generation` saves `managed_turn_generation`; omitting `generation` (e.g., unavailable baseline) clears it.
+
+When `retryQueues` finds a live, ready, non-held session with `turn_ended: false`, a saved `managed_turn_generation`, and a non-empty queue, it settles any expired `limited_until` (`Continue.` queued at front) and polls `POST /v1/managed-turns/:name/recover` with `{ generation }`. A returned `completion` is applied under the thread lock only if the session still holds the matching `managed_turn_generation` and `turn_ended === false`: it records `managed_turn_guard: { generation, delivery_id }` for the next send, enforces ordinary `limited_until` holds without starting a new automatic live account switch, and preserves existing genuine-event switching.
+
+A guarded submit's `409 "managed turn guard temporarily blocked"` keeps the guard for retry; `409 "managed turn guard superseded"` marks it superseded until a newer genuine end or idle boundary. Definite first-attempt pre-paste refusals (`ECONNREFUSED`, `400`, `404`, `409` guard refusals) clear a newly assigned `submit_id` so **Take back** stays available; ambiguous outcomes retain `submit_id` and private `_managed_retry` (`session`, `text`, `style_version`, `ambiguous`, `managed_ambiguous`) to reuse the accepted payload and style version on retry. Genuine ends with `generation` record it in `handled_managed_generations` (last 20) so a delayed submit acknowledgment settles the queue and `sent` history once without re-marking `turn_ended: false`. `Send now` and compaction clear `managed_turn_generation`. Public queue and session projections (`publicQueues`, `publicSession`) strip `_managed_retry`, `managed_turn_generation`, `managed_turn_guard`, and `handled_managed_generations`.
 
 ### Agent activity and context
 

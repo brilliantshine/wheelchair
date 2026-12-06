@@ -278,6 +278,7 @@ async function sweepAndReserveReplacement(hub, thread, op) {
   const now = new Date().toISOString();
   op.replacement_name ||= sessions.newSessionName(thread, 'lead');
   op.replacement_token ||= crypto.randomBytes(32).toString('hex');
+  thread.local_run_id ||= crypto.randomUUID();
   let replacement = (thread.sessions || []).find((s) => s.name === op.replacement_name);
   if (!replacement) {
     replacement = {
@@ -299,6 +300,7 @@ async function sweepAndReserveReplacement(hub, thread, op) {
     replacement.restart_hold = true;
     replacement.restart_attempt = op.attempt_id;
   }
+  replacement.local_run_id ||= thread.local_run_id;
   threads.migrateEndedLeadQueues(hub, thread, replacement);
   return replacement;
 }

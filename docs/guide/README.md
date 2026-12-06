@@ -17,6 +17,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
 - [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Includes package archive checks and restart archive refusal.
+- [What if a Codex lead finishes a turn while messages stay queued?](threads.md#what-if-a-codex-lead-finishes-a-turn-while-messages-stay-queued) Includes pre-upgrade stuck lead recovery.
 
 ## Plan modes
 
@@ -49,13 +50,13 @@ This guide explains what wheelchair can do and how to approach things in plain w
 ## Agents and models
 
 - [What do the different agents do?](agents-and-models.md#what-do-the-different-agents-do)
+- [How do I restart a live lead?](agents-and-models.md#how-do-i-restart-a-live-lead)
 - [Which AI providers can I use?](agents-and-models.md#which-ai-providers-can-i-use)
-- [What happens when an account reaches its usage limit?](agents-and-models.md#what-happens-when-an-account-reaches-its-usage-limit)
+- [What happens at an account usage limit, including GPT lead recovery after a Luna fallback?](agents-and-models.md#what-happens-when-an-account-reaches-its-usage-limit)
 - [How do observed usage, the weekly forecast and actual limits differ?](agents-and-models.md#how-do-observed-usage-the-weekly-forecast-and-actual-limits-differ)
 - [How are models chosen?](agents-and-models.md#how-are-models-chosen)
 - [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)
 - [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals)
-- [How do I restart a live lead?](agents-and-models.md#how-do-i-restart-a-live-lead)
 - [Can I hide the Agents sidebars on desktop?](agents-and-models.md#can-i-hide-the-agents-sidebars-on-desktop)
 - [What are Internal agents on the Agents tree?](agents-and-models.md#what-are-internal-agents-on-the-agents-tree)
 
@@ -89,6 +90,13 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Which agents get project tools?](projects-and-tools.md#which-agents-get-project-tools)
 - [Where do I put a tool's API key?](projects-and-tools.md#where-do-i-put-a-tools-api-key)
 - [Can I share tools across projects?](projects-and-tools.md#can-i-share-tools-across-projects)
+
+## Private keys for HTTPS tools
+
+- [How do I enter a private API key?](private-credentials.md#how-do-i-enter-a-private-api-key)
+- [How long do codes and keys last?](private-credentials.md#how-long-do-codes-and-keys-last)
+- [What if chat warns me about a key?](private-credentials.md#what-if-chat-warns-me-about-a-key)
+- [Can I archive or hand off a thread with a private request?](private-credentials.md#can-i-archive-or-hand-off-a-thread-with-a-private-request)
 
 ## Multi-repo projects
 

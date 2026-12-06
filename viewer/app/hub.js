@@ -131,14 +131,16 @@ class Hub {
     this.pollTimer = setInterval(() => { if (this.closed) return; launch('pollPromise', () => this.pollDead()); }, 10_000);
     this.queueRetryTimer = setInterval(() => { if (this.closed) return; launch('queueRetryPromise', () => this.retryQueues().then(() => require('./quiet.js').checkQuiet(this))); }, this.queueRetryInterval);
     this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.all([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), autoUpdate.flushPending(this)])); }, 60_000);
+    this.privateSecretTimer = setInterval(() => { if (this.closed) return; launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this)); }, this.privateSecretInterval ?? 3000);
     this.updateTimer = setInterval(() => { if (this.closed) return; launch('updatePromise', () => autoUpdate.periodicTick(this)); }, this.updateCheckInterval);
     this.transcriptTimer = setInterval(() => { if (this.closed) return; launch('transcriptPromise', () => this.pruneTranscripts()); }, 60_000);
     this.usageTimer = setInterval(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, this.usagePollInterval ?? 60_000);
     this.usageStartTimer = setTimeout(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, 30_000);
-    for (const timer of [this.asideTimer, this.pollTimer, this.queueRetryTimer, this.waitTimer, this.transcriptTimer, this.usageTimer, this.usageStartTimer, this.updateTimer]) timer.unref();
+    for (const timer of [this.asideTimer, this.pollTimer, this.queueRetryTimer, this.waitTimer, this.privateSecretTimer, this.transcriptTimer, this.usageTimer, this.usageStartTimer, this.updateTimer]) timer.unref();
     await this.allThreads().then((threads) => Promise.all(threads.filter((t) => t.pending_cancels?.length).map((t) => require('./asides.js').sweepCancels(this, t.id)))).catch(() => {});
     if (this.closed) return;
     launch('mergePollPromise', () => this.pollMerged());
+    launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this));
     await this.pollWaiting();
     await this.expireCommands();
     await sessions.retryWaiting(this);
@@ -146,14 +148,14 @@ class Hub {
 
   async close() {
     this.closed = true;
-    for (const field of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'transcriptTimer', 'usageTimer', 'usageStartTimer', 'handoffSweepTimer', 'updateTimer']) {
+    for (const field of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'privateSecretTimer', 'transcriptTimer', 'usageTimer', 'usageStartTimer', 'handoffSweepTimer', 'updateTimer']) {
       clearTimeout(this[field]);
       this[field] = null;
     }
     for (const timer of this.reconcileTimers) clearTimeout(timer);
     this.reconcileTimers.clear();
     this.reconcileScheduled.clear();
-    await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, this.pollPromise, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.transcriptPromise, this.waitPromise, this.queueRetryPromise, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
+    await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, this.pollPromise, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
     await require('./auto-merge.js').settled(this);
     if (this.mergePolling) await Promise.allSettled([this.mergePolling]);
     require('./documents.js').clearCache();
@@ -293,6 +295,9 @@ class Hub {
   }
   retryQueues() { return sessions.retryQueues(this); }
   async acceptCard(payload) {
+    if (payload?.kind === 'private_secret') {
+      return require('./private-secrets.js').acceptCard(this, payload);
+    }
     let head, deadline, observations;
     if (payload.kind === 'done') {
       const thread = await this.state.thread(payload.thread_id);
@@ -347,6 +352,11 @@ class Hub {
       }
       return cards.acceptCard(this, payload, head, deadline, observations);
     });
+    if (result?._privateSecretCancel) {
+      const admissionId = result._privateSecretCancel;
+      delete result._privateSecretCancel;
+      await require('./private-secrets.js').reconcileAdmission(this, payload.thread_id, admissionId, { allowCreate: false }).catch(() => {});
+    }
     if (result.kind === 'done' && !result[cards.REPLAY]) await require('./packages.js').memberEvent(this, payload.thread_id, 'done');
     if (!result.targetThread) return head && result.kind === 'done' && !result[cards.REPLAY] ? { id: result.id, kind: 'done', head: result.head } : result;
     const delivery = await this.withThread(result.targetThread, async () => {
@@ -404,6 +414,12 @@ class Hub {
   dismiss(id, cardId) { return this.withThread(id, () => threads.dismiss(this, id, cardId)); }
   async press(id, cardId, input, by) {
     const result = await this.withThread(id, () => threads.press(this, id, cardId, input, by));
+    const privateSecretCancel = result._privateSecretCancel;
+    if (privateSecretCancel) {
+      delete result._privateSecretCancel;
+      const after = await require('./private-secrets.js').reconcileAdmission(this, id, privateSecretCancel, { allowCreate: false }).catch(() => null);
+      if (after?.state) result.state = after.state;
+    }
     const skip = result._postVerifySkip;
     if (skip) {
       delete result._postVerifySkip;

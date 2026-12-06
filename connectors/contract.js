@@ -2,7 +2,7 @@
 // Manifest schema: all values are JSON data. Regex fields are source strings;
 // a regex needing flags has a separate <field>Flags string. Each manifest holds:
 // cli, provider, label, displayName, optional shortName, typesRoleMessage,
-// singleAccount, and boolean capabilities. install has command, binary, label,
+// singleAccount, optional leadRecoveryFallbackPattern, and boolean capabilities. install has command, binary, label,
 // optional node, versionArgs, optional fallbackPath, pathRank and sensitivity.
 // settings has required modelPattern, modelError, weights and plans (key/label pairs including unknown and keys present in weights), optional modelOptions (fixed pairs or listedKey, listedShape and includePins), modelPlaceholder, cliLabel, vendor, setupUrl,
 // permissionMode (requires permissionName), permissionName, permissionChoices, accountWarning, modelHeadsUp, signInKind,
@@ -21,12 +21,15 @@ const CAPABILITIES = Object.fromEntries(Object.entries(members).map(([name, mach
 const PIN_MODEL = /^[a-z0-9][a-z0-9._/:-]*$/;
 // Keep aligned with machine/service.js EFFORTS and viewer/app/sessions.js checkEffort.
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const OPTIONAL = { machine: ['submitBaseline', 'submitCheck', 'idleTurnState', 'sandboxWrapTool', 'prepare', 'shellToolsOnly', 'keyedToolsReason', 'keyedToolsByMachine', 'sessionNameEnv', 'promptText', 'retryStartupEnter', 'onTurnEnded', 'loginCwd', 'loginPrompt', 'loginDone', 'codeNeedsPrompt', 'resolveCli', 'redact', 'stepVocabulary', 'bindTranscript', 'spoolWaiting', 'validTranscript', 'disableProjectServers', 'asideNewId', 'asidePrepare', 'asideMessage', 'asideProblem', 'stylePreviewArgv', 'recordLaunch', 'launchPath', 'launchContext', 'failureNote', 'beforeTurnEvent', 'internalAgentHook', 'internalAgentSource', 'loginResult', 'loginState', 'startupCheck', 'tmpEnv', 'versionObservation', 'checkPiVersion', 'piVersionStatus', 'checkKimiVersion', 'kimiLaunchPath', 'kimiVersionStatus'], hub: [] };
+const OPTIONAL = { machine: ['submitBaseline', 'submitCheck', 'idleTurnState', 'sandboxWrapTool', 'prepare', 'shellToolsOnly', 'keyedToolsReason', 'keyedToolsByMachine', 'sessionNameEnv', 'promptText', 'retryStartupEnter', 'onTurnEnded', 'loginCwd', 'loginPrompt', 'loginDone', 'codeNeedsPrompt', 'resolveCli', 'redact', 'stepVocabulary', 'bindTranscript', 'spoolWaiting', 'validTranscript', 'disableProjectServers', 'asideNewId', 'asidePrepare', 'asideMessage', 'asideProblem', 'stylePreviewArgv', 'recordLaunch', 'launchPath', 'launchContext', 'failureNote', 'beforeTurnEvent', 'internalAgentHook', 'internalAgentSource', 'loginResult', 'loginState', 'startupCheck', 'tmpEnv', 'versionObservation', 'checkPiVersion', 'piVersionStatus', 'checkKimiVersion', 'kimiLaunchPath', 'kimiVersionStatus', 'managedTurnBaseline', 'managedTurnPreSubmitCheck', 'managedTurnScan', 'managedTurnClassifyKey', 'managedTurnMatchHook'], hub: ['managedTurnRecovery'] };
 function validate(manifest, half, mod) {
   const fail = member => { throw new Error(`${manifest.cli}: ${member}`); };
   if (half === 'machine' && ('submitBaseline' in mod || 'submitCheck' in mod) && (typeof mod.submitBaseline !== 'function' || typeof mod.submitCheck !== 'function')) fail('submitBaseline/submitCheck');
   if (half === 'machine' && manifest.capabilities.runtimeCompact && typeof mod.submitBaseline !== 'function') fail('submitBaseline');
   if (half === 'machine' && 'idleTurnState' in mod && typeof mod.idleTurnState !== 'function') fail('idleTurnState');
+  const managedMembers = ['managedTurnBaseline', 'managedTurnPreSubmitCheck', 'managedTurnScan', 'managedTurnClassifyKey', 'managedTurnMatchHook'];
+  if (half === 'machine' && managedMembers.some(m => m in mod) && managedMembers.some(m => typeof mod[m] !== 'function')) fail('managedTurn');
+  if (half === 'hub' && 'managedTurnRecovery' in mod && typeof mod.managedTurnRecovery !== 'boolean') fail('managedTurnRecovery');
   if (half === 'machine') for (const member of ['internalAgentHook', 'internalAgentSource']) if (member in mod && typeof mod[member] !== 'function') fail(member);
   if (half === 'machine' && 'provider' in mod) fail('provider');
   if (half === 'machine' && (manifest.stylePreview ? typeof mod.stylePreviewArgv !== 'function' : 'stylePreviewArgv' in mod)) fail('stylePreviewArgv');
@@ -53,6 +56,7 @@ function validateManifest(m) {
   check('models.efforts',v=>arr(v)&&v.every((word, i) => str(word) && EFFORTS.indexOf(word) >= 0 && (i === 0 || EFFORTS.indexOf(word) > EFFORTS.indexOf(v[i - 1])))); check('placement.workerRank',v=>v===null||typeof v==='number');
   for (const f of ['stylePreview','wrapProjectTools','injectProjectKeys','joinPaneLines','hook.sessionFromEnv','report.useHookText','stopWhenEnded','install.sensitivity','placement.leadDefault','placement.seenByDefault','placement.addOnMigration','placement.appendWhenRequested','models.familyCommand','models.bareTierSet','usage.showWarning','usage.probeWhileLive','usage.tryEveryMachine','settings.monoModelNames','usage.defaultProblem']) check(f,bool,false);
   check('shortName',str,false);
+  check('leadRecoveryFallbackPattern', v => str(v) && v.startsWith('^') && v.endsWith('$'), false);
   if (m.capabilities.aside) check('asideParentField',str); else if ('asideParentField' in m) throw new Error(`${m.cli}: asideParentField`);
   for (const field of ['asideRequiresFullAccess', 'asideSeedContext']) { if (field in m && (!m.capabilities.aside || !bool(m[field]))) throw new Error(`${m.cli}: ${field}`); }
   check('login', obj, false);

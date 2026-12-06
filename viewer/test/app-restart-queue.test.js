@@ -269,7 +269,10 @@ test('(2) context priority across retry, late merge, prepends, lost ack, and spe
         queue: [{ id: 'm0', text: 'already on lead-3', source: 'user', at: now }],
       },
     ],
-    cards: [{ id: 'n1', kind: 'needs', title: 'Sessions ended', answered: false }],
+    cards: [
+      { id: 'n1', kind: 'needs', title: 'Sessions ended', answered: false },
+      { id: 'secret-card', kind: 'private_secret', data: { state: 'waiting', code: 'private-entry-test-code' } },
+    ],
     pinned: {},
     queues: {},
     sent: [],
@@ -290,6 +293,9 @@ test('(2) context priority across retry, late merge, prepends, lost ack, and spe
   assert.equal(target.queue.find((e) => e.id === 'm1').submit_id, 'uncertain-sub-1');
   assert.match(context, /"may_have_reached_outgoing_lead":true/);
   assert.match(context, /"id":"m1"/);
+  assert.match(context, /"id":"secret-card"/);
+  assert.doesNotMatch(context, /private-entry-test-code/);
+  assert.equal(t.cards.find((card) => card.id === 'secret-card').data.code, 'private-entry-test-code');
   assert.equal(t.cards[0].answered, true);
 
   // Prepend (first=true) must insert AFTER restart_context!

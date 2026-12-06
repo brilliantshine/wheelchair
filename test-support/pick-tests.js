@@ -10,7 +10,8 @@ const suites = [
     ['test-support', 'node --test test-support/test/*.test.js'],
     ['sensitivity', 'bash sensitivity/test/run.sh'], ['codex', 'bash codex/test/run.sh'],
     ['install', 'bash install/test/run.sh'],
-    ['sudo-helper', ['python3 -m unittest discover -s sudo-helper/test', 'bash sudo-helper/test/install-test.sh']]
+    ['sudo-helper', ['python3 -m unittest discover -s sudo-helper/test', 'bash sudo-helper/test/install-test.sh']],
+    ['secret-helper', ['python3 -m unittest discover -s secret-helper/test', 'bash secret-helper/test/install-test.sh']]
   ];
 const testSuite = p => /^viewer\/test\/[^/]+\.test\.js$/.test(p) ? 'viewer-node' : /^viewer\/test\/[^/]+\.spec\.js$/.test(p) ? 'viewer-browser' : /^machine\/test\/[^/]+\.test\.js$/.test(p) ? 'machine' : null;
 const glob = pattern => {

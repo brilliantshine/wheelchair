@@ -8,6 +8,7 @@ const { NAME_RE, RESERVED, discover } = require('../../machine/lib/folder-tools'
 const { toolEnv, runScript, installExitHandlers } = require('../../machine/lib/tool-run');
 const { handshake } = require('../../machine/lib/mcp-stdio');
 const { httpHandshake } = require('../../machine/lib/mcp-http');
+const { defaultSocketPath, MAX_PROPOSAL_BYTES, validateProposal, validateCallArgs, callBroker } = require('../../machine/lib/private-secret');
 
 const unreachable = "couldn't reach the machine service; the tool did not run";
 const lost = "lost the connection to the machine before the tool's result arrived; the tool may already have run, so check before running it again";
@@ -57,7 +58,78 @@ async function main(args, io = {}) {
   const [command, ...tail] = args;
   const override = Number(process.env.WHEELCHAIR_TOOL_CHECK_DEADLINE_MS);
   const deadline = Date.now() + (Number.isFinite(override) && override > 0 ? override : 30000);
-  if (!['new', 'list', 'check', 'run'].includes(command)) throw new Error('usage: wc.js tool <new|list|check|run>');
+  if (!['new', 'list', 'check', 'run', 'private-list', 'private-propose', 'private-call'].includes(command)) throw new Error('usage: wc.js tool <new|list|check|run|private-list|private-propose|private-call>');
+  if (command === 'private-list') {
+    if (tail.length && (tail.length !== 1 || tail[0] !== '--json')) throw new Error('usage: wc.js tool private-list [--json]');
+    const res = await callBroker(defaultSocketPath(), 'list', {});
+    if (!res.body.ok) throw new Error(res.body.error || 'private-list failed');
+    if (tail[0] === '--json') { out.write(`${JSON.stringify(res.body)}\n`); return; }
+    const tools = Array.isArray(res.body.tools) ? res.body.tools : [];
+    if (!tools.length) { out.write('no approved private tools\n'); return; }
+    for (const tool of tools) {
+      const ops = (tool.operations || []).map(op => `${op.id}(${op.method} ${op.path})`).join(', ');
+      const grant = tool.available ? `active${tool.grant_expires_at ? ` until ${new Date(tool.grant_expires_at).toISOString()}` : ''}` : 'no active key';
+      out.write(`${tool.tool_id}\t${tool.revision}\t${tool.label}\t${tool.origin}\t${grant}${ops ? `\t${ops}` : ''}\n`);
+    }
+    return;
+  }
+  if (command === 'private-propose') {
+    if (tail.length !== 2 || tail[0] !== '--file' || !tail[1] || tail[1].startsWith('--')) throw new Error('usage: wc.js tool private-propose --file <path>');
+    const stat = await fs.promises.stat(tail[1]);
+    if (!stat.isFile() || stat.size > MAX_PROPOSAL_BYTES) throw new Error('proposal file must be a regular file at most 64 KiB');
+    let proposal;
+    try { proposal = JSON.parse(await fs.promises.readFile(tail[1], 'utf8')); } catch { throw new Error('proposal file must contain valid JSON'); }
+    validateProposal(proposal);
+    const res = await callBroker(defaultSocketPath(), 'propose', proposal);
+    if (!res.body.ok) throw new Error(res.body.error || 'private-propose failed');
+    out.write(`${JSON.stringify(res.body)}\n`);
+    return;
+  }
+  if (command === 'private-call') {
+    const [toolId, revision, operationId, flag, rawInput] = tail;
+    if (!toolId || !revision || !operationId || [toolId, revision, operationId].some(v => v.startsWith('--')) || (tail.length !== 3 && (tail.length !== 5 || flag !== '--input'))) {
+      throw new Error('usage: wc.js tool private-call <tool_id> <revision> <operation_id> [--input <json>]');
+    }
+    let parsedInput;
+    try { parsedInput = rawInput === undefined ? {} : JSON.parse(rawInput); } catch { throw new Error('--input must be a JSON object'); }
+    const callArgs = validateCallArgs(parsedInput);
+    let res;
+    try {
+      res = await callBroker(defaultSocketPath(), 'call', { tool_id: toolId, revision, operation_id: operationId, args: callArgs });
+    } catch (error) {
+      const unknownOutcome = Boolean(error.unknown_outcome);
+      const payload = { ok: false, error: error.message || 'private-call failed', unknown_outcome: unknownOutcome };
+      out.write(`${JSON.stringify(payload)}\n`);
+      throw Object.assign(new Error(unknownOutcome ? `unknown upstream outcome: ${payload.error}` : payload.error), { exitCode: unknownOutcome ? 3 : 1 });
+    }
+    const body = res.body;
+    if (body.ok) {
+      if (!Number.isInteger(body.http_status) || typeof body.data_available !== 'boolean') {
+        const payload = { ok: false, error: 'private secret service returned invalid call response', unknown_outcome: true };
+        out.write(`${JSON.stringify(payload)}\n`);
+        throw Object.assign(new Error(payload.error), { exitCode: 3 });
+      }
+      const payload = {
+        ok: true,
+        http_status: body.http_status,
+        data_available: body.data_available,
+        data: body.data_available ? (body.data ?? null) : null,
+      };
+      out.write(`${JSON.stringify(payload)}\n`);
+      if (body.http_status >= 400) {
+        throw Object.assign(new Error(`upstream returned HTTP ${body.http_status}`), { exitCode: 2 });
+      }
+      return;
+    }
+    const unknownOutcome = Boolean(body.unknown_outcome);
+    const payload = {
+      ok: false,
+      error: body.error || 'private-call failed',
+      unknown_outcome: unknownOutcome,
+    };
+    out.write(`${JSON.stringify(payload)}\n`);
+    throw Object.assign(new Error(unknownOutcome ? `unknown upstream outcome: ${payload.error}` : payload.error), { exitCode: unknownOutcome ? 3 : 1 });
+  }
   const { worktree, shared, keyed_unavailable, keyed_run } = await roots(command === 'run' ? runRequest : io.request);
   if (command === 'new') {
     const [name, ...flags] = tail;

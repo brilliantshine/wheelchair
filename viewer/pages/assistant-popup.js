@@ -24,12 +24,32 @@
   function setSeen(c, at) {
     try { if (at && at > getSeen(c)) localStorage.setItem('wc-seen:' + c.thread, at); } catch (e) { /* this page only */ }
   }
+  function guardApi() { return window.wcCredentialGuard || { containsCredential: () => false, stripCredentials: (s) => String(s || '') }; }
+  function hasCredential(text) { return guardApi().containsCredential(text); }
+  function stripCredentials(text) { return guardApi().stripCredentials(text); }
+  function makeDraftWarn({ onClear, onStrip, clearLabel = 'Clear box', stripLabel = 'Request private entry', bodyText = 'Clear the box and request private entry for an approved tool instead.' } = {}) {
+    const box = el('div', 'wc-asst-cred-warn');
+    box.setAttribute('role', 'alert');
+    box.append(el('div', 'wc-asst-cred-warn-head', 'Looks like an API key — not saved as draft'));
+    box.append(el('div', 'wc-asst-cred-warn-body', bodyText));
+    const actions = el('div', 'wc-asst-cred-warn-actions');
+    if (onClear) { const b = el('button', '', clearLabel); b.type = 'button'; b.addEventListener('click', onClear); actions.append(b); }
+    if (onStrip) { const b = el('button', '', stripLabel); b.type = 'button'; b.addEventListener('click', onStrip); actions.append(b); }
+    if (actions.childNodes.length) box.append(actions);
+    return box;
+  }
   function getDraft(c) {
     if (!c || !c.thread) return '';
-    try { return localStorage.getItem('wc-draft:thread:' + c.thread) || ''; } catch (e) { return ''; }
+    try {
+      const v = localStorage.getItem('wc-draft:thread:' + c.thread) || '';
+      const safe = stripCredentials(v);
+      if (safe !== v) localStorage.setItem('wc-draft:thread:' + c.thread, safe);
+      return safe;
+    } catch (e) { return ''; }
   }
   function setDraft(c, text) {
     if (!c) return;
+    text = stripCredentials(text);
     c.draft = text;
     if (!c.thread) return;
     try { if (text) localStorage.setItem('wc-draft:thread:' + c.thread, text); else localStorage.removeItem('wc-draft:thread:' + c.thread); }
@@ -274,7 +294,7 @@
       convo.append(w);
     }
   }
-  const cardErrors = {}, drafts = {}, pressing = {};
+  const cardErrors = {}, drafts = {}, pressing = {}, dismissedWarnings = {};
   let answerFocus = null; const answerCaret = {};
   function drawCard(c, card) {
     const data = c.data, T = threadApi(c);
@@ -300,16 +320,42 @@
       if (!card.answered && !card.retracted_at) {
         const row = el('div', 'wc-asst-own-words');
         const answer = el('textarea'); answer.placeholder = 'Or answer in your own words'; answer.setAttribute('aria-label', 'Answer in your own words');
-        answer.value = drafts[card.id] || '';
-        const sendAnswer = el('button', '', 'Send answer'); sendAnswer.type = 'button'; sendAnswer.disabled = !answer.value.trim();
-        answer.addEventListener('input', () => { drafts[card.id] = answer.value; sendAnswer.disabled = !answer.value.trim(); });
+        const savedDraft = drafts[card.id] || '';
+        answer.value = stripCredentials(savedDraft);
+        let warnBox = null;
+        const sendAnswer = el('button', '', 'Send answer'); sendAnswer.type = 'button';
+        const syncAnswerWarn = () => {
+          const blocked = hasCredential(answer.value);
+          answer.classList.toggle('has-cred-warn', blocked);
+          sendAnswer.disabled = !answer.value.trim() || blocked;
+          if (blocked && !warnBox) {
+            warnBox = makeDraftWarn({
+              bodyText: 'Clear the box and request private entry instead of answering with a secret.',
+              onClear: () => { answer.value = ''; delete drafts[card.id]; syncAnswerWarn(); answer.focus(); },
+            });
+            row.insertBefore(warnBox, answer);
+          } else if (!blocked && warnBox) {
+            warnBox.remove(); warnBox = null;
+          }
+          return blocked;
+        };
+        answer.addEventListener('input', () => {
+          syncAnswerWarn();
+          drafts[card.id] = stripCredentials(answer.value);
+        });
         answer.addEventListener('focus', () => { answerFocus = card.id; });
         answer.addEventListener('blur', () => setTimeout(() => { if (answer.isConnected && answerFocus === card.id) answerFocus = null; }, 0));
         const keepCaret = () => { answerCaret[card.id] = [answer.selectionStart, answer.selectionEnd, answer.selectionDirection]; };
         for (const event of ['input', 'keyup', 'mouseup', 'select']) answer.addEventListener(event, keepCaret);
         if (answerFocus === card.id) requestAnimationFrame(() => { if (!answer.isConnected) return; answer.focus(); const [a, b, direction] = answerCaret[card.id] || [answer.value.length, answer.value.length, 'none']; answer.setSelectionRange(a, b, direction); });
-        sendAnswer.addEventListener('click', () => { sendAnswer.disabled = true; press(c, card, 'answered', answer.value.trim()); });
-        row.append(answer, sendAnswer); box.append(row);
+        sendAnswer.addEventListener('click', () => {
+          if (!answer.value.trim() || syncAnswerWarn()) return;
+          sendAnswer.disabled = true;
+          press(c, card, 'answered', answer.value.trim());
+        });
+        row.append(answer, sendAnswer);
+        syncAnswerWarn();
+        box.append(row);
       }
       if (card.answered && !card.retracted_at) { const label = card.resolved_by ? 'Answered in chat' + (card.resolved_note ? ' · ' + card.resolved_note : '') : card.answered_action === 'answered' ? 'You answered: ' + card.answered_value : card.answered_value != null ? 'You picked ' + card.answered_value : 'Answered'; const by = card.answered_by === 'project-lead' ? ' · by your project lead' : card.answered_by === 'assistant' ? ' · by your assistant' : ''; box.append(el('p', '', label + by)); }
     } else if (card.kind === 'needs') {
@@ -410,7 +456,9 @@
       stopped.append(r);
     }
     const canSend = c.kind === 'lead' || live;
-    input.disabled = !canSend; send.disabled = !canSend || c.sending;
+    const credBlocked = hasCredential(input.value);
+    input.disabled = !canSend; send.disabled = !canSend || c.sending || credBlocked;
+    syncPopupWarn();
     const next = JSON.stringify([c.data.items, c.data.cards, working(c.data), c.pending, cardErrors, live, leadsOf(c.data), c.takingBack, c.data.taken_back]);
     if (next === sig) return;
     sig = next;
@@ -535,6 +583,26 @@
     if (v === '1' || v === '0') return v === '1';
     return !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   }
+  let popupWarnEl = null;
+  function syncPopupWarn() {
+    const blocked = hasCredential(input.value);
+    input.classList.toggle('has-cred-warn', blocked);
+    if (blocked && !popupWarnEl) {
+      popupWarnEl = makeDraftWarn({
+        onClear: () => { input.value = ''; if (cur) setDraft(cur, ''); render(); input.focus(); },
+        onStrip: () => {
+          const cleaned = stripCredentials(input.value).replace(/\[credential removed\]/g, '').trim();
+          input.value = cleaned ? cleaned + '\n\nPlease request private entry for this tool.' : 'Please request private entry for this tool.';
+          if (cur) setDraft(cur, input.value);
+          render(); input.focus();
+        },
+      });
+      form.parentNode.insertBefore(popupWarnEl, form);
+    } else if (!blocked && popupWarnEl) {
+      popupWarnEl.remove(); popupWarnEl = null;
+    }
+    return blocked;
+  }
   input.addEventListener('input', () => { if (cur) { setDraft(cur, input.value); cur.takeBackNote = ''; render(); } });
   input.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || ev.keyCode === 229 || !enterSends()) return;
@@ -544,6 +612,7 @@
     ev.preventDefault();
     const c = cur;
     const draft = input.value;
+    if (syncPopupWarn()) return;
     const text = draft.trim();
     if (!text || send.disabled) return;
     c.takeBackNote = ''; render();

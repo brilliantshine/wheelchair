@@ -12,7 +12,7 @@ const { resolvable, retractable, truncateTitle, validate } = require('./card.js'
 const { DESIGNER_FEEDBACK_MARKER, resolveLeadRecipient, isEligibleDesignerFeedback } = require('./lead-recipient.js');
 
 const REPLAY = Symbol('replay');
-const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'package_done', 'check', 'stub', 'sudo', 'command', 'reach']);
+const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'package_done', 'check', 'stub', 'sudo', 'command', 'reach', 'private_secret']);
 const PROJECT_LEAD_CARDS = new Set(['question', 'needs', 'resolve', 'retract', 'file', 'image']);
 const SINGLETONS = new Set(['offer', 'idea', 'deferred', 'progress']);
 
@@ -261,6 +261,12 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
         if (target.state !== 'waiting') throw appError(422, `the command is already ${target.state}`);
         target.state = 'declined';
       }
+      if (target.kind === 'private_secret') {
+        const admissionId = require('./private-secrets.js').markCancelIntentLocked(hub, thread, target, { retract: true, by: session.name, note: checked.card.note });
+        if (thread.pinned[target.kind]?.id === target.id) delete thread.pinned[target.kind];
+        if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
+        return { card: { ok: true, retracted: target.id }, targetName: null, _privateSecretCancel: admissionId };
+      }
       retractCard(target, session.name, checked.card.note);
       if (thread.pinned[target.kind]?.id === target.id) delete thread.pinned[target.kind];
       if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
@@ -433,6 +439,9 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
   } : undefined);
   if (result.refusal) throw appError(422, result.refusal);
   if (result.replay) return Object.defineProperty(result.replay, REPLAY, { value: true });
+  if (result._privateSecretCancel) {
+    return { ...result.card, _privateSecretCancel: result._privateSecretCancel };
+  }
   if (result.card?.kind === 'check') require('./auto-merge.js').afterCheck(hub, payload.thread_id, result.card.id);
   if (result.targetName) {
     const thread = await hub.thread(payload.thread_id);

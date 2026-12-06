@@ -1377,7 +1377,7 @@ test('a failed event submit records its delivery id and leaves its queue for a l
 
 test('submit IDs survive a failed delivery and differ for the next message', async () => {
   await withContext(async (context) => {
-    const made = await thread(context);
+    const made = await thread(context, { cli: 'codex' });
     const lead = made.sessions[0];
     await api(context, `/threads/${made.id}/messages`, { method: 'POST', body: { text: 'Retry me.' } });
     const hub = new Hub({ stateDir: context.state });
@@ -1386,7 +1386,14 @@ test('submit IDs survive a failed delivery and differ for the next message', asy
     await hub.save(stored);
     const calls = [];
     const call = hub.call.bind(hub);
-    hub.call = async (...args) => { calls.push(args); return call(...args); };
+    const name = encodeURIComponent(lead.name);
+    const managedPath = `/v1/managed-turns/${name}/submit`;
+    const legacyPath = `/v1/sessions/${name}/submit`;
+    hub.call = async (...args) => {
+      calls.push(args);
+      if (args[1] === managedPath) throw Object.assign(new Error('not found'), { status: 404 });
+      return call(...args);
+    };
     context.machine.submitOk = false;
     assert.equal(await hub.deliver(stored, lead.name), false);
     stored = await hub.thread(made.id);
@@ -1398,15 +1405,21 @@ test('submit IDs survive a failed delivery and differ for the next message', asy
     stored.sessions[0].queue.push({ text: 'Another message.', source: 'user' });
     await hub.save(stored);
     assert.equal(await hub.deliver(stored, lead.name), true);
-    assert.equal(calls.length, 3);
-    for (const [, url, method, body, timeout] of calls) {
-      assert.equal(url, `/v1/sessions/${encodeURIComponent(lead.name)}/submit`);
+    assert.deepEqual(calls.map(([, url]) => url), [
+      managedPath, legacyPath,
+      managedPath, legacyPath,
+      managedPath, legacyPath,
+    ]);
+    for (const [, , method, body, timeout] of calls) {
       assert.equal(method, 'POST');
       assert.ok(typeof body.submit_id === 'string' && body.submit_id.length > 0);
       assert.equal(timeout, 10_000);
     }
-    assert.equal(calls[0][3].submit_id, calls[1][3].submit_id);
-    assert.notEqual(calls[1][3].submit_id, calls[2][3].submit_id);
+    const ids = calls.map(([, , , body]) => body.submit_id);
+    assert.deepEqual(ids.slice(0, 4), Array(4).fill(ids[0]));
+    assert.equal(ids[4], ids[5]);
+    assert.notEqual(ids[0], ids[4]);
+    assert.deepEqual(context.machine.sessions.get(lead.name).submits, ['Retry me.', 'Another message.']);
   });
 });
 
@@ -2244,7 +2257,7 @@ test('retract validates targets, removes pins and refuses stale presses', async 
   assert.equal(validate('retract', { card: 'x', note: 'No longer needed' }, 'worker').ok, false);
   assert.equal(retractable({ cards: [{ id: 'p', kind: 'progress' }] }, 'p').ok, true);
   const targets = { cards: [{ id: 'x', kind: 'idea' }, { id: 's', kind: 'needs', system: true }, { id: 'a', kind: 'question', answered: true }, { id: 'r', kind: 'offer', replaced: true }] };
-  for (const [id, reason] of [['x', 'only a question, offer, approval, needs, sudo, command, deferred, reach, permit, progress or post_verify card can be retracted'], ['s', 'a system needs card closes itself'], ['a', 'card is already answered'], ['r', 'no such card in this thread']]) assert.equal(retractable(targets, id).reason, reason);
+  for (const [id, reason] of [['x', 'only a question, offer, approval, needs, sudo, command, private_secret, deferred, reach, permit, progress or post_verify card can be retracted'], ['s', 'a system needs card closes itself'], ['a', 'card is already answered'], ['r', 'no such card in this thread']]) assert.equal(retractable(targets, id).reason, reason);
   await withContext(async (context) => {
     const made = await thread(context); const other = await thread(context); const lead = made.sessions[0].name;
     const foreign = await openNeed(context, other);
