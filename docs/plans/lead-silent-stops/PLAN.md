@@ -1,6 +1,6 @@
 ---
 slug: lead-silent-stops
-status: approved
+status: implementing
 created: 2026-12-05
 ---
 
