@@ -4,7 +4,7 @@
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
 const { addCard } = require('./cards.js');
-const { DESIGNER_FEEDBACK_MARKER, resolveLeadRecipient } = require('./lead-recipient.js');
+const { DESIGNER_FEEDBACK_MARKER, currentLiveLead, resolveLeadRecipient } = require('./lead-recipient.js');
 const quiet = require('./quiet.js');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
@@ -1037,7 +1037,13 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
     }
     target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null;
     for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (payload[key]) target[key] = payload[key];
-    if (target.role === 'lead') for (const card of thread.cards) if (card.kind === 'needs' && card.title === "The lead's turn failed" && !card.answered) card.answered = true;
+    if (target.role === 'lead' && !endedRestartIdentity) {
+      const isCurrentLiveLead = currentLiveLead(thread)?.name === target.name && !target.restart_hold;
+      for (const card of thread.cards) {
+        if (card.kind !== 'needs' || card.title !== "The lead's turn failed" || card.answered) continue;
+        if (card.session ? card.session === target.name : isCurrentLiveLead) card.answered = true;
+      }
+    }
     const reportTarget = payload.interrupted || limitEnded || Date.parse(target.limited_until) > Date.now() ? null : await deliverReport(hub, thread, target, payload);
     if (reportTarget) deliveryTargets.add(reportTarget.name);
     if (!staleTurnEnd && !payload.interrupted) quiet.arm(hub, target);

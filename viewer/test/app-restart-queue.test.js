@@ -1351,3 +1351,176 @@ test('(3g) live restart adoption retires ended old leads cards and legacy ended 
   assert.equal(chat.body.cards.find((c) => c.id === 'card-legacy-ended').answered, true);
   assert.equal(chat.body.cards.find((c) => c.id === repFailBefore.id).answered, false);
 });
+
+test('(3h) late turn-ended from stopped original preserves replacement failure card until replacement turn-ended', async () => {
+  const { hub } = await makeFixture();
+  const now = new Date().toISOString();
+  await hub.state.save({
+    id: 't-r12-late-end',
+    title: 'Late original turn-ended',
+    machine: 'hub',
+    project: '/tmp/proj',
+    cli: 'claude',
+    provider: 'claude',
+    worktree: '/tmp/wt/t-r12-late-end',
+    branch: 'wc/t-r12-late-end',
+    _ended_restart_identities: ['wc-t-r12-late-end-lead'],
+    sessions: [
+      {
+        name: 'wc-t-r12-late-end-lead',
+        role: 'lead',
+        provider: 'claude',
+        account: 'default-claude',
+        status: 'stopped',
+        live: false,
+        created_at: now,
+        queue: [],
+      },
+      {
+        name: 'wc-t-r12-late-end-lead-2',
+        role: 'lead',
+        provider: 'claude',
+        account: 'default-claude',
+        cli: 'claude',
+        model: null,
+        status: 'ready',
+        live: true,
+        ready: true,
+        turn_ended: false,
+        restart_attempt: 'att-r12',
+        created_at: now,
+        queue: [],
+      },
+    ],
+    cards: [
+      {
+        id: 'card-legacy-fail',
+        kind: 'needs',
+        title: "The lead's turn failed",
+        reason: 'lead_turn_failure',
+        session: null,
+        answered: false,
+        system: true,
+        at: now,
+        created_at: now,
+      },
+    ],
+    pinned: {},
+    queues: {},
+    sent: [],
+    delivered_ids: [],
+  });
+
+  await hub.event({
+    thread_id: 't-r12-late-end',
+    session: 'wc-t-r12-late-end-lead-2',
+    type: 'turn-failed',
+    error: 'replacement failure',
+    delivery_id: 'd-r12-rep-fail',
+  });
+
+  let saved = await hub.thread('t-r12-late-end');
+  const repFailCard = saved.cards.find((c) => c.session === 'wc-t-r12-late-end-lead-2' && c.title === "The lead's turn failed");
+  assert.ok(repFailCard);
+  assert.equal(repFailCard.answered, false);
+
+  // Late turn-ended from the stopped original with a new delivery ID must not clear the replacement's or legacy card
+  await hub.event({
+    thread_id: 't-r12-late-end',
+    session: 'wc-t-r12-late-end-lead',
+    type: 'turn-ended',
+    delivery_id: 'd-r12-old-late-end',
+  });
+
+  saved = await hub.thread('t-r12-late-end');
+  assert.equal(saved.cards.find((c) => c.id === repFailCard.id).answered, false);
+  assert.equal(saved.cards.find((c) => c.id === 'card-legacy-fail').answered, false);
+
+  // Genuine turn-ended from the active replacement clears its own failure card
+  await hub.event({
+    thread_id: 't-r12-late-end',
+    session: 'wc-t-r12-late-end-lead-2',
+    type: 'turn-ended',
+    delivery_id: 'd-r12-rep-end',
+  });
+
+  saved = await hub.thread('t-r12-late-end');
+  assert.equal(saved.cards.find((c) => c.id === repFailCard.id).answered, true);
+  assert.equal(saved.cards.find((c) => c.id === 'card-legacy-fail').answered, true);
+});
+
+test('(3i) historical live lead cannot clear legacy sessionless failure card when a newer live lead exists', async () => {
+  const { hub } = await makeFixture();
+  const now = new Date().toISOString();
+  await hub.state.save({
+    id: 't-r12-hist-live',
+    title: 'Historical live lead fallback',
+    machine: 'hub',
+    project: '/tmp/proj',
+    cli: 'claude',
+    provider: 'claude',
+    worktree: '/tmp/wt/t-r12-hist-live',
+    branch: 'wc/t-r12-hist-live',
+    sessions: [
+      {
+        name: 'wc-t-r12-hist-live-lead',
+        role: 'lead',
+        provider: 'claude',
+        account: 'default-claude',
+        status: 'ready',
+        live: true,
+        ready: true,
+        turn_ended: false,
+        created_at: now,
+        queue: [],
+      },
+      {
+        name: 'wc-t-r12-hist-live-lead-2',
+        role: 'lead',
+        provider: 'claude',
+        account: 'default-claude',
+        status: 'ready',
+        live: true,
+        ready: true,
+        turn_ended: false,
+        created_at: now,
+        queue: [],
+      },
+    ],
+    cards: [
+      {
+        id: 'card-legacy-hist',
+        kind: 'needs',
+        title: "The lead's turn failed",
+        reason: 'lead_turn_failure',
+        session: null,
+        answered: false,
+        system: true,
+        at: now,
+        created_at: now,
+      },
+    ],
+    pinned: {},
+    queues: {},
+    sent: [],
+    delivered_ids: [],
+  });
+
+  await hub.event({
+    thread_id: 't-r12-hist-live',
+    session: 'wc-t-r12-hist-live-lead',
+    type: 'turn-ended',
+    delivery_id: 'd-r12-hist-old-end',
+  });
+  let saved = await hub.thread('t-r12-hist-live');
+  assert.equal(saved.cards.find((c) => c.id === 'card-legacy-hist').answered, false);
+
+  await hub.event({
+    thread_id: 't-r12-hist-live',
+    session: 'wc-t-r12-hist-live-lead-2',
+    type: 'turn-ended',
+    delivery_id: 'd-r12-hist-new-end',
+  });
+  saved = await hub.thread('t-r12-hist-live');
+  assert.equal(saved.cards.find((c) => c.id === 'card-legacy-hist').answered, true);
+});
