@@ -53,6 +53,8 @@ Empty.
 | F5 | Keep the current open approval usable after lead replacement when the approved plan is still current. | Keep the existing Start building button working through a restart while refusing stale or duplicate presses. | review-round-2 |
 | F6 | Preserve all unfinished acknowledged work and exact-head verifier findings through lead replacement. | A restart should preserve an outstanding correction and any broken check already found. | review-round-2 |
 | F7 | Resolve submit and dependent operations using proof for the individual input. | A shared turn ending or an operation still pending cannot establish delivery or consent. | review-round-2 |
+| F8 | Use the reviewed plan content as the approval revision and store restart inputs before launching a replacement. | Normal workflow bookkeeping must preserve approval, and an interrupted start must preserve the work the replacement needs. | review-round-3 |
+| F9 | Carry valid waits, results, and receipt links through account changes and replacement. Require exact output attribution when a turn combines private and ordinary work. | A change of session or account must preserve outstanding work and the privacy of internal messages. | review-round-3 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -122,6 +124,12 @@ confirms an old lead's input after the replacement's context has been sent, deli
 continuation with the same identity once it is known to be unfinished. Do not replay the original input
 or grant new authority. A resolved obligation remains history.
 
+Save the replacement's replayable lead-start request, stable restart input, and exact receipt
+bindings in one thread write before dispatch. Reconcile startup under that same name, attempt and
+input ID, even if a live replacement row already exists. Move queue ownership once, preserving the
+original in-flight submit reconciliation rules. Rebind on acknowledgement of the saved restart
+input. A restart's display marker and existing user-visible history remain unchanged.
+
 ### Receipts and evidence of a reply
 
 Give an opaque receipt ID to each input requiring the lead to respond or act: ordinary user chat, an
@@ -157,6 +165,10 @@ answer delivery IDs. Clear the pending settlement only after that thread durably
 Replaying a settlement is idempotent and cannot close another ask or submit another answer.
 A saved matching answer suspends reminder delivery for that ask while its delivery or settlement
 is pending. A definitive failure releases that specific wait.
+If archive or handoff removes a held linked answer, persist a failure settlement with that removal
+before completing the thread transition. Reconcile it back to the answering lead using the same
+question and answer delivery identities. Failure clears the wait and preserves the unsent outcome
+for handling, and must never be treated as acknowledgement or reopen a settled ask.
 
 Purely browser-local presses, passive notices and retries of delivery itself do not create obligations. The ID
 is derived from the queued message ID. Add it and short completion instructions to the text submitted to
@@ -222,6 +234,15 @@ from a prior issuer. An authorized replacement lead receives any still-current u
 trusted restart context, including when its message was already delivered. When the replacement
 receives its restart context, rebind and arm the existing approval obligation on its acknowledged turn
 and carry over its remaining recovery budget. This does not open a fresh obligation for restart context.
+
+Persist a revision of the reviewed content, including IDEA scope and mode, the Spec, Deferred items,
+accepted risks, and approved mockups. Use the same revision and current approval identity on press,
+direct dispatch, retries, and replacement. The required Log line
+`Build accepted: approval <card id>`, its commit, and later build status and task bookkeeping do
+not change that revision. A reviewed-content change, a pull-back or mode change, cancellation, or
+a superseding approval invalidates the prior authority under the existing workflow rules. Preserve
+the Step 7 acceptance record and Deferred lock before launch wherever required.
+
 If an approval-linked child exists or is being reconciled, atomically transfer its actionable report,
 question, failure, quiet-escalation and death destination to the current lead. Keep the original saved
 launch identity and original starter for launch replay and audit. A separate current recipient determines
@@ -291,6 +312,9 @@ Keep the bound verifier, exact head or member commits, and its result and step e
 card resolution, Done, and Check. Update the role's restart rules for a tracked handoff. Reuse
 a live bound verifier, and use the matching recorded outcome after it returns, including after
 a finished card was saved. Start a replacement only when the normal retry rules require one.
+Transfer the active bound verifier's actionable result, failure and death delivery to the replacement
+lead and move already queued matching notices once. Preserve original starter and launch identity.
+On delivery wake the exact waiting handoff, including when the replacement already ended on the wait.
 Preserve recorded broken steps and their Fix it now action. Use the existing fallback for legacy
 cycles with no recoverable evidence and the existing stale-head and exact-head Skip handling.
 
@@ -332,6 +356,12 @@ that dependency. A different receipt may recover during the wait if the lead's s
 Use saved card/session links and the originating work identity, not the presence of any live child or
 open card. Sub-lead and reviewer result delivery can wake the same pending work. Resume from the new
 authoritative state after the wait resolves. An interrupted or stale end does not arm recovery.
+
+When a usage limit interrupts tracked work, bind its unfinished receipts to the existing trusted
+account-switch continuation, or the existing continuation after a limit clears. Persist the
+binding and preserve each receipt's budget and waits. Acknowledgement associates the continuation
+with the existing work. Its next normal accepted turn end can arm recovery, and its correctly
+attributed outcome can settle the original receipt. A limit event alone supplies neither.
 
 ### Delivery acknowledgement and machine restart
 
@@ -399,11 +429,22 @@ child-result turn, publish only the exact outcome reply the lead explicitly regi
 obligation, such as a terminal blocker. Apply the same restriction to linked recovery and restart
 continuations of private work. Never expose the private input, other replies, or tool steps from
 those turns. Preserve regular replies on independently attributable ordinary user continuations.
+In mixed restart context or a generation shared by private recovery and ordinary Send now, use
+positive per-output attribution to publish ordinary replies or steps. Generation or submit
+acceptance alone cannot attribute an output. Where the connector cannot distinguish them, keep
+ambiguous output private and leave the ordinary answer owed. Allow the lead to register a
+separately attributable exact public answer or resume the ordinary work through its own
+trusted continuation under the existing budget. Attribute nothing by timing alone.
 Exclude hidden continuation input, trusted trailers, receipt data and private tool arguments from
 public queue, sent, transcript, and export payloads. Use trusted metadata, with the original text
 preserved, to avoid dropping user-authored content that merely resembles a marker. Invalidate cached
 chat parsing when its relevant publication metadata changes. Add chat tests
 for an actual recovery reply and a blocker appearing without the internal prompt.
+
+Keep all new internal thread and session records out of browser and exported responses, including
+replayable start requests, tokens, private input, and pending operations or receipt bindings. Update
+the public thread and session projections as well as the entry filters. Assert against the complete
+public payload, not just the rendered bubbles.
 
 ### Recovery limit
 
@@ -465,6 +506,11 @@ post-verification restart after Finished and before Check with a saved broken st
 direct first launch after cancellation and an authorized dead-child replacement. Cover staged
 dependency cards and starts, a competing card answer before a staged resolve applies, and private
 recovery and restart publication through both chat and export.
+
+Test lighter-mode and changed-plan approval bookkeeping, a crash after replacement start but before
+context delivery, a reused verifier returning after the replacement begins waiting, and mixed private
+and ordinary output. Cover account-switch and limit-clear continuation, an archived or handed-off peer
+dropping a held answer, and a full browser response containing internal launch and continuation state.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -547,6 +593,13 @@ Intent review reported no findings.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | blocking | Comparing the full approved plan file would reject the required Build accepted commit. | upheld | Use a revision of reviewed content. Keep routine approval records and build bookkeeping outside that revision. |
+| Mechanics | major | Crash after replacement launch can lose its restart input. | upheld | Save the start request, input and bindings together before dispatch and reconcile the same identity. |
+| Mechanics | major | A reused verifier can return to its dead starter. | upheld | Transfer delivery for the exact verifier cycle and wake its pending handoff on receipt. |
+| Mechanics | major | Mixed private and ordinary work can misattribute public output. | upheld | Require positive output attribution, keep ambiguous content private, and preserve the owed ordinary answer. |
+| Mechanics | major | An account switch can break reply attribution or recovery. | upheld | Bind the trusted continuation to the existing unfinished receipts and use its normal accepted end. |
+| Mechanics | major | Dropping a held peer answer can leave its original ask suspended. | upheld | Save and reconcile an exact failed-delivery settlement. |
+| Mechanics | major | Public response passthrough can expose replayable requests or private context. | upheld | Filter internal state at the thread and session projections and test the complete payload. |
 
 ## Prior Work
 
