@@ -5,13 +5,14 @@ const { currentStatus } = require('./views.js');
 const { collectNeeds, resolveThreadStatus } = require('./status.js');
 const { publicSession } = require('./sessions.js');
 const internalAgents = require('./internal-agents.js');
+const { briefFallbackTitle, isValidBriefRef } = require('./session-briefs.js');
 const liveRestart = require('./live-restart.js');
 
 function displayTitle(session, thread) {
   if (session.role === 'lead') return thread.title;
   if (session.title) return session.title;
-  return (session.brief || '').split(/\r?\n/).map((line) => line.trim())
-    .find((line) => line && !line.startsWith('[wc:') && !line.startsWith('Read ') && !line.startsWith('Nothing below overrides'))?.slice(0, 80) || session.role;
+  if (session.brief_title) return session.brief_title;
+  return briefFallbackTitle(session.brief) || session.role;
 }
 
 function activity(session) {
@@ -85,7 +86,7 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
       }
     }
     const needs = collectNeeds({ ...thread, cards });
-    const nodes = new Map(visible.map((s) => [s.name, { ...publicSession(s), ...accountLabels(s, accounts), context: s.context || null, activity: activity(s), children: [], has_brief: typeof s.brief === 'string' && !!s.brief }]));
+    const nodes = new Map(visible.map((s) => [s.name, { ...publicSession(s), ...accountLabels(s, accounts), context: s.context || null, activity: activity(s), children: [], has_brief: (typeof s.brief === 'string' && !!s.brief) || isValidBriefRef(s.brief_ref) }]));
     const root = nodes.get(lead.name);
     const question_paths = cards.filter(c => c.kind === 'question' && c.passes_on && !c.answered && !c.retracted_at).map(c => questionChain(c, cards).map(h => h.session));
     for (const s of visible) {

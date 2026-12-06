@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { markRecovered } = require('./internal-agents.js');
+const sessionBriefs = require('./session-briefs.js');
 
 const DEFAULT_STATE = path.join(os.homedir(), '.local', 'state', 'wheelchair');
 // Filesystem timestamp ticks can be coarse (up to 1 s) and clocks can skew.
@@ -174,6 +175,7 @@ class State {
         retainEndedChildren(thread);
         require('./signin-requests.js').cleanupTerminal(thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
+        await sessionBriefs.compactThreadSessions(this.dir, thread);
         thread.updated_at = new Date().toISOString();
         if (await atomicWrite(file, json(thread), 0o600, shouldPublish) === false) return false;
         this.threadCache.delete(file);
@@ -201,6 +203,7 @@ class State {
         retainEndedChildren(thread);
         require('./signin-requests.js').cleanupTerminal(thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
+        await sessionBriefs.compactThreadSessions(this.dir, thread);
         thread.updated_at = new Date().toISOString();
         await atomicWrite(file, json(thread));
         this.threadCache.delete(file);
@@ -208,6 +211,63 @@ class State {
       });
       return result;
     });
+  }
+
+  async readSessionBrief(threadId, ref) {
+    return sessionBriefs.readBrief(this.dir, threadId, ref);
+  }
+
+  async deleteThread(id) {
+    const file = this.threadPath(id);
+    return this.queued(file, async () => {
+      await fs.unlink(file).catch((error) => { if (error.code !== 'ENOENT') throw error; });
+      await fs.unlink(this.sentPath(id)).catch((error) => { if (error.code !== 'ENOENT') throw error; });
+      await sessionBriefs.removeThread(this.dir, id);
+      this.threadCache.delete(file);
+    });
+  }
+
+  async listThreadIds() {
+    const names = await fs.readdir(this.threadsDir).catch(() => []);
+    return names
+      .filter((name) => name.endsWith('.json'))
+      .map((name) => name.slice(0, -5))
+      .filter((id) => /^[a-z0-9][a-z0-9-]*$/.test(id))
+      .sort();
+  }
+
+  async compactThread(id) {
+    const file = this.threadPath(id);
+    return this.queued(file, async () => {
+      const record = await readJson(file, null);
+      if (!record) return { compacted: false, failed: false, thread: null };
+      if (!Array.isArray(record.sessions) || !record.sessions.some((s) => sessionBriefs.needsCompaction(s, record))) {
+        return { compacted: false, failed: false, thread: record };
+      }
+      const { changed, failed } = await sessionBriefs.compactThreadSessions(this.dir, record);
+      if (!changed) return { compacted: false, failed, thread: record };
+      await atomicWrite(file, json(record), 0o600);
+      this.threadCache.delete(file);
+      return { compacted: true, failed, thread: record };
+    });
+  }
+
+  async sweepSessionBriefs({ onThread, shouldStop } = {}) {
+    const ids = await this.listThreadIds();
+    const summary = { scanned: 0, compacted: 0, failed: 0 };
+    for (const id of ids) {
+      if (shouldStop?.()) break;
+      summary.scanned += 1;
+      try {
+        const result = await this.compactThread(id);
+        if (result.compacted) summary.compacted += 1;
+        if (result.failed) summary.failed += 1;
+        if (onThread && result.thread) await onThread(result.thread);
+      } catch {
+        summary.failed += 1;
+      }
+    }
+    return summary;
   }
 
   async cachedThread(file) {
