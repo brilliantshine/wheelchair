@@ -27,8 +27,7 @@ function signalExitCode(signal) {
   return map[signal] || 1;
 }
 
-function isNodeTestCommand(command, args, hadActive) {
-  if (hadActive) return true;
+function isNodeTestCommand(command, args) {
   const base = path.basename(String(command || ''));
   if (base === 'node' || base === 'node.exe') {
     if (args.some(a => a === '--test' || a.startsWith('--test='))) return true;
@@ -317,7 +316,10 @@ async function main() {
     if (lastBrowserActivity) {
       return `${base}; active browser project/spec: ${formatBrowserEntry(lastBrowserActivity)}\n`;
     }
-    if (isNodeTestCommand(command, args, hadActive)) {
+    if (hadActive) {
+      return `${base}; no previously started test file was still active\n`;
+    }
+    if (isNodeTestCommand(command, args)) {
       return `${base}; startup stalled before any test file became active\n`;
     }
     return `${base}\n`;
