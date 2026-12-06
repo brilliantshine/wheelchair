@@ -460,6 +460,16 @@ Empty. W1 settled in D6.
 | Mechanics | major | The outbound spool wait is not isolated from transport. | upheld | Timestamp each relay attempt and carry its identity to the hub arrival. |
 | Mechanics | major | Hub arrival to applied time combines lock waiting and processing. | upheld | Capture entry to the locked callback and verify the interval in the fixture. |
 | Mechanics | blocking | Service log writes can delay hooks or queue release. | upheld | Defer asynchronous output through a bounded sink and exercise slow and failed output. |
+| Intent | minor | Outbound spool wait cannot be isolated across hosts. | declined | Duplicate of the relay timing finding in this round. The matching machine-side receipt and relay attempt distinguish local waiting. |
+
+### Round 23 — 2026-12-05
+
+**Lanes:** to be recorded from the start receipts.
+
+**Changed since Round 22:** Join the exact provider completion to the bridge, tag each outbound relay attempt, time hub lock entry independently, and bound asynchronous service log emission. Review the passive diagnostic scope.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
