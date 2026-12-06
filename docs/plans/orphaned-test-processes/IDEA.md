@@ -1,6 +1,6 @@
 ---
 slug: orphaned-test-processes
-status: draft
+status: confirmed
 mode: thorough
 created: 2026-12-06
 ---
