@@ -2559,9 +2559,17 @@ class MachineService {
   }
   async spool(kind, payload) {
     const dir = path.join(this.stateDir, 'spool', kind);
-    await mkdir(dir);
     const deliveryId = payload.delivery_id || crypto.randomUUID();
-    const name = `${String(Date.now()).padStart(15, '0')}-${deliveryId}.json`;
+    let timestamp = Date.now(), order = '';
+    if (kind === 'events') {
+      // The ID is random. Use a separate sort key for locally prepared events in the same millisecond.
+      timestamp = Math.max(timestamp, this.eventSpoolTime ?? 0);
+      this.eventSpoolOrder = timestamp === this.eventSpoolTime ? this.eventSpoolOrder + 1 : 0;
+      this.eventSpoolTime = timestamp;
+      order = `${String(this.eventSpoolOrder).padStart(8, '0')}-`;
+    }
+    const name = `${String(timestamp).padStart(15, '0')}-${order}${deliveryId}.json`;
+    await mkdir(dir);
     const file = path.join(dir, name);
     const stored = { ...payload, delivery_id: deliveryId };
     await atomicWrite(file, `${json(stored)}\n`);

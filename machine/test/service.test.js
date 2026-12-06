@@ -1716,7 +1716,7 @@ test('spooled Codex turn end drains without blocking later Claude events', async
   } finally { await hub.close(); }
 });
 
-test('live Codex turn end flushes every bounded chunk before the turn event', async () => {
+test('live Codex turn end flushes every bounded chunk before the turn event', async (t) => {
   const root = await temp(), file = path.join(root, 'rollout.jsonl'), hub = await hubServer();
   const svc = new MachineService({ win: noWsl, stateDir:root, codexStepChunkSize:256}); svc.config.hub_url = hub.url; svc.secret = async () => 'secret';
   const session = {name:'wc-x-worker',cli:'codex',thread_id:'t',codex_thread_id:'cid',source_transcript:file}; svc.sessions[session.name] = session;
@@ -1724,8 +1724,15 @@ test('live Codex turn end flushes every bounded chunk before the turn event', as
   const data = row('one') + row('two') + row('three');
   try {
     await write(file, data); assert.ok(Buffer.byteLength(data) > svc.codexStepChunkSize);
+    const timestamp = Date.now();
+    t.mock.method(Date, 'now', () => timestamp);
+    const ids = [4, 3, 2, 1].map(n => `00000000-0000-4000-8000-00000000000${n}`);
+    const spool = svc.spool.bind(svc);
+    let index = 0;
+    svc.spool = (kind, payload) => spool(kind, { ...payload, delivery_id: ids[index++] });
     await svc.hook(session.name, {type:'turn-ended','thread-id':'cid'});
     const events = hub.calls.map(c => JSON.parse(c.body));
+    assert.deepEqual(events.map(e => e.delivery_id), ids);
     assert.deepEqual(events.map(e => e.type), ['step','step','step','turn-ended']);
     assert.equal(session.steps_offset, Buffer.byteLength(data));
   } finally { await hub.close(); }
