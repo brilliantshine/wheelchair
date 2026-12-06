@@ -120,7 +120,7 @@ created: 2026-12-05
 
 ### Round 5 — 2026-12-05
 
-**Lanes:** awaiting placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since the last round:** Account probe bucket and permission rules, durable Codex submission boundaries, and the original model's effective effort with a default pin. Check the complete Spec for coherence.
 
