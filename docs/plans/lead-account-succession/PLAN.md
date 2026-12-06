@@ -127,6 +127,8 @@ Show the succession links in order with the current lead on the right and earlie
 
 ### Round 3 — 2026-12-05
 
+**Lanes:** Intent gemini / gemini-4-neon. Mechanics gpt / gpt-6.2-sol. Cross-family yes.
+
 **Changed since Round 2:** Reconcile late submit receipts with turn state. Bound launch from dispatch and let callbacks take the lock. Reconcile activation and fence release after restart, and reapply limit handling on abort. Clarify usage readings with no reset timestamp.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
