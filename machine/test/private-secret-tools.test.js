@@ -399,6 +399,9 @@ test('MCP private-tool-bridge exposes fixed list/call, discovers new approvals w
 });
 
 test('machine service attaches wheelchair-private-tools in empty Linux projects, handles collisions, and skips non-Linux or non-tool roles', async t => {
+  const agy = require('../../connectors').machine('agy');
+  // Antigravity installs hooks in the real home. This fixture only checks launch configuration.
+  t.mock.method(agy, 'prepare', () => {});
   const broker = await startFakeBroker(t, async () => ({ body: { ok: true, instance: '11111111-1111-4111-8111-111111111111', tools: [] } }));
   const f = await startMachineFixture(t, { socketPath: broker.socketPath });
   f.machine.platform = 'linux';

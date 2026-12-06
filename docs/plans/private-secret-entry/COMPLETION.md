@@ -212,3 +212,5 @@ The browser suite passed 2,659 tests with 47 fixture-declared skips. Neither Chr
 ## Push protection repair
 
 GitHub rejected the unpublished branch because Stripe-shaped test fixtures appeared in its commits. Generic test-only Bearer strings now exercise the same credential detection and rejection paths. The unpublished branch was consolidated and brought up to current main. The original history is held in a local backup branch.
+
+After merging GPT lead recovery, the machine suite detected that the private-tool launch fixture had rewritten the local Antigravity hooks. The exact previous file contents were restored. The fixture now stubs the hook installer while exercising real launch-configuration assembly.
