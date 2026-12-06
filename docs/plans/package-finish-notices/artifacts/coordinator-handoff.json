@@ -1,0 +1,8 @@
+{
+  "form": "side-by-side",
+  "explanation": "Compare when the coordinator can move while a member has reopened. The picture leaves out the checks for a member's pull request after an ordinary handoff.",
+  "columns": [
+    {"title": "Wait for reopened work", "items": ["The coordinator stays where it can see the member's updates.", "Once the reopened work settles, the coordinator can move."]},
+    {"title": "Allow the move", "items": ["The coordinator moves while the member is still working.", "The member's later outcome needs to reach the receiving hub before dependent work can start."]}
+  ]
+}

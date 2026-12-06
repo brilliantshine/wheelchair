@@ -18,7 +18,7 @@ Source: `viewer/pages/aside.js:63`, `viewer/pages/aside.js:68`, `protocol/app/as
 
 Once a feature has a plan directory, the lead draws or updates a proposed flow, a sequence or arrangement of steps, when a turn discusses that design. Under Settings, You, Diagrams, Ask draws only when you ask or a lead draws a proposed flow, Default draws when the arrangement itself is the answer, and High draws whenever the answer has a shape. A shape means three or more related things, a branch, or an order that matters; an answer without one gets no picture at any setting.
 
-Source: `protocol/app/lead.md:1256`, `viewer/pages/settings.js:479`, `viewer/pages/settings.js:480`, `viewer/pages/settings.js:481`, `protocol/sensitivity.md:28`, `protocol/sensitivity.md:29`
+Source: `protocol/app/lead.md:1264`, `viewer/pages/settings.js:479`, `viewer/pages/settings.js:480`, `viewer/pages/settings.js:481`, `protocol/sensitivity.md:28`, `protocol/sensitivity.md:29`
 
 ### Where can I find pictures?
 
@@ -32,4 +32,4 @@ Source: `viewer/pages/thread.js:920`, `viewer/pages/thread.js:921`, `viewer/page
 
 Yes. For a feature that changes something visible, a designer, an agent making proposed screen pictures called mockups, normally makes them during planning. Choose **Comment on a spot**, then click or tap a spot or drag a rectangle around an area and send your feedback. On a phone, open the mockup full size to drag an area; inline cards remain scrollable. Planning stays open until you agree. A trivial visible part may be skipped.
 
-Source: `protocol/app/lead.md:1115`, `protocol/app/lead.md:1116`, `protocol/app/lead.md:1123`, `protocol/app/lead.md:1128`, `protocol/app/lead.md:1129`, `viewer/pages/diagram.js:110`, `viewer/pages/diagram.js:118`, `viewer/pages/diagram.js:175`, `viewer/pages/diagram.js:199`, `viewer/pages/picture.js:98`, `viewer/pages/thread.css:566`
+Source: `protocol/app/lead.md:1123`, `protocol/app/lead.md:1124`, `protocol/app/lead.md:1131`, `protocol/app/lead.md:1136`, `protocol/app/lead.md:1137`, `viewer/pages/diagram.js:110`, `viewer/pages/diagram.js:118`, `viewer/pages/diagram.js:175`, `viewer/pages/diagram.js:199`, `viewer/pages/picture.js:98`, `viewer/pages/thread.css:566`

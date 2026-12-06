@@ -16,7 +16,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages)
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
-- [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread)
+- [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Includes package archive checks.
 
 ## Plan modes
 
@@ -32,7 +32,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What do full quick and skip verification mean?](review-and-verification.md#what-do-full-quick-and-skip-verification-mean)
 - [What happens when verification finds a gap?](review-and-verification.md#what-happens-when-verification-finds-a-gap)
 - [What is Check it yourself?](review-and-verification.md#what-is-check-it-yourself)
-- [How do I skip post-verification?](review-and-verification.md#how-do-i-skip-post-verification)
+- [How do I skip post-verification?](review-and-verification.md#how-do-i-skip-post-verification) Includes skipping or withdrawing reopened post-verification.
 
 ## Cards and decisions
 
@@ -50,6 +50,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What do the different agents do?](agents-and-models.md#what-do-the-different-agents-do)
 - [Which AI providers can I use?](agents-and-models.md#which-ai-providers-can-i-use)
 - [What happens when an account reaches its usage limit?](agents-and-models.md#what-happens-when-an-account-reaches-its-usage-limit)
+- [How do observed usage, the weekly forecast and actual limits differ?](agents-and-models.md#how-do-observed-usage-the-weekly-forecast-and-actual-limits-differ)
 - [How are models chosen?](agents-and-models.md#how-are-models-chosen)
 - [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)
 - [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals)
@@ -61,7 +62,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Where do I open a project lead?](assistant-and-project-lead.md#where-do-i-open-a-project-lead)
 - [What can the personal assistant do?](assistant-and-project-lead.md#what-can-the-personal-assistant-do)
 - [What can the personal assistant not do?](assistant-and-project-lead.md#what-can-the-personal-assistant-not-do)
-- [What automatic notices does the assistant show?](assistant-and-project-lead.md#what-automatic-notices-does-the-assistant-show) Includes work-ready and pull request merge notices.
+- [What automatic notices does the assistant show?](assistant-and-project-lead.md#what-automatic-notices-does-the-assistant-show) Includes work-ready, pull request merge, and package finish notices.
 - [When does the assistant consult a project lead?](assistant-and-project-lead.md#when-does-the-assistant-consult-a-project-lead)
 - [What happens when a card press from the assistant is queued?](assistant-and-project-lead.md#what-happens-when-a-card-press-from-the-assistant-is-queued)
 - [How do I know the assistant has something new?](assistant-and-project-lead.md#how-do-i-know-the-assistant-has-something-new)

@@ -1,0 +1,8 @@
+{
+  "form": "side-by-side",
+  "explanation": "Compare what happens if a prerequisite reopens while Wheelchair is preparing the dependent part. Both options check current prerequisites before recording the first start.",
+  "columns": [
+    {"title": "Record the start before setup", "items": ["Once Wheelchair records the start, setup continues.", "A later reopen holds other parts that are still waiting."]},
+    {"title": "Check again after setup", "items": ["The part stays unopened while Wheelchair prepares it.", "A reopen during setup can still block it."]}
+  ]
+}

@@ -197,7 +197,7 @@ test('local package rows prefer newer canonical verification over a previous mer
   const parent = await ctx.make({ title: 'Verification package' });
   const checking = await ctx.make({ title: 'Checking part' });
   const clean = await ctx.make({ title: 'Verified part' });
-  const archived = await ctx.make({ title: 'Merged archived part' });
+  const archived = await ctx.make({ title: 'Archived part with earlier merge' });
   const away = await ctx.make({ title: 'Merged remote part' });
   for (const [index, member] of [checking, clean, archived, away].entries()) {
     const pr_url = `https://github.com/o/r/pull/${index + 1}`;
@@ -221,19 +221,19 @@ test('local package rows prefer newer canonical verification over a previous mer
   await ctx.patch(parent.id, t => { t.package = { items: [
     { id:'a', title:'Checking part', needs:[], thread:checking.id },
     { id:'b', title:'Verified part', needs:[], thread:clean.id },
-    { id:'c', title:'Merged archived part', needs:[], thread:archived.id },
+    { id:'c', title:'Archived part with earlier merge', needs:[], thread:archived.id },
     { id:'d', title:'Merged remote part', needs:[], thread:away.id, merged_url:'https://github.com/o/r/pull/4' },
   ] }; });
   await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/threads`);
-  await expect(page.locator('.package-group .package-count')).toHaveText('4 of 4 done');
+  await expect(page.locator('.package-group .package-count')).toHaveText('2 of 4 done');
   await expect(page.locator('.package-member').filter({hasText:'Checking part'}).locator('.sub')).toHaveText('Verifying');
   await expect(page.locator('.package-member').filter({hasText:'Verified part'}).locator('.sub')).toHaveText('Verified');
-  await expect(page.locator('.package-member').filter({hasText:'Merged archived part'}).locator('.sub')).toHaveText('Merged');
+  await expect(page.locator('.package-member').filter({hasText:'Archived part with earlier merge'}).locator('.sub')).toHaveText('Archived');
   await expect(page.locator('.package-member').filter({hasText:'Merged remote part'}).locator('.sub')).toHaveText('Merged');
   if (process.env.WC_SCREENS_DIR) await page.screenshot({path:`${process.env.WC_SCREENS_DIR}/newer-verification.png`});
 });
 
-test('a plan stage without a Done boundary preserves a package merge marker', async ({ page }) => {
+test('unattributed merge markers do not count a package member as merged', async ({ page }) => {
   const parent = await ctx.make({ title: 'Plan package' });
   const building = await ctx.make({ title: 'Building part' });
   const verifying = await ctx.make({ title: 'Verifying part' });
@@ -244,6 +244,11 @@ test('a plan stage without a Done boundary preserves a package merge marker', as
       t.merge_noticed_url = `https://github.com/o/r/pull/${index + 1}`;
       t.slug = `plan-${member.id}`;
       t.last_status = index === 0 ? 'building' : 'verifying';
+      const progress = index === 0
+        ? { id: 'progress', kind: 'progress', stage: 'build', done: 1, total: 2, machines: [], choice_waiting: false, at: '2026-01-01T00:01:00Z' }
+        : { id: 'progress', kind: 'progress', stage: 'verify', pass: 1, phase: 'checking', machines: [], choice_waiting: false, at: '2026-01-01T00:01:00Z' };
+      t.cards.push(progress);
+      t.pinned.progress = progress;
     });
   }
   await ctx.patch(parent.id, t => { t.package = { items: [
@@ -251,5 +256,38 @@ test('a plan stage without a Done boundary preserves a package merge marker', as
     { id:'b', title:'Verifying part', needs:[], thread:verifying.id },
   ] }; });
   await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/threads`);
-  await expect(page.locator('.package-member .sub')).toHaveText(['Merged', 'Merged']);
+  await expect(page.locator('.package-group .package-count')).toHaveText('0 of 2 done');
+  await expect(page.locator('.package-member').filter({hasText:'Building part'}).locator('.sub')).toHaveText('Building');
+  await expect(page.locator('.package-member').filter({hasText:'Verifying part'}).locator('.sub')).toHaveText('Verifying');
+});
+
+test('newer settled post-verification shows Awaiting Done across package views', async ({ page }) => {
+  const parent = await ctx.make({ title: 'Awaiting package' });
+  const finished = await ctx.make({ title: 'Finished check part' });
+  const skipped = await ctx.make({ title: 'Skipped check part' });
+  for (const [index, member] of [finished, skipped].entries()) {
+    const pr_url = `https://github.com/o/r/pull/${index + 1}`;
+    const head = 'b'.repeat(40);
+    await ctx.patch(member.id, t => {
+      t.package_of = parent.id;
+      t.package_item = ['a', 'b'][index];
+      t.cards.push({ id: 'done', kind: 'done', pr_url, head, at: '2026-01-01T00:00:00Z' });
+      record(t, canonical(t), [{ pr_url, state: 'MERGED', head }]);
+      t.cards.push({ id: 'post-verify', kind: 'post_verify', state: index === 0 ? 'finished' : 'skipped', at: '2026-01-01T00:02:00Z' });
+    });
+  }
+  await ctx.patch(parent.id, t => { t.package = { items: [
+    { id:'a', title:'Finished check part', needs:[], thread:finished.id },
+    { id:'b', title:'Skipped check part', needs:[], thread:skipped.id },
+  ] }; });
+  await signIn(page, ctx);
+  await page.goto(`${ctx.server.url}/app/threads`);
+  await expect(page.locator('.package-group .package-count')).toHaveText('0 of 2 done');
+  await expect(page.locator('.package-member .sub')).toHaveText(['Awaiting Done', 'Awaiting Done']);
+  await page.goto(`${ctx.server.url}/app/thread?id=${parent.id}`);
+  await expect(page.locator('.package-roadmap-heading .dim')).toHaveText('0 of 2 done');
+  await expect(page.locator('.package-roadmap-state')).toHaveText(['Awaiting Done', 'Awaiting Done']);
+  await expect(page.locator('.package-roadmap-state').first()).toHaveClass(/accent/);
+  await page.goto(`${ctx.server.url}/app/agents?lead=${parent.id}`);
+  await expect(page.locator('.package-item')).toContainText(['Awaiting Done', 'Awaiting Done']);
 });

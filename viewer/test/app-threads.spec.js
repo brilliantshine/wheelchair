@@ -1242,7 +1242,13 @@ test.describe('threads sidebar controls', () => {
     const archivedPart = await make('packages', 'Archived part');
     await stage(merged.id, 'verifying'); await stage(idea.id, 'idea');
     await ctx.post(archivedPart.id, { kind: 'needs', title: 'Stale ask', body: 'Already archived.' });
-    await ctx.patch(merged.id, t => { t.package_of = parent.id; t.package_item = 'a'; t.merge_noticed_url = 'https://example.com/pr/1'; });
+    await ctx.patch(merged.id, t => {
+      const pr_url = 'https://github.com/owner/repo/pull/1';
+      t.package_of = parent.id;
+      t.package_item = 'a';
+      t.cards.push({ id: 'accepted-done', kind: 'done', pr_url, at: '2026-01-01T00:00:00Z' });
+      t.merge_noticed_url = pr_url;
+    });
     await ctx.patch(idea.id, t => { t.package_of = parent.id; t.package_item = 'b'; });
     await ctx.patch(archivedPart.id, t => { t.package_of = parent.id; t.package_item = 'd'; t.archived = true; });
     await ctx.patch(parent.id, t => { t.package = { items: [

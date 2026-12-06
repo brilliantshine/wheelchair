@@ -1,5 +1,7 @@
 # Map: app provider placement
 
+**Historical map:** covered files changed since the commit below; recheck its claims and line references before reuse. The forecast-related placement paths are rechecked in `docs/plans/weekly-usage-forecast/MAP.md`.
+
 Checked against: `f3d3409471d4949874004f629b4c989cd15de0e4` (origin/main)
 Files covered: `viewer/app/balancer.js`, `viewer/app/usage.js`, `viewer/app/providers.js`, `viewer/app/sessions.js`, `viewer/app/hub.js`, `viewer/app/settings.js`, `viewer/test/app-balancer.test.js`, `viewer/test/app-usage.test.js`.
 

@@ -159,27 +159,32 @@ class State {
     return normalizeThread(thread);
   }
 
-  async save(thread, { shouldCommit, shouldPublish } = {}) {
+  async save(thread, { shouldCommit, shouldPublish, beforeCommit } = {}) {
     const file = this.threadPath(thread.id);
     return this.queued(file, async () => {
       const previous = await readJson(file, null);
+      if (previous) normalizeThread(previous);
       const committed = await this.withSettingsLock(async () => {
         const settings = await this.settings(null);
         if (shouldCommit && !(await shouldCommit(settings))) return false;
+        if (beforeCommit) await beforeCommit(thread, previous);
+        // A caller can save a thread it read before reconciliation updated its private record.
+        if (previous?._package_reconcile) thread._package_reconcile = previous._package_reconcile;
+        require('./packages.js').prepareThreadWrite(previous, thread);
         retainEndedChildren(thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         thread.updated_at = new Date().toISOString();
         if (await atomicWrite(file, json(thread), 0o600, shouldPublish) === false) return false;
+        this.threadCache.delete(file);
         this.afterThreadWrite?.(thread);
         return true;
       });
       if (!committed) return null;
-      this.threadCache.delete(file);
       return thread;
     });
   }
 
-  async updateThread(id, operation) {
+  async updateThread(id, operation, { beforeCommit } = {}) {
     const file = this.threadPath(id);
     return this.queued(file, async () => {
       const thread = await readJson(file, null);
@@ -187,15 +192,17 @@ class State {
       normalizeThread(thread);
       const previous = structuredClone(thread);
       const result = await operation(thread);
-      retainEndedChildren(thread);
       await this.withSettingsLock(async () => {
+        if (beforeCommit && (await beforeCommit(thread, previous)) === false) return;
         const settings = await this.settings(null);
+        require('./packages.js').prepareThreadWrite(previous, thread);
+        retainEndedChildren(thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         thread.updated_at = new Date().toISOString();
         await atomicWrite(file, json(thread));
+        this.threadCache.delete(file);
         this.afterThreadWrite?.(thread);
       });
-      this.threadCache.delete(file);
       return result;
     });
   }

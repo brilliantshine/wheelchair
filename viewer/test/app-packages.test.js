@@ -9,7 +9,12 @@ test('roadmap states follow merged prerequisites and archived members', () => {
   const coordinator = { package: { items: [{ id: 'a', title: 'A', scope: 'A scope', needs: [], thread: 'one' }, { id: 'b', title: 'B', scope: 'B scope', needs: ['a'], thread: null }] } };
   const members = new Map([['one', { archived: true }]]);
   assert.deepEqual(itemStates(coordinator, members).map(i => [i.state, i.waiting_on]), [['archived', null], ['waiting', 1]]);
-  members.set('one', { archived: true, merge_noticed_url: 'url' });
+  const url = 'https://github.com/o/r/pull/1';
+  members.set('one', {
+    archived: true,
+    cards: [{ id: 'done-1', kind: 'done', pr_url: url, head: 'h1', created_at: '2026-01-01T00:00:00Z' }],
+    _completion_evidence: { 'done:done-1': { snapshot: { identity: 'done:done-1', source: 'done', at: Date.parse('2026-01-01T00:00:00Z'), prs: [{ pr_url: url, head: 'h1' }], usable: true }, merged: true } },
+  });
   assert.deepEqual(itemStates(coordinator, members).map(i => [i.state, i.waiting_on]), [['merged', null], ['not_started', null]]);
 });
 
@@ -53,9 +58,11 @@ test('roadmap confirmation by label gates opening and stop prevents further open
     assert.equal((await command('open', { item: 'b' })).status, 422);
     const hub = new Hub({ stateDir: ctx.state });
     await hub.init();
+    const firstUrl = 'https://github.com/o/r/pull/1';
     await hub.withThread(opened.body.thread, async () => {
       const member = await hub.thread(opened.body.thread);
-      member.merge_noticed_url = 'https://example.test/pull/1';
+      member.cards.push({ id: 'done-1', kind: 'done', pr_url: firstUrl, head: 'h1', created_at: '2026-01-01T00:00:00Z' });
+      require('../app/completion-merges.js').record(member, require('../app/completion-merges.js').canonical(member), [{ pr_url: firstUrl, state: 'MERGED', head: 'h1' }]);
       await hub.save(member);
     });
     const second = await command('open', { item: 'b' });
@@ -79,23 +86,22 @@ test('status reports a small fix stage and member details', async () => {
 });
 
 test('finishing follows the current roadmap and announces each transition', async () => {
-  const { recompute } = require('../app/packages.js');
-  const lead = { role: 'lead', live: false, name: 'lead', queue: [] };
-  const coordinator = { id: 'coordinator', sessions: [lead], package: { rev: 1, confirmed_rev: 1, finished_at: null, items: [{ id: 'a', title: 'A', scope: 'A', needs: [], thread: 'member' }] } };
-  const member = { id: 'member', archived: true };
-  const hub = { allThreads: async () => [coordinator, member], save: async () => {} };
-  await recompute(hub, coordinator);
-  assert.ok(coordinator.package.finished_at);
-  assert.equal(lead.queue.length, 1);
-  coordinator.package.rev++;
-  coordinator.package.items.push({ id: 'b', title: 'B', scope: 'B', needs: [], thread: null });
-  await recompute(hub, coordinator);
-  assert.equal(coordinator.package.finished_at, null);
-  coordinator.package.items.pop();
-  coordinator.package.confirmed_rev = coordinator.package.rev;
-  await recompute(hub, coordinator);
-  assert.ok(coordinator.package.finished_at);
-  assert.equal(lead.queue.length, 2);
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx), member = await thread(ctx);
+    const c = await savedPackage(ctx, h, [part('a', [], member.id)], { a: r => { r.archived = true; } });
+    let saved = await h.thread(c.id);
+    assert.ok(saved.package.finished_at);
+    assert.equal(saved.sessions[0].queue.length, 1);
+    await edit(h, c.id, r => { r.package.rev++; r.package.items.push(part('b')); });
+    await settle(h);
+    assert.equal((await h.thread(c.id)).package.finished_at, null);
+    await edit(h, c.id, r => { r.package.items.pop(); r.package.confirmed_rev = r.package.rev; });
+    await settle(h);
+    saved = await h.thread(c.id);
+    assert.ok(saved.package.finished_at);
+    assert.equal(saved.sessions[0].queue.length, 2);
+  } finally { await close(ctx); }
 });
 
 test('opening an archived zero-session member is refused under its lock', async () => {
@@ -111,10 +117,10 @@ test('opening an archived zero-session member is refused under its lock', async 
 test('member events are held once per event for the latest ended coordinator lead', async () => {
   const { memberEvent } = require('../app/packages.js');
   const lead = { role: 'lead', name: 'lead', live: false, queue: [] };
-  const coordinator = { id: 'c', sessions: [lead], package: { rev: 1, confirmed_rev: null, items: [] } };
-  const member = { id: 'm', package_of: 'c', title: 'Member', package_noticed: {} };
+  const coordinator = { id: 'c', sessions: [lead], package: { rev: 1, confirmed_rev: null, items: [part('a', [], 'm')] } };
+  const member = { id: 'm', package_of: 'c', package_item: 'a', title: 'Member', package_noticed: {} };
   const records = new Map([['c', coordinator], ['m', member]]);
-  const hub = { thread: async id => records.get(id), allThreads: async () => [...records.values()], save: async () => {}, withThread: async (id, fn) => fn() };
+  const hub = { thread: async id => records.get(id), allThreads: async () => [...records.values()], save: async () => {}, withThread: async (id, fn) => fn(), updateThread: async (id, fn) => fn(records.get(id)) };
   for (const event of ['done', 'merged', 'archived']) {
     await memberEvent(hub, 'm', event);
     await memberEvent(hub, 'm', event);
@@ -127,7 +133,12 @@ const { dispatch } = require('../app/packages.js');
 const pkg = (items = []) => ({ created_at: '2026-01-01T00:00:00Z', rev: 1, confirmed_rev: 1, items, finished_at: null });
 const part = (id, needs = [], thread = null) => ({ id, title: id.toUpperCase(), scope: `${id} scope`, needs, thread });
 async function editor(ctx) { const h = new Hub({ stateDir: ctx.state }); await h.state.init(); return h; }
-async function edit(h, id, fn) { const t = await h.thread(id); fn(t); await h.save(t); return t; }
+// Out-of-band edits go through a second Hub with no shared locks, so each one first waits for the server's
+// own reconciliation to settle and then for the marks the edit itself saved, never overlapping a background write.
+async function edit(h, id, fn) { await settle(h); const t = await h.thread(id); fn(t); await h.save(t); await settle(h); return t; }
+// The same edit, leaving the saved reconciliation marks unprocessed (for restart and recovery cases).
+async function editHold(h, id, fn) { await settle(h); const t = await h.thread(id); fn(t); await saveHeld(h, t); return t; }
+async function saveHeld(h, t) { const hook = h.state.afterThreadWrite; h.state.afterThreadWrite = null; try { return await h.save(t); } finally { h.state.afterThreadWrite = hook; } }
 const command = (ctx, lead, action, extra = {}) => api(ctx, '/machine/package', { method: 'POST', secret: ctx.machine.secret, body: { calling_session: lead, action, ...extra } });
 const press = (ctx, id, cardId, action, value) => api(ctx, `/threads/${id}/cards/${cardId}/press`, { method: 'POST', body: { action, value } });
 async function coordinator(ctx, h, items = []) {
@@ -138,9 +149,50 @@ async function coordinator(ctx, h, items = []) {
 function fakeRoadmap(items = []) {
   const c = { id: 'c', package: pkg(items), sessions: [{ role: 'lead', live: true, name: 'lead', queue: [] }] };
   const records = new Map([['c', c]]);
-  return { c, records, hub: { allThreads: async () => [...records.values()], thread: async id => records.get(id), withThread: async (_id, fn) => fn(), save: async () => {} } };
+  const hub = {
+    allThreads: async () => [...records.values()],
+    thread: async id => structuredClone(records.get(id)),
+    withThread: async (_id, fn) => fn(),
+    save: async () => {},
+    updateThread: async (id, fn, options) => {
+      const current = records.get(id);
+      const result = await fn(current);
+      if (options?.beforeCommit) {
+        const next = structuredClone(current);
+        if (await options.beforeCommit(next, current) !== false) Object.assign(current, next);
+      }
+      return result;
+    },
+  };
+  return { c, records, hub };
 }
 const cleanItems = items => items.map(({ id, title, scope, needs }) => ({ id, title, scope, needs }));
+// Waits (with a deadline) until the saved reconciliation marks of every thread are processed, so a test
+// edits and asserts on the settled saved state rather than racing the hub's background recompute.
+async function settle(h, ms = 8000) {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    await Promise.all([...h.reconcilePromises]);
+    const threads = await h.allThreads();
+    const activePackages = new Set(threads.filter(t => t.package && !t.archived && !t.handed_off).map(t => t.id));
+    const pending = threads.filter(t => t._package_reconcile?.pending
+      && activePackages.has(t.package ? t.id : t._package_reconcile.coordinator));
+    if (!pending.length && !h.reconcileScheduled?.size) return;
+    if (Date.now() > deadline) assert.fail(`reconciliation still pending for ${pending.map(t => t.id)}`);
+    await new Promise(resolve => setTimeout(resolve, 15));
+  }
+}
+// A real saved package: members are archived (or carry the given edit) and linked to the roadmap items.
+async function savedPackage(ctx, h, items, memberEdits = {}) {
+  const c = await coordinator(ctx, h, items);
+  await edit(h, c.id, r => { r.sessions[0].live = false; r.sessions[0].queue = []; });
+  for (const item of items) {
+    if (!item.thread) continue;
+    await edit(h, item.thread, r => { r.package_of = c.id; r.package_item = item.id; (memberEdits[item.id] || (() => {}))(r); });
+  }
+  await settle(h);
+  return c;
+}
 
 test('1 package and member fields survive save and load', async () => {
   const ctx = await setup();
@@ -257,7 +309,7 @@ test('10 only the current confirm button confirms a roadmap', async () => {
       await edit(h, t.id, r => { r.package.confirmed_rev = null; });
       const q = await question(rev); assert.equal(q.status, 202);
       assert.equal((await press(ctx, t.id, q.body.id, action, value)).status, 202);
-      assert.equal((await h.thread(t.id)).package.confirmed_rev, expected);
+      assert.equal((await h.thread(t.id)).package.confirmed_rev, expected, `${action} ${value} rev ${rev}`);
     }
   } finally { await close(ctx); }
 });
@@ -271,7 +323,12 @@ test('11 opening waits for confirmation and merged prerequisites, including arch
     let result = await command(ctx, lead, 'open', { item: 'b' }); assert.equal(result.status, 422); assert.match(result.body.error, /confirm/);
     await edit(h, t.id, r => { r.package.confirmed_rev = 1; });
     result = await command(ctx, lead, 'open', { item: 'b' }); assert.equal(result.status, 422); assert.match(result.body.error, /a/);
-    await edit(h, member.id, r => { r.archived = true; r.merge_noticed_url = 'https://example.test/pr/1'; });
+    const prUrl = 'https://github.com/o/r/pull/1';
+    await edit(h, member.id, r => {
+      r.archived = true;
+      r.cards.push({ id: 'done-1', kind: 'done', pr_url: prUrl, head: 'h1', created_at: '2026-01-01T00:00:00Z' });
+      require('../app/completion-merges.js').record(r, require('../app/completion-merges.js').canonical(r), [{ pr_url: prUrl, state: 'MERGED', head: 'h1' }]);
+    });
     result = await command(ctx, lead, 'open', { item: 'b' }); assert.equal(result.status, 200, JSON.stringify(result.body)); assert.ok(result.body.thread);
   } finally { await close(ctx); }
 });
@@ -347,6 +404,7 @@ test('17 package actions enforce membership and reserve sensitive presses for th
   const ctx = await setup();
   try {
     const h = await editor(ctx), t = await coordinator(ctx, h), outside = await thread(ctx), member = await thread(ctx), lead = t.sessions[0].name;
+    await edit(h, t.id, r => { r.package.items = [part('a', [], member.id)]; });
     await edit(h, member.id, r => { r.package_of = t.id; r.package_item = 'a'; r.cards.push(...['sudo', 'reach', 'permit'].map(kind => ({ id: kind, kind }))); });
     for (const action of ['thread', 'press', 'restart', 'archive']) {
       const result = await command(ctx, lead, action, { thread: outside.id, card: 'q', press: { action: 'picked', value: 'allow' } });
@@ -376,16 +434,22 @@ test('18 package members cannot take stub additions', async () => {
 });
 
 test('19 dropping the last unopened part and confirming finishes and notifies', async () => {
-  const { recompute } = require('../app/packages.js');
-  const { hub, c, records } = fakeRoadmap([part('a', [], 'm'), part('b')]);
-  records.set('m', { id: 'm', archived: true }); c.sessions[0].live = false;
-  // A live coordinator is needed to save the roadmap; deliver is stubbed for its notice.
-  c.sessions[0].live = true; hub.deliver = async () => {};
-  assert.equal(c.package.finished_at, null);
-  await dispatch(hub, { calling_session: 'lead', action: 'roadmap', items: cleanItems([part('a')]) });
-  assert.equal(c.package.finished_at, null); c.package.confirmed_rev = c.package.rev;
-  await recompute(hub, c);
-  assert.ok(c.package.finished_at); assert.match(c.sessions[0].queue[0].text, /every part is merged or archived/);
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx), member = await thread(ctx);
+    const c = await savedPackage(ctx, h, [part('a', [], member.id), part('b')], { a: r => { r.archived = true; } });
+    const lead = (await h.thread(c.id)).sessions[0].name;
+    await edit(h, c.id, r => { r.sessions[0].live = true; });
+    assert.equal((await h.thread(c.id)).package.finished_at, null);
+    // A live coordinator is needed to save the roadmap.
+    assert.equal((await command(ctx, lead, 'roadmap', { items: cleanItems([part('a', [], member.id)]) })).status, 200);
+    assert.equal((await h.thread(c.id)).package.finished_at, null);
+    await edit(h, c.id, r => { r.package.confirmed_rev = r.package.rev; r.sessions[0].live = false; });
+    await settle(h);
+    const saved = await h.thread(c.id);
+    assert.ok(saved.package.finished_at);
+    assert.match(saved.sessions[0].queue.map(q => q.text).join('\n'), /every part is merged or archived/);
+  } finally { await close(ctx); }
 });
 
 test('20 merge polling notices an archived package member', async () => {
@@ -406,14 +470,22 @@ test('20 merge polling notices an archived package member', async () => {
 test('21 package_done requires finish, rejects duplicates and accepts abandonment', async () => {
   const ctx = await setup();
   try {
-    const h = await editor(ctx), t = await coordinator(ctx, h), lead = t.sessions[0].name;
+    const h = await editor(ctx), member = await thread(ctx);
+    const t = await coordinator(ctx, h, [part('a', [], member.id)]), lead = t.sessions[0].name;
     await require('../app/settings.js').update(h, s => { s.assistant = 'on'; });
-    const before = (await h.thread(t.id))._assistant_notices;
     const post = extra => card(ctx, t.id, lead, { kind: 'package_done', title: 'Finished', shipped: ['A'], ...extra });
-    let result = await post({}); assert.equal(result.status, 422); assert.equal(result.body.detail, 'this package is not finished');
-    await edit(h, t.id, r => { r.package.finished_at = '2020-01-01T00:00:00Z'; });
-    result = await post({ abandoned: true }); assert.equal(result.status, 202, JSON.stringify(result.body));
-    result = await post({}); assert.equal(result.status, 422); assert.equal(result.body.detail, 'already posted');
+    assert.equal((await post({ finished_at: '2020-01-01T00:00:00Z' })).status, 422);
+    assert.equal((await command(ctx, lead, 'stop')).status, 200);
+    await edit(h, member.id, r => { r.package_of = t.id; r.package_item = 'a'; r.archived = true; });
+    const finished_at = (await command(ctx, lead, 'status')).body.finished_at;
+    assert.ok(finished_at);
+    const before = (await h.thread(t.id))._assistant_notices;
+    assert.equal((await post({ abandoned: true })).status, 422);
+    const posted = await post({ abandoned: true, finished_at });
+    assert.equal(posted.status, 202, JSON.stringify(posted.body));
+    const duplicate = await post({ finished_at });
+    assert.equal(duplicate.status, 422);
+    assert.equal(duplicate.body.detail, 'already posted');
     const saved = await h.thread(t.id);
     assert.equal(saved.cards.find(c => c.kind === 'package_done').abandoned, true);
     assert.deepEqual(saved._assistant_notices, before);
@@ -423,16 +495,25 @@ test('21 package_done requires finish, rejects duplicates and accepts abandonmen
 test('22 coordinator archive guards running members and finished summaries, and records abandonment', async () => {
   const ctx = await setup();
   try {
-    const h = await editor(ctx), member = await thread(ctx), t = await coordinator(ctx, h, [part('a', [], member.id), part('b')]);
+    const h = await editor(ctx), member = await thread(ctx);
+    const t = await coordinator(ctx, h, [part('a', [], member.id)]), lead = t.sessions[0].name;
     await edit(h, member.id, r => { r.package_of = t.id; r.package_item = 'a'; });
-    const archive = () => api(ctx, `/threads/${t.id}/archive`, { method: 'POST', body: {} });
-    let result = await archive(); assert.equal(result.status, 409); assert.match(result.body.detail, /parts are still running/);
+    const archive = id => api(ctx, `/threads/${id}/archive`, { method: 'POST', body: {} });
+    let result = await archive(t.id);
+    assert.equal(result.status, 409);
+    assert.match(result.body.detail, /parts are still running/);
     await edit(h, member.id, r => { r.archived = true; });
-    await edit(h, t.id, r => { r.package.finished_at = '2026-01-01T00:00:00Z'; r.cards.push({ kind: 'package_done', at: '2025-01-01T00:00:00Z' }); });
-    result = await archive(); assert.equal(result.status, 409); assert.match(result.body.detail, /closing summary/);
-    await edit(h, t.id, r => { r.package.finished_at = null; });
-    result = await archive(); assert.equal(result.status, 200, JSON.stringify(result.body));
-    const saved = await h.thread(t.id); assert.equal(saved.archived, true); assert.ok(saved.package.stopped_at);
+    result = await archive(t.id);
+    assert.equal(result.status, 409);
+    assert.match(result.body.detail, /closing summary/);
+    const finished_at = (await command(ctx, lead, 'status')).body.finished_at;
+    assert.equal((await card(ctx, t.id, lead, { kind: 'package_done', title: 'Done', shipped: ['A'], finished_at })).status, 202);
+    assert.equal((await archive(t.id)).status, 200);
+    const unfinished = await coordinator(ctx, h, [part('unopened')]);
+    assert.equal((await archive(unfinished.id)).status, 200);
+    const saved = await h.thread(unfinished.id);
+    assert.equal(saved.archived, true);
+    assert.ok(saved.package.stopped_at);
   } finally { await close(ctx); }
 });
 
@@ -461,14 +542,20 @@ test('away outcomes and ownership drive prerequisites', () => {
 });
 
 test('roadmap preserves carried outcomes and recompute saves without a lead', async () => {
-  const a = { ...part('a', [], 'm'), merged_url: 'url', archived: true };
-  const { c, hub } = fakeRoadmap([a]);
-  await dispatch(hub, { calling_session: 'lead', action: 'roadmap', items: cleanItems([a]) });
-  assert.equal(c.package.items[0].merged_url, 'url'); assert.equal(c.package.items[0].archived, true);
-  c.package.confirmed_rev = c.package.rev; c.sessions = [];
-  let saved = null; hub.save = async t => { saved = structuredClone(t); };
-  await require('../app/packages.js').recompute(hub, c);
-  assert.ok(saved.package.finished_at);
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx);
+    const a = { ...part('a', [], 'away-thread'), merged_url: 'url', archived: true };
+    const c = await coordinator(ctx, h, [a]);
+    const lead = c.sessions[0].name;
+    assert.equal((await command(ctx, lead, 'roadmap', { items: cleanItems([a]) })).status, 200);
+    let saved = await h.thread(c.id);
+    assert.equal(saved.package.items[0].merged_url, 'url'); assert.equal(saved.package.items[0].archived, true);
+    await edit(h, c.id, r => { r.package.confirmed_rev = r.package.rev; r.sessions = []; });
+    await settle(h);
+    saved = await h.thread(c.id);
+    assert.ok(saved.package.finished_at);
+  } finally { await close(ctx); }
 });
 
 test('away actions and mismatched member links are refused', async () => {
@@ -572,4 +659,896 @@ test('package status uses accepted done boundaries and canonical stages', async 
   assert.equal(await status(), 'verified');
   m.cards = [{ kind: 'done', pr_url: 'https://github.com/o/r/pull/1' }]; m.merge_noticed_url = 'https://github.com/o/r/pull/1';
   assert.equal(await status(), 'merged');
+});
+
+
+const http = require('node:http');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { makeDir, startServer } = require('./helpers/server.js');
+const { startMachine } = require('./helpers/app-machine.js');
+
+const SHA1 = '1'.repeat(40);
+const SHA2 = '2'.repeat(40);
+const SHA3 = '3'.repeat(40);
+const PR1 = 'https://github.com/o/r/pull/1';
+const PR2 = 'https://github.com/o/r/pull/2';
+const PR_A = 'https://github.com/o/a/pull/1';
+const PR_B = 'https://github.com/o/b/pull/2';
+
+async function setupWithProxy(intercept) {
+  const state = await makeDir('app-pkg-proxy-');
+  const bin = path.join(state, 'bin');
+  const ghReply = path.join(state, 'gh-reply.sh');
+  await fs.mkdir(bin, { recursive: true });
+  await fs.writeFile(ghReply, `printf '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefName":"","baseRefName":"main","headRefOid":"${SHA1}","statusCheckRollup":[]}'\n`, { mode: 0o755 });
+  await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\nexec sh "${ghReply}" "$@"\n`, { mode: 0o755 });
+  const models = path.join(state, 'models');
+  const modelsCache = path.join(state, 'models-cache.json');
+  await fs.writeFile(modelsCache, JSON.stringify({ models: [] }));
+  const machine = await startMachine();
+  const proxy = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = Buffer.concat(chunks);
+    const url = new URL(req.url, 'http://machine.test');
+    if (url.pathname === '/v1/threads/changed-repos') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ changed: [] }));
+    }
+    if (intercept) {
+      const handled = await intercept({ req, res, url, body: body.length ? JSON.parse(body.toString('utf8')) : {}, machine });
+      if (handled === true) return;
+    }
+    const fwd = http.request({ hostname: '127.0.0.1', port: machine.port, path: req.url, method: req.method, headers: req.headers }, up => {
+      res.writeHead(up.statusCode, up.headers);
+      up.pipe(res);
+    });
+    fwd.end(body);
+  });
+  await new Promise((resolve, reject) => { proxy.once('error', reject); proxy.listen(0, '127.0.0.1', resolve); });
+  const proxyPort = proxy.address().port;
+  await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify({
+    hub: { name: 'hub', address: '127.0.0.1', port: proxyPort, secret: machine.secret },
+  }));
+  const server = await startServer({ stateDir: state, env: { PATH: `${bin}:${process.env.PATH}`, WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: models, WHEELCHAIR_MODELS_CACHE: modelsCache } });
+  const ctx = {
+    machine, proxy, server, state, models, modelsCache, bin,
+    setGh: (scriptBody) => fs.writeFile(ghReply, `${scriptBody}\n`, { mode: 0o755 }),
+  };
+  return ctx;
+}
+
+async function closeProxy(ctx) {
+  await ctx.server.stop();
+  await new Promise(resolve => ctx.proxy.close(resolve));
+  await ctx.machine.stop();
+}
+
+async function createConfirmedPackage(ctx, items = [part('a')]) {
+  const t = await thread(ctx, { message: 'Package' });
+  const lead = t.sessions[0].name;
+  const offer = await card(ctx, t.id, lead, { kind: 'offer', summary: 'Parts', package: true });
+  assert.equal(offer.status, 202);
+  assert.equal((await press(ctx, t.id, offer.body.id, 'picked', 'take it on as a package')).status, 202);
+  const rm = await command(ctx, lead, 'roadmap', { items: cleanItems(items) });
+  assert.equal(rm.status, 200);
+  const q = await card(ctx, t.id, lead, {
+    kind: 'question', fits: 'Roadmap', question: 'Start?',
+    options: [{ id: 'confirm', label: 'Start', consequence: 'Opens' }, { id: 'change', label: 'Change', consequence: 'Revise' }],
+    leaning: 'confirm', why: 'Ready', roadmap_rev: rm.body.rev,
+  });
+  assert.equal(q.status, 202);
+  assert.equal((await press(ctx, t.id, q.body.id, 'picked', 'Start')).status, 202);
+  return { coord: t, lead };
+}
+
+async function withGh(dir, scriptBody, fn) {
+  const oldPath = process.env.PATH;
+  const bin = path.join(dir, `gh-bin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  await fs.mkdir(bin, { recursive: true });
+  await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\n${scriptBody}\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${oldPath}`;
+  try { return await fn(); } finally { process.env.PATH = oldPath; }
+}
+
+async function postDone(ctx, threadId, session, extra = {}) {
+  return card(ctx, threadId, session, {
+    kind: 'done', title: 'Done', can_do: ['Works'], left_as_is: [],
+    pr_url: PR1, head: SHA1, verification: 'skip', ...extra,
+  });
+}
+
+function gate() {
+  let release;
+  const promise = new Promise(resolve => { release = resolve; });
+  return { promise, release };
+}
+
+async function atBarrier(entered, operation, label) {
+  let timeout;
+  try {
+    await Promise.race([
+      entered.promise,
+      operation.then(() => { throw new Error(`Operation completed before ${label}`); }),
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error(`Timed out waiting for ${label}`)), 5000);
+      }),
+    ]);
+  } finally { clearTimeout(timeout); }
+}
+
+function progressPayload(member) {
+  return {
+    thread_id: member.id, session: member.sessions[0].name,
+    kind: 'progress', stage: 'build', done: 0, total: 1, machines: ['hub'], choice_waiting: false,
+  };
+}
+
+function retractPayload(member, cardId) {
+  return { thread_id: member.id, session: member.sessions[0].name, kind: 'retract', card: cardId, note: 'Withdraw reopened work' };
+}
+
+async function recoveryFixture({ finish = true, dependent = false, merged = true } = {}) {
+  const h = new Hub({ stateDir: await makeDir('package-reconcile-') });
+  await h.state.init();
+  await h.state.saveSettings({ assistant: 'on' });
+  h.state.afterThreadWrite = null;
+  const pkgModule = require('../app/packages.js');
+  const coordinator = {
+    id: 'coordinator', title: 'Package', machine: 'hub', project: '/tmp/project', cards: [],
+    sessions: [{ name: 'coordinator-lead', role: 'lead', live: false, queue: [] }],
+    package: pkg([part('a', [], 'member'), ...(dependent ? [part('b', ['a'])] : [])]),
+  };
+  const member = {
+    id: 'member', title: 'Member', machine: 'hub', project: '/tmp/project', package_of: coordinator.id, package_item: 'a',
+    sessions: [{ name: 'member-lead', role: 'lead', live: true }],
+    cards: [{ id: 'done', kind: 'done', pr_url: PR1, head: SHA1, at: '2026-01-01T00:00:00.000Z' }],
+    pinned: {},
+  };
+  const completion = require('../app/completion-merges.js');
+  if (merged) completion.record(member, completion.canonical(member), [{ pr_url: PR1, state: 'MERGED', head: SHA1 }]);
+  await h.save(coordinator);
+  await h.save(member);
+  if (finish) await pkgModule.reconcileCoordinator(h, coordinator.id);
+  return { h, coordinator, member, pkgModule };
+}
+
+async function seedMerged(h, id, prs = null, observations = null) {
+  const completion = require('../app/completion-merges.js');
+  await edit(h, id, t => {
+    const done = { id: require('node:crypto').randomUUID(), kind: 'done', at: new Date().toISOString(),
+      ...(prs ? { prs } : { pr_url: PR1, head: SHA1 }) };
+    t.cards.push(done);
+    const snapshot = completion.canonical(t);
+    if (observations !== false) {
+      completion.record(t, snapshot, observations || snapshot.prs.map(p => ({ ...p, state: 'MERGED' })));
+    }
+  });
+}
+
+test('R1 stale single and multi evidence and reused primary URL keep member open', async () => {
+  const ctx = await setupWithProxy();
+  try {
+    const h = await editor(ctx);
+    const { coord, lead } = await createConfirmedPackage(ctx, [part('a'), part('b', ['a'])]);
+    const opened = await command(ctx, lead, 'open', { item: 'a' });
+    assert.equal(opened.status, 200);
+    const mId = opened.body.thread;
+    const mLead = (await h.thread(mId)).sessions[0].name;
+
+    // Single-repo: earlier Done merged, then newer Done reuses PR1 with SHA2 (unmerged).
+    await ctx.setGh(`printf '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefName":"wc/${mId}","baseRefName":"main","headRefOid":"${SHA1}","statusCheckRollup":[]}'`);
+    assert.equal((await postDone(ctx, mId, mLead, { pr_url: PR1, head: SHA1 })).status, 202);
+    await withGh(ctx.state, `printf '{"state":"MERGED","headRefOid":"${SHA1}"}'`, () => h.pollMerged());
+    await ctx.setGh(`printf '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefName":"wc/${mId}","baseRefName":"main","headRefOid":"${SHA2}","statusCheckRollup":[]}'`);
+    assert.equal((await postDone(ctx, mId, mLead, { pr_url: PR1, head: SHA2 })).status, 202);
+
+    let st = await command(ctx, lead, 'status');
+    assert.equal(st.body.items[0].state, 'open');
+    assert.equal(st.body.finished_at, null);
+    assert.equal((await command(ctx, lead, 'open', { item: 'b' })).status, 422);
+    assert.equal((await api(ctx, `/threads/${coord.id}/archive`, { method: 'POST', body: {} })).status, 409);
+
+    // Multi-repo: earlier multi-repo Done merged, then newer Done reuses primary PR_A while PR_B has new head SHA3 (unmerged).
+    await edit(h, mId, t => { t.multi_repo = { primary: 'a', repos: [{ alias: 'a', path: '/a', origin_slug: 'o/a' }, { alias: 'b', path: '/b', origin_slug: 'o/b' }] }; });
+    const prs1 = [{ repo: 'a', pr_url: PR_A, head: SHA1 }, { repo: 'b', pr_url: PR_B, head: SHA2 }];
+    await ctx.setGh(`if [ "$3" = '${PR_A}' ]; then printf '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefName":"wc/${mId}","baseRefName":"main","headRefOid":"${SHA1}","statusCheckRollup":[]}'; else printf '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefName":"wc/${mId}","baseRefName":"main","headRefOid":"${SHA2}","statusCheckRollup":[]}'; fi`);
+    assert.equal((await postDone(ctx, mId, mLead, { pr_url: undefined, head: undefined, prs: prs1 })).status, 202);
+    await withGh(ctx.state, `if [ "$3" = '${PR_A}' ]; then printf '{"state":"MERGED","headRefOid":"${SHA1}"}'; else printf '{"state":"MERGED","headRefOid":"${SHA2}"}'; fi`, () => h.pollMerged());
+    const prs2 = [{ repo: 'a', pr_url: PR_A, head: SHA1 }, { repo: 'b', pr_url: PR_B, head: SHA3 }];
+    await ctx.setGh(`if [ "$3" = '${PR_A}' ]; then printf '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefName":"wc/${mId}","baseRefName":"main","headRefOid":"${SHA1}","statusCheckRollup":[]}'; else printf '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefName":"wc/${mId}","baseRefName":"main","headRefOid":"${SHA3}","statusCheckRollup":[]}'; fi`);
+    assert.equal((await postDone(ctx, mId, mLead, { pr_url: undefined, head: undefined, prs: prs2 })).status, 202);
+
+    st = await command(ctx, lead, 'status');
+    assert.equal(st.body.items[0].state, 'open');
+    assert.equal(st.body.finished_at, null);
+    assert.equal((await command(ctx, lead, 'open', { item: 'b' })).status, 422);
+  } finally { await closeProxy(ctx); }
+});
+
+test('R2 build/verifying/verified progress and earlier merge observed while pinned keep package open', async () => {
+  const ctx = await setupWithProxy();
+  try {
+    const h = await editor(ctx);
+    const { coord, lead } = await createConfirmedPackage(ctx, [part('a'), part('b', ['a'])]);
+    const opened = await command(ctx, lead, 'open', { item: 'a' });
+    const mId = opened.body.thread;
+    const mLead = (await h.thread(mId)).sessions[0].name;
+
+    await ctx.setGh(`printf '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefName":"wc/${mId}","baseRefName":"main","headRefOid":"${SHA1}","statusCheckRollup":[]}'`);
+    assert.equal((await postDone(ctx, mId, mLead)).status, 202);
+    // Pin build progress BEFORE observing the earlier merge.
+    assert.equal((await card(ctx, mId, mLead, { kind: 'progress', stage: 'build', done: 0, total: 1, machines: ['hub'], choice_waiting: false })).status, 202);
+    await withGh(ctx.state, `printf '{"state":"MERGED","headRefOid":"${SHA1}"}'`, () => h.pollMerged());
+
+    for (const prog of [
+      null, // already build
+      { kind: 'progress', stage: 'verify', pass: 1, phase: 'checking', machines: ['hub'], choice_waiting: false },
+      { kind: 'progress', stage: 'verify', pass: 1, phase: 'clean', machines: [], choice_waiting: false },
+    ]) {
+      if (prog) assert.equal((await card(ctx, mId, mLead, prog)).status, 202);
+      const st = await command(ctx, lead, 'status');
+      assert.equal(st.body.items[0].state, 'open');
+      assert.equal(st.body.finished_at, null);
+      assert.equal((await command(ctx, lead, 'open', { item: 'b' })).status, 422);
+      assert.equal((await api(ctx, `/threads/${coord.id}/archive`, { method: 'POST', body: {} })).status, 409);
+    }
+  } finally { await closeProxy(ctx); }
+});
+
+test('R3 newer post-verify Resolve and Skip keep open until replacement Done or withdrawal', async () => {
+  const ctx = await setupWithProxy();
+  try {
+    const h = await editor(ctx);
+    const { coord, lead } = await createConfirmedPackage(ctx, [part('a'), part('b', ['a'])]);
+    const opened = await command(ctx, lead, 'open', { item: 'a' });
+    const mId = opened.body.thread;
+    const mLead = (await h.thread(mId)).sessions[0].name;
+
+    await ctx.setGh(`printf '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefName":"wc/${mId}","baseRefName":"main","headRefOid":"${SHA1}","statusCheckRollup":[]}'`);
+    assert.equal((await postDone(ctx, mId, mLead)).status, 202);
+    await withGh(ctx.state, `printf '{"state":"MERGED","headRefOid":"${SHA1}"}'`, () => h.pollMerged());
+
+    // Newer post_verify -> Skip -> still open -> retract -> merged!
+    const pvSkip = await card(ctx, mId, mLead, { kind: 'post_verify', head: SHA2 });
+    assert.equal(pvSkip.status, 202);
+    assert.equal((await press(ctx, mId, pvSkip.body.id, 'skip')).status, 202);
+    let st = await command(ctx, lead, 'status');
+    assert.equal(st.body.items[0].state, 'open');
+    assert.equal(st.body.finished_at, null);
+
+    assert.equal((await card(ctx, mId, mLead, { kind: 'retract', card: pvSkip.body.id, note: 'Dropped reopened work' })).status, 202);
+    st = await command(ctx, lead, 'status');
+    assert.equal(st.body.items[0].state, 'merged');
+    assert.ok(st.body.finished_at === null); // b still not_started
+
+    // Newer post_verify -> Resolve -> still open -> retract -> merged!
+    const pvRes = await card(ctx, mId, mLead, { kind: 'post_verify', head: SHA2 });
+    assert.equal(pvRes.status, 202);
+    assert.equal((await card(ctx, mId, mLead, { kind: 'resolve', card: pvRes.body.id, note: 'Verification finished' })).status, 202);
+    st = await command(ctx, lead, 'status');
+    assert.equal(st.body.items[0].state, 'open');
+    assert.equal((await command(ctx, lead, 'open', { item: 'b' })).status, 422);
+
+    assert.equal((await card(ctx, mId, mLead, { kind: 'retract', card: pvRes.body.id, note: 'Dropped resolved check' })).status, 202);
+    const saved = await h.thread(mId);
+    const retractedCard = saved.cards.find(c => c.id === pvRes.body.id);
+    assert.ok(retractedCard.retracted_at);
+    assert.equal((await command(ctx, lead, 'status')).body.items[0].state, 'merged');
+    assert.equal((await command(ctx, lead, 'open', { item: 'b' })).status, 200);
+  } finally { await closeProxy(ctx); }
+});
+
+test('R4 archive and dependency admission require current evidence while archived satisfies archive only', async () => {
+  const ctx = await setupWithProxy();
+  try {
+    const h = await editor(ctx);
+    const { coord, lead } = await createConfirmedPackage(ctx, [part('a'), part('b', ['a'])]);
+    const opened = await command(ctx, lead, 'open', { item: 'a' });
+    const mId = opened.body.thread;
+    const mLead = (await h.thread(mId)).sessions[0].name;
+
+    // Archive member without merge evidence: blocks b, allows coordinator archive.
+    assert.equal((await api(ctx, `/threads/${mId}/archive`, { method: 'POST', body: {} })).status, 200);
+    assert.equal((await command(ctx, lead, 'open', { item: 'b' })).status, 422);
+
+    // Unarchive / add current merge evidence on archived member: admits b and coordinator archive.
+    await edit(h, mId, t => { t.archived = false; });
+    await ctx.setGh(`printf '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefName":"wc/${mId}","baseRefName":"main","headRefOid":"${SHA1}","statusCheckRollup":[]}'`);
+    assert.equal((await postDone(ctx, mId, mLead)).status, 202);
+    await withGh(ctx.state, `printf '{"state":"MERGED","headRefOid":"${SHA1}"}'`, () => h.pollMerged());
+    assert.equal((await api(ctx, `/threads/${mId}/archive`, { method: 'POST', body: {} })).status, 200);
+    assert.equal((await command(ctx, lead, 'open', { item: 'b' })).status, 200);
+    assert.equal((await api(ctx, `/threads/${coord.id}/archive`, { method: 'POST', body: {} })).status, 409); // b is open
+  } finally { await closeProxy(ctx); }
+});
+
+test('R5 early admission race before linked save blocks open without leaving a link', async () => {
+  const ctx = await setupWithProxy();
+  try {
+    const h = await editor(ctx);
+    const { coord, lead } = await createConfirmedPackage(ctx, [part('a'), part('b', ['a'])]);
+    const opened = await command(ctx, lead, 'open', { item: 'a' });
+    const mId = opened.body.thread;
+    const mLead = (await h.thread(mId)).sessions[0].name;
+    await ctx.setGh(`printf '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefName":"wc/${mId}","baseRefName":"main","headRefOid":"${SHA1}","statusCheckRollup":[]}'`);
+    assert.equal((await postDone(ctx, mId, mLead)).status, 202);
+    await withGh(ctx.state, `printf '{"state":"MERGED","headRefOid":"${SHA1}"}'`, () => h.pollMerged());
+
+    // Hold stub creation immediately before the coordinator link is saved.
+    const threads = require('../app/threads.js');
+    const original = threads.createStub;
+    let release, entered;
+    const ready = new Promise(resolve => { entered = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    threads.createStub = async (...args) => {
+      const stub = await original(...args);
+      entered();
+      await gate;
+      return stub;
+    };
+    try {
+      const opening = dispatch(h, { action: 'open', item: 'b', calling_session: lead });
+      await Promise.race([ready, opening.then(() => { throw new Error('open completed before stub barrier'); }), new Promise((_, reject) => setTimeout(() => reject(new Error('stub barrier timed out')), 5000))]);
+      assert.equal((await card(ctx, mId, mLead, { kind: 'progress', stage: 'build', done: 0, total: 1, machines: ['hub'], choice_waiting: false })).status, 202);
+      release();
+      await assert.rejects(opening, e => e.status === 422);
+      assert.equal((await h.thread(coord.id)).package.items.find(i => i.id === 'b').thread, null);
+    } finally { release(); threads.createStub = original; }
+
+  } finally { await closeProxy(ctx); }
+});
+
+test('R6 reopen during provider preflight keeps admitted start while next unadmitted item waits', async () => {
+  let releasePreflight;
+  let preflightEntered;
+  let armed = false;
+  const preflightReady = new Promise(r => { preflightEntered = r; });
+  const ctx = await setupWithProxy(async ({ url }) => {
+    if (armed && url.pathname === '/v1/preflight') {
+      preflightEntered();
+      await new Promise(r => { releasePreflight = r; });
+    }
+    return false;
+  });
+  try {
+    const h = await editor(ctx);
+    const { coord, lead } = await createConfirmedPackage(ctx, [part('a'), part('b', ['a']), part('c', ['a'])]);
+    const openedA = await command(ctx, lead, 'open', { item: 'a' });
+    const mId = openedA.body.thread;
+    const mLead = (await h.thread(mId)).sessions[0].name;
+    await seedMerged(h, mId);
+
+    armed = true;
+    const openB = command(ctx, lead, 'open', { item: 'b' });
+    await Promise.race([preflightReady, openB.then(() => { throw new Error('open completed before preflight'); }), new Promise((_, reject) => setTimeout(() => reject(new Error('preflight timed out')), 5000))]);
+    assert.ok((await h.thread(coord.id)).package.items.find(i => i.id === 'b').thread);
+    // Reopen a while b is in preflight.
+    assert.equal((await card(ctx, mId, mLead, { kind: 'progress', stage: 'build', done: 0, total: 1, machines: ['hub'], choice_waiting: false })).status, 202);
+    // Next unadmitted item c must be refused.
+    const openC = command(ctx, lead, 'open', { item: 'c' });
+    releasePreflight();
+    assert.equal((await openC).status, 422);
+    const resB = await openB;
+    assert.equal(resB.status, 200);
+    const savedCoord = await h.thread(coord.id);
+    assert.equal(savedCoord.package.items.find(i => i.id === 'b').thread, resB.body.thread);
+    assert.equal(savedCoord.package.items.find(i => i.id === 'c').thread, null);
+  } finally { if (releasePreflight) releasePreflight(); await closeProxy(ctx); }
+});
+
+test('R7 restart after a saved link succeeds with no session, a reopened prerequisite and newer unconfirmed roadmap', async () => {
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx);
+    const { coord, lead } = await createConfirmedPackage(ctx, [part('a'), part('b', ['a'])]);
+    const openedA = await command(ctx, lead, 'open', { item: 'a' });
+    const mId = openedA.body.thread;
+    const mLead = (await h.thread(mId)).sessions[0].name;
+    await seedMerged(h, mId);
+
+    ctx.machine.preflightOk = false;
+    await command(ctx, lead, 'open', { item: 'b' });
+    const bId = (await h.thread(coord.id)).package.items.find(i => i.id === 'b').thread;
+    assert.ok(bId);
+    assert.equal((await h.thread(bId)).sessions.length, 0);
+
+    // Reopen prerequisite a AND bump roadmap rev without confirming it.
+    assert.equal((await card(ctx, mId, mLead, { kind: 'progress', stage: 'build', done: 0, total: 1, machines: ['hub'], choice_waiting: false })).status, 202);
+    const rm2 = await command(ctx, lead, 'roadmap', { items: cleanItems([part('a'), part('b', ['a']), part('c', ['a'])]) });
+    assert.equal(rm2.status, 200);
+
+    ctx.machine.preflightOk = true;
+    const retryB = await command(ctx, lead, 'restart', { thread: bId });
+    assert.equal(retryB.status, 200, JSON.stringify(retryB.body));
+    assert.equal((await h.thread(coord.id)).package.items.find(i => i.id === 'b').thread, bId);
+    assert.equal((await h.thread(bId)).sessions.length, 1);
+  } finally { await close(ctx); }
+});
+
+test('R8 unlinked stub cannot start, block archive or roadmap edits, or appear on Board', async () => {
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx);
+    const { coord, lead } = await createConfirmedPackage(ctx, [part('a'), part('b')]);
+    const stub = await thread(ctx, { message: 'Unlinked' });
+    await edit(h, stub.id, t => { t.stub = true; t.sessions = []; t.package_of = coord.id; t.package_item = 'b'; });
+
+    assert.equal((await api(ctx, `/threads/${stub.id}/open`, { method: 'POST', body: {} })).status, 409);
+    assert.equal((await command(ctx, lead, 'restart', { thread: stub.id })).status, 403);
+    assert.equal((await api(ctx, `/threads/${stub.id}/restart`, { method: 'POST', body: {} })).status, 403);
+    const board = await api(ctx, `/boards?project=${encodeURIComponent(coord.project)}`);
+    assert.equal(board.body.items.some(i => i.id === stub.id), false);
+    // Roadmap edit dropping b succeeds because b is unlinked.
+    assert.equal((await command(ctx, lead, 'roadmap', { items: cleanItems([part('a')]) })).status, 200);
+    // Coordinator archive succeeds because stub is unlinked.
+    assert.equal((await api(ctx, `/threads/${coord.id}/archive`, { method: 'POST', body: {} })).status, 200);
+  } finally { await close(ctx); }
+});
+
+test('R9 linked start with zero sessions blocks coordinator archive', async () => {
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx);
+    const { coord, lead } = await createConfirmedPackage(ctx, [part('a')]);
+    ctx.machine.preflightOk = false;
+    await command(ctx, lead, 'open', { item: 'a' });
+    const aId = (await h.thread(coord.id)).package.items[0].thread;
+    assert.ok(aId);
+    assert.equal((await h.thread(aId)).sessions.length, 0);
+    const arch = await api(ctx, `/threads/${coord.id}/archive`, { method: 'POST', body: {} });
+    assert.equal(arch.status, 409);
+  } finally { await close(ctx); }
+});
+
+test('R10 a saved reopen during remote archive preparation prevents dispatch', async t => {
+  const ctx = await setup();
+  const remote = require('../app/remote-plan.js');
+  try {
+    const h = await editor(ctx);
+    const { coord, lead } = await createConfirmedPackage(ctx);
+    const memberId = (await command(ctx, lead, 'open', { item: 'a' })).body.thread;
+    await seedMerged(h, memberId);
+    const finished_at = (await command(ctx, lead, 'status')).body.finished_at;
+    assert.ok(finished_at);
+    assert.equal((await card(ctx, coord.id, lead, { kind: 'package_done', title: 'Done', shipped: ['A'], finished_at })).status, 202);
+    await edit(h, coord.id, r => { r.slug = 'package'; });
+
+    const entered = gate();
+    const release = gate();
+    t.mock.method(remote, 'isRemote', async () => true);
+    t.mock.method(remote, 'read', async () => { entered.release(); await release.promise; return 'status: done'; });
+    const dispatches = [];
+    const original = h.prepareCall.bind(h);
+    t.mock.method(h, 'prepareCall', async (...args) => {
+      const send = await original(...args);
+      return () => { dispatches.push(args); return send(); };
+    });
+    const archiving = h.archive(coord.id);
+    try {
+      await atBarrier(entered, archiving, 'remote archive preparation');
+      await h.acceptCard(progressPayload(await h.thread(memberId)));
+    } finally {
+      release.release();
+    }
+    await assert.rejects(archiving, /parts are still running/);
+    assert.equal(dispatches.length, 0);
+    assert.equal(Boolean((await h.thread(coord.id)).archived), false);
+  } finally { await close(ctx); }
+});
+
+test('archive rechecks the package after preparing machine credentials', async t => {
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx);
+    const { coord, lead } = await createConfirmedPackage(ctx);
+    const memberId = (await command(ctx, lead, 'open', { item: 'a' })).body.thread;
+    await seedMerged(h, memberId);
+    const finished_at = (await command(ctx, lead, 'status')).body.finished_at;
+    assert.ok(finished_at);
+    assert.equal((await card(ctx, coord.id, lead, { kind: 'package_done', title: 'Done', shipped: ['A'], finished_at })).status, 202);
+
+    const entered = gate();
+    const release = gate();
+    const secret = h.client.secret.bind(h.client);
+    t.mock.method(h.client, 'secret', async machine => {
+      entered.release();
+      await release.promise;
+      return secret(machine);
+    });
+    const archive = h.archive(coord.id);
+    try {
+      await atBarrier(entered, archive, 'machine authentication');
+      await h.acceptCard(progressPayload(await h.thread(memberId)));
+    } finally {
+      release.release();
+    }
+    await assert.rejects(archive, /parts are still running/);
+    assert.equal(Boolean((await h.thread(coord.id)).archived), false);
+    assert.equal(ctx.machine.calls.some(call => call.path === '/v1/archive'), false);
+  } finally { await close(ctx); }
+});
+
+test('R11 Open queued behind successful archive rejects', async () => {
+  let enteredArchive;
+  let releaseArchive;
+  const archiveReady = new Promise(r => { enteredArchive = r; });
+  const ctx = await setupWithProxy(async ({ url }) => {
+    if (url.pathname === '/v1/archive') {
+      enteredArchive();
+      await new Promise(r => { releaseArchive = r; });
+    }
+    return false;
+  });
+  try {
+    const h = await editor(ctx);
+    const { coord, lead } = await createConfirmedPackage(ctx, [part('a')]);
+    const archPromise = api(ctx, `/threads/${coord.id}/archive`, { method: 'POST', body: {} });
+    await archiveReady;
+    const openPromise = command(ctx, lead, 'open', { item: 'a' });
+    releaseArchive();
+    const [archRes, openRes] = await Promise.all([archPromise, openPromise]);
+    assert.equal(archRes.status, 200);
+    assert.notEqual(openRes.status, 200);
+    assert.equal((await h.thread(coord.id)).package.items[0].thread, null);
+  } finally { await closeProxy(ctx); }
+});
+
+test('R12 equivalent and reordered Done preserve finish but changed merged work supersedes it', async () => {
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx);
+    await require('../app/settings.js').update(h, s => { s.assistant = 'on'; });
+    const { coord, lead } = await createConfirmedPackage(ctx);
+    const memberId = (await command(ctx, lead, 'open', { item: 'a' })).body.thread;
+    const prs = [{ repo: 'a', pr_url: PR_A, head: SHA1 }, { repo: 'b', pr_url: PR_B, head: SHA2 }];
+    await seedMerged(h, memberId, prs);
+    const currentFinish = async () => (await command(ctx, lead, 'status')).body.finished_at;
+    const first = await currentFinish();
+    assert.ok(first);
+    const notices = async () => (await h.thread(coord.id))._assistant_notices.filter(n => n.text === 'Package finished');
+    assert.equal((await notices()).length, 1);
+
+    await seedMerged(h, memberId, prs, false);
+    assert.equal(await currentFinish(), null);
+    const completion = require('../app/completion-merges.js');
+    await edit(h, memberId, t => {
+      completion.record(t, completion.canonical(t), prs.map(p => ({ ...p, state: 'MERGED' })));
+    });
+    assert.equal(await currentFinish(), first);
+    await seedMerged(h, memberId, [prs[1], prs[0]]);
+    assert.equal(await currentFinish(), first);
+    assert.equal((await notices()).length, 1);
+
+    await seedMerged(h, memberId, [{ ...prs[0], head: SHA3 }, prs[1]]);
+    const second = await currentFinish();
+    assert.ok(second && second !== first);
+    assert.equal((await notices()).length, 2);
+  } finally { await close(ctx); }
+});
+
+test('a late conflicting merge check preserves a finish satisfied by archive alone', async t => {
+  const { h, coordinator, member, pkgModule } = await recoveryFixture({ finish: false, merged: false });
+  t.after(() => h.close());
+  h.call = async () => ({ kept: [], uploads_removed: true });
+  h.prepareCall = async () => async () => ({ kept: [], uploads_removed: true });
+
+  await h.archive(member.id);
+  const { finished_at: finishedAt } = (await h.thread(coordinator.id)).package;
+  assert.ok(finishedAt);
+  await h.acceptCard({
+    thread_id: coordinator.id, session: coordinator.sessions[0].name,
+    kind: 'package_done', title: 'Closed', shipped: ['Archived A'], finished_at: finishedAt,
+  });
+  await withGh(h.stateDir, `printf '{"state":"MERGED","headRefOid":"${SHA2}"}'`, () => h.pollMerged());
+  await pkgModule.reconcileCoordinator(h, coordinator.id);
+
+  const completion = require('../app/completion-merges.js');
+  const archivedMember = await h.thread(member.id);
+  assert.ok(completion.evidence(archivedMember, completion.canonical(archivedMember)).conflict);
+  const saved = await h.thread(coordinator.id);
+  assert.equal(saved.package.finished_at, finishedAt);
+  assert.equal(saved._assistant_notices.filter(n => n.text === 'Package finished').length, 1);
+  await h.archive(coordinator.id);
+  assert.equal((await h.thread(coordinator.id)).archived, true);
+});
+
+test('R13 reopen committed before serialized finish admission prevents publishing it', async t => {
+  const { h, coordinator, member, pkgModule } = await recoveryFixture({ finish: false });
+  await h.state.saveSettings({ assistant: 'on' });
+  const entered = gate();
+  const release = gate();
+  const serialize = h.state.withSettingsLock.bind(h.state);
+  let first = true;
+  t.mock.method(h.state, 'withSettingsLock', async operation => {
+    if (first) {
+      first = false;
+      entered.release();
+      await release.promise;
+    }
+    return serialize(operation);
+  });
+  const refresh = pkgModule.reconcileCoordinator(h, coordinator.id);
+  try {
+    await atBarrier(entered, refresh, 'serialized finish admission');
+    await h.acceptCard(progressPayload(member));
+  } finally {
+    release.release();
+  }
+  await refresh;
+  const saved = await h.thread(coordinator.id);
+  assert.equal(saved.package.finished_at, null);
+  assert.deepEqual(saved._assistant_notices, []);
+});
+
+test('R14 saved change before reconciliation recovered at restart and sweep', async () => {
+  const state = await makeDir('app-pkg-restart-');
+  const models = path.join(state, 'models');
+  const modelsCache = path.join(state, 'models-cache.json');
+  await fs.writeFile(modelsCache, JSON.stringify({ models: [] }));
+  const machine = await startMachine();
+  await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret } }));
+  let server = await startServer({ stateDir: state, env: { WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: models, WHEELCHAIR_MODELS_CACHE: modelsCache } });
+  let ctx = { machine, server, state, models, modelsCache };
+  try {
+    const h = await editor(ctx);
+    await require('../app/settings.js').update(h, s => { s.assistant = 'on'; });
+    const { coord, lead } = await createConfirmedPackage(ctx, [part('a')]);
+    const opened = await command(ctx, lead, 'open', { item: 'a' });
+    const mId = opened.body.thread;
+
+    // Simulate a saved change with pending reconciliation before coordinator recompute ran.
+    await editHold(h, mId, t => { t.archived = true; });
+    assert.equal((await h.thread(mId))._package_reconcile.pending, true);
+    assert.equal((await h.thread(coord.id)).package.finished_at, null);
+    await server.stop();
+
+    // Restart server on the same stateDir: startup reconciliation must finish the package.
+    server = await startServer({ stateDir: state, env: { WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: models, WHEELCHAIR_MODELS_CACHE: modelsCache } });
+    ctx.server = server;
+    assert.equal((await api(ctx, '/settings')).status, 200);
+    const fresh = await editor(ctx);
+    await settle(fresh);
+    const savedCoord = await fresh.thread(coord.id);
+    assert.ok(savedCoord.package.finished_at);
+    assert.equal((savedCoord._assistant_notices || []).filter(n => n.text.includes('Package finished')).length, 1);
+
+    await editHold(fresh, mId, t => { t.archived = false; });
+    assert.equal((await fresh.thread(mId))._package_reconcile.pending, true);
+    await require('../app/packages.js').reconcileAll(fresh);
+    assert.equal((await fresh.thread(coord.id)).package.finished_at, null);
+    assert.equal((await fresh.thread(mId))._package_reconcile.pending, false);
+  } finally {
+    await server.stop();
+    await machine.stop();
+  }
+});
+
+test('R15 a new member change survives cleanup of the processed mark', async t => {
+  const { h, coordinator, member, pkgModule } = await recoveryFixture();
+  const original = (await h.thread(coordinator.id)).package.finished_at;
+  const progress = await h.acceptCard(progressPayload(member));
+  const pending = (await h.thread(member.id))._package_reconcile;
+  assert.ok(pending.pending);
+  const entered = gate();
+  const release = gate();
+  const update = h.updateThread.bind(h);
+  let firstCleanup = true;
+  t.mock.method(h, 'updateThread', async (id, callback, options) => {
+    if (id === member.id && firstCleanup) {
+      firstCleanup = false;
+      entered.release();
+      await release.promise;
+    }
+    return update(id, callback, options);
+  });
+  const refresh = pkgModule.reconcileCoordinator(h, coordinator.id);
+  try {
+    await atBarrier(entered, refresh, 'first reconciliation cleanup');
+    assert.equal((await h.thread(coordinator.id)).package.finished_at, null);
+    await h.acceptCard(retractPayload(member, progress.id));
+  } finally {
+    release.release();
+  }
+  await refresh;
+  const newer = (await h.thread(member.id))._package_reconcile;
+  assert.equal(newer.pending, true);
+  assert.ok(newer.seq > pending.seq);
+  await pkgModule.reconcileCoordinator(h, coordinator.id);
+  const second = (await h.thread(coordinator.id)).package.finished_at;
+  assert.ok(second && second !== original);
+});
+
+test('R16 an open and withdrawal behind the coordinator lock invalidate the old finish once', async () => {
+  const { h, coordinator, member, pkgModule } = await recoveryFixture();
+  const first = (await h.thread(coordinator.id)).package.finished_at;
+  await h.withThread(coordinator.id, async () => {
+    const progress = await h.acceptCard(progressPayload(member));
+    await h.acceptCard(retractPayload(member, progress.id));
+    const current = await h.thread(coordinator.id);
+    assert.equal(current.package.finished_at, first);
+    const threads = new Map((await h.allThreads()).map(thread => [thread.id, thread]));
+    assert.equal(pkgModule.effectiveFinishedAt(current, threads), null);
+  });
+  await pkgModule.reconcileCoordinator(h, coordinator.id);
+  const second = (await h.thread(coordinator.id)).package.finished_at;
+  assert.ok(second && second !== first);
+  await pkgModule.reconcileCoordinator(h, coordinator.id);
+  const saved = await h.thread(coordinator.id);
+  assert.equal(saved.package.finished_at, second);
+  assert.equal(saved._assistant_notices.filter(n => n.text === 'Package finished').length, 2);
+});
+
+test('R17 startup replaces a stale historical stamp and keeps an equivalent historical repost', async () => {
+  const stateDir = await makeDir('package-legacy-finish-');
+  const oldHub = new Hub({ stateDir });
+  await oldHub.state.init();
+  await oldHub.state.saveSettings({ assistant: 'on' });
+  const finish = '2026-01-02T00:00:00.000Z';
+  const completion = require('../app/completion-merges.js');
+  const writeLegacy = record => fs.writeFile(oldHub.state.threadPath(record.id), JSON.stringify(record));
+  for (const [id, currentHead] of [
+    ['stale', SHA2], ['equivalent', SHA1], ['reopened', SHA1],
+    ['reopened-archived', SHA1], ['archived-only', SHA1],
+  ]) {
+    const archived = id.endsWith('archived') || id === 'archived-only';
+    const member = {
+      id: `${id}-member`, package_of: id, package_item: 'a', sessions: [],
+      ...(archived ? { archived, archived_at: id === 'archived-only' ? '2026-01-01T01:00:00.000Z' : '2026-01-04T00:00:00.000Z' } : {}),
+      cards: id === 'archived-only' ? [] : [
+        { id: 'old-done', kind: 'done', pr_url: PR1, head: SHA1, at: '2026-01-01T00:00:00.000Z' },
+        ...(id.startsWith('reopened') ? [{ id: 'build', kind: 'progress', stage: 'build', at: '2026-01-02T12:00:00.000Z' }] : []),
+        ...(id === 'equivalent' ? [{ id: 'rerun', kind: 'post_verify', state: 'finished', head: SHA1, at: '2026-01-02T12:00:00.000Z' }] : []),
+        ...(!archived ? [{ id: 'reposted', kind: 'done', pr_url: PR1, head: currentHead, at: '2026-01-03T00:00:00.000Z' }] : []),
+      ],
+    };
+    completion.record(member, completion.canonical(member), [{ pr_url: PR1, head: currentHead, state: 'MERGED' }]);
+    await writeLegacy(member);
+    await writeLegacy({
+      id, cards: [{ kind: 'package_done', at: '2026-01-02T00:01:00.000Z' }], sessions: [],
+      package: { ...pkg([part('a', [], member.id)]), finished_at: finish },
+    });
+  }
+  const fresh = new Hub({ stateDir });
+  try {
+    await fresh.init();
+    const stale = await fresh.thread('stale');
+    const equivalent = await fresh.thread('equivalent');
+    assert.ok(stale.package.finished_at && stale.package.finished_at !== finish);
+    assert.equal(equivalent.package.finished_at, finish);
+    assert.deepEqual(stale._assistant_notices, []);
+    assert.deepEqual(equivalent._assistant_notices, []);
+    const reopened = await fresh.thread('reopened');
+    assert.ok(reopened.package.finished_at && reopened.package.finished_at !== finish);
+    const { hasClosing } = require('../app/packages.js');
+    assert.equal(hasClosing(equivalent), true);
+    assert.equal(hasClosing(reopened), false);
+    assert.deepEqual(reopened._assistant_notices, []);
+    const reopenedArchived = await fresh.thread('reopened-archived');
+    assert.ok(reopenedArchived.package.finished_at && reopenedArchived.package.finished_at !== finish);
+    assert.equal(hasClosing(reopenedArchived), false);
+    assert.deepEqual(reopenedArchived._assistant_notices, []);
+    const archivedOnly = await fresh.thread('archived-only');
+    assert.equal(archivedOnly.package.finished_at, finish);
+    assert.equal(hasClosing(archivedOnly), true);
+  } finally { await fresh.close(); }
+});
+
+test('R18 confirmation interrupted before recompute recovers on restart', async () => {
+  const state = await makeDir('app-pkg-confirm-');
+  const models = path.join(state, 'models');
+  const modelsCache = path.join(state, 'models-cache.json');
+  await fs.writeFile(modelsCache, JSON.stringify({ models: [] }));
+  const machine = await startMachine();
+  await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret } }));
+  let server = await startServer({ stateDir: state, env: { WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: models, WHEELCHAIR_MODELS_CACHE: modelsCache } });
+  let ctx = { machine, server, state, models, modelsCache };
+  try {
+    const h = await editor(ctx);
+    const m = await thread(ctx);
+    const c = await coordinator(ctx, h, [part('a', [], m.id)]);
+    await edit(h, c.id, t => { t.package.confirmed_rev = null; });
+    await edit(h, m.id, t => { t.package_of = c.id; t.package_item = 'a'; t.archived = true; });
+    await editHold(h, c.id, t => { t.package.confirmed_rev = 1; });
+    const pending = await h.thread(c.id);
+    assert.equal(pending._package_reconcile.pending, true);
+    assert.equal(pending.package.finished_at, null);
+    await server.stop();
+    server = await startServer({ stateDir: state, env: { WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: models, WHEELCHAIR_MODELS_CACHE: modelsCache } });
+    ctx.server = server;
+    assert.equal((await api(ctx, '/settings')).status, 200);
+    const fresh = await editor(ctx);
+    await settle(fresh);
+    assert.ok((await fresh.thread(c.id)).package.finished_at);
+  } finally {
+    await server.stop();
+    await machine.stop();
+  }
+});
+
+test('R19 transiently blocked unopened dependents wake exactly once on reconciliation', async () => {
+  const { h, coordinator, member, pkgModule } = await recoveryFixture({ dependent: true });
+  const wakeCount = async () => (await h.thread(coordinator.id)).sessions[0].queue
+    .filter(item => item.text === '[wc:from app] package: B ready to open').length;
+  const before = await wakeCount();
+  await h.withThread(coordinator.id, async () => {
+    const progress = await h.acceptCard(progressPayload(member));
+    await h.acceptCard(retractPayload(member, progress.id));
+  });
+  await pkgModule.reconcileCoordinator(h, coordinator.id);
+  assert.equal(await wakeCount(), before + 1);
+  await pkgModule.reconcileCoordinator(h, coordinator.id);
+  assert.equal(await wakeCount(), before + 1);
+});
+
+test('R20 no duplicate finish on replay and stale package_done refuses after re-finish including archive gate', async () => {
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx);
+    await require('../app/settings.js').update(h, s => { s.assistant = 'on'; });
+    const { coord, lead } = await createConfirmedPackage(ctx, [part('a')]);
+    const opened = await command(ctx, lead, 'open', { item: 'a' });
+    const mId = opened.body.thread;
+    const mLead = (await h.thread(mId)).sessions[0].name;
+    await seedMerged(h, mId);
+
+    const f1 = (await command(ctx, lead, 'status')).body.finished_at;
+    assert.ok(f1);
+
+    // Replay recompute -> no duplicate notice or timestamp change.
+    await require('../app/packages.js').recompute(h, await h.thread(coord.id));
+    assert.equal((await command(ctx, lead, 'status')).body.finished_at, f1);
+    assert.equal(((await h.thread(coord.id))._assistant_notices || []).filter(n => n.text.includes('Package finished')).length, 1);
+
+    // Reopen and re-finish at f2.
+    const prog = await card(ctx, mId, mLead, { kind: 'progress', stage: 'build', done: 0, total: 1, machines: ['hub'], choice_waiting: false });
+    assert.equal(prog.status, 202);
+    assert.equal((await card(ctx, mId, mLead, { kind: 'retract', card: prog.body.id, note: 'Re-finish' })).status, 202);
+    await settle(h);
+    const f2 = (await command(ctx, lead, 'status')).body.finished_at;
+    assert.ok(f2 && f2 !== f1);
+
+    // Stale package_done carrying f1 is refused and cannot authorize archive.
+    const staleClose = await card(ctx, coord.id, lead, { kind: 'package_done', title: 'Stale', shipped: ['A'], finished_at: f1 });
+    assert.equal(staleClose.status, 422);
+    assert.equal((await api(ctx, `/threads/${coord.id}/archive`, { method: 'POST', body: {} })).status, 409);
+
+    // Current package_done carrying f2 succeeds and authorizes archive.
+    const freshClose = await card(ctx, coord.id, lead, { kind: 'package_done', title: 'Fresh', shipped: ['A'], finished_at: f2 });
+    assert.equal(freshClose.status, 202);
+    assert.equal((await api(ctx, `/threads/${coord.id}/archive`, { method: 'POST', body: {} })).status, 200);
+  } finally { await close(ctx); }
+});
+test('an edited roadmap item starts with its current scope after an unlinked stub was saved', async () => {
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx);
+    const { coord, lead } = await createConfirmedPackage(ctx, [part('a')]);
+    const stale = await thread(ctx);
+    await edit(h, stale.id, t => {
+      t.title = 'Old part';
+      t.context = 'Old scope';
+      t.stub = true;
+      t.sessions = [];
+      t.package_of = coord.id;
+      t.package_item = 'a';
+    });
+    const amended = await command(ctx, lead, 'roadmap', {
+      items: [{ ...cleanItems([part('a')])[0], title: 'Edited part', scope: 'Edited scope' }],
+    });
+    assert.equal(amended.status, 200);
+    const q = await card(ctx, coord.id, lead, {
+      kind: 'question', fits: 'Roadmap', question: 'Start the revised part?',
+      options: [{ id: 'confirm', label: 'Start', consequence: 'Opens' }, { id: 'change', label: 'Change', consequence: 'Revise' }],
+      leaning: 'confirm', why: 'Ready', roadmap_rev: amended.body.rev,
+    });
+    assert.equal(q.status, 202);
+    assert.equal((await press(ctx, coord.id, q.body.id, 'picked', 'Start')).status, 202);
+    const opened = await command(ctx, lead, 'open', { item: 'a' });
+    assert.equal(opened.status, 200, JSON.stringify(opened.body));
+    const member = await h.thread(opened.body.thread);
+    assert.equal(member.title, 'Edited part');
+    assert.match(member.context, /Edited scope/);
+  } finally { await close(ctx); }
 });

@@ -2848,3 +2848,18 @@ test('replayed machine needs retain one annotated card and quiet escalation is a
     assert.deepEqual(stored._assistant_notices.map(n => n.text), ['Ordinary need', 'Permission needed', 'Session stuck at startup', 'Agent needs attention']);
   });
 });
+
+test('usage event receipt time is captured before waiting for the thread lock', async (t) => {
+  const now = Date.now(); t.mock.timers.enable({ apis: ['Date'], now });
+  const hub = new Hub({ stateDir: await makeTemp('hub-receipt-') }); await hub.state.init();
+  const sessions = require('../app/sessions.js');
+  const originalEvent = sessions.event, originalRetry = sessions.retryWaiting;
+  let received;
+  try {
+    sessions.event = async (_hub, _payload, receipt) => { received = receipt; return {}; };
+    sessions.retryWaiting = async () => {};
+    hub.withThread = async (_id, callback) => { t.mock.timers.setTime(now + 60000); return callback(); };
+    await hub.event({ thread_id: 'queued', reading: { account: 'default-gpt' } });
+    assert.equal(received, new Date(now).toISOString());
+  } finally { sessions.event = originalEvent; sessions.retryWaiting = originalRetry; }
+});

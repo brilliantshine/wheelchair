@@ -1,0 +1,252 @@
+{
+  "schema": 1,
+  "title": "When Wheelchair forecasts a weekly shortage",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/weekly-usage-forecast/PLAN.md",
+  "explanation": "Periodic checks build the forecast, and the freshest weekly reading gives it the current amount left. Follow the sustained-use decision to see when the estimate applies. The plan has the details on refills and resuming a session.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "current",
+      "label": "Receive a weekly reading from an agent",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 265,
+      "y": 0
+    },
+    {
+      "id": "evidence",
+      "label": "Do readings show sustained use?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 580,
+      "y": 280
+    },
+    {
+      "id": "history",
+      "label": "Keep the last day of timed weekly readings",
+      "kind": "store",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 590,
+      "y": 140
+    },
+    {
+      "id": "latest",
+      "label": "Use the freshest reported weekly reading",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 330,
+      "y": 140
+    },
+    {
+      "id": "placement",
+      "label": "Check reserve and leave limits when choosing an account",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 487,
+      "y": 560
+    },
+    {
+      "id": "probe",
+      "label": "Check provider usage periodically",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 525,
+      "y": 0
+    },
+    {
+      "id": "rate",
+      "label": "Cap the pace using recent usage",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 724,
+      "y": 420
+    },
+    {
+      "id": "reserve",
+      "label": "Compare current capacity with the reserve",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 464,
+      "y": 420
+    },
+    {
+      "id": "usage",
+      "label": "Show weekly usage in Settings",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "warning",
+      "label": "Warn if usage may run out before refill",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 877,
+      "y": 560
+    }
+  ],
+  "edges": [
+    {
+      "id": "current->latest",
+      "from": "current",
+      "to": "latest",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "evidence->rate",
+      "from": "evidence",
+      "to": "rate",
+      "label": "Enough evidence",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "evidence->reserve",
+      "from": "evidence",
+      "to": "reserve",
+      "label": "Too little evidence",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "history->evidence",
+      "from": "history",
+      "to": "evidence",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "latest->placement",
+      "from": "latest",
+      "to": "placement",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "latest->reserve",
+      "from": "latest",
+      "to": "reserve",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "latest->usage",
+      "from": "latest",
+      "to": "usage",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "latest->warning",
+      "from": "latest",
+      "to": "warning",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "probe->history",
+      "from": "probe",
+      "to": "history",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "probe->latest",
+      "from": "probe",
+      "to": "latest",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "rate->placement",
+      "from": "rate",
+      "to": "placement",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "rate->warning",
+      "from": "rate",
+      "to": "warning",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "reserve->placement",
+      "from": "reserve",
+      "to": "placement",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}
