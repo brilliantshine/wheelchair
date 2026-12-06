@@ -2,7 +2,10 @@
 slug: viewer-sluggishness
 date: 2026-12-06
 implemented-by: "standard (Gemini gemini-4-hydrogen)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT gpt-6.2-sol
+    checks: Gemini gemini-4-hydrogen
 ---
 
 # Completion Report — Fix viewer sluggishness
@@ -61,3 +64,20 @@ The picked machine checks returned `28 passed, 0 failed`. During task acceptance
 None recorded before independent verification.
 
 ## Remediation rounds
+
+### Remediation 1
+
+Independent verification 1 examined `f8c715aa2bdb19ac80a1f3efccb82ee0f2f4fa9e` with comparison and picker base `43ff7dd6a0daf6193ac13072a083ce24caee880d`. The verifier found three must-fix gaps recorded in [REMEDIATION-1.md](REMEDIATION-1.md).
+
+| Independent check | Evidence |
+|---|---|
+| Compaction and sessions | 59 passed |
+| Aside work and snapshots | 222 passed |
+| Chat and notices | 278 passed |
+| Browser validation | 90 passed and 6 failed. Three popup fixtures failed in each browser when trying to decode an empty 304 |
+| Popup comparison baseline | 66 passed. My focused rerun of the same three tests across both browsers also passed all 6 |
+| Name guard and picked machine files | 2 and 28 passed |
+| Recovery, restart queue and handoff | 61 passed |
+| Agents live restart browser scenarios | 32 passed |
+
+The verifier's five-session fixture went from 617,184 to 1,494 bytes and preserved cards, history, titles and exact briefs. A repeat sweep rewrote zero threads. Three isolated aside ticks over 128 archived threads plus private-secret and queue sweeps made zero directory listings, stats or reads. The active snapshot was reused. Three unchanged polls with populated history emitted empty 304s with zero repeat assemblies or serializations and performed the lightweight machine read each time. Adding one lead with valid empty history caused all three polls to rebuild, which R2 addresses.
