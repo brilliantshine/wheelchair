@@ -103,6 +103,15 @@ created: 2026-12-05
 | Mechanics | minor | Verify a restart in the gap between respawn and the state write. `machine/service.js:1112–1125` | Check once built | Check the single-launch invariant with the built recovery path. |
 | Mechanics | minor | The targeted commands omit usage-store migration and expiry coverage. `viewer/test/app-usage.test.js:568–616` | Upheld | Add the usage-store test. |
 
+### Round 4 — 2026-12-05
+
+**Lanes:** awaiting placement.
+
+**Changed since the last round:** Ordinary quota permission, completion of a newer aborted turn, and the account and pane that produced delayed evidence. Check the complete Spec for coherence.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
@@ -120,3 +129,5 @@ created: 2026-12-05
 Codex CLI 0.174.0 can [replace the model and effort in the same process](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tui/src/app/backend_banner_fallback.rs#L46-L112). Codex 0.172.0 [keeps explicit model and reasoning overrides when merging persisted resume metadata](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server/src/request_processors/thread_processor.rs#L306-L337). A regression check will cover Wheelchair's launch arguments and a resumed conversation with a saved Luna model.
 
 The [upstream opt-out request](https://github.com/openai/codex/issues/41277) remains relevant if Codex adds this control.
+
+Collin chose to continue reviewing the revised detect-and-recover plan.
