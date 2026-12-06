@@ -179,7 +179,7 @@ node test-support/check-browser-cleanup.js
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
-| T1 | Build supervisor and durable fixture ownership (tricky) | Supervisor core, run-dir, their tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker | Supervisor and run-dir raw and supervised tests | in_progress |
+| T1 | Build supervisor and durable fixture ownership (tricky) | Supervisor core, run-dir, their tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker | Supervisor and run-dir raw and supervised tests | done |
 | T2 | Supervise suite entry points and preserve full-run lock (tricky) | Suite wrappers, picker, runner tests, macOS CI, verification docs | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-2 | Full-run, picker, concurrency, standalone machine and viewer | in_progress |
 | T3 | Bound fixture synchronization and HTTP teardown (tricky) | Service and HTTP fixture tests, viewer server helper | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-3 | Reported machine and viewer files singly and in groups | in_progress |
 | T4 | Verify pane and browser cancellation and detached fixture paths (tricky) | Pane and browser regressions, tool fixtures and audit | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-4 | Pane, browser cleanup, tool and command regressions | in_progress |
@@ -188,3 +188,6 @@ node test-support/check-browser-cleanup.js
 
 - Mapper recorded actual process trees and candidate causes. Its bounded runs did not reproduce the historical hang.
 - Build readiness: the app and machine answered, the lead is ready, and Codex preflight passed. Full verification is selected.
+- 2026-12-06 — T1 accepted (band: self): supervisor/run-dir raw and supervised checks both passed 34/34 at c3f35e679. Reviewed cleanup and verified identity, setup cancellation, nested registry, and timeout diagnostics.
+- 2026-12-06 — Choice: T1, watchdog: 2 s TERM grace, a 2 s post-KILL wait, and a 30 s bound for each hooks script. Keep live registration in a per-suite registry and transmit active reporter markers through it.
+- 2026-12-06 — Choice: T1, process identity: a same-PID exec gate records group ownership before releasing detached payloads. Surviving member identities or a verified launch marker support reaped-leader cleanup. The watchdog exposes its suite label to distinguish the existing full-run payload from an intentionally nested fixture.
