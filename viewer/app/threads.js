@@ -28,6 +28,7 @@ function defaultProjectTools() { return { boot: null, seq: 0, created_at: null, 
 function emptyThread(input) {
   return {
     id: newId(),
+    local_run_id: crypto.randomUUID(),
     project: input.project,
     machine: input.machine || 'hub',
     stub: false,
@@ -67,6 +68,16 @@ async function checkProject(hub, machine, project) {
 async function createThread(hub, input) {
   if (!input || typeof input.project !== 'string' || !input.project) {
     throw appError(400, 'project is required');
+  }
+  const { containsCredential } = require('../pages/credential-guard.js');
+  for (const key of ['message', 'title', '_assistant_title', 'context']) {
+    const val = input[key];
+    if (val !== undefined && val !== null) {
+      if (typeof val !== 'string') throw appError(400, `${key} must be a string`);
+      if (containsCredential(val)) {
+        throw appError(400, 'Remove the credential from your message before sending. Use a private secret request card instead.');
+      }
+    }
   }
   if (input.verification != null && input.verification !== '' && !require('./settings.js').VERIFICATION_LEVELS.includes(input.verification)) throw appError(400, 'invalid verification level');
   const isStub = input.stub === true;
@@ -235,6 +246,10 @@ function joinStubContext(text, attachments) {
 
 async function updateStub(hub, id, input) {
   if (!input || typeof input !== 'object' || typeof input.title !== 'string' || typeof input.context !== 'string') throw appError(400, 'title and context must be strings');
+  const { containsCredential } = require('../pages/credential-guard.js');
+  if (containsCredential(input.title) || containsCredential(input.context)) {
+    throw appError(400, 'Remove the credential from your saved idea before saving. Use a private secret request card instead.');
+  }
   if ((input.expected_title !== undefined && typeof input.expected_title !== 'string') || (input.expected_text !== undefined && typeof input.expected_text !== 'string')) throw appError(400, 'invalid expected stub state');
   const thread = await hub.thread(id);
   require('./handoff.js').refuseFrozen(hub, thread);
@@ -345,7 +360,8 @@ async function restartLead(hub, id, by, options = {}) {
     thread.queues ||= {};
     for (const session of ended) { session.queue = []; delete thread.queues[session.name]; }
     for (const name of names) delete thread.queues[name];
-    const pending = { name: newSessionName(thread, 'lead'), role: 'lead', token: crypto.randomBytes(32).toString('hex'), started_by: null, attempt_id: null, status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [{ text: context, source: 'context', at: new Date().toISOString() }, ...queued.filter((message) => message.source !== 'context')] };
+    thread.local_run_id ||= crypto.randomUUID();
+    const pending = { name: newSessionName(thread, 'lead'), role: 'lead', token: crypto.randomBytes(32).toString('hex'), started_by: null, attempt_id: null, local_run_id: thread.local_run_id, status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [{ text: context, source: 'context', at: new Date().toISOString() }, ...queued.filter((message) => message.source !== 'context')] };
     thread.sessions.push(pending);
     thread.queues[pending.name] = pending.queue;
     for (const card of thread.cards) if (card.kind === 'needs' && ['Sessions ended', "The lead's turn failed"].includes(card.title) && !card.answered) card.answered = true;
@@ -395,6 +411,7 @@ async function archive(hub, id, by) {
   if (commands.some(card => card.state === 'running')) throw appError(409, 'A command is still running. Wait for it to finish before archiving.');
   const now = hub.now ? hub.now() : Date.now();
   if (commands.some(card => card.state === 'starting' && typeof card.starting_at === 'number' && now - card.starting_at < (hub.commandStartingCutoffMs ?? COMMAND_STARTING_CUTOFF_MS))) throw appError(409, 'A command may still be starting. Wait for it to finish or confirm its state before archiving.');
+  if (require('./private-secrets.js').hasUnresolvedRequest(thread)) throw appError(409, 'A private secret request is still unresolved. Wait for it to finish or cancel it before archiving.');
   const leads = new Set((thread.sessions || []).filter((s) => ['lead', 'sub-lead'].includes(s.role)).map((s) => s.name));
   const keep = [...new Set((thread.cards || []).filter((c) => ['file', 'image'].includes(c.kind) && !c.retracted_at && leads.has(c.session) && typeof c.file === 'string').map((c) => c.file))];
   const asideTurnIds = [...new Set([
@@ -661,6 +678,13 @@ async function pressCommand(hub, thread, card, input) {
 }
 
 async function press(hub, id, cardId, input, by) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw appError(400, 'invalid card press');
+  if (typeof input.action !== 'string' || !input.action) throw appError(400, 'invalid card press action');
+  if (input.value !== undefined && input.value !== null && typeof input.value !== 'string') throw appError(400, 'invalid card press value');
+  const { containsCredential } = require('../pages/credential-guard.js');
+  if (containsCredential(input.action) || (input.action !== 'removed' && typeof input.value === 'string' && containsCredential(input.value))) {
+    throw appError(400, 'Remove the credential from your reply before sending. Use a private secret request card instead.');
+  }
   const thread = await hub.thread(id);
   require('./handoff.js').refuseFrozen(hub, thread);
   const card = thread.cards.find((item) => item.id === cardId && !item.replaced);
@@ -689,6 +713,25 @@ async function press(hub, id, cardId, input, by) {
     if (by === 'assistant') throw appError(403, 'a command to run needs you');
     thread.user_at = new Date().toISOString();
     return pressCommand(hub, thread, card, input);
+  }
+  if (card.kind === 'private_secret') {
+    if (thread.archived) throw appError(409, 'thread is archived');
+    if (by === 'assistant') throw appError(403, 'a private secret request needs you');
+    if (card.retracted_at) throw appError(422, 'this card was withdrawn');
+    if (input.action === 'talk') {
+      const state = card.data?.state || card.state;
+      if (['supplied', 'expired', 'cancelled', 'unconfirmed', 'refused'].includes(state)) {
+        throw appError(409, `this private secret request is already ${state}`);
+      }
+      const lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
+      if (!lead) throw appError(409, 'no live lead');
+      await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] talk about: private secret request`, 'card');
+      return { queued: true, text: 'talk about: private secret request' };
+    }
+    if (input.action !== 'decline') throw appError(400, 'a private_secret card takes decline or talk');
+    const admissionId = require('./private-secrets.js').markCancelIntentLocked(hub, thread, card, { retract: false });
+    await hub.save(thread);
+    return { queued: false, state: 'cancelling', _privateSecretCancel: admissionId };
   }
   if (card.retracted_at) throw appError(422, 'this card was withdrawn');
   if (by === 'assistant' && card.kind === 'sudo') throw appError(403, 'a root command needs you');

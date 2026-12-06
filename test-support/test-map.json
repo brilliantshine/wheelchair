@@ -1,4 +1,13 @@
 [
+  {
+    "glob": "secret-helper/**",
+    "tests": ["secret-helper", "viewer-browser", "machine", "viewer/test/app-private-secret-integration.test.js"]
+  },
+  {
+    "glob": "{machine/service.js,viewer/app/machine-client.js,viewer/app/tool-cli.js}",
+    "additive": true,
+    "tests": ["secret-helper"]
+  },
   { "glob": "viewer/app/packages.js", "tests": ["viewer/test/app-packages.test.js"] },
   { "glob": "viewer/test/app-packages.test.js", "tests": ["viewer/test/app-packages.test.js"] },
   {
@@ -11,7 +20,8 @@
       "sensitivity",
       "codex",
       "install",
-      "sudo-helper"
+      "sudo-helper",
+      "secret-helper"
     ]
   },
   {
@@ -45,7 +55,8 @@
       "sensitivity",
       "codex",
       "install",
-      "sudo-helper"
+      "sudo-helper",
+      "secret-helper"
     ]
   },
   {
@@ -58,7 +69,8 @@
       "sensitivity",
       "codex",
       "install",
-      "sudo-helper"
+      "sudo-helper",
+      "secret-helper"
     ]
   },
   {
@@ -71,7 +83,8 @@
       "sensitivity",
       "codex",
       "install",
-      "sudo-helper"
+      "sudo-helper",
+      "secret-helper"
     ]
   },
   {
@@ -84,7 +97,8 @@
       "sensitivity",
       "codex",
       "install",
-      "sudo-helper"
+      "sudo-helper",
+      "secret-helper"
     ]
   },
   {
@@ -97,7 +111,8 @@
       "sensitivity",
       "codex",
       "install",
-      "sudo-helper"
+      "sudo-helper",
+      "secret-helper"
     ]
   },
   {
@@ -110,7 +125,8 @@
       "sensitivity",
       "codex",
       "install",
-      "sudo-helper"
+      "sudo-helper",
+      "secret-helper"
     ]
   },
   {
@@ -123,7 +139,8 @@
       "sensitivity",
       "codex",
       "install",
-      "sudo-helper"
+      "sudo-helper",
+      "secret-helper"
     ]
   },
   {

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private secret entry — Desktop &amp; Expired state (1280×900)</title>
+<style>
+:root {
+  --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --panel-3: #181a1e;
+  --line: #2a2f38; --line-2: #3a3f48;
+  --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+  --accent: #5b9dd9; --accent-hi: #a9cdf0; --accent-ink: #0e1114;
+  --accent-soft: #1a2230; --accent-line: #3a5778; --accent-text: #7fb4e6;
+  --warn: #d9a441; --warn-bg: #241f15; --warn-line: #5c4a24;
+  --code-bg: #23262d;
+  --sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --panel-2: #edf0f4; --panel-3: #f2f4f7;
+    --line: #d8dee6; --line-2: #bfc8d4;
+    --ink: #161b22; --ink-2: #3d4754; --dim: #576371;
+    --accent: #2c6fb3; --accent-hi: #1b4a7a; --accent-ink: #ffffff;
+    --accent-soft: #eaf2fb; --accent-line: #9bc0e6; --accent-text: #225a94;
+    --warn: #a66f0c; --warn-bg: #fdf6e7; --warn-line: #e4c686;
+    --code-bg: #edf0f4;
+  }
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; width: 1280px; height: 900px; overflow: hidden;
+  background: var(--bg); color: var(--ink);
+  font: 15px/1.5 var(--sans);
+}
+main {
+  max-width: 720px; margin: 0 auto; padding: 48px 24px 36px;
+}
+.page-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+.head-left { display: flex; align-items: center; gap: 12px; }
+.lock-badge {
+  width: 36px; height: 36px; border-radius: 9px;
+  background: var(--accent-soft); border: 1px solid var(--accent-line); color: var(--accent-text);
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+}
+h1 { margin: 0; font-size: 22px; font-weight: 700; }
+.context { margin: 3px 0 0; font-size: 13.5px; color: var(--dim); }
+.pill {
+  font-size: 12px; color: var(--dim); padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--panel);
+}
+
+h2 {
+  font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--dim); margin: 24px 0 8px;
+}
+.dest-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px;
+  padding: 16px 18px; border-radius: 10px;
+  background: var(--panel); border: 1px solid var(--line);
+}
+.dest-row { display: flex; flex-direction: column; gap: 3px; }
+.dest-row.span-2 { grid-column: 1 / -1; }
+.dest-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); }
+.dest-val { font-size: 14px; color: var(--ink); font-weight: 500; }
+.dest-val.dim { color: var(--ink-2); font-weight: 400; }
+.key-chip {
+  display: inline-block; align-self: flex-start;
+  padding: 2px 8px; border-radius: 6px;
+  background: var(--code-bg); border: 1px solid var(--line);
+  font-family: var(--mono); font-size: 13px; color: var(--ink);
+}
+
+.form-card {
+  margin-top: 22px; padding: 18px 20px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+}
+label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 8px; }
+.input-wrap {
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 8px 4px 14px;
+  background: var(--bg); border: 1.5px solid var(--accent-line); border-radius: 8px;
+  min-height: 44px;
+}
+.masked-dots {
+  flex: 1; min-width: 0;
+  font-family: var(--mono); font-size: 15px; letter-spacing: .12em; color: var(--ink);
+}
+.input-tool {
+  min-height: 32px; padding: 0 11px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink-2);
+  font: inherit; font-size: 12.5px; font-weight: 500;
+}
+.hint {
+  margin: 8px 0 0; font-size: 13px; color: var(--dim);
+}
+.form-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line);
+}
+.status-note {
+  font-size: 13px; color: var(--ink-2);
+}
+.form-actions { display: flex; align-items: center; gap: 10px; flex: none; }
+.btn {
+  min-height: 40px; padding: 8px 18px; border-radius: 8px;
+  font: inherit; font-size: 14px; font-weight: 600;
+  border: 1px solid var(--line); background: transparent; color: var(--ink-2);
+  display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
+}
+.btn.primary {
+  background: var(--accent); border-color: var(--accent); color: var(--accent-ink);
+}
+
+/* Compact inset showing the Expired / Unavailable state */
+.state-divider {
+  margin: 34px 0 14px; display: flex; align-items: center; gap: 12px;
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--dim);
+}
+.state-divider::before, .state-divider::after {
+  content: ''; flex: 1; height: 1px; background: var(--line);
+}
+.expired-card {
+  padding: 16px 20px; border-radius: 10px;
+  background: var(--panel-3); border: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+.expired-card h3 { margin: 0 0 3px; font-size: 15px; font-weight: 600; color: var(--ink); }
+.expired-card p { margin: 0; font-size: 13px; color: var(--dim); }
+.expired-card .btn { white-space: nowrap; flex: none; }
+</style>
+</head>
+<body>
+<main>
+  <div class="page-head">
+    <div class="head-left">
+      <div class="lock-badge" aria-hidden="true">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
+          <rect x="3" y="7" width="10" height="7" rx="1.5"/>
+          <path d="M5 7V5a3 3 0 0 1 6 0v2"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Private secret entry</h1>
+        <p class="context">Requested by Atlas in thread · Sync billing invoices</p>
+      </div>
+    </div>
+    <span class="pill">Status-only return</span>
+  </div>
+
+  <h2>Destination</h2>
+  <section class="dest-grid" aria-label="Secret destination">
+    <div class="dest-row">
+      <span class="dest-label">Used by</span>
+      <span class="dest-val">invoice-sync (project tool on workstation)</span>
+    </div>
+    <div class="dest-row">
+      <span class="dest-label">Key name</span>
+      <span class="key-chip">STRIPE_API_KEY</span>
+    </div>
+    <div class="dest-row span-2">
+      <span class="dest-label">Why</span>
+      <span class="dest-val dim">Read-only invoice lookup for the billing sync check</span>
+    </div>
+  </section>
+
+  <form class="form-card" aria-label="Secret entry form">
+    <label for="secret-input">Secret value</label>
+    <div class="input-wrap" id="secret-input">
+      <span class="masked-dots" aria-label="Masked secret value">••••••••••••••••••••••••••••••••</span>
+      <button class="input-tool" type="button">Show</button>
+      <button class="input-tool" type="button">Clear</button>
+    </div>
+    <p class="hint">Paste the secret text here. It stays masked and is never written to chat or agent logs.</p>
+
+    <div class="form-foot">
+      <span class="status-note">Only submission status returns to the thread and agent.</span>
+      <div class="form-actions">
+        <button class="btn" type="button">Cancel</button>
+        <button class="btn primary" type="submit">Submit</button>
+      </div>
+    </div>
+  </form>
+
+  <div class="state-divider">Alternate state: Expired or unavailable</div>
+
+  <section class="expired-card" aria-label="Expired or unavailable request">
+    <div>
+      <h3>This request has expired or is no longer available</h3>
+      <p>No secret was submitted. Ask the agent in your thread for a new private entry request if you still need to supply it.</p>
+    </div>
+    <a class="btn" href="#">Return to thread</a>
+  </section>
+</main>
+</body>
+</html>

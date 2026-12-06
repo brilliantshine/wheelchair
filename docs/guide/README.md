@@ -86,6 +86,13 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Where do I put a tool's API key?](projects-and-tools.md#where-do-i-put-a-tools-api-key)
 - [Can I share tools across projects?](projects-and-tools.md#can-i-share-tools-across-projects)
 
+## Private keys for HTTPS tools
+
+- [How do I enter a private API key?](private-credentials.md#how-do-i-enter-a-private-api-key)
+- [How long do codes and keys last?](private-credentials.md#how-long-do-codes-and-keys-last)
+- [What if chat warns me about a key?](private-credentials.md#what-if-chat-warns-me-about-a-key)
+- [Can I archive or hand off a thread with a private request?](private-credentials.md#can-i-archive-or-hand-off-a-thread-with-a-private-request)
+
 ## Multi-repo projects
 
 - [What is a multi-repo project?](multi-repo.md#what-is-a-multi-repo-project)

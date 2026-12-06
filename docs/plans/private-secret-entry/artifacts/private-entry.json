@@ -1,0 +1,212 @@
+{
+  "schema": 1,
+  "title": "Where a privately entered key goes",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/private-secret-entry/PLAN.md, approved tools and private requests",
+  "explanation": "Follow the request code into the bookmarked page, then compare the status sent to the thread with the authenticated call sent to the approved API. The picture leaves out tool setup, chat warnings and handoff.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "call",
+      "label": "Approved API receives the authenticated call",
+      "kind": "external",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 840
+    },
+    {
+      "id": "clear",
+      "label": "Key clears on expiry, removal or restart",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 840
+    },
+    {
+      "id": "closed",
+      "label": "Private page explains why entry is unavailable",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 560
+    },
+    {
+      "id": "code",
+      "label": "Thread card shows a request code",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "memory",
+      "label": "Private service keeps the key in memory",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 700
+    },
+    {
+      "id": "paste",
+      "label": "Review the allowed operations and paste the key",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 560
+    },
+    {
+      "id": "receipt",
+      "label": "Thread and lead receive submission status",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 520,
+      "y": 840
+    },
+    {
+      "id": "request",
+      "label": "Lead requests a key for an approved tool",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "scope",
+      "label": "Is the code active for the approved tool?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 420
+    },
+    {
+      "id": "signin",
+      "label": "Open the trusted bookmark and sign in",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "id": "code-signin",
+      "from": "code",
+      "to": "signin",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "memory-call",
+      "from": "memory",
+      "to": "call",
+      "label": "Credential",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "memory-clear",
+      "from": "memory",
+      "to": "clear",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "memory-receipt",
+      "from": "memory",
+      "to": "receipt",
+      "label": "Status only",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "paste-memory",
+      "from": "paste",
+      "to": "memory",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "request-code",
+      "from": "request",
+      "to": "code",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "scope-closed",
+      "from": "scope",
+      "to": "closed",
+      "label": "No",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "scope-paste",
+      "from": "scope",
+      "to": "paste",
+      "label": "Yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "signin-scope",
+      "from": "signin",
+      "to": "scope",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

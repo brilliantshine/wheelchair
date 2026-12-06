@@ -29,8 +29,8 @@ test('changed tests select themselves and renamed tests use only head paths', ()
 test('deleted test selects nothing', () => { const f = fixture(); f.git('update-index', '--force-remove', 'viewer/test/foo.test.js'); f.git('commit', '-qm', 'delete'); const r = f.run('--base', 'HEAD~1', '--json'); assert.deepEqual(JSON.parse(r.stdout).suites, []); });
 test('source imports include cross component and deleted source', () => { const f = fixture(); f.git('update-index', '--force-remove', 'viewer/foo.js'); f.git('commit', '-qm', 'delete'); const r = JSON.parse(f.run('--base', 'HEAD~1', '--json').stdout); assert.deepEqual(names(r), ['viewer-node', 'machine']); assert.deepEqual(r.suites[1].files, ['machine/test/cross.test.js']); });
 test('map covers docs and front-end browser specs', () => { const f = fixture(); f.write('docs/fixture/data', 'b'); f.write('viewer/app/pages/a.js', 'x'); const r = f.pick(); assert.deepEqual(names(r), ['viewer-browser']); assert.equal(r.suites[0].command, 'npm --prefix viewer run test:browser -- page.spec.js'); });
-test('shared file fans out and full selects all suites', () => { const f = fixture(); f.write('test-support/run-dir.js', 'x'); assert.deepEqual(names(f.pick()), ['viewer-node', 'viewer-browser', 'machine', 'test-support']); assert.equal(JSON.parse(f.run('--full', '--json').stdout).suites.length, 8); });
-test('fallbacks select viewer, machine, and every suite for root', () => { for (const [file, expected] of [['viewer/unknown.js', ['viewer-node','viewer-browser']], ['machine/unknown.js', ['machine']], ['root.js', ['viewer-node','viewer-browser','machine','test-support','sensitivity','codex','install','sudo-helper']]]) { const f = fixture(); f.write(file, 'x'); assert.deepEqual(names(f.pick()), expected); } });
+test('shared file fans out and full selects all suites', () => { const f = fixture(); f.write('test-support/run-dir.js', 'x'); assert.deepEqual(names(f.pick()), ['viewer-node', 'viewer-browser', 'machine', 'test-support']); assert.equal(JSON.parse(f.run('--full', '--json').stdout).suites.length, 9); });
+test('fallbacks select viewer, machine, and every suite for root', () => { for (const [file, expected] of [['viewer/unknown.js', ['viewer-node','viewer-browser']], ['machine/unknown.js', ['machine']], ['root.js', ['viewer-node','viewer-browser','machine','test-support','sensitivity','codex','install','sudo-helper','secret-helper']]]) { const f = fixture(); f.write(file, 'x'); assert.deepEqual(names(f.pick()), expected); } });
 test('unmapped docs and markdown select nothing and bad base fails', () => { const f = fixture(); f.write('docs/other.txt', 'x'); f.write('note.md', 'x'); assert.deepEqual(f.pick().suites, []); assert.equal(f.run('--base', 'HEAD~1').stdout, ''); const bad = f.run('--base', 'nonsense'); assert.equal(bad.status, 1); assert.equal(bad.stderr.trim().split('\n').length, 1); });
 test('a docs fixture named in the map selects its test', () => { const f = fixture(); f.write('docs/fixture/data', 'b'); const r = f.pick(); assert.deepEqual(names(r), ['viewer-browser']); assert.deepEqual(r.suites[0].files, ['viewer/test/page.spec.js']); });
 test('a source file selects tests named after it without an import', () => { const f = fixture(); f.write('machine/test/baz-more.test.js', ''); f.write('machine/test/bazooka.test.js', ''); f.git('add', '.'); f.git('commit', '-qm', 'tests'); f.write('machine/baz.js', 'x'); const r = f.pick(); assert.deepEqual(names(r), ['machine']); assert.deepEqual(r.suites[0].files, ['machine/test/baz-more.test.js']); assert.equal(r.suites[0].command, 'node --test machine/test/baz-more.test.js'); });
@@ -68,6 +68,22 @@ test('real repository changes include readers across suites', () => {
     }
   }
   assert.deepEqual(missing, []);
+});
+test('private helper changes select both helper commands in one suite', () => {
+  const f = fixture();
+  const map = require('../test-map.json');
+  f.write('test-support/test-map.json', JSON.stringify(map));
+  f.write('secret-helper/service.py', 'previous');
+  f.write('viewer/test/app-private-secret-integration.test.js', '');
+  f.git('add', '.');
+  f.git('commit', '-qm', 'map and service');
+  f.write('secret-helper/service.py', 'changed');
+  assert.deepEqual(names(f.pick()), ['viewer-node', 'viewer-browser', 'machine', 'secret-helper']);
+  const result = JSON.parse(f.run('--base', 'HEAD~1', '--json').stdout);
+  assert.deepEqual(result.suites.find(suite => suite.suite === 'secret-helper').command, [
+    'python3 -m unittest discover -s secret-helper/test',
+    'bash secret-helper/test/install-test.sh',
+  ]);
 });
 test('an additive map entry adds its reader without turning off the fallback', () => { const f = fixture(); f.write('test-support/test-map.json', JSON.stringify([{ glob: 'machine/**', additive: true, tests: ['viewer/test/foo.test.js'] }])); f.git('add', '.'); f.git('commit', '-qm', 'map'); f.write('machine/other.js', 'x'); const r = f.pick(); assert.deepEqual(names(r), ['viewer-node', 'machine']); assert.deepEqual(r.suites[0].files, ['viewer/test/foo.test.js']); assert.equal(r.suites[1].command, 'bash machine/test/run.sh'); });
 test('an import without an extension finds a .json file', () => { const f = fixture(); f.write('viewer/data.json', '{}'); f.write('machine/test/reads-data.test.js', "require('../../viewer/data')\n"); f.git('add', '.'); f.git('commit', '-qm', 'json'); f.write('viewer/data.json', '{"a":1}'); const r = f.pick(); assert.deepEqual(names(r), ['machine']); assert.deepEqual(r.suites[0].files, ['machine/test/reads-data.test.js']); });

@@ -41,4 +41,6 @@ module.exports = [
   'app-multi-repo.spec.js', // Horizontal scroll containment on phone.
   'app-updates.spec.js', // Horizontal scroll containment at phone width.
   'app-command-card.spec.js', // Scroll containment of long commands and output.
+  'app-private-secret-card.spec.js', // Private secret thread layout, clipboard, and horizontal scroll containment.
+  'private-secret-owner.spec.js', // Private secret owner page layout and horizontal scroll containment.
 ];

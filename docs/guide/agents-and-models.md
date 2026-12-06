@@ -18,13 +18,13 @@ Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:6`, `co
 
 The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching: the app can move a running session to another available Claude account, unless that role is held back by the **Keep for leads (%)** reserve. If no switch happens, the original account stays in place and automatically receives `Continue.` when its limit expires.
 
-Source: `viewer/app/balancer.js:111-112`, `viewer/app/balancer.js:118`, `viewer/app/balancer.js:167`, `viewer/app/balancer.js:198`, `viewer/app/balancer.js:214`, `viewer/app/sessions.js:875-876`, `viewer/app/sessions.js:895`, `viewer/app/sessions.js:1268-1270`, `connectors/registry.json:21`
+Source: `viewer/app/balancer.js:111-112`, `viewer/app/balancer.js:118`, `viewer/app/balancer.js:167`, `viewer/app/balancer.js:198`, `viewer/app/balancer.js:214`, `viewer/app/sessions.js:880-881`, `viewer/app/sessions.js:900`, `viewer/app/sessions.js:1273-1275`, `connectors/registry.json:21`
 
 ### How do observed usage, the weekly forecast and actual limits differ?
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2404`, `viewer/pages/settings.js:2410`, `viewer/pages/settings.js:2694`, `viewer/pages/settings.js:2731`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:147-180`, `viewer/app/usage.js:206-218`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:869-876`
+Source: `viewer/pages/settings.js:2404`, `viewer/pages/settings.js:2410`, `viewer/pages/settings.js:2694`, `viewer/pages/settings.js:2731`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:147-180`, `viewer/app/usage.js:206-218`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:874-881`
 
 ### How are models chosen?
 
@@ -36,7 +36,7 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. A thread header (**Open in terminal**) and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
 
-Source: `viewer/pages/agents.js:190`, `viewer/pages/agents.js:309`, `viewer/pages/agents.js:34`, `viewer/pages/agents.html:22`, `viewer/pages/thread.js:550`, `viewer/pages/thread.js:2004`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
+Source: `viewer/pages/agents.js:190`, `viewer/pages/agents.js:309`, `viewer/pages/agents.js:34`, `viewer/pages/agents.html:22`, `viewer/pages/thread.js:695`, `viewer/pages/thread.js:2323`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
 
 ### What are Internal agents on the Agents tree?
 
@@ -44,7 +44,7 @@ Open **Agents** and select a lead to see its tree. An **Internal** tile appears 
 
 **Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to reveal finished Internal tiles. Each child has its own tile. The sidebar includes unknown entries only in the total.
 
-Source: `connectors/claude/machine.js:107`, `connectors/codex/machine.js:105`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:107`, `viewer/pages/agents.js:56`, `viewer/pages/agents.js:70`, `viewer/pages/agents.js:205`
+Source: `connectors/claude/machine.js:107`, `connectors/codex/machine.js:110`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:107`, `viewer/pages/agents.js:56`, `viewer/pages/agents.js:70`, `viewer/pages/agents.js:205`
 
 ### Where can I see archived packages?
 

@@ -31,6 +31,7 @@ const shown = new Set([
   'stub',
   'sudo',
   'command',
+  'private_secret',
 ]);
 
 const legacyKinds = new Set(['diagram']);
@@ -57,6 +58,7 @@ const roles = {
   stub: ['lead'],
   sudo: ['lead'],
   command: ['lead'],
+  private_secret: ['lead'],
   title: ['lead'],
   resolve: ['lead'],
   retract: ['lead'],
@@ -93,6 +95,16 @@ const sudoMachineFields = {
   request_id: (value) => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value),
   url: (value) => typeof value === 'string' && value.startsWith('https://') && value.length > 'https://'.length,
   editable: (value) => array(value, (item) => typeof item === 'string'),
+};
+const hasUrl = (value) => /https?:\/\//i.test(value);
+const privateSecretToken = (value) => text(value) && !/\s/.test(value) && value.length <= 128 && !hasUrl(value) && !require('../pages/credential-guard.js').containsCredential(value);
+const privateSecretWhy = (value) => text(value) && !hasUrl(value) && !require('../pages/credential-guard.js').containsCredential(value);
+const privateSecretFields = {
+  tool_id: privateSecretToken,
+  revision: privateSecretToken,
+  why: privateSecretWhy,
+  operation_id: (value) => value === undefined || privateSecretToken(value),
+  replaces_exposed_key: (value) => value === undefined || typeof value === 'boolean',
 };
 
 const fields = {
@@ -207,6 +219,7 @@ const fields = {
   },
   sudo: sudoFields,
   command: sudoFields,
+  private_secret: privateSecretFields,
   title: { title: text },
   resolve: { card: text, note: text },
   retract: { card: text, note: (value) => text(value) && !/[\r\n]/.test(value) },
@@ -317,8 +330,8 @@ function resolvable(thread, cardId, mode) {
 function retractable(thread, cardId) {
   const target = (thread.cards || []).find((item) => item.id === cardId && !item.replaced);
   if (!target) return { ok: false, reason: 'no such card in this thread' };
-  if (!['question', 'offer', 'approval', 'needs', 'sudo', 'command', 'deferred', 'reach', 'permit', 'progress', 'post_verify'].includes(target.kind)) {
-    return { ok: false, reason: 'only a question, offer, approval, needs, sudo, command, deferred, reach, permit, progress or post_verify card can be retracted' };
+  if (!['question', 'offer', 'approval', 'needs', 'sudo', 'command', 'private_secret', 'deferred', 'reach', 'permit', 'progress', 'post_verify'].includes(target.kind)) {
+    return { ok: false, reason: 'only a question, offer, approval, needs, sudo, command, private_secret, deferred, reach, permit, progress or post_verify card can be retracted' };
   }
   if (target.kind === 'needs' && target.system) return { ok: false, reason: 'a system needs card closes itself' };
   if (target.kind === 'post_verify') {
@@ -332,6 +345,14 @@ function retractable(thread, cardId) {
     }
     if ((thread.cards || []).some((c) => c.kind === 'done' && !c.retracted_at && c.post_verify_card === target.id)) {
       return { ok: false, reason: 'post-verification card is attached to a done card' };
+    }
+    return { ok: true, card: target };
+  }
+  if (target.kind === 'private_secret') {
+    const state = target.data?.state || target.state;
+    if (target.retracted_at) return { ok: false, reason: 'card is already answered' };
+    if (['supplied', 'expired', 'cancelled', 'unconfirmed', 'refused'].includes(state)) {
+      return { ok: false, reason: `the private secret request is already ${state}` };
     }
     return { ok: true, card: target };
   }

@@ -6,17 +6,17 @@ const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 
 const source = path.resolve(__dirname, '../full-run.sh');
-const names = ['viewer-browser', 'viewer-node', 'machine', 'test-support', 'sensitivity', 'codex', 'install', 'sudo-helper'];
+const names = ['viewer-browser', 'viewer-node', 'machine', 'test-support', 'sensitivity', 'codex', 'install', 'sudo-helper', 'secret-helper'];
 function fixture(t, failure = '') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'full-run-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  for (const d of ['test-support/test', 'viewer/test', 'machine/test', 'sensitivity/test', 'codex/test', 'install/test', 'sudo-helper/test', 'bin']) fs.mkdirSync(path.join(dir, d), { recursive: true });
+  for (const d of ['test-support/test', 'viewer/test', 'machine/test', 'sensitivity/test', 'codex/test', 'install/test', 'sudo-helper/test', 'secret-helper/test', 'bin']) fs.mkdirSync(path.join(dir, d), { recursive: true });
   fs.copyFileSync(source, path.join(dir, 'test-support/full-run.sh'));
   fs.copyFileSync(path.resolve(__dirname, '../node-concurrency.js'), path.join(dir, 'test-support/node-concurrency.js'));
   fs.writeFileSync(path.join(dir, 'viewer/test/a.test.js'), '');
   fs.writeFileSync(path.join(dir, 'test-support/test/a.test.js'), '');
-  const stub = `#!/bin/bash\nif [[ $1 == */node-concurrency.js ]]; then exec "${process.execPath}" "$@"; fi\ncase "$0 $*" in\n *npm*) name=viewer-browser;;\n *viewer/test*) name=viewer-node;;\n *test-support/test*) name=test-support;;\n *machine/test*) name=machine;;\n *sensitivity/test*) name=sensitivity;;\n *codex/test*) name=codex;;\n *install/test*) name=install;;\n *) name=sudo-helper;;\nesac\nstop_stub() {\n  if [[ $name == viewer-browser ]]; then\n    deadline=$((SECONDS + 5))\n    while ! grep -q '^viewer-node stopped ' "$EVENTS" && (( SECONDS < deadline )); do sleep 0.1; done\n    sleep 1\n  fi\n  printf '%s stopped %s\\n' "$name" "$(date +%s%N)" >> "$EVENTS"\n  exit 143\n}\ntrap stop_stub TERM HUP\nprintf '%s start %s %s %s\\n' "$name" "$(date +%s%N)" "$$" "$0 $*" >> "$EVENTS"\nif [[ $name == machine ]]; then printf 'machine concurrency %s\\n' "$WHEELCHAIR_NODE_CONCURRENCY" >> "$EVENTS"; fi\nif [[ $name == viewer-browser ]]; then sleep \${BROWSER_SLEEP:-3} & else sleep \${OTHER_SLEEP:-1} & fi\nwait $!\nprintf '%s end %s\\n' "$name" "$(date +%s%N)" >> "$EVENTS"\n[[ $name != "$FAIL_SUITE" ]] || exit 7\n`;
-  for (const file of ['bin/npm', 'bin/node', 'bin/python3', 'machine/test/run.sh', 'sensitivity/test/run.sh', 'codex/test/run.sh', 'install/test/run.sh', 'sudo-helper/test/install-test.sh']) {
+  const stub = `#!/bin/bash\nif [[ $1 == */node-concurrency.js ]]; then exec "${process.execPath}" "$@"; fi\ncase "$0 $*" in\n *npm*) name=viewer-browser;;\n *viewer/test*) name=viewer-node;;\n *test-support/test*) name=test-support;;\n *machine/test*) name=machine;;\n *sensitivity/test*) name=sensitivity;;\n *codex/test*) name=codex;;\n *secret-helper/test*) name=secret-helper;;\n *install/test*) name=install;;\n *) name=sudo-helper;;\nesac\nstop_stub() {\n  if [[ $name == viewer-browser ]]; then\n    deadline=$((SECONDS + 5))\n    while ! grep -q '^viewer-node stopped ' "$EVENTS" && (( SECONDS < deadline )); do sleep 0.1; done\n    sleep 1\n  fi\n  printf '%s stopped %s\\n' "$name" "$(date +%s%N)" >> "$EVENTS"\n  exit 143\n}\ntrap stop_stub TERM HUP\nprintf '%s start %s %s %s\\n' "$name" "$(date +%s%N)" "$$" "$0 $*" >> "$EVENTS"\nif [[ $name == machine ]]; then printf 'machine concurrency %s\\n' "$WHEELCHAIR_NODE_CONCURRENCY" >> "$EVENTS"; fi\nif [[ $name == viewer-browser ]]; then sleep \${BROWSER_SLEEP:-3} & else sleep \${OTHER_SLEEP:-1} & fi\nwait $!\nprintf '%s end %s\\n' "$name" "$(date +%s%N)" >> "$EVENTS"\n[[ $name != "$FAIL_SUITE" ]] || exit 7\n`;
+  for (const file of ['bin/npm', 'bin/node', 'bin/python3', 'machine/test/run.sh', 'sensitivity/test/run.sh', 'codex/test/run.sh', 'install/test/run.sh', 'sudo-helper/test/install-test.sh', 'secret-helper/test/install-test.sh']) {
     fs.writeFileSync(path.join(dir, file), stub, { mode: 0o755 });
   }
   for (const args of [['init', '-q'], ['config', 'user.email', 'test@example.com'], ['config', 'user.name', 'Test'], ['add', '.'], ['commit', '-qm', 'fixture']]) assert.equal(spawnSync('git', args, { cwd: dir }).status, 0);
@@ -37,7 +37,7 @@ async function until(predicate, done, ms = 10000) {
   while (!predicate() && !settled && Date.now() < deadline) await new Promise(r => setTimeout(r, 100));
   assert.ok(predicate(), 'event did not occur before deadline or process exit');
 }
-for (const failure of ['', 'machine', 'viewer-browser']) test(`summary and exit: ${failure || 'success'}`, async t => {
+for (const failure of ['', 'machine', 'viewer-browser', 'secret-helper']) test(`summary and exit: ${failure || 'success'}`, async t => {
   const f = fixture(t, failure); const { done } = run(f); const result = await done;
   assert.equal(result.code, failure ? 1 : 0, result.output);
   const lines = fs.readFileSync(path.join(f.log, 'summary.txt'), 'utf8').trim().split('\n');
@@ -48,12 +48,14 @@ for (const failure of ['', 'machine', 'viewer-browser']) test(`summary and exit:
   if (failure) {
     for (const name of names) {
       const starts = e.filter(x => x[0] === name && x[1] === 'start');
-      assert.equal(starts.length, name === 'sudo-helper' ? 2 : 1, `${name} starts`);
+      assert.equal(starts.length, name.endsWith('-helper') ? 2 : 1, `${name} starts`);
       assert.equal(new Set(starts.map(x => x.slice(4).join(' ').trim())).size, starts.length, `${name} commands`);
     }
-    const sudoCommands = e.filter(x => x[0] === 'sudo-helper' && x[1] === 'start').map(x => x.slice(4).join(' ').trim());
-    assert.ok(sudoCommands.some(command => /python3 -m unittest discover -s sudo-helper\/test$/.test(command)));
-    assert.ok(sudoCommands.some(command => /sudo-helper\/test\/install-test\.sh$/.test(command)));
+    for (const helper of ['sudo-helper', 'secret-helper']) {
+      const commands = e.filter(x => x[0] === helper && x[1] === 'start').map(x => x.slice(4).join(' ').trim());
+      assert.ok(commands.some(command => command.endsWith(`python3 -m unittest discover -s ${helper}/test`)));
+      assert.ok(commands.includes(`${helper}/test/install-test.sh`));
+    }
   }
   const stamp = (name, event) => BigInt(e.find(x => x[0] === name && x[1] === event)[2]);
   assert.ok(stamp('viewer-browser', 'start') < stamp('machine', 'end') && stamp('machine', 'start') < stamp('viewer-browser', 'end'));

@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private secret request — Thread (390×844)</title>
+<style>
+:root {
+  --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --panel-3: #181a1e; --band: #161a20;
+  --line: #2a2f38; --line-2: #3a3f48;
+  --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+  --accent: #5b9dd9; --accent-ink: #0e1114; --accent-soft: #1a2230; --accent-line: #3a5778;
+  --accent-text: #7fb4e6; --accent-hi: #a9cdf0; --accent-chip: #1f2b3a;
+  --good: #4ea87b; --good-ink: #0c1410; --good-bg: #172019; --good-line: #3f7a5c;
+  --good-soft: #1d2a23; --good-text: #8fd0ad;
+  --warn: #d9a441; --warn-bg: #241f15; --warn-line: #5c4a24; --warn-tint: #1a1813;
+  --bad: #c4645f; --bad-text: #e09a96; --bad-bg: #2a1a19;
+  --human: #23303f; --code-bg: #23262d;
+  --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --panel-2: #edf0f4; --panel-3: #f2f4f7; --band: #eef1f5;
+    --line: #d8dee6; --line-2: #bfc8d4;
+    --ink: #161b22; --ink-2: #3d4754; --dim: #576371;
+    --accent: #2c6fb3; --accent-ink: #ffffff; --accent-soft: #eaf2fb; --accent-line: #9bc0e6;
+    --accent-text: #225a94; --accent-hi: #1b4a7a; --accent-chip: #e4eef9;
+    --good: #2d8659; --good-ink: #ffffff; --good-bg: #eef7f2; --good-line: #8bc7a7;
+    --good-soft: #e3f2ea; --good-text: #1f6642;
+    --warn: #a66f0c; --warn-bg: #fdf6e7; --warn-line: #e4c686; --warn-tint: #faf5ea;
+    --bad: #b8423d; --bad-text: #a13430; --bad-bg: #fceeed;
+    --human: #dde9f6; --code-bg: #edf0f4;
+  }
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; width: 390px; height: 844px; overflow: hidden;
+  background: var(--bg); color: var(--ink);
+  font: 14px/1.45 var(--sans);
+}
+.phone {
+  display: flex; flex-direction: column; width: 390px; height: 844px;
+}
+
+/* App nav bar (mobile compact) */
+.app-nav {
+  display: flex; align-items: center; gap: 10px;
+  height: 48px; padding: 0 12px;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.logo {
+  width: 22px; height: 22px; border-radius: 6px;
+  background: var(--accent); color: var(--accent-ink);
+  display: flex; align-items: center; justify-content: center; flex: none;
+}
+.brand-name { font-weight: 700; font-size: 14px; letter-spacing: -.01em; }
+.spacer { flex: 1; }
+.nav-pill {
+  font-size: 11px; color: var(--dim); padding: 3px 9px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--bg);
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
+
+/* Thread sticky header */
+.thread-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; background: var(--bg); border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.back {
+  width: 28px; height: 36px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 20px; color: var(--ink-2); text-decoration: none; flex: none;
+}
+.title-block { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.thread-title-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.thread-title-line h1 {
+  margin: 0; font-size: 15px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lead-chip {
+  font-size: 11px; padding: 1px 7px; border-radius: 999px;
+  background: var(--accent-chip); border: 1px solid var(--accent-line); color: var(--accent-text);
+  white-space: nowrap;
+}
+.meta {
+  font-family: var(--mono); font-size: 11px; color: var(--dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.head-phone-controls { display: flex; align-items: center; gap: 6px; flex: none; }
+.btn {
+  font: inherit; font-size: 13px; min-height: 36px; padding: 7px 14px; border-radius: 8px;
+  border: 1px solid var(--line); background: transparent; color: var(--ink-2);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none;
+}
+.btn.small { min-height: 36px; padding: 5px 10px; font-size: 12px; }
+.btn.menu-btn { min-width: 38px; padding: 0; font-size: 18px; color: var(--ink); }
+.btn.primary {
+  background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600;
+}
+.btn.danger { color: var(--bad-text); border-color: var(--line); }
+
+/* Chat area */
+.chat-wrap {
+  flex: 1; min-height: 0; overflow: hidden;
+  padding: 14px 12px; display: flex; flex-direction: column; gap: 14px;
+}
+.lead-by {
+  display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim);
+}
+.lead-avatar {
+  width: 22px; height: 22px; border-radius: 50%;
+  background: var(--accent-chip); border: 1px solid var(--accent-line); color: var(--accent-text);
+  font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center;
+}
+.bubble-assistant {
+  font-size: 14px; line-height: 1.5; color: var(--ink); margin-top: -6px;
+}
+.bubble-assistant code {
+  font-family: var(--mono); font-size: 12px; background: var(--code-bg);
+  padding: 1px 5px; border-radius: 4px;
+}
+
+/* Cards */
+.card {
+  background: var(--panel); border: 1.5px solid var(--line);
+  border-radius: 12px; padding: 14px;
+}
+.eyebrow {
+  font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--dim); margin-bottom: 5px;
+}
+.eyebrow.warn { color: var(--warn); }
+.card h3 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; }
+
+/* Compact expired/unavailable card */
+.card-secret.is-settled {
+  padding: 11px 13px; border-color: var(--line); opacity: .78;
+}
+.settled-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.settled-title { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.badge {
+  font-size: 11px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--dim); white-space: nowrap;
+}
+.settled-meta {
+  margin-top: 4px; font-size: 12px; color: var(--dim); line-height: 1.4;
+}
+
+/* Active private secret request card */
+.card-secret.is-waiting {
+  border-color: var(--warn-line);
+}
+.secret-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+}
+.secret-key-pill {
+  display: inline-block; margin-top: 6px; padding: 3px 8px; border-radius: 6px;
+  background: var(--code-bg); border: 1px solid var(--line);
+  font-family: var(--mono); font-size: 12px; color: var(--ink);
+}
+.sudo-facts {
+  margin-top: 10px; font-size: 13px; color: var(--ink-2);
+  display: flex; flex-direction: column; gap: 7px;
+}
+.fact-label {
+  font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
+  color: var(--dim); margin-bottom: 1px;
+}
+.fact-val { color: var(--ink); line-height: 1.4; }
+.fact-val.dim { color: var(--ink-2); font-size: 12.5px; }
+.privacy-note {
+  margin-top: 10px; padding: 8px 10px; border-radius: 8px;
+  background: var(--panel-3); border: 1px solid var(--line);
+  display: flex; align-items: flex-start; gap: 8px;
+  font-size: 12px; color: var(--ink-2); line-height: 1.4;
+}
+.privacy-note svg { flex: none; margin-top: 1px; color: var(--accent-text); }
+.actions {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px;
+}
+.actions .btn { min-height: 40px; }
+
+/* Composer */
+.composer {
+  flex: none; padding: 10px 12px 14px;
+  background: var(--bg); border-top: 1px solid var(--line);
+}
+.send-row {
+  display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: end;
+}
+.ta-fake {
+  min-height: 44px; padding: 11px 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--dim);
+  font-size: 13px; display: flex; align-items: center;
+}
+.icon-btn {
+  width: 44px; height: 44px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink-2);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.send-btn {
+  width: 44px; height: 44px; border-radius: 10px;
+  border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+</style>
+</head>
+<body>
+<div class="phone">
+  <header class="app-nav">
+    <div class="logo" aria-hidden="true">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M3 8h10M8 3v10"/>
+      </svg>
+    </div>
+    <span class="brand-name">wheelchair</span>
+    <span class="spacer"></span>
+    <span class="nav-pill"><span class="dot"></span>workstation</span>
+  </header>
+
+  <div class="thread-head">
+    <a class="back" href="#" aria-label="Back">‹</a>
+    <div class="title-block">
+      <div class="thread-title-line">
+        <h1>Sync billing invoices</h1>
+        <span class="lead-chip">Lead: Atlas</span>
+      </div>
+      <div class="meta">billing-sync · main</div>
+    </div>
+    <div class="head-phone-controls">
+      <span class="btn small">Files</span>
+      <span class="btn small menu-btn" aria-label="Menu">⋯</span>
+    </div>
+  </div>
+
+  <main class="chat-wrap">
+    <!-- Compact expired/unavailable request in earlier history -->
+    <section class="card card-secret is-settled" aria-label="Expired secret request">
+      <div class="settled-row">
+        <span class="eyebrow" style="margin:0;">Private secret request</span>
+        <span class="badge">Expired</span>
+      </div>
+      <div class="settled-title" style="margin-top:4px;">Stripe API key · invoice-sync</div>
+      <div class="settled-meta">Request closed before a value was submitted. No secret was stored.</div>
+    </section>
+
+    <div class="lead-by">
+      <span class="lead-avatar">A</span>
+      <span>Atlas</span>
+    </div>
+    <div class="bubble-assistant">
+      The earlier request expired. I need the <code>STRIPE_API_KEY</code> to run <code>invoice-sync</code> and verify this month's ledger.
+    </div>
+
+    <!-- Active private secret request card -->
+    <section class="card card-secret is-waiting" aria-label="Private secret request">
+      <div class="secret-head">
+        <div>
+          <div class="eyebrow warn">Enter a secret privately</div>
+          <h3>Stripe API key</h3>
+        </div>
+      </div>
+      <div class="secret-key-pill">STRIPE_API_KEY</div>
+
+      <div class="sudo-facts">
+        <div>
+          <div class="fact-label">Destination</div>
+          <div class="fact-val"><code>invoice-sync</code> (project tool on workstation)</div>
+        </div>
+        <div>
+          <div class="fact-label">Why</div>
+          <div class="fact-val dim">Read-only invoice lookup for the billing sync check</div>
+        </div>
+      </div>
+
+      <div class="privacy-note">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+          <rect x="3" y="7" width="10" height="7" rx="1.5"/>
+          <path d="M5 7V5a3 3 0 0 1 6 0v2"/>
+        </svg>
+        <span>Entered on a private page outside chat. The agent and this thread receive status only.</span>
+      </div>
+
+      <div class="actions">
+        <a class="btn primary" href="#">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="7" width="10" height="7" rx="1.5"/>
+            <path d="M5 7V5a3 3 0 0 1 6 0v2"/>
+          </svg>
+          Open private entry
+        </a>
+        <button class="btn danger" type="button">Decline</button>
+        <button class="btn" type="button">Talk about it</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="composer">
+    <div class="send-row">
+      <div class="ta-fake">Message Atlas…</div>
+      <div class="icon-btn" aria-label="Attach">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+          <path d="M11.5 4.5L6 10a2 2 0 0 1-2.8-2.8l6-6a3.2 3.2 0 0 1 4.5 4.5l-6.2 6.2a4.5 4.5 0 0 1-6.4-6.4L7 0"/>
+        </svg>
+      </div>
+      <div class="send-btn" aria-label="Send">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M8 13V3M3 7l5-4 5 4"/>
+        </svg>
+      </div>
+    </div>
+  </footer>
+</div>
+</body>
+</html>

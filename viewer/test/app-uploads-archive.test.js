@@ -4,77 +4,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
 const test = require('node:test');
-const { MachineService } = require('../../machine/service.js');
 const { api, thread } = require('./helpers/app.js');
-const { freePort, makeDir, startServer } = require('./helpers/server.js');
+const { setupRealMachine } = require('./helpers/real-machine.js');
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function setup() {
-  const root = await makeDir('real-machine-');
-  const state = path.join(root, 'machine');
-  const hubState = path.join(root, 'hub');
-  const bin = path.join(root, 'bin');
-  const home = path.join(root, 'home');
-  const project = path.join(root, 'project');
-  const origin = path.join(root, 'origin.git');
-  await Promise.all([state, hubState, bin, home, project].map(dir => fs.mkdir(dir, { recursive: true })));
-  const git = (...args) => execFileSync('git', args, { stdio: 'ignore' });
-  git('init', '--bare', '--initial-branch=main', origin);
-  git('init', '--initial-branch=main', project);
-  git('-C', project, 'config', 'user.name', 'Integration test');
-  git('-C', project, 'config', 'user.email', 'integration@example.test');
-  await fs.writeFile(path.join(project, 'README'), 'test\n');
-  git('-C', project, 'add', 'README');
-  git('-C', project, 'commit', '-m', 'initial');
-  git('-C', project, 'remote', 'add', 'origin', origin);
-  git('-C', project, 'push', '-u', 'origin', 'main');
-  const script = `#!/bin/sh\ncase "$(basename "$0"):$1" in\n  systemd-run:*) exit 1 ;;\n  tmux:capture-pane) printf 'auto mode on\\n❯ Try anything\\n' ;;\n  claude:--version) echo claude-test ;;\n  claude:auth) echo '{"loggedIn":true}' ;;\nesac\n`;
-  for (const name of ['tmux', 'systemd-run', 'claude', 'agy']) await fs.writeFile(path.join(bin, name), script, { mode: 0o755 });
-  const priorPath = process.env.PATH;
-  const priorHome = process.env.HOME;
-  process.env.HOME = home;
-  process.env.PATH = `${bin}:${priorPath}`;
-  let instance, server;
-  try {
-    const port = await freePort();
-    const secret = 'integration-secret';
-    const secretFile = path.join(root, 'secret');
-    await fs.writeFile(secretFile, secret);
-    await fs.writeFile(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secretFile, host: '127.0.0.1', port }));
-    instance = new MachineService({ stateDir: state, host: '127.0.0.1', port });
-    await instance.listen();
-    await fs.writeFile(path.join(hubState, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port, secret } }));
-    const modelsCache = path.join(root, 'models-cache.json');
-    await fs.writeFile(modelsCache, JSON.stringify({ models: [] }));
-    server = await startServer({ stateDir: hubState, env: { WHEELCHAIR_MODELS: path.join(root, 'models'), WHEELCHAIR_MODELS_CACHE: modelsCache } });
-    return { server, state: hubState, machineState: state, instance, project, async close() {
-      try { await server.stop(); } finally {
-        try {
-          instance.server.closeAllConnections();
-          await new Promise(resolve => instance.server.close(resolve));
-        } finally {
-          process.env.PATH = priorPath;
-          if (priorHome === undefined) delete process.env.HOME; else process.env.HOME = priorHome;
-        }
-      }
-    } };
-  } catch (error) {
-    try {
-      if (server) await server.stop();
-      if (instance?.server?.listening) await new Promise(resolve => instance.server.close(resolve));
-    } finally {
-      process.env.PATH = priorPath;
-      if (priorHome === undefined) delete process.env.HOME; else process.env.HOME = priorHome;
-    }
-    throw error;
-  }
-}
-
 test('archive through the hub cancels a stalled upload to the real machine', { timeout: 90000 }, async () => {
-  const context = await setup();
+  const context = await setupRealMachine();
   let request;
   try {
     const made = await thread(context, { project: context.project, cli: 'claude' });
@@ -139,7 +76,7 @@ test('archive through the hub cancels a stalled upload to the real machine', { t
 
 for (const status of ['waiting', 'starting']) test(`a lead still ${status} takes uploads on the real machine`, { timeout: 30000 }, async () => {
   const { Hub } = require('../app/hub.js');
-  const context = await setup();
+  const context = await setupRealMachine();
   try {
     const made = await thread(context, { project: context.project, cli: 'claude' });
     // Stand in for a lead not yet on the machine: the hub has its record, the machine nothing yet.
@@ -160,7 +97,7 @@ for (const status of ['waiting', 'starting']) test(`a lead still ${status} takes
 });
 
 test('archiving an unopened saved stub removes its machine uploads', { timeout: 30000 }, async () => {
-  const context = await setup();
+  const context = await setupRealMachine();
   try {
     const made = (await api(context, '/threads', { method: 'POST', body: { project: context.project, stub: true, message: 'Saved', files: 1 } })).body;
     assert.deepEqual(made.sessions, []);

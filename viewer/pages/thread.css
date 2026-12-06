@@ -692,3 +692,101 @@ body.col-resizing .shell.on-thread:has(.col-side-resize:hover) .col-edge-side .c
 
 #take-back-note { position: sticky; bottom: var(--composer-h, 0px); z-index: 9; padding: 8px 24px; background: var(--panel); color: var(--dim); }
 #take-back-note:not([hidden]) { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+/* Private secret cards & credential warnings */
+.card-private_secret .row-between,
+.card-private_secret .after-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#chat > .card.card-private_secret { max-width: 100%; }
+.card-private_secret .eyebrow { margin-bottom: 0; }
+.card-private_secret .eyebrow.bad { color: var(--bad-text); }
+.card-private_secret .eyebrow.good { color: var(--good-text); }
+.card-private_secret .badge.bad { color: var(--bad-text); border-color: var(--bad); background: var(--panel); }
+#chat > .card.card-private_secret.card-blocked { border-color: var(--bad); background: var(--bad-bg); padding: 10px 12px; }
+.card-private_secret .blocked-dest { margin-top: 4px; font-family: var(--mono); font-size: 11.5px; color: var(--ink); overflow-wrap: anywhere; }
+.card-private_secret .blocked-note { margin-top: 3px; font-size: 12px; color: var(--ink-2); line-height: 1.38; }
+#chat > .card.card-private_secret.card-expired { padding: 8px 12px; opacity: .82; }
+.card-private_secret .expired-meta { margin-top: 2px; font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
+#chat > .card.card-private_secret.card-secret { border-color: var(--warn-line); padding: 11px 13px; }
+.card-private_secret.card-secret h3 { margin-top: 4px; font-size: 14.5px; font-weight: 600; line-height: 1.3; }
+.card-private_secret .facts-grid {
+  margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px;
+  padding: 8px 10px; border-radius: 8px; background: var(--panel-3, var(--bg)); border: 1px solid var(--line);
+}
+.card-private_secret .fact-label {
+  font-size: 10px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--dim);
+}
+.card-private_secret .fact-val {
+  font-family: var(--mono); font-size: 12px; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.card-private_secret .code-box {
+  margin-top: 8px; padding: 8px 10px; border-radius: 8px;
+  background: var(--accent-soft); border: 1px solid var(--accent-line);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.card-private_secret .req-code {
+  font-family: var(--mono); font-size: 14px; font-weight: 700; letter-spacing: .06em; color: var(--ink);
+}
+.card-private_secret .req-exp { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
+.card-private_secret .directions { margin-top: 7px; font-size: 12px; color: var(--ink-2); line-height: 1.38; }
+.card-private_secret .actions { margin-top: 9px; gap: 7px; }
+.card-private_secret .actions button { min-height: 38px; padding: 6px 12px; font-size: 13px; }
+#chat > .card.card-private_secret.card-after { border-color: var(--good-line); padding: 9px 12px; }
+.card-private_secret .after-title { margin-top: 3px; font-size: 14px; font-weight: 600; }
+.card-private_secret .after-sub { margin-top: 2px; font-size: 12px; color: var(--ink-2); line-height: 1.38; overflow-wrap: anywhere; }
+.card-private_secret .after-sub code { font-family: var(--mono); font-size: 11.5px; background: var(--code-bg, var(--bg)); padding: 1px 4px; border-radius: 4px; }
+
+.warning-card {
+  background: var(--warn-bg); border: 1.5px solid var(--warn-line);
+  border-radius: 12px; padding: 11px 12px; max-width: 100%;
+}
+.warning-card .eyebrow { margin-bottom: 2px; }
+.warning-card h3 { margin: 3px 0 4px; font-size: 14px; font-weight: 600; }
+.warning-card p { margin: 0 0 7px; font-size: 12px; color: var(--ink-2); line-height: 1.4; }
+.warning-card .dest-pill {
+  padding: 6px 9px; border-radius: 8px;
+  background: var(--panel); border: 1px solid var(--line);
+  font-family: var(--mono); font-size: 11.5px; color: var(--ink);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.warning-card .dest-pill span:first-child { overflow-wrap: anywhere; min-width: 0; }
+.warning-card .code-tag { font-weight: 700; color: var(--accent-text); white-space: nowrap; flex: none; }
+.warning-card .directions { margin-top: 6px; font-size: 11.5px; color: var(--dim); line-height: 1.35; }
+.warning-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.warning-actions button.primary {
+  background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600;
+}
+@media (max-width: 899px) {
+  .chat-wrap:has(.card-private_secret) { padding: 10px 12px; }
+  .chat-wrap:has(.card-private_secret) #export-reason { display: none; }
+  #chat:has(.card-private_secret) { gap: 10px; }
+  #chat > .lead-by:has(+ .card-private_secret) { display: none; }
+  #chat > .lead-by + .card-private_secret { margin-top: 0; }
+  .card-private_secret .directions { max-width: 270px; }
+  .card-private_secret .actions {
+    display: grid;
+    grid-template-columns: max-content max-content;
+    justify-content: start;
+    justify-items: start;
+    gap: 7px;
+  }
+  .card-private_secret .actions button { min-height: 38px; padding: 6px 12px; font-size: 13px; }
+  .warning-card { padding-block: 8px; }
+  .warning-card p { margin-bottom: 5px; }
+  .warning-actions { margin-top: 6px; }
+}
+
+.draft-warn {
+  padding: 8px 11px; border-radius: 10px; margin-bottom: 8px;
+  background: var(--warn-bg); border: 1px solid var(--warn-line);
+  display: flex; flex-direction: column; gap: 5px;
+}
+.draft-warn-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--warn); }
+.draft-warn-body { font-size: 12px; color: var(--ink-2); line-height: 1.38; }
+.draft-warn-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.draft-warn-actions button.warn-action {
+  min-height: 30px; padding: 3px 10px; font-size: 12px;
+  background: var(--panel); border: 1px solid var(--warn-line); color: var(--ink); border-radius: 8px;
+}
+textarea.has-cred-warn { border-color: var(--warn-line) !important; }
+textarea.has-cred-warn::placeholder { color: var(--ink-2); opacity: 1; }

@@ -391,12 +391,15 @@ async function startSession(hub, thread, input) {
     if (local.changed) await hub.save(thread);
   }
   let selection = await balancer.choose(hub, thread, role, input.tier, input);
+  thread.local_run_id ||= crypto.randomUUID();
   if (selection.wait) {
     const waiting = input._waiting || {
       name: input.name || newSessionName(thread, role), role, started_by: input.started_by || null,
       token: crypto.randomBytes(32).toString('hex'), attempt_id: input.attempt_id || null,
+      local_run_id: thread.local_run_id,
       queue: [], ready: false, live: true, created_at: new Date().toISOString(),
     };
+    waiting.local_run_id ||= thread.local_run_id;
     if (input.post_verify) waiting.post_verify_card = input.post_verify;
     if (input.round !== undefined && waiting.round === undefined) waiting.round = input.round;
     if (title) waiting.title = title;
@@ -473,6 +476,7 @@ async function startSession(hub, thread, input) {
     token,
     cli,
     attempt_id: input.attempt_id || null,
+    local_run_id: thread.local_run_id,
     status: 'starting',
     queue: [],
     ready: false,
@@ -481,6 +485,7 @@ async function startSession(hub, thread, input) {
     template_id: layers.template?.id || null,
     ...(role === 'lead' ? { style_version: settings.style_version } : {}),
   };
+  session.local_run_id ||= thread.local_run_id;
   if (input.post_verify) session.post_verify_card = input.post_verify;
   if (input.round !== undefined && session.round === undefined) session.round = input.round;
   if (title) session.title = title;
@@ -729,7 +734,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   thread.queues ||= {};
   thread.queues[target.name] = target.queue;
   thread.sent ||= [];
-  if (next.source !== 'consultation') thread.sent.push({ to: target.name, text: submitted, source: next.source, at: new Date().toISOString() });
+  if (next.source !== 'consultation') thread.sent.push({ to: target.name, text: submitted, source: next.source, at: new Date().toISOString(), ...(next.private_secret_notice ? { private_secret_notice: true } : {}) });
   const trimmed = thread.sent.splice(0, Math.max(0, thread.sent.length - 500));
   await hub.appendSent(thread, trimmed);
   await hub.save(thread);

@@ -242,6 +242,15 @@ class MachineClient {
   }
 
   // Unlike the ordinary boolean check, consultation authentication must bind the
+  async privateSecret(machineName, body, timeout = 5000) {
+    const limit = this.privateSecretTimeout || timeout;
+    const result = await this.passThrough(machineName, '/v1/private-secret', 'POST', body, limit);
+    if (result.status !== 200 || !result.body || typeof result.body !== 'object') {
+      return { ok: false, error: result.body?.error || `machine returned HTTP ${result.status}` };
+    }
+    return result.body;
+  }
+
   // caller to exactly one canonical registered machine.
   async authenticatedMachine(request) {
     const supplied = request.headers['x-wheelchair-machine-secret'];
