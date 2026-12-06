@@ -122,7 +122,7 @@ flowchart TD
 | T3 | Build Agents tabs, layout and terminal interactions (tricky) | agents.html, agents.js, views.css, shared nav.js cleanup, app-views.spec.js, app-packages.spec.js, firefox-specs.js | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-3 | Targeted Agents and packages browser specs | done |
 | T4 | Update guide and remap affected source references (tricky) | docs/guide/ | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-4 | Source anchor and diff audit | done |
 | T5 | Finish focused Agents browser assertions (tricky) | app-views.spec.js | Light / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-5 | Agents sidebar cases in both browsers | done |
-| T6 | Keep the dock toolbar reachable in short desktop windows (tricky) | Agents terminal in agents.js and views.css, terminal case in app-views.spec.js, affected guide source citations | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-6 | Agents terminal and sidebar regressions in both engines | in_progress |
+| T6 | Keep the dock toolbar reachable in short desktop windows (tricky) | Agents terminal in agents.js and views.css, terminal case in app-views.spec.js, affected guide source citations | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-6 | Agents terminal and sidebar regressions in both engines | done |
 
 ## Log
 
@@ -151,3 +151,6 @@ flowchart TD
 - 2026-12-05 — Choice: T5, viewport test: wait for the actual worker node after narrow load before counting requests.
 - 2026-12-05 — Corrected the two new guide citations to end at the final shared helper boundary.
 - 2026-12-05 — Verification attempt 1 found a short desktop dock gap at 1280×220 on `c1b867c6d`. Name guard and the completed six-spec browser run passed. See REMEDIATION-1.md.
+- 2026-12-05 — T6 accepted (band: self). The new 220px terminal case failed in both engines with the previous rules. Independently reran the two targeted terminal cases and all 14 Agents sidebar cases after the fix.
+- 2026-12-05 — Choice: T6, dock geometry: keep the 105px Threads tab offset in ordinary windows and give the terminal toolbar priority within the available space in short windows.
+- 2026-12-05 — Choice: T6, dock drag: read the same computed height limit that CSS applies to restored heights.
