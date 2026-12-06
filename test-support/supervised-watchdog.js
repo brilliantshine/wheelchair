@@ -185,69 +185,78 @@ async function main() {
   childEnv.WHEELCHAIR_SUPERVISED_LAUNCH_ID = launchId;
   childEnv.NODE_OPTIONS = buildNodeOptions(childEnv.NODE_OPTIONS, preloadPath);
 
-  async function cleanupOwnedWork(sendTermFirst = true) {
-    const targets = [];
-    if (activeScriptRecord) targets.push(activeScriptRecord);
-    if (commandRecord) targets.push(commandRecord);
+  function isTargetStopped(t) {
+    if (!t || !Number.isInteger(t.pid)) return true;
+    return t.group ? ownership.isGroupStopped(t.pgid || t.pid) : ownership.isStopped(t.pid);
+  }
 
-    const nestedWatchdogs = registry.listNestedWatchdogs(registryDir);
-    const watchdogTargets = nestedWatchdogs.map(w => ({
-      pid: w.watchdogPid,
-      pgid: w.pgid || w.watchdogPid,
-      start: w.watchdogStart,
-      group: true,
-      registryDir: w.registryDir,
-    }));
+  function collectOwnershipTree(rootRegDir, visited = new Set(), out = new Map()) {
+    if (!rootRegDir) return out;
+    const resolved = path.resolve(rootRegDir);
+    if (visited.has(resolved)) return out;
+    visited.add(resolved);
 
-    const groupTargets = registry.listRegisteredGroups(registryDir);
+    const addTarget = t => {
+      if (!t || !Number.isInteger(t.pid) || t.pid <= 0) return;
+      const key = `${t.group ? 'g' : 'p'}:${t.pgid || t.pid}:${t.start || ''}`;
+      if (!out.has(key)) out.set(key, t);
+    };
 
-    const anyLive =
-      targets.some(t => !ownership.isGroupStopped(t.pgid)) ||
-      watchdogTargets.some(w => !ownership.isGroupStopped(w.pgid)) ||
-      groupTargets.some(g => !ownership.isGroupStopped(g.pgid));
-
-    if (anyLive && sendTermFirst) {
-      for (const t of targets) ownership.signalVerified(t, 'SIGTERM');
-      for (const w of watchdogTargets) ownership.signalVerified(w, 'SIGTERM');
-      for (const g of groupTargets) ownership.signalVerified(g, 'SIGTERM');
-
-      const allWaitTargets = [...targets, ...watchdogTargets, ...groupTargets];
-      await ownership.waitStoppedAsync(allWaitTargets, graceMs);
+    const dirMeta = registry.readMeta(resolved);
+    if (dirMeta) {
+      if (dirMeta.activeScriptIdentity) addTarget(dirMeta.activeScriptIdentity);
+      if (dirMeta.commandIdentity) addTarget(dirMeta.commandIdentity);
     }
-
-    // Re-read registered groups & nested watchdogs in case any were added right before TERM
-    const remainingGroups = registry.listRegisteredGroups(registryDir);
-    const remainingWatchdogs = registry.listNestedWatchdogs(registryDir);
-
-    const forceTargets = [...targets];
-    for (const g of remainingGroups) forceTargets.push(g);
-    for (const w of remainingWatchdogs) {
-      const wTarget = {
+    for (const g of registry.listRegisteredGroups(resolved)) {
+      addTarget(g);
+    }
+    for (const w of registry.listNestedWatchdogs(resolved)) {
+      addTarget({
         pid: w.watchdogPid,
         pgid: w.pgid || w.watchdogPid,
         start: w.watchdogStart,
         group: true,
-      };
-      forceTargets.push(wTarget);
+        registryDir: w.registryDir,
+      });
       if (w.registryDir) {
-        const innerMeta = registry.readMeta(w.registryDir);
-        if (innerMeta && innerMeta.commandIdentity) {
-          forceTargets.push(innerMeta.commandIdentity);
-        }
-        for (const ig of registry.listRegisteredGroups(w.registryDir)) {
-          forceTargets.push(ig);
-        }
+        collectOwnershipTree(w.registryDir, visited, out);
       }
     }
+    return out;
+  }
 
-    for (const t of forceTargets) {
-      if (!ownership.isGroupStopped(t.pgid || t.pid)) {
+  async function cleanupOwnedWork(sendTermFirst = true) {
+    const preTermMap = new Map();
+    const addLocal = t => {
+      if (!t || !Number.isInteger(t.pid) || t.pid <= 0) return;
+      const key = `${t.group ? 'g' : 'p'}:${t.pgid || t.pid}:${t.start || ''}`;
+      if (!preTermMap.has(key)) preTermMap.set(key, t);
+    };
+    if (activeScriptRecord) addLocal(activeScriptRecord);
+    if (commandRecord) addLocal(commandRecord);
+    collectOwnershipTree(registryDir, new Set(), preTermMap);
+
+    const preTermTargets = [...preTermMap.values()];
+    const anyLive = preTermTargets.some(t => !isTargetStopped(t));
+
+    if (anyLive && sendTermFirst) {
+      for (const t of preTermTargets) ownership.signalVerified(t, 'SIGTERM');
+      await ownership.waitStoppedAsync(preTermTargets, graceMs);
+    }
+
+    // Reconcile after grace with pre-TERM snapshot so records are not lost if an inner watchdog died
+    const mergedMap = new Map(preTermMap);
+    collectOwnershipTree(registryDir, new Set(), mergedMap);
+    const mergedTargets = [...mergedMap.values()];
+
+    for (const t of mergedTargets) {
+      if (!isTargetStopped(t)) {
         ownership.signalVerified(t, 'SIGKILL');
       }
     }
 
-    const stopped = await ownership.waitStoppedAsync(forceTargets, killWaitMs);
-    return stopped;
+    await ownership.waitStoppedAsync(mergedTargets, killWaitMs);
+    return mergedTargets.every(t => isTargetStopped(t));
   }
 
   function formatBrowserEntry(entry) {
@@ -395,8 +404,12 @@ async function main() {
   if (setupPath) {
     const setupRes = await runBoundedScript(setupPath, childEnv, commandCwd, childStdio, DEFAULT_SCRIPT_TIMEOUT_MS, launchId, rec => {
       activeScriptRecord = rec;
+      meta.activeScriptIdentity = rec || null;
+      registry.writeMeta(registryDir, meta);
     });
     activeScriptRecord = null;
+    meta.activeScriptIdentity = null;
+    registry.writeMeta(registryDir, meta);
     if (setupRes.error || setupRes.timedOut || setupRes.code !== 0) {
       if (setupRes.error) {
         safeWrite(process.stderr, `supervised-run: setup script error: ${setupRes.error.message}\n`);

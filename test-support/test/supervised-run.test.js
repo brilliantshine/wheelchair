@@ -605,3 +605,90 @@ test('timeout reports active browser project/spec from registry and list reporte
   assert.match(listRes.stdout, /\[chromium\] › test\/draw\.spec\.js:15:3/);
   assert.match(listRes.stderr, /active browser project\/spec: \[chromium\] test\/draw\.spec\.js:15:3/);
 });
+
+test('multi-level nested fixture watchdogs are force-cleaned and retain lock until entire owned tree exits', async () => {
+  const root = sandbox();
+  const lockFile = path.join(root, 'tree.lock');
+  fs.writeFileSync(lockFile, '');
+  const innerPayloadPidFile = path.join(root, 'inner-payload.pid');
+  const readyFile = path.join(root, 'tree-ready');
+  const outerCallerScript = path.join(root, 'outer-holder.sh');
+
+  const unrelated = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000);'], {
+    detached: true,
+    stdio: 'ignore',
+  });
+
+  try {
+    const innerScript = path.join(root, 'inner-payload.js');
+    const middleScript = path.join(root, 'middle-runner.js');
+    const outerScript = path.join(root, 'outer-runner.js');
+
+    fs.writeFileSync(innerScript, `
+      const fs = require('node:fs');
+      const { spawn } = require('node:child_process');
+      const p = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);'], { detached: true, stdio: 'ignore' });
+      fs.writeFileSync(${JSON.stringify(innerPayloadPidFile)}, String(p.pid));
+      fs.writeFileSync(${JSON.stringify(readyFile)}, '1');
+      setInterval(() => {}, 1000);
+    `);
+
+    fs.writeFileSync(middleScript, `
+      const { spawn } = require('node:child_process');
+      spawn(process.execPath, [
+        ${JSON.stringify(supervisedRunPath)},
+        '--timeout-ms', '30000',
+        '--grace-ms', '250',
+        '--label', 'inner-tree',
+        '--',
+        process.execPath, ${JSON.stringify(innerScript)},
+      ], { stdio: 'ignore' });
+      setInterval(() => {}, 1000);
+    `);
+
+    fs.writeFileSync(outerScript, `
+      const { spawn } = require('node:child_process');
+      spawn(process.execPath, [
+        ${JSON.stringify(supervisedRunPath)},
+        '--timeout-ms', '30000',
+        '--grace-ms', '250',
+        '--label', 'middle-tree',
+        '--',
+        process.execPath, ${JSON.stringify(middleScript)},
+      ], { stdio: 'ignore' });
+      setInterval(() => {}, 1000);
+    `);
+
+    fs.writeFileSync(outerCallerScript, `#!/usr/bin/env bash
+exec 9>>${JSON.stringify(lockFile)}
+flock -n 9 || exit 99
+exec node ${JSON.stringify(supervisedRunPath)} --timeout-ms 30000 --grace-ms 250 --lock-fd 9 --label outer-tree -- ${JSON.stringify(process.execPath)} ${JSON.stringify(outerScript)}
+`);
+
+    const outer = spawn('bash', [outerCallerScript], {
+      env: cleanEnv(root),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    await waitFile(readyFile, 8000);
+    const innerPayloadPid = Number(fs.readFileSync(innerPayloadPidFile, 'utf8').trim());
+    assert.ok(innerPayloadPid > 0);
+    assert.equal(ownership.isStopped(innerPayloadPid), false);
+
+    // SIGKILL the outer caller (which exec'd supervised-run.js holding flock on fd 9 via watchdog)
+    outer.kill('SIGKILL');
+    await waitExited(outer, 5000);
+
+    // Wait for flock to become available, then verify the inner TERM-resistant payload is ALREADY gone
+    const waiter = spawnSync('bash', ['-c', `exec 9>>${JSON.stringify(lockFile)}; flock 9`], {
+      timeout: 8000,
+      encoding: 'utf8',
+    });
+    assert.equal(waiter.status, 0, 'lock must eventually be released after tree cleanup');
+    assert.equal(ownership.isStopped(innerPayloadPid), true, 'deep nested detached payload must be stopped before lock release');
+    assert.equal(ownership.isStopped(unrelated.pid), false, 'unrelated process must survive');
+  } finally {
+    try { process.kill(-unrelated.pid, 'SIGKILL'); } catch {}
+    await waitExited(unrelated, 3000).catch(() => {});
+  }
+});
