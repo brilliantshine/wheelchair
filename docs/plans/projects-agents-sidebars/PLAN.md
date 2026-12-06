@@ -61,6 +61,7 @@ None.
 
 ### Round 1 — 2026-12-05
 
+**Lanes:** Intent (Gemini / gemini-4-neon) and mechanics (GPT / gpt-6.2-sol). Cross-family review.
 **Changed since Round 0:** n/a (first round — whole Spec in scope)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
