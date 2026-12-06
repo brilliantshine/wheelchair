@@ -118,6 +118,15 @@ created: 2026-12-05
 | Mechanics | major | Hook processing sequence can mark a newer Send Now turn finished. `machine/service.js:1595–1605,1740–1747,2180–2201` | Upheld | Persist a submission boundary and match actual rollout turn positions. |
 | Mechanics | major | Unset effort on a default pin can inherit a different setting after a switch. `connectors/codex/manifest.js:121–123`, `viewer/app/sessions.js:489–491` | Upheld | Capture the assigned model's effective effort from the pre-downgrade conversation when an override is absent. |
 
+### Round 5 — 2026-12-05
+
+**Lanes:** awaiting placement.
+
+**Changed since the last round:** Account probe bucket and permission rules, durable Codex submission boundaries, and the original model's effective effort with a default pin. Check the complete Spec for coherence.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
