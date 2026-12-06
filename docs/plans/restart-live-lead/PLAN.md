@@ -562,7 +562,7 @@ created: 2026-12-06
 
 ### Round 39 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 38:** Check permissions atomically with replacement adoption and exercise deterministic settings contention at dispatch and adoption.
 
