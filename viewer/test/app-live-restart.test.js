@@ -1552,7 +1552,8 @@ test('R5: before-dispatch cancellation holds queue when current lead changed or 
   assert.equal(afterA._live_restart.state, 'failed');
   assert.equal(machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit'), false);
   const obsLead = afterA.sessions.find((s) => s.name === 'wc-t1-lead');
-  assert.equal(obsLead.restart_hold, true);
+  assert.equal(obsLead.restart_hold, undefined);
+  assert.equal(obsLead.retain_queue, true);
   assert.equal(obsLead.queue.length, 1);
 
   // Case B: admission permanently lost (project disconnected) -> no submit, hold kept
@@ -1586,7 +1587,8 @@ test('R5: before-dispatch cancellation holds queue when current lead changed or 
   const afterB = await hub.thread('t-r5b');
   assert.equal(afterB._live_restart.state, 'failed');
   assert.equal(machine.calls.some((c) => c.route.endsWith('/submit') && c.body.text === 'hold on disconnect'), false);
-  assert.equal(afterB.sessions[0].restart_hold, true);
+  assert.equal(afterB.sessions[0].restart_hold, undefined);
+  assert.equal(afterB.sessions[0].retain_queue, true);
   assert.equal(afterB.sessions[0].queue.length, 1);
 
   // Case C: ordinary refusal with original lead still current and eligible -> resumes delivery
@@ -1622,4 +1624,409 @@ test('R5: before-dispatch cancellation holds queue when current lead changed or 
   assert.equal(afterC._live_restart.state, 'failed');
   assert.equal(afterC.sessions[0].restart_hold, undefined);
   assert.equal(machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit' && c.body.text === 'resume original lead'), true);
+});
+
+test('R8: before-dispatch cancellation clears restart_hold while retaining queue, preserves Take back, allows absence-based liveness and stopped-lead retry in order', async () => {
+  const { hub, machine } = await makeFixture();
+  const sessions = require('../app/sessions.js');
+  await seedLiveThread(hub, {
+    id: 't-r8',
+    sessions: [
+      {
+        name: 'wc-t1-lead',
+        role: 'lead',
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        launch_confirmed: true,
+        restart_hold: true,
+        created_at: '2026-01-01T00:00:01Z',
+        queue: [
+          { id: 'q-r8-1', text: 'first work', source: 'user', at: '2026-01-01T00:00:02Z' },
+          { id: 'q-r8-tb', text: 'take me back', source: 'user', at: '2026-01-01T00:00:02.500Z' },
+          { id: 'q-r8-2', text: 'second work', source: 'user', at: '2026-01-01T00:00:03Z' },
+        ],
+      },
+      {
+        name: 'wc-t1-lead-2',
+        role: 'lead',
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        launch_confirmed: true,
+        created_at: '2026-01-01T00:00:04Z',
+        queue: [
+          { id: 'q-r8-3', text: 'third work', source: 'user', at: '2026-01-01T00:00:05Z' },
+        ],
+      },
+    ],
+    queues: {
+      'wc-t1-lead': [
+        { id: 'q-r8-1', text: 'first work', source: 'user', at: '2026-01-01T00:00:02Z' },
+        { id: 'q-r8-tb', text: 'take me back', source: 'user', at: '2026-01-01T00:00:02.500Z' },
+        { id: 'q-r8-2', text: 'second work', source: 'user', at: '2026-01-01T00:00:03Z' },
+      ],
+      'wc-t1-lead-2': [
+        { id: 'q-r8-3', text: 'third work', source: 'user', at: '2026-01-01T00:00:05Z' },
+      ],
+    },
+    _live_restart: {
+      attempt_id: 'att-r8',
+      expected_lead: 'wc-t1-lead',
+      state: 'pending',
+      phase: 'stop_intent',
+      stop_dispatched: false,
+      created_at: new Date().toISOString(),
+    },
+  });
+  machine.sessions.set('wc-t1-lead', { name: 'wc-t1-lead', role: 'lead', thread_id: 't-r8', status: 'ready' });
+  machine.sessions.set('wc-t1-lead-2', { name: 'wc-t1-lead-2', role: 'lead', thread_id: 't-r8', status: 'ready' });
+
+  await liveRestart.reconcileThread(hub, 't-r8');
+  const settled = await hub.thread('t-r8');
+  assert.equal(settled._live_restart.state, 'failed');
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit'), false);
+
+  const obsLead = settled.sessions.find((s) => s.name === 'wc-t1-lead');
+  assert.equal(obsLead.live, true);
+  assert.equal(obsLead.restart_hold, undefined);
+  assert.equal(obsLead.retain_queue, true);
+  assert.equal(Object.hasOwn(sessions.publicSession(obsLead), 'retain_queue'), false);
+  assert.equal(liveRestart.isSendNowBlocked(settled, obsLead), true);
+
+  // Deliver to obsolete lead is blocked, Take back is preserved
+  assert.equal(await sessions.deliver(hub, await hub.thread('t-r8'), obsLead), false);
+  const takenBack = await sessions.takeBack(hub, await hub.thread('t-r8'), { id: 'q-r8-tb' });
+  assert.equal(takenBack.taken_back, true);
+  assert.equal(takenBack.text, 'take me back');
+
+  // While still running on machine, pollDead keeps both live
+  await sessions.pollDead(hub);
+  const stillLive = await hub.thread('t-r8');
+  assert.equal(stillLive.sessions.find((s) => s.name === 'wc-t1-lead').live, true);
+  assert.equal(stillLive.sessions.find((s) => s.name === 'wc-t1-lead-2').live, true);
+
+  // Both terminals disappear -> pollDead marks both ended, allowing ordinary stopped-lead retry
+  machine.sessions.clear();
+  await sessions.pollDead(hub);
+  const bothDead = await hub.thread('t-r8');
+  assert.equal(bothDead.sessions.find((s) => s.name === 'wc-t1-lead').live, false);
+  assert.equal(bothDead.sessions.find((s) => s.name === 'wc-t1-lead').status, 'ended');
+  assert.equal(bothDead.sessions.find((s) => s.name === 'wc-t1-lead-2').live, false);
+  assert.equal(bothDead.sessions.find((s) => s.name === 'wc-t1-lead-2').status, 'ended');
+
+  const retryRes = await api(hub, 'POST', '/threads/t-r8/restart');
+  assert.equal(retryRes.status, 201);
+  const restarted = await hub.thread('t-r8');
+  assert.equal(restarted.worktree, '/tmp/wt/t1');
+  const newLead = restarted.sessions.find((s) => s.name === retryRes.body.name);
+  assert.ok(newLead);
+  assert.deepEqual(
+    newLead.queue.filter((e) => e.source === 'user').map((e) => e.text),
+    ['first work', 'second work', 'third work'],
+  );
+
+  // Also verify retain_queue blocks Send now when the retained lead is the current live lead
+  await seedLiveThread(hub, {
+    id: 't-r8-sendnow',
+    sessions: [
+      {
+        name: 'wc-t1-lead',
+        role: 'lead',
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        launch_confirmed: true,
+        retain_queue: true,
+        created_at: '2026-01-01T00:00:01Z',
+        queue: [{ id: 'q-sn', text: 'retained work', source: 'user', at: '2026-01-01T00:00:02Z' }],
+      },
+    ],
+  });
+  const snThread = await hub.thread('t-r8-sendnow');
+  await assert.rejects(
+    () => sessions.sendNow(hub, snThread, '2026-01-01T00:00:02Z'),
+    (err) => err.status === 409,
+  );
+});
+
+test('R9: newer ended lead superseding original between acceptance and first dispatch prevents stop, launch, and outgoing delivery; dispatched stop still reconciles original', async () => {
+  const { hub, machine } = await makeFixture();
+
+  // Case A: newer ended lead supersedes original between acceptance (paused behind removal) and first dispatch
+  await seedLiveThread(hub, {
+    id: 't-r9a',
+    sessions: [
+      {
+        name: 'wc-t1-lead',
+        role: 'lead',
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        launch_confirmed: true,
+        created_at: '2026-01-01T00:00:01Z',
+        queue: [{ id: 'q-r9a', text: 'do not deliver', source: 'user', at: '2026-01-01T00:00:02Z' }],
+      },
+    ],
+  });
+  const key = settingsStore.projectKey('hub', '/tmp/proj');
+  let statusCalls = 0;
+  const origCall = hub.client.call;
+  hub.client.call = async (machineName, route, method, body) => {
+    const out = await origCall(machineName, route, method, body);
+    if (route === '/v1/status' && method === 'GET' && ++statusCalls === 1) {
+      hub.removingProjects.add(key);
+    }
+    return out;
+  };
+  const acceptRes = await api(hub, 'POST', '/threads/t-r9a/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r9a' });
+  hub.client.call = origCall;
+  assert.equal(acceptRes.status, 200);
+  assert.equal(acceptRes.body.state, 'pending');
+
+  // Insert a newer ended lead superseding wc-t1-lead, then clear removal pause
+  const midA = await hub.thread('t-r9a');
+  midA.sessions.push({
+    name: 'wc-t1-lead-2',
+    role: 'lead',
+    live: false,
+    status: 'ended',
+    created_at: '2026-01-01T00:00:03Z',
+    ended_at: '2026-01-01T00:00:04Z',
+    queue: [],
+  });
+  await hub.save(midA);
+  hub.removingProjects.delete(key);
+
+  await liveRestart.reconcilePending(hub);
+  const afterA = await hub.thread('t-r9a');
+  assert.equal(afterA._live_restart.state, 'failed');
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/restart') && c.body.action === 'stop' && c.body.thread_id === 't-r9a'), false);
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions' && c.method === 'POST' && c.body.thread_id === 't-r9a'), false);
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit'), false);
+  assert.equal(afterA.sessions[0].restart_hold, undefined);
+  assert.equal(afterA.sessions[0].retain_queue, true);
+
+  // Case B: already dispatched exact stop still reconciles original, then refuses launch due to newer ended lead
+  await seedLiveThread(hub, {
+    id: 't-r9b',
+    sessions: [
+      {
+        name: 'wc-t1-lead',
+        role: 'lead',
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        launch_confirmed: true,
+        restart_hold: true,
+        created_at: '2026-01-01T00:00:01Z',
+        queue: [],
+      },
+      {
+        name: 'wc-t1-lead-2',
+        role: 'lead',
+        live: false,
+        status: 'ended',
+        created_at: '2026-01-01T00:00:03Z',
+        ended_at: '2026-01-01T00:00:04Z',
+        queue: [],
+      },
+    ],
+    _live_restart: {
+      attempt_id: 'att-r9b',
+      expected_lead: 'wc-t1-lead',
+      state: 'pending',
+      phase: 'stop_pending',
+      stop_dispatched: true,
+      created_at: new Date().toISOString(),
+    },
+  });
+  await liveRestart.reconcileThread(hub, 't-r9b');
+  const afterB = await hub.thread('t-r9b');
+  assert.equal(afterB._live_restart.state, 'failed');
+  assert.equal(
+    machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/restart' && c.body.action === 'stop' && c.body.thread_id === 't-r9b'),
+    true,
+  );
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions' && c.method === 'POST' && c.body.thread_id === 't-r9b'), false);
+
+  // Case C: during accepted launch phase, reserved replacement is safe, but a different later ended lead prevents launch
+  await seedLiveThread(hub, {
+    id: 't-r9c',
+    sessions: [
+      {
+        name: 'wc-t1-lead',
+        role: 'lead',
+        live: false,
+        status: 'stopped',
+        created_at: '2026-01-01T00:00:01Z',
+        queue: [],
+      },
+      {
+        name: 'wc-t1-lead-2',
+        role: 'lead',
+        live: true,
+        status: 'waiting',
+        restart_attempt: 'att-r9c',
+        restart_hold: true,
+        created_at: '2026-01-01T00:00:02Z',
+        queue: [],
+      },
+      {
+        name: 'wc-t1-lead-3',
+        role: 'lead',
+        live: false,
+        status: 'ended',
+        created_at: '2026-01-01T00:00:03Z',
+        ended_at: '2026-01-01T00:00:04Z',
+        queue: [],
+      },
+    ],
+    _live_restart: {
+      attempt_id: 'att-r9c',
+      expected_lead: 'wc-t1-lead',
+      replacement_name: 'wc-t1-lead-2',
+      state: 'pending',
+      phase: 'waiting_slot',
+      stop_dispatched: true,
+      created_at: new Date().toISOString(),
+    },
+  });
+  await liveRestart.reconcileThread(hub, 't-r9c');
+  const afterC = await hub.thread('t-r9c');
+  assert.equal(afterC._live_restart.state, 'failed');
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions' && c.method === 'POST' && c.body.thread_id === 't-r9c'), false);
+});
+
+test('R10: retry of previously recorded stop keeps reconciliation pending and queue held on 401 and 409 then continues same attempt; direct first-dispatch 401 and 409 settle', async () => {
+  const { hub, machine } = await makeFixture();
+
+  // Case A: response loss followed by 401 and 409 identity refusal, then restored confirmation
+  await seedLiveThread(hub, {
+    id: 't-r10a',
+    sessions: [
+      {
+        name: 'wc-t1-lead',
+        role: 'lead',
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        launch_confirmed: true,
+        created_at: '2026-01-01T00:00:01Z',
+        queue: [{ id: 'q-r10a', text: 'deliver to replacement', source: 'user', at: '2026-01-01T00:00:02Z' }],
+      },
+    ],
+  });
+  machine.sessions.set('wc-t1-lead', { name: 'wc-t1-lead', role: 'lead', thread_id: 't-r10a', status: 'ready' });
+  let stopCall = 0;
+  machine.stopHandler = (name) => {
+    stopCall += 1;
+    if (stopCall === 1) throw Object.assign(new Error('gateway timeout'), { status: 504 });
+    if (stopCall === 2) throw Object.assign(new Error('unauthorized'), { status: 401 });
+    if (stopCall === 3) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+    machine.sessions.delete(name);
+    return { state: 'stopped' };
+  };
+
+  const firstRes = await api(hub, 'POST', '/threads/t-r10a/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r10a' });
+  assert.equal(firstRes.status, 200);
+  assert.equal(firstRes.body.state, 'pending');
+  const after1 = await hub.thread('t-r10a');
+  assert.equal(after1._live_restart.phase, 'stop_pending');
+  assert.equal(after1._live_restart.stop_dispatched, true);
+  assert.equal(after1.sessions[0].restart_hold, true);
+
+  // Retry receives 401 -> must stay pending, no launch, no release/submit
+  await liveRestart.reconcileThread(hub, 't-r10a');
+  const after2 = await hub.thread('t-r10a');
+  assert.equal(after2._live_restart.state, 'pending');
+  assert.equal(after2._live_restart.phase, 'stop_pending');
+  assert.equal(after2.sessions[0].restart_hold, true);
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions' && c.method === 'POST' && c.body.thread_id === 't-r10a'), false);
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit'), false);
+
+  // Retry receives 409 identity refusal -> must also stay pending, no launch, no release/submit
+  await liveRestart.reconcileThread(hub, 't-r10a');
+  const after3 = await hub.thread('t-r10a');
+  assert.equal(after3._live_restart.state, 'pending');
+  assert.equal(after3._live_restart.phase, 'stop_pending');
+  assert.equal(after3.sessions[0].restart_hold, true);
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions' && c.method === 'POST' && c.body.thread_id === 't-r10a'), false);
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit'), false);
+
+  // Restored exact stopped confirmation -> same attempt continues and succeeds
+  await liveRestart.reconcileThread(hub, 't-r10a');
+  const after4 = await hub.thread('t-r10a');
+  assert.equal(after4._live_restart.state, 'succeeded');
+  assert.equal(after4._live_restart.attempt_id, 'att-r10a');
+  const rep4 = after4.sessions.find((s) => s.name === after4._live_restart.replacement);
+  assert.ok(rep4);
+  assert.equal(rep4.queue.some((e) => e.text === 'deliver to replacement'), true);
+  assert.equal(after4.sessions.find((s) => s.name === 'wc-t1-lead').queue.length, 0);
+
+  // Case B: direct first dispatch 401 (no earlier unanswered request) settles and resumes eligible original
+  await seedLiveThread(hub, {
+    id: 't-r10b',
+    sessions: [
+      {
+        name: 'wc-t1-lead',
+        role: 'lead',
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        launch_confirmed: true,
+        created_at: '2026-01-01T00:00:01Z',
+        queue: [{ id: 'q-r10b', text: 'resume after direct 401', source: 'user', at: '2026-01-01T00:00:02Z' }],
+      },
+    ],
+  });
+  machine.stopHandler = () => {
+    throw Object.assign(new Error('unauthorized'), { status: 401 });
+  };
+  const directRes = await api(hub, 'POST', '/threads/t-r10b/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r10b' });
+  assert.equal(directRes.status, 200);
+  assert.equal(directRes.body.state, 'failed');
+  const afterB = await hub.thread('t-r10b');
+  assert.equal(afterB.sessions[0].restart_hold, undefined);
+  assert.equal(
+    machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit' && c.body.text === 'resume after direct 401'),
+    true,
+  );
+
+  // Case C: direct first dispatch 409 explicit refusal (no earlier unanswered request) settles and resumes eligible original
+  await seedLiveThread(hub, {
+    id: 't-r10c',
+    sessions: [
+      {
+        name: 'wc-t1-lead',
+        role: 'lead',
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        launch_confirmed: true,
+        created_at: '2026-01-01T00:00:01Z',
+        queue: [{ id: 'q-r10c', text: 'resume after direct 409', source: 'user', at: '2026-01-01T00:00:02Z' }],
+      },
+    ],
+  });
+  machine.stopHandler = () => {
+    throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+  };
+  const direct409Res = await api(hub, 'POST', '/threads/t-r10c/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r10c' });
+  assert.equal(direct409Res.status, 200);
+  assert.equal(direct409Res.body.state, 'failed');
+  const afterC = await hub.thread('t-r10c');
+  assert.equal(afterC.sessions[0].restart_hold, undefined);
+  assert.equal(
+    machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit' && c.body.text === 'resume after direct 409'),
+    true,
+  );
 });
