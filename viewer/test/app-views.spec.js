@@ -1549,6 +1549,7 @@ test.describe('Agents sidebar collapse', () => {
     // Also test loading at 899px and crossing to 900px before any new poll.
     await page.setViewportSize({ width: 899, height: 800 });
     await openPage(page, context, '/app/agents?lead=lead-a');
+    await expect(page.locator('.agents-tree')).toBeVisible();
     await expect(page.locator('.agents-toolbar')).toBeHidden();
     const pollsAtNarrowLoad = agentPolls;
     await page.setViewportSize({ width: 900, height: 800 });
