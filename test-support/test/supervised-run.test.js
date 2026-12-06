@@ -546,6 +546,20 @@ test('normal exit preserves trailing stdout and stderr', () => {
   assert.ok(res.stderr.includes('err-199\n'), 'trailing stderr must not be truncated');
 });
 
+test('supervised command receives WHEELCHAIR_SUPERVISED_LABEL', () => {
+  const root = sandbox();
+  const res = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '10000',
+    '--label', 'suite-label-check',
+    '--',
+    process.execPath, '-e', 'console.log(process.env.WHEELCHAIR_SUPERVISED_LABEL);',
+  ], { env: cleanEnv(root), encoding: 'utf8' });
+
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout.trim(), 'suite-label-check');
+});
+
 test('timeout during startup via bash run.sh wrapper reports startup stall', () => {
   const root = sandbox();
   const wrapper = path.join(root, 'run.sh');

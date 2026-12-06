@@ -182,6 +182,7 @@ async function main() {
   delete childEnv[registry.WATCHDOG_ROLE_ENV];
   childEnv[registry.REGISTRY_ENV] = registryDir;
   childEnv[registry.TEST_RUN_DIR_ENV] = stateDir;
+  childEnv.WHEELCHAIR_SUPERVISED_LABEL = label;
   childEnv.WHEELCHAIR_SUPERVISED_LAUNCH_ID = launchId;
   childEnv.NODE_OPTIONS = buildNodeOptions(childEnv.NODE_OPTIONS, preloadPath);
 
