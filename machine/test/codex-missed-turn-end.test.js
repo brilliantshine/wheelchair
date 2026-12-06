@@ -532,3 +532,106 @@ test('(19) empty Enter classifies noop while busy with empty composer, not with 
     assert.deepEqual(rec.body, { completion: null });
   } finally { await e.close(); }
 });
+
+test('(20) concurrent first enrollments share one persisted HMAC key across restart', async () => {
+  const e = await setup();
+  try {
+    const transcript2 = path.join(e.root, 'rollout-2026-12-06T00-00-00-thread-2.jsonl');
+    fs.writeFileSync(transcript2, rowStarted('t0') + rowUser('t0', '[wc:role] Role: lead') + rowComplete('t0'));
+    e.service.sessions['wc-t2-lead'] = {
+      name: 'wc-t2-lead',
+      role: 'lead',
+      cli: 'codex',
+      status: 'ready',
+      thread_id: 't2',
+      token: 'agent-tok-2',
+      codex_thread_id: 'thread-2',
+      source_transcript: transcript2,
+      created_at: new Date().toISOString(),
+    };
+    await e.service.persistSessions();
+
+    const [sub1, sub2] = await Promise.all([
+      e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'msg one', submit_id: 's20-1' }),
+      e.postHub('/v1/managed-turns/wc-t2-lead/submit', { text: 'msg two', submit_id: 's20-2' }),
+    ]);
+    assert.equal(sub1.status, 200);
+    assert.equal(sub2.status, 200);
+
+    fs.appendFileSync(e.transcript, rowStarted('t1') + rowUser('t1', 'msg one') + rowComplete('t1'));
+    fs.appendFileSync(transcript2, rowStarted('t2a') + rowUser('t2a', 'msg two') + rowComplete('t2a'));
+    await e.close();
+
+    // Restart service from same stateDir and verify BOTH sessions recover with the single persisted key
+    const restarted = new MachineService({ stateDir: e.root, idleTurnGraceMs: 0 });
+    restarted.config.secret_file = e.secretFile;
+    restarted.sessions = JSON.parse(fs.readFileSync(path.join(e.root, 'sessions.json'), 'utf8'));
+    restarted.pane = () => IDLE_PANE;
+    const server2 = http.createServer((req, res) => restarted.handle(req, res));
+    await new Promise(resolve => server2.listen(0, '127.0.0.1', resolve));
+    try {
+      const base2 = `http://127.0.0.1:${server2.address().port}`;
+      const [r1, r2] = await Promise.all([
+        fetch(`${base2}/v1/managed-turns/wc-t1-lead/recover`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': 'test-secret' },
+          body: JSON.stringify({ generation: sub1.body.generation }),
+        }).then(r => r.json()),
+        fetch(`${base2}/v1/managed-turns/wc-t2-lead/recover`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': 'test-secret' },
+          body: JSON.stringify({ generation: sub2.body.generation }),
+        }).then(r => r.json()),
+      ]);
+      assert.equal(r1.completion?.generation, sub1.body.generation);
+      assert.equal(r2.completion?.generation, sub2.body.generation);
+    } finally {
+      await new Promise(resolve => server2.close(resolve));
+    }
+  } catch (err) {
+    await e.close().catch(() => {});
+    throw err;
+  }
+});
+
+test('(21) pre-submit guard survives temporary read obstacle and refuses without next enrollment', async () => {
+  const e = await setup();
+  const origOpenSync = fs.openSync;
+  try {
+    const sub1 = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'first', submit_id: 's21-1' });
+    fs.appendFileSync(e.transcript, rowStarted('t1') + rowUser('t1', 'first') + rowComplete('t1'));
+    const rec1 = await e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: sub1.body.generation });
+    const { generation, delivery_id } = rec1.body.completion;
+
+    // 1. Temporary read failure during precheck -> 409 temporarily blocked, guard preserved, no paste
+    const callsBefore = e.calls.length;
+    fs.openSync = function(file, ...args) {
+      if (file === e.transcript) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return origOpenSync.call(this, file, ...args);
+    };
+    const rBlocked = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'second', submit_id: 's21-2', guard: { generation, delivery_id } });
+    assert.equal(rBlocked.status, 409);
+    assert.equal(rBlocked.body.error, 'managed turn guard temporarily blocked');
+    assert.equal(e.calls.length, callsBefore);
+
+    // 2. Precheck passes, but baseline read fails -> still 409 temporarily blocked (must not proceed without next enrollment)
+    let opens = 0;
+    fs.openSync = function(file, ...args) {
+      if (file === e.transcript && ++opens === 2) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return origOpenSync.call(this, file, ...args);
+    };
+    const rBaselineBlocked = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'second', submit_id: 's21-2', guard: { generation, delivery_id } });
+    assert.equal(rBaselineBlocked.status, 409);
+    assert.equal(rBaselineBlocked.body.error, 'managed turn guard temporarily blocked');
+    assert.equal(e.calls.length, callsBefore);
+
+    // 3. Read obstacle clears -> retry with same guard succeeds and establishes next generation
+    fs.openSync = origOpenSync;
+    const rOk = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'second', submit_id: 's21-2', guard: { generation, delivery_id } });
+    assert.equal(rOk.status, 200);
+    assert.ok(typeof rOk.body.generation === 'string' && rOk.body.generation !== generation);
+  } finally {
+    fs.openSync = origOpenSync;
+    await e.close();
+  }
+});

@@ -352,6 +352,7 @@ class MachineService {
     this.acceptedSubmits = new Map(); this.compactionWatchers = new Map();
     this.sessionWrites = Promise.resolve();
     this.managedTurnKey = null;
+    this.managedTurnKeyPromise = null;
     this.toolRuns = new Map();
     this.projectToolsBoot = crypto.randomUUID();
     this.projectToolsState = new Map();
@@ -695,20 +696,28 @@ class MachineService {
   }
   async getManagedTurnKey() {
     if (this.managedTurnKey) return this.managedTurnKey;
-    if (!this.stateDir) {
-      this.managedTurnKey = crypto.randomBytes(32).toString('hex');
-      return this.managedTurnKey;
-    }
-    const keyPath = path.join(this.stateDir, 'managed-turn.key');
+    if (this.managedTurnKeyPromise) return this.managedTurnKeyPromise;
+    this.managedTurnKeyPromise = (async () => {
+      if (!this.stateDir) {
+        this.managedTurnKey = crypto.randomBytes(32).toString('hex');
+        return this.managedTurnKey;
+      }
+      const keyPath = path.join(this.stateDir, 'managed-turn.key');
+      try {
+        const existing = (await fsp.readFile(keyPath, 'utf8')).trim();
+        if (existing) { this.managedTurnKey = existing; return existing; }
+      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      const created = crypto.randomBytes(32).toString('hex');
+      await mkdir(this.stateDir);
+      await atomicWrite(keyPath, `${created}\n`, 0o600);
+      this.managedTurnKey = created;
+      return created;
+    })();
     try {
-      const existing = (await fsp.readFile(keyPath, 'utf8')).trim();
-      if (existing) { this.managedTurnKey = existing; return existing; }
-    } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    const created = crypto.randomBytes(32).toString('hex');
-    await mkdir(this.stateDir);
-    await atomicWrite(keyPath, `${created}\n`, 0o600);
-    this.managedTurnKey = created;
-    return created;
+      return await this.managedTurnKeyPromise;
+    } finally {
+      this.managedTurnKeyPromise = null;
+    }
   }
   async persistSessions() {
     const data = `${JSON.stringify(this.sessions, (key, value) => key === 'transcript_unsaved' ? undefined : value)}\n`;

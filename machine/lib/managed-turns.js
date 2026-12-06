@@ -145,6 +145,10 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
       const pane = safePane(service, name);
       const baseline = pane !== null ? adapter.managedTurnBaseline(session, pane, input.text, key) : null;
       if (!baseline) {
+        if (input.guard) {
+          logManagedDiag(service, 'guard_blocked', session, { generation: input.guard.generation, reason: 'baseline_unavailable' });
+          throw Object.assign(new Error('managed turn guard temporarily blocked'), { status: 409 });
+        }
         if (invalidateManagedTurn(session, 'missing_baseline')) await service.persistSessions();
         return { generation: null };
       }
