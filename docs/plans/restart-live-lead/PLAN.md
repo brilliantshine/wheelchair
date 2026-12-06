@@ -708,6 +708,7 @@ flowchart TD
 | T5 | Document restart APIs and guide behavior | viewer/app/API.md and docs/guide/ | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-8 | protocol checks and source references | done |
 | T6 | tricky — Route same-thread cards and record designer feedback eligibility | viewer/app/cards.js, lead recipient helper and routing tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-4 | restart routing and lead messages | done |
 | T7 | Update role rules for results and designer continuity | protocol/app/cards.md and protocol/app/lead.md | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-5 | protocol rules | done |
+| T8 | tricky — Guard restart-specific terminal events and account switching | viewer/app/sessions.js and restart queue/lifecycle tests | Standard (hub selects) | | restart queue and lifecycle tests | pending |
 
 ## Log
 
@@ -733,3 +734,4 @@ flowchart TD
 - 2026-12-06 — Choice: T3, thread composer: Show the queue hold in the existing composer placeholder and queue count.
 - 2026-12-06 — T3 accepted (band: self): Re-ran both browser specs in both engines. 398 passed and 28 existing conditional cases skipped. Confirmed the worker commits and an independently green browser rerun.
 - 2026-12-06 — T4 acceptance found that the imported stopped-retry branch still concatenated queues and that the scoped context receipt could lose its replay guard when recent sequence evidence aged out. A fresh Standard/high attempt fixes both within the approved queue scope.
+- 2026-12-06 — T8 covers two integration paths found while checking T4: a normal first context receipt before a terminal event, and the existing limit handler while adoption is held. These checks stay within the approved Spec.
