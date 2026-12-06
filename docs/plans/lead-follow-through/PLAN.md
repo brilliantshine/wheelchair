@@ -71,6 +71,7 @@ Empty.
 | F23 | Continue reviewing the agreed plan. | Collin chose Keep going after the latest review pause. | user |
 | F24 | Apply saved-start and exact completion rules across entry points and fix cycles. | First launch, a failed turn, and an after-Done fix need the same restart handling as a planned build. | review-round-13 |
 | F25 | Keep saved cancellation and workflow outcomes authoritative in every restart path. | Later notifications or changed settings should not launch stopped work or repeat settled decisions. | review-round-14 |
+| F26 | Record switch intent, member push outcomes and the actual verification and terminal results at their source. | A restart or settings change should preserve the outcome the lead already observed or committed to report. | review-round-15 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -203,6 +204,12 @@ browser-local actions and technical retries as new inputs. A passive context can
    closes no obligation and arms no recovery. Once the original input is confirmed, either delivery
    order associates the continuation and its accepted end with the same work. Keep the privacy
    restriction even if acceptance remains uncertain.
+   Save the full switch intent alongside the limit and work bindings before scheduling switch
+   dispatch. Reconcile it after restart under the original switch ID, including while no
+   continuation submit exists. Distinguish pending switch, matched readiness, and definitive
+   failure using the existing machine outcome. On switch readiness and on limit expiry, check
+   the saved work and withdrawal before enqueueing a continuation, using a stable queue identity.
+   Retire a continuation solely for withdrawn work. Preserve unrelated eligible work.
 
 On restart, tracked decisions use their saved state rather than the recent-message replay
 heuristic. This includes Fix it now, even when its only terminal evidence is the recorded public
@@ -243,6 +250,12 @@ reply in the originating input or a trusted continuation. A later linked decisio
 Earlier updates cannot satisfy it. Keep the disposition provisional until its evidence is visible,
 and cancel a queued reminder on late settlement. One reply can settle several authorized receipts
 only when explicitly named and answered. Repeat submissions are idempotent.
+Before publishing a terminal reply that a tracked fix cannot proceed because the PR is closed,
+register the disposition with the exact reply digest and the observed closed-PR evidence using
+the authenticated path. Retain that observation with the disposition. This lets a restart match
+the already-published reply even if the PR later reopens. If registration is pending or refused,
+reconcile its outcome before presenting the terminal reply. Reopening alone cannot authorize
+replaying the original press.
 
 Persist wait links with their cards or session requests. Use trusted associations or validated explicit
 receipt IDs. An unlinked action keeps its existing behavior and cannot suspend unrelated tracked work.
@@ -346,9 +359,13 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   child delivery (results, asks, failure, death and quiet escalation) to the current lead without
   changing the original audit or launch identity.
 - **PR readiness.** Persist the successful child result and its queue entry atomically, keyed by
-  plan, child and event, with commits and verification level. The handoff remains due until the
-  governing cycle's
-  required evidence for its outcome exists. For an ordinary ready PR, require matching Done and
+  plan, child and event, with commits and verification level. The sub-lead records the actual
+  verification level when it starts the verification cycle and includes it in the authenticated
+  build result for the produced commits. Extend the shared result contract and validate it as
+  Full, Quick or Skip. The hub uses the recorded level, not an account or thread setting read
+  when the result arrives. Preserve the current summary-based interpretation for legacy build
+  results without the field. The handoff remains due until the governing cycle's required
+  evidence exists. For an ordinary ready PR, require matching Done and
   any required exact-head Check. Full still requires Check when no verifier could try steps on the
   current head. Only an exact-head post-verification Skip waives it. Quick and Skip have no steps
   obligation. Require a dependent follow-up stub only in Two-part mode with nonempty Deferred,
@@ -369,6 +386,10 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   push even if its response was lost or the setting changed. If the push did not land, retain
   its pending evidence and follow the existing repair and push rules. Derive remaining Done and
   Check requirements from the governing cycle, including multi-repo rules and exact-head Skip.
+  Reconcile and persist that outcome per changed member. Keep landed members and their evidence
+  while resolving unpushed members. If a remaining member still matches the authorized local commit
+  and remote preconditions, resume only that member's push. Follow existing recheck or question
+  rules where a member has diverged. PR readiness still requires the full intended set.
   A descendant remote PR head establishes that the repair landed when ancestry is confirmed for
   the relevant commits. Resume the existing open-head or merged-head change path where it
   authorizes the next step. The saved repair cycle still governs unless another repair produces
@@ -410,7 +431,8 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   session retirement can trigger normal turn-end recovery or claim completion. Keep export
   blocked when a possible running turn cannot be ruled out or confirmed ended. If the exact
   accepted generation ended at a limit, reconcile its existing switch or limit-clear continuation
-  under the saved submit links. Cancel undispatched continuation work belonging only to the withdrawn
+  under the saved switch identity and submit links. This includes a pending switch before the
+  continuation is queued. Cancel undispatched continuation work belonging only to the withdrawn
   input. For a continuation that may have dispatched, fence or wait for its matching terminal
   boundary or confirmed stop or absence. Clear the export hold when the original limit boundary
   was accepted and no linked continuation can still dispatch or run. A mixed continuation must
@@ -517,6 +539,9 @@ claim is absent and whose later restart uses the saved cycle instead of the new 
 Test Skip racing an unresolved verifier launch, export after withdrawal through account switch
 or limit clear, after-Done fix restart after push and before its new Done, and a settled closed-PR
 Fix it now whose PR later reopens.
+Test restart while a saved switch has no continuation submit, partial multi-repo push and resume,
+registration before the closed-PR terminal reply, and verification settings changing after a
+sub-lead starts verification but before its result reaches the hub.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -806,6 +831,10 @@ export, persist after-Done fix evidence before push, and treat settled presses a
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | major | A pending switch can block export before it has a continuation submit to reconcile. | upheld | Persist and reconcile the switch intent and validate withdrawal on both continuation producers. |
+| Mechanics | major | A partial multi-repo push can lose the remaining authorized work. | upheld | Reconcile and persist push outcomes per member and resume only still-authorized unpushed members. |
+| Mechanics | major | A closed-PR reply can be published before its terminal evidence is anchored. | upheld | Register exact outcome evidence before publishing the terminal reply and match it on restart. |
+| Mechanics | major | A settings change can change how the hub classifies a build result. | upheld | Record the actual cycle in the authenticated result and preserve the legacy summary path for untracked results. |
 
 ## Prior Work
 
