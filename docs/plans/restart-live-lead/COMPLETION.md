@@ -139,3 +139,20 @@ suite sudo-helper exit 0 seconds 9
 ```
 
 The full browser run had one Firefox failure in “keyboard visibility save restores focus only when focus is lost”. On the second Space press, `viewer/test/app-project-board.spec.js:396:77` expected the Backlog checkbox to become disabled and continued to see it enabled. In an isolated checkout at comparison commit `6fc1699d72b8e42e4828710f40ace998b33c0b93`, the same case failed at the same assertion with the same error twice in 64 repetitions. The comparison command was `nice -n 8 npm --prefix viewer run test:browser -- app-project-board.spec.js --project=firefox --grep 'keyboard visibility save restores focus only when focus is lost' --repeat-each=64 --workers=8`. The previous package-polling failure and the previous approval-card press failure both passed in the final full run.
+
+## Verification after merging main
+
+The merge reconciled the restart flow with managed Codex turns, protected account recovery, and private key entry. The first merge verifier passed the approved Node, machine, and browser suites and found that stopping the outgoing lead left its protected recovery card open. The repair reuses existing stopped-lead recovery cleanup for the confirmed identity, with a regression test covering the card and managed turn state. The follow-up verifier passed 73 viewer and two name-guard tests. The full run then passed all suites on the same commit.
+
+```text
+commit 06d3a9b58e3b3156c4f332e94e6f2c25dd2e9606
+suite viewer-browser exit 0 seconds 1021
+suite viewer-node exit 0 seconds 267
+suite machine exit 0 seconds 205
+suite test-support exit 0 seconds 57
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 23
+suite install exit 0 seconds 58
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 38
+```
