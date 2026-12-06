@@ -123,7 +123,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | R1 | Fix browser chat fixtures that assume upstream JSON | Viewer browser test fixtures | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-12 | Approved browser specs and changed fixtures | done |
 | R2 | Reuse validated empty transcript identity | Viewer chat transcript/cache and server tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-13 | Spec 3 Node suites | done |
 | R3 | Cite queue text and remap remaining guide anchors | Guide Source lines after R2 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-14 | Source check and name guard | done |
-| R4 | Require transcript proof after a failed machine check | Viewer chat and server tests | Standard · Gemini | — | Spec 3 Node suites | pending |
+| R4 | Require transcript proof after a failed machine check | Viewer chat and server tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-15 | Spec 3 Node suites | in_progress |
 | R5 | Restore Send now controls after an unchanged refresh | Thread page and browser tests | Standard · Gemini | — | Approved browser pair and Send now tests | pending |
 | R6 | Reconcile source references after R4 and R5 | Guide Source lines | Standard · Gemini | — | Source check and name guard | pending |
 
