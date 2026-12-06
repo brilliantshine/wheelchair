@@ -36,6 +36,7 @@ created: 2026-12-06
 | 18 | Keep durable Archive recovery for an account-waiting replacement. | Collin chose Keep going on the Archive recovery card. | user |
 | 19 | Split Archive during restart and partial-Archive recovery into a follow-up. | Collin chose Split it off. Keep a clear Archive wait during pending restart in this thread. | user |
 | 20 | Keep restart coordination with project removal and handoff. | Collin chose Keep going on the restart coordination card. | user |
+| 21 | Keep startup permission gating and recovery notices for waiting agents. | Collin chose Keep going on the startup safeguards card. | user |
 
 ## Spec
 
@@ -571,6 +572,15 @@ created: 2026-12-06
 | Mechanics | major | A provisional replacement can execute its connector startup prompt before permission-confirmed adoption. | upheld | Gate the first agent turn on durable adoption and exact-identity machine activation. |
 | Mechanics | major | A lead can receive a recovery notice and stop before forwarding. | upheld | Regenerate the notice for the next lead while the original question still lacks a forwarding record. |
 | Mechanics | minor | A discarded provisional replacement can leave startup and permission prompts open. | upheld | Clear prompts for every retired restart identity and ignore its late prompt events. |
+
+### Round 40 — 2026-12-06
+
+**Lanes:** Pending session placement.
+
+**Changed since Round 39:** Hold connector startup until adoption, regenerate unforwarded answer notices for a successor lead, and close prompts for retired replacements.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
 
 ## Prior Work
 
