@@ -926,6 +926,14 @@ Intent review reported no findings.
 | Mechanics | major | An addition can be applied before the destination opens, then replay as a refusal (`viewer/app/cards.js:343–355`). | upheld | Save source destination identity before append and reconcile the destination outcome first. |
 | Mechanics | minor | Targeted checks omit browser controls for pending messages (`viewer/test/app-send-now.spec.js:79–84`, `viewer/test/app-take-back.spec.js:209–216`). | upheld | Run those specs and cover detached withdrawal from the thread page. |
 
+### Round 27 — 2026-12-05
+
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
+**Changed since Round 26:** Bind existing limit continuations to interrupted work and count their
+pending producers for export. Use accepted workflow cards as entry evidence. Record the intent
+before sudo cancellation or an existing-stub addition, and test detached withdrawal in the browser.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
