@@ -89,7 +89,7 @@ created: 2026-12-05
 
 ### Round 3 — 2026-12-05
 
-**Lanes:** awaiting placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since the last round:** Per-turn evidence for offline hooks, ordinary quota provenance, machine restart reconciliation, dispatch eligibility, and visible failure handling. Check the complete Spec for coherence.
 
