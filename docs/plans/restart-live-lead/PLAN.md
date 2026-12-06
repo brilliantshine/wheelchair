@@ -22,6 +22,7 @@ created: 2026-12-06
 | 4 | Cover leads for work threads, including eligible package leads. | Assistant and project lead conversations have their own lifecycle and queue rules. | defaulted |
 | 5 | Use ordinary restart placement for the replacement. | Restart should respect the thread's provider and current account availability. | defaulted |
 | 6 | Keep the existing recovery rules for interrupted reviews and checks. | Those assignments can depend on a partial report the outgoing lead had already read. A fresh lead needs a complete set of results before approving a plan or posting a check. | review-round-2 |
+| 7 | Continue with automatic restart recovery in scope. | Collin chose Keep going on the restart recovery card. | user |
 
 ## Spec
 
@@ -106,6 +107,15 @@ created: 2026-12-06
 | Mechanics | major | A retained designer could miss feedback already consumed by the outgoing lead. | upheld | Apply existing unapplied-feedback recovery to the retained designer. |
 | Mechanics | minor | Retry could reorder messages across the old and failed replacement queues. | upheld | Merge the queues in enqueue order while retaining each queue's recorded order. |
 | Intent | minor | The separate deliberate restart intent has no consumer after a definitive failure. | upheld | Keep only an unresolved operation record for active recovery and settle it on definitive failure. |
+
+### Round 4 — 2026-12-06
+
+**Lanes:** Pending session placement.
+
+**Changed since Round 3:** One pending restart attempt with automatic reconciliation, exact machine launch and running evidence, ordered queue merging during recovery, and replay of pending designer feedback.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
 
 ## Prior Work
 
