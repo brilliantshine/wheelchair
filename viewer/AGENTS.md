@@ -53,6 +53,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/project-lead-actions.js` | Project lead action authorization, project-scoped reads and writes. |
 | `app/assistant-actions.js` | Personal assistant action authorization, reads and writes. |
 | `app/chat.js`, `threads.js`, `views.js` | Transcript assembly, thread lifecycle, and view data. |
+| `app/live-restart.js` | Durable live-lead restart state machine, eligibility, attempt projection, delivery holds, and reconciliation. |
 | `app/routes.js`, `hub.js`, `API.md` | App HTTP dispatch, including Project tools forwarding, module composition, and the page-facing JSON contract. |
 | `app/names.js`, `agents.js` | Lead name allocation and the public agent tree and machine reachability view. |
 | `app/internal-agents.js` | Private provider child lifecycle and retention, with the opaque Internal tile projection used by the Agents tree. |

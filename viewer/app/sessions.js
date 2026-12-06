@@ -89,6 +89,9 @@ function endTurn(s, at) {
   closeSteps(s, at);
 }
 async function activityEvent(hub, thread, s, payload) {
+  if (s.live !== false && !require('./live-restart.js').isEndedRestartIdentity(thread, s.name)) {
+    s.launch_confirmed = true;
+  }
   if (payload.type === 'context') {
     if (payload.context && (!s.context || Date.parse(payload.context.at) > Date.parse(s.context.at))) s.context = payload.context;
     return;
@@ -248,7 +251,7 @@ function refreshProjectTools(thread) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, restart_hold, restart_attempt, launch_confirmed, awaiting_turn_end_seq, applied_turn_end_seq, applied_restart_submit_id, ...value } = session;
   if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation');
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
@@ -335,6 +338,7 @@ async function resumeUnanswered(hub, thread, session) {
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue || [] };
   Object.assign(session, started, identity, {
     token: pending.body.token,
+    launch_confirmed: true,
     ready: started.status === 'ready',
     live: true,
     first_message: pending.first_message,
@@ -366,52 +370,16 @@ function sessionProject(thread) {
   };
 }
 
-async function startSession(hub, thread, input) {
-  if (input.post_verify) {
-    const card = thread.cards.find(c => c.id === input.post_verify && c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at);
-    if (!card) {
-      if (input._waiting) { Object.assign(input._waiting, { live: false, status: 'stopped', ended_at: new Date().toISOString() }); delete input._waiting.pending_start; await hub.save(thread); return input._waiting; }
-      throw appError(422, 'that post-verification card is no longer running');
-    }
-  }
-  if (!thread.assistant) await settingsStore.projectAdmission(hub, thread.machine, thread.project);
-  if (thread.project_lead) await projectLead.guard(hub, thread);
-  require('./handoff.js').refuseFrozen(hub, thread);
-  const role = input.role;
-  const title = typeof input.title === 'string' ? input.title.trim().slice(0, 80) : '';
-  if (!SESSION_ROLES.has(role)) throw appError(400, 'unknown role');
-  // Spec §2: the highest tier in Settings is checked before a provider is chosen or a wait is queued.
-  if (role === 'worker') {
-    const maxTier = (await settingsStore.load(hub)).escalation.max_tier;
-    const slot = await slotFor(hub, role, input.tier);
-    if (settingsStore.WORK_TIERS.indexOf(slot) > settingsStore.WORK_TIERS.indexOf(maxTier)) throw appError(400, `tier ${slot} is above the highest tier in Settings (${maxTier})`);
-  }
+async function preparePlacement(hub, thread, role, input = {}, { saveOnError = true } = {}) {
   if (role === 'lead' && input._waiting?.sign_in_request?.active) {
     const local = await require('./signin-requests.js').reconcileLocal(hub, thread, input._waiting, input.tier);
-    if (local.changed) await hub.save(thread);
+    if (local.changed && saveOnError) await hub.save(thread);
   }
   let selection = await balancer.choose(hub, thread, role, input.tier, input);
-  if (selection.wait) {
-    const waiting = input._waiting || {
-      name: input.name || newSessionName(thread, role), role, started_by: input.started_by || null,
-      token: crypto.randomBytes(32).toString('hex'), attempt_id: input.attempt_id || null,
-      queue: [], ready: false, live: true, created_at: new Date().toISOString(),
-    };
-    if (input.post_verify) waiting.post_verify_card = input.post_verify;
-    if (input.round !== undefined && waiting.round === undefined) waiting.round = input.round;
-    if (title) waiting.title = title;
-    if (typeof input.brief === 'string') waiting.brief = input.brief;
-    const { _waiting, ...startInput } = input;
-    Object.assign(waiting, { live: true, status: 'waiting', waiting_until: selection.wait.until, waiting_reason: selection.wait.reason, waiting_provider: selection.wait.provider, pending_start: waiting.pending_start || startInput });
-    if (!input._waiting) thread.sessions.push(waiting);
-    if (role === 'lead') await require('./signin-requests.js').reconcileSelection(hub, thread, waiting, selection);
-    if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
-    else await hub.save(thread);
-    return waiting;
-  }
+  if (selection.wait) return { wait: selection.wait, selection };
   if (role === 'lead' && input._waiting?.sign_in_request?.active) {
     const reconciled = await require('./signin-requests.js').reconcileSelection(hub, thread, input._waiting, selection);
-    if (reconciled.changed) await hub.save(thread);
+    if (reconciled.changed && saveOnError) await hub.save(thread);
   }
   let cli = cliOf(selection.provider);
   checkEffort(await settingsStore.load(hub), role, cli, input.effort);
@@ -428,10 +396,13 @@ async function startSession(hub, thread, input) {
       // Fallback selection can observe a newer machine snapshot. Only reconcile clearance here.
       if (role === 'lead' && input._waiting?.sign_in_request?.active) {
         const reconciled = await require('./signin-requests.js').reconcileSelection(hub, thread, input._waiting, selection, { offerRequest: false });
-        if (reconciled.changed && !selection.wait) await hub.save(thread);
+        if (reconciled.changed && !selection.wait && saveOnError) await hub.save(thread);
       }
       if (selection.wait) {
-        if (role === 'lead') { addCard(thread, { kind: 'needs', title: 'Codex preflight failed', body: `Codex preflight failed: ${error.body?.output || error.message}`, ...(input._waiting ? { waiting_session: input._waiting.name, blocker_type: 'codex_preflight' } : {}) }, { system: true }); await hub.save(thread); }
+        if (role === 'lead') {
+          addCard(thread, { kind: 'needs', title: 'Codex preflight failed', body: `Codex preflight failed: ${error.body?.output || error.message}`, ...(input._waiting ? { waiting_session: input._waiting.name, blocker_type: 'codex_preflight' } : {}) }, { system: true });
+          if (saveOnError) await hub.save(thread);
+        }
         throw appError(409, `Codex preflight failed: ${error.body?.output || error.message}`);
       }
       cli = cliOf(selection.provider);
@@ -455,6 +426,92 @@ async function startSession(hub, thread, input) {
     if (role === 'sub-lead') scout.heavy = await resolveScout(hub, selection.provider, settings.other_agents['scout-heavy']);
   }
   const layers = settingsStore.roleLayers(settings, role, thread.project, scout, selection.provider, false, { projectLead: thread.project_lead, assistant: Boolean(thread.assistant), multiRepo: isMultiRepoThread(thread) ? thread.multi_repo : undefined, levels, verification: !special(thread) && ['lead', 'sub-lead'].includes(role) ? settingsStore.effectiveVerification(thread, settings) : undefined });
+  const sessionEffort = PROVIDERS[selection.provider].effort ? (input.effort || resolved.effort || null) : null;
+  return { wait: null, selection, cli, resolved, settings, scout, levels, layers, sessionEffort };
+}
+
+function buildStartBody(thread, session, placement, settings, input = {}) {
+  const role = placement.role || session.role;
+  const provider = placement.selection?.provider || placement.provider;
+  const accountId = placement.selection?.account?.id || placement.account;
+  const cli = placement.cli;
+  const model = placement.resolved ? placement.resolved.model : placement.model;
+  const sessionEffort = placement.sessionEffort !== undefined ? placement.sessionEffort : placement.effort;
+  const layersText = placement.layers ? placement.layers.text : placement.layersText;
+  return {
+    role,
+    ...(role === 'lead' && thread.package ? { package_coordinator: true } : {}),
+    cli,
+    ...(connectors.byProvider(provider)?.settings?.compaction?.mode === 'launch' ? { compaction_limit: settings.compaction_limits?.[provider] ?? null } : {}),
+    account: { id: accountId, dir: accountId === `default-${provider}` ? null : `~/.wheelchair/accounts/${accountId}` },
+    thread_id: thread.id,
+    token: session.token,
+    name: session.name,
+    attempt_id: session.attempt_id,
+    ...(session.restart_attempt ? { restart_attempt: session.restart_attempt } : {}),
+    started_by: session.started_by,
+    ...sessionProject(thread),
+    ...(thread.project_lead
+      ? { prompt_role: 'project-lead', project_machine: thread.machine }
+      : {
+          ...(thread.assistant ? { prompt_role: 'assistant' } : { worktree: input.worktree }),
+          from_remote_branch: input.from_remote_branch,
+          branch: input.branch,
+        }),
+    brief: input.brief || '',
+    model,
+    ...(sessionEffort ? { effort: sessionEffort } : {}),
+    permission_mode: settings.permission_mode,
+    codex_mode: thread.project_lead ? 'sandboxed' : settings.codex_mode,
+    ...(settings.shared_tools_repo && ['lead', 'sub-lead', 'worker', 'verifier', 'researcher'].includes(role) && !thread.assistant && !thread.project_lead ? { shared_tools: { repo: settings.shared_tools_repo, candidates: settings.saved_dirs.filter(entry => entry.machine === thread.machine).map(entry => entry.path) } } : {}),
+    role_layers: layersText,
+    verify_ref: input.verify_ref,
+    base: input.base,
+    ...(thread.project_lead === true ? {} : { default_branch: thread.default_branch }),
+  };
+}
+
+async function startSession(hub, thread, input) {
+  if (input.post_verify) {
+    const card = thread.cards.find(c => c.id === input.post_verify && c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at);
+    if (!card) {
+      if (input._waiting) { Object.assign(input._waiting, { live: false, status: 'stopped', ended_at: new Date().toISOString() }); delete input._waiting.pending_start; await hub.save(thread); return input._waiting; }
+      throw appError(422, 'that post-verification card is no longer running');
+    }
+  }
+  if (!thread.assistant) await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+  if (thread.project_lead) await projectLead.guard(hub, thread);
+  require('./handoff.js').refuseFrozen(hub, thread);
+  const role = input.role;
+  const title = typeof input.title === 'string' ? input.title.trim().slice(0, 80) : '';
+  if (!SESSION_ROLES.has(role)) throw appError(400, 'unknown role');
+  // Spec §2: the highest tier in Settings is checked before a provider is chosen or a wait is queued.
+  if (role === 'worker') {
+    const maxTier = (await settingsStore.load(hub)).escalation.max_tier;
+    const slot = await slotFor(hub, role, input.tier);
+    if (settingsStore.WORK_TIERS.indexOf(slot) > settingsStore.WORK_TIERS.indexOf(maxTier)) throw appError(400, `tier ${slot} is above the highest tier in Settings (${maxTier})`);
+  }
+  const placement = await preparePlacement(hub, thread, role, input);
+  if (placement.wait) {
+    const { selection } = placement;
+    const waiting = input._waiting || {
+      name: input.name || newSessionName(thread, role), role, started_by: input.started_by || null,
+      token: crypto.randomBytes(32).toString('hex'), attempt_id: input.attempt_id || null,
+      queue: [], ready: false, live: true, created_at: new Date().toISOString(),
+    };
+    if (input.post_verify) waiting.post_verify_card = input.post_verify;
+    if (input.round !== undefined && waiting.round === undefined) waiting.round = input.round;
+    if (title) waiting.title = title;
+    if (typeof input.brief === 'string') waiting.brief = input.brief;
+    const { _waiting, ...startInput } = input;
+    Object.assign(waiting, { live: true, status: 'waiting', waiting_until: selection.wait.until, waiting_reason: selection.wait.reason, waiting_provider: selection.wait.provider, pending_start: waiting.pending_start || startInput });
+    if (!input._waiting) thread.sessions.push(waiting);
+    if (role === 'lead') await require('./signin-requests.js').reconcileSelection(hub, thread, waiting, selection);
+    if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
+    else await hub.save(thread);
+    return waiting;
+  }
+  const { selection, cli, resolved, settings, layers, sessionEffort } = placement;
   // Spec "Machine service on the hub": no new sessions while that service runs another commit.
   // A service that can't be reached falls through to the start, which records the failure.
   const current = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
@@ -487,7 +544,6 @@ async function startSession(hub, thread, input) {
   if (typeof input.brief === 'string') session.brief = input.brief;
   if (!input._waiting) thread.sessions.push(session);
   // A provider without an effort setting (Kimi) never carries one, even when the start request did.
-  const sessionEffort = PROVIDERS[selection.provider].effort ? (input.effort || resolved.effort || null) : null;
   Object.assign(session, { live: true, model: resolved.model, effort: sessionEffort, status: 'starting', cli, provider: selection.provider, account: selection.account.id, template_id: layers.template?.id || null, ...(role === 'lead' ? { style_version: settings.style_version } : {}) });
   if (selection.note) session.note = selection.note;
   delete session.pending_start; delete session.waiting_until; delete session.waiting_reason; delete session.waiting_provider;
@@ -495,36 +551,7 @@ async function startSession(hub, thread, input) {
   else await hub.save(thread);
 
   let started;
-  const startBody = {
-      role,
-      ...(role === 'lead' && thread.package ? { package_coordinator: true } : {}),
-      cli,
-      ...(connectors.byProvider(selection.provider)?.settings?.compaction?.mode === 'launch' ? { compaction_limit: settings.compaction_limits?.[selection.provider] ?? null } : {}),
-      account: { id: selection.account.id, dir: selection.account.id === `default-${selection.provider}` ? null : `~/.wheelchair/accounts/${selection.account.id}` },
-      thread_id: thread.id,
-      token,
-      name: session.name,
-      attempt_id: session.attempt_id,
-      started_by: session.started_by,
-      ...sessionProject(thread),
-      ...(thread.project_lead
-        ? { prompt_role: 'project-lead', project_machine: thread.machine }
-        : {
-            ...(thread.assistant ? { prompt_role: 'assistant' } : { worktree: input.worktree }),
-            from_remote_branch: input.from_remote_branch,
-            branch: input.branch,
-          }),
-      brief: input.brief || '',
-      model: resolved.model,
-      ...(sessionEffort ? { effort: sessionEffort } : {}),
-      permission_mode: settings.permission_mode,
-      codex_mode: thread.project_lead ? 'sandboxed' : settings.codex_mode,
-      ...(settings.shared_tools_repo && ['lead', 'sub-lead', 'worker', 'verifier', 'researcher'].includes(role) && !thread.assistant && !thread.project_lead ? { shared_tools: { repo: settings.shared_tools_repo, candidates: settings.saved_dirs.filter(entry => entry.machine === thread.machine).map(entry => entry.path) } } : {}),
-      role_layers: layers.text,
-      verify_ref: input.verify_ref,
-      base: input.base,
-      ...(thread.project_lead === true ? {} : { default_branch: thread.default_branch }),
-  };
+  const startBody = buildStartBody(thread, session, { role, cli, selection, resolved, sessionEffort, layers }, settings, input);
   try {
     started = await startOnMachine(hub, thread.machine, startBody);
   } catch (error) {
@@ -548,6 +575,7 @@ async function startSession(hub, thread, input) {
     provider: selection.provider,
     account: selection.account.id,
     queue: identity.queue || [],
+    launch_confirmed: true,
     ready: started.status === 'ready',
     live: true,
     // The service types a first message itself (Codex's [wc:role] line, or a brief) once the
@@ -636,17 +664,20 @@ function session(thread, name) {
   return found;
 }
 
-async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about, autoGroup = false, onEnqueued } = {}) {
+async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about, autoGroup = false, restartContext = false, onEnqueued } = {}) {
   const target = session(thread, name);
   if (require('./handoff.js').frozen(hub, thread)) return target;
   target.queue ||= [];
   thread.queues ||= {};
-  const message = { id: crypto.randomUUID(), text, source, at: new Date().toISOString(), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}) };
+  const message = { id: crypto.randomUUID(), text, source, at: new Date().toISOString(), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}), ...(restartContext === true ? { restart_context: true } : {}) };
   onEnqueued?.(message);
   // The thread list orders threads by when the user last wrote or pressed a card in them (see threads.js press), not by any activity.
   if (source === 'user') thread.user_at = message.at;
-  if (first) target.queue.unshift(message);
-  else target.queue.push(message);
+  if (first) {
+    const insertAt = restartContext ? 0 : target.queue.findIndex((entry) => entry.restart_context !== true);
+    if (insertAt < 0) target.queue.push(message);
+    else target.queue.splice(insertAt, 0, message);
+  } else target.queue.push(message);
   thread.queues[name] = target.queue;
   if (save) await hub.save(thread);
   if (deliverNow) await deliver(hub, thread, target);
@@ -661,7 +692,7 @@ function isCompacting(target) {
   return false;
 }
 function held(target) {
-  return Boolean(isCompacting(target) || target.switching || target.permission_open || target.needs_open || (target.limited_until && Date.parse(target.limited_until) > Date.now()));
+  return Boolean(isCompacting(target) || target.switching || target.permission_open || target.needs_open || target.restart_hold || Number.isInteger(target.awaiting_turn_end_seq) || (target.limited_until && Date.parse(target.limited_until) > Date.now()));
 }
 
 // `midTurn` skips only the wait for the turn to end; a held or unready session still waits.
@@ -695,11 +726,16 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   // until the machine accepted it; a transient service failure must leave it retryable.
   const hadSubmitId = Boolean(next.submit_id);
   next.submit_id ||= crypto.randomUUID();
+  if (!hadSubmitId && ((!special(thread) && target.role === 'lead') || next.restart_context)) {
+    await hub.save(thread);
+  }
+  let submitResult;
   try {
-    const payload = { text: submitted, submit_id: next.submit_id, ...(midTurn ? { mid_turn: true } : {}) };
+    const payload = { text: submitted, submit_id: next.submit_id, ...(next.restart_context ? { restart_context: true } : {}), ...(midTurn ? { mid_turn: true } : {}) };
     const result = next.source === 'consultation' ? await require('./consultation.js').submit(hub, thread, target, next, payload) : await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`, 'POST', payload, 10_000);
     if (result === null) { target.queue.shift(); thread.queues[target.name] = target.queue; await hub.save(thread); return deliver(hub, thread, target, { midTurn }); }
     if (midTurn && Number.isInteger(result?.turn_end_seq)) target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, result.turn_end_seq);
+    submitResult = result;
   } catch (error) {
     if (error.status === 409 && error.message?.includes('session is compacting')) {
       if (!hadSubmitId) delete next.submit_id;
@@ -722,9 +758,26 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   delete target.quiet_check_at;
   if (next.quiet === 'starter') { const about = thread.sessions.find(s => s.name === next.about); if (about) about.quiet_starter_at = new Date().toISOString(); }
   if (deliveredStyleVersion !== undefined) target.style_version = deliveredStyleVersion;
-  target.turn_ended = false;
-  target.turn_started_at = new Date().toISOString();
-  beginTurn(target, target.turn_started_at);
+  const hasEndBoundary = Number.isInteger(submitResult?.turn_end_seq);
+  const alreadyEndedRestart = Boolean(
+    next.restart_context
+    && (
+      target.applied_restart_submit_id === next.submit_id
+      || submitResult?.turn_ended === true
+      || hasEndBoundary
+    )
+  );
+  if (next.restart_context) {
+    target.applied_restart_submit_id = next.submit_id;
+    if (alreadyEndedRestart && hasEndBoundary && (target.applied_turn_end_seq || 0) < submitResult.turn_end_seq) {
+      target.awaiting_turn_end_seq = submitResult.turn_end_seq;
+    }
+  }
+  if (!alreadyEndedRestart) {
+    target.turn_ended = false;
+    target.turn_started_at = new Date().toISOString();
+    beginTurn(target, target.turn_started_at);
+  }
   delete target.delivery_error;
   thread.queues ||= {};
   thread.queues[target.name] = target.queue;
@@ -766,6 +819,7 @@ async function takeBack(hub, thread, { id, at }) {
 async function sendNow(hub, thread, at) {
   const lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
   if (!lead) throw appError(409, 'no live lead');
+  if (require('./live-restart.js').isSendNowBlocked(thread, lead)) throw appError(409, 'cannot send now while restart is in progress');
   const index = (lead.queue || []).findIndex((item) => item.source === 'user' && item.at === at);
   if (index < 0) throw appError(404, 'message is no longer queued');
   if (!lead.ready || held(lead)) throw appError(409, 'the lead cannot take a message right now');
@@ -838,6 +892,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
     return { ok: true, duplicate: true };
   }
   const target = session(thread, payload.session);
+  const endedRestartIdentity = require('./live-restart.js').isEndedRestartIdentity(thread, target.name);
+  if ((target.live || target.restart_hold) && !endedRestartIdentity) target.launch_confirmed = true;
   if (payload.type === 'internal_agent') {
     // Invalid, stale and duplicate evidence is accepted and ignored so delivery never wedges.
     require('./internal-agents.js').ingest(target, payload);
@@ -904,7 +960,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
     if (target.started_by) {
       const starter = await enqueue(hub, thread, target.started_by, `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`, 'app', false, { save: false, deliver: false });
       deliveryTargets.add(starter.name);
-    } else if (target.role === 'lead') {
+    } else if (target.role === 'lead' && !endedRestartIdentity) {
       addCard(thread, { kind: 'needs', title: "The lead's turn failed", reason: 'lead_turn_failure', body: `${payload.error}. The lead is still running: reply in the thread to have it try again.` }, { system: true, session: target.name });
     }
   }
@@ -915,7 +971,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
     delete target.switching;
     await restoreSwitchLimit(hub, target, from);
   }
-  if (type === 'ready') {
+  if (type === 'ready' && !endedRestartIdentity) {
     applyProjectTools(thread, payload);
     if (target.switching) {
       await enqueue(hub, thread, target.name, CARRY_ON, 'app', true, { save: false, deliver: false });
@@ -944,7 +1000,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
     target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null;
   }
   const permission = type === 'prompt' && payload.notification_type === 'permission_prompt';
-  if (type === 'stuck' || permission) {
+  if ((type === 'stuck' || permission) && !require('./live-restart.js').isEndedRestartIdentity(thread, target.name)) {
     target.needs_open = true;
     target.permission_open = permission;
     const title = type === 'stuck' ? 'Session stuck at startup' : 'Permission needed';
@@ -982,6 +1038,12 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
   }
   const appliedLimit = Boolean(limit && Number.isFinite(Date.parse(limit)));
   const appliedTurnEnd = !staleTurnEnd && (turnEnded || type === 'turn-failed' || appliedLimit);
+  if (appliedTurnEnd && Number.isInteger(payload.turn_end_seq)) {
+    target.applied_turn_end_seq = Math.max(target.applied_turn_end_seq || 0, payload.turn_end_seq);
+  }
+  if (Number.isInteger(target.awaiting_turn_end_seq) && (target.applied_turn_end_seq || 0) >= target.awaiting_turn_end_seq) {
+    delete target.awaiting_turn_end_seq;
+  }
   await hub.save(thread);
   if (appliedTurnEnd) {
     emitAppliedTrace(hub, target, type, turnEnded, payload, nowIso());
@@ -1145,7 +1207,7 @@ async function notifyEnded(hub, thread, target) {
     if (target.end_reason) {
       addCard(thread, { kind: 'needs', title: 'Session ended', reason: 'sessions_ended', body: `${target.name} ended: ${target.end_reason}. Its starter has been told.` }, { system: true });
     }
-  } else if (target.role === 'lead') {
+  } else if (target.role === 'lead' && !target.restart_hold) {
     addCard(
       thread,
       {
@@ -1195,7 +1257,7 @@ async function pollDead(hub) {
     }
     const early = liveNames(listed);
     const missing = (thread, live) => thread.sessions.filter((item) => (
-      item.live && item.status !== 'waiting' && !live.has(item.name)
+      item.live && item.status !== 'waiting' && !item.restart_hold && !live.has(item.name)
     ));
     for (const listedThread of threads) {
       if (recovering(listedThread.id)) continue;
@@ -1204,6 +1266,7 @@ async function pollDead(hub) {
         let changed = false;
         for (const target of thread.sessions) {
           const remote = listed.find((item) => item.name === target.name);
+          if (target.live && early.has(target.name) && !target.launch_confirmed) { target.launch_confirmed = true; changed = true; }
           for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (remote?.[key] && remote[key] !== target[key]) { target[key] = remote[key]; changed = true; }
           if (remote?.recovered === true && target.live && target.internal_agents?.length && require('./internal-agents.js').markRecovered(target)) changed = true;
         }
@@ -1243,12 +1306,17 @@ async function pollDead(hub) {
       });
     }
   }
+  await require('./live-restart.js').reconcilePending(hub);
 }
 
 async function retryWaiting(hub) {
   const threads = await hub.allThreads();
-  const waiting = threads.flatMap((t) => t.sessions.filter((s) => s.live && s.status === 'waiting').map((s) => ({ thread: t.id, name: s.name, role: s.role, package_of: t.package_of || null, at: s.created_at }))).sort((a, b) => a.at.localeCompare(b.at));
+  const waiting = threads.flatMap((t) => t.sessions.filter((s) => s.live && s.status === 'waiting').map((s) => ({ thread: t.id, name: s.name, role: s.role, package_of: t.package_of || null, restart_attempt: s.restart_attempt || null, at: s.created_at }))).sort((a, b) => a.at.localeCompare(b.at));
   for (const item of waiting) {
+    if (item.role === 'lead' && item.restart_attempt) {
+      await require('./live-restart.js').resumeWaiting(hub, item.thread, item.name, item.restart_attempt).catch(() => {});
+      continue;
+    }
     const retry = async () => {
       const thread = await hub.thread(item.thread);
       const target = thread.sessions.find((s) => s.name === item.name && s.live && s.status === 'waiting');
@@ -1320,6 +1388,14 @@ module.exports = {
   publicSession,
   newSessionName,
   resolveModel,
+  resolveScout,
+  preparePlacement,
+  buildStartBody,
+  sessionProject,
+  adoptLeadReceipt,
+  beginTurn,
+  endTurn,
+  markIdleIfFresh,
   session,
   sessionRequest,
   startSession,
