@@ -42,7 +42,7 @@ Source: `viewer/pages/agents.js:229`, `viewer/pages/agents.js:358`, `viewer/page
 
 Yes. On screens 900px and wider when a lead tree is shown, hover over the divider beside the **Leads** list or the **Details** panel to reveal a chevron tab, or reach it with **Tab**, and press it (click, **Enter**, or **Space**) to hide that panel so the tree uses the freed space. Once a panel is hidden, hover at the matching left or right outer edge of the screen (or tab to the edge button) to reveal the chevron tab and show it again. Each panel's state is saved independently in your browser, your current selection stays intact, and narrower screens ignore the saved desktop states and keep the existing Leads, tree and details navigation.
 
-Source: `viewer/pages/agents.html:18-23`, `viewer/pages/agents.html:27-31`, `viewer/pages/agents.js:8-10`, `viewer/pages/nav.js:38-86`, `viewer/pages/app.css:150-169`, `viewer/pages/views.css:445-465`, `viewer/pages/views.css:477`
+Source: `viewer/pages/agents.html:18-23`, `viewer/pages/agents.html:27-31`, `viewer/pages/agents.js:8-10`, `viewer/pages/nav.js:38-71`, `viewer/pages/app.css:150-169`, `viewer/pages/views.css:445-465`, `viewer/pages/views.css:477`
 
 ### What are Internal agents on the Agents tree?
 
