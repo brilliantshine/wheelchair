@@ -966,6 +966,14 @@ Intent review reported no findings.
 | Mechanics | major | A running lead can receive a tracked result with old role instructions (`CONTRIBUTING.md:69`). | upheld | Deliver the tracked handoff contract in the private result itself. |
 | Mechanics | minor | Targeted checks omit restart and held-peer handoff coverage (`viewer/test/app-handoff-restart.test.js:115,238,248,267`). | upheld | Add the existing handoff restart suite. |
 
+### Round 21 — 2026-12-05
+
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
+**Changed since Round 20:** Keep normal continuations for limits saved before upgrade. Complete
+newly confirmed closure and its cleanup on restart. Deliver the tracked handoff instructions
+with the result, and cover existing handoff restart fixtures.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
