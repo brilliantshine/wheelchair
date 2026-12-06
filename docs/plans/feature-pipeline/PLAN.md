@@ -71,6 +71,7 @@ Empty. The Spec covers refresh, focus, and saved background behavior.
 ## Review Rounds
 
 ### Round 1 — 2026-12-05
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 0:** n/a (first round, whole Spec in scope).
 
