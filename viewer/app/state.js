@@ -23,22 +23,19 @@ function json(value) {
 }
 
 async function atomicWrite(file, value, mode = 0o600, shouldPublish) {
-  const dir = path.dirname(file);
-  await sessionBriefs.ensureDirDurable(dir, 0o700);
+  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temporary = path.join(
-    dir,
+    path.dirname(file),
     `.${path.basename(file)}.${crypto.randomUUID()}.tmp`,
   );
   try {
     await fs.writeFile(temporary, value, { mode });
     await fs.chmod(temporary, mode);
-    await sessionBriefs.syncPath(temporary);
     if (shouldPublish && !shouldPublish()) {
       await fs.unlink(temporary).catch(() => {});
       return false;
     }
     await fs.rename(temporary, file);
-    await sessionBriefs.syncPath(dir);
   } catch (error) {
     await fs.unlink(temporary).catch(() => {});
     throw error;
@@ -178,7 +175,7 @@ class State {
         retainEndedChildren(thread);
         require('./signin-requests.js').cleanupTerminal(thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
-        await sessionBriefs.compactThreadSessions(this.dir, thread, { writeAtomic: atomicWrite });
+        await sessionBriefs.compactThreadSessions(this.dir, thread);
         thread.updated_at = new Date().toISOString();
         if (await atomicWrite(file, json(thread), 0o600, shouldPublish) === false) return false;
         this.threadCache.delete(file);
@@ -206,7 +203,7 @@ class State {
         retainEndedChildren(thread);
         require('./signin-requests.js').cleanupTerminal(thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
-        await sessionBriefs.compactThreadSessions(this.dir, thread, { writeAtomic: atomicWrite });
+        await sessionBriefs.compactThreadSessions(this.dir, thread);
         thread.updated_at = new Date().toISOString();
         await atomicWrite(file, json(thread));
         this.threadCache.delete(file);
@@ -247,7 +244,7 @@ class State {
       if (!Array.isArray(record.sessions) || !record.sessions.some((s) => sessionBriefs.needsCompaction(s, record))) {
         return { compacted: false, failed: false, thread: record };
       }
-      const { changed, failed } = await sessionBriefs.compactThreadSessions(this.dir, record, { writeAtomic: atomicWrite });
+      const { changed, failed } = await sessionBriefs.compactThreadSessions(this.dir, record);
       if (!changed) return { compacted: false, failed, thread: record };
       await atomicWrite(file, json(record), 0o600);
       this.threadCache.delete(file);

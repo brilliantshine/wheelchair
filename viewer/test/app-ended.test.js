@@ -101,7 +101,7 @@ test('session lifecycle scrubs pending_initial, keeps live/waiting/unanswered pa
     const sub = (await machinePost(c, '/machine/session', { calling_session: lead.name, action: 'start', role: 'sub-lead', attempt_id: 'sub-1' })).body.session;
     const hub = new Hub({ stateDir: c.state });
 
-    // Machine returns pending_initial on start; hub must scrub it immediately while keeping live brief.
+    // Machine returns pending_initial on start; hub must scrub it immediately without mutating machine's copy, while keeping live brief.
     const liveBrief = 'Live worker brief\nMore detail';
     const liveRes = await machinePost(c, '/machine/session', { calling_session: sub.name, action: 'start', role: 'worker', provider: 'gpt', attempt_id: 'live-1', brief: liveBrief });
     assert.equal(liveRes.status, 200);
@@ -110,6 +110,29 @@ test('session lifecycle scrubs pending_initial, keeps live/waiting/unanswered pa
     let liveSess = stored.sessions.find((s) => s.name === liveName);
     assert.equal(Object.hasOwn(liveSess, 'pending_initial'), false);
     assert.equal(liveSess.brief, liveBrief);
+
+    // Live starting session preserves pending_start and brief across save and sweep.
+    await hub.withThread(made.id, async () => {
+      const t = await hub.thread(made.id);
+      t.sessions.push({
+        name: 'wc-starting-live',
+        role: 'worker',
+        started_by: lead.name,
+        live: true,
+        status: 'starting',
+        brief: 'Starting brief',
+        pending_start: { role: 'worker', brief: 'Starting brief' },
+        created_at: new Date().toISOString(),
+      });
+      await hub.save(t);
+    });
+    await hub.state.sweepSessionBriefs();
+    stored = await hub.thread(made.id);
+    const startingLive = stored.sessions.find((s) => s.name === 'wc-starting-live');
+    assert.equal(startingLive.live, true);
+    assert.equal(startingLive.status, 'starting');
+    assert.equal(startingLive.brief, 'Starting brief');
+    assert.deepEqual(startingLive.pending_start, { role: 'worker', brief: 'Starting brief' });
 
     // Retryable waiting session (live: true, status: 'waiting') keeps pending_start and brief across save.
     await hub.withThread(made.id, async () => {
@@ -343,4 +366,116 @@ test('live restart omits machine pending_initial on replacement adoption and ret
   assert.equal(rec.recovery_start, true);
   assert.equal(rec.brief, 'Recovery wait brief');
   assert.ok(rec.pending_start);
+});
+
+test('startOnMachine sanitizes pending_initial across startSession and resumeUnanswered without mutating machine session object', async () => {
+  const { makeTemp } = require('../../test-support/run-dir.js');
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const sessions = require('../app/sessions.js');
+  const dir = await makeTemp('ended-sanitize-');
+  const hub = new Hub({ stateDir: dir, codeVersion: 'v1' });
+  await hub.state.init();
+  await fs.writeFile(path.join(dir, 'settings.json'), JSON.stringify({
+    permission_mode: 'auto',
+    codex_mode: 'sandboxed',
+    accounts: [{ id: 'default-claude', provider: 'claude', name: 'Claude' }],
+    disconnected_projects: [],
+  }));
+  await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({
+    hub: { name: 'hub', address: '127.0.0.1', port: 7374, secret: 's' },
+  }));
+
+  const now = new Date().toISOString();
+  await hub.save({
+    id: 'san-thread',
+    title: 'Sanitize Thread',
+    machine: 'hub',
+    project: '/tmp/san-proj',
+    worktree: '/tmp/wt/san',
+    branch: 'wc/san-thread',
+    default_branch: 'main',
+    created_at: now,
+    cards: [],
+    pinned: {},
+    queues: {},
+    sessions: [
+      {
+        name: 'wc-san-lead',
+        role: 'lead',
+        live: true,
+        ready: true,
+        status: 'ready',
+        created_at: now,
+        queue: [],
+      },
+      {
+        name: 'wc-san-unans',
+        role: 'reviewer',
+        started_by: 'wc-san-lead',
+        attempt_id: 'u-1',
+        live: false,
+        status: 'failed',
+        ended_at: now,
+        brief: 'Resume brief',
+        unanswered_start: {
+          body: { name: 'wc-san-unans', token: 'tok-u', role: 'reviewer', brief: 'Resume brief' },
+          first_message: true,
+        },
+        queue: [],
+      },
+    ],
+  });
+
+  const machineRecords = new Map();
+  hub.call = async (_machine, route, method, body) => {
+    if (route === '/v1/status' && method === 'GET') {
+      return {
+        version: 'v1',
+        claude: { installed: true, logged_in: true },
+        accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }],
+      };
+    }
+    if (route === '/v1/sessions' && method === 'POST') {
+      const record = {
+        name: body.name,
+        role: body.role,
+        cli: body.cli || 'claude',
+        status: 'ready',
+        pending_initial: `machine-owned-${body.name}`,
+      };
+      machineRecords.set(body.name, record);
+      // Return the direct machine record reference to ensure hub sanitization does not mutate it.
+      return record;
+    }
+    return {};
+  };
+
+  const started = await sessions.startSession(hub, await hub.thread('san-thread'), {
+    role: 'worker',
+    started_by: 'wc-san-lead',
+    attempt_id: 's-1',
+    brief: 'Start brief',
+    worktree: '/tmp/wt/s1',
+    branch: 'wc/s1',
+  });
+  assert.equal(Object.hasOwn(started, 'pending_initial'), false);
+  assert.equal(machineRecords.get(started.name).pending_initial, `machine-owned-${started.name}`);
+
+  const threadForResume = await hub.thread('san-thread');
+  const resumed = await sessions.sessionRequest(hub, {
+    calling_session: 'wc-san-lead',
+    action: 'start',
+    role: 'reviewer',
+    attempt_id: 'u-1',
+    brief: 'Resume brief',
+  });
+  assert.equal(Object.hasOwn(resumed.session, 'pending_initial'), false);
+  assert.equal(machineRecords.get('wc-san-unans').pending_initial, 'machine-owned-wc-san-unans');
+
+  const stored = await hub.thread('san-thread');
+  for (const s of stored.sessions) {
+    assert.equal(Object.hasOwn(s, 'pending_initial'), false);
+  }
+  assert.ok(threadForResume);
 });

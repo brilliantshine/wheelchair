@@ -46,10 +46,6 @@ function briefFallbackTitle(brief) {
     .find((line) => line && !line.startsWith('[wc:') && !line.startsWith('Read ') && !line.startsWith('Nothing below overrides'))?.slice(0, 80) || '';
 }
 
-function isWaitingRetryable(session, thread) {
-  return Boolean(session && session.live === true && session.status === 'waiting' && !thread?.archived);
-}
-
 function isPendingRestartReplacement(session, thread) {
   if (!session || !thread || thread.archived) return false;
   const op = thread._live_restart;
@@ -75,17 +71,17 @@ function isRecoverable(session, thread) {
 
 function shouldDropPendingStart(session, thread) {
   if (!session || typeof session !== 'object' || !Object.hasOwn(session, 'pending_start')) return false;
-  if (isWaitingRetryable(session, thread)) return false;
-  if (isPendingRestartReplacement(session, thread)) return false;
-  if (session.unanswered_start || session.recovery || session.recovery_start) return false;
-  return true;
+  return !isRecoverable(session, thread);
 }
 
 function needsCompaction(session, thread) {
   if (!session || typeof session !== 'object') return false;
-  if (shouldDropPendingStart(session, thread)) return true;
-  if (!isRecoverable(session, thread) && (Object.hasOwn(session, 'pending_initial') || Object.hasOwn(session, 'brief'))) return true;
-  return false;
+  if (isRecoverable(session, thread)) return false;
+  return (
+    Object.hasOwn(session, 'pending_start')
+    || Object.hasOwn(session, 'pending_initial')
+    || Object.hasOwn(session, 'brief')
+  );
 }
 
 async function syncPath(targetPath) {
@@ -97,9 +93,17 @@ async function syncPath(targetPath) {
   }
 }
 
-async function ensureDirDurable(targetDir, mode = 0o700) {
+function isAncestorOrSame(ancestor, target) {
+  if (target === ancestor) return true;
+  const prefix = ancestor.endsWith(path.sep) ? ancestor : `${ancestor}${path.sep}`;
+  return target.startsWith(prefix);
+}
+
+async function ensureDirDurable(targetDir, mode = 0o700, anchorDir = null) {
+  const resolvedTarget = path.resolve(targetDir);
+  const resolvedAnchor = anchorDir ? path.resolve(anchorDir) : null;
   const missing = [];
-  let current = path.resolve(targetDir);
+  let current = resolvedTarget;
   while (true) {
     try {
       await fs.access(current);
@@ -116,14 +120,30 @@ async function ensureDirDurable(targetDir, mode = 0o700) {
     const dir = missing[i];
     await fs.mkdir(dir, { recursive: true, mode });
     await fs.chmod(dir, mode);
-    await syncPath(path.dirname(dir));
+  }
+  const topMissingParent = missing.length ? path.dirname(missing[missing.length - 1]) : resolvedTarget;
+  let startDir = topMissingParent;
+  if (resolvedAnchor && isAncestorOrSame(resolvedAnchor, resolvedTarget)) {
+    startDir = isAncestorOrSame(resolvedAnchor, topMissingParent) ? resolvedAnchor : topMissingParent;
+  }
+  const chain = [];
+  let cursor = resolvedTarget;
+  while (true) {
+    chain.push(cursor);
+    if (cursor === startDir) break;
+    const parent = path.dirname(cursor);
+    if (parent === cursor) break;
+    cursor = parent;
+  }
+  chain.reverse();
+  for (const dir of chain) {
     await syncPath(dir);
   }
 }
 
-async function durableWriteText(file, text, mode = 0o600) {
+async function durableWriteText(file, text, mode = 0o600, { anchorDir } = {}) {
   const dir = path.dirname(file);
-  await ensureDirDurable(dir, 0o700);
+  await ensureDirDurable(dir, 0o700, anchorDir);
   const temporary = path.join(dir, `.${path.basename(file)}.${crypto.randomUUID()}.tmp`);
   try {
     await fs.writeFile(temporary, text, { mode });
@@ -141,13 +161,23 @@ async function ensureSaved(stateDir, threadId, brief, { writeAtomic = durableWri
   const ref = refForBrief(brief);
   const file = briefPath(stateDir, threadId, ref);
   if (!file) throw new Error('invalid brief reference');
+  const dir = path.dirname(file);
+  const root = path.resolve(stateDir);
   try {
     const existing = await fs.readFile(file, 'utf8');
-    if (existing === brief) return ref;
+    if (existing === brief) {
+      await syncPath(file);
+      await ensureDirDurable(dir, 0o700, root);
+      return ref;
+    }
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
-  await writeAtomic(file, brief, 0o600);
+  if (writeAtomic === durableWriteText) {
+    await durableWriteText(file, brief, 0o600, { anchorDir: root });
+  } else {
+    await writeAtomic(file, brief, 0o600);
+  }
   return ref;
 }
 
@@ -231,7 +261,6 @@ module.exports = {
   isPendingRestartReplacement,
   isRecoverable,
   isValidBriefRef,
-  isWaitingRetryable,
   needsCompaction,
   readBrief,
   refForBrief,

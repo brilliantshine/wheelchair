@@ -325,7 +325,10 @@ async function startOnMachine(hub, machine, body) {
     if (error.status) throw error;
     started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   }
-  if (started && typeof started === 'object') delete started.pending_initial;
+  if (started && typeof started === 'object' && Object.hasOwn(started, 'pending_initial')) {
+    const { pending_initial: _pendingInitial, ...sanitized } = started;
+    return sanitized;
+  }
   return started;
 }
 
@@ -366,8 +369,7 @@ async function resumeUnanswered(hub, thread, session) {
   delete session.unanswered_start;
   delete session.error;
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue || [] };
-  const { pending_initial: _pendingInitial, ...startedSession } = started || {};
-  Object.assign(session, startedSession, identity, {
+  Object.assign(session, started, identity, {
     token: pending.body.token,
     launch_confirmed: true,
     ready: started.status === 'ready',
@@ -603,8 +605,7 @@ async function startSession(hub, thread, input) {
   }
   applyProjectTools(thread, started);
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue };
-  const { pending_initial: _pendingInitial, ...startedSession } = started || {};
-  Object.assign(session, startedSession, {
+  Object.assign(session, started, {
     ...identity,
     model: resolved.model, effort: sessionEffort,
     token,

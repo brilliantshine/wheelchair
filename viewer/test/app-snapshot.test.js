@@ -213,7 +213,18 @@ test('startup sweep compacts oversized multi-session, archived, and legacy threa
   };
   await fs.writeFile(hub.threadPath('oversized'), JSON.stringify(thread, null, 2));
   await fs.writeFile(hub.state.sentPath('oversized'), JSON.stringify({ at: '2025-02-01T00:00:00.000Z', source: 'user', text: 'kept history' }) + '\n');
-  const cleanThread = { id: 'clean', title: 'Clean', updated_at: '2025-01-01T00:00:00.000Z', sessions: [{ name: 'wc-clean-lead', role: 'lead', live: true, status: 'ready', brief: 'Live brief' }], cards: [], queues: {}, pinned: {} };
+  const cleanThread = {
+    id: 'clean',
+    title: 'Clean',
+    updated_at: '2025-01-01T00:00:00.000Z',
+    sessions: [
+      { name: 'wc-clean-lead', role: 'lead', live: true, status: 'ready', brief: 'Live brief', pending_start: { role: 'lead', brief: 'Live brief' } },
+      { name: 'wc-clean-starting', role: 'worker', live: true, status: 'starting', brief: 'Starting brief', pending_start: { role: 'worker', brief: 'Starting brief' } },
+    ],
+    cards: [],
+    queues: {},
+    pinned: {},
+  };
   await fs.writeFile(hub.threadPath('clean'), JSON.stringify(cleanThread, null, 2));
 
   const beforeSize = (await fs.stat(hub.threadPath('oversized'))).size;
@@ -457,6 +468,375 @@ test('brief relocation fsyncs newly created storage dirs, brief file, and brief 
   assert.equal(await state.readSessionBrief('sync-fail', recovered.sessions[0].brief_ref), 'Sync brief sync-fail');
 });
 
+test('ordinary hub writes do not fsync and failed/skipped writes suppress observer hooks and retain inline briefs', async () => {
+  const { atomicWrite } = require('../app/state.js');
+  const dir = await makeTemp('ordinary-no-fsync-');
+  const state = new State(dir);
+  await state.init();
+
+  const published = [];
+  const durableCalls = [];
+  state.afterThreadWrite = (t) => published.push(t.id);
+
+  // Ordinary non-brief writes must perform zero fsyncs.
+  const open = fs.open;
+  let syncCalls = 0;
+  fs.open = async (target, ...rest) => {
+    const handle = await open(target, ...rest);
+    const origSync = handle.sync.bind(handle);
+    handle.sync = async () => {
+      syncCalls += 1;
+      return origSync();
+    };
+    return handle;
+  };
+  try {
+    await state.save({
+      id: 'ord-thread',
+      title: 'Ordinary',
+      sessions: [{ name: 'wc-ord-lead', role: 'lead', live: true, status: 'starting', brief: 'Live', pending_start: { role: 'lead', brief: 'Live' } }],
+      cards: [],
+      queues: {},
+      pinned: {},
+    }, { afterDurable: (t) => durableCalls.push(t.id) });
+    await state.updateThread('ord-thread', (t) => { t.title = 'Ordinary 2'; });
+    await state.saveSettings({ accounts: [] });
+    await state.addProject('/tmp/ord-proj');
+    await atomicWrite(path.join(dir, 'extra.json'), '{"ok":true}\n');
+    assert.equal(syncCalls, 0);
+    assert.deepEqual(published, ['ord-thread', 'ord-thread']);
+    assert.deepEqual(durableCalls, ['ord-thread']);
+  } finally {
+    fs.open = open;
+  }
+
+  // Skipped writes (shouldPublish / beforeCommit / shouldCommit) suppress observer hooks and preserve disk state.
+  published.length = 0;
+  durableCalls.length = 0;
+  await state.save({
+    id: 'ord-thread',
+    title: 'Skipped Publish',
+    sessions: [{ name: 'wc-ord-lead', role: 'lead', live: false, status: 'ended', brief: 'Ended brief' }],
+    cards: [],
+    queues: {},
+    pinned: {},
+  }, { shouldPublish: () => false, afterDurable: (t) => durableCalls.push(t.id) });
+  await state.save({
+    id: 'ord-thread',
+    title: 'Skipped BeforeCommit',
+    sessions: [],
+    cards: [],
+    queues: {},
+    pinned: {},
+  }, { beforeCommit: () => false, afterDurable: (t) => durableCalls.push(t.id) });
+  await state.updateThread('ord-thread', (t) => { t.title = 'Skipped Update'; }, { beforeCommit: () => false });
+  assert.deepEqual(published, []);
+  assert.deepEqual(durableCalls, []);
+  assert.equal((await state.thread('ord-thread')).title, 'Ordinary 2');
+
+  // Thread write failure in save / updateThread rejects before observer hooks and preserves disk state.
+  await state.save({
+    id: 'fail-thread',
+    title: 'Before Fail',
+    sessions: [{ name: 'wc-ft-w', role: 'worker', live: false, status: 'ended', brief: 'Keep inline on thread write fail' }],
+    cards: [],
+    queues: {},
+    pinned: {},
+  });
+  const compactedThread = await state.thread('fail-thread');
+  assert.ok(compactedThread.sessions[0].brief_ref);
+  published.length = 0;
+  durableCalls.length = 0;
+  await fs.writeFile(state.threadPath('fail-thread'), JSON.stringify({
+    id: 'fail-thread',
+    title: 'Before Fail',
+    sessions: [{ name: 'wc-ft-w', role: 'worker', live: false, status: 'ended', brief: 'Inline before write fail' }],
+    cards: [],
+    queues: {},
+    pinned: {},
+  }));
+  const rename = fs.rename;
+  fs.rename = async (...args) => {
+    if (String(args[1]) === state.threadPath('fail-thread')) throw new Error('injected thread rename fail');
+    return rename(...args);
+  };
+  try {
+    await assert.rejects(
+      state.save({
+        id: 'fail-thread',
+        title: 'Failed Save',
+        sessions: [{ name: 'wc-ft-w', role: 'worker', live: false, status: 'ended', brief: 'Inline before write fail' }],
+        cards: [],
+        queues: {},
+        pinned: {},
+      }, { afterDurable: (t) => durableCalls.push(t.id) }),
+      /injected thread rename fail/,
+    );
+    await assert.rejects(
+      state.updateThread('fail-thread', (t) => { t.title = 'Failed Update'; }),
+      /injected thread rename fail/,
+    );
+  } finally {
+    fs.rename = rename;
+  }
+  assert.deepEqual(published, []);
+  assert.deepEqual(durableCalls, []);
+  const afterThreadFail = await state.thread('fail-thread');
+  assert.equal(afterThreadFail.title, 'Before Fail');
+  assert.equal(afterThreadFail.sessions[0].brief, 'Inline before write fail');
+  assert.equal(Object.hasOwn(afterThreadFail.sessions[0], 'brief_ref'), false);
+
+  // Brief write failure in save, updateThread, and compactThread retains inline brief and syncs on successful brief relocation.
+  const write = fs.writeFile;
+  fs.writeFile = async (...args) => {
+    if (String(args[0]).includes('fail-thread') && String(args[0]).includes('session-briefs')) {
+      throw new Error('injected brief write fail');
+    }
+    return write(...args);
+  };
+  try {
+    await state.save({
+      id: 'fail-thread',
+      title: 'Saved With Brief Fail',
+      sessions: [{ name: 'wc-ft-w', role: 'worker', live: false, status: 'ended', brief: 'Inline brief fail save' }],
+      cards: [],
+      queues: {},
+      pinned: {},
+    }, { afterDurable: (t) => durableCalls.push(t.id) });
+    assert.equal((await state.thread('fail-thread')).sessions[0].brief, 'Inline brief fail save');
+    assert.equal(Object.hasOwn((await state.thread('fail-thread')).sessions[0], 'brief_ref'), false);
+    assert.deepEqual(published, ['fail-thread']);
+    assert.deepEqual(durableCalls, ['fail-thread']);
+
+    await state.updateThread('fail-thread', (t) => { t.title = 'Updated With Brief Fail'; });
+    assert.equal((await state.thread('fail-thread')).sessions[0].brief, 'Inline brief fail save');
+    assert.equal(Object.hasOwn((await state.thread('fail-thread')).sessions[0], 'brief_ref'), false);
+
+    const compactFail = await state.compactThread('fail-thread');
+    assert.equal(compactFail.compacted, false);
+    assert.equal(compactFail.failed, true);
+    assert.equal((await state.thread('fail-thread')).sessions[0].brief, 'Inline brief fail save');
+  } finally {
+    fs.writeFile = write;
+  }
+
+  // Successful save / updateThread brief relocation uses sessionBriefs durable writer (fsyncs brief, not thread JSON).
+  const syncedTargets = [];
+  fs.open = async (target, ...rest) => {
+    const handle = await open(target, ...rest);
+    const origSync = handle.sync.bind(handle);
+    handle.sync = async () => {
+      syncedTargets.push(String(target));
+      return origSync();
+    };
+    return handle;
+  };
+  try {
+    await state.updateThread('fail-thread', (t) => { t.title = 'Relocated Via Update'; });
+    const relocated = await state.thread('fail-thread');
+    assert.equal(Object.hasOwn(relocated.sessions[0], 'brief'), false);
+    assert.ok(relocated.sessions[0].brief_ref);
+    assert.ok(syncedTargets.some((t) => t.includes('session-briefs')));
+    assert.equal(syncedTargets.some((t) => t.includes(state.threadsDir)), false);
+  } finally {
+    fs.open = open;
+  }
+});
+
+test('post-rename and ancestor sync failures certify file and dir chain on reuse and keep inline brief on repeated reuse failure', async () => {
+  const sessionBriefs = require('../app/session-briefs.js');
+  const dir = await makeTemp('brief-reuse-sync-');
+  const state = new State(dir);
+  await state.init();
+
+  const briefText = 'Brief surviving post-rename dir sync failure';
+  const expectedRef = sessionBriefs.refForBrief(briefText);
+  const expectedFile = sessionBriefs.briefPath(dir, 'post-rename', expectedRef);
+  const briefsRoot = sessionBriefs.briefsDir(dir);
+  const threadBriefsDir = path.dirname(expectedFile);
+
+  await fs.writeFile(state.threadPath('post-rename'), JSON.stringify({
+    id: 'post-rename',
+    title: 'Post Rename',
+    updated_at: '2025-01-01T00:00:00.000Z',
+    sessions: [{ name: 'wc-pr-w', role: 'worker', live: false, status: 'ended', brief: briefText }],
+    cards: [],
+    queues: {},
+    pinned: {},
+  }));
+
+  // 1. Fail post-rename directory fsync (after brief rename succeeded, leaving matching file readable on disk).
+  const open = fs.open;
+  const rename = fs.rename;
+  const write = fs.writeFile;
+  let renamedBrief = false;
+  fs.rename = async (from, to) => {
+    if (String(to) === expectedFile) renamedBrief = true;
+    return rename(from, to);
+  };
+  fs.open = async (target, ...rest) => {
+    const handle = await open(target, ...rest);
+    const origSync = handle.sync.bind(handle);
+    handle.sync = async () => {
+      if (renamedBrief && String(target) === threadBriefsDir) {
+        throw new Error('injected post-rename dir sync fail');
+      }
+      return origSync();
+    };
+    return handle;
+  };
+  try {
+    const first = await state.compactThread('post-rename');
+    assert.equal(first.compacted, false);
+    assert.equal(first.failed, true);
+  } finally {
+    fs.open = open;
+    fs.rename = rename;
+  }
+
+  assert.equal(renamedBrief, true);
+  assert.equal(await fs.readFile(expectedFile, 'utf8'), briefText);
+  assert.equal((await state.thread('post-rename')).sessions[0].brief, briefText);
+  assert.equal(Object.hasOwn((await state.thread('post-rename')).sessions[0], 'brief_ref'), false);
+
+  // 2. Repeatedly failing reuse (on brief file sync, then on dir sync) retains inline brief without rewriting.
+  let reuseWrites = 0;
+  fs.writeFile = async (...args) => {
+    if (String(args[0]).includes('session-briefs')) reuseWrites += 1;
+    return write(...args);
+  };
+  for (const failTarget of [expectedFile, threadBriefsDir]) {
+    fs.open = async (target, ...rest) => {
+      const handle = await open(target, ...rest);
+      const origSync = handle.sync.bind(handle);
+      handle.sync = async () => {
+        if (String(target) === failTarget) throw new Error(`repeated reuse fail: ${failTarget}`);
+        return origSync();
+      };
+      return handle;
+    };
+    try {
+      const retry = await state.compactThread('post-rename');
+      assert.equal(retry.compacted, false);
+      assert.equal(retry.failed, true);
+      const kept = await state.thread('post-rename');
+      assert.equal(kept.sessions[0].brief, briefText);
+      assert.equal(Object.hasOwn(kept.sessions[0], 'brief_ref'), false);
+    } finally {
+      fs.open = open;
+    }
+  }
+  assert.equal(reuseWrites, 0);
+
+  // 3. Successful reuse/retry syncs matching file, thread brief dir, and ancestor dirs before committing thread JSON.
+  const events = [];
+  fs.open = async (target, ...rest) => {
+    const handle = await open(target, ...rest);
+    const origSync = handle.sync.bind(handle);
+    handle.sync = async () => {
+      events.push(`sync:${String(target)}`);
+      return origSync();
+    };
+    return handle;
+  };
+  fs.rename = async (from, to) => {
+    events.push(`rename:${String(to)}`);
+    return rename(from, to);
+  };
+  try {
+    const ok = await state.compactThread('post-rename');
+    assert.equal(ok.compacted, true);
+    assert.equal(ok.failed, false);
+  } finally {
+    fs.open = open;
+    fs.rename = rename;
+    fs.writeFile = write;
+  }
+  assert.equal(reuseWrites, 0);
+  const commitIdx = events.indexOf(`rename:${state.threadPath('post-rename')}`);
+  assert.ok(commitIdx > 0);
+  const beforeCommit = events.slice(0, commitIdx);
+  assert.ok(beforeCommit.includes(`sync:${expectedFile}`), 'reused brief file synced');
+  assert.ok(beforeCommit.includes(`sync:${dir}`), 'ancestor stateDir synced');
+  assert.ok(beforeCommit.includes(`sync:${briefsRoot}`), 'ancestor session-briefs dir synced');
+  assert.ok(beforeCommit.includes(`sync:${threadBriefsDir}`), 'thread brief dir synced');
+  const finalThread = await state.thread('post-rename');
+  assert.equal(finalThread.sessions[0].brief_ref, expectedRef);
+  assert.equal(Object.hasOwn(finalThread.sessions[0], 'brief'), false);
+
+  // 4. Earlier failure during ancestor directory sync (leaving session-briefs existing on disk) still certifies ancestors on retry/reuse.
+  const dir2 = await makeTemp('brief-ancestor-sync-');
+  const state2 = new State(dir2);
+  await state2.init();
+  const ancestorBrief = 'Brief after ancestor dir sync failure';
+  const ancestorRef = sessionBriefs.refForBrief(ancestorBrief);
+  const ancestorFile = sessionBriefs.briefPath(dir2, 'ancestor-fail', ancestorRef);
+  const root2 = sessionBriefs.briefsDir(dir2);
+  const tDir2 = path.dirname(ancestorFile);
+
+  await fs.writeFile(state2.threadPath('ancestor-fail'), JSON.stringify({
+    id: 'ancestor-fail',
+    title: 'Ancestor Fail',
+    updated_at: '2025-01-01T00:00:00.000Z',
+    sessions: [{ name: 'wc-af-w', role: 'worker', live: false, status: 'ended', brief: ancestorBrief }],
+    cards: [],
+    queues: {},
+    pinned: {},
+  }));
+
+  fs.open = async (target, ...rest) => {
+    const handle = await open(target, ...rest);
+    const origSync = handle.sync.bind(handle);
+    handle.sync = async () => {
+      if (String(target) === dir2) throw new Error('injected ancestor stateDir sync fail');
+      return origSync();
+    };
+    return handle;
+  };
+  try {
+    const failedAncestor = await state2.compactThread('ancestor-fail');
+    assert.equal(failedAncestor.compacted, false);
+    assert.equal(failedAncestor.failed, true);
+  } finally {
+    fs.open = open;
+  }
+  await fs.access(root2);
+
+  // Also test when the matching file exists on disk beside the previously unsynced ancestor dirs.
+  await fs.mkdir(tDir2, { recursive: true, mode: 0o700 });
+  await fs.writeFile(ancestorFile, ancestorBrief, { mode: 0o600 });
+
+  const events2 = [];
+  fs.open = async (target, ...rest) => {
+    const handle = await open(target, ...rest);
+    const origSync = handle.sync.bind(handle);
+    handle.sync = async () => {
+      events2.push(`sync:${String(target)}`);
+      return origSync();
+    };
+    return handle;
+  };
+  fs.rename = async (from, to) => {
+    events2.push(`rename:${String(to)}`);
+    return rename(from, to);
+  };
+  try {
+    const recoveredAncestor = await state2.compactThread('ancestor-fail');
+    assert.equal(recoveredAncestor.compacted, true);
+    assert.equal(recoveredAncestor.failed, false);
+  } finally {
+    fs.open = open;
+    fs.rename = rename;
+  }
+  const commitIdx2 = events2.indexOf(`rename:${state2.threadPath('ancestor-fail')}`);
+  assert.ok(commitIdx2 > 0);
+  const beforeCommit2 = events2.slice(0, commitIdx2);
+  assert.ok(beforeCommit2.includes(`sync:${ancestorFile}`));
+  assert.ok(beforeCommit2.includes(`sync:${dir2}`), 'ancestor stateDir synced even though session-briefs already existed');
+  assert.ok(beforeCommit2.includes(`sync:${root2}`), 'ancestor session-briefs synced even though it already existed');
+  assert.ok(beforeCommit2.includes(`sync:${tDir2}`));
+});
+
 test('Hub startup sweep preserves non-live matching restart replacements, unanswered, and recovery_start while compacting stale waiting and settled restarts', async () => {
   const dir = await makeTemp('hub-startup-sweep-');
   const path = require('node:path');
@@ -517,6 +897,20 @@ test('Hub startup sweep preserves non-live matching restart replacements, unansw
     pinned: {},
   }));
 
+  await fs.writeFile(seed.threadPath('live-starting-thread'), JSON.stringify({
+    id: 'live-starting-thread',
+    title: 'Live Starting',
+    machine: 'hub',
+    project: '/tmp/proj',
+    updated_at: '2025-02-01T00:00:00.000Z',
+    sessions: [
+      { name: 'wc-ls-worker', role: 'worker', live: true, status: 'starting', brief: 'Live starting brief', pending_start: { role: 'worker', brief: 'Live starting brief' } },
+    ],
+    cards: [],
+    queues: {},
+    pinned: {},
+  }));
+
   await fs.writeFile(path.join(dir, 'settings.json'), JSON.stringify({ accounts: [], disconnected_projects: [] }));
   const beforeArchivedSize = (await fs.stat(seed.threadPath('archived-wait'))).size;
 
@@ -530,6 +924,15 @@ test('Hub startup sweep preserves non-live matching restart replacements, unansw
     assert.equal(keptRep.brief, 'Keep restart replacement brief');
     assert.deepEqual(keptRep.pending_start, { role: 'lead', brief: 'Keep restart replacement brief' });
     assert.equal(Object.hasOwn(keptRep, 'brief_ref'), false);
+
+    // Live starting session with pending_start must preserve pending_start and brief.
+    const liveStartingThread = await hub.state.thread('live-starting-thread');
+    const liveStarting = liveStartingThread.sessions.find((s) => s.name === 'wc-ls-worker');
+    assert.equal(liveStarting.live, true);
+    assert.equal(liveStarting.status, 'starting');
+    assert.equal(liveStarting.brief, 'Live starting brief');
+    assert.deepEqual(liveStarting.pending_start, { role: 'worker', brief: 'Live starting brief' });
+    assert.equal(Object.hasOwn(liveStarting, 'brief_ref'), false);
 
     const oldLead = rp.sessions.find((s) => s.name === 'wc-rp-lead');
     assert.equal(Object.hasOwn(oldLead, 'brief'), false);
