@@ -35,7 +35,7 @@ While a Claude, Codex, or Antigravity lead is busy on a turn, tap **Send now** o
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`, so pressing Enter directly in an Antigravity session's browser terminal while it is busy also joins the running turn, matching Claude and Codex. Antigravity sessions started before this update need a restart to pick up the setting.
 
-Source: `viewer/pages/thread.js:1397`, `viewer/app/sessions.js:699`, `viewer/app/sessions.js:703`, `viewer/app/sessions.js:735`, `viewer/app/sessions.js:737`, `viewer/app/sessions.js:816`, `viewer/app/sessions.js:819`, `viewer/app/sessions.js:840`, `viewer/app/sessions.js:913`, `machine/service.js:1812`, `connectors/agy/machine.js:169`, `viewer/app/API.md:19`, `viewer/app/API.md:29`
+Source: `viewer/pages/thread.js:1397`, `viewer/app/sessions.js:709`, `viewer/app/sessions.js:713`, `viewer/app/sessions.js:745`, `viewer/app/sessions.js:747`, `viewer/app/sessions.js:849`, `viewer/app/sessions.js:852`, `viewer/app/sessions.js:873`, `viewer/app/sessions.js:947`, `machine/service.js:1812`, `connectors/agy/machine.js:169`, `viewer/app/API.md:19`, `viewer/app/API.md:29`
 
 ### Can I take back a queued message?
 
@@ -45,7 +45,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:1398`, `viewer/app/sessions.js:806`, `viewer/app/sessions.js:811`, `viewer/pages/thread.js:1480`, `viewer/pages/thread.js:1483`, `viewer/pages/thread.js:1488`, `viewer/pages/thread.js:1490`, `viewer/pages/thread.js:2708`, `viewer/pages/assistant-popup.js:448`, `viewer/pages/assistant-popup.js:450`, `viewer/pages/thread.js:1513`, `viewer/pages/assistant-popup.js:485`, `viewer/pages/thread.js:1400`, `viewer/pages/assistant-popup.js:262`, `viewer/app/API.md:19`, `viewer/app/API.md:28`, `viewer/app/API.md:208`
+Source: `viewer/pages/thread.js:1398`, `viewer/app/sessions.js:839`, `viewer/app/sessions.js:844`, `viewer/pages/thread.js:1480`, `viewer/pages/thread.js:1483`, `viewer/pages/thread.js:1488`, `viewer/pages/thread.js:1490`, `viewer/pages/thread.js:2708`, `viewer/pages/assistant-popup.js:448`, `viewer/pages/assistant-popup.js:450`, `viewer/pages/thread.js:1513`, `viewer/pages/assistant-popup.js:485`, `viewer/pages/thread.js:1400`, `viewer/pages/assistant-popup.js:262`, `viewer/app/API.md:19`, `viewer/app/API.md:28`, `viewer/app/API.md:208`
 
 ### How do I copy a code block from chat?
 
@@ -125,4 +125,4 @@ When the lead is no longer live and the thread is eligible, **Restart lead** on 
 
 A package coordinator can archive once every linked part owned here is archived or has merged its current work. A reopened part or a linked part still starting blocks archive. A finished confirmed roadmap also needs its current closing summary card.
 
-Source: `viewer/pages/thread.js:1159`, `viewer/pages/thread.js:1009`, `protocol/app/lead.md:1181`, `viewer/pages/thread.js:575`, `viewer/app/threads.js:431`, `viewer/app/threads.js:433`, `protocol/app/lead.md:1317`, `viewer/app/threads.js:457-479`, `viewer/app/threads.js:499`, `viewer/app/threads.js:512`, `viewer/app/threads.js:529`, `viewer/app/threads.js:536`, `viewer/pages/threads.js:228`, `viewer/app/views.js:40`, `machine/service.js:1925`, `machine/service.js:1927`, `machine/service.js:1930`, `machine/service.js:2106`, `machine/service.js:2128`, `machine/service.js:2131`, `machine/service.js:2135`, `machine/service.js:2140`, `machine/service.js:2143`, `machine/service.js:2146`, `viewer/app/API.md:19`, `viewer/app/API.md:41`
+Source: `viewer/pages/thread.js:1159`, `viewer/pages/thread.js:1009`, `protocol/app/lead.md:1181`, `viewer/pages/thread.js:575`, `viewer/app/threads.js:487`, `viewer/app/threads.js:489`, `protocol/app/lead.md:1317`, `viewer/app/threads.js:513-535`, `viewer/app/threads.js:555`, `viewer/app/threads.js:568`, `viewer/app/threads.js:585`, `viewer/app/threads.js:592`, `viewer/pages/threads.js:228`, `viewer/app/views.js:40`, `machine/service.js:1925`, `machine/service.js:1927`, `machine/service.js:1930`, `machine/service.js:2106`, `machine/service.js:2128`, `machine/service.js:2131`, `machine/service.js:2135`, `machine/service.js:2140`, `machine/service.js:2143`, `machine/service.js:2146`, `viewer/app/API.md:19`, `viewer/app/API.md:41`

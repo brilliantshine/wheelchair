@@ -46,7 +46,7 @@ If sign-in is confirmed when an ordinary thread first starts waiting, the assist
 
 Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archiving, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
 
-Source: `viewer/app/assistant-notices.js:7-17`, `viewer/app/assistant-notices.js:20-58`, `viewer/app/assistant-notices.js:60-115`, `viewer/app/cards.js:374-385`, `viewer/app/threads.js:946-953`, `viewer/app/state.js:176`, `viewer/app/state.js:203`, `viewer/app/chat.js:156-161`, `viewer/pages/nav.js:28-34`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:44-81`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:374-380`, `viewer/pages/settings.js:2471-2479`, `viewer/pages/thread.js:2465`
+Source: `viewer/app/assistant-notices.js:7-17`, `viewer/app/assistant-notices.js:20-58`, `viewer/app/assistant-notices.js:60-115`, `viewer/app/cards.js:374-385`, `viewer/app/threads.js:1002-1009`, `viewer/app/state.js:176`, `viewer/app/state.js:203`, `viewer/app/chat.js:156-161`, `viewer/pages/nav.js:28-34`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:44-81`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:375-381`, `viewer/pages/settings.js:2471-2479`, `viewer/pages/thread.js:2465`
 
 ### When does the assistant consult a project lead?
 
@@ -100,7 +100,7 @@ Source: `protocol/app/project-lead.md:52`, `protocol/app/lead.md:27`, `viewer/pa
 
 It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages. **Take back** is available for messages you typed while they are still waiting.
 
-Source: `viewer/pages/thread.js:1379`, `viewer/pages/thread.js:1394`, `viewer/pages/thread.js:2592`, `viewer/pages/thread.js:1389`, `viewer/pages/assistant-popup.js:249-261`, `viewer/pages/assistant-popup.js:501`, `viewer/app/sessions.js:792-793`
+Source: `viewer/pages/thread.js:1379`, `viewer/pages/thread.js:1394`, `viewer/pages/thread.js:2592`, `viewer/pages/thread.js:1389`, `viewer/pages/assistant-popup.js:249-261`, `viewer/pages/assistant-popup.js:501`, `viewer/app/sessions.js:825-826`
 
 ### What happens if a project lead stops unexpectedly?
 
@@ -108,7 +108,7 @@ When wheelchair confirms that a project lead ended on its own and you have a mes
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/sessions.js:1305`, `viewer/app/project-lead.js:245-256`, `viewer/app/project-lead.js:259-280`, `viewer/app/threads.js:400-417`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:2465`, `viewer/pages/settings.js:2478`
+Source: `viewer/app/sessions.js:1345`, `viewer/app/project-lead.js:245-256`, `viewer/app/project-lead.js:259-280`, `viewer/app/threads.js:457-473`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:2465`, `viewer/pages/settings.js:2478`
 
 ### Where do I see a failed start, and how do I restart?
 
