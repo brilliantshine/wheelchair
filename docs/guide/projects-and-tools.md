@@ -22,7 +22,7 @@ Source: `viewer/pages/projects.html:46`, `viewer/pages/projects.html:47`, `viewe
 
 Yes. On screens 900px and wider, hover over the divider beside the **Projects and machines** sidebar to reveal a chevron tab, or reach it with **Tab**, and press it (click, **Enter**, or **Space**) to hide the sidebar so the main view expands into the freed space. Once hidden, hover at the left outer edge of the screen (or tab to the edge button) to reveal the chevron tab and show the sidebar again. Each browser remembers this choice independently from Threads and Agents, while narrower screens ignore it and keep the existing stacked and phone layouts.
 
-Source: `viewer/pages/projects.html:20-23`, `viewer/pages/projects.js:1289-1295`, `viewer/pages/nav.js:38-86`, `viewer/pages/app.css:150-169`, `viewer/pages/views.css:231-238`
+Source: `viewer/pages/projects.html:20-23`, `viewer/pages/projects.js:1289-1295`, `viewer/pages/nav.js:38-71`, `viewer/pages/app.css:150-169`, `viewer/pages/views.css:231-238`
 
 ### How do I use a different file as a project's repo law?
 
