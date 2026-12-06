@@ -48,7 +48,7 @@ function createRegistry(baseDir = process.env.TMPDIR || os.tmpdir()) {
   const root = path.resolve(baseDir);
   ensureDir(root);
   const registryDir = fs.mkdtempSync(path.join(root, `wheelchair-supervised-${process.pid}-`));
-  for (const sub of ['state', 'groups', 'watchdogs', 'active-files', 'markers', 'gates']) {
+  for (const sub of ['state', 'groups', 'watchdogs', 'active-files', 'active-browsers', 'markers', 'gates']) {
     ensureDir(path.join(registryDir, sub));
   }
   return registryDir;
@@ -147,6 +147,35 @@ function listActiveFiles(registryDir) {
   return listJsonDir(path.join(registryDir, 'active-files')).filter(record => ownership.verifyIdentity(record));
 }
 
+function registerActiveBrowser(registryDir, { project = null, spec = null, pid = process.pid, key = null } = {}) {
+  if (!registryDir || (!project && !spec)) return null;
+  const identity = ownership.captureIdentity(pid, { group: false });
+  if (!identity) return null;
+  const entryKey = String(key || `${pid}-${project || 'browser'}`).replace(/[^a-zA-Z0-9._-]/g, '_');
+  const record = {
+    ...identity,
+    project: project ? String(project) : null,
+    spec: spec ? String(spec) : null,
+    key: entryKey,
+    startedAt: Date.now(),
+  };
+  writeJsonAtomic(path.join(registryDir, 'active-browsers', `${entryKey}.json`), record);
+  return record;
+}
+
+function unregisterActiveBrowser(registryDir, key) {
+  if (!registryDir || !key) return;
+  const entryKey = String(key).replace(/[^a-zA-Z0-9._-]/g, '_');
+  try {
+    fs.unlinkSync(path.join(registryDir, 'active-browsers', `${entryKey}.json`));
+  } catch {}
+}
+
+function listActiveBrowsers(registryDir) {
+  if (!registryDir) return [];
+  return listJsonDir(path.join(registryDir, 'active-browsers')).filter(record => ownership.verifyIdentity(record));
+}
+
 function hadAnyActiveFile(registryDir) {
   if (!registryDir) return false;
   return fs.existsSync(path.join(registryDir, 'markers', 'had-active-file'));
@@ -193,6 +222,9 @@ module.exports = {
   registerActiveFile,
   unregisterActiveFile,
   listActiveFiles,
+  registerActiveBrowser,
+  unregisterActiveBrowser,
+  listActiveBrowsers,
   hadAnyActiveFile,
   inspectRegistry,
   pauseRegisteredGroup,

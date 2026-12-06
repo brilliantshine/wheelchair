@@ -170,6 +170,8 @@ async function main() {
   let commandChild = null;
   let commandRecord = null;
   let activeScriptRecord = null;
+  let lastBrowserActivity = null;
+  let stdoutLineBuf = '';
   let finalExitCode = null;
   let deadlineTimer = null;
   let ownerPollTimer = null;
@@ -248,8 +250,14 @@ async function main() {
     return stopped;
   }
 
+  function formatBrowserEntry(entry) {
+    if (entry.project && entry.spec) return `[${entry.project}] ${entry.spec}`;
+    return entry.project || entry.spec || 'unknown';
+  }
+
   function formatTimeoutDiagnostic() {
     const activeFiles = registry.listActiveFiles(registryDir);
+    const activeBrowsers = registry.listActiveBrowsers(registryDir);
     const hadActive = registry.hadAnyActiveFile(registryDir);
     const base = `supervised-run: ${label} timed out after ${timeoutMs}ms (status 124)`;
     if (activeFiles.length === 1) {
@@ -257,6 +265,15 @@ async function main() {
     }
     if (activeFiles.length > 1) {
       return `${base}; active test file candidates: ${activeFiles.map(f => f.file).join(', ')}\n`;
+    }
+    if (activeBrowsers.length === 1) {
+      return `${base}; active browser project/spec: ${formatBrowserEntry(activeBrowsers[0])}\n`;
+    }
+    if (activeBrowsers.length > 1) {
+      return `${base}; active browser project/spec candidates: ${activeBrowsers.map(formatBrowserEntry).join(', ')}\n`;
+    }
+    if (lastBrowserActivity) {
+      return `${base}; active browser project/spec: ${formatBrowserEntry(lastBrowserActivity)}\n`;
     }
     if (isNodeTestCommand(command, args, hadActive)) {
       return `${base}; startup stalled before any test file became active\n`;
@@ -411,7 +428,16 @@ async function main() {
     registry.writeMeta(registryDir, meta);
   }
 
-  commandChild.stdout.on('data', chunk => safeWrite(process.stdout, chunk));
+  commandChild.stdout.on('data', chunk => {
+    safeWrite(process.stdout, chunk);
+    stdoutLineBuf += chunk.toString('utf8');
+    const lines = stdoutLineBuf.split(/\r?\n/);
+    stdoutLineBuf = lines.pop() || '';
+    for (const line of lines) {
+      const m = line.match(/\[([^\]]+)\]\s+›\s+([^\s:]+(?::\d+:\d+)?)/);
+      if (m) lastBrowserActivity = { project: m[1], spec: m[2] };
+    }
+  });
   commandChild.stderr.on('data', chunk => safeWrite(process.stderr, chunk));
 
   commandChild.once('error', error => {

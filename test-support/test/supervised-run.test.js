@@ -563,3 +563,45 @@ test('timeout during startup via bash run.sh wrapper reports startup stall', () 
   assert.equal(res.status, 124);
   assert.match(res.stderr, /startup stalled before any test file became active/);
 });
+
+test('timeout reports active browser project/spec from registry and list reporter output', () => {
+  const root = sandbox();
+  const registryModPath = path.resolve(__dirname, '..', 'supervised-registry.js');
+
+  const regRes = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '500',
+    '--grace-ms', '150',
+    '--label', 'browser-reg-timeout',
+    '--',
+    process.execPath, '-e', `
+      const reg = require(${JSON.stringify(registryModPath)});
+      reg.registerActiveBrowser(process.env.WHEELCHAIR_SUPERVISED_REGISTRY, {
+        project: 'firefox',
+        spec: 'test/browser.spec.js:42:5',
+      });
+      console.log('  1 [chromium] › test/other.spec.js:10:1 › passed');
+      setInterval(() => {}, 1000);
+    `,
+  ], { env: cleanEnv(root), encoding: 'utf8' });
+
+  assert.equal(regRes.status, 124);
+  assert.match(regRes.stdout, /\[chromium\] › test\/other\.spec\.js:10:1/);
+  assert.match(regRes.stderr, /active browser project\/spec: \[firefox\] test\/browser\.spec\.js:42:5/);
+
+  const listRes = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '500',
+    '--grace-ms', '150',
+    '--label', 'browser-list-timeout',
+    '--',
+    process.execPath, '-e', `
+      console.log('  2 [chromium] › test/draw.spec.js:15:3 › draws');
+      setInterval(() => {}, 1000);
+    `,
+  ], { env: cleanEnv(root), encoding: 'utf8' });
+
+  assert.equal(listRes.status, 124);
+  assert.match(listRes.stdout, /\[chromium\] › test\/draw\.spec\.js:15:3/);
+  assert.match(listRes.stderr, /active browser project\/spec: \[chromium\] test\/draw\.spec\.js:15:3/);
+});
