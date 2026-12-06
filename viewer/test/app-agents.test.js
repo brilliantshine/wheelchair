@@ -214,3 +214,62 @@ test('agents expose verified and merged stages and null for unopened package ite
   assert.equal(result.find(t => t.thread_id === 'm').stage, 'merged');
   assert.deepEqual(result.find(t => t.thread_id === 'c').package_items.map(i => i.stage), ['verified', 'merged', null]);
 });
+
+test('agents expose restart_eligible and redacted restart outcome for live root leads', () => {
+  const ready = tree([lead({ status: 'ready' })], { worktree: '/tmp/wt-ready' });
+  const startingLaunched = tree([lead({ status: 'starting', ready: false, launch_confirmed: true, turn_ended: undefined })], { worktree: '/tmp/wt-starting' });
+  const stillPreparing = tree([{ name: 'lead', role: 'lead', live: true, ready: false, status: 'starting' }], { worktree: '/tmp/wt-prep' });
+  const waiting = tree([lead({ status: 'waiting' })], { worktree: '/tmp/wt-waiting' });
+  const noWorktree = tree([lead({ status: 'ready' })]);
+  const assistant = tree([lead({ status: 'ready' })], { assistant: true, worktree: '/tmp/wt-a' });
+  const projectLead = tree([lead({ status: 'ready' })], { project_lead: true, worktree: '/tmp/wt-pl' });
+  const handedOff = tree([lead({ status: 'ready' })], { worktree: '/tmp/wt-ho', handed_off: { at: '2026-01-01', head: 'abc', stage: 'planning' } });
+  const pending = tree([lead({ status: 'ready' })], {
+    worktree: '/tmp/wt-pending',
+    _live_restart: { attempt_id: 'att-1', expected_lead: 'lead', state: 'pending', phase: 'stop_pending', replacement_token: 'secret-tok', replacement: 'lead-2' },
+  });
+  const settled = tree([lead({ name: 'lead-2', status: 'ready' })], {
+    worktree: '/tmp/wt-settled',
+    _live_restart: { attempt_id: 'att-2', expected_lead: 'lead', state: 'succeeded', replacement: 'lead-2', placement: { secret: 'x' } },
+  });
+  assert.equal(ready.restart_eligible, true);
+  assert.equal(ready.restart, null);
+  assert.equal(startingLaunched.restart_eligible, true);
+  assert.equal(stillPreparing.restart_eligible, false);
+  assert.equal(waiting.restart_eligible, false);
+  assert.equal(noWorktree.restart_eligible, false);
+  assert.equal(assistant.restart_eligible, false);
+  assert.equal(projectLead.restart_eligible, false);
+  assert.equal(handedOff.restart_eligible, false);
+  assert.equal(pending.restart_eligible, false);
+  assert.deepEqual(pending.restart, { attempt_id: 'att-1', expected_lead: 'lead', state: 'pending', replacement: 'lead-2' });
+  assert.equal(settled.restart_eligible, true);
+  assert.deepEqual(settled.restart, { attempt_id: 'att-2', expected_lead: 'lead', state: 'succeeded', replacement: 'lead-2' });
+  assert.equal(JSON.stringify(pending).includes('secret-tok'), false);
+  assert.equal(Object.hasOwn(settled.restart, 'placement'), false);
+});
+
+test('agents expose bounded public restart_history alongside latest restart outcome', () => {
+  const withHistory = tree([lead({ name: 'lead-3', status: 'ready' })], {
+    worktree: '/tmp/wt-hist',
+    _live_restart: { attempt_id: 'att-2', expected_lead: 'lead-2', state: 'pending', phase: 'stop_pending', replacement_token: 'tok-2', replacement: 'lead-3' },
+    _live_restart_history: [
+      { attempt_id: 'att-1', expected_lead: 'lead', state: 'succeeded', replacement: 'lead-2', phase: 'done', placement: { secret: 'x' }, worktree: '/tmp/secret-wt' },
+      { attempt_id: 'att-err', expected_lead: 'lead-2', state: 'failed', error: 'No slot', recovery: true, token: 'secret-tok' },
+    ],
+  });
+  assert.deepEqual(withHistory.restart, { attempt_id: 'att-2', expected_lead: 'lead-2', state: 'pending', replacement: 'lead-3' });
+  assert.deepEqual(withHistory.restart_history, [
+    { attempt_id: 'att-1', expected_lead: 'lead', state: 'succeeded', replacement: 'lead-2' },
+    { attempt_id: 'att-err', expected_lead: 'lead-2', state: 'failed', error: 'No slot', recovery: true },
+  ]);
+  for (const forbidden of ['secret-tok', 'tok-2', 'secret-wt']) {
+    assert.equal(JSON.stringify(withHistory.restart_history).includes(forbidden), false);
+  }
+  for (const item of withHistory.restart_history) {
+    assert.equal(Object.hasOwn(item, 'placement'), false);
+    assert.equal(Object.hasOwn(item, 'phase'), false);
+    assert.equal(Object.hasOwn(item, 'worktree'), false);
+    assert.equal(Object.hasOwn(item, 'token'), false);
+  }
+});

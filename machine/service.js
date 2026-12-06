@@ -391,7 +391,13 @@ class MachineService {
     this.codexStepChunkSize = options.codexStepChunkSize || 8 * 1024 * 1024;
     this.startingWorktrees = new Set();
     this.startingNames = new Map(); // name -> the start in progress, so a repeated start joins it
+    this.startingMeta = new Map(); // name -> metadata for in-flight start identity checks
     this.cancelledStarts = new Set();
+    this.retiredRestartsPath = path.join(this.stateDir, 'retired-restarts.json');
+    this.retiredRestarts = new Map();
+    this.durableRetiredRestarts = new Set();
+    this.retiredRestartWrites = Promise.resolve();
+    this.retiredPersistInFlight = new Map();
     this.startingBranches = new Set(); // worker branches named by a start not yet recorded
     this.repoQueues = new Map(); // repo -> tail of its fetch-and-add chain; one git writer per repo at a time
     this.logins = {};
@@ -440,6 +446,33 @@ class MachineService {
     const pending = this.archiveMarkerWrites.then(write, write);
     this.archiveMarkerWrites = pending.catch(() => {});
     return pending;
+  }
+  async persistRetiredRestarts() {
+    const write = async () => {
+      const entries = [...this.retiredRestarts.entries()];
+      await atomicWrite(this.retiredRestartsPath, `${json(entries.map(([, value]) => value))}\n`);
+      for (const [key] of entries) this.durableRetiredRestarts.add(key);
+    };
+    const pending = this.retiredRestartWrites.then(write, write);
+    this.retiredRestartWrites = pending.catch(() => {});
+    return pending;
+  }
+  retireKey(name, threadId, attempt) { return `${name}\0${threadId}\0${attempt}`; }
+  isRetiredStart(name, threadId, attempt) { return Boolean(attempt && this.retiredRestarts.has(this.retireKey(name, threadId, attempt))); }
+  isDurablyRetired(name, threadId, attempt) { return Boolean(attempt && this.durableRetiredRestarts.has(this.retireKey(name, threadId, attempt))); }
+  async ensureRetiredPersisted(key) {
+    if (this.durableRetiredRestarts.has(key)) return;
+    const inFlight = this.retiredPersistInFlight.get(key);
+    if (inFlight) { await inFlight; return; }
+    const pending = (async () => {
+      if (this.durableRetiredRestarts.has(key)) return;
+      await this.persistRetiredRestarts();
+      this.durableRetiredRestarts.add(key);
+    })();
+    this.retiredPersistInFlight.set(key, pending);
+    try { await pending; } finally {
+      if (this.retiredPersistInFlight.get(key) === pending) this.retiredPersistInFlight.delete(key);
+    }
   }
   async reserveUpload(id, name) {
     const dir = path.join(this.stateDir, 'uploads', threadName(id));
@@ -560,6 +593,12 @@ class MachineService {
     await this.commands.load();
     this.sessions = await readJson(this.sessionsPath, {});
     const markers = await readJson(this.archiveMarkersPath, { archiving: [], archived: [] });
+    const retired = await readJson(this.retiredRestartsPath, []);
+    const retiredEntries = (Array.isArray(retired) ? retired : [])
+      .filter(r => r && typeof r.name === 'string' && typeof r.thread_id === 'string' && typeof r.restart_attempt === 'string')
+      .map(r => [this.retireKey(r.name, r.thread_id, r.restart_attempt), r]);
+    this.retiredRestarts = new Map(retiredEntries);
+    this.durableRetiredRestarts = new Set(retiredEntries.map(([key]) => key));
     this.archivingThreads = new Set(markers.archiving || []);
     this.archivedThreads = new Set(markers.archived || []);
     for (const m of connectors.list().filter(m => m.capabilities.versionCheck)) this.checkVersion(m.cli);
@@ -1063,18 +1102,43 @@ class MachineService {
     if (input.prompt_role === 'assistant' && (input.role !== 'lead' || input.assistant !== true)) die('invalid start body');
     if (input.assistant === true && Object.hasOwn(input, 'worktree') && (typeof input.worktree !== 'string' || path.resolve(input.worktree) !== path.join(this.stateDir, 'assistant'))) die('invalid start body');
     for (const key of ['role', 'cli', 'thread_id', 'token']) if (!input[key]) die(`missing ${key}`);
+    const restartAttempt = Object.hasOwn(input, 'restart_attempt') && input.restart_attempt !== undefined && input.restart_attempt !== null ? input.restart_attempt : null;
+    if (restartAttempt !== null && (typeof restartAttempt !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(restartAttempt))) die('invalid restart_attempt');
+    if (restartAttempt !== null && input.role !== 'lead') die('restart_attempt is only valid for lead sessions');
     const name = input.name || this.sessionName(input.thread_id, input.role);
     safeName(name, 'session name');
     if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
-    if (this.sessions[name]) return publicSession(this.sessions[name]);
+    if (this.isRetiredStart(name, input.thread_id, restartAttempt)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+    if (this.sessions[name]) {
+      const existing = this.sessions[name];
+      if ((restartAttempt || existing.restart_attempt)
+        && (existing.thread_id !== input.thread_id || existing.role !== input.role || (existing.restart_attempt || null) !== restartAttempt)) {
+        throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+      }
+      return publicSession(existing);
+    }
     // The hub repeats a start it got no answer to, under the same name. Join the one still
     // running rather than create a second worktree and tmux session for it.
-    if (this.startingNames.has(name)) return publicSession(await this.startingNames.get(name));
-    const starting = this.startNamed(input, name);
+    if (this.startingNames.has(name)) {
+      const meta = this.startingMeta?.get(name) || null;
+      if ((restartAttempt || meta?.restart_attempt)
+        && (!meta || meta.thread_id !== input.thread_id || meta.role !== input.role || (meta.restart_attempt || null) !== restartAttempt)) {
+        throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+      }
+      const started = await this.startingNames.get(name);
+      if (this.isRetiredStart(name, input.thread_id, restartAttempt)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+      return publicSession(started);
+    }
+    this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null });
+    const starting = this.startNamed(input, name, restartAttempt);
     this.startingNames.set(name, starting);
-    try { return publicSession(await starting); } finally { this.startingNames.delete(name); this.sweepAgyTools(); this.cancelledStarts.delete(name); }
+    try {
+      const started = await starting;
+      if (this.isRetiredStart(name, input.thread_id, restartAttempt)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+      return publicSession(started);
+    } finally { this.startingNames.delete(name); this.startingMeta.delete(name); this.sweepAgyTools(); this.cancelledStarts.delete(name); }
   }
-  async startNamed(input, name) {
+  async startNamed(input, name, restartAttempt = null) {
     const adapter = adapters[input.cli];
     if (!adapter) die(`cli must be ${listWords(connectors.list().map(m => m.cli))}`);
     await this.versionGate(input.cli);
@@ -1084,6 +1148,8 @@ class MachineService {
     if (!dir && account.id !== defaultAccount(input.cli)) die('invalid default account');
     if (dir) adapter.seed(dir, account.id);
     await adapter.prepare?.(dir);
+    if (this.isRetiredStart(name, input.thread_id, restartAttempt)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+    if (this.cancelledStarts.has(name)) die('session start was cancelled');
     const options = startOptions(input);
     if (!connectors.manifest(input.cli).models.efforts.length) options.effort = null;
     const createdWorktree = input.assistant !== true && input.project_lead !== true && !input.worktree;
@@ -1095,7 +1161,7 @@ class MachineService {
       const promptPath = path.join(this.stateDir, 'prompts', `${name}.md`);
       await atomicWrite(promptPath, rolePrompt);
       created = await this.createWorktree(input, name);
-      return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt);
+      return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt);
     } catch (error) {
       if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
       throw error;
@@ -1115,10 +1181,11 @@ class MachineService {
     }
     return env;
   }
-  async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt) {
+  async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt = null) {
     const worktree = created.worktree;
     const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_started_ms: Date.now(), pane_baseline: { generation: 1, offset: 0 },
       worktree, created_worktree: createdWorktree, attempt_id: input.attempt_id || null, started_by: input.started_by || null,
+      ...(restartAttempt ? { restart_attempt: restartAttempt } : {}),
       branch: input.assistant === true || input.project_lead === true ? null : created.branch || input.branch || null, default_branch: input.assistant === true || input.project_lead === true ? null : created.defaultBranch || input.default_branch || input.defaultBranch || null,
       ...(created.repos ? { repos: created.repos, primary_worktree: created.primary_worktree, multi_repo: input.multi_repo } : {}),
       ...(input.assistant === true ? { assistant: true } : {}),
@@ -1135,11 +1202,21 @@ class MachineService {
     const tmuxArgs = ['new-session', '-d', '-s', name, '-x', '200', '-y', '50', '-c', worktree, commandText];
     // systemd-run scope prevents service restarts killing tmux; installer sets KillMode=process too.
     // Both asynchronous, like the git above: a slow systemd-run must not hold up the service.
-    if (this.cancelledStarts.has(name)) die('session start was cancelled');
+    const checkCancelledOrRetired = (kill = false) => {
+      if (this.isRetiredStart(name, input.thread_id, restartAttempt)) {
+        if (kill) this.tmux(['kill-session', '-t', `=${name}`]);
+        throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+      }
+      if (this.cancelledStarts.has(name)) {
+        if (kill) this.tmux(['kill-session', '-t', `=${name}`]);
+        die('session start was cancelled');
+      }
+    };
+    checkCancelledOrRetired();
     const scoped = process.platform === 'darwin' ? { ok: false } : await commandAsync('systemd-run', ['--user', '--scope', `--description=wheelchair ${name}`, 'tmux', ...tmuxArgs]);
-    if (this.cancelledStarts.has(name)) { if (scoped.ok) this.tmux(['kill-session', '-t', `=${name}`]); die('session start was cancelled'); }
+    checkCancelledOrRetired(scoped.ok);
     const result = scoped.ok ? scoped : await commandAsync('tmux', tmuxArgs);
-    if (this.cancelledStarts.has(name)) { if (result.ok) this.tmux(['kill-session', '-t', `=${name}`]); die('session start was cancelled'); }
+    checkCancelledOrRetired(result.ok);
     if (!result.ok) die(result.stderr.trim() || 'tmux session failed to start');
     if (input.project_lead === true) session.project_lead_consultation = true;
     this.sessions[name] = session;
@@ -1158,6 +1235,19 @@ class MachineService {
       await fsp.appendFile(path.join(this.stateDir, 'session-ledger.jsonl'), `${json({ at: new Date().toISOString(), name, role: input.role, provider: connectors.manifest(input.cli).provider, model: input.model || null, account_dir: dir, cli_session_id: session.cli_session_id, thread_id: input.thread_id })}\n`);
     } catch (error) { console.error('session ledger append failed:', error.message); }
     await this.checkReady(session);
+    if (this.isRetiredStart(name, input.thread_id, restartAttempt)) {
+      this.tmux(['kill-session', '-t', `=${name}`]);
+      if (!this.liveTmux()?.has(name)) {
+        this.clearSubmitState(name);
+        this.abortToolRuns(name);
+        await this.removeMcpConfig(name);
+        session.status = 'stopped';
+        session.stopped_at = new Date().toISOString();
+        session.retired = true;
+        await this.persistSessions();
+      }
+      throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+    }
     return session;
   }
   async assertProtectedIdle(session, adapter) {
@@ -2064,7 +2154,7 @@ class MachineService {
       throw Object.assign(new Error('session did not accept compaction command'), { status: 503 });
     });
   }
-  async submit(name, text, { allowStarting = false, submitId = null, midTurn = false } = {}) {
+  async submit(name, text, { allowStarting = false, submitId = null, midTurn = false, restartContext = false } = {}) {
     this.managed(name);
     return this.withSessionLock(name, async () => {
       const session = this.managed(name);
@@ -2075,7 +2165,7 @@ class MachineService {
           }
         });
       }
-      return this.runSubmit(name, text, { allowStarting, submitId, midTurn });
+      return this.runSubmit(name, text, { allowStarting, submitId, midTurn, restartContext });
     });
   }
   async managedSubmit(name, input) {
@@ -2087,11 +2177,12 @@ class MachineService {
   async managedRecover(name, input) {
     return managedRecover(this, name, input, { adapters, defaultAccount, limitedUntil });
   }
-  async runSubmit(name, text, { allowStarting, submitId, midTurn = false, includeTurnEndSeq = false, managedGeneration = null }) {
+  async runSubmit(name, text, { allowStarting, submitId, midTurn = false, includeTurnEndSeq = false, managedGeneration = null, restartContext = false }) {
     this.submitting ||= new Set();
     this.idleSince ||= new Map();
     this.pendingPastes ||= new Map();
     this.acceptedSubmits ||= new Map();
+    if (restartContext && !submitId) die('submit_id required for restart_context');
     const session = this.managed(name), adapter = adapters[session.cli];
     const protectedSubmit = !allowStarting && isProtectedSubmit(session, adapter);
     const trackingId = submitId || (protectedSubmit ? crypto.randomUUID() : null);
@@ -2104,6 +2195,14 @@ class MachineService {
     };
     assertLive();
     if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
+    if (restartContext && session.restart_submit?.submit_id === submitId) {
+      return {
+        ok: true,
+        duplicate: true,
+        turn_start_seq: session.restart_submit.turn_start_seq,
+        ...(Number.isInteger(session.restart_submit.turn_end_seq) ? { turn_end_seq: session.restart_submit.turn_end_seq } : {}),
+      };
+    }
     const keepSeq = midTurn || includeTurnEndSeq;
     const existingPersisted = submitId && Object.hasOwn(session.accepted_submits || {}, submitId) ? session.accepted_submits[submitId] : null;
     if (existingPersisted && !existingPersisted.accepted && protectedSubmit && typeof adapter?.submissionOutcome === 'function') {
@@ -2152,8 +2251,10 @@ class MachineService {
       }
     };
     let attemptEndSeq = session.turn_end_seq || 0;
+    let attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0;
     const enter = async () => {
       await captureProtectedBoundary();
+      attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0;
       if (!this.tmux(['send-keys', '-t', name, 'Enter']).ok) {
         if (protectedSubmit && trackingId) {
           if (session.accepted_submits) delete session.accepted_submits[trackingId];
@@ -2176,14 +2277,45 @@ class MachineService {
       attemptEndSeq = session.turn_end_seq || 0;
       try { await enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; }
     };
+    const finishAccepted = async (transcriptOffset = null) => {
+      this.pendingPastes.delete(name);
+      recordAccepted(attemptEndSeq);
+      if (restartContext) {
+        const currentForwarded = session.forwarded_turn_end_seq || 0;
+        const endedDuringSubmit = currentForwarded > attemptForwardedEndSeq;
+        session.restart_submit = {
+          submit_id: submitId,
+          turn_start_seq: attemptForwardedEndSeq,
+          turn_end_seq: endedDuringSubmit ? currentForwarded : null,
+        };
+        if (!endedDuringSubmit) {
+          session.turn_active = true;
+          if (transcriptOffset !== null) session.turn_transcript_offset = transcriptOffset;
+        }
+        await this.persistSessions();
+        return {
+          ok: true,
+          turn_start_seq: attemptForwardedEndSeq,
+          ...(endedDuringSubmit ? { turn_end_seq: currentForwarded } : {}),
+        };
+      }
+      if ((session.turn_end_seq || 0) === attemptEndSeq) {
+        session.turn_active = true;
+        if (transcriptOffset !== null) session.turn_transcript_offset = transcriptOffset;
+      }
+      if ((session.turn_end_seq || 0) === attemptEndSeq || protectedSubmit) await this.persistSessions();
+      return {
+        ok: true,
+        ...(keepSeq ? { turn_end_seq: attemptEndSeq } : {}),
+        ...(protectedSubmit ? { submission: { id: trackingId, state: session.accepted_submits?.[trackingId]?.state || 'running' } } : {}),
+      };
+    };
     this.submitting.add(name); this.idleSince.delete(name);
     try {
       if (!adapter?.submitBaseline || !adapter?.submitCheck) {
-        await pasteAndEnter(); this.pendingPastes.delete(name);
+        await pasteAndEnter();
         if (adapter?.retryStartupEnter) this.retryPiStartupEnter(session);
-        recordAccepted(attemptEndSeq);
-        if ((session.turn_end_seq || 0) === attemptEndSeq || protectedSubmit) { if ((session.turn_end_seq || 0) === attemptEndSeq) session.turn_active = true; await this.persistSessions(); }
-        return { ok: true, ...(keepSeq ? { turn_end_seq: attemptEndSeq } : {}), ...(protectedSubmit ? { submission: { id: trackingId, state: session.accepted_submits?.[trackingId]?.state || 'running' } } : {}) };
+        return await finishAccepted();
       }
       const baseline = adapter.submitBaseline(session, this.pane(name), { midTurn });
       if (!baseline.hasPendingText) this.pendingPastes.delete(name);
@@ -2205,15 +2337,10 @@ class MachineService {
           if (Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, Math.min(this.submitVerifyPollMs ?? 100, Math.max(0, deadline - Date.now()))));
         } while (Date.now() < deadline);
         if (verdict === 'accepted' || verdict === 'inconclusive') {
-          this.pendingPastes.delete(name); recordAccepted(attemptEndSeq);
-          if ((session.turn_end_seq || 0) === attemptEndSeq || protectedSubmit) {
-            if ((session.turn_end_seq || 0) === attemptEndSeq) { session.turn_active = true; session.turn_transcript_offset = baseline.transcriptSize ?? 0; }
-            await this.persistSessions();
-          }
-          return { ok: true, ...(keepSeq ? { turn_end_seq: attemptEndSeq } : {}), ...(protectedSubmit ? { submission: { id: trackingId, state: session.accepted_submits?.[trackingId]?.state || 'running' } } : {}) };
+          return await finishAccepted(baseline.transcriptSize ?? 0);
         }
         if (attempt < (this.submitMaxRetries ?? 2)) {
-          if (verdict === 'pending-enter') { assertLive(); attemptEndSeq = session.turn_end_seq || 0; try { await enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; } }
+          if (verdict === 'pending-enter') { assertLive(); attemptEndSeq = session.turn_end_seq || 0; attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0; try { await enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; } }
           else if (verdict === 'dropped') await pasteAndEnter();
         }
       }
@@ -2327,6 +2454,128 @@ class MachineService {
     }
     await fsp.rm(path.join(this.stateDir, 'settings', `${name}.mcp.json`), { force: true });
     this.sweepAgyTools();
+  }
+  async finalizeConfirmedStop(session, { retired = false } = {}) {
+    const name = session.name;
+    this.clearSubmitState(name);
+    this.abortToolRuns(name);
+    await this.removeMcpConfig(name);
+    this.copyHashes?.delete(name);
+    session.prompt_open = false;
+    session.status = 'stopped';
+    session.stopped_at = new Date().toISOString();
+    if (retired) session.retired = true;
+    if (session.compacting) await this.finishCompaction(session, false, 'session ended during compaction', { wait: false });
+    this.screens.killSession(name);
+    this.win?.onStop(session);
+    await this.persistSessions();
+    this.sweepAgyTools();
+  }
+  async restartSession(name, input) {
+    safeName(name, 'session name');
+    if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
+    if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid restart body');
+    const { action } = input;
+    if (!['stop', 'inspect', 'retire'].includes(action)) die('action must be stop, inspect or retire');
+    const threadId = threadName(input.thread_id);
+    const hasAttempt = Object.hasOwn(input, 'restart_attempt') && input.restart_attempt !== undefined && input.restart_attempt !== null;
+    if (action === 'stop') {
+      if (hasAttempt) die('restart_attempt is not allowed for stop');
+    } else if (!hasAttempt || typeof input.restart_attempt !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(input.restart_attempt)) {
+      die('restart_attempt required');
+    }
+    const restartAttempt = hasAttempt ? input.restart_attempt : null;
+    const validateTarget = (allowRetiredLive = true) => {
+      const currentSession = this.sessions[name] || null;
+      const currentStarting = this.startingMeta.get(name) || null;
+      if (currentStarting) {
+        if (currentStarting.role !== 'lead' || currentStarting.thread_id !== threadId) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+        if (restartAttempt && currentStarting.restart_attempt !== restartAttempt) throw Object.assign(new Error('restart_attempt mismatch'), { status: 409 });
+      }
+      if (currentSession) {
+        if (currentSession.role !== 'lead' || currentSession.thread_id !== threadId) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+        if (restartAttempt && currentSession.restart_attempt !== restartAttempt) throw Object.assign(new Error('restart_attempt mismatch'), { status: 409 });
+      }
+      let hadLive = false;
+      if (!currentSession && !currentStarting) {
+        const live = this.liveTmux();
+        hadLive = Boolean(live && live.has(name));
+        if (hadLive && !(allowRetiredLive && restartAttempt && this.isRetiredStart(name, threadId, restartAttempt))) {
+          throw Object.assign(new Error('session is not a managed lead'), { status: 409 });
+        }
+      }
+      return { session: currentSession, starting: currentStarting, hadLive };
+    };
+    const { session, hadLive: initialHadLive } = validateTarget(true);
+    if (action === 'inspect') {
+      const retired = this.isDurablyRetired(name, threadId, restartAttempt);
+      const retiring = this.isRetiredStart(name, threadId, restartAttempt);
+      const live = this.liveTmux();
+      if (this.startingNames.has(name) && !session) return { state: 'starting' };
+      if (session) {
+        if (!live) return { state: 'unknown' };
+        if (live.has(name)) {
+          if (session.status === 'stopped' || retiring) return { state: 'running' };
+          return { state: 'running', session: publicSession(session) };
+        }
+        if (retired) return { state: 'retired' };
+        if (retiring) return { state: 'unknown' };
+        return { state: 'stopped', session: publicSession(session) };
+      }
+      if (!live) return { state: 'unknown' };
+      if (live.has(name)) return { state: 'running' };
+      if (retired) return { state: 'retired' };
+      if (retiring) return { state: 'unknown' };
+      return { state: 'absent' };
+    }
+    if (action === 'stop') {
+      if (this.startingNames.has(name)) {
+        this.cancelledStarts.add(name);
+        this.tmux(['kill-session', '-t', `=${name}`]);
+        const live = this.liveTmux();
+        if (!live) return { state: 'unknown' };
+        if (live.has(name)) return { state: 'running' };
+        if (this.startingNames.has(name)) return { state: 'starting' };
+      }
+      const current = this.sessions[name] || null;
+      if (!current) {
+        const live = this.liveTmux();
+        if (!live) return { state: 'unknown' };
+        return { state: 'absent' };
+      }
+      if (current.status === 'stopped') {
+        const live = this.liveTmux();
+        if (!live) return { state: 'unknown' };
+        if (live.has(name)) {
+          this.tmux(['kill-session', '-t', `=${name}`]);
+          const after = this.liveTmux();
+          if (!after) return { state: 'unknown' };
+          if (after.has(name)) return { state: 'running', session: publicSession(current) };
+        }
+        return { state: 'stopped', session: publicSession(current) };
+      }
+      this.tmux(['kill-session', '-t', `=${name}`]);
+      const live = this.liveTmux();
+      if (!live) return { state: 'unknown' };
+      if (live.has(name)) return { state: 'running', session: publicSession(current) };
+      await this.finalizeConfirmedStop(current);
+      return { state: 'stopped', session: publicSession(current) };
+    }
+    const key = this.retireKey(name, threadId, restartAttempt);
+    const wasRetired = this.isRetiredStart(name, threadId, restartAttempt);
+    if (!this.retiredRestarts.has(key)) {
+      this.retiredRestarts.set(key, { name, thread_id: threadId, restart_attempt: restartAttempt, retired_at: new Date().toISOString() });
+    }
+    await this.ensureRetiredPersisted(key);
+    const { session: currentSession, starting: currentStarting } = validateTarget(wasRetired && initialHadLive);
+    if (currentStarting && this.startingNames.has(name)) this.cancelledStarts.add(name);
+    if (currentSession || (currentStarting && this.startingNames.has(name))) this.tmux(['kill-session', '-t', `=${name}`]);
+    const live = this.liveTmux();
+    if (!live) return { state: 'unknown' };
+    if (live.has(name)) return { state: 'running' };
+    if (this.startingNames.has(name)) return { state: 'starting' };
+    if (currentSession && currentSession.status !== 'stopped') await this.finalizeConfirmedStop(currentSession, { retired: true });
+    return { state: 'retired' };
   }
   gitPath(worktree, name) {
     const result = command('git', ['-C', worktree, 'rev-parse', '--git-path', name]);
@@ -2856,6 +3105,8 @@ class MachineService {
       }
       if (['turn-failed', 'limit-hit'].includes(event.type)) invalidateManagedTurn(current, event.type);
       if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type)) {
+        current.forwarded_turn_end_seq = turnEndSeq;
+        if (current.restart_submit?.turn_end_seq === null) current.restart_submit.turn_end_seq = turnEndSeq;
         this.idleSince?.delete(session); current.turn_active = false; await this.persistSessions();
       }
       if (event.type === 'usage-source') {
@@ -3082,7 +3333,7 @@ class MachineService {
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
+    return { version: this.version, live_restart: 1, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     const reason = adapters[session.cli]?.startupCheck?.(session);
@@ -3720,7 +3971,8 @@ class MachineService {
         if (request.method === 'POST' && pathBits[3] === 'switch' && pathBits.length === 4) return send(response, 202, await this.switchSession(name, await bodyOf(request)));
         if (request.method === 'GET' && pathBits[3] === 'switch' && pathBits.length === 5) return send(response, 200, this.getSwitchStatus(name, decodeURIComponent(pathBits[4])));
         if (request.method === 'POST' && pathBits[3] === 'compact' && pathBits.length === 4) return send(response, 200, await this.compact(name));
-        if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id, midTurn: input.mid_turn === true }); return send(response, 200, result); }
+        if (request.method === 'POST' && pathBits[3] === 'restart' && pathBits.length === 4) return send(response, 200, await this.restartSession(name, await bodyOf(request)));
+        if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id, midTurn: input.mid_turn === true, restartContext: input.restart_context === true }); return send(response, 200, result); }
         if (request.method === 'GET' && pathBits[3] === 'submit' && pathBits.length === 5) return send(response, 200, await this.getSubmissionStatus(name, decodeURIComponent(pathBits[4])));
         if (request.method === 'POST' && pathBits[3] === 'keys') { const input = await bodyOf(request); return send(response, 200, await this.rawKeys(name, String(input.keys || ''))); }
       }

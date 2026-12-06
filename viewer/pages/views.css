@@ -375,6 +375,14 @@ button[aria-expanded="false"] > .project-chevron { transform: rotate(-90deg); }
 .agents-report-head { font-size: 13px; margin: 18px 0 6px; }
 .agents-report { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); font-size: 13px; margin: 0; }
 .agents-side button:not(.agents-back) { margin: 8px 8px 0 0; }
+.agents-restart-status { margin: 10px 0 0; font-size: 13px; color: var(--dim); }
+.agents-restart-confirm { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--warn-line); border-radius: 10px; background: var(--panel); font-size: 13px; }
+.agents-restart-confirm p { margin: 0; color: var(--ink-2); }
+.agents-restart-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.agents-restart-actions button:not(.agents-back) { margin: 0; }
+.agents-restart-feedback { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--bad); border-radius: 8px; background: var(--bad-bg); color: var(--bad-text); font-size: 13px; }
+.agents-restart-error { margin: 0; overflow-wrap: anywhere; }
+.agents-restart-recovery { display: inline-block; margin-top: 8px; color: var(--accent); font-weight: 500; }
 .agents-back { display: none; }
 .agent-unreachable { color: var(--bad-text); padding: 0 20px; overflow-wrap: anywhere; }
 .agents-terminal { position: fixed; z-index: 21; bottom: 0; left: 270px; right: 0; height: 320px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-2); }

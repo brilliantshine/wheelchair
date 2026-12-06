@@ -18,7 +18,7 @@ Source: `protocol/app/lead.md:224`, `protocol/app/cards-lead.md:16`, `protocol/a
 
 Start a separate thread for each piece of work, in the same project. Each thread gets its own worktree, a separate working copy, and branch, a separate line of changes. See [threads](threads.md#what-is-a-thread).
 
-Source: `viewer/pages/new.html:22`, `machine/service.js:911`
+Source: `viewer/pages/new.html:22`, `machine/service.js:950`
 
 ### How do I change several repositories together?
 
@@ -30,7 +30,7 @@ Source: `viewer/pages/new.html:116`, `viewer/pages/new.js:59`, `protocol/app/rep
 
 Hand it off: export a handoff at a quiet stopping point, then choose **Import a handoff** on the other machine or account and select the machine, project and file. The project must match the GitHub origin and its branch must contain the exported work. Multi-repo threads cannot be exported. See [handoff timing](handoffs.md#when-can-i-export-a-thread) and [importing a handoff](handoffs.md#how-do-i-import-a-handoff).
 
-Source: `viewer/app/handoff.js:126`, `viewer/app/handoff.js:136`, `viewer/app/handoff.js:198`, `viewer/pages/new.html:52`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/pages/new.html:20`
+Source: `viewer/app/handoff.js:126`, `viewer/app/handoff.js:137`, `viewer/app/handoff.js:199`, `viewer/pages/new.html:52`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/pages/new.html:20`
 
 ### How do I see where things stand across projects?
 
