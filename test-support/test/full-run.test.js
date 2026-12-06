@@ -3,12 +3,11 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
+const { makeTempSync } = require('../run-dir');
 
 const source = path.resolve(__dirname, '../full-run.sh');
-const supervisedRunPath = path.resolve(__dirname, '../supervised-run.js');
 const supportFiles = [
   'node-concurrency.js',
   'supervised-run.js',
@@ -22,12 +21,12 @@ const supportFiles = [
 ];
 const names = ['viewer-browser', 'viewer-node', 'machine', 'test-support', 'sensitivity', 'codex', 'install', 'sudo-helper', 'secret-helper'];
 
-function alive(pid) {
-  try { process.kill(pid, 0); return true; } catch { return false; }
+function loadOwnership(dir) {
+  return require(path.join(dir, 'test-support/process-ownership.js'));
 }
 
 function fixture(t, failure = '') {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'full-run-test-'));
+  const dir = makeTempSync('full-run-test-');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   for (const d of ['test-support/test', 'viewer/test', 'machine/test', 'sensitivity/test', 'codex/test', 'install/test', 'sudo-helper/test', 'secret-helper/test', 'bin', 'home']) {
     fs.mkdirSync(path.join(dir, d), { recursive: true });
@@ -111,7 +110,6 @@ async function until(predicate, done, ms = 15000) {
 
 for (const failure of ['', 'machine', 'viewer-browser', 'secret-helper']) {
   test(`summary and exit: ${failure || 'success'}`, async t => {
-    if (!fs.existsSync(supervisedRunPath)) { t.skip('awaiting T1 supervised-run.js'); return; }
     const f = fixture(t, failure);
     const { done } = run(f);
     const result = await done;
@@ -142,8 +140,8 @@ for (const failure of ['', 'machine', 'viewer-browser', 'secret-helper']) {
 
 for (const signal of ['TERM', 'HUP']) {
   test(`${signal} stops both suites`, async t => {
-    if (!fs.existsSync(supervisedRunPath)) { t.skip('awaiting T1 supervised-run.js'); return; }
     const f = fixture(t);
+    const ownership = loadOwnership(f.dir);
     Object.assign(f.env, { BROWSER_SLEEP: '20', OTHER_SLEEP: '20' });
     const { child, done } = run(f);
     await until(() => events(f).includes('viewer-browser start') && events(f).includes('viewer-node start'), done);
@@ -156,7 +154,7 @@ for (const signal of ['TERM', 'HUP']) {
     for (const name of ['viewer-browser', 'viewer-node']) {
       const start = events(f).trim().split('\n').map(line => line.split(' ')).find(x => x[0] === name && x[1] === 'start');
       assert.ok(start, `${name} start recorded`);
-      assert.throws(() => process.kill(Number(start[3]), 0), { code: 'ESRCH' });
+      assert.ok(ownership.isStopped(Number(start[3])), `${name} pid ${start[3]} should be stopped`);
     }
   });
 }
@@ -174,7 +172,6 @@ function second(f) { return { ...f, log: path.join(f.dir, 'logs2'), env: { ...f.
 
 async function queued(t, normal = false) {
   if (!hasFlock) { t.skip('flock unavailable'); return; }
-  if (!fs.existsSync(supervisedRunPath)) { t.skip('awaiting T1 supervised-run.js'); return; }
   const f = fixture(t);
   Object.assign(f.env, normal ? { BROWSER_SLEEP: '2', OTHER_SLEEP: '0.3' } : { BROWSER_SLEEP: '20', OTHER_SLEEP: '20' });
   const first = run(f, { detached: true });
@@ -225,11 +222,12 @@ test('active INT stops both suites before waiter starts', async t => {
 
 test('killing holder releases lock after supervised cleanup', async t => {
   const q = await queued(t); if (!q) return;
+  const ownership = loadOwnership(q.f.dir);
   q.first.child.kill('SIGKILL');
   assert.equal((await q.waiter.done).code, 0);
   for (const line of events(q.f).split('\n')) {
     const match = line.match(/^(?:viewer-browser|viewer-node) start \d+ (\d+)/);
-    if (match) assert.ok(!alive(Number(match[1])), `suite pid ${match[1]} should be gone before waiter ran`);
+    if (match) assert.ok(ownership.isStopped(Number(match[1])), `suite pid ${match[1]} should be stopped before waiter ran`);
   }
   await q.first.done;
 });
@@ -245,7 +243,6 @@ test('tracked edit while queued is refused after admission', async t => {
 });
 
 test('runs without flock', async t => {
-  if (!fs.existsSync(supervisedRunPath)) { t.skip('awaiting T1 supervised-run.js'); return; }
   const f = fixture(t);
   const bin = path.join(f.dir, 'no-flock');
   fs.mkdirSync(bin);
@@ -265,16 +262,24 @@ test('runs without flock', async t => {
 });
 
 test('hooks finalization runs after machine timeout', async t => {
-  if (!fs.existsSync(supervisedRunPath)) { t.skip('awaiting T1 supervised-run.js'); return; }
   const f = fixture(t);
   const fullRunFile = path.join(f.dir, 'test-support/full-run.sh');
   const updated = fs.readFileSync(fullRunFile, 'utf8').replace('run_suite 2 machine 900000 ', 'run_suite 2 machine 1500 ');
   fs.writeFileSync(fullRunFile, updated, { mode: 0o755 });
+
+  const finalizeFile = path.join(f.dir, 'test-support/machine-hooks-finalize.sh');
+  fs.writeFileSync(finalizeFile, fs.readFileSync(finalizeFile, 'utf8').replace(
+    'before=$(cat "$state_file")',
+    'printf "machine finalize %s\\n" "$(date +%s%N)" >> "$EVENTS"\nbefore=$(cat "$state_file")'
+  ), { mode: 0o755 });
+
   fs.writeFileSync(path.join(f.dir, 'machine/test/run.sh'), `#!/bin/bash
+trap 'printf "machine stopped %s\\n" "$(date +%s%N)" >> "$EVENTS"; exit 143' TERM HUP
 mkdir -p "$HOME/.gemini/config"
 printf '{"dirty":true}\\n' > "$HOME/.gemini/config/hooks.json"
 printf 'machine modified-hooks %s\\n' "$(date +%s%N)" >> "$EVENTS"
-sleep 20
+sleep 20 &
+wait $!
 `, { mode: 0o755 });
   spawnSync('git', ['add', '.'], { cwd: f.dir });
   spawnSync('git', ['commit', '-qm', 'short machine timeout'], { cwd: f.dir });
@@ -284,28 +289,35 @@ sleep 20
   const machineLog = fs.readFileSync(path.join(f.log, 'machine.log'), 'utf8');
   assert.match(machineLog, /machine test suite modified/);
   const summary = fs.readFileSync(path.join(f.log, 'summary.txt'), 'utf8');
-  assert.match(summary, /^suite machine exit (?:124|1) seconds \d+$/m);
+  assert.match(summary, /^suite machine exit 124 seconds \d+$/m);
   assert.match(summary, /^suite test-support exit 0 seconds \d+$/m);
+  const e = events(f).trim().split('\n').map(line => line.split(' '));
+  const stamp = (name, action) => BigInt(e.find(x => x[0] === name && x[1] === action)[2]);
+  assert.ok(stamp('machine', 'stopped') < stamp('machine', 'finalize'), 'finalize must run after machine stops');
 });
 
 test('holder SIGKILL retains lock until browser and fixture watchdog detached payload exit', async t => {
   if (!hasFlock) { t.skip('flock unavailable'); return; }
-  if (!fs.existsSync(supervisedRunPath)) { t.skip('awaiting T1 supervised-run.js'); return; }
   const f = fixture(t);
-  const browserPidFile = path.join(f.dir, 'browser-child.pid');
-  const fixturePidFile = path.join(f.dir, 'fixture-payload.pid');
+  const ownership = loadOwnership(f.dir);
+  const browserChildFile = path.join(f.dir, 'browser-child.json');
+  const browserWatchdogFile = path.join(f.dir, 'browser-watchdog.json');
+  const fixturePayloadFile = path.join(f.dir, 'fixture-payload.json');
+  const fixtureWatchdogFile = path.join(f.dir, 'fixture-watchdog.json');
   const releaseFile = path.join(f.dir, 'release-fixture');
 
   const payloadScript = path.join(f.dir, 'fixture-payload.js');
   fs.writeFileSync(payloadScript, `
 const fs = require('node:fs');
+const ownership = require(${JSON.stringify(path.join(f.dir, 'test-support/process-ownership'))});
 let releasing = false;
 process.on('SIGTERM', () => { releasing = true; });
-fs.writeFileSync(${JSON.stringify(fixturePidFile)}, String(process.pid));
+fs.writeFileSync(${JSON.stringify(fixturePayloadFile)}, JSON.stringify(ownership.captureIdentity(process.pid, { group: true })));
 const deadline = Date.now() + 15000;
 const timer = setInterval(() => {
   if ((releasing && fs.existsSync(${JSON.stringify(releaseFile)})) || Date.now() >= deadline) {
     clearInterval(timer);
+    fs.appendFileSync(process.env.EVENTS, 'fixture-payload end ' + (BigInt(Date.now()) * 1000000n) + '\\n');
     process.exit(0);
   }
 }, 50);
@@ -313,24 +325,53 @@ const timer = setInterval(() => {
 
   const driverScript = path.join(f.dir, 'fixture-driver.js');
   fs.writeFileSync(driverScript, `
+const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const registry = require('./test-support/supervised-registry');
+const ownership = require('./test-support/process-ownership');
+const meta = registry.readMeta(process.env.WHEELCHAIR_SUPERVISED_REGISTRY);
+if (meta && meta.watchdogPid) {
+  fs.writeFileSync(${JSON.stringify(fixtureWatchdogFile)}, JSON.stringify(ownership.captureIdentity(meta.watchdogPid, { group: false })));
+}
 const child = spawn(process.execPath, [${JSON.stringify(payloadScript)}], { detached: true, stdio: 'ignore' });
 registry.registerGroup(process.env.WHEELCHAIR_SUPERVISED_REGISTRY, child.pid, { label: 'fixture-payload', kind: 'detached' });
 setInterval(() => {}, 1000);
 `);
 
   fs.writeFileSync(path.join(f.dir, 'bin/npm'), `#!/bin/bash
+if [[ $WAITER_FAST == 1 ]]; then
+  printf 'viewer-browser start %s %s %s\\n' "$(date +%s%N)" "$$" "$0 $*" >> "$EVENTS"
+  exit 0
+fi
 trap 'exit 0' TERM HUP
+"${process.execPath}" -e '
+  const fs = require("node:fs");
+  const registry = require(process.argv[1]);
+  const ownership = require(process.argv[2]);
+  const meta = registry.readMeta(process.env.WHEELCHAIR_SUPERVISED_REGISTRY);
+  if (meta && meta.watchdogPid) {
+    fs.writeFileSync(process.argv[3], JSON.stringify(ownership.captureIdentity(meta.watchdogPid, { group: false })));
+  }
+' ${JSON.stringify(path.join(f.dir, 'test-support/supervised-registry'))} ${JSON.stringify(path.join(f.dir, 'test-support/process-ownership'))} ${JSON.stringify(browserWatchdogFile)}
 sleep 20 &
 child_pid=$!
-printf '%s\\n' "$child_pid" > ${JSON.stringify(browserPidFile)}
+"${process.execPath}" -e '
+  const fs = require("node:fs");
+  const ownership = require(process.argv[1]);
+  fs.writeFileSync(process.argv[2], JSON.stringify(ownership.captureIdentity(Number(process.argv[3]), { group: false })));
+' ${JSON.stringify(path.join(f.dir, 'test-support/process-ownership'))} ${JSON.stringify(browserChildFile)} "$child_pid"
 printf 'viewer-browser start %s %s %s\\n' "$(date +%s%N)" "$$" "$0 $*" >> "$EVENTS"
 wait "$child_pid"
 `, { mode: 0o755 });
 
   fs.writeFileSync(path.join(f.dir, 'bin/node'), `#!/bin/bash
 if [[ $1 == */node-concurrency.js || $1 == */supervised-run.js ]]; then exec "${process.execPath}" "$@"; fi
+if [[ $WAITER_FAST == 1 ]]; then
+  case "$0 $*" in
+    *viewer/test*) printf 'viewer-node start %s %s\\n' "$(date +%s%N)" "$$" >> "$EVENTS"; exit 0;;
+    *test-support/test*) printf 'test-support start %s %s\\n' "$(date +%s%N)" "$$" >> "$EVENTS"; exit 0;;
+  esac
+fi
 case "$0 $*" in
   *viewer/test*) printf 'viewer-node start %s %s\\n' "$(date +%s%N)" "$$" >> "$EVENTS"; exit 0;;
   *test-support/test*)
@@ -355,13 +396,20 @@ exit 0
     try { process.kill(-first.child.pid, 'SIGKILL'); } catch {}
   });
 
-  await until(() => fs.existsSync(browserPidFile) && fs.existsSync(fixturePidFile), first.done, 15000);
-  const browserChildPid = Number(fs.readFileSync(browserPidFile, 'utf8').trim());
-  const fixturePayloadPid = Number(fs.readFileSync(fixturePidFile, 'utf8').trim());
-  assert.ok(alive(browserChildPid) && alive(fixturePayloadPid));
+  await until(
+    () => fs.existsSync(browserChildFile) && fs.existsSync(browserWatchdogFile) && fs.existsSync(fixturePayloadFile) && fs.existsSync(fixtureWatchdogFile),
+    first.done,
+    15000
+  );
+  const browserChild = JSON.parse(fs.readFileSync(browserChildFile, 'utf8'));
+  const browserWatchdog = JSON.parse(fs.readFileSync(browserWatchdogFile, 'utf8'));
+  const fixturePayload = JSON.parse(fs.readFileSync(fixturePayloadFile, 'utf8'));
+  const fixtureWatchdog = JSON.parse(fs.readFileSync(fixtureWatchdogFile, 'utf8'));
+  assert.ok(ownership.verifyIdentity(browserChild) && ownership.verifyIdentity(browserWatchdog));
+  assert.ok(ownership.verifyIdentity(fixturePayload) && ownership.verifyIdentity(fixtureWatchdog));
 
   const g = second(f);
-  Object.assign(g.env, { BROWSER_SLEEP: '0.1', OTHER_SLEEP: '0.1' });
+  Object.assign(g.env, { WAITER_FAST: '1', BROWSER_SLEEP: '0.1', OTHER_SLEEP: '0.1' });
   const waiter = run(g);
   let stderr = '';
   waiter.child.stderr.on('data', d => stderr += d);
@@ -371,16 +419,23 @@ exit 0
   first.child.kill('SIGKILL');
   await first.done;
 
-  // Browser lock share is released once browser child exits; waiter must STILL be blocked on fixture watchdog + payload.
-  await until(() => !alive(browserChildPid), null, 10000);
+  // Wait until BOTH browser child AND browser watchdog have exited (proving browser lock share is released).
+  await until(
+    () => ownership.isStopped(browserChild.pid) && !ownership.verifyIdentity(browserWatchdog),
+    null,
+    10000
+  );
   await new Promise(r => setTimeout(r, 400));
-  assert.ok(alive(fixturePayloadPid), 'fixture payload should still be alive before release');
+  assert.ok(ownership.verifyIdentity(fixturePayload), 'fixture payload should still be alive before release');
   assert.equal(events(g), '', 'waiter must remain blocked while fixture watchdog holds lock');
 
-  // Release fixture payload and verify both are gone before waiter starts.
+  // Release fixture payload and verify waiter completes with healthy stubs after both watchdogs and payloads exit.
   fs.writeFileSync(releaseFile, '1');
   const waiterRes = await waiter.done;
   assert.equal(waiterRes.code, 0, waiterRes.output);
-  assert.ok(!alive(browserChildPid), 'browser child must be gone');
-  assert.ok(!alive(fixturePayloadPid), 'fixture payload must be gone');
+  assert.ok(fs.existsSync(path.join(g.log, 'summary.txt')));
+  assert.ok(ownership.isStopped(browserChild.pid), 'browser child must be gone');
+  assert.ok(!ownership.verifyIdentity(browserWatchdog), 'browser watchdog must be gone');
+  assert.ok(!ownership.verifyIdentity(fixtureWatchdog), 'fixture watchdog must be gone');
+  assert.ok(!ownership.verifyIdentity(fixturePayload), 'fixture payload must be gone');
 });

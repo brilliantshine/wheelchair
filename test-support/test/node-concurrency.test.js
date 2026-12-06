@@ -3,19 +3,34 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { chooseConcurrency } = require('../node-concurrency');
 const { hasExplicitFiles, hasConcurrencyFlag, defaultTestFiles } = require('../viewer-node-run');
+const { makeTempSync } = require('../run-dir');
 const pkg = require('../../viewer/package.json');
 
 const repoRoot = path.resolve(__dirname, '../..');
-const supervisedRunPath = path.join(repoRoot, 'test-support/supervised-run.js');
-const runDirPath = path.join(repoRoot, 'test-support/run-dir.js');
+const coreFiles = [
+  'node-concurrency.js',
+  'viewer-node-run.js',
+  'viewer-browser-run.js',
+  'supervised-run.js',
+  'supervised-registry.js',
+  'supervised-watchdog.js',
+  'process-ownership.js',
+  'detached-preload.js',
+  'run-dir.js',
+];
 
-function alive(pid) {
-  try { process.kill(pid, 0); return true; } catch { return false; }
+function loadOwnership(dir) {
+  const p = path.join(dir, 'test-support/process-ownership.js');
+  return fs.existsSync(p) ? require(p) : null;
+}
+
+function loadRegistry(dir) {
+  const p = path.join(dir, 'test-support/supervised-registry.js');
+  return fs.existsSync(p) ? require(p) : null;
 }
 
 async function waitFor(predicate, ms = 10000) {
@@ -25,7 +40,7 @@ async function waitFor(predicate, ms = 10000) {
 }
 
 function makeViewerFixture(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'viewer-npm-wrap-'));
+  const dir = makeTempSync('viewer-npm-wrap-');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(dir, 'viewer/test'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'viewer/node_modules/.bin'), { recursive: true });
@@ -35,14 +50,9 @@ function makeViewerFixture(t) {
     private: true,
     scripts: pkg.scripts,
   }, null, 2));
-  for (const file of ['node-concurrency.js', 'viewer-node-run.js', 'viewer-browser-run.js']) {
-    fs.copyFileSync(path.join(repoRoot, 'test-support', file), path.join(dir, 'test-support', file));
-  }
-  if (fs.existsSync(supervisedRunPath)) {
-    fs.copyFileSync(supervisedRunPath, path.join(dir, 'test-support/supervised-run.js'));
-  }
-  if (fs.existsSync(runDirPath)) {
-    fs.copyFileSync(runDirPath, path.join(dir, 'test-support/run-dir.js'));
+  for (const file of coreFiles) {
+    const src = path.join(repoRoot, 'test-support', file);
+    if (fs.existsSync(src)) fs.copyFileSync(src, path.join(dir, 'test-support', file));
   }
   return dir;
 }
@@ -79,22 +89,49 @@ test('viewer-node-run detects explicit files and concurrency flags', () => {
   assert.ok(files.every(f => f.startsWith('test/') && f.endsWith('.test.js')));
 });
 
-test('viewer-node-run runs only explicit file when provided', t => {
+test('npm viewer test runs default files, filter-only fallback, and explicit file isolation', t => {
   const dir = makeViewerFixture(t);
-  fs.writeFileSync(path.join(dir, 'viewer/test/one.test.js'), "const { test } = require('node:test'); test('one', () => {});\n");
-  fs.writeFileSync(path.join(dir, 'viewer/test/two.test.js'), "const fs = require('node:fs'); fs.writeFileSync('two-ran', '1');\n");
-  const res = spawnSync(process.execPath, [path.join(dir, 'test-support/viewer-node-run.js'), 'test/one.test.js'], {
-    cwd: path.join(dir, 'viewer'),
-    env: { ...process.env, WHEELCHAIR_SUPERVISED_REGISTRY: dir, WHEELCHAIR_NODE_CONCURRENCY: '2' },
-    encoding: 'utf8',
-  });
-  assert.equal(res.status, 0, res.stderr + res.stdout);
-  assert.equal(fs.existsSync(path.join(dir, 'viewer/two-ran')), false);
+  const log = path.join(dir, 'ran.log');
+  fs.writeFileSync(path.join(dir, 'viewer/test/one.test.js'), `
+    const { test } = require('node:test');
+    const fs = require('node:fs');
+    test('target-one', () => { fs.appendFileSync(${JSON.stringify(log)}, 'one\\n'); });
+  `);
+  fs.writeFileSync(path.join(dir, 'viewer/test/two.test.js'), `
+    const { test } = require('node:test');
+    const fs = require('node:fs');
+    test('other-two', () => { fs.appendFileSync(${JSON.stringify(log)}, 'two\\n'); });
+  `);
+
+  const env = { ...process.env, WHEELCHAIR_NODE_CONCURRENCY: '2' };
+  delete env.WHEELCHAIR_SUPERVISED_REGISTRY;
+  delete env.WHEELCHAIR_FULL_RUN;
+
+  // 1. No args: default test/*.test.js runs both files via real npm.
+  const all = spawnSync('npm', ['--prefix', path.join(dir, 'viewer'), 'test'], { env, encoding: 'utf8' });
+  assert.equal(all.status, 0, all.stderr + all.stdout);
+  const allLines = fs.readFileSync(log, 'utf8').trim().split('\n').sort();
+  assert.deepEqual(allLines, ['one', 'two']);
+
+  // 2. Filter-only fallback: default test/*.test.js runs, filtered to target-one.
+  fs.unlinkSync(log);
+  const filtered = spawnSync('npm', ['--prefix', path.join(dir, 'viewer'), 'test', '--', '--test-name-pattern=target-one'], { env, encoding: 'utf8' });
+  assert.equal(filtered.status, 0, filtered.stderr + filtered.stdout);
+  assert.equal(fs.readFileSync(log, 'utf8').trim(), 'one');
+
+  // 3. Explicit file: runs only test/one.test.js and not test/two.test.js.
+  fs.unlinkSync(log);
+  const single = spawnSync('npm', ['--prefix', path.join(dir, 'viewer'), 'test', '--', 'test/one.test.js'], { env, encoding: 'utf8' });
+  assert.equal(single.status, 0, single.stderr + single.stdout);
+  assert.equal(fs.readFileSync(log, 'utf8').trim(), 'one');
 });
 
 test('killing only npm cleans up viewer Node test payload', async t => {
-  if (!fs.existsSync(supervisedRunPath)) { t.skip('awaiting T1 supervised-run.js'); return; }
   const dir = makeViewerFixture(t);
+  const ownership = loadOwnership(dir);
+  const registry = loadRegistry(dir);
+  assert.ok(ownership && registry, 'supervised-run core dependencies must be present');
+
   const pidFile = path.join(dir, 'payload.pid');
   fs.writeFileSync(path.join(dir, 'viewer/test/other.test.js'), `require('node:fs').writeFileSync(${JSON.stringify(path.join(dir, 'other-ran'))}, '1');\n`);
   fs.writeFileSync(path.join(dir, 'viewer/test/hang.test.js'), `
@@ -107,23 +144,43 @@ test('killing only npm cleans up viewer Node test payload', async t => {
       await new Promise(() => {});
     });
   `);
+
+  const outerRegistry = process.env.WHEELCHAIR_SUPERVISED_REGISTRY;
   const env = { ...process.env };
   delete env.WHEELCHAIR_SUPERVISED_REGISTRY;
   delete env.WHEELCHAIR_FULL_RUN;
-  const npmChild = spawn('npm', ['--prefix', path.join(dir, 'viewer'), 'test', '--', 'test/hang.test.js'], { env, stdio: 'pipe' });
-  t.after(() => { try { process.kill(npmChild.pid, 'SIGKILL'); } catch {} });
+
+  const npmChild = spawn('npm', ['--prefix', path.join(dir, 'viewer'), 'test', '--', 'test/hang.test.js'], {
+    env,
+    detached: true,
+    stdio: 'pipe',
+  });
+  let npmRecord = null;
+  if (outerRegistry && npmChild.pid) {
+    npmRecord = registry.registerGroup(outerRegistry, npmChild.pid, { label: 'npm-node-fixture', kind: 'detached' });
+  }
+  t.after(() => {
+    if (npmRecord) registry.unregisterGroup(outerRegistry, npmRecord.pgid);
+    try { process.kill(-npmChild.pid, 'SIGKILL'); } catch {}
+  });
+
   assert.ok(await waitFor(() => fs.existsSync(pidFile), 10000), 'payload.pid should be written');
   const payloadPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
-  assert.ok(payloadPid > 0 && alive(payloadPid), 'payload process should be alive');
+  const payloadIdentity = ownership.captureIdentity(payloadPid, { group: false });
+  assert.ok(payloadIdentity && ownership.verifyIdentity(payloadIdentity), 'payload process should be alive');
   assert.equal(fs.existsSync(path.join(dir, 'other-ran')), false, 'other.test.js must not run');
+
   process.kill(npmChild.pid, 'SIGKILL');
   await new Promise(resolve => npmChild.on('close', resolve));
-  assert.ok(await waitFor(() => !alive(payloadPid), 10000), 'payload process should be cleaned up after npm SIGKILL');
+  assert.ok(await waitFor(() => !ownership.verifyIdentity(payloadIdentity) && ownership.isStopped(payloadPid), 10000), 'payload process should be cleaned up after npm SIGKILL');
 });
 
 test('killing only npm cleans up viewer browser payload and preserves reporter and filters', async t => {
-  if (!fs.existsSync(supervisedRunPath)) { t.skip('awaiting T1 supervised-run.js'); return; }
   const dir = makeViewerFixture(t);
+  const ownership = loadOwnership(dir);
+  const registry = loadRegistry(dir);
+  assert.ok(ownership && registry, 'supervised-run core dependencies must be present');
+
   const pidFile = path.join(dir, 'browser-payload.pid');
   const argsFile = path.join(dir, 'browser-args.txt');
   const pwBin = path.join(dir, 'viewer/node_modules/.bin/playwright');
@@ -135,16 +192,33 @@ const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { s
 fs.writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
 setInterval(() => {}, 1000);
 `, { mode: 0o755 });
+
+  const outerRegistry = process.env.WHEELCHAIR_SUPERVISED_REGISTRY;
   const env = { ...process.env };
   delete env.WHEELCHAIR_SUPERVISED_REGISTRY;
   delete env.WHEELCHAIR_FULL_RUN;
-  const npmChild = spawn('npm', ['--prefix', path.join(dir, 'viewer'), 'run', 'test:browser', '--', '--grep=smoke'], { env, stdio: 'pipe' });
-  t.after(() => { try { process.kill(npmChild.pid, 'SIGKILL'); } catch {} });
+
+  const npmChild = spawn('npm', ['--prefix', path.join(dir, 'viewer'), 'run', 'test:browser', '--', '--grep=smoke'], {
+    env,
+    detached: true,
+    stdio: 'pipe',
+  });
+  let npmRecord = null;
+  if (outerRegistry && npmChild.pid) {
+    npmRecord = registry.registerGroup(outerRegistry, npmChild.pid, { label: 'npm-browser-fixture', kind: 'detached' });
+  }
+  t.after(() => {
+    if (npmRecord) registry.unregisterGroup(outerRegistry, npmRecord.pgid);
+    try { process.kill(-npmChild.pid, 'SIGKILL'); } catch {}
+  });
+
   assert.ok(await waitFor(() => fs.existsSync(pidFile), 10000), 'browser-payload.pid should be written');
   const payloadPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
-  assert.ok(payloadPid > 0 && alive(payloadPid), 'browser payload should be alive');
+  const payloadIdentity = ownership.captureIdentity(payloadPid, { group: false });
+  assert.ok(payloadIdentity && ownership.verifyIdentity(payloadIdentity), 'browser payload should be alive');
   assert.deepEqual(JSON.parse(fs.readFileSync(argsFile, 'utf8')), ['test', '--reporter=list', '--grep=smoke']);
+
   process.kill(npmChild.pid, 'SIGKILL');
   await new Promise(resolve => npmChild.on('close', resolve));
-  assert.ok(await waitFor(() => !alive(payloadPid), 10000), 'browser payload should be cleaned up after npm SIGKILL');
+  assert.ok(await waitFor(() => !ownership.verifyIdentity(payloadIdentity) && ownership.isStopped(payloadPid), 10000), 'browser payload should be cleaned up after npm SIGKILL');
 });
