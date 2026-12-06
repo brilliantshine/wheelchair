@@ -733,8 +733,13 @@ Intent review reported no findings.
 
 ### Round 13 — 2026-12-05
 
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
 **Changed since Round 12:** Use confirmed stop or absence after fencing a withdrawn submit.
 Retain the governing verification level after Done. Share first launch across Open and Restart.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
