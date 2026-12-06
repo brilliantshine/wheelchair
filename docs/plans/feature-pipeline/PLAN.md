@@ -83,6 +83,14 @@ Empty. The Spec covers refresh, focus, and saved background behavior.
 | Mechanics | minor | Tests could miss that trailing empty stages are unreachable by keyboard. | upheld | Require a browser assertion for keyboard scrolling to those stages. |
 | Mechanics | minor | The viewer page picker includes the name-guard test. | upheld | Add its targeted command. |
 | Mechanics | minor | The guide's Projects page entry directly describes Work. | upheld | Update that entry and its index, and check references in the general navigation answer. |
+| Intent | major | The original Spec scope missed the Projects Work guide entry required by repo law. | upheld | Fixed with the matching mechanics finding. The revised Spec names the Projects and tools answer and its index entry. |
+
+### Round 2 — 2026-12-05
+
+**Changed since Round 1:** The Spec now defines when selected-project data is ready, focus recovery if the rail disappears, an operable overflow cue near stage headings, explicit keyboard overflow coverage, the name-guard check, and the direct Projects Work guide entry.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
