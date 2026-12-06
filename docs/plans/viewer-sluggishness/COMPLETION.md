@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: GPT gpt-6.2-sol
     checks: Gemini gemini-4-hydrogen
+  - round: 2
+    lane: GPT gpt-6.2-sol
+    checks: Gemini gemini-4-hydrogen
 ---
 
 # Completion Report — Fix viewer sluggishness
@@ -85,3 +88,18 @@ The verifier's five-session fixture went from 617,184 to 1,494 bytes and preserv
 - R1 repaired the browser fixtures that transform upstream chat JSON. They now fetch JSON without an upstream validator and remove the original ETag and byte length before serving modified data. The existing cases that exercise conditional polling continue to test both bodies and empty 304s. Independent reruns passed all 96 cases in the approved pair, all 308 across the other affected fixtures and all 292 supplemental Threads and theme cases.
 - R2 gave confirmed empty machine transcripts a reusable identity, retained local and late writes, and guarded concurrent local fallback. The 1,000-item mixed-history case showed three subsequent 304s with zero full assemblies or serializations. All 282 independently rerun Spec 3 Node checks passed.
 - R3 corrected the Guide reference to the queue count and waiting copy at `viewer/pages/thread.js:3105-3107` and checked the anchors moved by the empty-transcript change. Diff check and both name-guard cases passed.
+
+### Remediation 2
+
+Independent verification 2 examined `e88be065cad8634b60da06e3ce519ee013204ffa` using comparison commit `43ff7dd6a0daf6193ac13072a083ce24caee880d` and picker base `f8c715aa2bdb19ac80a1f3efccb82ee0f2f4fa9e`. All approved suites and the picked test passed. Additional failure probes found the two must-fix items in [REMEDIATION-2.md](REMEDIATION-2.md).
+
+| Independent check | Result |
+|---|---|
+| Spec 1, 2 and 3 Node suites | 59, 222 and 282 passed |
+| Required Chromium and Firefox suites | 96 passed, including all remediated popup cases |
+| Name guard | 2 passed |
+| Recovery, restart queue and handoff | 61 passed |
+| Agents live restart in Chromium and Firefox | 32 passed |
+
+The second five-session compaction probe shrank the thread from 704,834 to 1,499 bytes, with exact briefs, titles, cards and history preserved. Repeating it rewrote zero threads. Three isolated aside ticks over 128 archived threads performed zero directory listings, stats or reads. The private-secret and queue ticks made zero archive reads and five active snapshot lookups reused the same object. Three mixed-history polls emitted empty 304s without reassembly or serialization. A late transcript returned 200 with 1,001 items, and the local fallback became visible after an earlier empty receipt. A failed machine check still let old parsed data count as proof, and a failed Send now stayed busy after a 304. The failed Send now case passed on the comparison commit.
+
