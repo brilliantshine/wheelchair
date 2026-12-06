@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const button = (text, fn, cls = '') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
-  let data = { leads: [], machines: [] }, threads = [], term = null, termName = null, archivedOpen = false, showFinished = false, pathObserver = null, redrawPaths = null, pop = null, infoOpen = false, redrawPop = null, popKeep = null, placePopNow = null, deckNow = [], lastLead = null, popTop = null;
+  let data = { leads: [], machines: [] }, threads = [], term = null, termName = null, archivedOpen = false, showFinished = false, pathObserver = null, redrawPaths = null, pop = null, infoOpen = false, redrawPop = null, popKeep = null, placePopNow = null, deckNow = [], lastLead = null, popTop = null, selectedPackageItem = null;
   window.addEventListener('resize', () => redrawPaths?.());
   const panel = $('agents-terminal');
   const phone = () => matchMedia('(max-width: 899px)').matches;
@@ -39,8 +39,38 @@
   try { const h = Number(localStorage.getItem('agents-terminal-height')); if (h >= 150) panel.style.height = `${h}px`; } catch (_) {}
   $('agents-resize').onpointerdown = e => { const y = e.clientY, h = panel.getBoundingClientRect().height; e.target.setPointerCapture(e.pointerId); e.target.onpointermove = ev => { panel.style.height = `${Math.max(150, Math.min(innerHeight - 100, h + y - ev.clientY))}px`; }; e.target.onpointerup = ev => { e.target.onpointermove = null; try { localStorage.setItem('agents-terminal-height', String(parseInt(panel.style.height, 10))); } catch (_) {} }; };
   $('brief-close').onclick = () => $('brief-dialog').close();
-  function go(lead, agent, internal) { pending = false; const u = new URL(location.href); u.hash = ''; if (lead) u.searchParams.set('lead', lead); else u.searchParams.delete('lead'); if (agent) u.searchParams.set('agent', agent); else u.searchParams.delete('agent'); if (internal) u.searchParams.set('internal', internal); else u.searchParams.delete('internal'); history.pushState(null, '', u); render(); }
-  window.addEventListener('popstate', render);
+  const packageItemKey = item => item?.item_id ?? item?.thread_id ?? item?.title ?? null;
+  function go(lead, agent, internal) { selectedPackageItem = null; pending = false; const u = new URL(location.href); u.hash = ''; if (lead) u.searchParams.set('lead', lead); else u.searchParams.delete('lead'); if (agent) u.searchParams.set('agent', agent); else u.searchParams.delete('agent'); if (internal) u.searchParams.set('internal', internal); else u.searchParams.delete('internal'); history.pushState(null, '', u); render(); }
+  function renderPackageDetails(side, item) {
+    side.dataset.packageItem = packageItemKey(item) ?? '';
+    delete side.dataset.agent;
+    delete side.dataset.internal;
+    side.replaceChildren(
+      el('div', 'agents-role', 'Package item'),
+      el('h2', '', item.title),
+      el('p', 'agents-side-status', itemLabel(item))
+    );
+  }
+  function selectPackageItem(leadId, tree, root, card, item) {
+    const itemId = packageItemKey(item);
+    if (itemId == null) return;
+    selectedPackageItem = { leadId, itemId };
+    pending = false;
+    const u = new URL(location.href);
+    u.hash = '';
+    if (u.searchParams.has('agent') || u.searchParams.has('internal')) {
+      u.searchParams.delete('agent');
+      u.searchParams.delete('internal');
+      history.replaceState(null, '', u);
+    }
+    if (term) closeTerm();
+    tree.querySelectorAll('.agents-box.selected').forEach(n => n.classList.remove('selected'));
+    card.classList.add('selected');
+    root.className = 'agents-layout has-lead package-item-selected';
+    const side = root.querySelector('.agents-side');
+    if (side) renderPackageDetails(side, item);
+  }
+  window.addEventListener('popstate', () => { selectedPackageItem = null; render(); });
   window.addEventListener('scroll', e => { if (e.target?.closest?.('.deck-pop')) return; placePopNow?.(); }, true); window.addEventListener('resize', () => placePopNow?.());
   document.addEventListener('click', e => {
     const inside = sel => e.composedPath().some(n => n.matches?.(sel));
@@ -171,7 +201,7 @@
     pathObserver?.disconnect(); pathObserver = null; redrawPaths = null;
     const root = $('agents'), banners = $('unreachable'), oldSide = root.querySelector('.agents-side');
     // A refresh re-renders the whole page; keep the reader where they were if they are still on the same agent.
-    const kept = { agent: oldSide?.dataset.agent, internal: oldSide?.dataset.internal, side: oldSide?.scrollTop || 0, page: scrollY, toggle: document.activeElement?.classList.contains('agents-finished-toggle') };
+    const kept = { agent: oldSide?.dataset.agent, internal: oldSide?.dataset.internal, packageItem: oldSide?.dataset.packageItem, side: oldSide?.scrollTop || 0, page: scrollY, toggle: document.activeElement?.classList.contains('agents-finished-toggle') };
     root.replaceChildren(); banners.replaceChildren(); { const o = document.querySelector('.deck-pop'); if (o) { popKeep = { member: o.dataset.member, top: o.scrollTop }; o.remove(); } }
     for (const m of data.machines || []) if (!m.reachable) { const d = new Date(m.last_seen); banners.append(el('p', 'agent-unreachable', `${m.machine} unreachable, last seen ${m.last_seen && !isNaN(d) ? d.toLocaleString() : 'never'}`)); }
     const timestamps = new Map(threads.map(t => [t.id, t.user_at || t.created_at || '']));
@@ -185,8 +215,11 @@
     if (!lead && !requested) lead = live[0];
     const selectedKey = u.searchParams.get('internal'), selectedInternal = lead && selectedKey ? nodes(lead.session).find(n => isInternal(n) && n.key === selectedKey) : null;
     const selected = lead && !selectedInternal && nodes(lead.session).find(n => !isInternal(n) && n.name === u.searchParams.get('agent'));
+    if (selectedPackageItem && (!lead || lead.thread_id !== selectedPackageItem.leadId || !Array.isArray(lead.package_items) || selected || selectedInternal)) selectedPackageItem = null;
+    const selectedPackage = lead && selectedPackageItem ? lead.package_items.find(item => packageItemKey(item) === selectedPackageItem.itemId) || null : null;
+    if (selectedPackageItem && !selectedPackage) selectedPackageItem = null;
     if (term && (lead?.archived || !selected || selected.name !== termName)) { if (!lead?.archived && selected?.live) { term.retarget(options(selected)); termName = selected.name; $('agents-terminal-title').textContent = selected.display_title || selected.role; } else closeTerm(); }
-    root.className = `agents-layout${requested ? ' has-lead' : ''}${selected || selectedInternal ? ' has-agent' : ''}`;
+    root.className = `agents-layout${requested || selected || selectedInternal || selectedPackage ? ' has-lead' : ''}${selected || selectedInternal ? ' has-agent' : ''}${selectedPackage ? ' package-item-selected' : ''}`;
     const sidebar = el('aside','agents-sidebar'); sidebar.append(el('h1','','Agents'));
     function entry(l) { const b = button('', () => go(l.thread_id), `agents-entry${lead === l ? ' selected' : ''}`); const top = el('div','agents-entry-top'); const isPackage = Array.isArray(l.package_items); top.append(el('strong','',isPackage ? 'Coordinator' : l.lead_name || 'Lead'), el('span','agents-tag',isPackage ? 'Package' : l.project || '')); b.append(top, el('div','agents-entry-title',l.thread_title || ''), el('div','agents-muted',isPackage ? `Package · ${l.package_items.length} ${l.package_items.length === 1 ? 'member' : 'members'}` : [l.stage && (({idea:'Idea',planning:'Planning',review:'Review',ready:'Ready to build',building:'Building',verifying:'Verifying',verified:'Verified',done:'Done',merged:'Merged'})[String(l.stage).toLowerCase()] || l.stage), leadAgentCount(l.counts, l.session)].filter(Boolean).join(' · '))); if (l.session?.state === 'needs-you') b.append(el('div','agents-needs','Needs you')); return b; }
     live.forEach(l => sidebar.append(entry(l)));
@@ -241,12 +274,10 @@
       let children = content.querySelector(':scope > .agents-children');
       if (!children) { children = el('div', 'agents-children'); content.append(children); }
       for (const item of lead.package_items) {
+        const itemId = packageItemKey(item);
         const wrap = el('div', 'agents-branch');
-        const card = button('', () => {
-          tree.querySelectorAll('.agents-box.selected').forEach(n => n.classList.remove('selected'));
-          card.classList.add('selected'); root.classList.add('package-item-selected');
-          const side = root.querySelector('.agents-side'); if (side) { side.replaceChildren(el('div', 'agents-role', 'Package item'), el('h2', '', item.title), el('p', 'agents-side-status', itemLabel(item))); }
-        }, 'agents-box package-item');
+        const card = button('', () => selectPackageItem(lead.thread_id, tree, root, card, item), `agents-box package-item${selectedPackage && packageItemKey(selectedPackage) === itemId ? ' selected' : ''}`);
+        card.dataset.packageItem = itemId ?? '';
         card.dataset.thread = item.thread_id || ''; card.dataset.archived = String(item.archived); card.dataset.lead = item.lead_name || '';
         const statusLine = el('div', 'agents-status'); statusLine.append(el('span', 'agents-dot'), document.createTextNode(itemLabel(item))); card.classList.add('package-state-' + item.state);
         card.append(el('div', 'agents-role', item.thread_id ? 'Lead' : 'Lead · Not started'), el('strong', 'agents-box-title', item.title), statusLine);
@@ -306,8 +337,15 @@
     if (selectedInternal) {
       internalDetails(side, selectedInternal, lead);
       if (kept.internal === selectedInternal.key) side.scrollTop = kept.side;
+    } else if (selectedPackage) {
+      const pkgKey = packageItemKey(selectedPackage);
+      renderPackageDetails(side, selectedPackage);
+      if (kept.packageItem === pkgKey) side.scrollTop = kept.side;
     } else if (selected) { side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'),el('div','agents-role',selected.role || 'agent'),el('h2','',selected.display_title || selected.role || 'Agent'),el('p','agents-muted',[selected.model,selected.effort].filter(Boolean).join(' · ')),...(selected.account_name ? [el('p','agents-muted',`Account: ${selected.account_name}${selected.moved_from ? ` · moved from ${selected.moved_from}` : ''}`)] : []),el('p','agents-muted',lead.machine || ''),el('p','agents-muted',duration(selected)),el('p','agents-side-status',status(selected))); if (selected.result_summary) side.append(el('h3','agents-report-head','Report'),el('p','agents-report',selected.result_summary)); if (selected.live && !lead.archived) side.append(button('Open terminal', () => openTerm(selected), 'primary')); if (selected.has_brief) side.append(button('Read its brief', async () => { try { const res = await fetch(`/wheelchair/api/sessions/${encodeURIComponent(selected.name)}/brief`); if (!res.ok) throw new Error(`HTTP ${res.status}`); $('brief-text').textContent = (await res.json()).brief; } catch (e) { $('brief-text').textContent = `Could not load brief: ${e.message}`; } $('brief-dialog').showModal(); })); side.append(activityPanel(selected, lead, nodes(lead.session))); } else side.append(el('p','agents-muted','Select an agent to see details.')); root.append(side);
-    if (selected) { side.dataset.agent = selected.name; if (kept.agent === selected.name) side.scrollTop = kept.side; } if (lead.thread_id === lastLead && (selectedInternal ? selectedInternal.key === kept.internal : selected?.name === kept.agent)) scrollTo(scrollX, kept.page); lastLead = lead.thread_id; placePopNow?.(popTop); popTop = null;
+    if (selected) { side.dataset.agent = selected.name; if (kept.agent === selected.name) side.scrollTop = kept.side; }
+    const sameSelection = selectedInternal ? selectedInternal.key === kept.internal : selectedPackage ? packageItemKey(selectedPackage) === kept.packageItem : selected ? selected.name === kept.agent : !kept.internal && !kept.packageItem && !kept.agent;
+    if (lead.thread_id === lastLead && sameSelection) scrollTo(scrollX, kept.page);
+    lastLead = lead.thread_id; placePopNow?.(popTop); popTop = null;
   }
   async function refresh() { try { const [a,t] = await Promise.all([fetch('/wheelchair/api/agents'),fetch('/wheelchair/api/threads?view=list')]); if (!a.ok) throw new Error(`agents ${a.status}`); data = await a.json(); threads = t.ok ? (await t.json()).threads || [] : []; if (active.size) pending = true; else render(); $('error').hidden = true; } catch (e) { $('error').textContent = `Could not load agents: ${e.message}`; $('error').hidden = false; } }
   refresh(); window.wcPoller(refresh,5000); setInterval(() => { for (const n of document.querySelectorAll('.activity-now')) n.textContent = `now · ${timer(seconds(n.dataset.since))}`; },1000);
