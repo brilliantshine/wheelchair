@@ -18,7 +18,7 @@ Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:6`, `co
 
 The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching: the app can move a running session to another available Claude account, unless that role is held back by the **Keep for leads (%)** reserve. If no switch happens, the original account stays in place and automatically receives `Continue.` when its limit expires.
 
-Source: `viewer/app/balancer.js:111-112`, `viewer/app/balancer.js:118`, `viewer/app/balancer.js:167`, `viewer/app/balancer.js:198`, `viewer/app/balancer.js:214`, `viewer/app/sessions.js:979-980`, `viewer/app/sessions.js:999`, `viewer/app/sessions.js:1400-1402`, `connectors/registry.json:21`
+Source: `viewer/app/balancer.js:111-112`, `viewer/app/balancer.js:118`, `viewer/app/balancer.js:167`, `viewer/app/balancer.js:198`, `viewer/app/balancer.js:214`, `viewer/app/sessions.js:979-980`, `viewer/app/sessions.js:999`, `viewer/app/sessions.js:1406-1408`, `connectors/registry.json:21`
 
 ### How do observed usage, the weekly forecast and actual limits differ?
 
