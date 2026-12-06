@@ -244,7 +244,7 @@ created: 2026-12-06
 
 ### Round 13 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 12:** Collin split interrupted same-name account-switch recovery into a follow-up. Keep only admission protection, exact pane identity and a conservative delivery hold. Move Archive refusal ahead of closing the upload stream.
 
