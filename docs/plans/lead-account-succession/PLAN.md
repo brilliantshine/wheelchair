@@ -14,6 +14,9 @@ created: 2026-12-05
 - **Context:** Automatic lead follow-through is planning how a replacement lead resumes unfinished requests, decisions, and PR handoffs. An account handoff needs a new lead to receive the thread's context and pick up at its current step.
 - **Recommendation:** Keep the context and message delivery needed for the account handoff here. Leave saving and automatically resuming unfinished work across lead recovery and usage-limit switches to Automatic lead follow-through.
 
+### Overlap with 8bab39972da9: Which account and model can take over?
+- **Context:** Stop leads from auto-switching to gpt-luna addresses model choice when a lead runs low on usage. The new successor also needs placement on an eligible account and model.
+
 ### Q2. When should Wheelchair switch accounts?
 - **Context:** Current live switching reacts to a usage limit. A proactive handoff can use the existing usage reserve or offer the switch for Collin to approve.
 - **Recommendation:** Use the existing reserve and switch automatically between turns when another eligible account is available.
@@ -21,6 +24,9 @@ created: 2026-12-05
 ### Q3. Which accounts can take over?
 - **Context:** Thread leads currently stay on their original provider.
 - **Recommendation:** Start with another account on the same provider, preserving the thread's provider and model choices.
+
+### Agree the mockups
+- **Context:** Review the finished and current lead nodes on the Agents tab at desktop and phone sizes.
 
 ## Watch List
 
