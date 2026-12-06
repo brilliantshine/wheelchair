@@ -11,6 +11,7 @@ const liveRestart = require('../app/live-restart.js');
 const settingsStore = require('../app/settings.js');
 const handoff = require('../app/handoff.js');
 const { removeProject } = require('../app/routes.js');
+const connectors = require('../../connectors');
 
 function withTimeout(promise, ms = 5000, label = 'gate') {
   let timer;
@@ -2101,6 +2102,9 @@ test('R13: inconclusive 401 inspect keeps exact replacement pending with holds a
 });
 
 test('R14: provider-scoped permission checks preserve adoption on unrelated setting flip, retire on selected setting change, and hold for read-only recovery', async () => {
+  assert.equal(connectors.byProvider('gpt').settings.permissionMode, 'codex_mode');
+  assert.equal(connectors.byProvider('claude').settings.permissionMode, 'permission_mode');
+
   // Case A: unrelated Claude permission_mode flip during pending Codex launch preserves adoption
   {
     const { hub, machine } = await makeFixture();
@@ -2135,6 +2139,10 @@ test('R14: provider-scoped permission checks preserve adoption on unrelated sett
     const res = await withTimeout(restartP, 5000, 'r14a adoption');
     assert.equal(res.body.state, 'succeeded');
     assert.equal(res.body.replacement, 'wc-t-r14a-lead');
+    const startBody = machine.calls.find((c) => c.route === '/v1/sessions' && c.method === 'POST').body;
+    assert.equal(startBody.cli, 'codex');
+    assert.equal(startBody.permission_mode, 'auto');
+    assert.equal(startBody.codex_mode, 'sandboxed');
     assert.equal(machine.calls.some((c) => c.route.endsWith('/restart') && c.body.action === 'retire'), false);
     const adoptedR14a = (await hub.thread('t-r14a')).sessions.find((s) => s.name === 'wc-t-r14a-lead');
     assert.equal(adoptedR14a.restart_hold, undefined);
@@ -2220,5 +2228,105 @@ test('R14: provider-scoped permission checks preserve adoption on unrelated sett
     assert.equal(adoptedR14c.restart_hold, undefined);
     assert.equal(adoptedR14c.queue.some((e) => e.restart_context === true), true);
     assert.equal(adoptedR14c.queue.some((e) => e.id === 'q-r14c'), true);
+  }
+
+  // Case D: legacy/saved pending operation reconciles using provider-scoped permission check
+  {
+    const { hub, machine } = await makeFixture();
+    await settingsStore.update(hub, (s) => {
+      s.permission_mode = 'bypass';
+      s.codex_mode = 'sandboxed';
+    });
+    const now = new Date().toISOString();
+    await hub.save({
+      id: 't-r14d',
+      title: 'Legacy Pending Codex',
+      machine: 'hub',
+      project: '/tmp/proj',
+      worktree: '/tmp/wt/t-r14d',
+      branch: 'wc/t-r14d',
+      default_branch: 'main',
+      provider: 'gpt',
+      cli: 'codex',
+      created_at: now,
+      user_at: now,
+      cards: [],
+      pinned: {},
+      sent: [],
+      queues: {
+        'wc-t-r14d-lead': [{ id: 'q-r14d', text: 'legacy pending item', source: 'user', at: now }],
+      },
+      sessions: [
+        {
+          name: 'wc-t1-lead',
+          role: 'lead',
+          cli: 'codex',
+          provider: 'gpt',
+          account: 'default-gpt',
+          status: 'stopped',
+          live: false,
+          created_at: now,
+          ended_at: now,
+          queue: [],
+        },
+        {
+          name: 'wc-t-r14d-lead',
+          role: 'lead',
+          token: 'rep-tok-r14d',
+          attempt_id: 'att-r14d',
+          restart_attempt: 'att-r14d',
+          restart_hold: true,
+          cli: 'codex',
+          provider: 'gpt',
+          account: 'default-gpt',
+          model: 'gpt-5.4',
+          status: 'starting',
+          live: true,
+          created_at: now,
+          queue: [{ id: 'q-r14d', text: 'legacy pending item', source: 'user', at: now }],
+        },
+      ],
+      _live_restart: {
+        attempt_id: 'att-r14d',
+        expected_lead: 'wc-t1-lead',
+        state: 'pending',
+        phase: 'reconciling_launch',
+        stop_dispatched: true,
+        launch_dispatched: true,
+        replacement_name: 'wc-t-r14d-lead',
+        replacement_token: 'rep-tok-r14d',
+        placement: {
+          provider: 'gpt',
+          account: 'default-gpt',
+          cli: 'codex',
+          model: 'gpt-5.4',
+          effort: 'high',
+        },
+        launch_permissions: {
+          permission_mode: 'auto',
+          codex_mode: 'sandboxed',
+        },
+      },
+    });
+    machine.sessions.set('wc-t-r14d-lead', {
+      name: 'wc-t-r14d-lead',
+      role: 'lead',
+      thread_id: 't-r14d',
+      restart_attempt: 'att-r14d',
+      cli: 'codex',
+      account: 'default-gpt',
+      model: 'gpt-5.4',
+      status: 'ready',
+      worktree: '/tmp/wt/t-r14d',
+    });
+
+    await liveRestart.reconcilePending(hub);
+    const cur = await hub.thread('t-r14d');
+    assert.equal(liveRestart.latestOutcome(cur).state, 'succeeded');
+    assert.equal(liveRestart.latestOutcome(cur).replacement, 'wc-t-r14d-lead');
+    assert.equal(machine.calls.some((c) => c.route.endsWith('/restart') && c.body.action === 'retire'), false);
+    const adoptedR14d = cur.sessions.find((s) => s.name === 'wc-t-r14d-lead');
+    assert.equal(adoptedR14d.restart_hold, undefined);
+    assert.equal(adoptedR14d.queue.some((e) => e.id === 'q-r14d'), true);
   }
 });

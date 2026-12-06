@@ -1236,10 +1236,6 @@ async function advanceAttemptLocked(hub, id, attemptId) {
                 verification: settingsStore.effectiveVerification(next, finalSettings),
               },
             );
-            nextOp.launch_permissions = {
-              permission_mode: finalSettings.permission_mode,
-              codex_mode: next.project_lead ? 'sandboxed' : finalSettings.codex_mode,
-            };
             nextOp.phase = 'launching';
             nextOp.launch_dispatched = true;
             nextOp.replacement = nextRep.name;
@@ -1271,6 +1267,10 @@ async function advanceAttemptLocked(hub, id, attemptId) {
                 brief: '',
               },
             );
+            nextOp.launch_permissions = {
+              permission_mode: startBody.permission_mode,
+              codex_mode: startBody.codex_mode,
+            };
             sendLaunch = await hub.prepareCall(next.machine, '/v1/sessions', 'POST', startBody, START_TIMEOUT_MS);
           },
           shouldPublish: () => {
