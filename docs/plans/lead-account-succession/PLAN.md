@@ -254,6 +254,8 @@ Show the succession links in order with the current lead on the right and earlie
 
 ### Round 11 — 2026-12-05
 
+**Lanes:** Intent gemini / gemini-4-neon. Mechanics gpt / gpt-6.2-sol. Cross-family yes.
+
 **Changed since Round 10:** Keep connector bootstrap and transcript binding. Apply terminal cancellation to all gated launch attempts. Release an explicit working turn after Restart even when the queue is empty.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
