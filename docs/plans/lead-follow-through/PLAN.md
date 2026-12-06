@@ -933,6 +933,13 @@ Intent review reported no findings.
 | Mechanics | major | An initial build handoff can lose a terminal closed-PR outcome (`protocol/app/lead.md:880–882`). | upheld | Require the same saved closure and attributed reply before settling that handoff. |
 | Mechanics | minor | Targeted checks omit the board suite (`viewer/test/project-board.test.js:94–118,186`). | upheld | Add the existing placement and restart fixtures. |
 
+### Round 20 — 2026-12-05
+
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
+**Changed since Round 19:** Bind normal limit continuations to the interrupted work, carry
+withdrawal and legacy privacy into the continuation, and preserve early PR closure across restart.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
