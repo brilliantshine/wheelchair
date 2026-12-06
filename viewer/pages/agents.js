@@ -5,9 +5,14 @@
   const button = (text, fn, cls = '') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
   let data = { leads: [], machines: [] }, threads = [], term = null, termName = null, archivedOpen = false, showFinished = false, pathObserver = null, redrawPaths = null, pop = null, infoOpen = false, redrawPop = null, popKeep = null, placePopNow = null, deckNow = [], lastLead = null, popTop = null, selectedPackageItem = null;
   window.addEventListener('resize', () => redrawPaths?.());
+  const agentsView = document.querySelector('.agents-view');
+  window.WCEdgeTabs.bind({ button: 'agents-list-collapse', target: agentsView, collapsedClass: 'list-collapsed', storageKey: 'wheelchair.agents.listCollapsed', label: 'the leads list' });
+  window.WCEdgeTabs.bind({ button: 'agents-side-collapse', target: agentsView, collapsedClass: 'side-collapsed', storageKey: 'wheelchair.agents.sideCollapsed', label: 'the agent details panel' });
   const panel = $('agents-terminal');
-  const phone = () => matchMedia('(max-width: 899px)').matches;
-  let view = null, active = new Map(), pending = false, gesture = null;
+  const wideQuery = matchMedia('(min-width: 900px)');
+  const phone = () => !wideQuery.matches;
+  let view = null, active = new Map(), pending = false, gesture = null, syncTreeMode = null;
+  wideQuery.addEventListener('change', () => syncTreeMode?.());
   function terminalSpace() { document.documentElement.style.setProperty('--agents-terminal-height', !panel.hidden && !panel.classList.contains('full') ? `${panel.getBoundingClientRect().height}px` : '0px'); }
   new ResizeObserver(terminalSpace).observe(panel);
   new MutationObserver(terminalSpace).observe(panel, { attributes: true, attributeFilter: ['hidden', 'class'] });
@@ -20,14 +25,14 @@
     const setZoom = (next, x, y) => { const old = zoom, oldOffset = Math.max(0, (tree.clientWidth - content.offsetWidth * old) / 2); const padTop = parseFloat(getComputedStyle(tree).paddingTop) || 0; const tx = (tree.scrollLeft + x - oldOffset) / old, ty = (tree.scrollTop + y - padTop) / old; zoom = Math.max(.2, Math.min(2, next)); measure(); const offset = Math.max(0, (tree.clientWidth - content.offsetWidth * zoom) / 2); tree.scrollLeft = tx * zoom + offset - x; tree.scrollTop = ty * zoom + padTop - y; save(); };
     const full = () => { zoom = 1; measure(); tree.scrollTop = 0; const box = content.querySelector('.agents-box'); tree.scrollLeft = Math.max(0, (box.getBoundingClientRect().left - content.getBoundingClientRect().left) + box.offsetWidth / 2 - tree.clientWidth / 2); save(); };
     const fit = () => { zoom = Math.max(.2, Math.min(1, (tree.clientWidth - 16) / content.offsetWidth, (tree.clientHeight - 16) / content.offsetHeight)); measure(); tree.scrollTop = 0; tree.scrollLeft = Math.max(0, (content.offsetWidth * zoom - tree.clientWidth) / 2); save(); };
-    measure();
-    if (view?.lead === lead) { tree.scrollLeft = view.left; tree.scrollTop = view.top; main.scrollTop = view.mainTop; } else full();
+    const restore = () => { measure(); if (view?.lead === lead) { tree.scrollLeft = view.left; tree.scrollTop = view.top; main.scrollTop = view.mainTop; } else full(); };
+    restore();
     tree.addEventListener('scroll', save); main.addEventListener('scroll', save);
     tree.addEventListener('wheel', e => { if (phone() || !e.ctrlKey) return; e.preventDefault(); const r = tree.getBoundingClientRect(); setZoom(zoom * Math.exp(-e.deltaY * .01), e.clientX-r.left, e.clientY-r.top); }, { passive: false });
     tree.addEventListener('pointerdown', e => { if (phone() || (e.pointerType === 'mouse' && e.button !== 0)) return; active.set(e.pointerId, { x:e.clientX, y:e.clientY }); if (active.size === 1) gesture = { x:e.clientX, y:e.clientY, left:tree.scrollLeft, top:tree.scrollTop, dragged:false, pinch:false }; else if (active.size === 2) { gesture.pinch = gesture.dragged = true; const [a,b] = [...active.values()]; gesture.distance = Math.hypot(a.x-b.x,a.y-b.y); } });
     tree.addEventListener('pointermove', e => { if (!active.has(e.pointerId) || !gesture) return; active.set(e.pointerId, { x:e.clientX, y:e.clientY }); if (gesture.pinch && active.size >= 2) { const [a,b] = [...active.values()], distance = Math.hypot(a.x-b.x,a.y-b.y), r = tree.getBoundingClientRect(); if (gesture.distance) setZoom(zoom * distance / gesture.distance, (a.x+b.x)/2-r.left, (a.y+b.y)/2-r.top); gesture.distance = distance; } else if (!gesture.pinch) { const dx=e.clientX-gesture.x, dy=e.clientY-gesture.y; if (!gesture.dragged && Math.hypot(dx,dy)>5) { gesture.dragged=true; tree.setPointerCapture(e.pointerId); tree.classList.add('dragging'); } if (gesture.dragged) { tree.scrollLeft=gesture.left-dx; tree.scrollTop=gesture.top-dy; } } });
     tree.addEventListener('click', e => { if (gesture?.dragged) { e.preventDefault(); e.stopPropagation(); } }, true);
-    return { step: factor => setZoom(zoom * factor, tree.clientWidth/2, tree.clientHeight/2), fit, full };
+    return { step: factor => setZoom(zoom * factor, tree.clientWidth/2, tree.clientHeight/2), fit, full, restore };
   }
   function options(node) { return { base: `/wheelchair/api/sessions/${encodeURIComponent(node.name)}`, paneField: 'pane', history: 2000, label: node.display_title || node.role, onStatus: (text) => { $('agents-terminal-status').textContent = text; } }; }
   function closeTerm() { if (term) term.destroy(); term = null; termName = null; window.agentsTermView = null; panel.hidden = true; panel.classList.remove('full'); requestAnimationFrame(() => redrawPaths?.()); }
@@ -36,8 +41,9 @@
   $('agents-full').onclick = () => panel.classList.toggle('full');
   $('agents-pop').onclick = () => { if (termName) window.open(`/wheelchair/app/terminal?name=${encodeURIComponent(termName)}`, '_blank'); closeTerm(); };
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && panel.classList.contains('full')) panel.classList.remove('full'); requestAnimationFrame(() => redrawPaths?.()); });
+  const maxTerminalHeight = () => Math.max(150, innerHeight - 212);
   try { const h = Number(localStorage.getItem('agents-terminal-height')); if (h >= 150) panel.style.height = `${h}px`; } catch (_) {}
-  $('agents-resize').onpointerdown = e => { const y = e.clientY, h = panel.getBoundingClientRect().height; e.target.setPointerCapture(e.pointerId); e.target.onpointermove = ev => { panel.style.height = `${Math.max(150, Math.min(innerHeight - 100, h + y - ev.clientY))}px`; }; e.target.onpointerup = ev => { e.target.onpointermove = null; try { localStorage.setItem('agents-terminal-height', String(parseInt(panel.style.height, 10))); } catch (_) {} }; };
+  $('agents-resize').onpointerdown = e => { const y = e.clientY, h = panel.getBoundingClientRect().height; e.target.setPointerCapture(e.pointerId); e.target.onpointermove = ev => { panel.style.height = `${Math.max(150, Math.min(maxTerminalHeight(), h + y - ev.clientY))}px`; }; e.target.onpointerup = ev => { e.target.onpointermove = null; try { localStorage.setItem('agents-terminal-height', String(parseInt(panel.style.height, 10))); } catch (_) {} }; };
   $('brief-close').onclick = () => $('brief-dialog').close();
   const packageItemKey = item => item?.item_id ?? item?.thread_id ?? item?.title ?? null;
   function go(lead, agent, internal) { selectedPackageItem = null; pending = false; const u = new URL(location.href); u.hash = ''; if (lead) u.searchParams.set('lead', lead); else u.searchParams.delete('lead'); if (agent) u.searchParams.set('agent', agent); else u.searchParams.delete('agent'); if (internal) u.searchParams.set('internal', internal); else u.searchParams.delete('internal'); history.pushState(null, '', u); render(); }
@@ -191,14 +197,14 @@
       while (child && child !== path[i+1]) { const parent = parentByName.get(child); if (!parent) break; hops.push([child,parent]); child = parent; }
       if (child !== path[i+1]) continue;
       for (const [child,parent] of hops) { const key = `${boxes.get(child)?.dataset.session}|${boxes.get(parent)?.dataset.session}`; if (drawn.has(key)) continue; const box = boxes.get(child), parentBox = boxes.get(parent); if (!box || !parentBox || box === parentBox) continue; const a = box.getBoundingClientRect(), b = parentBox.getBoundingClientRect(); let d;
-        if (matchMedia('(max-width: 899px)').matches) { const list = box.parentElement.parentElement.getBoundingClientRect(); const x = list.left-base.left; d = `M ${x} ${list.top-base.top} V ${a.bottom-base.top}`; }
+        if (phone()) { const list = box.parentElement.parentElement.getBoundingClientRect(); const x = list.left-base.left; d = `M ${x} ${list.top-base.top} V ${a.bottom-base.top}`; }
         else { const x1 = a.left+a.width/2-base.left, x2 = b.left+b.width/2-base.left, y1 = a.top-base.top, y2 = b.bottom-base.top, mid = (y1+y2)/2; d = `M ${x1} ${y1} V ${mid} H ${x2} V ${y2}`; }
         overlay.append(svg('path',{d})); drawn.add(key);
       }
     }
   }
   function render() {
-    pathObserver?.disconnect(); pathObserver = null; redrawPaths = null;
+    pathObserver?.disconnect(); pathObserver = null; redrawPaths = null; syncTreeMode = null;
     const root = $('agents'), banners = $('unreachable'), oldSide = root.querySelector('.agents-side');
     // A refresh re-renders the whole page; keep the reader where they were if they are still on the same agent.
     const kept = { agent: oldSide?.dataset.agent, internal: oldSide?.dataset.internal, packageItem: oldSide?.dataset.packageItem, side: oldSide?.scrollTop || 0, page: scrollY, toggle: document.activeElement?.classList.contains('agents-finished-toggle') };
@@ -220,12 +226,13 @@
     if (selectedPackageItem && !selectedPackage) selectedPackageItem = null;
     if (term && (lead?.archived || !selected || selected.name !== termName)) { if (!lead?.archived && selected?.live) { term.retarget(options(selected)); termName = selected.name; $('agents-terminal-title').textContent = selected.display_title || selected.role; } else closeTerm(); }
     root.className = `agents-layout${requested || selected || selectedInternal || selectedPackage ? ' has-lead' : ''}${selected || selectedInternal ? ' has-agent' : ''}${selectedPackage ? ' package-item-selected' : ''}`;
-    const sidebar = el('aside','agents-sidebar'); sidebar.append(el('h1','','Agents'));
+    const sidebar = el('aside','agents-sidebar'); sidebar.id = 'agents-list'; sidebar.append(el('h1','','Agents'));
     function entry(l) { const b = button('', () => go(l.thread_id), `agents-entry${lead === l ? ' selected' : ''}`); const top = el('div','agents-entry-top'); const isPackage = Array.isArray(l.package_items); top.append(el('strong','',isPackage ? 'Coordinator' : l.lead_name || 'Lead'), el('span','agents-tag',isPackage ? 'Package' : l.project || '')); b.append(top, el('div','agents-entry-title',l.thread_title || ''), el('div','agents-muted',isPackage ? `Package · ${l.package_items.length} ${l.package_items.length === 1 ? 'member' : 'members'}` : [l.stage && (({idea:'Idea',planning:'Planning',review:'Review',ready:'Ready to build',building:'Building',verifying:'Verifying',verified:'Verified',done:'Done',merged:'Merged'})[String(l.stage).toLowerCase()] || l.stage), leadAgentCount(l.counts, l.session)].filter(Boolean).join(' · '))); if (l.session?.state === 'needs-you') b.append(el('div','agents-needs','Needs you')); return b; }
     live.forEach(l => sidebar.append(entry(l)));
     if (archived.length) { const section = el('details', 'agents-finished'); section.open = archivedOpen; section.append(el('summary', '', 'Archived packages (' + archived.length + ')')); archived.forEach(l => section.append(entry(l))); section.ontoggle = () => { archivedOpen = section.open; }; sidebar.append(section); } root.append(sidebar);
     $('empty').hidden = live.length + archived.length > 0;
-    if (!lead) return;
+    if (!lead) { agentsView?.classList.add('no-tree'); return; }
+    agentsView?.classList.remove('no-tree');
     const main = el('section','agents-main'); main.append(button('‹ Leads', () => go(null), 'agents-back'));
     if (lead.archived && term) closeTerm();
     const heading = el('div','agents-heading'); heading.append(el('h2','',lead.package_items ? 'Coordinator' : lead.lead_name || 'Lead'),el('span','agents-tag',lead.package_items ? 'Package' : lead.project || '')); if (lead.archived) heading.append(el('span', 'agents-tag', 'Archived')); const top = el('div','agents-top'), header = el('div','agents-header'); header.append(heading,el('div','agents-thread',lead.thread_title || ''),el('p','agents-count',lead.package_items ? "Double-click a lead to open that lead’s page. Select a node for details." : counts(lead))); top.append(header); main.append(top);
@@ -290,7 +297,14 @@
     for (const [text, name, action] of [['−','Zoom out',() => controls.step(1/1.25)], ['+','Zoom in',() => controls.step(1.25)], ['Fit','Fit',() => controls.fit()], ['100%','Full size',() => controls.full()]]) { const b = button(text, action); b.setAttribute('aria-label',name); toolbar.append(b); if (name === 'Zoom out') toolbar.append(label); }
     const sizer = el('div','agents-sizer'); sizer.append(content); tree.append(sizer); top.append(toolbar); main.append(tree); if (paths.length) { header.append(el('div','agents-path-legend','Where a question went')); redrawPaths = () => drawQuestionPaths(tree, paths, parents); requestAnimationFrame(redrawPaths); pathObserver = new ResizeObserver(redrawPaths); pathObserver.observe(sizer); pathObserver.observe(main); } root.append(main);
     if (kept.toggle) toggle?.focus({ preventScroll: true });
-    if (!phone()) controls = treeView(tree, main, lead.thread_id, content, sizer, label);
+    syncTreeMode = (redraw = true) => {
+      if (!tree.isConnected) return;
+      if (phone()) { sizer.style.width = ''; sizer.style.height = ''; content.style.transform = ''; }
+      else if (!controls) controls = treeView(tree, main, lead.thread_id, content, sizer, label);
+      else controls.restore();
+      if (redraw) redrawPaths?.();
+    };
+    syncTreeMode(false);
 
     redrawPop = () => {
       const old = document.querySelector('.deck-pop'), prev = old ? { member: old.dataset.member, top: old.scrollTop } : popKeep; popKeep = null; old?.remove();
@@ -333,7 +347,7 @@
       box.style.maxHeight = `${height}px`; box.style.top = `${top}px`; box.scrollTop = saved;
     };
     placePopNow = placePop; redrawPop();
-    const side = el('aside','agents-side');
+    const side = el('aside','agents-side'); side.id = 'agents-side';
     if (selectedInternal) {
       internalDetails(side, selectedInternal, lead);
       if (kept.internal === selectedInternal.key) side.scrollTop = kept.side;

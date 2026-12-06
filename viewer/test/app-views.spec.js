@@ -1311,3 +1311,467 @@ test.describe('feature pipeline', () => {
     await expect(page.locator('#features-heading')).toBeFocused();
   });
 });
+
+test.describe('Agents sidebar collapse', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  function makeAgentsPayload({ leadId = 'lead-a', titleSuffix = '', pkgTitle = 'Package item 1', pkgState = 'open', pkgStage = 'building', includePkgItem = true } = {}) {
+    const internal = { kind: 'internal', key: 'int-1', title: 'Internal helper', status: 'working', started_at: new Date(Date.now() - 120000).toISOString() };
+    const worker = { name: `${leadId}-worker`, role: 'worker', display_title: `Worker${titleSuffix}`, live: true, state: 'working', children: [internal] };
+    const coord = { name: `${leadId}-coord`, role: 'lead', display_title: `Lead${titleSuffix}`, live: true, state: 'working', children: [worker] };
+    const leads = [
+      {
+        thread_id: leadId,
+        thread_title: `Thread ${leadId}`,
+        lead_name: 'Alpha',
+        project: 'proj-a',
+        stage: 'building',
+        counts: { total: 3, working: 2 },
+        session: coord,
+        asides: [],
+        question_paths: [[`${leadId}-worker`, `${leadId}-coord`]],
+      },
+      {
+        thread_id: 'lead-b',
+        thread_title: 'Thread B',
+        lead_name: 'Beta',
+        project: 'proj-b',
+        stage: 'planning',
+        counts: { total: 1, working: 1 },
+        session: { name: 'lead-b-coord', role: 'lead', display_title: 'Beta lead', live: true, state: 'working', children: [] },
+        asides: [],
+      },
+    ];
+    if (includePkgItem !== null) {
+      leads.unshift({
+        thread_id: 'pkg-1',
+        thread_title: 'Package Coordinator',
+        lead_name: 'Coordinator',
+        project: 'proj-pkg',
+        stage: 'building',
+        counts: { total: 1, working: 1 },
+        session: { name: 'pkg-coord', role: 'lead', display_title: 'Coordinator', live: true, state: 'working', children: [] },
+        package_items: includePkgItem ? [{ item_id: 'item-1', title: pkgTitle, state: pkgState, stage: pkgStage, thread_id: 'member-1', archived: false, lead_name: 'Member 1' }] : [],
+        asides: [],
+      });
+    }
+    return { leads, machines: [] };
+  }
+
+  async function assertReachable(page, locator, label, hoverFirst = null) {
+    if (hoverFirst) await hoverFirst.hover();
+    await locator.click({ trial: true });
+    const hit = await locator.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return Boolean(top && (top === el || el.contains(top)));
+    });
+    expect(hit, `${label} should be topmost at its center`).toBe(true);
+  }
+  async function clickEdgeTab(edge, tab) {
+    await edge.hover();
+    await tab.click();
+  }
+
+  test('fresh desktop open, independent toggles, divider/outer hover, keyboard, selection preservation, and reload independence', async ({ page }) => {
+    const payload = makeAgentsPayload({ includePkgItem: null });
+    await page.route('**/api/agents', route => route.fulfill({ json: payload }));
+    await openPage(page, context, '/app/agents?lead=lead-a');
+
+    const list = page.locator('#agents-list');
+    const side = page.locator('#agents-side');
+    const main = page.locator('.agents-main');
+    const listEdge = page.locator('.agents-edge-list');
+    const sideEdge = page.locator('.agents-edge-side');
+    const listTab = page.locator('#agents-list-collapse');
+    const sideTab = page.locator('#agents-side-collapse');
+
+    await expect(list).toBeVisible();
+    await expect(side).toBeVisible();
+    await expect(listTab).toHaveAttribute('aria-controls', 'agents-list');
+    await expect(listTab).toHaveAttribute('aria-expanded', 'true');
+    await expect(listTab).toHaveAttribute('aria-label', 'Hide the leads list');
+    await expect(listTab).toHaveAttribute('title', 'Hide the leads list');
+    await expect(sideTab).toHaveAttribute('aria-controls', 'agents-side');
+    await expect(sideTab).toHaveAttribute('aria-expanded', 'true');
+    await expect(sideTab).toHaveAttribute('aria-label', 'Hide the agent details panel');
+    await expect(sideTab).toHaveAttribute('title', 'Hide the agent details panel');
+    expect(await listTab.evaluate(el => Boolean(el.closest('#agents')))).toBe(false);
+    expect(await sideTab.evaluate(el => Boolean(el.closest('#agents')))).toBe(false);
+
+    // Select an agent and tag the tree DOM node to verify toggles do not re-render.
+    await page.locator('[data-session="lead-a-worker"]').click();
+    await expect(side).toContainText('Worker');
+    await page.locator('.agents-tree').evaluate(el => { el.__sameTree = true; });
+
+    // Hover at each rendered divider and verify tab alignment.
+    await page.mouse.move(600, 500);
+    await expect(listTab).toHaveCSS('opacity', '0');
+    await expect(sideTab).toHaveCSS('opacity', '0');
+    const listBox = await list.boundingBox();
+    const sideBox = await side.boundingBox();
+    const listTabBox = await listTab.boundingBox();
+    const sideTabBox = await sideTab.boundingBox();
+    expect(Math.abs(listTabBox.x - (listBox.x + listBox.width + 4))).toBeLessThanOrEqual(1);
+    expect(Math.abs((sideTabBox.x + sideTabBox.width) - (sideBox.x - 4))).toBeLessThanOrEqual(1);
+
+    await page.mouse.move(listBox.x + listBox.width, listTabBox.y + listTabBox.height / 2);
+    await expect(listTab).toHaveCSS('opacity', '1');
+    await page.mouse.move(sideBox.x, sideTabBox.y + sideTabBox.height / 2);
+    await expect(sideTab).toHaveCSS('opacity', '1');
+
+    // Toggle left closed independently; tree grows, selection and DOM preserved.
+    const initialMainWidth = (await main.boundingBox()).width;
+    await clickEdgeTab(listEdge, listTab);
+    await expect(list).toBeHidden();
+    await expect(side).toBeVisible();
+    await expect(listEdge).toHaveClass(/is-collapsed/);
+    await expect(listTab).toHaveAttribute('aria-expanded', 'false');
+    await expect(listTab).toHaveAttribute('aria-label', 'Show the leads list');
+    expect((await main.boundingBox()).width - initialMainWidth).toBeGreaterThan(200);
+    expect(await page.locator('.agents-tree').evaluate(el => el.__sameTree)).toBe(true);
+
+    // Outer left edge hover reveals collapsed left tab.
+    await page.mouse.move(600, 500);
+    await expect(listTab).toHaveCSS('opacity', '0');
+    await page.mouse.move(4, listTabBox.y + listTabBox.height / 2);
+    await expect(listTab).toHaveCSS('opacity', '1');
+
+    // Toggle right closed too; both closed, tree grows again, selection preserved.
+    const oneClosedWidth = (await main.boundingBox()).width;
+    await page.mouse.move(sideBox.x, sideTabBox.y + sideTabBox.height / 2);
+    await sideTab.click();
+    await expect(list).toBeHidden();
+    await expect(side).toBeHidden();
+    await expect(sideEdge).toHaveClass(/is-collapsed/);
+    await expect(sideTab).toHaveAttribute('aria-expanded', 'false');
+    expect((await main.boundingBox()).width - oneClosedWidth).toBeGreaterThan(300);
+
+    // Outer right edge hover reveals collapsed right tab.
+    await page.mouse.move(600, 500);
+    await expect(sideTab).toHaveCSS('opacity', '0');
+    await page.mouse.move(1276, sideTabBox.y + sideTabBox.height / 2);
+    await expect(sideTab).toHaveCSS('opacity', '1');
+
+    // Keyboard Tab focus, :focus-visible outline, Enter and Space activation.
+    await page.locator('#app-nav a').last().focus();
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.press('Tab');
+      if (!(await page.evaluate(() => document.activeElement.closest('#app-nav')))) break;
+    }
+    await expect(listTab).toBeFocused();
+    expect(await listTab.evaluate(el => el.matches(':focus-visible'))).toBe(true);
+    expect(await listTab.evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe('none');
+    await page.keyboard.press('Enter');
+    await expect(list).toBeVisible();
+    await expect(side).toBeHidden();
+
+    // Select Internal node while details pane is closed, then reopen via keyboard Space.
+    await page.locator('[data-internal="int-1"]').click();
+    await expect(page).toHaveURL(/internal=int-1/);
+    await sideTab.focus();
+    await page.keyboard.press('Space');
+    await expect(side).toBeVisible();
+    await expect(side).toContainText('Internal helper');
+
+    // Re-collapse right, check storage independence and reload persistence.
+    await page.keyboard.press('Space');
+    await expect(side).toBeHidden();
+    expect(await page.evaluate(() => ({
+      aList: localStorage.getItem('wheelchair.agents.listCollapsed'),
+      aSide: localStorage.getItem('wheelchair.agents.sideCollapsed'),
+      tList: localStorage.getItem('wheelchair.listCollapsed'),
+      tSide: localStorage.getItem('wheelchair.sideCollapsed'),
+      pSide: localStorage.getItem('wheelchair.projects.sideCollapsed'),
+    }))).toEqual({ aList: '0', aSide: '1', tList: null, tSide: null, pSide: null });
+
+    await page.reload();
+    await expect(list).toBeVisible();
+    await expect(side).toBeHidden();
+    await expect(page).toHaveURL(/internal=int-1/);
+    await sideTab.focus();
+    await page.keyboard.press('Enter');
+    await expect(side).toContainText('Internal helper');
+  });
+
+  test('narrow breakpoint 900/899 preserves saved state and updates tree zoom/controls immediately before next poll', async ({ page }) => {
+    const payload = makeAgentsPayload({ includePkgItem: null });
+    let agentPolls = 0;
+    await page.route('**/api/agents', async route => {
+      agentPolls++;
+      await route.fulfill({ json: payload });
+    });
+    await openPage(page, context, '/app/agents?lead=lead-a');
+    await expect(page.locator('#agents-list')).toBeVisible();
+
+    // Collapse both on desktop.
+    await clickEdgeTab(page.locator('.agents-edge-list'), page.locator('#agents-list-collapse'));
+    await clickEdgeTab(page.locator('.agents-edge-side'), page.locator('#agents-side-collapse'));
+    await expect(page.locator('#agents-list')).toBeHidden();
+    await expect(page.locator('#agents-side')).toBeHidden();
+
+    // Switch to 899px: narrow navigation active, preferences preserved.
+    await page.setViewportSize({ width: 899, height: 800 });
+    await expect(page.locator('.agents-edge-list')).toBeHidden();
+    await expect(page.locator('.agents-edge-side')).toBeHidden();
+    await expect(page.locator('.agents-toolbar')).toBeHidden();
+    await expect(page.locator('.agents-main')).toBeVisible();
+    await page.getByRole('button', { name: '‹ Leads' }).click();
+    await expect(page.locator('#agents-list')).toBeVisible();
+    await page.locator('.agents-entry', { hasText: 'Alpha' }).click();
+    await expect(page.locator('.agents-main')).toBeVisible();
+
+    // Return to 900px: saved closed state recovers.
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect(page.locator('#agents-list')).toBeHidden();
+    await expect(page.locator('#agents-side')).toBeHidden();
+    await expect(page.locator('.agents-toolbar')).toBeVisible();
+
+    // Reopen both, zoom in to 125%, then cross 900 -> 899 -> 900 before any new poll.
+    await clickEdgeTab(page.locator('.agents-edge-list'), page.locator('#agents-list-collapse'));
+    await clickEdgeTab(page.locator('.agents-edge-side'), page.locator('#agents-side-collapse'));
+    const pollsBefore = agentPolls;
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await expect(page.locator('.agents-zoom')).toHaveText('125%');
+    expect(await page.locator('.agents-sizer > .agents-branch').evaluate(el => el.style.transform)).toContain('scale(1.25)');
+
+    await page.setViewportSize({ width: 899, height: 800 });
+    await expect(page.locator('.agents-toolbar')).toBeHidden();
+    await expect.poll(() => page.locator('.agents-sizer > .agents-branch').evaluate(el => el.style.transform)).toBe('');
+    await expect.poll(() => page.locator('.agents-sizer').evaluate(el => el.style.width)).toBe('');
+
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect(page.locator('.agents-toolbar')).toBeVisible();
+    await expect(page.locator('.agents-zoom')).toHaveText('125%');
+    await expect.poll(() => page.locator('.agents-sizer > .agents-branch').evaluate(el => el.style.transform)).toContain('scale(1.25)');
+    expect(agentPolls).toBe(pollsBefore);
+
+    // Also test loading at 899px and crossing to 900px before any new poll.
+    await page.setViewportSize({ width: 899, height: 800 });
+    await openPage(page, context, '/app/agents?lead=lead-a');
+    await expect(page.locator('.agents-tree')).toBeVisible();
+    await expect(page.locator('.agents-toolbar')).toBeHidden();
+    const pollsAtNarrowLoad = agentPolls;
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect(page.locator('.agents-toolbar')).toBeVisible();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await expect(page.locator('.agents-zoom')).toHaveText('125%');
+    expect(agentPolls).toBe(pollsAtNarrowLoad);
+  });
+
+  test('toggle focus and visibility survive a refreshed existing tree', async ({ page }) => {
+    let suffix = '';
+    await page.route('**/api/agents', route => route.fulfill({ json: makeAgentsPayload({ titleSuffix: suffix, includePkgItem: null }) }));
+    await openPage(page, context, '/app/agents?lead=lead-a');
+
+    const listTab = page.locator('#agents-list-collapse');
+    await listTab.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#agents-list')).toBeHidden();
+    await expect(listTab).toBeFocused();
+
+    suffix = ' v2';
+    const refreshed = page.waitForResponse(res => res.url().includes('/api/agents') && res.status() === 200);
+    await refreshed;
+    await expect(page.locator('[data-session="lead-a-worker"]')).toContainText('Worker v2');
+    await expect(listTab).toBeFocused();
+    await expect(page.locator('#agents-list')).toBeHidden();
+    await expect(listTab).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('archived-only no-tree shows lead list with tabs hidden, then reapplies saved state on archived package selection', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('wheelchair.agents.listCollapsed', '1');
+      localStorage.setItem('wheelchair.agents.sideCollapsed', '1');
+    });
+    const archivedLead = {
+      thread_id: 'arch-pkg',
+      thread_title: 'Archived Package',
+      lead_name: 'Coordinator',
+      project: 'proj-arch',
+      archived: true,
+      archived_at: '2026-01-01T00:00:00Z',
+      counts: { total: 1 },
+      session: { name: 'arch-coord', role: 'lead', display_title: 'Archived Coord', live: false, state: 'finished', children: [] },
+      package_items: [{ item_id: 'arch-1', title: 'Archived Member', state: 'archived', thread_id: 'arch-m1', archived: true, lead_name: 'M1' }],
+      asides: [],
+    };
+    await page.route('**/api/agents', route => route.fulfill({ json: { leads: [archivedLead], machines: [] } }));
+    await openPage(page, context, '/app/agents');
+
+    await expect(page.locator('#agents-list')).toBeVisible();
+    await expect(page.locator('.agents-edge-list')).toBeHidden();
+    await expect(page.locator('.agents-edge-side')).toBeHidden();
+    await expect(page.locator('.agents-finished')).toContainText('Archived packages (1)');
+
+    await page.locator('.agents-finished summary').click();
+    await page.locator('.agents-finished .agents-entry').click();
+
+    await expect(page.locator('.agents-main')).toBeVisible();
+    await expect(page.locator('.agents-edge-list')).toBeVisible();
+    await expect(page.locator('.agents-edge-side')).toBeVisible();
+    await expect(page.locator('#agents-list')).toBeHidden();
+    await expect(page.locator('#agents-side')).toBeHidden();
+  });
+
+  test('terminal alignment, tall dock bounds across viewport resize and reload, and fullscreen tab hiding', async ({ page }) => {
+    await page.route('**/api/agents', route => route.fulfill({ json: makeAgentsPayload({ includePkgItem: null }) }));
+    await page.route('**/api/sessions/*/pane?*', route => route.fulfill({ json: { pane: 'ready' } }));
+    await openPage(page, context, '/app/agents?lead=lead-a');
+
+    await page.locator('[data-session="lead-a-worker"]').click();
+    await page.getByRole('button', { name: 'Open terminal' }).click();
+    const term = page.locator('#agents-terminal');
+    await expect(term).toBeVisible();
+
+    const listEdge = page.locator('.agents-edge-list');
+    const sideEdge = page.locator('.agents-edge-side');
+    const listTab = page.locator('#agents-list-collapse');
+    const sideTab = page.locator('#agents-side-collapse');
+    const closeBtn = page.locator('#agents-close');
+    const fullBtn = page.locator('#agents-full');
+
+    // Left edge aligns with tree when Leads open (270px) and goes to 0 when Leads closed.
+    expect((await term.boundingBox()).x).toBe(270);
+    await clickEdgeTab(listEdge, listTab);
+    await expect(term).toBeVisible();
+    expect((await term.boundingBox()).x).toBe(0);
+    await clickEdgeTab(sideEdge, sideTab);
+    await expect(term).toBeVisible();
+    expect((await term.boundingBox()).x).toBe(0);
+    await clickEdgeTab(listEdge, listTab);
+    await expect(term).toBeVisible();
+    expect((await term.boundingBox()).x).toBe(270);
+    await clickEdgeTab(sideEdge, sideTab);
+    await expect(page.locator('#agents-side')).toBeVisible();
+
+    // Drag terminal tall, verify tabs and terminal controls are reachable without overlap.
+    const resizeBar = page.locator('#agents-resize');
+    const rBox = await resizeBar.boundingBox();
+    await page.mouse.move(rBox.x + rBox.width / 2, rBox.y + rBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(rBox.x + rBox.width / 2, 10, { steps: 5 });
+    await page.mouse.up();
+
+    const savedTall = await page.evaluate(() => Number(localStorage.getItem('agents-terminal-height')));
+    expect(savedTall).toBeGreaterThan(450);
+
+    await assertReachable(page, listTab, 'list tab after tall drag', listEdge);
+    await assertReachable(page, sideTab, 'side tab after tall drag', sideEdge);
+    await assertReachable(page, closeBtn, 'terminal close after tall drag');
+    expect((await term.boundingBox()).y).toBeGreaterThan((await listTab.boundingBox()).y + (await listTab.boundingBox()).height);
+
+    // Shorten viewport height: displayed dock shrinks so tabs & controls remain reachable, saved preference retained.
+    await page.setViewportSize({ width: 1280, height: 480 });
+    await assertReachable(page, listTab, 'list tab in short viewport', listEdge);
+    await assertReachable(page, sideTab, 'side tab in short viewport', sideEdge);
+    await assertReachable(page, closeBtn, 'terminal close in short viewport');
+    expect((await term.boundingBox()).y).toBeGreaterThan((await listTab.boundingBox()).y + (await listTab.boundingBox()).height);
+    expect(await page.evaluate(() => Number(localStorage.getItem('agents-terminal-height')))).toBe(savedTall);
+
+    // Reload in shorter viewport with tall saved preference, then grow back to 800px.
+    await page.reload();
+    await page.locator('[data-session="lead-a-worker"]').click();
+    await page.getByRole('button', { name: 'Open terminal' }).click();
+    await assertReachable(page, listTab, 'list tab after short reload', listEdge);
+    await assertReachable(page, sideTab, 'side tab after short reload', sideEdge);
+    await assertReachable(page, closeBtn, 'terminal close after short reload');
+    expect((await term.boundingBox()).y).toBeGreaterThan((await listTab.boundingBox()).y + (await listTab.boundingBox()).height);
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    expect((await term.boundingBox()).height).toBeGreaterThan(450);
+    expect(await page.evaluate(() => Number(localStorage.getItem('agents-terminal-height')))).toBe(savedTall);
+
+    // Fullscreen hides both tabs; exit restores them.
+    await fullBtn.click();
+    await expect(term).toHaveClass(/full/);
+    await expect(page.locator('.agents-edge-list')).toBeHidden();
+    await expect(page.locator('.agents-edge-side')).toBeHidden();
+
+    await page.keyboard.press('Escape');
+    await expect(term).not.toHaveClass(/full/);
+    await expect(page.locator('.agents-edge-list')).toBeVisible();
+    await expect(page.locator('.agents-edge-side')).toBeVisible();
+  });
+
+  test('package selection with closed details replaces agent selection, updates on poll, and keeps tree reachable on narrow default lead', async ({ page }) => {
+    let pkgTitle = 'Package item 1';
+    let pkgStage = 'building';
+    let includePkgItem = true;
+    await page.route('**/api/agents', route => route.fulfill({ json: makeAgentsPayload({ pkgTitle, pkgStage, includePkgItem }) }));
+    await openPage(page, context, '/app/agents');
+
+    // Select coordinator agent first, then close details pane.
+    await page.locator('[data-session="pkg-coord"]').click();
+    await expect(page).toHaveURL(/lead=pkg-1&agent=pkg-coord/);
+    await clickEdgeTab(page.locator('.agents-edge-side'), page.locator('#agents-side-collapse'));
+    await expect(page.locator('#agents-side')).toBeHidden();
+
+    // Select package item while details pane is closed; stale agent param cleared.
+    await page.locator('[data-package-item="item-1"]').click();
+    await expect(page).not.toHaveURL(/agent=/);
+    await expect(page).not.toHaveURL(/internal=/);
+
+    // Poll with updated package item details, then reopen details pane.
+    pkgTitle = 'Package item 1 updated';
+    pkgStage = 'verified';
+    await page.waitForResponse(res => res.url().includes('/api/agents') && res.status() === 200);
+    await clickEdgeTab(page.locator('.agents-edge-side'), page.locator('#agents-side-collapse'));
+    await expect(page.locator('#agents-side')).toBeVisible();
+    await expect(page.locator('#agents-side')).toContainText('Package item 1 updated');
+    await expect(page.locator('#agents-side')).toContainText('Verified');
+
+    // Start fresh at /app/agents without initial lead query, select package item on default lead, then narrow and poll.
+    await openPage(page, context, '/app/agents');
+    await page.locator('[data-package-item="item-1"]').click();
+    await expect(page).toHaveURL(/\/app\/agents$/);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForResponse(res => res.url().includes('/api/agents') && res.status() === 200);
+    await expect(page).toHaveURL(/\/app\/agents$/);
+    await expect(page.locator('.agents-main')).toBeVisible();
+    await expect(page.locator('#agents-side')).toBeVisible();
+    await page.getByRole('button', { name: '‹ Leads' }).click();
+    await expect(page.locator('#agents-list')).toBeVisible();
+
+    // Return to desktop, select package item again, and verify clearing on item disappearance.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.locator('.agents-entry', { hasText: 'Coordinator' }).click();
+    await page.locator('[data-package-item="item-1"]').click();
+    await expect(page.locator('#agents-side')).toContainText('Package item 1 updated');
+    includePkgItem = false;
+    await page.waitForResponse(res => res.url().includes('/api/agents') && res.status() === 200);
+    await expect(page.locator('#agents-side')).toContainText('Select an agent to see details.');
+  });
+
+  test('wide touch-only reveal, hit-testing, touch activation, and reduced motion', async ({ browser }) => {
+    const touchCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
+    try {
+      const page = await touchCtx.newPage();
+      await page.route('**/api/agents', route => route.fulfill({ json: makeAgentsPayload({ includePkgItem: null }) }));
+      await openPage(page, context, '/app/agents?lead=lead-a');
+
+      const media = await page.evaluate(() => ({
+        hoverNone: matchMedia('(hover: none)').matches,
+        coarse: matchMedia('(pointer: coarse)').matches,
+      }));
+      expect(media).toEqual({ hoverNone: true, coarse: true });
+
+      const listTab = page.locator('#agents-list-collapse');
+      const sideTab = page.locator('#agents-side-collapse');
+      await expect(listTab).toHaveCSS('opacity', '0.7');
+      await expect(sideTab).toHaveCSS('opacity', '0.7');
+      await assertReachable(page, listTab, 'touch list tab');
+      await assertReachable(page, sideTab, 'touch side tab');
+
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      expect(await listTab.evaluate(el => getComputedStyle(el).transitionDuration)).toMatch(/^0s$/);
+
+      await listTab.tap();
+      await expect(page.locator('#agents-list')).toBeHidden();
+      await sideTab.tap();
+      await expect(page.locator('#agents-side')).toBeHidden();
+    } finally {
+      await touchCtx.close();
+    }
+  });
+});

@@ -45,22 +45,19 @@
         edge.classList.add('touch-reveal');
       }
     });
-    function bind({ button, target, collapsedClass, storageKey, label, onChange }) {
-      const btn = typeof button === 'string' ? document.getElementById(button) : button;
-      if (!btn) return null;
+    function bind({ button, target, collapsedClass, storageKey, label }) {
+      const btn = document.getElementById(button);
+      if (!btn) return;
       const edge = btn.closest('.col-edge');
-      const resolveTarget = () => (typeof target === 'function' ? target() : target);
       let collapsed = false;
       try { collapsed = localStorage.getItem(storageKey) === '1'; } catch (e) { /* current-visit fallback */ }
       const apply = (shut) => {
         collapsed = Boolean(shut);
-        const host = resolveTarget();
-        if (host && collapsedClass) host.classList.toggle(collapsedClass, collapsed);
+        if (target && collapsedClass) target.classList.toggle(collapsedClass, collapsed);
         if (edge) edge.classList.toggle('is-collapsed', collapsed);
         btn.setAttribute('aria-expanded', String(!collapsed));
         btn.title = (collapsed ? 'Show ' : 'Hide ') + label;
         btn.setAttribute('aria-label', btn.title);
-        if (onChange) onChange(collapsed);
       };
       apply(collapsed);
       btn.addEventListener('click', () => {
@@ -69,18 +66,6 @@
         clearReveal();
         window.dispatchEvent(new Event('resize'));
       });
-      return {
-        isCollapsed: () => collapsed,
-        setCollapsed(shut, opts) {
-          const persist = !opts || opts.persist !== false;
-          apply(shut);
-          if (persist) {
-            try { localStorage.setItem(storageKey, collapsed ? '1' : '0'); } catch (e) { /* this visit only */ }
-          }
-          if (opts && opts.resize) window.dispatchEvent(new Event('resize'));
-        },
-        reapply: () => apply(collapsed),
-      };
     }
     return { clearReveal, bind };
   })();
