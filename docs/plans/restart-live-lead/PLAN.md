@@ -429,7 +429,7 @@ created: 2026-12-06
 
 ### Round 28 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 27:** Durable stop dispatch intent, machine compatibility checked before interrupting a session, and handoff guide coverage.
 
