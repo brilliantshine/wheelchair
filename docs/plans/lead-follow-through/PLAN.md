@@ -580,8 +580,13 @@ Intent review reported no findings.
 
 ### Round 9 — 2026-12-05
 
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
 **Changed since Round 8:** Preserve saved decisions when notification delivery is uncertain.
 Fence in-flight launches before archive and define a composer hold that releases after safe clearance.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
