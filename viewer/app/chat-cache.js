@@ -16,13 +16,17 @@ const PRIVATE_CHAT_KEYS = new Set([
   '_ended_restart_identities',
 ]);
 
-function serializeChatResponse(body) {
+function serializeChatJson(body) {
   const packages = require('./packages.js');
   const { privateFields: privateCompletionFields } = require('./completion-merges.js');
-  const json = JSON.stringify(body, (key, value) => {
+  return JSON.stringify(body, (key, value) => {
     if (privateCompletionFields.has(key) || packages.privateFields.has(key) || PRIVATE_CHAT_KEYS.has(key) || value?.source === 'consultation') return undefined;
     return Array.isArray(value) ? value.filter((entry) => entry?.source !== 'consultation') : value;
   });
+}
+
+function serializeChatResponse(body) {
+  const json = serializeChatJson(body);
   return json === undefined ? undefined : Buffer.from(json, 'utf8');
 }
 
@@ -501,5 +505,6 @@ module.exports = {
   createChatCache,
   decorateChatResult,
   etagMatches,
+  serializeChatJson,
   serializeChatResponse,
 };

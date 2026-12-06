@@ -21,7 +21,7 @@ const { guard, special, visible } = require('./assistant.js');
 const projectLead = require('./project-lead.js');
 const multiRepo = require('./multi-repo.js');
 const { privateFields: privateCompletionFields } = require('./completion-merges.js');
-const { serializeChatResponse } = require('./chat-cache.js');
+const { serializeChatJson } = require('./chat-cache.js');
 const UPLOAD_LIMIT = 25 * 1024 * 1024;
 const HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox";
 const HTML_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-security-policy': HTML_CSP };
@@ -43,7 +43,7 @@ function send(response, status, body) {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
   });
-  response.end(serializeChatResponse(body));
+  response.end(serializeChatJson(body));
 }
 
 function sendConditionalChat(response, chatResponse) {
