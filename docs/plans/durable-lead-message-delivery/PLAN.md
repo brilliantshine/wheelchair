@@ -31,6 +31,7 @@ created: 2026-12-06
 | 13 | Split Archive recovery and Pi enrollment into follow-ups. | Keep this release focused on the receipt and original-session recovery needed by both parent threads. | idea-change |
 | 14 | Split interrupted account-switch recovery into its own follow-up. | Collin chose to retain strict receipt ownership and defer full recovery of the switch. | idea-change |
 | 15 | Continue reviewing the Send now revision. | Collin chose Keep going after Round 15. | user |
+| 16 | Continue reviewing the receipt revision. | Collin chose Keep going after Round 18. | user |
 
 ## Spec
 
@@ -314,6 +315,15 @@ created: 2026-12-06
 | Mechanics | Major | A lost Archive reply can permit new legacy input during old-machine cleanup. | upheld | Save a hub input hold before Archive on machines without the input guard. |
 | Mechanics | Major | Send now deferral can lose priority before the first POST. | upheld | Save admitted entry priority and intended boundary before lookup. |
 | Mechanics | Major | An empty queue can prevent existing Codex inference for a retained turn. | upheld | Allow the existing recovery path for retained active turns even without a queue. |
+
+### Round 19 — 2026-12-06
+
+**Lanes:** Starts pending.
+
+**Changed since Round 18:** Preserve Send now priority on pre-dispatch deferral, let retained Codex turns use existing recovery with an empty queue, and hold input through uncertain Archive on older machines.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
