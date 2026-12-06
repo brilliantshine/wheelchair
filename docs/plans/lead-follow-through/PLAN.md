@@ -81,6 +81,7 @@ Empty.
 | F33 | Bind the latest Done, fix instructions and account-limit handling to their exact work. | New work can proceed without reviving an older Check, missing the closure checkpoint or interrupting a newer turn. | review-round-22 |
 | F34 | Use the persisted limit boundary and the Check gate's Done identity. | Legacy holds stay separate from continuation authority, and Check remains actionable for the current Done. | review-round-23 |
 | F35 | Separate switch readiness from interruption evidence, and use the current Done identity for post-verification Skip. | Delayed limit events and old Skip decisions must not change the current work. | review-round-24 |
+| F36 | Ship chat and card follow-through first. Move automatic build and PR handoffs to **Resume build and PR handoffs**, and normal limit continuation to **Recover interrupted usage-limit account switches**. | The first release can address unfinished requests, consent and ordinary restarts while the existing workflows handle builds, PRs and usage limits. | idea-change |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -92,6 +93,8 @@ release. Mixed decisions D14, D22, and D25 are scoped to the follow-through part
 Use the existing accepted turn-end signal, queue retry timer, and workflow. Missing-hook detection,
 provider eligibility, model selection, and child quiet detection are outside this change. There is no
 composer toggle, new idle-lead banner, or card asking Collin to restart a stopped lead.
+Implement chat, consent and ordinary lead restart in this release. The build, PR and account-limit
+follow-ups have the pre-split Spec at `7f7610af4` and the Review Rounds through Round 24.
 
 ### Authorization and consent
 
@@ -128,22 +131,37 @@ The authenticated producer sets those links. Never infer a link from prose, rece
   follow-on work before verified acceptance. A removed undelivered input opens no obligation.
 - **Outstanding.** Acknowledgement activates the same record against the exact accepted submit and
   generation. A dependency suspends only the records it names. Keep each record outstanding until
-  its exact completion, explicit cancellation, or supersession. Durable structured decisions, such
-  as accepted Start building, are recorded with their user action and remain valid even before the
-  notification turn is accepted.
+  its exact completion, explicit cancellation, supersession or the workflow entry recorded below.
+  Tracked card decisions are saved with the user action, even before the lead receives the notice.
 - **Settled.** A matched reply, matching completed workflow action, explicit stop, or confirmed
   terminal blocker settles the named work. Historical outcomes, published replies and deduplication
   evidence remain available independently of the live record. Retain exhausted outstanding work
   for diagnosis. A newer input does not silently reset, complete or supersede older work.
 
-Track normal lead chat, the first input when a user opens a saved New thread idea or a lead-created
-follow-up, accepted Start building, actionable card answers, and actionable child and peer inputs.
-Card producers include question, offer, approval, lead-owned needs answers and dismissal, permit,
-Fix it now, Deferred pull-back, post-verification Skip, and terminal command and sudo outcomes.
-Child producers include actionable results, explicit asks, quiet escalations, failure and death.
-Only the receiving lead tracks an explicit peer ask on an already permitted route. Exclude special,
-package coordinator, archived and handed-off threads, role-only startup, passive context or notices,
-browser-local actions and technical retries as new inputs. A passive context can carry existing work.
+Track ordinary lead chat, the first input when a user opens a saved New thread idea or lead-created
+follow-up, actionable dialogue cards, and actionable child and peer inputs for that work. Dialogue
+cards include question, offer, lead-owned needs answers and dismissal, and terminal command or sudo
+outcomes linked to that work. Permit, approval, Start building, Fix it now, Deferred pull-back,
+post-verification Skip, and build-result handoffs keep their established workflow handling.
+Track child results for in-scope dependencies such as mapping or research, explicit asks, quiet
+escalations, failure and death. Only the receiving lead tracks an explicit peer ask on an allowed
+route. Special and package coordinator threads, archived or handed-off threads, role-only startup,
+passive notices, browser-local actions and technical retries create no new tracked work.
+A passive context can carry existing work.
+
+Direct requests can authorize the existing build or PR workflow. When in-scope chat or a consent
+decision hands off to it, the lead records the exact receipt and target before starting the
+build, editing an in-place fix, or acting on the PR. The recorded handoff ends automatic
+follow-through for that receipt. It neither
+grants additional authority nor claims that the build, fix or PR is complete. The current lead can
+proceed under the original authorization and existing role rules. A later continuation may never
+enter or replay that workflow on the old receipt. Investigation and the consent decision remain
+recoverable up to the handoff. A lead receiving a tracked input at upgrade gets this instruction
+with the trusted input.
+
+An explicit decision to open a follow-up thread remains in scope. Save its child ID against the
+decision before creation. Recover an already-saved child and complete its missing initial board
+placement and parent card once. Preserve a later user board move.
 
 ### One delivery and restart path
 
@@ -199,7 +217,7 @@ browser-local actions and technical retries as new inputs. A passive context can
    saved start under the thread lock without another user action. On confirmed non-dispatch it can
    retry the same request after checking current authority, including archive and parent constraints.
    On confirmed launch it delivers the saved input once. Exempt unresolved rows from the dead
-   sweep until definitive launch or refusal. This also applies to saved replacements and verifiers.
+   sweep until definitive launch or refusal. This also applies to saved lead replacements.
    For each retained linked dependency, persist the new current lead as the recipient of future
    results, asks, failure, death and quiet escalation, regardless of the child's role. Move
    queued matching notices once using original event identities. Keep original starter and
@@ -208,65 +226,33 @@ browser-local actions and technical retries as new inputs. A passive context can
    If a linked dependency reaches starter quiet escalation while the lead is offline, persist the
    exact notice even when the system already shows a needs card. Deliver it once after replacement
    if that dependency still owes a result. Supersede it on matching result or terminal outcome.
-5. When accepting a limit, save the interrupted generation's exact work and in-flight submit
-   identities with that limit, including privacy and budgets. The switch and limit-clear
-   producers use that saved association. Work that arrives afterwards cannot join it.
-   A limit event closes no obligation and arms no recovery. Once the original input is
-   confirmed, either delivery order associates the continuation and its accepted end with the
-   same work. For legacy input without a receipt, derive visibility from the original trusted
-   input class when available. Keep output and tool steps private when the original class
-   or association is uncertain.
-   For a limit saved before upgrade, `limited_until` supplies only a delivery hold. Resume the
-   existing normal continuation only if trusted evidence confirms an accepted, matching
-   interruption. Apply matching readiness for an already-issued switch through the existing
-   lifecycle. That confirms readiness alone and does not establish what work was interrupted.
-   If the boundary is stale or cannot be
-   confirmed, let the hold expire without enqueueing a continuation. Use the same evidence
-   before dispatching a legacy continuation already queued. If dispatch may already have
-   happened, reconcile its saved identity and apply the legacy privacy rule on first render,
-   even when the pending marker was cleared. Do not attach a legacy continuation to newer work
-   or create an original receipt for it. Keep its output private when the original visibility
-   cannot be confirmed.
-   Use the existing switch lifecycle as the producer of the normal readiness continuation.
-   The follow-up owns interrupted switch dispatch, machine respawn reconciliation and replay
-   of switch outcomes. Check saved work and withdrawal before enqueueing and before dispatch.
-   Use a stable queue identity. The trusted prompt names only the authorized work still due and
-   expressly excludes withdrawn work. Retire a continuation solely for withdrawn work and
-   preserve unrelated eligible work. Keep the same restriction when reconciling a late submit.
-   Keep usage readings separate from session hold state. Key a session hold to the account and
-   accepted limit episode. Only the current matching episode can release its hold or authorize
-   its continuation. A stale event can update usage readings and preserve a delivery-only hold
-   for the same account if no current episode owns the hold. It cannot overwrite or clear an
-   accepted hold, end the active turn, or start a switch. When a delivery-only hold expires,
-   release it without producing a continuation.
-
-On restart, tracked decisions use their saved state rather than the recent-message replay
-heuristic. This includes Fix it now, even when its only terminal evidence is the recorded public
-reply that the PR was closed. A settled press remains history if the PR later reopens. Resume
-only an outstanding decision after revalidating its exact card and current authority.
-Keep the recent-message heuristic for legacy presses with no tracked state.
+5. Keep the existing account-limit lifecycle and delivery holds. An account-limit event cannot
+   arm chat follow-through. When an accepted limit ends a tracked turn, preserve its receipts
+   as interrupted and suspend automatic recovery for that work until the user explicitly
+   resumes it. Bind the interruption to the accepted generation. A stale boundary or an
+   unrelated event cannot pause newer work or create continuation authority. Existing account
+   continuations cannot resume, settle, or spend the budget of those receipts. On a continuation
+   sharing tracked history, a trusted instruction limits the legacy prompt to its existing
+   authority and excludes interrupted tracked work. Keep ambiguous output private under the
+   attribution rules below. This release adds no switch replay or receipt migration through
+   the limit continuation.
 
 After a normal accepted end, the retry timer checks outstanding work under the thread lock after
 the existing 30-second quiet grace. Prefer queued user input and valid child results. Respect all
 session-wide delivery holds. Schedule at most one recovery per remaining budget, with an ordinary
 recovery sent only from idle with ordinary receipts and an attributable output binding. A mixed
-initial, restart or account-switch turn does not spend that attempt. Revalidate before dispatch,
+initial or restart turn does not spend that attempt. Revalidate before dispatch,
 including late completion, newer input, dependency changes, replacement, archive and handoff.
 A replacement retires old queued reminders and carries the live record and budget forward.
 Recovery tells the lead to check what already happened and take only the next authorized step.
 An ordinary answered chat missing its receipt can get one internal reconciliation and settle
 silently. No further model calls, idle card or automatic lead replacement follow an exhausted attempt.
 
-Archive records a pending archive fence under the thread lock before inspecting sessions. All
-saved starts for the thread, including first and replacement leads, sub-leads, and verifiers,
-are fenced and reconciled under their original names. Pending archive blocks new starts,
-same-attempt re-dispatch and account placement retries. Confirm stopped or absent at the machine
-before taking the final archive snapshot and completing archive. Keep transient failures on
-the existing Archive retry path and do not rely on the active-thread timer after archive.
-Whenever a saved start loses its authority, fence and reconcile that exact attempt before treating
-it as stopped. A post-verification Skip atomically revokes the bound attempt, blocks placement
-and retry, and uses the same stop-or-absence reconciliation even if initial registration or its
-response is pending. A stale verifier result cannot change a skipped cycle.
+Archive records a pending archive fence under the thread lock before inspecting sessions.
+Fence and reconcile saved first and replacement lead starts under their original names.
+While archive is pending, block new or retried saved lead starts and placement. Confirm stopped
+or absent before completing archive. Keep transient failures on the existing Archive retry path.
+Whenever a saved start loses authority, fence and reconcile it before treating it as stopped.
 
 ### Links, evidence, and public replies
 
@@ -279,29 +265,9 @@ reply in the originating input or a trusted continuation. A later linked decisio
 Earlier updates cannot satisfy it. Keep the disposition provisional until its evidence is visible,
 and cancel a queued reminder on late settlement. One reply can settle several authorized receipts
 only when explicitly named and answered. Repeat submissions are idempotent.
-Before publishing a terminal reply that a tracked PR handoff ended because the PR was closed,
-including an initial build handoff and a tracked fix,
-register the intended public text and observed closed-PR evidence using the authenticated path.
-Bind the digest to that text and exact handoff. If registration is pending or refused, reconcile
-its outcome before publishing. A replacement that first confirms a terminal closure for outstanding
-tracked work registers it and reports it under this same rule. This takes precedence over the
-single-repo and multi-repo restart shortcuts before a matching Done. In multi-repo work, any
-confirmed closed member ends the outstanding readiness wait under the existing live rule,
-including when siblings are still open or merged. The terminal reply names the closed member
-or members. After a matching Done, finish the exact Check and any required Two-part stub
-from that Done's evidence, even if a PR closed. A later after-Done fix still uses its own
-closure rules. On restart after registration,
-send the registered text in a trusted continuation only if its attributed reply is missing.
-Complete the applicable cleanup from the existing closure rules, including stopping or fencing
-the bound verifier and retracting the related post-verification and progress cards when required.
-Save closure and revocation of new starts and retries for its bound verifier cycle together.
-Use the common saved-start fence for dispatch already in flight.
-Retain each unfinished step until the exact reply and all required cleanup evidence are recorded.
-A later reopening does not revive the terminal handoff.
-
 Persist wait links with their cards or session requests. Use trusted associations or validated explicit
 receipt IDs. An unlinked action keeps its existing behavior and cannot suspend unrelated tracked work.
-An active question, offer, approval, linked needs, permit, command, sudo, permission, or delegated
+A tracked question, offer, linked needs, command, sudo, permission, or in-scope delegated
 dependency can suspend its own work. Save a card decision or linked dismissal with its continuation
 even if no lead is live. Retain the original wait until the linked answer is delivered and handled.
 The answer has its own receipt. Its recorded outcome resumes or settles only the authorized work.
@@ -370,281 +336,75 @@ also releases the wait and records the original outbox answer. Require evidence 
 it delivered or available to resend. Never replay it automatically. Late confirmed acknowledgement
 settles only the matching ask. Keep the original peer permissions and sender independence.
 
-### Build approval and PR handoff
+### Export and withdrawal
 
-Track the Start building action and successful build-result handoff with the same records and
-delivery rules above, with workflow evidence replacing ordinary reply evidence.
+Export uses the same work records to refuse freezing the source while unfinished tracked chat or
+dialogue decisions would be discarded by the history-only export. Check eligibility and recheck
+before freezing under the thread lock. Account for unresolved dispatch claims, including outbox
+entries whose late acceptance could still activate work. Reconcile before export or let the user
+withdraw the exact pending ordinary input. Surface **Withdraw follow-through** on that detached
+entry in the existing queued-message status. It preserves the original text and uncertain delivery
+history. It neither takes back a paste nor cancels running work. Keep the action scoped to ordinary
+user input.
 
-- **Start building.** Accept the current pinned, unanswered, unretracted approval once under the
-  thread lock. Recheck Ready, approved content and active lead. Save the decision and continuation
-  together. A still-current approval can survive a lead restart. Use the reviewed IDEA scope and
-  mode, Spec, Deferred items, Accepted Risks and mockups as the approval revision. Bookkeeping such
-  as `Build accepted: approval <card id>` and normal build task or status edits does not change it.
-  For a legacy approval with no revision, reuse it only when reliable existing evidence binds the
-  card to still-current reviewed content. Otherwise retire it and have the lead establish review
-  and post a fresh approval with Ready. Pressing an old card cannot approve current content by
-  snapshot alone. Keep the prescribed acceptance commit and Deferred lock. Replace the restart
-  instruction to retract another lead's approval. Keep a valid pin, including in lighter modes,
-  and treat the hub's saved acceptance as authoritative regardless of issuer.
-- **Launch.** Verify current approval, plan, cancellation, archive and handoff before direct launch,
-  retry or account placement. Use one stable first attempt tied to the approval and persist its full
-  start request before dispatch. An uncertain launch stays pending under its original name and
-  attempt, outside the dead sweep. The existing retry timer reconciles that saved start under the
-  thread lock without another lead command. Unknown acceptance or account placement suspends only
-  the matching approval receipt. A definitive refusal wakes that receipt. If canceled or
-  superseded, fence delayed requests and stop or confirm absence under that identity without
-  dispatching. Archive uses the common saved-start fence above.
-  Retire the live-start guard only after a definitive outcome. A confirmed matching
-  sub-lead settles that step. A replacement for an ended sub-lead uses its own attempt under the
-  same still-current build and original authority. Allow documented verification-time Deferred and
-  Accepted Risks additions without granting authority over changed scope or mode. Transfer linked
-  child delivery (results, asks, failure, death and quiet escalation) to the current lead without
-  changing the original audit or launch identity.
-- **PR readiness.** Persist the successful child result and its queue entry atomically, keyed by
-  plan, child and event, with commits and verification level. The sub-lead records the actual
-  verification level when it starts the verification cycle and includes it in the authenticated
-  build result for the produced commits. Extend the shared result contract and validate it as
-  Full, Quick or Skip. Include the saved cycle in the delivered result and the tracked restart
-  context, including before Done. The hub gate and lead readiness workflow both use it.
-  Include the current tracked handoff contract in the trusted, hidden result delivery itself,
-  including the closure checkpoint and cleanup rules. A lead already running at upgrade
-  needs those instructions on receipt, independently of its starting role text or user-input
-  trailer. Apply the existing private-result publication rules to the contract.
-  Include the tracked handoff contract, including the pre-push checkpoint, closure and cleanup,
-  in trusted inputs that authorize tracked lead-run fixes. This covers Fix it now and after-Done
-  fixes with no sub-lead result. The checkpoint must be saved before pushing.
-  Replace the lead protocol's pre-Done fallback to current settings for tracked work.
-  Keep the existing fallbacks for legacy work without a recorded cycle. The handoff
-  remains due until the governing cycle's required
-  evidence exists. For an ordinary ready PR, require matching Done and
-  any required exact-head Check. Full still requires Check when no verifier could try steps on the
-  current head. Only an exact-head post-verification Skip waives it. Quick and Skip have no steps
-  obligation. Require a dependent follow-up stub only in Two-part mode with nonempty Deferred,
-  using the existing summary prefix and plan. Proof of concept records Deferred on Done. If the
-  work missed the merge, the single-repo dependent stub with missed commits, or the multi-repo
-  independent stub with missed member commits and any required open-sibling notice, settles the
-  handoff in place of Done and Check.
-  Reserve a stable child ID on the handoff before saving a required follow-up stub. A retry
-  reconciles any child already saved under that identity, completes its initial board placement
-  when no item exists, and completes the parent card once. Keep any later user placement.
-  Pushing, changing phase, opening a PR or posting Done alone cannot clear steps still due. For a
-  terminal blocker such as a confirmed closed PR, require the existing terminal workflow condition
-  and exact public explanation. A card wait does not count as terminal.
-  If a PR repair produces the pushed head, use the exact-head verification outcome of the latest
-  repair cycle instead of inheriting the child's level. Before push, persist the repair cycle,
-  its verification level and outcome, and the exact planned pushed commits and branch or member
-  PR targets with the work record. Use this same pre-push checkpoint for all tracked work that
-  produces a Done, including after-Done fixes and Fix it now without a sub-lead. On restart
-  before the new Done exists, match the pending push record against the remote
-  head or heads using the existing PR readiness checks. Use the saved cycle for the confirmed
-  push even if its response was lost or the setting changed. If the push did not land, retain
-  its pending evidence and follow the existing repair and push rules. Derive remaining Done and
-  Check requirements from the governing cycle, including multi-repo rules and exact-head Skip.
-  Reconcile and persist that outcome per changed member. Keep landed members and their evidence
-  while resolving unpushed members. If a remaining member still matches the authorized local commit
-  and remote preconditions, resume only that member's push. Follow existing recheck or question
-  rules where a member has diverged. For authorized initial PRs, look up the saved head
-  branch and base in each pushed member across all PR states. Reuse a matching PR.
-  Open only a missing member PR after confirming that its pushed head and base still
-  match the planned targets. Follow the existing reconciliation path for mismatches or
-  incomplete lookups. PR readiness still requires the full intended set.
-  A descendant remote PR head establishes that the repair landed when ancestry is confirmed for
-  the relevant commits. Resume the existing open-head or merged-head change path where it
-  authorizes the next step. The saved repair cycle still governs unless another repair produces
-  the new pushed head. A Check, post-verification Skip or proof that requires an exact head cannot
-  carry to the descendant. If the branch diverged or cannot be verified, use the existing
-  reconcile-or-ask path without falling back to the current verification setting.
-  For any tracked work that produces a Done, including after-Done fixes and Fix it now, save the
-  governing verification level with that Done's exact head or member heads atomically and keep
-  it after settlement. A fix uses its own cycle. Use the saved binding for Done-without-Check
-  restart before any fallback to current settings. Keep it distinct from the public Done
-  verification claim, which retains the existing exact-head evidence requirements and may be
-  omitted. Apply the restart rule across these tracked completion paths.
-  An owed Check stays due while its Done remains current. A queued or active after-Done fix
-  does not supersede it. Save supersession of the older Check in the same transaction that
-  accepts a newer Done with a different Check head. Use the current Check gate's head identity:
-  the commit for single-repo work and the composite of ordered aliases, PR URLs and commits for
-  multi-repo work. Retain old evidence as history, fence the older verifier cycle, and use the
-  new cycle's requirements. A retry with the same Check head keeps the existing obligation.
-  Keep any still-owed Two-part stub linked to its original follow-up identity.
-- **Post-verification.** A running card suspends only while its exact-head bound verifier or saved
-  launch is pending. Start the missing verifier on the existing card, reuse a valid active one,
-  and retain its exact result through Finished, Done, and Check, including broken steps. Transfer
-  its actionable notices to the current lead under the same dependency rules as other roles.
-  Resume a missing result resolution, prescribed
-  retry, exact-head Skip or check without discarding known findings. Keep the existing fallback
-  for legacy cycles with no evidence.
-  Bind the tracked post-verification cycle to the intended Check head before presenting Skip.
-  For multi-repo work, retain the checkout commits for every member and bind the ordered PR
-  targets that produce the composite Check head. The lead role and hub Done gate both require
-  this same Check identity and the matching cycle before reusing or stamping Skip. A changed
-  URL, order, or head requires its own Check or explicit Skip. A legacy multi-repo Skip
-  without a saved or reconstructable exact target cannot waive Check for a tracked Done.
-- **Restart and export.** Update the role so a matching multi-repo Done can satisfy readiness while
-  required post-Done steps remain due. Rebind unfinished handoffs and linked waits, and inspect
-  branch, PRs and cards before acting. Export uses the same work records to refuse freezing the
-  source while unfinished tracked work would be discarded by the history-only export. This
-  includes acknowledged chat requests, corrections, linked decisions and post-Done steps during
-  quiet grace. Enforce the check in eligibility and immediately before freezing under the thread
-  lock. Include unresolved dispatch claims, including outbox entries whose late acceptance
-  could still activate work. Reconcile before export or let an explicit user withdrawal of
-  the exact pending input retire its right to activate work. Surface a **Withdraw follow-through**
-  action on the detached ordinary user entry in existing queued-message status. It is keyed to
-  that entry and explicitly preserves its original text and uncertain delivery history. It
-  neither takes back a paste nor cancels any work already running. Do not expose it for a saved
-  workflow decision or an app or agent message.
-  Withdrawal stops new follow-through for that receipt while retaining the machine claim and
-  late event reconciliation. Before freezing the source, fence the original submit at the
-  machine against further dispatch. If the submit reached a live lead, require the exact
-  accepted generation's normal end or matching accepted terminal failure, even if acknowledgement
-  arrived late. After fencing, confirmed machine stop or absence for the original session can
-  clear the export hold too. Preserve interrupted outcomes as history. Neither failure nor
-  session retirement can trigger normal turn-end recovery or claim completion. Keep export
-  blocked when a possible running turn cannot be ruled out or confirmed ended. If the exact
-  accepted generation ended at a limit, honor the existing pending switch hold and reconcile
-  any switch or limit-clear continuation under its exact submit links. While the switch
-  remains pending, report the existing wait as the export reason. Cancel undispatched continuation work belonging only to the withdrawn
-  input. For a continuation that may have dispatched, fence or wait for its matching terminal
-  boundary or confirmed stop or absence. Clear the export hold when the original limit boundary
-  was accepted and no linked continuation can still dispatch or run. A mixed continuation must
-  preserve its other work and holds. Withdrawal never arms recovery. Never infer withdrawal from
-  an export attempt or replay the input.
-  After ordinary chat has no recovery, queue entry, or active dependency left, its missing
-  completion receipt alone does not block export. Treat it as diagnostic history and carry its
-  original user text as usual, without implying delivery of an answer or reissuing the request.
-  Continue to protect work with recorded authority for a specific step still due, a linked
-  dependency, or a required handoff outcome until it settles or the user explicitly pauses or
-  supersedes the relevant work. Explain what remains due using the existing export reason.
-  Settled work exports through the existing path without private records.
+Withdrawal stops new follow-through for that receipt while retaining the machine claim and
+late event reconciliation. Before freezing the source, fence the original submit at the
+machine against further dispatch. If the submit reached a live lead, require the exact
+accepted generation's normal end or matching accepted terminal failure, even if acknowledgement
+arrived late. After fencing, confirmed machine stop or absence for the original session can
+clear the export hold too. Preserve interrupted outcomes as history. Neither failure nor
+session retirement can trigger normal turn-end recovery or claim completion. Keep export
+blocked when a possible running turn cannot be ruled out or confirmed ended. An interrupted
+receipt stays paused under the limit rule above. Existing delivery holds still apply, and an
+outstanding continuation or unresolved submit still has to become safe to export. Withdrawal
+never arms recovery or authorizes replay.
+
+Once ordinary chat has exhausted recovery and has no queue entry or active dependency, a missing
+completion receipt alone does not block export. Keep its original text as diagnostic history.
+Protect tracked decisions with a specific action still due or linked dependency until they settle
+or the user pauses or supersedes that work. Use the existing export reason to explain what is due.
+Settled work exports through the existing path without private records.
 
 Update the lead role, shared card contract and lead-only card contract. Check the actually rendered
 starting instructions. Keep child quiet behavior for unrelated sessions. Update the thread guide
 and its index, and refresh source references for moved lines.
 
-### Regression coverage
-
-Add coverage to `viewer/test/app-quiet.test.js` or a focused neighboring integration suite for
-acknowledged delivery, absent versus valid disposition, late disposition, Start building still owed
-versus claimed in prose, child result, child question, starter escalation, child failure or death, a
-dependency suppressing only its own obligation, a session-wide hold, explicit pause, duplicate submit or
-turn end, Send now supersession, an investigation waiting on its fix-offer card, a simple answered chat
-with a missing disposition, disposition without a public answer, intact user transcript text, a ready PR
-with its two-part follow-up still due, a full-mode check still due with or without a completed steps
-cycle, an exact-head Skip, single- and multi-repo missed-merge handoffs including an open-sibling notice,
-an interrupted start dispatch reconciled under the same approval without a false death notification, a
-lead replacement after accepted approval but before the first launch, replacement stopping before launch,
-a reconciled child reporting to its replacement lead, a linked queued answer still owing delivery while
-another ask exists, a canceled build whose account wait becomes eligible, a saved idea launch interrupted
-before first delivery, a restart after that input is already handled, an opened lead-created follow-up
-stalled on its first turn, a peer ask whose receiving lead must act without blocking the sender, an
-interim update before the final reply, a terminal structured blocker with and without a matching public
-outcome, and recovery without a new user-visible card. Keep child quiet detection intact. Cover
-investigation consent for existing and new sessions, follow-up questions that do not grant consent,
-approval or a cleared needs card typed in chat linked atomically to the original receipt, an old approval
-after a PR state change, open and merged or closed PR routing, saved New thread ideas, broken-check
-confirmation, Deferred pull-back, post-verification Skip, permit and command or sudo outcomes, a private
-child-result blocker published alone, hidden disposition tool steps, and the no-fix outcome. Verify the
-prompt rule with `node --test viewer/test/protocol-rules.test.js`. Update the thread behavior in
-`docs/guide/threads.md` and its index in `docs/guide/README.md`. Refresh guide source references affected
-by moved lines.
-
 ### Targeted validation
 
-Test lead replacement both before result delivery and after delivery but before Done, Check, a
-required Two-part stub, or a missed-merge handoff. Confirm the replacement recovers the same
-handoff, preserves its waits and remaining budget, and does not repeat completed steps or replay
-a settled result.
+Exercise the retained behavior in the existing isolated viewer and machine harnesses. Add focused
+integration coverage for the following cases:
 
-Cover claim reconciliation before replacement with accepted, never dispatched, and uncertain
-inputs. Test cancellation of an unanswered launch both when a child exists and when none started,
-including delayed original start delivery. Test a current pinned approval after replacement and
-reject duplicate, retracted, replaced, and stale-plan Start building presses. Test
-early disposition and typed resolve after a lost submit response, and an ignored event around
-submit. Exercise peer transfer failure between sender and recipient saves, delivery of linked child
-and peer answers after a lost acknowledgement, exact wait links on shared generations, a linked
-dismissal with the lead offline, and post-verification stops before verifier launch and after result.
+- Authorization: request, correction, read-only investigation, typed and pressed consent, a
+  question typed into a consent card, changed PR state requiring fresh consent, and the boundary
+  between tracked dialogue and the existing build or PR workflow. Interrupt creation of an
+  authorized follow-up between child save, board placement and parent card, then retry.
+- Delivery and restart: accepted, rejected and uncertain claims, late evidence, shared Send now
+  generations, an ignored end, an unknown composer and manual Enter, a restart before first
+  launch or delivery, and a settled saved idea remaining history. Include a first launch through
+  assistant Restart, a follow-up opened from its stub, and archive racing a saved lead start.
+- Waits and decisions: an exact linked card and typed resolve arriving before acknowledgement,
+  competing answers, a linked dismissal with the lead offline, a detached uncertain answer and
+  its saved decision continuation, and a real wait on only one of several requests.
+- Child and peer chat: retained dependency outcomes after lead replacement, quiet escalation
+  while the lead is offline, held peer answers, replays across the two thread saves, late
+  settlement, terminal removal by archive or handoff, and another ask remaining independent.
+- Publication: exact public text only for private work, ambiguity in mixed turns, attribution
+  after a lost acknowledgement and after settlement, cold-cache reads racing newer transcript
+  bytes, and full browser and export projections omitting private records. Check that an
+  account-limit continuation does not arm or spend the budget of an interrupted tracked receipt.
+- Export: ordinary actionable work in the quiet grace, exhausted chat, a detached submit
+  withdrawn before acceptance, a later accepted end or failure, and confirmed original lead
+  death. Preserve original text and uncertain delivery history.
 
-Test a prior turn end during an uncertain Send now submit, the crash between peer answer queue
-removal and ask settlement, and a replacement after acknowledgement of each ordinary tracked
-input class. Deliver a late reconciliation to an already-started replacement. Test the tracked
-post-verification restart after Finished and before Check with a saved broken step. Exercise a
-direct first launch after cancellation and an authorized dead-child replacement. Cover staged
-dependency cards and starts, a competing card answer before a staged resolve applies, and private
-recovery and restart publication through both chat and export.
-
-Test lighter-mode and changed-plan approval bookkeeping, a crash after replacement start but before
-context delivery, a reused verifier returning after the replacement begins waiting, and mixed private
-and ordinary output. Cover account-switch and limit-clear continuation, an archived or handed-off peer
-dropping a held answer, and a full browser response containing internal launch and continuation state.
-Cover a replacement sub-lead after allowed verification additions, a reused quiet verifier, private
-output on both limit continuation routes, a definitive peer refusal before recipient queueing, and
-an ordinary receipt regaining an attributable answer opportunity after a mixed turn.
-Test replay after recipient persistence and archive, an ambiguous linked answer moved to outbox,
-a quiet verifier escalated while the lead is offline, private non-result continuations, and
-publication before acknowledged submit and after settlement with a cold chat cache. Test
-multi-repo recovery after Done with its exact Check or required Two-part stub still missing.
-Test a lost private submit acknowledgement across a limit continuation and a chat read racing
-new transcript bytes on a cold cache. Cover a legacy pinned approval with and without reliable
-review evidence, and export after Done before and after required cards settle.
-Cover a saved linked card decision whose submit becomes uncertain, archive racing an in-flight
-launch before machine registration, and an unverified nonempty composer that later clears.
-Confirm the next authorized action proceeds without replay or loss of the preserved original input.
-Test settlement from the saved-decision continuation alone, manual Enter on a held composer,
-archive fencing first and replacement leads and a verifier as well as a build, and export during
-the recovery grace for acknowledged ordinary work. Test a Quick build repaired under Full and
-a Full build repaired under Quick or Skip.
-Test an idle thread with only exhausted, inconclusive ordinary chat remains exportable, while
-recorded actionable work and the existing pending checks still block export.
-Test export with a detached uncertain submit and later acceptance or explicit withdrawal,
-repair push success with a lost response and changed verification setting, and a mapper
-reporting only after lead replacement or being replaced under its existing restart rule.
-Cover the detached-input withdrawal action, export while a withdrawn submit is still in flight,
-a remotely advanced head containing a recorded repair, quiet escalation for a retained non-verifier
-while the lead is offline, and restart after a tracked saved idea already settled.
-Test withdrawal followed by confirmed lead death before a normal end, the stored Quick level
-after a descendant Done omits the public verification claim, and first launch of a saved idea
-through the authorized assistant Restart action.
-Test saved starts before machine registration and after launch before input acknowledgement,
-matching turn failure after withdrawal, and an after-Done Quick fix whose public verification
-claim is absent and whose later restart uses the saved cycle instead of the new setting.
-Test Skip racing an unresolved verifier launch, export after withdrawal through account switch
-or limit clear, after-Done fix restart after push and before its new Done, and a settled closed-PR
-Fix it now whose PR later reopens.
-Test partial multi-repo push and resume, registration before the closed-PR terminal reply,
-and verification settings changing after a
-sub-lead starts verification but before its result reaches the hub.
-Test lead restart before Done after a Full result and a change to Skip, a closed-PR reply still
-owed when the PR reopens, and a landed member push whose authorized PR is still missing.
-Test an interrupted parent save after creating its required follow-up thread, and a follow-up
-saved before board placement with and without a later user move.
-Test a new input submitted between limit expiry and the continuation timer, a mixed continuation
-after one receipt is withdrawn, a legacy private limit continuation, and initial PR closure
-recorded before restart and replied to after reopening.
-Test a legacy pending limit and a legacy pending switch saved before upgrade, a replacement
-that first confirms PR closure, interruption after the closure reply with verifier cleanup
-still due, and a tracked result delivered to a lead with pre-upgrade instructions.
-Test first render after upgrade of a legacy continuation already queued or submitted, a
-mixed open and closed member set first found after restart, accepted closure while the
-verifier is waiting to start, and PR closure after Done with Check or the Two-part stub owed.
-Test restart between Done and Check with a queued fix that later posts a new Done, a tracked
-fix authorized in a pre-upgrade lead session, and a stale future-limit event after Send now
-with an eligible switch account and the newer turn still active.
-Test a pre-upgrade lead restarting after a tracked fix push and before Done, legacy holds
-with confirmed, stale, and unavailable boundary evidence, and a multi-repo Done whose
-changed PR URL or ordering changes the Check head while member commits stay the same.
-Test matching legacy switch readiness after a stale limit, delayed expired and future limits
-while a newer account hold is active, and a multi-repo Skip invalidated by a changed PR
-URL or order with identical member commits.
-
-Run the affected fixtures in the existing isolated viewer and machine harnesses:
+Run targeted suites:
 
 - Queue, trusted input, start and restart, replies and waits: `node --test viewer/test/app-quiet.test.js viewer/test/app-hub.test.js`.
-- Public chat, tool steps, all connector renderers and prompt contract: `node --test viewer/test/app-chat.test.js viewer/test/protocol-rules.test.js`. Also check the rendered lead prompt from the machine prompt builder.
-- PR readiness, Done, check, post-verification, export and restart: `node --test viewer/test/app-done-gate.test.js viewer/test/app-check-card.test.js viewer/test/app-post-verify.test.js viewer/test/app-handoff.test.js viewer/test/app-handoff-restart.test.js`.
-- Durable submit, turn-end ordering, connector and machine checks: `node --test machine/test/service.test.js machine/test/agy-submit-recovery.test.js machine/test/name-guard.test.js machine/test/connectors-contract.test.js`.
-- Compatibility with the existing account-switch lifecycle: `node --test viewer/test/app-switch.test.js`.
-- Required follow-up placement and restart: `node --test viewer/test/project-board.test.js`.
-- Add any dedicated follow-through test files to the corresponding targeted command and confirm the test picker covers them. Keep synthetic inputs and isolated temp state.
+- Chat, connector rendering and prompt contract: `node --test viewer/test/app-chat.test.js viewer/test/protocol-rules.test.js`. Check the rendered lead prompt from the machine prompt builder.
+- Export and restart: `node --test viewer/test/app-handoff.test.js viewer/test/app-handoff-restart.test.js`.
+- Durable submit and machine lifecycle: `node --test machine/test/service.test.js machine/test/agy-submit-recovery.test.js machine/test/name-guard.test.js machine/test/connectors-contract.test.js`.
+- Existing limit behavior at the release boundary: `node --test viewer/test/app-switch.test.js`.
+- Follow-up thread placement: `node --test viewer/test/project-board.test.js`.
+- Add any dedicated follow-through test files to the corresponding command and confirm the test picker covers them. Use synthetic inputs and isolated temp state.
 
 ## Accepted Risks
 
@@ -1106,3 +866,4 @@ Intent review reported no findings.
 - 2026-12-05 Collin chose to continue after the saved switch, push, and verification changes. Review budget reset.
 - 2026-12-05 Collin chose to split interrupted usage-limit account switches into a follow-up. Review budget reset.
 - 2026-12-05 Collin chose to continue after the latest continuation privacy and closed-PR changes. Review budget reset.
+- 2026-12-05 Collin chose to ship chat and cards first. Review budget reset.
