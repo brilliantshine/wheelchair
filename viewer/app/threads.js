@@ -368,6 +368,7 @@ function endedLeadQueueItems(thread, session) {
 
 function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
   const endedLeads = thread.sessions.filter((session) => session.role === 'lead' && !session.live && session.name !== targetLead.name);
+  const endedLeadNames = new Set(endedLeads.map((session) => session.name));
   const endedQueues = endedLeads.map((session) => endedLeadQueueItems(thread, session));
   thread.queues ||= {};
   for (const session of endedLeads) {
@@ -375,7 +376,14 @@ function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
     delete thread.queues[session.name];
   }
   for (const card of thread.cards) {
-    if (card.kind === 'needs' && ['Sessions ended', "The lead's turn failed"].includes(card.title) && !card.answered) card.answered = true;
+    if (
+      card.kind === 'needs'
+      && ['Sessions ended', "The lead's turn failed"].includes(card.title)
+      && !card.answered
+      && (!card.session || endedLeadNames.has(card.session))
+    ) {
+      card.answered = true;
+    }
   }
   targetLead.queue ||= [];
   const existingWithoutContext = targetLead.queue.filter((entry) => entry.restart_context !== true && entry.source !== 'context');
