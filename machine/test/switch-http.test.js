@@ -486,3 +486,58 @@ test('protected switch refuses launch on unreadable pre-respawn PID and avoids s
   assert.equal(env2.sessions[g.session.name].status, 'ready');
   assert.equal(env2.sessions[g.session.name].pane_generation, 1);
 });
+
+test('protected switch rejects non-Codex and non-lead sessions and preserves post-respawn state on write error', async () => {
+  // 1. Rejects non-Codex (claude) and non-lead (codex worker) with 400
+  const claudeLead = await setup('claude', 'lead');
+  try {
+    const res = await postSwitch(claudeLead, { ...claudeLead.input, switch_id: 'rej-claude', protected: true, from: 'default-claude', source_generation: 1, effort: null });
+    assert.equal(res.status, 400);
+  } finally { await claudeLead.close(); }
+
+  const codexWorker = await setup('codex', 'worker');
+  try {
+    const res = await postSwitch(codexWorker, { ...codexWorker.input, switch_id: 'rej-worker', protected: true, from: 'default-gpt', source_generation: 1, effort: null });
+    assert.equal(res.status, 400);
+  } finally { await codexWorker.close(); }
+
+  // 2. Post-respawn persistSessions error preserves live new pane and durable respawning state
+  const f = await setup('codex', 'lead');
+  try {
+    const tmuxBin = path.join(f.env.fake.bin, 'tmux');
+    await fs.writeFile(tmuxBin, (await fs.readFile(tmuxBin, 'utf8')).replace('  tmux:capture-pane)', '  tmux:display-message) echo 1001 ;;\n  tmux:capture-pane)'));
+    f.session.turn_active = false;
+    f.session.model = 'gpt-5.4';
+    f.session.effort = 'high';
+    const origPersist = f.env.instance.persistSessions.bind(f.env.instance);
+    let postRespawnFailed = false;
+    f.env.instance.persistSessions = async () => {
+      if (f.session.switches?.['err-1']?.phase === 'respawned' && !postRespawnFailed) {
+        postRespawnFailed = true;
+        throw new Error('injected post-respawn disk write error');
+      }
+      return origPersist();
+    };
+    const res = await postSwitch(f, {
+      switch_id: 'err-1',
+      account: { id: 'other', dir: '~/.wheelchair/accounts/other' },
+      project: 'project',
+      project_dir: f.session.worktree,
+      protected: true,
+      from: 'default-gpt',
+      source_generation: 1,
+      effort: null,
+    });
+    assert.equal(res.status, 202);
+    await waitFor(() => postRespawnFailed);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(f.session.status, 'starting');
+    assert.equal(f.session.active_switch, 'err-1');
+    assert.equal(f.session.pane_generation, 2);
+    assert.equal(f.session.account, 'other');
+    assert.equal(f.session.switches['err-1'].state, 'running');
+    assert.equal(f.session.switches['err-1'].phase, 'respawning');
+    const disk = JSON.parse(await fs.readFile(f.env.instance.sessionsPath, 'utf8'));
+    assert.equal(disk[f.session.name].switches['err-1'].phase, 'respawning');
+  } finally { await f.close(); }
+});

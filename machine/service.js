@@ -1082,6 +1082,7 @@ class MachineService {
     if (!connectors.manifest(session.cli)?.capabilities.liveSwitch) die('unsupported cli');
     const isProtected = input?.protected === true;
     if (input?.protected !== undefined && typeof input.protected !== 'boolean') die('invalid switch body');
+    if (isProtected && (session.role !== 'lead' || typeof adapter?.onTurnEnded !== 'function')) die('protected switch requires a supported lead session');
     const validModel = isProtected ? (input.model === undefined || input.model === null || typeof input.model === 'string') : (input.model === null || typeof input.model === 'string');
     const validEffort = !Object.hasOwn(input || {}, 'effort') || input.effort === null || (typeof input.effort === 'string' && EFFORTS.includes(input.effort));
     const validProtected = !isProtected || (typeof input.from === 'string' && input.from.length > 0 && Number.isInteger(input.source_generation) && input.source_generation >= 1);
@@ -1251,6 +1252,7 @@ class MachineService {
     const resolvedModel = sw.model !== undefined ? sw.model : (input.model ?? null);
     const resolvedEffort = sw.effort !== undefined ? sw.effort : (Object.hasOwn(input, 'effort') ? input.effort : (session.effort ?? null));
     let rebuildInput;
+    let respawned = false;
     try {
       if (dir) adapter.seed(dir, input.account.id);
       await adapter.prepare?.(dir);
@@ -1293,6 +1295,7 @@ class MachineService {
       }
       const result = await commandAsync('tmux', ['respawn-pane', '-k', '-t', `=${name}:`, prepared.commandText]);
       if (!result.ok) throw new Error(result.stderr.trim() || 'tmux respawn failed');
+      respawned = true;
       session.pane_generation = sw.target_generation || ((snapshot.pane_generation || 1) + 1);
       delete session.protected_submit;
       delete session.protected_submits;
@@ -1300,6 +1303,11 @@ class MachineService {
       if (sw.protected) sw.phase = 'respawned';
       await this.persistSessions();
     } catch (error) {
+      if (respawned) {
+        if (sw.protected) sw.phase = 'respawning';
+        this.log(error);
+        return;
+      }
       if (rebuildInput?._multiTransaction) await this.rollbackMulti(rebuildInput._multiTransaction);
       const switches = session.switches;
       for (const key of Object.keys(session)) delete session[key];
