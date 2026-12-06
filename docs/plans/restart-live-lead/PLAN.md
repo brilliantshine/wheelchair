@@ -25,6 +25,7 @@ created: 2026-12-06
 | 7 | Continue with automatic restart recovery in scope. | Collin chose Keep going on the restart recovery card. | user |
 | 8 | Enable live restart once the current lead has launched a session. | A lead waiting for its first account slot has no running turn or checkout to replace. The replacement itself may wait for an account after the old session stops. | defaulted |
 | 9 | Keep current build-approval recovery in scope. | Collin chose Keep going on the build-approval recovery card. | user |
+| 10 | Keep resumable build acceptance and pending answers in scope. | Collin chose Keep going on the restart recovery review card. | user |
 
 ## Spec
 
@@ -195,6 +196,15 @@ created: 2026-12-06
 | Mechanics | major | A saved launch outcome can lose its wake-up if the hub exits before enqueue. | upheld | Persist the wake-up or a durable enqueue obligation with the outcome. |
 | Mechanics | major | A passed-on user decision can be consumed by the stopped lead but never reach the waiting agent. | upheld | Recover recorded answers for agents still waiting, using the original question identity. |
 | Mechanics | minor | Send now can put a user message ahead of the replacement's context. | upheld | Disable and reject Send now during hold and before context delivery. |
+
+### Round 10 — 2026-12-06
+
+**Lanes:** Pending session placement.
+
+**Changed since Round 9:** Resume build acceptance step by step, make the recovery wake-up durable, forward recorded answers to retained agents, and preserve restart context ahead of Send now.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
 
 ## Prior Work
 
