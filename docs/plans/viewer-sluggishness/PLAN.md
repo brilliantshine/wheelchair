@@ -114,8 +114,8 @@ Keep application changes in the viewer. Update its router and API contract where
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Compact finished session payloads and preserve brief access | Session persistence, brief API and session tests | Standard · Gemini gemini-4-hydrogen xhigh | wc-115b92458eb3-worker-6 | Spec 1 Node suites, restart and handoff suites | in_progress |
-| T2 | Index pending scheduled work and cache committed snapshots | Thread state and hub scheduling after T1 | Standard | — | Spec 2 Node suites | pending |
+| T1 | Compact finished session payloads and preserve brief access | Session persistence, brief API and session tests | Standard · Gemini gemini-4-hydrogen xhigh | wc-115b92458eb3-worker-6 | Spec 1 Node suites, restart and handoff suites | done |
+| T2 | Index pending scheduled work and cache committed snapshots | Thread state and hub scheduling after T1 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-8 | Spec 2 Node suites | in_progress |
 | T3 | Build conditional chat validation and notice indexing | Chat modules, chat and assistant Node suites | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-7 | Chat and assistant Node suites | in_progress |
 | T6 | Integrate conditional responses and committed notice updates | Hub, chat route and HTTP fixtures after T2 and T3 | Standard | — | All Spec 3 Node suites | pending |
 | T4 | Skip unchanged thread and popup rendering | Browser poll callers and browser specs | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-4 | Spec 3 browser suites | in_progress |
@@ -131,3 +131,9 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — Split the chat engine from its HTTP and persistence wiring. T3 owns disjoint files and can start while compaction is refined. T6 wires the finished engine after both the committed snapshot and notice change interfaces stabilize.
 - 2026-12-06 — T1 follow-up passed 108 independent checks. Self review found general hub writes gained sync work and could miss their hook after rename, and reference reuse needed to re-establish durability after a prior fsync failure. Final refinement limits sync to brief storage and explicitly retains live launch inputs.
 - 2026-12-06 — T3 engine passed 79 independent Node checks. Self review found retained invalidation metadata and snapshot references outside the byte bound, and a handoff projection could be sampled separately from its validator evidence. Retry addresses those and HTTP weak comparison.
+- 2026-12-06 — T2 begins with work and fixtures outside T1 ownership. Its shared state edits begin after T1 acceptance and integration.
+- 2026-12-06 — T1 accepted (band: self): Final candidate f204f73e2 passed all 111 independently rerun Spec 1, live-restart, restart-queue and handoff-ops tests. Fixture recorded 145509 → 1773 bytes with history retained.
+- 2026-12-06 — Choice: T1, private brief storage: content-addressed text references and a separate fallback title preserve on-demand data and title behavior.
+- 2026-12-06 — Choice: T1, durability: sync the brief and its private directory chain before publishing or reusing the reference, retaining inline on isolated failures.
+- 2026-12-06 — Choice: T1, session recovery: match pending lead restart by attempt and replacement identity, retain pending starts for live or recoverable sessions, and copy sanitized machine start results.
+- 2026-12-06 — Choice: T1, deletion and coverage: wire the create rollback through State.deleteThread and place focused live restart and startup cases with the compaction tests.

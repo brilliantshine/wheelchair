@@ -338,7 +338,7 @@ function pickSafeReceipt(started) {
   if (!started || typeof started !== 'object') return {};
   const out = {};
   for (const key of SAFE_RECEIPT_FIELDS) {
-    if (started[key] !== undefined) out[key] = started[key];
+    if (key !== 'pending_initial' && started[key] !== undefined) out[key] = started[key];
   }
   return out;
 }
@@ -397,6 +397,7 @@ function applySafeAdoption(hub, thread, op, receipt, sessions) {
 
   delete replacement.restart_hold;
   delete replacement.pending_start;
+  delete replacement.pending_initial;
   delete replacement.waiting_until;
   delete replacement.waiting_reason;
   delete replacement.waiting_provider;
