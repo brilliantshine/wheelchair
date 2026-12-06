@@ -58,6 +58,7 @@ Empty.
 | F10 | Keep the agreed scope, including peer-lead questions. Continue reviewing the revised plan. | Collin chose to keep the behavior together after discussing a separate plan for peer questions. | user |
 | F11 | Apply the same continuation rules at each existing restart, limit, and peer delivery boundary. | The user's work and privacy need the same treatment whichever existing path resumes or ends a turn. | review-round-4 |
 | F12 | Persist delivery and visibility outcomes independently of active queues and unfinished work. | A queue exit, completed receipt, or restart must not change what was delivered or what can appear in chat. | review-round-5 |
+| F13 | Reconcile work and visibility from the saved input even before submit acknowledgement. Preserve reviewed authority and owed handoff steps across upgrade and export. | Upgrading, reading chat during a submit, or exporting just after Done should preserve privacy, decisions and unfinished work. | review-round-6 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -258,6 +259,14 @@ not change that revision. A reviewed-content change, a pull-back or mode change,
 a superseding approval invalidates the prior authority under the existing workflow rules. Preserve
 the Step 7 acceptance record and Deferred lock before launch wherever required.
 
+For a legacy pinned approval with no stored revision, reuse it only if existing durable evidence
+ties that card to the reviewed content and the current plan still matches. A current file read,
+timestamp, or `status: approved` alone cannot establish what the card approved. If no such tie
+exists, retire the legacy pin under the thread lock, grant no launch authority from its press, and
+notify the lead to run the normal plan and readiness checks and post a fresh approval once review
+is established. Re-review changed or unproven content before posting it. The new card records
+its revision, and the user decides on that action.
+
 After the first child is confirmed, a replacement checks the current build's binding to the original
 approval and the still-authorized reviewed scope. Existing verification rules can add verification
 Deferred items and Accepted Risks under that same build. Allow these documented additions without
@@ -333,6 +342,11 @@ Neither structured case uses the hidden receipt to claim successful completion.
 Update multi-repo PR readiness recovery in the lead role. A current accepted Done covering all
 local tips satisfies readiness, while a tracked handoff still checks its required exact-head
 Check and Two-part stub. Post just the missing cards from the saved result and exact heads.
+Include tracked unfinished PR handoffs in the existing export eligibility checks, even if a
+single-repo thread has an accepted Done and an idle lead during its quiet grace. Refuse export
+while a required Check or Two-part stub is owed. Recheck under the thread lock before freezing
+the source. Settled handoffs export through the existing path. The import can rely on the
+required cards having been handled at the source.
 
 Keep the bound verifier, exact head or member commits, and its result and step evidence through
 card resolution, Done, and Check. Update the role's restart rules for a tracked handoff. Reuse
@@ -398,6 +412,12 @@ attributed outcome can settle the original receipt. A limit event alone supplies
 Both account-switch and limit-clear continuations inherit the originating receipt's publication
 rules. Apply the private or mixed-output rules before the connector's ordinary switch or reply
 rendering when the saved bindings identify private work.
+Include the stable identities and saved visibility of relevant in-flight submits when their
+acknowledgements are unresolved at the limit event. Persist those links before dispatch of the
+continuation, regardless of receipt activation. When acceptance and continuation delivery or
+turn end arrive in either order, attach the evidence to the same obligation after verifying the
+original submit. A definitively unaccepted input opens no obligation. Keep a linked private
+continuation protected even if acceptance remains uncertain.
 
 ### Delivery acknowledgement and machine restart
 
@@ -489,6 +509,13 @@ closed on ambiguous private output. Store each authorized output association sep
 live obligation and keep it with the transcript's visibility metadata through settlement, cache
 invalidation, and restart for as long as that transcript can be rendered. A fresh parse can
 recover the same public outcome without rendering any additional private output.
+Use a persisted monotonic visibility revision for transcript reads. For example, capture the
+session's revision, read the transcript, then re-read the authoritative visibility revision
+after the fetch before parsing or returning a cache hit. If it changed, use the current binding
+metadata or retry the read. Every binding affecting that transcript must commit before its
+input is dispatched. Never render with an older snapshot or return a stale cached projection
+when consistency cannot be established. Apply the same rule to a cold cache and fallback
+transcript reads.
 
 Keep all new internal thread and session records out of browser and exported responses, including
 replayable start requests, tokens, private input, and pending operations or receipt bindings. Update
@@ -567,6 +594,9 @@ Test replay after recipient persistence and archive, an ambiguous linked answer 
 a quiet verifier escalated while the lead is offline, private non-result continuations, and
 publication before acknowledged submit and after settlement with a cold chat cache. Test
 multi-repo recovery after Done with its exact Check or required Two-part stub still missing.
+Test a lost private submit acknowledgement across a limit continuation and a chat read racing
+new transcript bytes on a cold cache. Cover a legacy pinned approval with and without reliable
+review evidence, and export after Done before and after required cards settle.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -709,6 +739,10 @@ Intent review reported no findings.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | major | A limit continuation can start before the interrupted input's receipt exists. | upheld | Save original in-flight identities and visibility on the continuation and reconcile either arrival order. |
+| Mechanics | major | Chat can combine stale visibility with a newer transcript. | upheld | Validate the current persisted visibility revision after transcript fetch, including cold and fallback reads. |
+| Mechanics | major | Export can freeze a thread after Done before the required Check or stub. | upheld | Check unfinished handoffs as part of export eligibility and again before freezing. |
+| Mechanics | major | A pre-upgrade pinned approval has no reviewed revision. | upheld | Reuse only reliable recorded review evidence. Otherwise retire the pin and obtain fresh approval after the required review and Ready checks. |
 
 ## Prior Work
 
