@@ -31,6 +31,7 @@ created: 2026-12-06
 | 13 | Split automatic build-approval recovery into a follow-up. | Collin chose Split it off. Keep the Agents restart, queued work and answers to waiting agents here. | user |
 | 14 | Keep queue recovery and safe Take back in scope. | Collin chose Keep going on the queue recovery card. | user |
 | 15 | Split broader terminal submit recovery into a follow-up. | Collin chose Split it off. Keep the restart stop and queue handoff here. | user |
+| 16 | Keep archive coordination and forwarded-event recovery in scope. | Collin chose Keep going on the restart cleanup card. | user |
 
 ## Spec
 
@@ -413,6 +414,15 @@ created: 2026-12-06
 | Mechanics | major | A never-received stop can hold delivery after launch eligibility is lost. | upheld | Reconcile the already-authorized exact stop even if replacement is barred. |
 | Mechanics | major | Archive can touch the worktree while a replacement is still starting. | upheld | Coordinate Archive with restart cancellation before dispatching the machine archive. |
 | Mechanics | major | A connector-discarded event can advance the raw machine sequence without reaching the hub. | upheld | Use forwarded event evidence for receipt recovery and test discarded events. |
+
+### Round 27 — 2026-12-06
+
+**Lanes:** Pending session placement.
+
+**Changed since Round 26:** Finish the authorized exact stop if launch eligibility changes, coordinate pending restart with Archive and handoff, and use forwarded terminal-event evidence for scoped receipt recovery.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
 
 ## Prior Work
 
