@@ -17,6 +17,7 @@ Three active GPT leads reportedly dropped to Luna when their account was running
 
 ## What good looks like
 
+- A usage limit never causes a lead to run a turn on Luna.
 - A lead keeps its assigned model and reasoning setting when moving to another GPT account.
 - When the lead has to wait for usage to reset, it resumes on the same model and reasoning setting.
 - The lead can pick up the conversation where it left off.
