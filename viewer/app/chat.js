@@ -144,12 +144,12 @@ function parentPrKey(parent) {
   return JSON.stringify([prUrl, prs]);
 }
 
-async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices, prefetched = {} } = {}) {
-  const now = typeof hub.now === 'function' ? hub.now() : Date.now();
-  let thread = prefetched.thread || (hub.readSnapshot ? await hub.readSnapshot(id, { locked: false }) : await hub.threadSnapshot(id));
+async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices, prefetched } = {}) {
+  const prefetchedThread = prefetched?.forThread;
+  let thread = prefetchedThread || (hub.readSnapshot ? await hub.readSnapshot(id, { locked: false }) : await hub.threadSnapshot(id));
   const views = require('./views.js');
   let slugPersisted = true;
-  if (!prefetched.slugChecked) {
+  if (!(prefetched?.slugChecked && prefetchedThread === thread)) {
     const slug = await views.discoverSlug(thread, hub);
     if (slug) {
       const persisted = await views.recordSlug(hub, structuredClone(thread), slug);
@@ -157,10 +157,15 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
       else { thread = { ...thread, slug }; slugPersisted = false; }
     }
   }
+  const canUsePrefetched = Boolean(prefetchedThread && thread === prefetchedThread);
   const leadSessions = (thread.sessions || []).filter((item) => item.role === 'lead');
-  const sessionParsed = prefetched.sessionParsed || await Promise.all(leadSessions.map((session) => sessionChatItems(hub, thread, session)));
+  const sessionParsed = canUsePrefetched && prefetched.sessionParsed !== undefined
+    ? prefetched.sessionParsed
+    : await Promise.all(leadSessions.map((session) => sessionChatItems(hub, thread, session)));
   const settingsStore = require('./settings.js');
-  const settings = prefetched.settings || await settingsStore.load(hub);
+  const settings = canUsePrefetched && prefetched.settings !== undefined
+    ? prefetched.settings
+    : await settingsStore.load(hub);
   let notices = null;
   let noticeVersion = null;
   let noticesFromIndex = false;
@@ -175,22 +180,24 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
         if (!/^[a-z0-9][a-z0-9-]*$/.test(source.id)) continue;
         collected.push(...(source._assistant_notices || []).map(entry => ({ ...entry, thread: source.id })));
       }
-      collected.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+      collected.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')) || String(a.thread || '').localeCompare(String(b.thread || '')));
       notices = collected;
     }
   }
-  const parent = prefetched.parent !== undefined
+  const parent = canUsePrefetched && prefetched.parent !== undefined
     ? prefetched.parent
     : (thread.parent ? await (hub.readSnapshot ? hub.readSnapshot(thread.parent, { locked: false }) : hub.threadSnapshot(thread.parent)).catch(() => null) : null);
   const isSpecial = require('./assistant.js').special(thread);
-  const planStatus = prefetched.planStatus !== undefined ? prefetched.planStatus : await views.currentStatus(hub, thread);
-  const board = prefetched.board !== undefined
+  const planStatus = canUsePrefetched && prefetched.planStatus !== undefined
+    ? prefetched.planStatus
+    : await views.currentStatus(hub, thread);
+  const board = canUsePrefetched && prefetched.board !== undefined
     ? prefetched.board
     : (!isSpecial ? (!thread.project || typeof hub.machines !== 'function' ? { groups: [], group: null, group_explicit: false } : await require('./boards.js').getThreadGroup(hub, thread)) : undefined);
-  const documents = prefetched.documents !== undefined ? prefetched.documents : await require('./documents.js').list(thread, hub);
-  const frozen = require('./handoff.js').frozen(hub, thread);
+  const documents = canUsePrefetched && prefetched.documents !== undefined
+    ? prefetched.documents
+    : await require('./documents.js').list(thread, hub);
   return {
-    now,
     thread,
     slugPersisted,
     leadSessions,
@@ -204,12 +211,13 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     planStatus,
     board,
     documents,
-    frozen,
   };
 }
 
-function assembleChatFromDeps(hub, deps) {
-  const { thread, sessionParsed, settings, notices, parent, isSpecial, planStatus, board, documents, frozen, now } = deps;
+function assembleChatFromDeps(hub, deps, sample) {
+  const { thread, sessionParsed, settings, notices, parent, isSpecial, planStatus, board, documents } = deps;
+  const now = sample?.now !== undefined ? sample.now : (typeof hub.now === 'function' ? hub.now() : Date.now());
+  const frozen = sample?.frozen !== undefined ? sample.frozen : require('./handoff.js').frozen(hub, thread);
   const settingsStore = require('./settings.js');
   const items = sessionParsed.flat();
   // Settings "Tool steps: Hide" drops the lead's tool calls (commands, file reads) entirely.
@@ -217,7 +225,7 @@ function assembleChatFromDeps(hub, deps) {
   const shown = withPeerItems(toolSteps === 'hide' ? items.filter((item) => item.type !== 'tool') : items, thread);
   if (thread.assistant && notices) {
     shown.push(...notices);
-    shown.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+    shown.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')) || String(a.thread || '').localeCompare(String(b.thread || '')));
   }
   // The pull request each thread produced, from its latest done card, so the page can link it
   // and a stub can link the one it waits on.

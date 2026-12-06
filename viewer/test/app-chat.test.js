@@ -727,8 +727,28 @@ test('conditionalChat reuses strong ETag and 304 before assembly/decoration on l
   assert.equal(machineCalls, 4, 'conditional polls still run lightweight ?known= check');
 
   const weak = await conditionalChat(hub, 'large-t', { ifNoneMatch: `W/${first.etag}`, cache, decorate });
-  assert.equal(weak.status, 200);
+  assert.equal(weak.status, 304);
+  assert.equal(weak.etag, first.etag);
   assert.equal(weak.cacheHit, true);
+  assert.equal(weak.bodyBytes, undefined);
+  assert.equal(decorateCalls, 1, 'weak If-None-Match matches strong ETag for GET and skips decoration');
+
+  const multiWeak = await conditionalChat(hub, 'large-t', { ifNoneMatch: `"other", W/${first.etag}`, cache, decorate });
+  assert.equal(multiWeak.status, 304);
+
+  const wildcard = await conditionalChat(hub, 'large-t', { ifNoneMatch: '*', cache, decorate });
+  assert.equal(wildcard.status, 304);
+
+  const lowercaseWeak = await conditionalChat(hub, 'large-t', { ifNoneMatch: `w/${first.etag}`, cache, decorate });
+  assert.equal(lowercaseWeak.status, 200);
+  assert.equal(lowercaseWeak.cacheHit, true);
+  assert.equal(Buffer.compare(lowercaseWeak.bodyBytes, first.bodyBytes), 0, '200 cache hit preserves exact wire bytes');
+  assert.equal(decorateCalls, 1);
+
+  const staleTag = await conditionalChat(hub, 'large-t', { ifNoneMatch: '"stale-etag"', cache, decorate });
+  assert.equal(staleTag.status, 200);
+  assert.equal(staleTag.cacheHit, true);
+  assert.equal(Buffer.compare(staleTag.bodyBytes, first.bodyBytes), 0);
   assert.equal(decorateCalls, 1, '200 cache hit reuses serialized bodyBytes without re-decorating');
 
   const multi = await conditionalChat(hub, 'large-t', { ifNoneMatch: `"other", ${first.etag}`, cache, decorate });
@@ -957,4 +977,218 @@ test('conditionalChat refuses to publish stale entry on concurrent write and enf
   assert.equal(cache.stats().entries, 1);
   cache.invalidate('conc');
   assert.equal(cache.stats().entries, 0);
+});
+
+test('ChatResponseCache drops absent invalidations, counts proof bytes, uses WeakRefs, and clears on close', async () => {
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const cache = new ChatResponseCache({ maxBytes: 2048, maxEntries: 10 });
+
+  for (let i = 0; i < 5000; i++) {
+    cache.invalidate(`absent-${i}`);
+    cache.delete(`deleted-${i}`);
+  }
+  assert.equal(cache.inFlight.size, 0);
+  assert.equal(cache.stats().inFlight, 0);
+  assert.equal(cache.stats().entries, 0);
+  assert.equal(cache.stats().bytes, 0);
+
+  const thread = deepFreeze({
+    id: 'weak-t',
+    machine: 'm',
+    sessions: [{ name: 'wc-weak-t-lead', role: 'lead', cli: 'claude', live: true }],
+    cards: [],
+    pinned: {},
+    queues: {},
+  });
+  const raw = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'hi' } }]);
+  const hub = {
+    now: () => 1_000,
+    transcripts: new Map(),
+    handoffStatus: new Map(),
+    threadSnapshot: async () => thread,
+    state: { settings: async () => null },
+    call: async (_m, route) => (route.includes('?known=') ? { unchanged: true, gen: 'g1', end: 1 } : { data: raw, gen: 'g1', end: 1 }),
+  };
+
+  const r1 = await conditionalChat(hub, 'weak-t', { cache });
+  assert.equal(r1.status, 200);
+  const stats1 = cache.stats();
+  assert.equal(stats1.entries, 1);
+  assert.equal(stats1.inFlight, 0);
+  assert.ok(stats1.proofBytes > 0);
+  assert.equal(stats1.bytes, stats1.bodyBytes + stats1.proofBytes);
+
+  const entry = cache.entries.get('weak-t');
+  assert.ok(entry.deps.threadRef instanceof WeakRef);
+  assert.equal(entry.deps.threadRef.deref(), thread);
+  assert.ok(entry.deps.sessionParsedRefs[0] instanceof WeakRef);
+
+  // Oversize proof (huge handoffStatus exceeds maxBytes even though bodyBytes is small)
+  hub.handoffStatus.set('weak-t', { note: 'z'.repeat(3000) });
+  const rBigProof = await conditionalChat(hub, 'weak-t', { cache });
+  assert.equal(rBigProof.status, 200);
+  assert.equal(rBigProof.cacheHit, false);
+  assert.equal(cache.stats().entries, 0, 'oversize dependency proof must not be retained and clears prior entry');
+  assert.equal(cache.stats().bytes, 0);
+  const rBigProofFollowup = await conditionalChat(hub, 'weak-t', { ifNoneMatch: rBigProof.etag, cache });
+  assert.equal(rBigProofFollowup.status, 304);
+  assert.equal(rBigProofFollowup.cacheHit, false, 'oversize proof was not cached so follow-up rebuilds');
+
+  // Deletion and clear release everything
+  hub.handoffStatus.delete('weak-t');
+  await conditionalChat(hub, 'weak-t', { cache });
+  assert.equal(cache.stats().entries, 1);
+  cache.delete('weak-t');
+  assert.equal(cache.stats().entries, 0);
+  assert.equal(cache.stats().bytes, 0);
+  assert.equal(cache.stats().inFlight, 0);
+
+  await conditionalChat(hub, 'weak-t', { cache });
+  assert.equal(cache.stats().entries, 1);
+  cache.clear();
+  assert.equal(cache.stats().entries, 0);
+  assert.equal(cache.stats().bytes, 0);
+  assert.equal(cache.stats().inFlight, 0);
+
+  // Conservative fallback without cache never returns 304
+  const noCache1 = await conditionalChat(hub, 'weak-t');
+  const noCache2 = await conditionalChat(hub, 'weak-t', { ifNoneMatch: noCache1.etag });
+  assert.equal(noCache2.status, 200);
+});
+
+test('conditionalChat binds decoration to proof sample and rechecks fast hits after due work', async () => {
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const handoff = require('../app/handoff.js');
+  const cache = new ChatResponseCache();
+  let now = 1_000;
+  let thread = deepFreeze({
+    id: 'race-t',
+    machine: 'm',
+    project: '/proj',
+    handoff_op: { kind: 'import', last_error: null, claim_landed: false },
+    _live_restart: { state: 'pending', attempt_id: 'a1', expected_lead: 'wc-race-t-lead' },
+    sessions: [{ name: 'wc-race-t-lead', role: 'lead', cli: 'claude', live: false }],
+    cards: [{ id: 'cmd1', kind: 'command', state: 'starting', starting_at: 1_000 }],
+    pinned: {},
+    queues: {},
+  });
+  const raw = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'hi' } }]);
+  const hub = {
+    now: () => now,
+    transcripts: new Map(),
+    runningHandoffOps: new Set(['race-t']),
+    uploadsInFlight: new Map(),
+    handoffStatus: new Map([['race-t', { branch: 'wc/race-t', repository: 'github.com/o/r', dirty: false }]]),
+    threadSnapshot: async () => thread,
+    call: async (_m, route) => (route.includes('?known=') ? { unchanged: true, gen: 'g1', end: 1 } : { data: raw, gen: 'g1', end: 1 }),
+    state: {
+      settings: async () => null,
+      machines: async () => ({ m: { name: 'm' } }),
+      resolveMachine: async () => ({ name: 'm' }),
+      projects: async () => [{ machine: 'm', path: '/proj' }],
+    },
+  };
+
+  // Race 1: runningHandoffOps changes during projectAdmission (before sample capture),
+  // so sample captures the consistent post-change frozen=true & restart_can_queue=false together.
+  const settingsStore = require('../app/settings.js');
+  const origAdmission = settingsStore.projectAdmission;
+  let admissionCalls = 0;
+  settingsStore.projectAdmission = async () => {
+    admissionCalls++;
+    if (admissionCalls === 1) {
+      hub.runningHandoffOps.delete('race-t');
+    }
+  };
+  try {
+    const decorate = (result, t, sample) => {
+      const reason = handoff.exportReason(sample.hub, t, sample.handoffStatus);
+      result.thread.export = { ok: !reason, reason };
+      result.thread.restart_can_queue = sample.restartCanQueue;
+    };
+    const res1 = await conditionalChat(hub, 'race-t', { cache, decorate });
+    const body1 = JSON.parse(res1.bodyBytes.toString('utf8'));
+    assert.equal(body1.thread.verification_locked, true, 'frozen must match sampled runningHandoffOp=false');
+    assert.equal(body1.thread.export.reason, "An import or undo didn't finish");
+    assert.equal(body1.thread.restart_can_queue, false);
+    assert.equal(cache.stats().entries, 1);
+
+    // Steady-state hit with same ETag
+    assert.equal((await conditionalChat(hub, 'race-t', { ifNoneMatch: res1.etag, cache, decorate })).status, 304);
+
+    // Race 2: onDueWork mutates runningHandoffOps/handoffStatus during fast hit -> must NOT return stale 304
+    const res2 = await conditionalChat(hub, 'race-t', {
+      ifNoneMatch: res1.etag,
+      cache,
+      decorate,
+      onDueWork: async () => {
+        hub.runningHandoffOps.add('race-t');
+        hub.handoffStatus.set('race-t', { branch: 'wc/race-t', repository: 'github.com/o/r', dirty: true });
+      },
+    });
+    assert.equal(res2.status, 200, 'fast hit must recheck dynamic proof after due work');
+    assert.equal(res2.cacheHit, false);
+    assert.equal(JSON.parse(res2.bodyBytes.toString('utf8')).thread.export.reason, 'A lead restart is in progress');
+
+    // Race 3: onDueWork invalidates cache and advances thread snapshot -> must NOT return stale 304
+    const res3 = await conditionalChat(hub, 'race-t', {
+      ifNoneMatch: res2.etag,
+      cache,
+      decorate,
+      onDueWork: async () => {
+        thread = deepFreeze({ ...thread, title: 'Updated in due work' });
+        cache.invalidate('race-t');
+      },
+    });
+    assert.equal(res3.status, 200);
+    assert.equal(JSON.parse(res3.bodyBytes.toString('utf8')).thread.title, 'Updated in due work');
+
+    // Race 4: onDueWork advances clock past starting_fresh expiry -> must NOT return stale 304
+    const res4 = await conditionalChat(hub, 'race-t', {
+      ifNoneMatch: res3.etag,
+      cache,
+      decorate,
+      onDueWork: async () => {
+        now = 11_000;
+      },
+    });
+    assert.equal(res4.status, 200);
+    assert.equal(JSON.parse(res4.bodyBytes.toString('utf8')).cards[0].starting_fresh, false);
+
+    // Race 5: onDueWork mutates handoffStatus on a cache miss -> must NOT publish stale response or return 304
+    cache.invalidate('race-t');
+    const missWithLateMutation = await conditionalChat(hub, 'race-t', {
+      ifNoneMatch: res4.etag,
+      cache,
+      decorate,
+      onDueWork: async () => {
+        hub.handoffStatus.set('race-t', { branch: 'wc/race-t', repository: 'github.com/o/r', dirty: false });
+      },
+    });
+    assert.equal(missWithLateMutation.status, 200);
+    assert.equal(cache.stats().entries, 0, 'miss invalidated by due work must not publish stale proof');
+
+    // Race 6: invalidation during validateCachedEntry drops prefetched inputs from the older snapshot
+    const seededRes = await conditionalChat(hub, 'race-t', { cache, decorate });
+    assert.equal(cache.stats().entries, 1);
+    const origCall = hub.call;
+    let updatedTranscript = false;
+    const newRaw = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'new-msg' } }]);
+    hub.call = async (m, route, method) => {
+      if (!updatedTranscript) {
+        updatedTranscript = true;
+        thread = deepFreeze({ ...thread, title: 'Invalidated mid-validate' });
+        cache.invalidate('race-t');
+      }
+      return route.includes('?known=g2:') ? { unchanged: true, gen: 'g2', end: 2 } : { data: newRaw, gen: 'g2', end: 2 };
+    };
+    const afterMidInvalidate = await conditionalChat(hub, 'race-t', { ifNoneMatch: seededRes.etag, cache, decorate });
+    assert.equal(afterMidInvalidate.status, 200);
+    const parsedAfterMid = JSON.parse(afterMidInvalidate.bodyBytes.toString('utf8'));
+    assert.equal(parsedAfterMid.thread.title, 'Invalidated mid-validate');
+    assert.deepEqual(parsedAfterMid.items.map((i) => i.text), ['new-msg']);
+    hub.call = origCall;
+  } finally {
+    settingsStore.projectAdmission = origAdmission;
+  }
 });

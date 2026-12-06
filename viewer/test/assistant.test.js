@@ -1262,3 +1262,70 @@ test('assistant notice index avoids archive scans on 304 and invalidates on cros
   assert.deepEqual(JSON.parse(afterDelete.bodyBytes.toString('utf8')).items.map((n) => n.id), ['n2']);
   assert.equal(allThreadsCalls, 0);
 });
+
+test('assistant notice index streaming startup seed preserves concurrent writes/deletes without buffering archive', async () => {
+  const { createNoticeIndex } = require('../app/assistant-notices.js');
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const noticeIndex = createNoticeIndex();
+  const cache = new ChatResponseCache();
+
+  const assistantThread = Object.freeze({ id: 'assistant-main', assistant: true, machine: 'hub', sessions: [], cards: [], pinned: {}, queues: {} });
+  let liveSnapshot = Object.freeze([
+    { id: 't-keep', _assistant_notices: [{ type: 'notice', id: 'n-keep', at: '2026-01-01T00:00:01.000Z', text: 'Kept', title: 'Keep' }] },
+    { id: 't-cleared', _assistant_notices: [] },
+  ]);
+  let allThreadsCalls = 0;
+  const hub = {
+    now: () => 1_000,
+    transcripts: new Map(),
+    threadSnapshot: async () => assistantThread,
+    allThreads: async () => { allThreadsCalls++; return [assistantThread, ...liveSnapshot]; },
+    state: { settings: async () => null },
+  };
+
+  async function* streamThreads() {
+    // Yield first thread from disk
+    yield { id: 't-keep', _assistant_notices: [{ type: 'notice', id: 'n-keep', at: '2026-01-01T00:00:01.000Z', text: 'Kept', title: 'Keep' }] };
+
+    // While seeding is in progress, index is not ready yet -> conservative fallback
+    assert.equal(noticeIndex.isReady(), false);
+    const duringSeed = await conditionalChat(hub, 'assistant-main', { cache, noticeIndex });
+    assert.equal(duringSeed.status, 200);
+    assert.equal(allThreadsCalls, 1);
+
+    // Concurrent write clears notices on t-cleared before stale disk snapshot is yielded
+    noticeIndex.onThreadWrite({ id: 't-cleared', _assistant_notices: [] });
+    // Concurrent write adds a new notice on t-added after t-added was absent/earlier
+    noticeIndex.onThreadWrite({
+      id: 't-added',
+      _assistant_notices: [{ type: 'notice', id: 'n-added', at: '2026-01-01T00:00:02.000Z', text: 'Added', title: 'Added' }],
+    });
+    // Concurrent delete on t-deleted
+    noticeIndex.onThreadDelete('t-deleted');
+
+    // Now the stream yields stale disk snapshots for t-cleared and t-deleted, plus an unseeded thread t-plain
+    yield { id: 't-cleared', _assistant_notices: [{ type: 'notice', id: 'n-stale-cleared', at: '2026-01-01T00:00:00.000Z', text: 'Stale', title: 'Stale' }] };
+    yield { id: 't-deleted', _assistant_notices: [{ type: 'notice', id: 'n-stale-deleted', at: '2026-01-01T00:00:00.000Z', text: 'StaleDel', title: 'StaleDel' }] };
+    yield { id: 't-plain', _assistant_notices: [] };
+  }
+
+  await noticeIndex.seedFrom(streamThreads());
+  assert.equal(noticeIndex.isReady(), true);
+  assert.deepEqual(noticeIndex.list().map((n) => n.id), ['n-keep', 'n-added']);
+
+  // Seeded conditional polls avoid archive scans
+  allThreadsCalls = 0;
+  const r1 = await conditionalChat(hub, 'assistant-main', { cache, noticeIndex });
+  assert.equal(r1.status, 200);
+  assert.equal(allThreadsCalls, 0);
+  assert.deepEqual(JSON.parse(r1.bodyBytes.toString('utf8')).items.map((n) => n.id), ['n-keep', 'n-added']);
+  assert.equal((await conditionalChat(hub, 'assistant-main', { ifNoneMatch: r1.etag, cache, noticeIndex })).status, 304);
+  assert.equal(allThreadsCalls, 0);
+
+  // Mid-seed invalidate aborts seed cleanly
+  const token = noticeIndex.beginSeed();
+  assert.equal(noticeIndex.seedThread(token, { id: 't-keep', _assistant_notices: [] }), true);
+  noticeIndex.invalidate();
+  assert.equal(noticeIndex.finishSeed(token), false);
+  assert.equal(noticeIndex.isReady(), false);
+});
