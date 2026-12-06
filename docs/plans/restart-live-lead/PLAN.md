@@ -551,7 +551,7 @@ created: 2026-12-06
 
 ### Round 38 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 37:** Order permission writes against launch dispatch and cover the existing project removal suite.
 
