@@ -9,7 +9,7 @@ created: 2026-12-06
 
 ## What we're building
 
-Give each queued message, card answer, and saved reviewer report a receipt the app can check after a lost reply or a service restart. The receipt tells the app whether the original lead got the input and, if it did, whether the turn is still active or has ended. Pending terminal Enter presses get the same protection when they could affect which turn is current.
+Give each queued message, card answer, and saved reviewer report a receipt the app can check after a lost reply or a service restart. The receipt tells the app whether the original lead got the input and, if it did, whether the turn is still active or has ended.
 
 ## Why — the problem
 
@@ -20,12 +20,12 @@ The app can lose the reply that says a lead accepted input. If a service restart
 - If the original lead got the input, it appears once in the visible history and leaves the queue. An ended turn stays idle. An active turn keeps the next ordinary delivery waiting.
 - If the app confirms that input never reached the original lead, delivery can resume in order. A late request cannot type after the app has closed it out as unsent.
 - If the app still cannot tell what happened, it keeps the input tied to the original session and holds later delivery even after a lead replacement. Receipt checks continue after either service restarts.
-- A draft left in the terminal keeps the exact text and writing style prepared for that submission. A pending Enter is settled on its original session before a waiting turn end or another send can release the queue.
+- A draft left by a queued send keeps the text and writing style prepared for that submission. If the app retries Enter, it checks that the original draft is still there.
 - Saved reviewer reports still arrive one per ordinary turn. The receipt also covers the input that started the turn, even if its acknowledgment was lost.
 
 ## Not doing
 
-Account selection, machine preparation, succession fencing, and the Agents display belong to Switch lead accounts. Detection of a missing Codex completion belongs to Recover missed Codex turn endings. Archive recovery, Pi/OpenRouter receipt enrollment, and fuller recovery of interrupted account switches are follow-ups. An account switch can wait for the original pane’s receipt to settle. Until then, Archive can ask the user to wait while delivery or its turn is unsettled, and Pi uses its existing delivery path.
+Account selection, machine preparation, succession fencing, and the Agents display belong to Switch lead accounts. Detection of a missing Codex completion belongs to Recover missed Codex turn endings. Archive recovery, Pi/OpenRouter receipt enrollment, fuller recovery of interrupted account switches, and browser-terminal draft submission recovery are follow-ups. On enrolled leads, submit prompts through chat while confirmed terminal permission responses remain available. An account switch can wait for the original pane’s receipt to settle. Until then, Archive can ask the user to wait while delivery or its turn is unsettled, and Pi uses its existing delivery path.
 
 ## Constraints
 
