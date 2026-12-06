@@ -610,11 +610,11 @@ test('sub-lead plan commits publish build progress without a separate card post'
     const first = await start(env, { role: 'sub-lead', thread_id: 'build-progress', worktree, token: 'build-first' });
     const plan = 'docs/plans/example/PLAN.md';
     const posts = () => hub.calls.filter(call => call.path.endsWith('/cards') && call.status === 200).map(call => JSON.parse(call.body));
-    const save = async (token, statuses, { stage = 'implementing', owner = first.name } = {}) => {
+    const save = async (token, statuses, { stage = 'implementing', owner = first.name, blankBeforeRows = false } = {}) => {
       const rows = statuses.map((status, i) => `| T${i + 1} | Task ${i + 1} | ${owner} | ${status} |`);
       await write(path.join(worktree, plan), [
         `status: ${stage}`, '', '## Implementation Tasks', '', '| # | Objective | Session id | Status |',
-        '|---|---|---|---|', ...rows, '', '## Log', '',
+        '|---|---|---|---|', ...(blankBeforeRows ? [''] : []), ...rows, '', '## Log', '',
       ].join('\n'));
       const response = await api(env, 'POST', '/v1/agent/git',
         { operation: 'commit', paths: [plan], message: 'Update implementation tasks' }, agentHeader(token));
@@ -642,7 +642,7 @@ test('sub-lead plan commits publish build progress without a separate card post'
       thread_id: 'build-progress', worktree, token: 'build-restarted' });
     const reconciled = ['done', 'done', 'done', 'done', 'done', 'pending', 'in_progress'];
     hub.setStatus(503);
-    await save('build-restarted', reconciled, { owner: restarted.name });
+    await save('build-restarted', reconciled, { owner: restarted.name, blankBeforeRows: true });
     assert.equal(posts().at(-1).done, 0);
     hub.setStatus(200);
     await env.instance.drainSpool('cards');

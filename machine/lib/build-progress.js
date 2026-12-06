@@ -26,6 +26,7 @@ function buildProgress(markdown) {
   const tasks = [];
   const ids = new Set();
   for (const line of lines.slice(headerAt + 2)) {
+    if (!line && tasks.length === 0) continue;
     if (!line.startsWith('|')) break;
     const row = cells(line);
     if (row.length !== header.length) return null;
