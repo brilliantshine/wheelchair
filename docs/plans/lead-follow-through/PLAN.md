@@ -48,6 +48,8 @@ Empty.
 | D35 | Track a user's open action for both saved ideas and lead-created follow-ups, and resume the same first input through restart. | A newly opened thread should act on its scope once. A completed request remains history. | review-round-6 |
 | D36 | Track trusted peer asks only on the receiving lead. | An explicit peer question can require action without blocking the sender's own work. | review-round-6 |
 | F2 | Preserve a build's unfinished PR handoff in thread state from acceptance of its result through the final required outcome. | A new lead must be able to continue after the build result has already left the old lead's queue. | review-round-1 |
+| F3 | Reconcile linked input, answer, and start claims under their original identities before transferring work. | A restart or lost reply must preserve the user's decision without dispatching it twice. | review-round-1 |
+| F4 | Require exact links for waits and distinguish a pending verifier from a verifier step the lead still owes. | A wait should only suppress work the lead cannot currently advance. | review-round-1 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -128,8 +130,18 @@ receiving-lead obligation using the existing sender thread and question ID. Allo
 only over the existing permitted peer route, or suspend on a linked user decision. Resolve on
 acknowledged delivery of the matching answer, honor the existing held peer queue if the sender is
 offline, and do not pause or add obligations to the sending lead merely for asking. Do not extend peer
-reach or consultation permissions. Waiting on that response does not block other work. Purely
-browser-local presses, passive notices and retries of delivery itself do not create obligations. The ID
+reach or consultation permissions. Waiting on that response does not block other work.
+
+For a trusted peer ask or linked answer, save a pending transfer with the sender card in the same sender
+thread write. Deliver under the recipient lock using the sender thread and original card ID as the
+stable transfer key. Save recipient deduplication with its queue write, including a held queue for an
+offline peer. Retire the sender's pending transfer only after recipient persistence. The retry timer
+reconciles a pending transfer even when the machine already received the card acknowledgement. Avoid
+holding one thread lock while acquiring the other. Recheck the existing peer route before delivery.
+An outbound linked answer to a child or peer uses the durable submit path even when its recipient
+would not otherwise open a lead receipt. A replayed acceptance settles only the linked ask.
+
+Purely browser-local presses, passive notices and retries of delivery itself do not create obligations. The ID
 is derived from the queued message ID. Add it and short completion instructions to the text submitted to
 the agent, outside user-authored text. Preserve the original user message in hub history, public chat,
 and exports. Remove the app-added trailer before rendering transcript-derived human bubbles, using the
@@ -160,12 +172,25 @@ inspect rendered starting instructions for the updated contract. Cross-thread, w
 stale, and superseded receipts cannot settle current work. Repeat submissions of the same valid
 disposition are idempotent.
 
+If a disposition or typed resolve arrives before acknowledged delivery, the hub can durably stage it
+against a known in-flight submit for that receipt. Validate the authenticated session, delivery
+identity and thread, and any target card, then store it under its original operation ID. A staged
+operation reports pending acceptance, with the card and obligation still unchanged. Apply it once
+only after verifying the original submit's acceptance, rechecking the normal role, receipt, card and
+authorization rules. Refuse unknown, canceled, mismatched and superseded operations. A definitively
+unaccepted input retires its staged operations without applying them. Use the existing machine card
+route and ensure retry of a lost response reports the saved pending or final result.
+
 ### Build approval, PR readiness, and handoff
 
 Settle the two structured obligations using concrete workflow evidence. An accepted **Start building** is
 acted on when the matching build's sub-lead start succeeds and is recorded for that build, or the user
 ends that work. Save an accepted Start building decision in thread state atomically with its card press
-and plan identity. An authorized replacement lead receives any still-current unacted decision in trusted
+and plan identity. Under the thread lock, accept the press only once, from the current pinned,
+unanswered, unretracted approval issued by the current live lead. Recheck this and Ready before saving
+the acceptance and its continuation. A repeated press cannot enqueue another continuation, and a
+former lead's still-unaccepted card cannot grant authority after replacement. An authorized replacement
+lead receives any still-current unacted decision in trusted
 restart context, independent of who issued the card or whether its message was already delivered. This is
 the explicit exception to ignoring a former lead's unaccepted approval presses. When the replacement
 receives its restart context, rebind and arm the existing approval obligation on its acknowledged turn
@@ -185,7 +210,13 @@ helper. Never create a different attempt from the timer. A recorded matching sub
 an account wait suspends it, and a definitive refusal wakes the lead's recovery check. The
 provider-placement retry must revalidate the same current approval, cancellation, handoff and archive
 guards before starting an account-waiting sub-lead. A canceled or superseded approval retires an
-account-waiting attempt without starting it. Keep rows with unresolved launch acceptance out of the
+account-waiting attempt without starting it. If launch acceptance is unknown when approval is canceled
+or superseded, reconcile cancellation under the original named attempt without dispatching a start.
+Fence any outstanding same-identity start at the machine before treating absence as terminal, and stop
+an already launched child through the existing stop lifecycle. Retry only this cancellation while
+the machine is unreachable. Persist the terminal outcome once the machine confirms stopped or absent.
+Retire the row from the live-start guard and deliver any relevant notice using the saved outcome.
+Keep rows with unresolved launch acceptance out of the
 dead-session sweep before reconciliation. Recheck approval, cancellation, handoff, archive, and current
 session status before retrying. A confirmed start goes back to the normal death rules, and a durable
 refusal releases the hold.
@@ -210,7 +241,10 @@ obligation. Use the prescribed follow-up summary prefix and matching plan to ide
 If the work missed the merge, no Done or Check card is due after the prescribed handoff. For one repo,
 require the dependent stub identifying the missed commits. For multi-repo, require the independent stub
 identifying the missed member commits, and the sibling PR notice if any sibling remains open. A running
-post-verification is a wait. A card seeking a decision or permission suspends the original work. It
+post-verification card is a wait only while the exact-head verifier or its saved launch is pending.
+If the lead has posted the card but owes the verifier start, resume with that card. When the verifier
+has returned, resume the prescribed retry or card resolution using its saved result. If Skip settled
+the same cycle, follow the Skip path. A card seeking a decision or permission suspends the original work. It
 remains pending until the linked answer is delivered and handled. A recorded cancellation ends the work
 it identifies. For a permanent blocker without a normal terminal card, such as a confirmed closed PR, the
 structured receipt ID may carry a terminal-only disposition with a reason and the exact public outcome
@@ -222,6 +256,13 @@ the structured receipt ID in its trusted input metadata so a terminal-only dispo
 Neither structured case uses the hidden receipt to claim successful completion.
 
 ### Waits and card answers
+
+When a lead creates a wait or delegates work, link it to the exact receipt or receipts it advances.
+Use an existing trusted association where one exists. Otherwise accept explicit receipt IDs on the
+authenticated card or session-start request, and validate them against the current lead's
+active work in that thread. Preserve unlinked cards and starts as valid existing actions, but they
+cannot suspend a receipt inferred from turn order, the last input, or a shared Send now generation.
+Persist the links together with the new card or session and keep them across retries.
 
 An open question, offer, needs, approval or permission card about the same work suspends its obligation.
 Link any matching permit, command or sudo card while the user's decision or outcome is pending. Use the
@@ -236,6 +277,10 @@ queuing the same words again. A plain reply about the proposal leaves the consen
 separate receipt for acting on that decision. An answer that grants authority wakes the original step
 rather than granting completion. A cancellation closes only the work it identifies. Unrelated cards do
 not erase it.
+
+Save the dismissal of a linked lead-owned needs card and its trusted continuation in one thread
+write. If the lead is offline, retain the outcome for the replacement to receive once. A dismissal
+settles the wait without granting authority to make a change. System needs retain their existing rules.
 
 ### When the lead can resume
 
@@ -280,13 +325,23 @@ later messages proceed. Surface uncertain delivery through the existing queued-m
 can recover the original text without claiming it was sent or replaying it automatically. A reminder may
 instead expire under its used budget. Do not infer from a missing transcript alone that it is safe to
 paste again. Retain claims until hub acknowledgement or session end and ensure lost transport responses
-cannot reset the budget. After machine restart, exercise both a completed claim and the potentially
+cannot reset the budget. When a lead ends with an in-flight submit, keep the original session's
+unreconciled claim until the hub durably acknowledges it, even after session retirement. Reconcile
+under that session and submit ID before any queue transfer. Move only an input whose non-dispatch
+is known. Acceptance attaches the input to the old session's delivery and transfers outstanding
+work through trusted restart context when continuation is authorized. Uncertain delivery remains in
+the original delivery error or outbox state and must never dispatch as replacement input. Use the
+same rule for the saved first input and preserve the original budget for reminders. Replacement can
+continue other work while reconciliation is pending. After machine restart, exercise both a completed claim and the potentially
 pasted state. For a saved first idea, test a hub crash after machine acceptance but before the hub
 records delivery, including simultaneous hub and machine restart. Assert one paste and one receipt. Cover
 a locally completed turn before the lost acknowledgement is replayed, a crash before dispatch intent, and
 ambiguous dispatch with an idle pane and no later transcript. Reuse the existing turn-end sequence and
 delivery IDs. The tracked-submit acknowledgement and end event must share a machine generation or
-correlate through the same saved end sequence. Target session identity and generation together, including
+correlate through the same saved end sequence. Only use an end that passes normal connector acceptance
+and the hub's current-generation checks. A raw sequence advance, ignored event, or stale hook is
+insufficient for submit acceptance or closing a generation. Persist the accepted boundary once
+and reconcile in either arrival order. Target session identity and generation together, including
 when Send now adds an input to an active turn. Do not add provider hook inference or transcript probing
 to manufacture completion events.
 
@@ -345,6 +400,14 @@ required Two-part stub, or a missed-merge handoff. Confirm the replacement recov
 handoff, preserves its waits and remaining budget, and does not repeat completed steps or replay
 a settled result.
 
+Cover claim reconciliation before replacement with accepted, never dispatched, and uncertain
+inputs. Test cancellation of an unanswered launch both when a child exists and when none started,
+including delayed original start delivery. Test duplicate and stale-issuer Start building presses,
+early disposition and typed resolve after a lost submit response, and an ignored event around
+submit. Exercise peer transfer failure between sender and recipient saves, delivery of linked child
+and peer answers after a lost acknowledgement, exact wait links on shared generations, a linked
+dismissal with the lead offline, and post-verification stops before verifier launch and after result.
+
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
 - Queue, trusted input, start and restart, replies and waits: `node --test viewer/test/app-quiet.test.js viewer/test/app-hub.test.js`.
@@ -379,6 +442,17 @@ rounds did not review the split plan.
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | blocking | Lead replacement can lose a delivered build result's unfinished PR handoff. | upheld | Persist the handoff by build result in thread state and rebind the same outstanding work after a restart. Test interrupted handoffs before and after result delivery. |
+| Mechanics | major | A submit with a lost acknowledgement can be pasted again by the replacement lead. | upheld | Reconcile the original session's claim before transferring an input. Transfer only a confirmed unsent input. |
+| Mechanics | major | A delivered build result can lose its handoff when the lead is replaced. | upheld | Same handoff finding as Intent. Persist and rebind the original incomplete work and budget. |
+| Mechanics | major | An unknown launch can stay live after cancellation or start a canceled build. | upheld | Cancel and reconcile the original identity without dispatching a start. Fence outstanding requests and retire the row on confirmed stop or absence. |
+| Mechanics | major | A repeat press or a former lead's approval can create build authority. | upheld | Accept only the current issuer's current approval once, under the thread lock. |
+| Mechanics | major | A disposition or linked resolve can arrive before submit acknowledgement. | upheld | Stage the authenticated operation against its original in-flight claim. Apply only after confirmed acceptance. |
+| Mechanics | major | An ignored event can advance the sequence used to infer submit acceptance. | upheld | Require a connector-accepted, current-generation boundary and cover an ignored event around submit. |
+| Mechanics | major | A peer ask or answer can be lost between sender and recipient writes. | upheld | Save a pending transfer and persist recipient deduplication atomically with its queue entry. |
+| Mechanics | major | A linked outbound answer can replay or leave its ask open after lost acknowledgement. | upheld | Apply durable submit acknowledgement to linked answers regardless of recipient role. |
+| Mechanics | major | A wait can attach to unrelated work on a shared turn. | upheld | Require exact trusted links for a card or delegated session to suspend a receipt. |
+| Mechanics | major | A linked Needs dismissal can close the card without saving its continuation. | upheld | Save the dismissal and its continuation together, including when no lead is live. |
+| Mechanics | major | The running post-verification card can hide a verifier step still owed. | upheld | Wait only on an actual bound verifier or pending launch and resume a missing start or result resolution. |
 
 ## Prior Work
 
