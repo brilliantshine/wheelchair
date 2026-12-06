@@ -23,6 +23,19 @@ async function withContext(work, options = {}) {
   }
 }
 
+async function createThread(context, input = {}) {
+  const balancing = await api(context, '/settings/balancing', { method: 'PUT', body: { lead_order: [input.cli === 'claude' ? 'claude' : 'gpt'] } });
+  assert.equal(balancing.status, 200, `PUT /settings/balancing failed (${balancing.status}): ${JSON.stringify(balancing.body)}`);
+  const result = await api(context, '/threads', {
+    method: 'POST',
+    body: { project: '/tmp/project', cli: 'codex', ...input },
+  });
+  assert.equal(result.status, 201, `POST /threads failed (${result.status}): ${JSON.stringify(result.body)}`);
+  assert.ok(result.body?.id && Array.isArray(result.body.sessions) && result.body.sessions.length > 0,
+    `POST /threads returned incomplete thread (${result.status}): id=${result.body?.id}, sessions=${Array.isArray(result.body?.sessions) ? result.body.sessions.length : typeof result.body?.sessions}`);
+  return result.body;
+}
+
 test('accepts a valid card for its own lead', async () => {
   await withContext(async (context) => {
     const made = await thread(context);
@@ -186,8 +199,12 @@ test('keeps initialized hub state on disk across a new Hub instance', async () =
     assert.ok(await fs.readFile(path.join(context.state, 'machines.json'), 'utf8'));
     assert.equal(await fs.readFile(path.join(context.state, 'projects.json'), 'utf8'), '[\n  "/tmp/project"\n]\n');
     const restarted = new Hub({ stateDir: context.state });
-    await restarted.init();
-    assert.equal((await restarted.thread(made.id)).id, made.id);
+    try {
+      await restarted.init();
+      assert.equal((await restarted.thread(made.id)).id, made.id);
+    } finally {
+      await restarted.close();
+    }
   });
 });
 
@@ -2522,7 +2539,7 @@ test('researcher lifecycle, shared workspace and transcript report', async () =>
 test('stopped lead reports route to current lead while stopped sub-lead routes only researcher', async () => {
   for (const starterRole of ['lead', 'sub-lead']) for (const role of ['researcher', 'reviewer', 'verifier']) {
     await withContext(async context => {
-      const made = await thread(context);
+      const made = await createThread(context);
       const lead = made.sessions[0];
       const live = starterRole === 'lead' ? lead : await startSublead(context, made, lead, 'replacement-sub');
       const starter = role === 'reviewer' ? lead : live;
@@ -2626,7 +2643,7 @@ test('verification on remote thread uses cached status instead of local plan', a
 
 test('shownPins hides stale progress and keeps newer progress on merged threads', async () => {
   await withContext(async context => {
-    const made = await thread(context), file = path.join(context.state, 'threads', `${made.id}.json`);
+    const made = await createThread(context), file = path.join(context.state, 'threads', `${made.id}.json`);
     const t = JSON.parse(await fs.readFile(file, 'utf8'));
     const stale = { kind: 'progress', id: 'stale', stage: 'build', created_at: '2026-01-01' };
     const newer = { ...stale, id: 'newer', created_at: '2026-01-04' };

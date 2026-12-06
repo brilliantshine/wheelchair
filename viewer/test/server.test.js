@@ -99,23 +99,6 @@ function expect(result, status, error) {
 async function graphPut(ctx, graph, hash, graphPath) { return put(ctx, '/graph', graph, hash, graphPath); }
 async function viewPut(ctx, graph, hash, graphPath, options) { return put(ctx, '/view', graph, hash, graphPath, options); }
 
-function waitForServerUrl(child) {
-  return new Promise((resolve, reject) => {
-    let output = ''; let errors = '';
-    const timeout = setTimeout(() => reject(new Error(`hooked server did not print its URL: ${errors}`)), 3000);
-    child.stdout.on('data', (chunk) => {
-      output += chunk;
-      const line = output.split(/\r?\n/).find((value) => value.startsWith('http://127.0.0.1:'));
-      if (line) { clearTimeout(timeout); resolve(line); }
-    });
-    child.stderr.on('data', (chunk) => { errors += chunk; });
-    child.once('exit', (code, signal) => {
-      clearTimeout(timeout);
-      reject(new Error(`hooked server exited before ready (${code ?? signal}): ${errors}`));
-    });
-  });
-}
-
 async function waitForFile(filePath, timeoutMs = 1500) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -174,16 +157,6 @@ if (mode === 'before-rename') {
 }
 `);
   return hookPath;
-}
-
-function spawnHookedServer({ root, graphPath, port, hookPath, marker, mode }) {
-  return trackedSpawn(process.execPath, [
-    '--require', hookPath, 'viewer/server.js', '--port', String(port), '--cache-root', root, '--open', graphPath,
-  ], {
-    cwd: ROOT,
-    env: { ...process.env, GRAPH_TEST_MARKER: marker, GRAPH_TEST_HOOK: mode },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
 }
 
 test('legacy verdict fields load and disappear after an agent removes an entry', async () => {
@@ -1005,17 +978,19 @@ test('a kill before rename leaves the committed graph as either whole version, n
   for (const delay of [0, 3, 9]) {
     const root = await makeDir(); const graphDir = path.join(root, 'graphs'); await fs.mkdir(graphDir, { recursive: true });
     const graphPath = await stage({ graphDir }, 'canonical.json'); const marker = path.join(root, 'before-rename');
-    const hookPath = await writeFaultHook(root); const port = await freePort();
-    const child = spawnHookedServer({ root, graphPath, port, hookPath, marker, mode: 'before-rename' });
+    const hookPath = await writeFaultHook(root);
+    const ctx = await startServer({
+      cacheRoot: root,
+      open: graphPath,
+      nodeArgs: ['--require', hookPath],
+      env: { GRAPH_TEST_MARKER: marker, GRAPH_TEST_HOOK: 'before-rename' },
+    });
     try {
-      await waitForServerUrl(child);
-      const ctx = { root, graphDir, graphPath, port, child, url: `http://127.0.0.1:${port}/wheelchair`,
-        token: (await fs.readFile(path.join(root, '.token'), 'utf8')).trim() };
       const state = await getGraph(ctx); const graph = copy(state.graph); entry(graph, 'gather').note = 'atomic candidate';
       const write = graphPut(ctx, graph, state.hash).catch((error) => error);
       await waitForFile(marker);
       await new Promise((resolve) => setTimeout(resolve, delay));
-      child.kill('SIGKILL'); await waitForExit(child);
+      ctx.child.kill('SIGKILL'); await waitForExit(ctx.child);
       const outcome = await write;
       assert.ok(outcome instanceof Error || outcome.status !== 200, 'the injected kill must interrupt the write');
       const bytes = await fs.readFile(graphPath);
@@ -1032,9 +1007,7 @@ test('a kill before rename leaves the committed graph as either whole version, n
         assert.deepEqual(leftovers, [], 'a successful write must sweep a killed write\'s stale sibling');
       } finally { await recovery.stop(); }
     } finally {
-      if (child.exitCode === null) child.kill('SIGKILL');
-      await waitForExit(child);
-      await fs.unlink(path.join(root, '.server')).catch(() => {});
+      await ctx.stop();
     }
   }
 });
