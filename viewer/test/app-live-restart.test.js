@@ -962,7 +962,10 @@ test('deterministic contention at final dispatch and durable adoption (settings 
     }, { label: 'same-session adoption after removal refusal' });
     assert.equal(after._live_restart.replacement, replacementName);
     assert.equal(machine.calls.filter((c) => c.route === '/v1/sessions' && c.method === 'POST').length, 1);
-    assert.equal(machine.calls.some((c) => c.route === `/v1/sessions/${replacementName}/submit`), true);
+    await until(
+      () => machine.calls.some((c) => c.route === `/v1/sessions/${replacementName}/submit`),
+      { label: 'queue delivery after the replacement is adopted' },
+    );
   }
 });
 
