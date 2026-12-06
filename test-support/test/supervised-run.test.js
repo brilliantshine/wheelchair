@@ -1,0 +1,422 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn, spawnSync } = require('node:child_process');
+const helper = require('../run-dir');
+const ownership = require('../process-ownership');
+
+const supervisedRunPath = path.resolve(__dirname, '..', 'supervised-run.js');
+
+function sandbox() {
+  return helper.makeTempSync('sup-');
+}
+
+function waitFile(filePath, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    const deadline = Date.now() + timeoutMs;
+    const tick = () => {
+      if (fs.existsSync(filePath)) {
+        const content = fs.readFileSync(filePath, 'utf8').trim();
+        if (content) return resolve(content);
+      }
+      if (Date.now() >= deadline) return reject(new Error(`timed out waiting for ${filePath}`));
+      setTimeout(tick, 20);
+    };
+    tick();
+  });
+}
+
+function waitExited(child, timeoutMs = 10000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timed out waiting for child exit')), timeoutMs);
+    child.once('exit', (code, signal) => {
+      clearTimeout(timer);
+      resolve({ code, signal });
+    });
+  });
+}
+
+async function waitStopped(pid, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!ownership.isStopped(pid) && Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 25));
+  }
+  return ownership.isStopped(pid);
+}
+
+test('success with lingering descendant exits 0 and cleans up descendant', async () => {
+  const root = sandbox();
+  const pidFile = path.join(root, 'child.pid');
+  const res = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '10000',
+    '--label', 'success-descendant',
+    '--grace-ms', '300',
+    '--',
+    process.execPath, '-e', `
+      const fs = require('node:fs');
+      const { spawn } = require('node:child_process');
+      const c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000);'], { stdio: 'ignore' });
+      fs.writeFileSync(${JSON.stringify(pidFile)}, String(c.pid));
+      console.log('ok');
+      process.exit(0);
+    `,
+  ], { env: { ...process.env, TMPDIR: root }, encoding: 'utf8' });
+
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /^ok/m);
+  const childPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+  assert.ok(childPid > 0);
+  assert.equal(await waitStopped(childPid, 3000), true, 'lingering descendant should be cleaned up');
+});
+
+test('nonzero exit status is preserved', () => {
+  const root = sandbox();
+  const res = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '10000',
+    '--label', 'nonzero-case',
+    '--',
+    process.execPath, '-e', 'process.stderr.write("boom\\n"); process.exit(42);',
+  ], { env: { ...process.env, TMPDIR: root }, encoding: 'utf8' });
+
+  assert.equal(res.status, 42);
+  assert.match(res.stderr, /boom/);
+});
+
+test('timeout with two fixture node test files reports only the stalling buffered file', () => {
+  const root = sandbox();
+  const passFile = path.join(root, 'fast.test.js');
+  const stallFile = path.join(root, 'stall.test.js');
+  fs.writeFileSync(passFile, `
+    const { test } = require('node:test');
+    test('fast', () => {});
+  `);
+  fs.writeFileSync(stallFile, `
+    const { test } = require('node:test');
+    test('stall', async () => {
+      console.log('buffered-output-not-flushed');
+      setInterval(() => {}, 1000);
+      await new Promise(() => {});
+    });
+  `);
+
+  const res = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '1200',
+    '--grace-ms', '200',
+    '--label', 'two-file-timeout',
+    '--',
+    process.execPath, '--test', '--test-concurrency=2', passFile, stallFile,
+  ], { env: { ...process.env, TMPDIR: root }, encoding: 'utf8' });
+
+  assert.equal(res.status, 124);
+  assert.match(res.stderr, /two-file-timeout timed out after 1200ms \(status 124\)/);
+  assert.match(res.stderr, new RegExp(`active test file: ${stallFile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  assert.doesNotMatch(res.stderr, /fast\.test\.js/);
+});
+
+test('timeout with multiple active node test files reports candidates plural', () => {
+  const root = sandbox();
+  const stallA = path.join(root, 'stall-a.test.js');
+  const stallB = path.join(root, 'stall-b.test.js');
+  const body = `const { test } = require('node:test'); test('hang', () => { setInterval(() => {}, 1000); return new Promise(() => {}); });\n`;
+  fs.writeFileSync(stallA, body);
+  fs.writeFileSync(stallB, body);
+
+  const res = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '1200',
+    '--grace-ms', '200',
+    '--label', 'plural-timeout',
+    '--',
+    process.execPath, '--test', '--test-concurrency=2', stallA, stallB,
+  ], { env: { ...process.env, TMPDIR: root }, encoding: 'utf8' });
+
+  assert.equal(res.status, 124);
+  assert.match(res.stderr, /active test file candidates:/);
+  assert.ok(res.stderr.includes(stallA));
+  assert.ok(res.stderr.includes(stallB));
+});
+
+test('timeout during node test startup before any file becomes active reports startup stall', () => {
+  const root = sandbox();
+  const stallPreload = path.join(root, 'stall-preload.js');
+  const neverRunTest = path.join(root, 'never.test.js');
+  fs.writeFileSync(stallPreload, 'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10000);\n');
+  fs.writeFileSync(neverRunTest, 'const { test } = require("node:test"); test("x", () => {});\n');
+
+  const res = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '800',
+    '--grace-ms', '200',
+    '--label', 'startup-stall',
+    '--',
+    process.execPath, '--require', stallPreload, '--test', neverRunTest,
+  ], { env: { ...process.env, TMPDIR: root }, encoding: 'utf8' });
+
+  assert.equal(res.status, 124);
+  assert.match(res.stderr, /startup stalled before any test file became active/);
+});
+
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+  test(`${signal} stops command and TERM-resistant grandchild within bounded grace`, async () => {
+    const root = sandbox();
+    const gcPidFile = path.join(root, 'resistant.pid');
+    const readyFile = path.join(root, 'ready');
+
+    const child = spawn(process.execPath, [
+      supervisedRunPath,
+      '--timeout-ms', '20000',
+      '--grace-ms', '300',
+      '--label', `sig-${signal}`,
+      '--',
+      process.execPath, '-e', `
+        const fs = require('node:fs');
+        const { spawn } = require('node:child_process');
+        const gc = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);'], { detached: true, stdio: 'ignore' });
+        fs.writeFileSync(${JSON.stringify(gcPidFile)}, String(gc.pid));
+        fs.writeFileSync(${JSON.stringify(readyFile)}, '1');
+        setInterval(() => {}, 1000);
+      `,
+    ], { env: { ...process.env, TMPDIR: root }, stdio: ['ignore', 'pipe', 'pipe'] });
+
+    await waitFile(readyFile);
+    const gcPid = Number(fs.readFileSync(gcPidFile, 'utf8').trim());
+    assert.equal(ownership.isStopped(gcPid), false);
+
+    const start = Date.now();
+    child.kill(signal);
+    const { code } = await waitExited(child, 5000);
+    const elapsed = Date.now() - start;
+
+    assert.notEqual(code, 0);
+    assert.ok(elapsed < 4000, `cleanup took too long: ${elapsed}ms`);
+    assert.equal(await waitStopped(gcPid, 2000), true, 'TERM-resistant grandchild must be killed');
+  });
+}
+
+test('caller SIGKILL triggers watchdog cleanup of owned detached group', async () => {
+  const root = sandbox();
+  const gcPidFile = path.join(root, 'gc.pid');
+  const readyFile = path.join(root, 'ready');
+
+  const sup = spawn(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '20000',
+    '--grace-ms', '250',
+    '--label', 'caller-kill',
+    '--',
+    process.execPath, '-e', `
+      const fs = require('node:fs');
+      const { spawn } = require('node:child_process');
+      const gc = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000);'], { detached: true, stdio: 'ignore' });
+      fs.writeFileSync(${JSON.stringify(gcPidFile)}, String(gc.pid));
+      fs.writeFileSync(${JSON.stringify(readyFile)}, '1');
+      setInterval(() => {}, 1000);
+    `,
+  ], { env: { ...process.env, TMPDIR: root }, stdio: ['ignore', 'pipe', 'pipe'] });
+
+  await waitFile(readyFile);
+  const gcPid = Number(fs.readFileSync(gcPidFile, 'utf8').trim());
+  assert.equal(ownership.isStopped(gcPid), false);
+
+  sup.kill('SIGKILL');
+  await waitExited(sup, 5000);
+  assert.equal(await waitStopped(gcPid, 5000), true, 'watchdog must clean up detached group after caller SIGKILL');
+});
+
+test('overlapping runs stay isolated when one is killed', async () => {
+  const root = sandbox();
+  const pidAFile = path.join(root, 'a.pid');
+  const pidBFile = path.join(root, 'b.pid');
+
+  const runA = spawn(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '20000',
+    '--grace-ms', '200',
+    '--label', 'overlap-a',
+    '--',
+    process.execPath, '-e', `require('node:fs').writeFileSync(${JSON.stringify(pidAFile)}, String(process.pid)); setInterval(() => {}, 1000);`,
+  ], { env: { ...process.env, TMPDIR: root }, stdio: ['ignore', 'pipe', 'pipe'] });
+
+  const runB = spawn(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '20000',
+    '--grace-ms', '200',
+    '--label', 'overlap-b',
+    '--',
+    process.execPath, '-e', `require('node:fs').writeFileSync(${JSON.stringify(pidBFile)}, String(process.pid)); setInterval(() => {}, 1000);`,
+  ], { env: { ...process.env, TMPDIR: root }, stdio: ['ignore', 'pipe', 'pipe'] });
+
+  const pidA = Number(await waitFile(pidAFile));
+  const pidB = Number(await waitFile(pidBFile));
+
+  runA.kill('SIGTERM');
+  await waitExited(runA, 5000);
+  assert.equal(await waitStopped(pidA, 2000), true, 'runA child should be stopped');
+  assert.equal(ownership.isStopped(pidB), false, 'runB child must survive untouched');
+
+  runB.kill('SIGTERM');
+  await waitExited(runB, 5000);
+  assert.equal(await waitStopped(pidB, 2000), true);
+});
+
+test('setup and finalize scripts share WHEELCHAIR_TEST_RUN_DIR, preserve 124, and propagate guard errors', () => {
+  const root = sandbox();
+  const setupScript = path.join(root, 'setup.sh');
+  const finalizeOk = path.join(root, 'finalize-ok.sh');
+  const finalizeFail = path.join(root, 'finalize-fail.sh');
+  const orderLog = path.join(root, 'order.log');
+
+  fs.writeFileSync(setupScript, `#!/usr/bin/env bash
+echo "setup:$WHEELCHAIR_TEST_RUN_DIR" >> ${JSON.stringify(orderLog)}
+echo "token-123" > "$WHEELCHAIR_TEST_RUN_DIR/state.txt"
+`);
+  fs.writeFileSync(finalizeOk, `#!/usr/bin/env bash
+val=$(cat "$WHEELCHAIR_TEST_RUN_DIR/state.txt")
+echo "finalize:$val" >> ${JSON.stringify(orderLog)}
+`);
+  fs.writeFileSync(finalizeFail, `#!/usr/bin/env bash
+echo "guard-fail" >&2
+exit 7
+`);
+
+  // Case 1: timeout preserves 124 when finalize succeeds, and runs finalize after cleanup
+  const resTimeout = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '400',
+    '--grace-ms', '150',
+    '--label', 'setup-finalize-124',
+    '--setup', setupScript,
+    '--finalize', finalizeOk,
+    '--',
+    process.execPath, '-e', 'setInterval(() => {}, 1000);',
+  ], { env: { ...process.env, TMPDIR: root }, encoding: 'utf8' });
+
+  assert.equal(resTimeout.status, 124, resTimeout.stderr);
+  const lines = fs.readFileSync(orderLog, 'utf8').trim().split('\n');
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^setup:/);
+  assert.equal(lines[1], 'finalize:token-123');
+
+  // Case 2: test exits 0, finalize fails -> propagates guard error 7
+  const resGuard = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '5000',
+    '--label', 'guard-error',
+    '--setup', setupScript,
+    '--finalize', finalizeFail,
+    '--',
+    process.execPath, '-e', 'process.exit(0);',
+  ], { env: { ...process.env, TMPDIR: root }, encoding: 'utf8' });
+
+  assert.equal(resGuard.status, 7);
+  assert.match(resGuard.stderr, /guard-fail/);
+});
+
+test('lock-fd is retained by watchdog during cleanup and not inherited by command', async () => {
+  const root = sandbox();
+  const lockFile = path.join(root, 'test.lock');
+  const scriptPath = path.join(root, 'run-with-lock.sh');
+  const childInoFile = path.join(root, 'child-fd.txt');
+
+  fs.writeFileSync(scriptPath, `#!/usr/bin/env bash
+exec 9>>${JSON.stringify(lockFile)}
+flock -n 9 || exit 99
+node ${JSON.stringify(supervisedRunPath)} --timeout-ms 10000 --grace-ms 200 --lock-fd 9 --label lock-test -- node -e '
+  const fs = require("node:fs");
+  let info = "closed";
+  try { info = String(fs.fstatSync(9).ino); } catch {}
+  fs.writeFileSync(${JSON.stringify(childInoFile)}, info);
+'
+`);
+
+  const lockIno = (() => {
+    fs.writeFileSync(lockFile, '');
+    return fs.statSync(lockFile).ino;
+  })();
+
+  const res = spawnSync('bash', [scriptPath], { env: { ...process.env, TMPDIR: root }, encoding: 'utf8' });
+  assert.equal(res.status, 0, res.stderr);
+  const childFd = fs.readFileSync(childInoFile, 'utf8').trim();
+  assert.notEqual(childFd, String(lockIno), 'command must not inherit the lock fd');
+});
+
+test('nested fixture watchdog is cleaned up when outer supervised run is cancelled', async () => {
+  const root = sandbox();
+  const innerChildPidFile = path.join(root, 'inner-child.pid');
+  const readyFile = path.join(root, 'nested-ready');
+
+  const outer = spawn(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '20000',
+    '--grace-ms', '300',
+    '--label', 'outer-nested',
+    '--',
+    process.execPath, '-e', `
+      const { spawn } = require('node:child_process');
+      const inner = spawn(process.execPath, [
+        ${JSON.stringify(supervisedRunPath)},
+        '--timeout-ms', '20000',
+        '--grace-ms', '300',
+        '--label', 'inner-fixture',
+        '--',
+        process.execPath, '-e', \`
+          const fs = require('node:fs');
+          const { spawn } = require('node:child_process');
+          const dc = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000);'], { detached: true, stdio: 'ignore' });
+          fs.writeFileSync(${JSON.stringify(innerChildPidFile)}, String(dc.pid));
+          fs.writeFileSync(${JSON.stringify(readyFile)}, '1');
+          setInterval(() => {}, 1000);
+        \`
+      ], { stdio: 'ignore' });
+      setInterval(() => {}, 1000);
+    `,
+  ], { env: { ...process.env, TMPDIR: root }, stdio: ['ignore', 'pipe', 'pipe'] });
+
+  await waitFile(readyFile);
+  const innerChildPid = Number(fs.readFileSync(innerChildPidFile, 'utf8').trim());
+  assert.equal(ownership.isStopped(innerChildPid), false);
+
+  outer.kill('SIGTERM');
+  await waitExited(outer, 8000);
+  assert.equal(await waitStopped(innerChildPid, 3000), true, 'nested fixture detached child must be stopped');
+});
+
+test('watchdog cleans up owned child even after caller checkout directory is deleted', async () => {
+  const root = sandbox();
+  const checkoutDir = path.join(root, 'disposable-checkout');
+  fs.mkdirSync(checkoutDir, { recursive: true });
+  const gcPidFile = path.join(root, 'checkout-gc.pid');
+  const readyFile = path.join(root, 'checkout-ready');
+
+  const sup = spawn(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '20000',
+    '--grace-ms', '250',
+    '--label', 'deleted-checkout',
+    '--',
+    process.execPath, '-e', `
+      const fs = require('node:fs');
+      const { spawn } = require('node:child_process');
+      const gc = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000);'], { detached: true, stdio: 'ignore' });
+      fs.writeFileSync(${JSON.stringify(gcPidFile)}, String(gc.pid));
+      fs.writeFileSync(${JSON.stringify(readyFile)}, '1');
+      setInterval(() => {}, 1000);
+    `,
+  ], { cwd: checkoutDir, env: { ...process.env, TMPDIR: root }, stdio: ['ignore', 'pipe', 'pipe'] });
+
+  await waitFile(readyFile);
+  const gcPid = Number(fs.readFileSync(gcPidFile, 'utf8').trim());
+  fs.rmSync(checkoutDir, { recursive: true, force: true });
+  assert.equal(fs.existsSync(checkoutDir), false);
+  assert.equal(ownership.isStopped(gcPid), false);
+
+  sup.kill('SIGKILL');
+  await waitExited(sup, 5000);
+  assert.equal(await waitStopped(gcPid, 5000), true, 'watchdog must clean up even after checkout deletion');
+});

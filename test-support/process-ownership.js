@@ -1,0 +1,244 @@
+'use strict';
+
+const fs = require('node:fs');
+const { execFileSync } = require('node:child_process');
+
+const procAvailable = fs.existsSync('/proc/self/stat');
+const sleeper = new Int32Array(new SharedArrayBuffer(4));
+
+function isZombieState(state) {
+  return typeof state === 'string' && state.startsWith('Z');
+}
+
+function isAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error && error.code === 'EPERM';
+  }
+}
+
+function isGroupAlive(pgid) {
+  if (!Number.isInteger(pgid) || pgid <= 0) return false;
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch (error) {
+    return error && error.code === 'EPERM';
+  }
+}
+
+function parseProcStat(pid) {
+  try {
+    const value = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const rparen = value.lastIndexOf(')');
+    if (rparen === -1) return null;
+    const fields = value.slice(rparen + 1).trim().split(/\s+/);
+    if (fields.length < 20) return null;
+    const state = fields[0];
+    const ppid = Number(fields[1]);
+    const pgid = Number(fields[2]);
+    const start = fields[19] || null;
+    if (!start || !/^\d+$/.test(start)) return null;
+    return { pid, ppid, pgid, state, start, startMs: null };
+  } catch {
+    return null;
+  }
+}
+
+function parsePsLine(line) {
+  const match = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/);
+  if (!match) return null;
+  const pid = Number(match[1]);
+  const ppid = Number(match[2]);
+  const pgid = Number(match[3]);
+  const state = match[4];
+  const lstart = match[5].trim();
+  const ms = Date.parse(lstart);
+  if (!Number.isFinite(ms)) return null;
+  return { pid, ppid, pgid, state, start: String(ms), startMs: ms };
+}
+
+function runPs(args) {
+  try {
+    return execFileSync('ps', args, {
+      encoding: 'utf8',
+      env: { ...process.env, LC_ALL: 'C' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 3000,
+    });
+  } catch {
+    return '';
+  }
+}
+
+function getProcessInfo(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  if (procAvailable) return parseProcStat(pid);
+  const out = runPs(['-p', String(pid), '-o', 'pid=,ppid=,pgid=,state=,lstart=']);
+  for (const line of out.split(/\r?\n/)) {
+    const parsed = parsePsLine(line);
+    if (parsed && parsed.pid === pid) return parsed;
+  }
+  return null;
+}
+
+function listProcessGroup(pgid) {
+  if (!Number.isInteger(pgid) || pgid <= 0) return [];
+  const members = [];
+  if (procAvailable) {
+    let entries;
+    try {
+      entries = fs.readdirSync('/proc');
+    } catch {
+      return [];
+    }
+    for (const name of entries) {
+      if (!/^\d+$/.test(name)) continue;
+      const info = parseProcStat(Number(name));
+      if (info && info.pgid === pgid && !isZombieState(info.state) && info.state !== 'X') {
+        members.push(info);
+      }
+    }
+    return members;
+  }
+  const out = runPs(['-ax', '-o', 'pid=,ppid=,pgid=,state=,lstart=']);
+  for (const line of out.split(/\r?\n/)) {
+    const parsed = parsePsLine(line);
+    if (parsed && parsed.pgid === pgid && !isZombieState(parsed.state)) {
+      members.push(parsed);
+    }
+  }
+  return members;
+}
+
+function isStopped(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return true;
+  const info = getProcessInfo(pid);
+  if (info) return isZombieState(info.state) || info.state === 'X';
+  return !isAlive(pid);
+}
+
+function isGroupStopped(pgid) {
+  if (!Number.isInteger(pgid) || pgid <= 0) return true;
+  if (!isGroupAlive(pgid)) return true;
+  return listProcessGroup(pgid).length === 0;
+}
+
+function captureIdentity(pid, { group = false } = {}) {
+  const info = getProcessInfo(pid);
+  if (!info || isZombieState(info.state) || info.state === 'X') return null;
+  return {
+    pid,
+    pgid: group ? pid : info.pgid,
+    start: info.start,
+    startMs: info.startMs,
+    group: Boolean(group),
+    capturedAt: Date.now(),
+  };
+}
+
+function parseSavedStart(start) {
+  if (typeof start !== 'string' || !start) return null;
+  if (procAvailable) {
+    if (!/^[1-9]\d*$/.test(start)) return null;
+    try {
+      return BigInt(start);
+    } catch {
+      return null;
+    }
+  }
+  if (/^\d+$/.test(start)) {
+    const ms = Number(start);
+    return Number.isFinite(ms) && ms > 0 ? ms : null;
+  }
+  const ms = Date.parse(start);
+  return Number.isFinite(ms) && ms > 0 ? ms : null;
+}
+
+function verifyIdentity(record) {
+  if (!record || !Number.isInteger(record.pid) || record.pid <= 0) return false;
+  if (record.start == null || record.start === '') return false;
+  const savedStart = String(record.start);
+  const pgid = Number.isInteger(record.pgid) && record.pgid > 0 ? record.pgid : record.pid;
+  const info = getProcessInfo(record.pid);
+  if (info && !isZombieState(info.state) && info.state !== 'X') {
+    return info.start === savedStart;
+  }
+  if (!record.group) return false;
+  const parsedSaved = parseSavedStart(savedStart);
+  if (parsedSaved === null) return false;
+  if (!isGroupAlive(pgid)) return false;
+  const members = listProcessGroup(pgid);
+  if (members.length === 0) return false;
+  if (procAvailable) {
+    for (const member of members) {
+      const memberStart = parseSavedStart(member.start);
+      if (memberStart === null || memberStart < parsedSaved) return false;
+    }
+    return true;
+  }
+  for (const member of members) {
+    if (member.startMs == null || member.startMs < parsedSaved) return false;
+  }
+  return true;
+}
+
+function signalVerified(record, signal = 'SIGKILL') {
+  if (!verifyIdentity(record)) return false;
+  const target = record.group ? -(record.pgid || record.pid) : record.pid;
+  try {
+    process.kill(target, signal);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function sleepSync(ms) {
+  if (ms <= 0) return;
+  Atomics.wait(sleeper, 0, 0, ms);
+}
+
+function isTargetStopped(target) {
+  if (typeof target === 'number') return isStopped(target);
+  if (!target || !Number.isInteger(target.pid)) return true;
+  if (target.group) return isGroupStopped(target.pgid || target.pid);
+  return isStopped(target.pid);
+}
+
+function waitStoppedSync(targets, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (targets.some(target => !isTargetStopped(target))) {
+    if (Date.now() >= deadline) return false;
+    sleepSync(15);
+  }
+  return true;
+}
+
+async function waitStoppedAsync(targets, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (targets.some(target => !isTargetStopped(target))) {
+    if (Date.now() >= deadline) return false;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  return true;
+}
+
+module.exports = {
+  procAvailable,
+  isZombieState,
+  isAlive,
+  isGroupAlive,
+  getProcessInfo,
+  listProcessGroup,
+  isStopped,
+  isGroupStopped,
+  captureIdentity,
+  verifyIdentity,
+  signalVerified,
+  waitStoppedSync,
+  waitStoppedAsync,
+};

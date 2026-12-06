@@ -6,7 +6,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const helper = require('../run-dir');
+const ownership = require('../process-ownership');
 const modulePath = require.resolve('../run-dir');
+const supervisedRunPath = require.resolve('../supervised-run');
 
 function sandbox() { return helper.makeTempSync('case-'); }
 function script(code, root) {
@@ -132,4 +134,153 @@ test('exit cleanup and sweep remove read-only trees without chmodding symlink ta
   assert.deepEqual(remaining(root), []);
   assert.equal(fs.statSync(external).mode & 0o777, 0o444);
   fs.chmodSync(external, 0o644);
+});
+
+test('stale sweep recovers detached group with reaped leader and preserves unrelated groups', async () => {
+  const root = sandbox();
+  const grandchildPidFile = path.join(root, 'grandchild.pid');
+
+  // Unrelated live process in its own process group
+  const unrelated = spawn(process.execPath, ['-e', 'console.log("ready"); setInterval(() => {}, 1000);'], {
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  await waitLine(unrelated);
+
+  try {
+    // Spawn a launcher that creates a stale runDir, tracks a detached group leader,
+    // which spawns a grandchild in the same group and exits, then launcher exits (reaped)
+    // without running cleanupNow (simulated via SIGKILL after recording).
+    const staleDir = path.join(root, 'wheelchair-test-run-999999-stale');
+    fs.mkdirSync(staleDir, { recursive: true });
+
+    const leader = spawn(process.execPath, ['-e', `
+      const fs = require('node:fs');
+      const { spawn } = require('node:child_process');
+      const gc = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000);'], { stdio: 'ignore' });
+      fs.writeFileSync(${JSON.stringify(grandchildPidFile)}, String(gc.pid));
+      console.log('ready');
+      setTimeout(() => process.exit(0), 50);
+    `], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+
+    await waitLine(leader);
+    const leaderIdentity = ownership.captureIdentity(leader.pid, { group: true });
+    assert.ok(leaderIdentity && leaderIdentity.start, 'leader identity captured');
+    const grandchildPid = Number(fs.readFileSync(grandchildPidFile, 'utf8').trim());
+    assert.ok(grandchildPid > 0);
+
+    // Wait for leader to exit and be reaped while grandchild stays alive
+    await exited(leader);
+    assert.equal(ownership.isAlive(leader.pid), false);
+    assert.equal(ownership.isAlive(grandchildPid), true);
+    assert.equal(ownership.isGroupStopped(leaderIdentity.pgid), false);
+
+    // Write actual stale owner record for the reaped leader's group
+    fs.writeFileSync(path.join(staleDir, 'owner.json'), JSON.stringify({
+      pid: 2147483647,
+      start: '1',
+      children: [leaderIdentity],
+    }));
+
+    // Write a second stale record pointing to the unrelated group ID with an invalid saved identity
+    const invalidStaleDir = path.join(root, 'wheelchair-test-run-999998-invalid');
+    fs.mkdirSync(invalidStaleDir, { recursive: true });
+    fs.writeFileSync(path.join(invalidStaleDir, 'owner.json'), JSON.stringify({
+      pid: 2147483646,
+      start: '1',
+      children: [{
+        pid: unrelated.pid,
+        pgid: unrelated.pid,
+        start: 'invalid-identity-999999',
+        group: true,
+      }],
+    }));
+
+    const result = script('h.runDir();', root);
+    assert.equal(result.status, 0, result.stderr);
+
+    assert.equal(ownership.isAlive(grandchildPid), false, 'owned descendant must be killed');
+    assert.equal(ownership.isGroupStopped(leaderIdentity.pgid), true, 'owned group must be stopped');
+    assert.equal(fs.existsSync(staleDir), false, 'stale dir must be removed');
+    assert.equal(ownership.isStopped(unrelated.pid), false, 'unrelated process must survive');
+  } finally {
+    try { process.kill(-unrelated.pid, 'SIGKILL'); } catch {}
+    await exited(unrelated);
+  }
+});
+
+test('portable liveness treats zombie child as stopped', async () => {
+  const root = sandbox();
+  const py = spawn('python3', ['-c', `
+import os, time
+pid = os.fork()
+if pid == 0:
+    os._exit(0)
+print(pid, flush=True)
+time.sleep(30)
+`], { stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    const line = await waitLine(py);
+    const zombiePid = Number(line);
+    assert.ok(zombiePid > 0);
+    // Give child a moment to exit into zombie state
+    const deadline = Date.now() + 2000;
+    while (!ownership.isStopped(zombiePid) && Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 20));
+    }
+    assert.equal(ownership.isStopped(zombiePid), true, 'zombie process must be reported stopped');
+  } finally {
+    py.kill('SIGKILL');
+    await exited(py);
+  }
+  assert.deepEqual(remaining(root), []);
+});
+
+test('intermediate launcher exit leaves owned grandchild alive until watchdog forced cancellation cleans it', async () => {
+  const root = sandbox();
+  const gcPidFile = path.join(root, 'gc.pid');
+  const readyFile = path.join(root, 'ready');
+
+  const sup = spawn(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '15000',
+    '--label', 'intermediate-exit-test',
+    '--',
+    process.execPath, '-e', `
+      const fs = require('node:fs');
+      const { spawn } = require('node:child_process');
+      // Intermediate detached launcher that spawns a detached grandchild and exits
+      const inter = spawn(process.execPath, ['-e', \`
+        const fs = require('node:fs');
+        const { spawn } = require('node:child_process');
+        const gc = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000);'], { detached: true, stdio: 'ignore' });
+        fs.writeFileSync(${JSON.stringify(gcPidFile)}, String(gc.pid));
+        fs.writeFileSync(${JSON.stringify(readyFile)}, 'ok');
+        process.exit(0);
+      \`], { detached: true, stdio: 'ignore' });
+      inter.on('exit', () => {
+        // Keep test process alive until forced cancellation
+        setInterval(() => {}, 1000);
+      });
+    `,
+  ], { env: { ...process.env, TMPDIR: root }, stdio: ['ignore', 'pipe', 'pipe'] });
+
+  const deadline = Date.now() + 5000;
+  while (!fs.existsSync(readyFile) && Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 20));
+  }
+  assert.equal(fs.existsSync(readyFile), true, 'intermediate launcher should have started grandchild');
+  const gcPid = Number(fs.readFileSync(gcPidFile, 'utf8').trim());
+  assert.ok(gcPid > 0);
+  assert.equal(ownership.isStopped(gcPid), false, 'grandchild should be alive after intermediate exit');
+
+  // Force-cancel the supervised-run caller via SIGKILL so test process cannot run exit handlers
+  sup.kill('SIGKILL');
+  await exited(sup);
+
+  const cleanDeadline = Date.now() + 5000;
+  while (!ownership.isStopped(gcPid) && Date.now() < cleanDeadline) {
+    await new Promise(r => setTimeout(r, 30));
+  }
+  assert.equal(ownership.isStopped(gcPid), true, 'watchdog must clean up grandchild after forced cancellation');
 });

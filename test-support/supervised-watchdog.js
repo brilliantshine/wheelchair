@@ -1,0 +1,388 @@
+'use strict';
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const ownership = require('./process-ownership');
+const registry = require('./supervised-registry');
+
+const DEFAULT_GRACE_MS = 2000;
+const DEFAULT_KILL_WAIT_MS = 2000;
+const DEFAULT_SCRIPT_TIMEOUT_MS = 30000;
+const OWNER_POLL_MS = 200;
+
+function safeWrite(stream, chunk) {
+  try {
+    if (!stream.destroyed && stream.writable) stream.write(chunk);
+  } catch {}
+}
+
+process.stdout.on('error', () => {});
+process.stderr.on('error', () => {});
+
+function signalExitCode(signal) {
+  const map = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
+  return map[signal] || 1;
+}
+
+function isNodeTestCommand(command, args) {
+  const base = path.basename(String(command || ''));
+  if (base === 'node' || base === 'node.exe') {
+    if (args.some(a => a === '--test' || a.startsWith('--test='))) return true;
+    if (args.some(a => /\.(test|spec)\.[cm]?js$/i.test(a))) return true;
+  }
+  return false;
+}
+
+function buildChildStdio(lockFd) {
+  const maxFd = lockFd !== null ? Math.max(4, lockFd) : 3;
+  const stdio = ['ignore', 'pipe', 'pipe'];
+  for (let i = 3; i <= maxFd; i++) stdio.push('ignore');
+  return stdio;
+}
+
+function buildNodeOptions(existing, preloadPath) {
+  const flag = `--require ${preloadPath}`;
+  if (!existing || !String(existing).trim()) return flag;
+  if (String(existing).includes(preloadPath)) return String(existing);
+  return `${String(existing).trim()} ${flag}`;
+}
+
+async function runBoundedScript(scriptPath, env, cwd, childStdio, timeoutMs) {
+  return new Promise(resolve => {
+    let settled = false;
+    let timedOut = false;
+    let killTimer = null;
+    const child = spawn('bash', [scriptPath], {
+      cwd,
+      env,
+      detached: true,
+      stdio: childStdio,
+    });
+    const record = child.pid ? ownership.captureIdentity(child.pid, { group: true }) : null;
+    child.stdout.on('data', chunk => safeWrite(process.stdout, chunk));
+    child.stderr.on('data', chunk => safeWrite(process.stderr, chunk));
+
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadlineTimer);
+      clearTimeout(killTimer);
+      resolve(result);
+    };
+
+    const deadlineTimer = setTimeout(() => {
+      timedOut = true;
+      safeWrite(process.stderr, `supervised-run: script ${scriptPath} timed out after ${timeoutMs}ms\n`);
+      if (record) ownership.signalVerified(record, 'SIGTERM');
+      killTimer = setTimeout(() => {
+        if (record) ownership.signalVerified(record, 'SIGKILL');
+      }, 1000);
+    }, timeoutMs);
+
+    child.once('error', error => {
+      finish({ code: 1, signal: null, timedOut, error });
+    });
+    child.once('exit', (code, signal) => {
+      if (record && !ownership.isGroupStopped(record.pgid)) {
+        ownership.signalVerified(record, 'SIGKILL');
+        ownership.waitStoppedSync([record], 1000);
+      }
+      finish({ code: code ?? (signal ? signalExitCode(signal) : 1), signal, timedOut, error: null });
+    });
+  });
+}
+
+async function main() {
+  const config = JSON.parse(process.argv[2]);
+  const {
+    registryDir,
+    outerRegistryDir,
+    ownerIdentity,
+    label,
+    timeoutMs,
+    graceMs = DEFAULT_GRACE_MS,
+    killWaitMs = DEFAULT_KILL_WAIT_MS,
+    lockFd,
+    setupPath,
+    finalizePath,
+    command,
+    args,
+    commandCwd,
+    preloadPath,
+  } = config;
+
+  if (lockFd !== null && lockFd !== 4) {
+    try { fs.closeSync(lockFd); } catch {}
+  }
+
+  const stateDir = path.join(registryDir, 'state');
+  const childStdio = buildChildStdio(lockFd);
+  const selfIdentity = ownership.captureIdentity(process.pid, { group: true });
+
+  if (outerRegistryDir && outerRegistryDir !== registryDir && selfIdentity) {
+    registry.registerNestedWatchdog(outerRegistryDir, {
+      watchdogPid: process.pid,
+      watchdogStart: selfIdentity.start,
+      pgid: process.pid,
+      registryDir,
+      label,
+      registeredAt: Date.now(),
+    });
+  }
+
+  const meta = {
+    watchdogPid: process.pid,
+    watchdogStart: selfIdentity ? selfIdentity.start : null,
+    ownerPid: ownerIdentity ? ownerIdentity.pid : null,
+    ownerStart: ownerIdentity ? ownerIdentity.start : null,
+    label,
+    timeoutMs,
+    commandPid: null,
+    commandStart: null,
+    commandIdentity: null,
+    startedAt: Date.now(),
+    state: 'starting',
+  };
+  registry.writeMeta(registryDir, meta);
+
+  const sendIpc = msg => {
+    try {
+      if (process.connected) process.send(msg);
+    } catch {}
+  };
+
+  sendIpc({ type: 'ready', watchdogPid: process.pid, registryDir });
+
+  let shuttingDown = false;
+  let commandFinished = false;
+  let commandChild = null;
+  let commandRecord = null;
+  let finalExitCode = null;
+  let deadlineTimer = null;
+  let ownerPollTimer = null;
+  let shutdownPromise = null;
+
+  const childEnv = { ...process.env };
+  delete childEnv[registry.WATCHDOG_ROLE_ENV];
+  childEnv[registry.REGISTRY_ENV] = registryDir;
+  childEnv[registry.TEST_RUN_DIR_ENV] = stateDir;
+  childEnv.NODE_OPTIONS = buildNodeOptions(childEnv.NODE_OPTIONS, preloadPath);
+
+  async function cleanupOwnedWork(sendTermFirst = true) {
+    const targets = [];
+    if (commandRecord) targets.push(commandRecord);
+
+    const nestedWatchdogs = registry.listNestedWatchdogs(registryDir);
+    const watchdogTargets = nestedWatchdogs.map(w => ({
+      pid: w.watchdogPid,
+      pgid: w.pgid || w.watchdogPid,
+      start: w.watchdogStart,
+      group: true,
+      registryDir: w.registryDir,
+    }));
+
+    const groupTargets = registry.listRegisteredGroups(registryDir);
+
+    const anyLive =
+      targets.some(t => !ownership.isGroupStopped(t.pgid)) ||
+      watchdogTargets.some(w => !ownership.isGroupStopped(w.pgid)) ||
+      groupTargets.some(g => !ownership.isGroupStopped(g.pgid));
+
+    if (anyLive && sendTermFirst) {
+      for (const t of targets) ownership.signalVerified(t, 'SIGTERM');
+      for (const w of watchdogTargets) ownership.signalVerified(w, 'SIGTERM');
+      for (const g of groupTargets) ownership.signalVerified(g, 'SIGTERM');
+
+      const allWaitTargets = [...targets, ...watchdogTargets, ...groupTargets];
+      await ownership.waitStoppedAsync(allWaitTargets, graceMs);
+    }
+
+    // Re-read registered groups & nested watchdogs in case any were added right before TERM
+    const remainingGroups = registry.listRegisteredGroups(registryDir);
+    const remainingWatchdogs = registry.listNestedWatchdogs(registryDir);
+
+    const forceTargets = [...targets];
+    for (const g of remainingGroups) forceTargets.push(g);
+    for (const w of remainingWatchdogs) {
+      const wTarget = {
+        pid: w.watchdogPid,
+        pgid: w.pgid || w.watchdogPid,
+        start: w.watchdogStart,
+        group: true,
+      };
+      forceTargets.push(wTarget);
+      if (w.registryDir) {
+        const innerMeta = registry.readMeta(w.registryDir);
+        if (innerMeta && innerMeta.commandIdentity) {
+          forceTargets.push(innerMeta.commandIdentity);
+        }
+        for (const ig of registry.listRegisteredGroups(w.registryDir)) {
+          forceTargets.push(ig);
+        }
+      }
+    }
+
+    for (const t of forceTargets) {
+      if (!ownership.isGroupStopped(t.pgid || t.pid)) {
+        ownership.signalVerified(t, 'SIGKILL');
+      }
+    }
+
+    const stopped = await ownership.waitStoppedAsync(forceTargets, killWaitMs);
+    return stopped;
+  }
+
+  function formatTimeoutDiagnostic() {
+    const activeFiles = registry.listActiveFiles(registryDir);
+    const base = `supervised-run: ${label} timed out after ${timeoutMs}ms (status 124)`;
+    if (activeFiles.length === 1) {
+      return `${base}; active test file: ${activeFiles[0].file}\n`;
+    }
+    if (activeFiles.length > 1) {
+      return `${base}; active test file candidates: ${activeFiles.map(f => f.file).join(', ')}\n`;
+    }
+    if (isNodeTestCommand(command, args)) {
+      return `${base}; startup stalled before any test file became active\n`;
+    }
+    return `${base}\n`;
+  }
+
+  async function finalizeAndExit(reason, exitCode) {
+    if (shutdownPromise) return shutdownPromise;
+    shutdownPromise = (async () => {
+      shuttingDown = true;
+      clearTimeout(deadlineTimer);
+      clearInterval(ownerPollTimer);
+
+      if (finalExitCode === null) finalExitCode = exitCode;
+
+      if (reason === 'timeout') {
+        safeWrite(process.stderr, formatTimeoutDiagnostic());
+      } else if (reason === 'owner-lost' || reason === 'caller-disconnected') {
+        safeWrite(process.stderr, `supervised-run: ${label} cancelled (${reason})\n`);
+      }
+
+      const cleanupOk = await cleanupOwnedWork(true);
+      if (!cleanupOk) {
+        safeWrite(process.stderr, `supervised-run: ${label} cleanup failed to stop all owned processes\n`);
+        if (finalExitCode === 0) finalExitCode = 1;
+      }
+
+      if (finalizePath) {
+        const fin = await runBoundedScript(finalizePath, childEnv, commandCwd, childStdio, DEFAULT_SCRIPT_TIMEOUT_MS);
+        if (fin.error) {
+          safeWrite(process.stderr, `supervised-run: finalize script error: ${fin.error.message}\n`);
+          if (finalExitCode === 0) finalExitCode = 1;
+        } else if (fin.timedOut || fin.code !== 0) {
+          if (finalExitCode === 0) finalExitCode = fin.code || 1;
+        }
+      }
+
+      if (outerRegistryDir && outerRegistryDir !== registryDir) {
+        registry.unregisterNestedWatchdog(outerRegistryDir, process.pid);
+      }
+      registry.removeRegistry(registryDir);
+
+      sendIpc({ type: 'done', exitCode: finalExitCode });
+      if (lockFd !== null) {
+        try { fs.closeSync(4); } catch {}
+      }
+      process.exit(finalExitCode);
+    })();
+    return shutdownPromise;
+  }
+
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+    process.on(sig, () => {
+      finalizeAndExit(sig, signalExitCode(sig));
+    });
+  }
+
+  process.on('message', msg => {
+    if (msg && msg.type === 'cancel') {
+      finalizeAndExit(msg.reason || 'cancelled', msg.exitCode || 1);
+    }
+  });
+
+  process.on('disconnect', () => {
+    if (!shuttingDown && !commandFinished) {
+      finalizeAndExit('caller-disconnected', 1);
+    }
+  });
+
+  if (!ownerIdentity || !ownership.verifyIdentity(ownerIdentity)) {
+    await finalizeAndExit('owner-lost', 1);
+    return;
+  }
+
+  let pollCount = 0;
+  ownerPollTimer = setInterval(() => {
+    if (shuttingDown) return;
+    pollCount++;
+    if (!ownership.procAvailable && pollCount % 5 !== 0) {
+      if (!ownership.isAlive(ownerIdentity.pid)) {
+        finalizeAndExit('owner-lost', 1);
+      }
+      return;
+    }
+    if (!ownership.verifyIdentity(ownerIdentity)) {
+      finalizeAndExit('owner-lost', 1);
+    }
+  }, OWNER_POLL_MS);
+
+  if (setupPath) {
+    const setupRes = await runBoundedScript(setupPath, childEnv, commandCwd, childStdio, DEFAULT_SCRIPT_TIMEOUT_MS);
+    if (setupRes.error || setupRes.timedOut || setupRes.code !== 0) {
+      if (setupRes.error) {
+        safeWrite(process.stderr, `supervised-run: setup script error: ${setupRes.error.message}\n`);
+      }
+      await finalizeAndExit('setup-failed', setupRes.code || 1);
+      return;
+    }
+  }
+
+  if (shuttingDown) return;
+
+  deadlineTimer = setTimeout(() => {
+    finalizeAndExit('timeout', 124);
+  }, timeoutMs);
+
+  commandChild = spawn(command, args, {
+    cwd: commandCwd,
+    env: childEnv,
+    detached: true,
+    stdio: childStdio,
+  });
+
+  if (commandChild.pid) {
+    commandRecord = ownership.captureIdentity(commandChild.pid, { group: true });
+    meta.commandPid = commandChild.pid;
+    meta.commandStart = commandRecord ? commandRecord.start : null;
+    meta.commandIdentity = commandRecord;
+    meta.state = 'running';
+    registry.writeMeta(registryDir, meta);
+  }
+
+  commandChild.stdout.on('data', chunk => safeWrite(process.stdout, chunk));
+  commandChild.stderr.on('data', chunk => safeWrite(process.stderr, chunk));
+
+  commandChild.once('error', error => {
+    commandFinished = true;
+    safeWrite(process.stderr, `supervised-run: failed to start ${command}: ${error.message}\n`);
+    finalizeAndExit('spawn-error', 1);
+  });
+
+  commandChild.once('exit', (code, signal) => {
+    commandFinished = true;
+    if (shuttingDown) return;
+    const status = code !== null ? code : signalExitCode(signal);
+    finalizeAndExit('command-exit', status);
+  });
+}
+
+main().catch(error => {
+  safeWrite(process.stderr, `supervised-run: watchdog error: ${error && error.stack ? error.stack : error}\n`);
+  process.exit(1);
+});
