@@ -50,3 +50,9 @@ One hub lane owns the five corrections because they share the session-event and 
 ## Dispatch
 
 R7–R11 were assigned to `wc-8bab39972da9-worker-6`, Gemini gemini-4-hydrogen.
+
+## Acceptance
+
+- R7–R11 accepted (band: scout). The compatibility command passed 288 checks. The provenance follow-up passed 76 switch and usage checks. It removed general storage as a protected reset source and proved that a classified ordinary reading without a reset cannot inherit a seven-hour legacy hold.
+- R8 now keeps the machine-confirmed effort in the resumed session and gives the continuation the same value. A source effort that remains unknown uses Codex's default with an explicit explanation.
+- The hub keeps ordinary retry and reporting behavior on the ordinary paths. During protected recovery it reconciles accepted IDs, and it continues to isolate events from a previous pane.
