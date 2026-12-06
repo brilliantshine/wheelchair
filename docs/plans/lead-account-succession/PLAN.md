@@ -35,6 +35,7 @@ created: 2026-12-05
 | 14 | Split durable lead message delivery into [Recover lead message delivery after a restart](#prerequisite). | Delivering queued messages safely is independently testable and supplies a receipt the account handoff uses. | user |
 | 15 | Keep a hard limit that arrives during succession with that attempt and its retry path. | A parallel in-place switch would introduce a second recovery path for the same limit. | review-round-4 |
 | 16 | Wait for the current lead to handle a build approval before handing off the account. | Keep the existing approval process and let succession run after the approved build starts or the approval is withdrawn. | user |
+| 17 | Keep replacement startup and recovery in this account-switch feature. | Keep one separate prerequisite for durable message delivery. | user |
 
 ## Spec
 
@@ -237,6 +238,13 @@ Show the succession links in order with the current lead on the right and earlie
 | Mechanics | Major | A recovery replacement can get stuck before the first prompt. | Upheld | Bound each replacement start and show the same recovery action (service.js:1509–1513 and sessions.js:946–956). |
 | Mechanics | Major | Ordinary restart instructions can trigger work inside the initialization turn. | Upheld | Use a dedicated role marker and run postponed working-turn duties after the gate (lead.md:196–201,1181–1192). |
 | Mechanics | Minor | Validation omits explicit gate and recovery-order cases. | Upheld | Added targeted initialization, permission, stale action, and late outcome checks. |
+
+### Round 10 — 2026-12-05
+
+**Changed since Round 9:** Recheck admission before dispatching recovery starts. Apply the startup deadline and recovery action to replacement starts. Use a dedicated context-only role marker, and postpone normal restart and board placement duties until working input arrives. Test interrupted and rate-limited initialization and late recovery events.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
