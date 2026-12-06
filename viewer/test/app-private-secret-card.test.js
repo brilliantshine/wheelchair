@@ -588,6 +588,42 @@ test('§3.7 fast reconcile timer, shutdown barrier, non-blocking startup, and pa
   assert.equal(closed, true);
 });
 
+test('protected lead recovery retains private notice identity and the handoff exclusion', async () => {
+  const { reconcileQueuedSubmits } = require('../app/lead-recovery.js');
+  const notice = {
+    submit_id: 'private-notice-submit',
+    source: 'card',
+    private_secret_notice: true,
+    text: '[card notice] private secret supplied for Invoice lookup',
+  };
+  const lead = {
+    name: 'lead',
+    role: 'lead',
+    provider: 'gpt',
+    model: 'gpt-6.2-sol',
+    queue: [notice],
+  };
+  const record = { machine: 'tool-machine', queues: { lead: lead.queue } };
+  let state = 'unknown';
+  const hub = {
+    async call(machine, route, method) {
+      assert.equal(machine, record.machine);
+      assert.equal(route, '/v1/sessions/lead/submit/private-notice-submit');
+      assert.equal(method, 'GET');
+      return { submission: { state } };
+    },
+  };
+
+  assert.deepEqual(await reconcileQueuedSubmits(hub, record, lead), { changed: false, unresolved: false });
+  assert.equal(lead.queue[0].submit_id, 'private-notice-submit');
+
+  state = 'done';
+  assert.deepEqual(await reconcileQueuedSubmits(hub, record, lead), { changed: true, unresolved: false });
+  assert.deepEqual(lead.queue, []);
+  assert.equal(record.sent[0].submit_id, 'private-notice-submit');
+  assert.equal(record.sent[0].private_secret_notice, true);
+});
+
 test('§3.7 Round 14 + HTTP handoff: older/same-head open, export/advance blocked until closure, ended-lead queued notice, successor isolation, newest same-run lead, and crash replay dedup', async () => {
   await withPrivateContext(async (context) => {
     const t = await thread(context);

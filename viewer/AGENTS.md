@@ -25,6 +25,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/peer-log.js` | Peer message limits, log retention and held-queue cleanup. |
 | `app/peers.js` | Same-machine peer and linked-thread discovery and lead summaries. |
 | `app/sessions.js`, `wc.js` | Session policy, queues, lifecycle events, and the agent-side CLI (including `wc.js git`, the git writes, and `wc.js screen`, the invisible-screen commands). |
+| `app/lead-recovery.js` | Protected GPT lead downgrade detection, durable switch replay, submission boundary reconciliation, and recovery hold/card lifecycle. |
 | `app/signin-requests.js` | Waiting-lead sign-in request persistence, local/selection reconciliation, card text refresh and terminal cleanup. |
 | `app/quiet.js` | The quiet-turn detector: who owes a report, the reminders to an agent and its starter, and the system `needs` card, run on the queue retry timer. |
 | `app/auto-merge.js` | The opt-in auto-merge run after a `check` card is accepted: gates, GitHub readiness re-check, the exact-head REST merge, the attempt record per head and the "Not merged automatically" `needs` card. |
