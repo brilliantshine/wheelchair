@@ -2,7 +2,16 @@
 slug: feature-pipeline
 date: 2026-12-05
 implemented-by: "Antigravity / gemini-4-hydrogen (Standard and Light)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: "GPT / gpt-6.2-sol"
+    checks: "Antigravity / gemini-4-hydrogen"
+  - round: 2
+    lane: "GPT / gpt-6.2-sol"
+    checks: "Antigravity / gemini-4-hydrogen"
+  - round: 3
+    lane: "GPT / gpt-6.2-sol"
+    checks: "Antigravity / gemini-4-hydrogen"
 ---
 
 # Completion Report — Rework the feature pipeline
@@ -108,3 +117,31 @@ $ node --test machine/test/name-guard.test.js
 # pass 2
 # fail 0
 ```
+
+
+## Full verification
+
+Attempt 3 passed the independent comparison against all seven approved mockups and the targeted commands. The browser checks passed 202 cases with 28 existing viewport skips. The artifact check passed 122 cases, the status and hub check passed 158 cases, and the name guard passed 2 cases.
+
+```text
+commit 0ae58c871197e0c40cada98e92883666aab598d4
+suite viewer-browser exit 1 seconds 879
+suite viewer-node exit 1 seconds 256
+suite machine exit 0 seconds 210
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 21
+suite install exit 0 seconds 64
+suite sudo-helper exit 0 seconds 9
+```
+
+The full run completed with 2,626 passing browser cases, 47 skips and the three Chromium failures below. The viewer Node suite reported the one snapshot failure below. All six other suites exited 0. Every failing case reproduced with the same error at comparison commit `2f5c3a72e00887103eeaaea7c4e256fc5612857c` in an isolated clone.
+
+| Suite | Case | Comparison evidence |
+|---|---|---|
+| Chromium `app-asides.spec.js:51` | Archiving makes all aside controls read-only and hides creation controls | The 30-second timeout and closed-target `page.unrouteAll` error appeared on both commits. |
+| Chromium `app-hidden-tabs.spec.js:79` | An aside poll pauses while hidden, and a closed aside is not polled on show | The 30-second `locator.click` timeout occurred on both commits when the Threads navigation intercepted clicks on the aside button. |
+| Chromium `app-threads.spec.js:973` | S4 double tap sends one press and an elsewhere-answered card shows its answer | Both commits returned `Answered` instead of matching `You picked Not quite` within 5 seconds. |
+| Node `app-snapshot.test.js:76` | List matches the captured response without rereading unchanged files | The deep-equality diffs matched. Both include extra `board_lane` and `show_in_threads` keys in the response. |
+
+The focused baseline aside command ended with 2 failed and 8 passed. The focused baseline S4 command ended with 1 failed and 1 passed. The baseline snapshot file ended with 1 failed and 10 passed. The matching failures satisfy the repository’s Full verification baseline rule.
