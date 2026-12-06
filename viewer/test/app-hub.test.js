@@ -2519,7 +2519,7 @@ test('researcher lifecycle, shared workspace and transcript report', async () =>
   });
 });
 
-test('only researcher reports route to a live replacement starter', async () => {
+test('stopped lead reports route to current lead while stopped sub-lead routes only researcher', async () => {
   for (const starterRole of ['lead', 'sub-lead']) for (const role of ['researcher', 'reviewer', 'verifier']) {
     await withContext(async context => {
       const made = await thread(context);
@@ -2536,7 +2536,7 @@ test('only researcher reports route to a live replacement starter', async () => 
       await hub.save(state);
       await event(context, made.id, target.name, 'turn-ended', { 'last-assistant-message': 'Routed findings.' });
       const after = await hub.thread(made.id);
-      const recipient = after.sessions.find(s => s.name === (role === 'researcher' ? live.name : 'old-starter'));
+      const recipient = after.sessions.find(s => s.name === ((role === 'researcher' || starterRole === 'lead') ? live.name : 'old-starter'));
       assert.ok(recipient.queue.some(q => q.text === `[wc:from ${target.name}] result: Routed findings.`));
     });
   }

@@ -61,6 +61,7 @@ class Hub {
     this.threadLocks = new Map();
     this.backgroundOps = new Set();
     this.projectLocks = new Map();
+    this.projectDispatchLocks = new Map();
     this.removingProjects = new Set();
     this.runningHandoffOps = new Set();
     this.uploadsInFlight = new Map();
@@ -204,6 +205,13 @@ class Hub {
     const work = previous.catch(() => {}).then(operation);
     const retained = work.catch(() => {}).finally(() => { if (this.projectLocks.get(key) === retained) this.projectLocks.delete(key); });
     this.projectLocks.set(key, retained);
+    return work;
+  }
+  withProjectDispatch(key, operation) {
+    const previous = this.projectDispatchLocks.get(key) || Promise.resolve();
+    const work = previous.catch(() => {}).then(operation);
+    const retained = work.catch(() => {}).finally(() => { if (this.projectDispatchLocks.get(key) === retained) this.projectDispatchLocks.delete(key); });
+    this.projectDispatchLocks.set(key, retained);
     return work;
   }
   async withChatThread(id, operation) {
@@ -382,7 +390,8 @@ class Hub {
     }
     return this.withThread(id, operation);
   }
-  restartLead(id, by) {
+  async restartLead(id, by) {
+    await require('./live-restart.js').reconcileThread(this, id);
     return this.withCoordinatedThread(id, async () => {
       const projectLead = require('./project-lead.js');
       try {
@@ -397,7 +406,10 @@ class Hub {
       }
     });
   }
-  async archive(id, by) { const result = await this.withThread(id, () => threads.archive(this, id, by)); if ((await this.thread(id)).archived) await require('./packages.js').memberEvent(this, id, 'archived'); return result; }
+  liveRestartLead(id, body) {
+    return require('./live-restart.js').startOrReplay(this, id, body || {});
+  }
+  async archive(id, by) { const result = await this.withCoordinatedThread(id, () => threads.archive(this, id, by)); if ((await this.thread(id)).archived) await require('./packages.js').memberEvent(this, id, 'archived'); return result; }
   archivedDocument(id, file) { return threads.archivedDocument(this, id, file); }
   dismiss(id, cardId) { return this.withThread(id, () => threads.dismiss(this, id, cardId)); }
   async press(id, cardId, input, by) {
@@ -506,6 +518,15 @@ class Hub {
       const reason = this.exportReason(thread, this.handoffStatus.get(id));
       result.thread.export = { ok: !reason, reason };
       result.thread.handoff_op = thread.handoff_op ? { kind: thread.handoff_op.kind, last_error: thread.handoff_op.last_error, can_cancel: !thread.handoff_op.claim_landed } : null;
+      const liveRestart = require('./live-restart.js');
+      const currentLead = [...(thread.sessions || [])].reverse().find((s) => s.role === 'lead' && s.live) || liveRestart.heldQueueTarget(thread);
+      result.thread.restart_pending = liveRestart.isPending(thread);
+      result.thread.restart_can_queue = await liveRestart.canAcceptHeldInput(this, thread);
+      result.thread.restart_send_now_blocked = liveRestart.isSendNowBlocked(thread, currentLead);
+      result.thread.restart = liveRestart.latestOutcome(thread);
+      delete result.thread._live_restart;
+      delete result.thread._live_restart_history;
+      delete result.thread._ended_restart_identities;
       return { result, thread };
     };
     let snapshot = this.runningHandoffOps.has(id) ? await this.withChatThread(id, assemble) : await this.withTranscriptRead(id, assemble);

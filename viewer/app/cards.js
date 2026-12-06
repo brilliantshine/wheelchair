@@ -9,6 +9,7 @@ const execFileAsync = require('node:util').promisify(execFile);
 const { appError } = require('./state.js');
 const { special } = require('./assistant.js');
 const { resolvable, retractable, truncateTitle, validate } = require('./card.js');
+const { DESIGNER_FEEDBACK_MARKER, resolveLeadRecipient, isEligibleDesignerFeedback } = require('./lead-recipient.js');
 
 const REPLAY = Symbol('replay');
 const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'package_done', 'check', 'stub', 'sudo', 'command', 'reach', 'private_secret']);
@@ -398,32 +399,35 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     // counts as work its starter is waiting on; the next message delivered to it clears this.
     if (card.kind === 'message' && card.asks === true && card.to !== session.started_by && session.finished !== true) session.awaiting_answer = true;
     if (card.kind === 'result') delete session.awaiting_answer;
+    let targetName = null;
     if (card.kind === 'message' && !crossThread) {
-      const target = hub.session(thread, card.to);
+      const target = hub.session(thread, resolveLeadRecipient(thread, card.to));
       target.queue ||= [];
-      const message = { text: `[wc:from ${session.name}] ${card.asks === true ? `[question ${card.id}] ` : ''}${card.text}`, source: 'session', at: new Date().toISOString() };
+      const message = {
+        text: `[wc:from ${session.name}] ${card.asks === true ? `[question ${card.id}] ` : ''}${card.text}`,
+        source: 'session',
+        at: new Date().toISOString(),
+        ...(target.role === 'designer' ? { [DESIGNER_FEEDBACK_MARKER]: isEligibleDesignerFeedback(thread, session, target) } : {}),
+      };
       target.queue.push(message);
       if (target.started_by === session.name && target.quiet_card) require('./quiet.js').reset(thread, target);
       thread.queues[target.name] = target.queue;
+      targetName = target.name;
     }
     if (card.kind === 'result') {
       session.finished = true;
       if (session.started_by) {
-        const target = hub.session(thread, session.started_by);
+        const target = hub.session(thread, resolveLeadRecipient(thread, session.started_by));
         target.queue ||= [];
         target.queue.push({ text: `[wc:from ${session.name}] result${card.commit ? ` (commit ${card.commit})` : ''}${card.commits ? ` (commits: ${Object.entries(card.commits).map(([alias, sha]) => `${alias}=${sha}`).join(', ')})` : ''}: ${card.summary}`, source: 'result', at: new Date().toISOString() });
         thread.queues[target.name] = target.queue;
+        targetName = target.name;
       }
     }
     if (card.kind === 'stub' && !card.adds_to) {
       const child = await hub.createStub(thread, card);
       card.thread_id = child.id;
     }
-    const targetName = card.kind === 'message'
-      ? (crossThread ? null : card.to)
-      : card.kind === 'result'
-        ? thread.sessions.find((item) => item.name === payload.session)?.started_by
-        : null;
     if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
     // The card, queue and durable delivery id commit together. Delivery happens afterwards:
     // a dead target must not turn a valid card into a rejected one.
