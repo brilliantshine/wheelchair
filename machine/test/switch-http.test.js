@@ -541,3 +541,94 @@ test('protected switch rejects non-Codex and non-lead sessions and preserves pos
     assert.equal(disk[f.session.name].switches['err-1'].phase, 'respawning');
   } finally { await f.close(); }
 });
+
+test('ordinary switch retains previous_pane snapshot, forwards stamped source hooks during switching and after completion without clearing current turn', async t => {
+  const f = await setup('codex', 'lead');
+  const codexAdapter = require('../../connectors/codex/machine');
+  const origOnTurnEnded = codexAdapter.onTurnEnded;
+  const seenSessions = [];
+  let releaseCopy;
+  const copyBarrier = new Promise(resolve => { releaseCopy = resolve; });
+  const origCopy = f.env.instance.copyTranscript.bind(f.env.instance);
+
+  t.after(async () => {
+    codexAdapter.onTurnEnded = origOnTurnEnded;
+    releaseCopy?.();
+    await f.close();
+  });
+
+  codexAdapter.onTurnEnded = async (s, ev) => {
+    seenSessions.push({ account: s.account, source_transcript: s.source_transcript, usage_offset: s.usage_offset, generation: s.pane_generation });
+    s.usage_offset = (s.usage_offset || 0) + 100;
+    return {
+      model_evidence: { model: 'gpt-reserve', effort: 'low', source_effort: 'high' },
+      reading: { at: '2026-12-06T00:00:00.000Z', five_hour: { used: 100, resets_at: '2026-12-06T05:00:00.000Z' }, week: null, quota_bucket: 'ordinary', ordinary_allowed: false },
+    };
+  };
+
+  f.session.turn_active = false;
+  f.session.model = 'gpt-5.4';
+  f.session.effort = 'high';
+  f.session.usage_offset = 50;
+  f.session.turn_end_seq = 2;
+  const destLastReading = { account: 'other', five_hour: { used: 5, resets_at: '2026-12-06T05:00:00.000Z' } };
+
+  // Hold copyTranscript so status stays 'switching' while we send a stamped source hook and an unstamped hook
+  f.env.instance.copyTranscript = async (...args) => { await copyBarrier; return origCopy(...args); };
+
+  const swRes = await postSwitch(f, { ...f.input, switch_id: 'ord-src', model: 'gpt-5.4' });
+  assert.equal(swRes.status, 202);
+  assert.equal(f.session.status, 'switching');
+
+  // Unstamped hook while switching is still ignored
+  assert.deepEqual(await f.env.instance.hook(f.session.name, { type: 'limit-hit' }), { ignored: true });
+
+  // Stamped turn-ended hook from source pane while switching is forwarded using source_pane!
+  const duringSwitch = await f.env.instance.hook(f.session.name, { type: 'turn-ended', origin: { account: 'default-gpt', generation: 1 } });
+  assert.equal(duringSwitch.ok, true);
+  assert.equal(seenSessions.length, 1);
+  assert.equal(seenSessions[0].account, 'default-gpt');
+  assert.equal(seenSessions[0].source_transcript, f.source);
+  assert.equal(seenSessions[0].usage_offset, 50);
+  const duringEv = events(f).find(e => e.type === 'turn-ended' && e.pane_generation === 1);
+  assert.ok(duringEv);
+  assert.equal(duringEv.model_evidence.account, 'default-gpt');
+  assert.equal(duringEv.model_evidence.generation, 1);
+  assert.equal(duringEv.reading.account, 'default-gpt');
+  assert.equal(f.session.turn_end_seq, 2);
+
+  // Release switch to complete and become ready at generation 2
+  releaseCopy();
+  await waitFor(() => f.session.active_switch === 'ord-src');
+  await f.env.instance.checkReady(f.session);
+  assert.equal(f.session.pane_generation, 2);
+  assert.ok(f.session.pane_baseline > 0);
+  assert.equal(f.session.previous_pane.account, 'default-gpt');
+  assert.equal(f.session.previous_pane.generation, 1);
+  assert.equal(f.session.previous_pane.usage_offset, 150);
+
+  // Simulate an active turn & distinct usage cursor/reading on the new destination pane
+  f.session.turn_active = true;
+  f.session.usage_offset = 10;
+  f.session.last_reading = destLastReading;
+
+  // Stamped delayed hook from generation 1 after switch completed uses previous_pane without touching current turn or destination cursor/reading
+  const afterSwitch = await f.env.instance.hook(f.session.name, { type: 'turn-ended', origin: { account: 'default-gpt', generation: 1 } }, { spooled: true, spooledAt: f.session.pane_baseline - 1000 });
+  assert.equal(afterSwitch.ok, true);
+  assert.equal(seenSessions.length, 2);
+  assert.equal(seenSessions[1].account, 'default-gpt');
+  assert.equal(seenSessions[1].source_transcript, f.source);
+  assert.equal(seenSessions[1].usage_offset, 150);
+  assert.equal(afterSwitch.event.pane_generation, 1);
+  assert.equal(afterSwitch.event.model_evidence.account, 'default-gpt');
+  assert.equal(afterSwitch.event.model_evidence.generation, 1);
+  assert.equal(afterSwitch.event.reading.account, 'default-gpt');
+  assert.equal(f.session.turn_active, true);
+  assert.equal(f.session.usage_offset, 10);
+  assert.equal(f.session.turn_end_seq, 2);
+  assert.deepEqual(f.session.last_reading, destLastReading);
+
+  // Unstamped spooled old turn before pane_baseline cannot be attributed to replacement
+  const unstampedOld = await f.env.instance.hook(f.session.name, { type: 'turn-ended', transcript_path: f.session.source_transcript }, { spooled: true, spooledAt: f.session.pane_baseline - 1000 });
+  assert.equal(unstampedOld.event.model_evidence, undefined);
+});

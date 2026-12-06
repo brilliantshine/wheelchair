@@ -150,8 +150,22 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort']) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline']) delete copy[key];
   return copy;
+}
+function paneSnapshot(record, cli, defaultAcct) {
+  return {
+    generation: record.pane_generation || 1,
+    account: record.account || defaultAcct,
+    account_dir: record.account_dir ?? null,
+    codex_thread_id: record.codex_thread_id || null,
+    source_transcript: record.source_transcript || null,
+    usage_offset: record.usage_offset || 0,
+    model: record.model ?? null,
+    effort: record.effort ?? null,
+    source_effort: record.source_effort ?? null,
+    cli,
+  };
 }
 function isProtectedSubmit(session, adapter) {
   return session?.role === 'lead' && typeof adapter?.submissionBoundary === 'function';
@@ -1034,7 +1048,7 @@ class MachineService {
   }
   async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt) {
     const worktree = created.worktree;
-    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1,
+    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_baseline: Date.now(),
       worktree, created_worktree: createdWorktree, attempt_id: input.attempt_id || null, started_by: input.started_by || null,
       branch: input.assistant === true || input.project_lead === true ? null : created.branch || input.branch || null, default_branch: input.assistant === true || input.project_lead === true ? null : created.defaultBranch || input.default_branch || input.defaultBranch || null,
       ...(created.repos ? { repos: created.repos, primary_worktree: created.primary_worktree, multi_repo: input.multi_repo } : {}),
@@ -1144,6 +1158,7 @@ class MachineService {
       state: 'running',
       model: resolvedModel,
       effort: resolvedEffort,
+      ...(session.role === 'lead' && typeof adapter?.onTurnEnded === 'function' ? { source_pane: paneSnapshot(session, session.cli, defaultAccount(session.cli)) } : {}),
       ...(isProtected ? {
         protected: true,
         from: input.from,
@@ -1210,6 +1225,8 @@ class MachineService {
           session.relaunched_at = sw.relaunched_at || new Date().toISOString();
           session.active_switch = id;
           session.pane_generation = sw.target_generation || ((sw.source_generation || 1) + 1);
+          session.pane_baseline = Date.now();
+          if (sw.source_pane) session.previous_pane = sw.source_pane;
           session.model = sw.model ?? session.model ?? null;
           session.effort = sw.effort !== undefined ? sw.effort : (session.effort ?? null);
           delete session.protected_submit;
@@ -1297,6 +1314,10 @@ class MachineService {
       if (!result.ok) throw new Error(result.stderr.trim() || 'tmux respawn failed');
       respawned = true;
       session.pane_generation = sw.target_generation || ((snapshot.pane_generation || 1) + 1);
+      session.pane_baseline = Date.now();
+      if (session.role === 'lead' && typeof adapter?.onTurnEnded === 'function') {
+        session.previous_pane = sw.source_pane || paneSnapshot(snapshot, session.cli, defaultAccount(session.cli));
+      }
       delete session.protected_submit;
       delete session.protected_submits;
       session.status = 'starting'; session.relaunched_at = sw.relaunched_at || new Date().toISOString(); session.active_switch = id;
@@ -2427,7 +2448,53 @@ class MachineService {
         });
       } catch { /* diagnostics must never disrupt hook handling */ }
     }
-    if (current.status === 'switching') return { ignored: true };
+    const forwardSourcePaneTurn = async (sourcePane) => {
+      const sourceView = {
+        name: current.name,
+        role: current.role,
+        cli: current.cli,
+        thread_id: current.thread_id,
+        account: sourcePane.account,
+        account_dir: sourcePane.account_dir,
+        codex_thread_id: sourcePane.codex_thread_id,
+        source_transcript: sourcePane.source_transcript,
+        usage_offset: sourcePane.usage_offset || 0,
+        model: sourcePane.model,
+        effort: sourcePane.effort,
+        pane_generation: sourcePane.generation,
+      };
+      const result = await adapter.onTurnEnded(sourceView, event);
+      if (result.ignored) return { ignored: true };
+      sourcePane.usage_offset = sourceView.usage_offset || 0;
+      let ev = { ...event };
+      if (result.model_evidence) {
+        ev = { ...ev, model_evidence: { ...result.model_evidence, account: sourcePane.account, generation: sourcePane.generation } };
+      }
+      if (result.reading) {
+        const { reached, ...reading } = result.reading;
+        reading.account = sourcePane.account;
+        if (reached) reading.limited_until = limitedUntil(reading);
+        ev = { ...ev, reading };
+      }
+      const { session: _s, thread_id: _t, delivery_id: _d, hook_timing: _h, origin: _o, ...rest } = ev;
+      const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, pane_generation: sourcePane.generation, ...(hookTiming ? { hook_timing: hookTiming } : {}) };
+      await this.persistSessions();
+      if (spooled) return { ok: true, event: forwarded };
+      await this.emitEvent(forwarded);
+      return { ok: true };
+    };
+    if (current.status === 'switching') {
+      if (current.role === 'lead' && typeof adapter?.onTurnEnded === 'function' && event.type === 'turn-ended' && stampedOrigin) {
+        const runningSw = Object.values(current.switches || {}).find(sw => sw?.state === 'running');
+        if (runningSw?.source_pane && stampedOrigin.account === runningSw.source_pane.account && stampedOrigin.generation === runningSw.source_pane.generation) {
+          return forwardSourcePaneTurn(runningSw.source_pane);
+        }
+      }
+      return { ignored: true };
+    }
+    if (current.role === 'lead' && typeof adapter?.onTurnEnded === 'function' && event.type === 'turn-ended' && stampedOrigin && current.previous_pane && stampedOrigin.account === current.previous_pane.account && stampedOrigin.generation === current.previous_pane.generation) {
+      return forwardSourcePaneTurn(current.previous_pane);
+    }
     if (event.type === 'internal_agent') {
       const payload = adapter.internalAgentHook?.(event.payload);
       if (!payload) return { ignored: true };
@@ -2473,7 +2540,7 @@ class MachineService {
         const root = adapter.usual ? path.resolve(current.account_dir || adapter.usual()) : (current.account_dir ? path.resolve(current.account_dir) : '');
         const transcript = event.transcript_path || current.source_transcript;
         const matchingRollout = !!(root && transcript && !path.relative(root, path.resolve(transcript)).startsWith('..'));
-        const paneStartMs = Date.parse(current.relaunched_at || current.created_at || '');
+        const paneStartMs = Number.isFinite(current.pane_baseline) ? current.pane_baseline : Date.parse(current.relaunched_at || current.created_at || '');
         const eventMs = sanitizeIsoTimestamp(event.hook_timing?.bridge_started_at) ? Date.parse(event.hook_timing.bridge_started_at) : (Number.isFinite(spooledAt) ? spooledAt : NaN);
         const gen = current.pane_generation || 1;
         if (matchingRollout && ((gen === 1 && !current.relaunched_at) || (Number.isFinite(paneStartMs) && Number.isFinite(eventMs) && eventMs >= paneStartMs))) {
