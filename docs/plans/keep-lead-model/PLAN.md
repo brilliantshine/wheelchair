@@ -165,11 +165,18 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Codex rollout evidence, quota parsing, and resume precedence | connectors/codex, connectors/README.md, machine/test/codex-lead-recovery.test.js | standard gemini-4-hydrogen | wc-8bab39972da9-worker | service, switch | done |
-| T2 | tricky: Machine submission boundaries and durable protected respawn | machine | standard gemini-4-hydrogen | wc-8bab39972da9-worker-2 | service, switch, switch-http, name-guard, assistant, project-lead | in_progress |
+| T2 | tricky: Machine submission boundaries and durable protected respawn | machine | standard gemini-4-hydrogen | wc-8bab39972da9-worker-2 | service, switch, switch-http, name-guard, assistant, project-lead | done |
 | T3 | tricky: Hub hold, queue reconciliation and switch replay | viewer/app/sessions.js, viewer/app/lead-recovery.js, viewer/AGENTS.md, viewer/app/API.md, viewer/test/app-switch.test.js | standard gemini-4-hydrogen | wc-8bab39972da9-worker-3 | app-switch, assistant, project-lead | done |
 | T4 | Ordinary quota storage, probe, placement, and user guide | viewer/app/usage.js, viewer/app/usage-poll.js, viewer/app/balancer.js, viewer/test/app-usage.test.js, docs/guide | GPT gpt-6.2-sol | sub-lead | app-usage | done |
 
 ## Log
+
+- 2026-12-06 — T2 accepted (band: self). Validated service, switch, switch HTTP, name guard, assistant and project-lead coverage against the connector and hub changes. The integrated Check Once Built fixture kept one respawn and one continuation under the same switch ID.
+- 2026-12-06 — Choice: T2, respawn recovery. Persist the pre-respawn pane PID and source snapshot before launch. After restart, only a different, proven PID recovers the launched operation. An unavailable PID leaves the operation pending.
+- 2026-12-06 — Choice: T2, evidence origin. Track the rollout byte offset and pane start time independently. Keep a snapshot of the preceding pane so delayed evidence reads that account’s rollout and cursor.
+- 2026-12-06 — Choice: T2, submission lookup. An unproven intent is pending. Acknowledged or consumed input becomes running, done or aborted. Persist per-ID boundaries so overlapping Send Now input can settle independently.
+- 2026-12-06 — Choice: integration, legacy effort and connector routing. Recover a missing assignment from the saved Codex launch arguments. Define the fallback model pattern in the connector manifest so shared code dispatches through connector data.
+
 
 - 2026-12-06 — T3 accepted (band: self). Switch, assistant and project-lead tests passed 161 checks. The switch and usage suites passed 70 after adding a regression fixture for a stale completion and ready callback on a replacement pane.
 - 2026-12-06 — Choice: T3, recovery retry. Look up each persisted switch before replay, retain an eligible unaccepted request ID, and update account history on readiness. Use a one-hour fallback wait with early retry on fresh affirmative ordinary evidence.
