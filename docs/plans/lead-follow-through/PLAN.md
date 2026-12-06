@@ -66,6 +66,7 @@ Empty.
 | F18 | Continue reviewing the simplified plan with the agreed scope. | Collin chose Keep going after the review pause. | user |
 | F19 | Let an inconclusive, exhausted ordinary chat remain diagnostic history for export. | A missing receipt should not permanently block export when no actionable step or wait is recorded. | review-round-10 |
 | F20 | Persist verification evidence before pushing and keep decisions and dependency delivery bound across restart. | A successful push, pending submit, or late child result must stay actionable under the correct workflow. | review-round-10 |
+| F21 | Treat saved input, dependency outcomes and remote ancestry as authoritative through restart and export. | Keep a completed idea historical and distinguish pending delivery from active turns. | review-round-11 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -173,12 +174,18 @@ browser-local actions and technical retries as new inputs. A passive context can
    session. Transfer only confirmed undispatched queue entries. For accepted unfinished work,
    rebind that same record to the acknowledged trusted restart context. If resolved later,
    deliver a trusted continuation with the same receipt to the already-running replacement.
-   Unknown delivery stays in the original outbox. Completed inputs appear only as history.
+   Unknown delivery stays in the original outbox. Update the restart role so tracked first-input
+   state is authoritative. Omitting an actionable replay for completed work also means that any
+   saved idea or follow-up summary appears only as history. Keep the existing saved-idea restart
+   behavior only for legacy threads with no tracked first-input state.
    For each retained linked dependency, persist the new current lead as the recipient of future
    results, asks, failure, death and quiet escalation, regardless of the child's role. Move
    queued matching notices once using original event identities. Keep original starter and
    launch identity for audit and replay. When the existing restart rules replace a dependency,
    release the ended wait or rebind it to the new attempt, according to the exact work still due.
+   If a linked dependency reaches starter quiet escalation while the lead is offline, persist the
+   exact notice even when the system already shows a needs card. Deliver it once after replacement
+   if that dependency still owes a result. Supersede it on matching result or terminal outcome.
 5. An account switch or limit-clear continuation binds existing pending or active records and their
    exact in-flight submit IDs before dispatch, including saved privacy and budgets. A limit event
    closes no obligation and arms no recovery. Once the original input is confirmed, either delivery
@@ -338,13 +345,17 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   push even if its response was lost or the setting changed. If the push did not land, retain
   its pending evidence and follow the existing repair and push rules. Derive remaining Done and
   Check requirements from the governing cycle, including multi-repo rules and exact-head Skip.
-  Apply the existing loss-of-match behavior if readiness advances the head.
+  A descendant remote PR head establishes that the repair landed when ancestry is confirmed for
+  the relevant commits. Resume the existing open-head or merged-head change path where it
+  authorizes the next step. The saved repair cycle still governs unless another repair produces
+  the new pushed head. A Check, post-verification Skip or proof that requires an exact head cannot
+  carry to the descendant. If the branch diverged or cannot be verified, use the existing
+  reconcile-or-ask path without falling back to the current verification setting.
 - **Post-verification.** A running card suspends only while its exact-head bound verifier or saved
   launch is pending. Start the missing verifier on the existing card, reuse a valid active one,
   and retain its exact result through Finished, Done, and Check, including broken steps. Transfer
-  its actionable notices to the current lead. If it goes quiet while no lead is live, save the
-  exact starter escalation even if the existing system Needs is shown. Deliver it once unless a
-  newer result or terminal event supersedes it. Resume a missing result resolution, prescribed
+  its actionable notices to the current lead under the same dependency rules as other roles.
+  Resume a missing result resolution, prescribed
   retry, exact-head Skip or check without discarding known findings. Keep the existing fallback
   for legacy cycles with no evidence.
 - **Restart and export.** Update the role so a matching multi-repo Done can satisfy readiness while
@@ -355,9 +366,17 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   quiet grace. Enforce the check in eligibility and immediately before freezing under the thread
   lock. Include unresolved dispatch claims, including outbox entries whose late acceptance
   could still activate work. Reconcile before export or let an explicit user withdrawal of
-  the exact pending input retire its right to activate work. Preserve uncertainty and the original
-  text as history, and treat any late acknowledgement for a withdrawn input as audit evidence
-  only. Never infer withdrawal from an export attempt or replay the input.
+  the exact pending input retire its right to activate work. Surface a **Withdraw follow-through**
+  action on the detached ordinary user entry in existing queued-message status. It is keyed to
+  that entry and explicitly preserves its original text and uncertain delivery history. It
+  neither takes back a paste nor cancels any work already running. Do not expose it for a saved
+  workflow decision or an app or agent message.
+  Withdrawal stops new follow-through for that receipt while retaining the machine claim and
+  late event reconciliation. Before freezing the source, fence the original submit at the
+  machine against further dispatch. If the submit reached the lead, wait for its normal accepted
+  turn end even if acknowledgement arrived late. Keep export blocked when a possible running turn
+  cannot be ruled out or confirmed ended. Never infer withdrawal from an export attempt
+  or replay the input.
   After ordinary chat has no recovery, queue entry, or active dependency left, its missing
   completion receipt alone does not block export. Treat it as diagnostic history and carry its
   original user text as usual, without implying delivery of an answer or reissuing the request.
@@ -447,6 +466,9 @@ recorded actionable work and the existing pending checks still block export.
 Test export with a detached uncertain submit and later acceptance or explicit withdrawal,
 repair push success with a lost response and changed verification setting, and a mapper
 reporting only after lead replacement or being replaced under its existing restart rule.
+Cover the detached-input withdrawal action, export while a withdrawn submit is still in flight,
+a remotely advanced head containing a recorded repair, quiet escalation for a retained non-verifier
+while the lead is offline, and restart after a tracked saved idea already settled.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -674,6 +696,17 @@ Intent review reported no findings.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | major | The user has no way to withdraw an exact detached outbox input. | upheld | Add withdrawal on the detached ordinary entry and preserve the original text and uncertainty. |
+| Mechanics | major | Withdrawal can let export freeze a source while the submitted turn is still running. | upheld | Fence the original dispatch and require the existing end boundary if accepted. |
+| Mechanics | major | A landed repair can become an ancestor of a newer PR head before restart. | upheld | Recognize ancestry and run existing head-change rules without reusing exact-head evidence. |
+| Mechanics | major | A retained non-verifier can go quiet before replacement exists. | upheld | Persist and replay exact starter escalation for every linked dependency. |
+| Mechanics | major | Legacy restart instructions can replay a completed tracked saved idea. | upheld | Make tracked first-input state authoritative and retain the legacy rule only for untracked history. |
+
+### Round 12 — 2026-12-05
+
+**Changed since Round 11:** Add exact withdrawal and a dispatch fence before export. Recognize
+landed repair ancestry without carrying stale exact-head evidence. Preserve quiet escalation
+across lead replacement and make tracked first-input state authoritative.
 
 ## Prior Work
 
