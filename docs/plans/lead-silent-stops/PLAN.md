@@ -464,7 +464,7 @@ Empty. W1 settled in D6.
 
 ### Round 23 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
 
 **Changed since Round 22:** Join the exact provider completion to the bridge, tag each outbound relay attempt, time hub lock entry independently, and bound asynchronous service log emission. Review the passive diagnostic scope.
 
