@@ -138,7 +138,7 @@ node test-support/check-browser-cleanup.js
 
 ### Round 5 — 2026-12-06
 
-**Lanes:** pending.
+**Lanes:** intent gemini / gemini-4-neon, mechanics gpt / gpt-6.2-sol, cross-family yes.
 
 **Changed since Round 4:** Use one watchdog per suite, preserve the full-run lock through detached cleanup, and exercise verifier pane stop and portable stale-group recovery.
 
