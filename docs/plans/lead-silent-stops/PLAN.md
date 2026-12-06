@@ -502,6 +502,16 @@ Empty. W1 settled in D6.
 | Mechanics | minor | A native provider ID could interfere with an existing lifecycle field. | upheld | Keep provider IDs within diagnostic-only hook_timing metadata. |
 | Mechanics | minor | The transcript-read wording appears to prohibit existing hook behavior. | upheld | Limit it to added diagnostics and document existing processing in the measured interval. |
 | Mechanics | minor | A stalled bridge logger was not explicitly tested. | upheld | Require normal post or spool completion while the logger fixture stays blocked. |
+| Intent | | No findings. | | |
+
+### Round 26 — 2026-12-05
+
+**Lanes:** to be recorded from the start receipts.
+
+**Changed since Round 25:** Distinguish first contact from match-to-delivery receipt, preserve lifecycle fields, document the existing processing interval, and explicitly test a blocked bridge logger. Review stays within three timestamps.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
