@@ -115,7 +115,14 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
       service.acceptedSubmits ||= new Map();
       const saved = service.acceptedSubmits.get(name)?.get(input.submit_id);
       if (saved) {
-        return { duplicate: { ok: true, duplicate: true, ...(saved.generation ? { generation: saved.generation } : {}) } };
+        return {
+          duplicate: {
+            ok: true,
+            duplicate: true,
+            ...(Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}),
+            ...(saved.generation ? { generation: saved.generation } : {}),
+          },
+        };
       }
 
       const key = await service.getManagedTurnKey();
@@ -193,7 +200,7 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
 
     if (prep.duplicate) return prep.duplicate;
     if (!prep.generation) {
-      return runSubmitLocked(name, input.text, { allowStarting: false, submitId: input.submit_id, midTurn: false });
+      return runSubmitLocked(name, input.text, { allowStarting: false, submitId: input.submit_id, midTurn: false, includeTurnEndSeq: true });
     }
 
     const generation = prep.generation;
@@ -203,6 +210,7 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
         allowStarting: false,
         submitId: input.submit_id,
         midTurn: false,
+        includeTurnEndSeq: true,
         managedGeneration: generation,
       });
     } catch (error) {
@@ -290,6 +298,9 @@ async function managedRecover(service, name, input, { adapters, defaultAccount, 
       if (reached) rest.limited_until = limitedUntil(rest);
       session.last_reading = rest;
       reading = rest;
+    }
+    if (Number.isInteger(result.usage_offset) && result.usage_offset > (session.usage_offset || 0)) {
+      session.usage_offset = result.usage_offset;
     }
     mt.prepared = {
       generation: input.generation,

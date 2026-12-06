@@ -635,3 +635,42 @@ test('(21) pre-submit guard survives temporary read obstacle and refuses without
     await e.close();
   }
 });
+
+test('(22) managed submit and duplicate include turn_end_seq, and preparation advances usage_offset', async () => {
+  const e = await setup();
+  try {
+    e.session.turn_end_seq = 4;
+    const sub1 = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'with usage', submit_id: 's22-1' });
+    assert.equal(sub1.status, 200);
+    assert.equal(sub1.body.turn_end_seq, 4);
+    assert.ok(sub1.body.generation);
+
+    const dup1 = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'with usage', submit_id: 's22-1' });
+    assert.equal(dup1.status, 200);
+    assert.equal(dup1.body.duplicate, true);
+    assert.equal(dup1.body.turn_end_seq, 4);
+    assert.equal(dup1.body.generation, sub1.body.generation);
+
+    fs.appendFileSync(e.transcript, rowStarted('t1') + rowUser('t1', 'with usage') + rowTokenCount(100, true) + rowComplete('t1'));
+    const rec1 = await e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: sub1.body.generation });
+    assert.equal(rec1.body.completion?.turn_end_seq, 5);
+    assert.ok(rec1.body.completion?.reading?.limited_until);
+    assert.equal(e.session.usage_offset, fs.statSync(e.transcript).size);
+
+    // Subsequent genuine hook for a newer turn without new token_count must NOT reuse the inferred reading
+    fs.appendFileSync(e.transcript, rowStarted('t2') + rowUser('t2', 'next') + rowComplete('t2'));
+    const h2 = await e.postAgent('/v1/agent/hooks', { type: 'turn-ended', 'thread-id': 'thread-1', 'turn-id': 't2', 'input-messages': ['next'] });
+    assert.equal(h2.status, 202);
+    assert.equal(e.events.at(-1).reading, undefined);
+
+    // Missing baseline managed submit also includes turn_end_seq and preserves it on duplicate
+    delete e.session.codex_thread_id;
+    const subUnbound = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'unbound', submit_id: 's22-2' });
+    assert.equal(subUnbound.status, 200);
+    assert.equal(subUnbound.body.turn_end_seq, 6);
+    assert.equal(Object.hasOwn(subUnbound.body, 'generation'), false);
+    const dupUnbound = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'unbound', submit_id: 's22-2' });
+    assert.equal(dupUnbound.body.duplicate, true);
+    assert.equal(dupUnbound.body.turn_end_seq, 6);
+  } finally { await e.close(); }
+});

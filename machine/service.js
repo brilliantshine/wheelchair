@@ -1765,7 +1765,7 @@ class MachineService {
   async managedRecover(name, input) {
     return managedRecover(this, name, input, { adapters, defaultAccount, limitedUntil });
   }
-  async runSubmit(name, text, { allowStarting, submitId, midTurn = false, managedGeneration = null }) {
+  async runSubmit(name, text, { allowStarting, submitId, midTurn = false, includeTurnEndSeq = false, managedGeneration = null }) {
     this.submitting ||= new Set();
     this.idleSince ||= new Map();
     this.pendingPastes ||= new Map();
@@ -1779,12 +1779,13 @@ class MachineService {
     };
     assertLive();
     if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
+    const keepSeq = midTurn || includeTurnEndSeq;
     const saved = submitId && this.acceptedSubmits.get(name)?.get(submitId);
-    if (saved) return { ok: true, duplicate: true, ...(midTurn && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}), ...(saved.generation ? { generation: saved.generation } : {}) };
+    if (saved) return { ok: true, duplicate: true, ...(keepSeq && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}), ...(saved.generation ? { generation: saved.generation } : {}) };
     const recordAccepted = turnEndSeq => {
       if (!submitId) return;
       if (!this.acceptedSubmits.has(name)) this.acceptedSubmits.set(name, new Map());
-      const ids = this.acceptedSubmits.get(name); ids.set(submitId, { turnEndSeq: midTurn ? turnEndSeq : null, ...(managedGeneration ? { generation: managedGeneration } : {}) });
+      const ids = this.acceptedSubmits.get(name); ids.set(submitId, { turnEndSeq: keepSeq ? turnEndSeq : null, ...(managedGeneration ? { generation: managedGeneration } : {}) });
       if (ids.size > 20) ids.delete(ids.keys().next().value);
     };
     let attemptEndSeq = session.turn_end_seq || 0;
@@ -1810,7 +1811,7 @@ class MachineService {
         if (adapter?.retryStartupEnter) this.retryPiStartupEnter(session);
         recordAccepted(attemptEndSeq);
         if ((session.turn_end_seq || 0) === attemptEndSeq) { session.turn_active = true; await this.persistSessions(); }
-        return midTurn ? { ok: true, turn_end_seq: attemptEndSeq } : { ok: true };
+        return keepSeq ? { ok: true, turn_end_seq: attemptEndSeq } : { ok: true };
       }
       const baseline = adapter.submitBaseline(session, this.pane(name), { midTurn });
       if (!baseline.hasPendingText) this.pendingPastes.delete(name);
@@ -1836,7 +1837,7 @@ class MachineService {
           if ((session.turn_end_seq || 0) === attemptEndSeq) {
             session.turn_active = true; session.turn_transcript_offset = baseline.transcriptSize ?? 0; await this.persistSessions();
           }
-          return midTurn ? { ok: true, turn_end_seq: attemptEndSeq } : { ok: true };
+          return keepSeq ? { ok: true, turn_end_seq: attemptEndSeq } : { ok: true };
         }
         if (attempt < (this.submitMaxRetries ?? 2)) {
           if (verdict === 'pending-enter') { assertLive(); attemptEndSeq = session.turn_end_seq || 0; try { enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; } }

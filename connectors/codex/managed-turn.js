@@ -141,6 +141,7 @@ function processCodexRow(scan, row, textDigest, key, usageFrom) {
     scan.last_ended_turn_id = turnId;
     if (turnId === scan.matched_turn_id && scan.matched_start && scan.matched_user && !scan.matched_aborted && !scan.superseded) {
       scan.matched_end = true;
+      scan.matched_end_offset = scan.next_scan_offset ?? scan.scan_offset;
     }
     return;
   }
@@ -190,14 +191,16 @@ function advanceManagedScan(scan, textDigest, key, options = {}) {
       }
       const lineBuf = readExact(fd, lineLen - 1, scan.scan_offset);
       remaining -= (nl + 1);
-      scan.scan_offset += lineLen;
-      scan.scanned_in_line = 0;
       let row;
       try { row = JSON.parse(lineBuf.toString('utf8').replace(/\r$/, '')); } catch {
         scan.status = 'declined'; scan.reason = 'malformed_record';
         return { caughtUp: false };
       }
+      scan.next_scan_offset = scan.scan_offset + lineLen;
       processCodexRow(scan, row, textDigest, key, options.usageFrom);
+      delete scan.next_scan_offset;
+      scan.scan_offset += lineLen;
+      scan.scanned_in_line = 0;
       if (scan.status === 'declined' || scan.superseded || scan.matched_aborted) return { caughtUp: false };
     }
     return { caughtUp: scan.scan_offset === stat.size && (scan.scanned_in_line || 0) === 0, transientError: false };
@@ -247,7 +250,7 @@ function createManagedTurnHelpers({ usageFrom }) {
         return { outcome: 'pending', reason: 'no_match' };
       }
       if (!isCodexIdleReady(pane)) return { outcome: 'pending', reason: 'pane_not_idle' };
-      return { outcome: 'complete', turn_id: state.scan.matched_turn_id, reading: state.scan.matched_reading || null };
+      return { outcome: 'complete', turn_id: state.scan.matched_turn_id, reading: state.scan.matched_reading || null, usage_offset: state.scan.matched_end_offset ?? state.scan.scan_offset };
     },
     managedTurnPreSubmitCheck(session, pane, state, key, options = {}) {
       if (!state?.scan) return { status: 'superseded', reason: 'missing_scan' };
