@@ -714,6 +714,15 @@ Intent review reported no findings.
 | Mechanics | major | A partial small fix can retire consent before any existing restart path can recover it (`protocol/app/lead.md:203–223,918–936`). | upheld | Preserve the partial work and consent until a recoverable owner exists. |
 | Mechanics | minor | Targeted commands omit machine sudo recovery and stub editing (`CONTRIBUTING.md:79–82`). | upheld | Add the existing suites. |
 
+### Round 28 — 2026-12-06
+
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
+**Changed since Round 27:** Switch to Two-part. Review normal confirmed chat, explicit
+consent, Send now and verifiable ordinary restart. Move interrupted delivery, launch,
+external outcomes and export recovery to Deferred. Keep existing build, PR and account
+workflows at the release boundary.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
