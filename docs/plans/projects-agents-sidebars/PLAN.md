@@ -121,7 +121,7 @@ flowchart TD
 | T1 | Build shared Threads-style edge tabs and the Projects sidebar (tricky) | app.css, thread.css, thread.js, nav.js or a dedicated shared helper and its script tags, projects.html, projects.js, views.css Projects rules, app-ui.spec.js | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker | Targeted app-ui and app-threads browser specs | done |
 | T2 | Preserve package item selection and narrow tree navigation (tricky) | agents.js package selection and polling | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-2 | Existing app-packages and app-views browser specs | done |
 | T3 | Build Agents tabs, layout and terminal interactions (tricky) | agents.html, agents.js, views.css, shared nav.js cleanup, app-views.spec.js, app-packages.spec.js, firefox-specs.js | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-3 | Targeted Agents and packages browser specs | in_progress |
-| T4 | Update guide and remap affected source references (tricky) | docs/guide/ | Standard | — | Source anchor and diff audit | pending |
+| T4 | Update guide and remap affected source references (tricky) | docs/guide/ | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-4 | Source anchor and diff audit | in_progress |
 
 ## Log
 
@@ -136,3 +136,4 @@ flowchart TD
 - 2026-12-05 — Choice: T2, Agents identity: match package items by item ID, falling back to member ID or title when the payload lacks an item ID.
 - 2026-12-05 — Choice: T2, Agents URL history: replace the stale selection parameters in place and clear package selection during browser history navigation.
 - 2026-12-05 — Choice: T2, Agents narrow layout: update package details in place and keep the tree and its Leads action reachable alongside them.
+- 2026-12-05 — T4 drafts in parallel with T3. Its source remap waits for the integrated Agents code.
