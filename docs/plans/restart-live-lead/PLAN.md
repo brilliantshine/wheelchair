@@ -721,8 +721,8 @@ flowchart TD
 | R10 | tricky — Keep an unanswered exact stop pending after nonconfirmation | same isolated checkout and owner as R8 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-18 | restart queue, hub and lifecycle | done |
 | R11 | tricky — Restore the multi-repo project-lead startup fixture | viewer/test/multi-repo-projects.test.js | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-19 | multi-repo project tests | done |
 | R12 | tricky — Preserve replacement failure cards through late outgoing callbacks | viewer/app/sessions.js and restart queue tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-21 | restart queue and hub | in_progress |
-| R13 | tricky — Keep a nonconfirming launch inspection pending | viewer/app/live-restart.js and lifecycle tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-20 | live restart, project removal and handoff | in_progress |
-| R14 | tricky — Recheck the selected provider’s effective permission | same isolated checkout and owner as R13 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-20 | live restart, project removal and handoff | in_progress |
+| R13 | tricky — Keep a nonconfirming launch inspection pending | viewer/app/live-restart.js and lifecycle tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-20 | live restart, project removal and handoff | done |
+| R14 | tricky — Recheck the selected provider’s effective permission | same isolated checkout and owner as R13 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-20 | live restart, project removal and handoff | done |
 
 ## Log
 
@@ -770,3 +770,6 @@ flowchart TD
 - 2026-12-06 — Verification 3 passed all prescribed suites and prior remediation checks. The picker caught a normal multi-repo startup fixture failure, and targeted callbacks and hub probes identified three lifecycle gaps. See REMEDIATION-3.md.
 - 2026-12-06 — Choice: R11, multi-repo project test: Initialize the real MachineService in isolated temp state and stub only project-folder discovery and launch effects.
 - 2026-12-06 — R11 accepted (band: self): Multi-repo project tests passed 44/44 on rerun. The start and restart assertions are intact, including the two-repository checkout and default-branch assertions.
+- 2026-12-06 — Choice: R13, viewer/app/live-restart.js: Treat the lifecycle endpoint’s explicit inspect identity conflict as a mismatch and keep nonconfirming observation failures pending.
+- 2026-12-06 — Choice: R14, viewer/app/live-restart.js: Capture permission evidence in the existing two-field format from the prepared request, and compare the selected connector’s applicable permission mode in adoption and maintenance.
+- 2026-12-06 — R13–R14 accepted (band: self): Lifecycle, removal and handoff rerun passed 56/56. Independent HTTP reproductions recovered the same exact replacement after lost launch reply and inspect authentication failure, and adopted a Codex replacement after the unrelated Claude setting changed.
