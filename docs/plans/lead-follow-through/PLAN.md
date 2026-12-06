@@ -86,6 +86,7 @@ Empty.
 | F38 | Record the intended destination before sending work across a workflow or service boundary. | Existing continuations can still run, and an interrupted handoff cannot repeat or release the wrong work. | review-round-26 |
 | F39 | Require proof that the existing workflow can resume before transferring consent, and reconcile pending boundary actions by identity. | Partial edits, limit continuations and cancellation decisions need to survive a lost response or restart. | review-round-27 |
 | F40 | Switch to Two-part and review confirmed chat and consent decisions in the first release. | Collin wants everyday silent stops and ordinary restarts handled first, with service interruption and uncertain delivery hardening saved for later. | user |
+| F41 | Require positive delivery evidence, honor queued corrections on restart, and preserve consent and visibility across ordinary input paths. | Normal delivery and concurrency must not lose user decisions or expose private output. | review-round-28 |
 
 F40 sets the current first-release boundary. Earlier decisions record the full design for the
 follow-ups where their scope was moved.
@@ -121,18 +122,22 @@ required. Use the existing workflow for the authorized action.
 
 Reserve a stable ID in the existing queue entry before submitting eligible input. Save one
 thread-owned record with its request or card, accepted session and turn association, linked
-waits, disposition, and budget. Activate it only when the existing submit acknowledgement or trusted, attributed
-transcript evidence establishes that the specific input reached the lead. An unresolved
-submit, a failed attempt, a shared turn number, and an inferred delivery do not activate
-follow-through. Keep existing input and delivery history while the claim is unclear.
-This release does not add a machine-side submit protocol or retry uncertain paste attempts.
+waits, disposition, and budget. Activate it only on positive connector evidence tied to that
+submission or positively attributed transcript evidence. Carry the connector evidence on
+the existing submit response. Preserve its delivery behavior when verification is inconclusive.
+A bare success response, changed end sequence, or shared turn number cannot activate
+follow-through. Preserve the input and delivery history while evidence is unclear.
+This release does not retry an uncertain paste.
 
 Deliver the consent policy and the record ID through a trusted hidden trailer so leads that
 were already open can use it. Never treat user-authored marker text as an internal instruction.
 Track normal chat and explicit consent cards linked to the exact chat request by the producer.
-Save a pressed choice with its card ID and input identity. A typed answer names the pending
-card and its confirmed chat receipt when resolved. The recorded choice is immutable once
-accepted. Workflow decisions such as Start building, push or drop, and post-verification
+Save a pressed choice or card-box answer with the card ID and notification identity together.
+After confirmed delivery, classify the saved card-box text as consent only when it clearly
+accepts the specified action. A question receives an answer and a fresh card if needed.
+The card-box route already closes the card. A response typed in regular chat instead resolves
+the open card using its ID and the confirmed chat receipt. Accept one outcome per card.
+Workflow decisions such as Start building, push or drop, and post-verification
 Skip remain with their existing handlers. Passive input and notices create no record.
 A saved idea or stub follows the existing start path. If its first message is confirmed and
 eligible, track it once using its saved identity.
@@ -146,9 +151,11 @@ replacing a linked card releases or updates that wait without authorizing any ne
 Permission, command, sudo and account holds use their established delivery checks. No wait
 on one request suspends unrelated eligible work unless an existing session-wide hold applies.
 
-For a chat-approved plan, fix or follow-up, record the intended target before the first effect.
-An accepted workflow card, existing plan, matching PR or saved follow-up can supply durable
-evidence of the receiving workflow. Preserve a partial edit, commit or uncertain creation
+For a chat-approved plan, fix or follow-up, record the intended target and starting state
+before the first effect. Confirm workflow entry from evidence linked to this decision and
+relative to that state, such as its accepted mode question, newly saved plan or follow-up,
+or a PR with the changes made under this decision. A pre-existing open PR or Done is only
+starting evidence. Preserve a partial edit, commit or uncertain creation
 without treating it as proof of completion or repeating it. If the next action cannot be
 verified read-only, use the existing decision card to explain the evidence and ask. This
 release recovers the original consent; it does not run automatic build or PR handoffs.
@@ -166,14 +173,17 @@ stop or verified completed workflow step suppresses recovery.
 
 For Send now, keep separate records for positively identified inputs. Apply a reply, wait or
 decision only to the exact input that has evidence for it. Shared generation and recency do
-not settle an input or authorize retrying it. If a shared turn makes the next action or output
-attribution unclear, retain the input and wait for confirmed evidence. Follow-through may
-still run for another independently established request.
+not settle an input or authorize retrying it. When a confirmed request from a shared turn
+still has a clear read-only next step, its one recovery attempt can use a separate,
+attributable turn to inspect prior work and complete what's due. If a possible side effect
+cannot be ruled out, retain the request for reconciliation without repeating it.
 
 In an ordinary lead restart, give the replacement the exact confirmed unfinished records,
-their dispositions, and remaining budgets in trusted restart context. Confirm prior delivery
-and any action evidence before resuming. Already answered or settled records appear only as
-history. Undispatched input, uncertain submits or unknown external effects follow existing
+their dispositions, and remaining budgets in trusted restart context. When user input
+is queued at restart, the context is informational. The replacement must receive and handle
+that input before scheduling or acting on a recovery; a stop or correction applies first.
+Confirm prior delivery and any action evidence before resuming. Already answered or settled
+records appear only as history. Undispatched input, uncertain submits or unknown external effects follow existing
 delivery and user decision paths. Recheck the current owner before delivery so a stale lead
 cannot post dispositions or spend a new attempt. A limit or failure is not a normal accepted
 end. Let existing switch and refill continuations carry on the interrupted turn without
@@ -186,12 +196,15 @@ as busy while follow-through can still act, including its quiet grace.
 
 Keep original chat and card text in history. Hide internal prompts, bindings, disposition
 tool steps and records from public thread, chat and export projections. Preserve the current
-visibility of private child, peer and account messages. Attributes used to settle confirmed
-work must come from trusted evidence. A shared turn cannot make private output public; when
-attribution is unclear, preserve privacy until the output can be attributed. Use the existing
+visibility of private child, peer and account messages. Where the existing switch or refill
+producer creates a normal continuation, bind its visibility to the trusted interrupted input
+before submitting it. Carry private visibility through the output and tool steps. If the source
+is ambiguous, keep the output private until it can be attributed. Attributes used to settle
+confirmed work must come from trusted evidence. A shared turn cannot make private output public.
+Use the existing
 connector transcript readers and verify that the trailer, continuation and disposition do not
 appear in public chat, including after restart. Update the lead role, card contract and
-thread guide for the first-release behavior.
+thread guide and its index for the first-release behavior.
 
 ### Targeted validation
 
@@ -202,10 +215,15 @@ restart. Check a real wait while another request can proceed, overlapping Send n
 a stale lead and ordinary restart after confirmed delivery, uncertain input staying out of
 automatic recovery, private or ambiguous output, and account-limit continuation without a
 second automated attempt.
+Test inconclusive submit success, typed consent from the card box and chat, a queued stop
+before actionable restart context, and a prior Done on a PR that has yet to receive the
+authorized edit. Cover a separately attributable read-only reconciliation after Send now
+and private output on both normal limit continuation paths.
 
 - Chat, consent, restart, and queue: `node --test viewer/test/app-quiet.test.js viewer/test/app-hub.test.js viewer/test/app-handoff-restart.test.js`.
 - Public transcript and role contract: `node --test viewer/test/app-chat.test.js viewer/test/protocol-rules.test.js`. Check the lead prompt rendered by the machine.
 - Existing limit continuation and export guard: `node --test viewer/test/app-switch.test.js viewer/test/app-handoff.test.js`.
+- Machine submit evidence and app boundary: `node --test machine/test/service.test.js machine/test/name-guard.test.js`.
 - Send now and Take back controls: `npm --prefix viewer run test:browser -- app-send-now.spec.js app-take-back.spec.js`.
 - Add any dedicated fixtures to the corresponding targeted command and confirm the test picker covers them. Use isolated test state.
 
@@ -722,6 +740,18 @@ Intent review reported no findings.
 consent, Send now and verifiable ordinary restart. Move interrupted delivery, launch,
 external outcomes and export recovery to Deferred. Keep existing build, PR and account
 workflows at the release boundary.
+
+Intent review reported no findings.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| Mechanics | major | An inconclusive connector check can return submit success (`machine/service.js:1758–1771`). | upheld | Require positive evidence for the exact eligible input. |
+| Mechanics | major | The card box closes before regular chat resolve can apply (`viewer/app/threads.js:791–799,820–837`). | upheld | Bind and classify the saved card-box answer independently. |
+| Mechanics | major | Actionable restart context can run before a queued correction (`viewer/app/threads.js:363–386`). | upheld | Handle queued user input first. |
+| Mechanics | major | A pre-existing PR can look like entry into a new fix (`protocol/app/lead.md:602–614,918–929`). | upheld | Judge entry relative to the saved starting state. |
+| Mechanics | major | A shared turn can leave read-only follow-through without an attribution path (`connectors/codex/hub.js:48–56`). | upheld | Use a separate attributable attempt for a clear read-only next step. |
+| Mechanics | major | A normal limit continuation can reveal private output (`connectors/hub-common.js:103–106,139–143`). | upheld | Preserve interrupted-input visibility through the continuation. |
+| Mechanics | minor | The guide index and selected machine check are missing (`CONTRIBUTING.md:43,79–82`, `test-support/test-map.json:143–148`). | upheld | Restore the guide index and machine name-guard check. |
 
 ## Prior Work
 
