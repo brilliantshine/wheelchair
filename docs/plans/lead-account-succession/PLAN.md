@@ -241,6 +241,8 @@ Show the succession links in order with the current lead on the right and earlie
 
 ### Round 10 — 2026-12-05
 
+**Lanes:** Intent gemini / gemini-4-neon. Mechanics gpt / gpt-6.2-sol. Cross-family yes.
+
 **Changed since Round 9:** Recheck admission before dispatching recovery starts. Apply the startup deadline and recovery action to replacement starts. Use a dedicated context-only role marker, and postpone normal restart and board placement duties until working input arrives. Test interrupted and rate-limited initialization and late recovery events.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
