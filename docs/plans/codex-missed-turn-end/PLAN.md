@@ -189,6 +189,7 @@ Empty.
 | Mechanics | major | A retry after a style change can log a payload different from the accepted send. | upheld | Pin text and style version for an in-flight guarded ID and settle history from that payload. |
 
 ### Round 9 — 2026-12-06
+**Lanes:** gemini / gemini-4-neon (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 8:** Leave account-switch orchestration to the existing switch work. Enforce ordinary limit expiry for recovered limits, advance bounded scans across polls, and retain the accepted send's payload on an in-flight same-ID retry.
 
