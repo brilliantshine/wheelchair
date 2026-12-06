@@ -20,7 +20,7 @@ The app chooses an available account with room, or waits for a reset when no sui
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/balancer.js:111-128`, `viewer/app/sessions.js:1417-1427`, `connectors/codex/machine.js:416-456`, `viewer/app/lead-recovery.js:124-135`, `viewer/app/lead-recovery.js:250-320`, `viewer/app/lead-recovery.js:541-707`
+Source: `viewer/app/balancer.js:111-128`, `viewer/app/sessions.js:1417-1427`, `connectors/codex/machine.js:416-456`, `viewer/app/lead-recovery.js:124-135`, `viewer/app/lead-recovery.js:250-320`, `viewer/app/lead-recovery.js:541-722`
 
 ### How do observed usage, the weekly forecast and actual limits differ?
 

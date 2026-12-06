@@ -9,12 +9,12 @@ verified-by: []
 
 | Spec item | Origin | Implemented at | Validated by |
 |---|---|---|---|
-| 1. Detect completed Codex downgrade and bind it to the originating pane | This run | `connectors/codex/machine.js:416`, `machine/service.js:2525`, `viewer/app/lead-recovery.js:250` | Independent rollout cursor, two spooled hooks, legacy hook validation, and delayed source evidence during and after an ordinary switch. |
-| 2. Hold the queue and protect accepted input | This run | `connectors/codex/machine.js:372`, `machine/service.js:1986`, `machine/service.js:2117`, `viewer/app/sessions.js:664`, `viewer/app/sessions.js:914`, `viewer/app/lead-recovery.js:359` | New-turn, steered and unbound input, overlapping submits, matched abort, lost acknowledgements, stale pane events, Send Now and compaction guards. |
+| 1. Detect completed Codex downgrade and bind it to the originating pane | This run | `connectors/codex/machine.js:416`, `machine/service.js:2527`, `viewer/app/lead-recovery.js:250` | Independent rollout cursor, two spooled hooks, legacy hook validation, and delayed source evidence during and after an ordinary switch. |
+| 2. Hold the queue and protect accepted input | This run | `connectors/codex/machine.js:372`, `machine/service.js:1988`, `machine/service.js:2119`, `viewer/app/sessions.js:664`, `viewer/app/sessions.js:914`, `viewer/app/lead-recovery.js:359` | New-turn, steered and unbound input, overlapping submits, matched abort, lost acknowledgements, stale pane events, Send Now and compaction guards. |
 | 3. Use regular account quota | This run | `viewer/app/usage.js:240`, `viewer/app/usage.js:296`, `viewer/app/usage-poll.js:18`, `viewer/app/lead-recovery.js:89` | Reserve and legacy cap exclusion, explicit denial and null, ordinary window expiry and a live account's recovery-only probe. |
-| 4. Resume with the assigned model and original effort | This run | `viewer/app/balancer.js:129`, `machine/service.js:1148`, `machine/service.js:1318`, `viewer/app/lead-recovery.js:124` | Alternate account scheduling, sole-account reset, recheck before dispatch, explicit and recovered effort, first-turn default and isolated Codex resume. |
-| 5. Recover a protected switch across process failure | This run | `machine/service.js:1253`, `machine/service.js:1746`, `viewer/app/lead-recovery.js:427`, `viewer/app/lead-recovery.js:541` | Restart before launch, after tmux respawn and after durable readiness. Terminal failure restores the recorded source and leaves a retry card. |
-| 6. Verify and update the guide | This run | `machine/test/switch-http.test.js:415`, `viewer/test/app-switch.test.js:33`, `docs/guide/agents-and-models.md:17`, `docs/guide/README.md:53` | Targeted tests, integrated machine-and-hub check and isolated Codex 0.172.0 fixture. |
+| 4. Resume with the assigned model and original effort | This run | `viewer/app/balancer.js:129`, `machine/service.js:1150`, `machine/service.js:1320`, `viewer/app/lead-recovery.js:124` | Alternate account scheduling, sole-account reset, recheck before dispatch, explicit and recovered effort, first-turn default and isolated Codex resume. |
+| 5. Recover a protected switch across process failure | This run | `machine/service.js:1255`, `machine/service.js:1748`, `viewer/app/lead-recovery.js:427`, `viewer/app/lead-recovery.js:541` | Restart before launch, after tmux respawn and after durable readiness. Terminal failure restores the recorded source and leaves a retry card. |
+| 6. Verify and update the guide | This run | `machine/test/switch-http.test.js:415`, `viewer/test/app-switch.test.js:104`, `docs/guide/agents-and-models.md:17`, `docs/guide/README.md:53` | Targeted tests, integrated machine-and-hub check and isolated Codex 0.172.0 fixture. |
 
 ## Deviations from plan
 
@@ -156,4 +156,24 @@ Assistant and project-lead: 162 passed, exit 0
 Connector: 27 passed, exit 0
 Check Once Built: 1 passed, exit 0
 Ordinary balancer and hub compatibility: 213 passed, exit 0
+```
+
+### Attempt 5
+
+GPT and Gemini checked `d6528a961fd5cdf82f90e5fa86d28f723c0ff938` and closed the replay races. [REMEDIATION-5.md](REMEDIATION-5.md) records the launch compatibility finding, the dispatch eligibility window, and committed restart coverage.
+
+- Launch calls without a known account identity retain their temp-directory setup. Managed Codex panes still carry account and generation.
+- A destination that loses eligibility while the request is being saved is checked again before POST. Its queue stays held and its unaccepted request is retired.
+- The committed restart fixtures cover durable acceptance before launch, durable readiness after launch, and a fresh hub retry after an ambiguous unaccepted request.
+
+The targeted checks after the launch compatibility and dispatch recheck fixes reported the following totals.
+
+```text
+Hub and usage: 80 passed, exit 0
+Machine and name guard: 181 passed, exit 0
+Assistant and project-lead: 162 passed, exit 0
+Connector: 27 passed, exit 0
+Check Once Built: 1 passed, exit 0
+Ordinary balancer and hub compatibility: 213 passed, exit 0
+Tmp-cleanup compatibility: 17 passed, exit 0
 ```
