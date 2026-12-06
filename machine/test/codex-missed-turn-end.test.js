@@ -693,3 +693,124 @@ test('(22) managed submit and duplicate include turn_end_seq, and preparation ad
     assert.equal(dupUnbound.body.turn_end_seq, 6);
   } finally { await e.close(); }
 });
+
+test('(23) dense synthetic rollout reads at most budget per poll and completes', async () => {
+  const budget = 256 * 1024;
+  const e = await setup();
+  const origReadSync = fs.readSync;
+  let pollBytes = 0;
+  let totalBytes = 0;
+  try {
+    const sub = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'dense rollout', submit_id: 's23' });
+    assert.ok(sub.body.generation);
+
+    const rows = [rowStarted('t1'), rowUser('t1', 'dense rollout')];
+    for (let i = 0; i < 3000; i++) {
+      rows.push(JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: `ordinary dense row ${i}` } }) + '\n');
+    }
+    rows.push(rowComplete('t1'));
+    fs.appendFileSync(e.transcript, rows.join(''));
+
+    fs.readSync = function(...args) {
+      const n = origReadSync.apply(this, args);
+      pollBytes += n;
+      totalBytes += n;
+      return n;
+    };
+
+    let completion = null;
+    let polls = 0;
+    let prevOffset = e.session.managed_turn.scan.scan_offset;
+    const perPollBytes = [];
+    for (let i = 0; i < 10; i++) {
+      pollBytes = 0;
+      polls++;
+      const rec = await e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: sub.body.generation });
+      perPollBytes.push(pollBytes);
+      assert.ok(pollBytes <= budget, `poll ${polls} read ${pollBytes} bytes, exceeding budget ${budget}`);
+      if (rec.body.completion) {
+        completion = rec.body.completion;
+        break;
+      }
+      const curOffset = e.session.managed_turn.scan.scan_offset;
+      assert.ok(curOffset > prevOffset, `poll ${polls} did not advance scan_offset (${curOffset} <= ${prevOffset})`);
+      prevOffset = curOffset;
+    }
+    assert.ok(polls > 1, 'dense rollout >256 KiB should take multiple polls');
+    assert.equal(completion?.generation, sub.body.generation);
+    assert.equal(completion?.provider_turn_id, 't1');
+    assert.ok(totalBytes <= fs.statSync(e.transcript).size, `total bytes read ${totalBytes} exceeded file size`);
+  } finally {
+    fs.readSync = origReadSync;
+    await e.close();
+  }
+});
+
+test('(24) restart mid-record drops buffered pieces, resumes from saved complete-row offset, and completes', async () => {
+  const budget = 256;
+  const e = await setup({ managedScanBudgetBytes: budget, managedMaxRecordBytes: 4096 });
+  const origReadSync = fs.readSync;
+  let pollBytes = 0;
+  try {
+    const sub = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'mid-record restart', submit_id: 's24' });
+    const bigRow = JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: 'm'.repeat(600) } }) + '\n';
+    fs.appendFileSync(e.transcript, rowStarted('t1') + rowUser('t1', 'mid-record restart') + bigRow + rowComplete('t1'));
+
+    fs.readSync = function(...args) {
+      const n = origReadSync.apply(this, args);
+      pollBytes += n;
+      return n;
+    };
+
+    // First poll consumes rowStarted + rowUser and stops mid-bigRow
+    pollBytes = 0;
+    const r1 = await e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: sub.body.generation });
+    assert.deepEqual(r1.body, { completion: null });
+    assert.ok(pollBytes <= budget, `pre-restart poll read ${pollBytes} > ${budget}`);
+    const savedOffset = e.session.managed_turn.scan.scan_offset;
+    assert.ok(e.session.managed_turn.scan.scanned_in_line > 0, 'should be mid-record after first poll');
+    await e.close();
+
+    // Restart service from same stateDir (JSON.parse creates a new scan object, dropping in-memory pieces)
+    const restarted = new MachineService({
+      stateDir: e.root,
+      idleTurnGraceMs: 0,
+      managedScanBudgetBytes: budget,
+      managedMaxRecordBytes: 4096,
+    });
+    restarted.config.secret_file = e.secretFile;
+    restarted.sessions = JSON.parse(fs.readFileSync(path.join(e.root, 'sessions.json'), 'utf8'));
+    restarted.pane = () => IDLE_PANE;
+    assert.equal(restarted.sessions['wc-t1-lead'].managed_turn.scan.scan_offset, savedOffset);
+
+    const server2 = http.createServer((req, res) => restarted.handle(req, res));
+    await new Promise(resolve => server2.listen(0, '127.0.0.1', resolve));
+    try {
+      const base2 = `http://127.0.0.1:${server2.address().port}`;
+      let completion = null;
+      let postPolls = 0;
+      for (let i = 0; i < 10; i++) {
+        pollBytes = 0;
+        postPolls++;
+        const res = await fetch(`${base2}/v1/managed-turns/wc-t1-lead/recover`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': 'test-secret' },
+          body: JSON.stringify({ generation: sub.body.generation }),
+        });
+        const body = await res.json();
+        assert.ok(pollBytes <= budget, `post-restart poll ${postPolls} read ${pollBytes} > ${budget}`);
+        if (body.completion) { completion = body.completion; break; }
+      }
+      assert.ok(postPolls > 1, 'post-restart should resume incrementally across polls');
+      assert.equal(completion?.generation, sub.body.generation);
+      assert.equal(completion?.provider_turn_id, 't1');
+    } finally {
+      await new Promise(resolve => server2.close(resolve));
+    }
+  } catch (err) {
+    await e.close().catch(() => {});
+    throw err;
+  } finally {
+    fs.readSync = origReadSync;
+  }
+});
