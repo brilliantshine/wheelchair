@@ -1,0 +1,63 @@
+---
+slug: viewer-sluggishness
+date: 2026-12-06
+implemented-by: "standard (Gemini gemini-4-hydrogen)"
+verified-by: []
+---
+
+# Completion Report — Fix viewer sluggishness
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at | Validated by |
+|---|---|---|---|
+| 1. Retain live, waiting and recoverable launch inputs and remove stale stopped starts | this run | `viewer/app/session-briefs.js:60`, `viewer/app/session-briefs.js:74` | Live and inactive waiting, unanswered and matching live-restart fixtures in `app-ended.test.js` and `app-snapshot.test.js` |
+| 1. Omit duplicate machine launch prompts from hub copies and public projections | this run | `viewer/app/sessions.js:320`, `viewer/app/sessions.js:271` | Ordinary, unanswered and live-restart receipt tests in `app-ended.test.js` |
+| 1. Relocate briefs durably and preserve exact access, titles and history | this run | `viewer/app/session-briefs.js:160`, `viewer/app/state.js:395`, `viewer/app/routes.js:1325` | Brief API, public redaction, handoff, fsync and commit-failure checks |
+| 1. Compact eligible terminal and legacy data using thread ownership, and clean up with deletion | this run | `viewer/app/state.js:399`, `viewer/app/state.js:447`, `viewer/app/hub.js:109` | Oversized repeat sweep, startup and rollback fixtures |
+| 2. Track aside pump and cancel candidates from persisted startup and committed writes | this run | `viewer/app/thread-work.js:33`, `viewer/app/hub.js:161` | Pending delivery/cancellation after restart, interleaved writes, failure, non-overlap and idle access counts |
+| 2. Reuse exact immutable committed snapshots and bound cache residency | this run | `viewer/app/state.js:258`, `viewer/app/state.js:465` | Rename identity, same-mtime/size external edits, transient failures, prepublication CAS, concurrent stale read and hot-record checks |
+| 2. Keep scheduled archive work bounded while retaining private secret, queue and liveness behavior | this run | `viewer/app/private-secrets.js:565`, `viewer/app/sessions.js:1838`, `viewer/app/thread-work.js:33` | Oversized steady-state archive probe in `viewer/test/app-hub.test.js:3865` |
+| 3. Send exact JSON with a validator and skip full assembly/serialization on a proved match | this run | `viewer/app/routes.js:49`, `viewer/app/routes.js:1156`, `viewer/app/chat-cache.js:357` | Large repeated conditional requests, HTTP JSON parity, private headers and empty 304 probes |
+| 3. Revalidate transcript, notices, settings, board, parent, plans/documents, timing and handoff inputs | this run | `viewer/app/chat-cache.js:277`, `viewer/app/chat.js:49`, `viewer/app/hub.js:109` | Direct dependency tests in `app-chat.test.js`, notice indexing in `assistant.test.js` and the authenticated HTTP integration |
+| 3. Reuse applied validators and skip idle browser chat processing | this run | `viewer/pages/thread.js:3194`, `viewer/pages/assistant-popup.js:575` | Changed 200, unchanged 304, conversation replacement and popup traversal probes |
+| 3. Keep local actions, clock-driven controls and package displays current | this run | `viewer/pages/thread.js:299`, `viewer/pages/thread.js:3025`, `viewer/pages/thread.js:3147` | Both force-refresh outcomes, out-of-order checks, load error recovery, rate-limit expiry and relevant package changes |
+| API, router and Guide source anchors | this run | `viewer/AGENTS.md:19`, `viewer/AGENTS.md:52`, `viewer/AGENTS.md:62`, `viewer/app/API.md:19`, `viewer/app/API.md:52`, `viewer/app/API.md:200` | Source mapping inspection, diff check and name guard |
+
+## Deviations from plan
+
+None.
+
+## Routers
+
+The viewer router now names private brief storage, scheduled work indexing, write-driven notice indexing and conditional chat caching. Its state entry describes the bounded committed snapshot cache and the migration/deletion responsibilities.
+
+## Validation evidence
+
+- Session compaction, restart and handoff rollback check. `111 passed, 0 failed`.
+- Committed snapshot, aside, hub and auto-merge check. `241 passed, 0 failed`.
+- Chat engine and assistant notice check. `82 passed, 0 failed`.
+- Thread and assistant popup Playwright suites. `96 passed` across Chromium and Firefox.
+- Authenticated server chat integration. `278 passed, 0 failed`. An isolated large-conversation fixture exercised repeated empty 304 responses without calling full assembly or serialization.
+- Name guard passed both cases. An independent comparison at `43ff7dd6a` confirmed 157 equal-span Source remaps across 13 guides and valid endpoints for five replaced spans. The latter spans were checked against the corresponding claims in the T5 report.
+
+The isolated session fixture went from 145,509 bytes to 1,773 bytes and preserved history. The idle aside tick performed zero thread-directory listings, stats and reads. In a warmed archive over cache capacity, the private-secret, queue, quiet and liveness sweeps made zero archive full-record reads. The active snapshot was reused. See the individual reports for the fixtures, counts and commands.
+
+The targeted runs used the following commands and returned exit 0.
+
+```bash
+node --test viewer/test/app-agents.test.js viewer/test/app-ended.test.js viewer/test/app-session-meta.test.js viewer/test/app-snapshot.test.js viewer/test/app-live-restart.test.js viewer/test/app-restart-queue.test.js viewer/test/app-handoff-ops.test.js
+node --test viewer/test/app-snapshot.test.js viewer/test/app-asides.test.js viewer/test/app-hub.test.js viewer/test/app-auto-merge.test.js
+node --test viewer/test/app-chat.test.js viewer/test/assistant.test.js
+node --test viewer/test/app-chat.test.js viewer/test/app-hub.test.js viewer/test/app-snapshot.test.js viewer/test/assistant.test.js
+npm --prefix viewer run test:browser -- app-chat-stability.spec.js app-assistant-popup.spec.js
+node --test machine/test/name-guard.test.js machine/test/session-compaction.test.js machine/test/switch-http.test.js
+```
+
+The picked machine checks returned `28 passed, 0 failed`. During task acceptance two auto-merge deletion fixtures passed on the comparison commit and failed on the then-current candidate because an independent merge poll completed before the API log assertions. Matching the neighboring fixture's poll stub restored all 21 checks without changing the deletion assertions.
+
+## Known gaps / residual risks
+
+None recorded before independent verification.
+
+## Remediation rounds
