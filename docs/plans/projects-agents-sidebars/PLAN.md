@@ -119,8 +119,8 @@ flowchart TD
 |---|---|---|---|---|---|---|
 
 | T1 | Build shared Threads-style edge tabs and the Projects sidebar (tricky) | app.css, thread.css, thread.js, nav.js or a dedicated shared helper and its script tags, projects.html, projects.js, views.css Projects rules, app-ui.spec.js | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker | Targeted app-ui and app-threads browser specs | done |
-| T2 | Preserve package item selection and narrow tree navigation (tricky) | agents.js package selection and polling | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-2 | Existing app-packages and app-views browser specs | in_progress |
-| T3 | Build Agents tabs, layout and terminal interactions (tricky) | agents.html, agents.js, views.css, app-views.spec.js, app-packages.spec.js, firefox-specs.js | Standard | — | Targeted Agents and packages browser specs | pending |
+| T2 | Preserve package item selection and narrow tree navigation (tricky) | agents.js package selection and polling | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-2 | Existing app-packages and app-views browser specs | done |
+| T3 | Build Agents tabs, layout and terminal interactions (tricky) | agents.html, agents.js, views.css, shared nav.js cleanup, app-views.spec.js, app-packages.spec.js, firefox-specs.js | Standard | — | Targeted Agents and packages browser specs | pending |
 | T4 | Update guide and remap affected source references (tricky) | docs/guide/ | Standard | — | Source anchor and diff audit | pending |
 
 ## Log
@@ -132,3 +132,7 @@ flowchart TD
 - 2026-12-05 — Choice: T1, Projects positioning: the divider at 240px lies inside a 12px hover strip with the tab 4px into the main view.
 - 2026-12-05 — Choice: T1, media queries: use `not all and (min-width: 900px)` as the exact complement of the desktop test.
 - 2026-12-05 — Choice: T1, generic styling: use left, right and collapsed classes for the Projects and Agents markup.
+- 2026-12-05 — T2 accepted (band: self). Reviewed Agents state changes and repeated app-packages and app-views in the worker worktree: 135 passed and 28 existing browser/device skips. T3 owns the additional package regressions against the completed UI.
+- 2026-12-05 — Choice: T2, Agents identity: match package items by item ID, falling back to member ID or title when the payload lacks an item ID.
+- 2026-12-05 — Choice: T2, Agents URL history: replace the stale selection parameters in place and clear package selection during browser history navigation.
+- 2026-12-05 — Choice: T2, Agents narrow layout: update package details in place and keep the tree and its Leads action reachable alongside them.
