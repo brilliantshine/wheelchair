@@ -87,6 +87,15 @@ created: 2026-12-05
 | Mechanics | minor | A held live pane can have no explanation after failure. `viewer/app/sessions.js:794–810,911–917` | Upheld | Show and resolve one system needs card for the recovery failure. |
 | Mechanics | minor | Targeted validation omits the name guard required by the picker mapping. `test-support/test-map.json:136–148` | Upheld | Run the mapped name-guard test. |
 
+### Round 3 — 2026-12-05
+
+**Lanes:** awaiting placement.
+
+**Changed since the last round:** Per-turn evidence for offline hooks, ordinary quota provenance, machine restart reconciliation, dispatch eligibility, and visible failure handling. Check the complete Spec for coherence.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
