@@ -736,11 +736,12 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   }
   target.queue.shift();
   if (protectedLead && next.source !== 'consultation') {
+    const subId = submitResult?.submission?.id;
     const subState = submitResult?.submission?.state;
     if (subState === 'done' || subState === 'aborted') {
-      if (target.active_submit_id === next.submit_id) delete target.active_submit_id;
-    } else {
-      target.active_submit_id = submitResult?.submission?.id || next.submit_id;
+      if (target.active_submit_id === (subId || next.submit_id)) delete target.active_submit_id;
+    } else if (subId) {
+      target.active_submit_id = subId;
     }
   }
   if (next.peer) require('./peer-log.js').append(thread, { at: new Date().toISOString(), ...next.peer, direction: 'received', text: next.text.slice(`[wc:from ${next.peer.session}] [thread ${next.peer.thread}: ${next.peer.title}] ${next.peer.question ? `[question ${next.peer.question}] ` : ''}`.length) });
@@ -882,32 +883,35 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
   const deliveryTargets = new Set();
   const type = payload.type;
   const turnEnded = ['turn-ended', 'turn_ended', 'turn ended'].includes(type);
-  const staleTurnEnd = ['turn-ended', 'turn_ended', 'turn ended', 'turn-failed', 'limit-hit'].includes(type) && Number.isInteger(payload.turn_end_seq) && Number.isInteger(target.min_turn_end_seq) && payload.turn_end_seq <= target.min_turn_end_seq;
+  const staleTurnEndRaw = ['turn-ended', 'turn_ended', 'turn ended', 'turn-failed', 'limit-hit'].includes(type) && Number.isInteger(payload.turn_end_seq) && Number.isInteger(target.min_turn_end_seq) && payload.turn_end_seq <= target.min_turn_end_seq;
   if ((type === 'ready' || type === 'switch-failed') && ((target.switching && payload.switch_id !== target.switching.id) || (!target.switching && type === 'switch-failed'))) return { ok: true };
   let pendingSwitch;
   if (['turn-ended', 'turn-failed', 'limit-hit'].includes(type) && payload.turn_id != null) {
     if (target.last_turn_id != null && payload.turn_id <= target.last_turn_id) return { ok: true, duplicate: true };
     target.last_turn_id = payload.turn_id;
   }
+  const stalePaneEvent = payload.pane_generation != null && target.pane_generation != null && payload.pane_generation !== target.pane_generation;
   if (type === 'ready' && payload.pane_generation !== undefined) {
     target.pane_generation = payload.pane_generation;
   } else if (['turn-ended', 'turn_ended', 'turn ended', 'turn-failed', 'limit-hit'].includes(type) && target.pane_generation === undefined && payload.pane_generation !== undefined) {
     target.pane_generation = payload.pane_generation;
   }
   let delayedOlderTurn = false;
+  let matchedActiveSubmission = false;
   if (target.active_submit_id) {
     if (payload.submission?.id === target.active_submit_id && (payload.submission.state === 'done' || payload.submission.state === 'aborted')) {
       delete target.active_submit_id;
-    } else if (payload.submission && payload.submission.id !== target.active_submit_id && (turnEnded || ['turn-failed', 'limit-hit'].includes(type))) {
+      matchedActiveSubmission = true;
+    } else if (turnEnded || ['turn-failed', 'limit-hit'].includes(type)) {
       delayedOlderTurn = true;
-    } else if (!payload.submission && payload.model_evidence && leadRecovery.isDowngradedModel(payload.model_evidence.model) && (turnEnded || ['turn-failed', 'limit-hit'].includes(type))) {
-      delayedOlderTurn = true;
-    } else if (!payload.submission && (turnEnded || type === 'turn-failed')) {
-      delete target.active_submit_id;
     }
   }
+  const staleTurnEnd = matchedActiveSubmission ? false : staleTurnEndRaw;
   const effectiveStaleTurnEnd = staleTurnEnd || delayedOlderTurn;
-  if (payload.reading) {
+  const mismatchedReadingAccount = Boolean(payload.reading?.account && target.account && payload.reading.account !== target.account);
+  const unstampedPostSwitch = Boolean(leadRecovery.isProtectedLead(target) && (target.last_switch || target.switching) && payload.reading && (!payload.reading.account || payload.pane_generation == null));
+  const staleOrMismatchedLimit = stalePaneEvent || mismatchedReadingAccount || unstampedPostSwitch;
+  if (payload.reading && !staleOrMismatchedLimit) {
     await usage.record(hub, { ...payload.reading, machine: thread.machine }, { receivedAt });
   }
   if (payload.model_evidence && !leadRecovery.isDowngradedModel(payload.model_evidence.model) && leadRecovery.isProtectedLead(target)) {
@@ -928,6 +932,12 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
   const limit = type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
   const limitEnded = type === 'limit-hit' || Boolean(payload.reading?.limited_until);
   if (downgradeHandled || target.recovery) {
+    if (!effectiveStaleTurnEnd && (turnEnded || type === 'limit-hit')) {
+      endTurn(target, new Date().toISOString());
+      target.turn_ended = true;
+      target.turn_ended_at = new Date().toISOString();
+    }
+  } else if (staleOrMismatchedLimit) {
     if (!effectiveStaleTurnEnd && (turnEnded || type === 'limit-hit')) {
       endTurn(target, new Date().toISOString());
       target.turn_ended = true;
