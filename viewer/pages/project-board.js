@@ -190,7 +190,17 @@
         section.addEventListener('contextmenu', e => { if (quick && media.matches) e.preventDefault(); });
         section.addEventListener('pointerdown', e => { if (quick && media.matches && pickedId && !e.target.closest('.board-chevron, .board-lane-vis')) beginGesture(e, section, pickedId, id, true, true); });
         const head = el('div', 'board-lane-head');
-        const toggleLane = button(open ? '⌄' : '›', 'board-chevron', () => { if (media.matches && q) searchExpanded[key] = !open; else expanded[key] = !open; render(false); }); toggleLane.setAttribute('aria-label', name); toggleLane.setAttribute('aria-expanded', String(open));
+        const toggleLane = button('', 'board-chevron', () => {
+          const next = content.classList.toggle('expanded');
+          if (media.matches && q) searchExpanded[key] = next;
+          else expanded[key] = next;
+          toggleLane.setAttribute('aria-expanded', String(next));
+        });
+        const chevron = el('span', 'project-chevron');
+        chevron.setAttribute('aria-hidden', 'true');
+        toggleLane.append(chevron);
+        toggleLane.setAttribute('aria-label', name);
+        toggleLane.setAttribute('aria-expanded', String(open));
         head.append(toggleLane, el('strong', '', name)); if (picked) head.append(el('span', 'board-place-badge', 'Hold to place')); head.append(el('span', 'board-count', String(items.length)));
         if (mode === 'priority' && !quick) {
           const label = el('label', 'board-lane-vis' + (pendingVisibility.has(id) ? ' saving' : '')), input = el('input');
