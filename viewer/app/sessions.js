@@ -905,7 +905,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
   }
   if (payload.model_evidence && !leadRecovery.isDowngradedModel(payload.model_evidence.model) && leadRecovery.isProtectedLead(target)) {
     const ev = payload.model_evidence;
-    if ((!ev.account || ev.account === target.account) && (ev.generation == null || target.pane_generation == null || ev.generation === target.pane_generation)) {
+    if (ev.account && ev.generation != null && ev.account === target.account && (target.pane_generation == null || ev.generation === target.pane_generation)) {
+      if (target.pane_generation == null) target.pane_generation = ev.generation;
       if (ev.effort && ev.model === target.model) target.source_effort = ev.effort;
       if (leadRecovery.confirmDestinationFromEvidence(thread, target, ev)) {
         if (target.last_switch?.needs_carry_on) {
@@ -916,7 +917,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
       }
     }
   }
-  const downgradeHandled = await leadRecovery.handleDowngradeEvent(hub, thread, target, payload, receivedAt, resolveModel);
+  const downgradeHandled = await leadRecovery.handleDowngradeEvent(hub, thread, target, payload, receivedAt);
   const limit = type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
   const limitEnded = type === 'limit-hit' || Boolean(payload.reading?.limited_until);
   if (downgradeHandled || target.recovery) {

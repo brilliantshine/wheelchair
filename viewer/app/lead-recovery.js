@@ -81,15 +81,7 @@ async function recordSourceLimit(hub, thread, accountId, at, reading) {
   return limitedUntil;
 }
 
-async function resolveRecoveryEffort(hub, thread, target, evidence, resolveModelFn) {
-  if (typeof resolveModelFn === 'function' && target.cli) {
-    try {
-      const resolved = await resolveModelFn(hub, target.cli, target.role, undefined, thread);
-      if (resolved?.effort) return resolved.effort;
-    } catch {
-      // Fall through to recorded launch override or pre-downgrade source effort.
-    }
-  }
+function resolveRecoveryEffort(target, evidence) {
   if (target.effort) return target.effort;
   if (evidence?.source_effort) return evidence.source_effort;
   if (target.source_effort) return target.source_effort;
@@ -165,29 +157,27 @@ function confirmDestinationFromEvidence(thread, target, evidence) {
 }
 
 function evidenceMatchesActivePane(target, evidence) {
-  if (!evidence) return false;
-  if (evidence.account && target.account && evidence.account !== target.account) return false;
-  if (evidence.generation != null && target.pane_generation != null && evidence.generation !== target.pane_generation) return false;
+  if (!evidence || !evidence.account || evidence.generation == null) return false;
+  if (!target.account || evidence.account !== target.account) return false;
+  if (target.pane_generation != null && evidence.generation !== target.pane_generation) return false;
   return true;
 }
 
 function evidenceMatchesSwitching(target, evidence) {
-  if (!target.switching || !evidence) return false;
+  if (!target.switching || !evidence || !evidence.account || evidence.generation == null) return false;
   const sw = target.switching;
   const swFrom = sw.from || target.account;
-  if (evidence.account && swFrom && evidence.account !== swFrom) return false;
-  if (evidence.generation != null && sw.source_generation != null && evidence.generation !== sw.source_generation) return false;
+  if (!swFrom || evidence.account !== swFrom) return false;
+  if (sw.source_generation == null || evidence.generation !== sw.source_generation) return false;
   return true;
 }
 
 function evidenceMatchesLastSwitch(target, evidence) {
-  if (!target.last_switch || !evidence) return false;
+  if (!target.last_switch || !evidence || !evidence.account || evidence.generation == null) return false;
   const ls = target.last_switch;
-  if (evidence.account && ls.from && evidence.account !== ls.from) return false;
-  if (evidence.generation != null && ls.source_generation != null) {
-    return evidence.generation === ls.source_generation;
-  }
-  return false;
+  if (!ls.from || evidence.account !== ls.from) return false;
+  if (ls.source_generation == null || evidence.generation !== ls.source_generation) return false;
+  return true;
 }
 
 async function beginHold(hub, thread, target, {
@@ -224,15 +214,14 @@ async function beginHold(hub, thread, target, {
   if (retryAt && !reassessDestination) target.limited_until = retryAt;
 }
 
-async function handleDowngradeEvent(hub, thread, target, payload, receivedAt, resolveModelFn) {
+async function handleDowngradeEvent(hub, thread, target, payload, receivedAt) {
   const evidence = payload.model_evidence;
   if (!isProtectedLead(target) || !evidence || !isDowngradedModel(evidence.model)) return false;
 
-  if (evidence.source_effort) target.source_effort = evidence.source_effort;
-  const effort = await resolveRecoveryEffort(hub, thread, target, evidence, resolveModelFn);
-
   if (target.switching) {
     if (evidenceMatchesSwitching(target, evidence)) {
+      if (evidence.source_effort) target.source_effort = evidence.source_effort;
+      const effort = resolveRecoveryEffort(target, evidence);
       const from = target.switching.from || target.account;
       await recordSourceLimit(hub, thread, from, receivedAt, payload.reading);
       target.switching.downgrade_evidence = {
@@ -248,6 +237,8 @@ async function handleDowngradeEvent(hub, thread, target, payload, receivedAt, re
 
   if (evidenceMatchesLastSwitch(target, evidence)) {
     const ls = target.last_switch;
+    if (evidence.source_effort) target.source_effort = evidence.source_effort;
+    const effort = resolveRecoveryEffort(target, evidence);
     await recordSourceLimit(hub, thread, ls.from, receivedAt, payload.reading);
     if (ls.confirmed) {
       // Destination is already running the confirmed assignment; close out old evidence.
@@ -268,12 +259,17 @@ async function handleDowngradeEvent(hub, thread, target, payload, receivedAt, re
     return false;
   }
 
-  const source = evidence.account || target.account;
+  if (target.pane_generation == null && evidence.generation != null) {
+    target.pane_generation = evidence.generation;
+  }
+  if (evidence.source_effort) target.source_effort = evidence.source_effort;
+  const effort = resolveRecoveryEffort(target, evidence);
+  const source = evidence.account;
   const limit = await recordSourceLimit(hub, thread, source, receivedAt, payload.reading);
   await beginHold(hub, thread, target, {
     source,
     since: receivedAt,
-    generation: evidence.generation ?? target.pane_generation ?? null,
+    generation: evidence.generation,
     effort,
     retryAt: null,
     reassessDestination: false,
