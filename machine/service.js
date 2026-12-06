@@ -242,6 +242,7 @@ async function linkInstalledPackages(repo, worktree) {
 const PERMISSION_MODES = { auto: 'auto', bypass: 'bypassPermissions' };
 const CODEX_MODES = ['sandboxed', 'unrestricted'];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const isSafeEffort = value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(value);
 const PREVIEW_TIMEOUT_MS = 60_000;
 // A session's in-memory copy hashes are dropped when it stops or ends, or after this long without new lines.
 const COPY_HASHES_IDLE_MS = 10 * 60_000;
@@ -1133,7 +1134,7 @@ class MachineService {
     if (input?.protected !== undefined && typeof input.protected !== 'boolean') die('invalid switch body');
     if (isProtected && (session.role !== 'lead' || typeof adapter?.onTurnEnded !== 'function')) die('protected switch requires a supported lead session');
     const validModel = isProtected ? (input.model === undefined || input.model === null || typeof input.model === 'string') : (input.model === null || typeof input.model === 'string');
-    const validEffort = !Object.hasOwn(input || {}, 'effort') || input.effort === null || (typeof input.effort === 'string' && EFFORTS.includes(input.effort));
+    const validEffort = !Object.hasOwn(input || {}, 'effort') || input.effort === null || (typeof input.effort === 'string' && (isProtected ? isSafeEffort(input.effort) : EFFORTS.includes(input.effort)));
     const validProtected = !isProtected || (typeof input.from === 'string' && input.from.length > 0 && Number.isInteger(input.source_generation) && input.source_generation >= 1);
     if (!input || typeof input.switch_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(input.switch_id) || !input.account || typeof input.account.id !== 'string' || !Object.hasOwn(input.account, 'dir') || !validModel || !validEffort || !validProtected || !(session.assistant === true && input.assistant === true) && (typeof input.project !== 'string' || !input.project || path.basename(input.project) !== input.project || typeof input.project_dir !== 'string' || !path.isAbsolute(input.project_dir))) die('invalid switch body');
     const stripSlash = value => (typeof value === 'string' && value.length > 1 ? value.replace(/\/+$/, '') || '/' : value);
@@ -2574,7 +2575,7 @@ class MachineService {
       eventGeneration = stampedOrigin ? stampedOrigin.generation : (provenOrigin ? evidenceGeneration : (current.pane_generation || 1));
       if (result.model_evidence && provenOrigin) {
         event = { ...event, model_evidence: { ...result.model_evidence, account: evidenceAccount, generation: evidenceGeneration } };
-        if (result.model_evidence.source_effort && EFFORTS.includes(result.model_evidence.source_effort) && evidenceAccount === (current.account || defaultAccount(current.cli)) && evidenceGeneration === (current.pane_generation || 1)) {
+        if (isSafeEffort(result.model_evidence.source_effort) && evidenceAccount === (current.account || defaultAccount(current.cli)) && evidenceGeneration === (current.pane_generation || 1)) {
           current.source_effort = result.model_evidence.source_effort;
         }
       }

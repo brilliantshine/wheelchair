@@ -289,8 +289,8 @@ test('protected switch enforces busy guard, resolves model/effort precedence, an
     assert.equal(readyEv.effort, 'high');
   } finally { await f.close(); }
 
-  // 2. Source effort fallback when session.effort is null, and explicit no-effort when both are null
-  for (const [sourceEffort, expectedEffort] of [['xhigh', 'xhigh'], [null, null]]) {
+  // 2. Source effort fallback when session.effort is null (including non-picker Codex effort strings), and explicit no-effort when both are null
+  for (const [sourceEffort, expectedEffort] of [['xhigh', 'xhigh'], ['minimal', 'minimal'], [null, null]]) {
     const g = await setup('codex', 'lead');
     try {
       const tmuxBinG = path.join(g.env.fake.bin, 'tmux');
