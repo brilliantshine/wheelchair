@@ -36,7 +36,7 @@ Source: `viewer/app/handoff-import.js:52`, `viewer/app/handoff-import.js:58`, `v
 
 Yes, if nobody has picked it up. The original is marked handed off and frozen, so work cannot continue there; you can download its file again or press **Undo hand-off** to continue.
 
-Source: `viewer/app/handoff.js:128`, `viewer/app/handoff.js:131`, `viewer/app/handoff.js:276`, `viewer/app/handoff-ops.js:68`, `viewer/pages/thread.js:751`
+Source: `viewer/app/handoff.js:128`, `viewer/app/handoff.js:131`, `viewer/app/handoff.js:276`, `viewer/app/handoff-ops.js:68`, `viewer/pages/thread.js:803`
 
 ### What is the claim commit?
 

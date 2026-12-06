@@ -16,7 +16,9 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `server.js` | The whole server, with no runtime dependencies: routes, token and remember-cookie auth, graph validation, the layout pass, the app-hub glue, the agent-write contract, the lock and registry kept under the cache root. Its header comment is the route and error-code list |
 | `app/tool-cli.js` | Agent CLI commands to create, list, check and run folder tools. |
 | `app/multi-repo.js` | Shared multi-repo identities, validation and primary-repo helpers. |
-| `app/state.js` | Hub-state paths, atomic JSON writes, per-file transaction queues, and thread persistence. `allThreads()` and `threadSnapshot(id)` serve shared, deep-frozen records from a stat-checked cache; code that mutates or saves reads with `thread(id)` (or clones the one record). |
+| `app/state.js` | Hub-state paths, atomic JSON writes, per-file transaction queues, thread persistence, and session-brief compaction (`compactThread`, `sweepSessionBriefs`, `readSessionBrief`, `deleteThread`). `allThreads()` and `threadSnapshot(id)` serve shared, deep-frozen records from a bounded, stat-checked cache (with verified identity fast path for committed hub writes); code that mutates or saves reads with `thread(id)` (or clones the one record). |
+| `app/session-briefs.js` | Private content-addressed session brief storage outside `threads/`, fallback titles, and compaction of finished, non-recoverable session payloads. |
+| `app/thread-work.js` | Write-driven per-work-kind thread ID index for frequent scheduled hub ticks (`aside_pump`, `aside_cancel`, `private_secret`, `queue_retry`, `quiet_check`, `live_restart`, `post_verify_cancel`, `non_archived`). |
 | `app/machine-client.js` | The authenticated client for machine-service routes, including JSON status and body pass-through. |
 | `app/completion-merges.js` | Completion snapshots and attribution of merge evidence. |
 | `app/status.js` | Canonical thread status, action needs, working state and finished boundaries. |
@@ -47,7 +49,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/documents.js` | Plan document eligibility, listing and live reads. |
 | `app/remote-plan.js` | Remote document reads and background discovery cache. |
 | `app/zip.js`, `app/html-download.js` | Stored ZIP creation and inert HTML download transformation. |
-| `app/assistant-notices.js` | Derives persistent assistant notices from qualifying source-thread changes. |
+| `app/assistant-notices.js` | Derives persistent assistant notices from qualifying source-thread changes and maintains the write-driven `NoticeIndex`. |
 | `app/consultation.js` | Project lead consultation requests, admission, delivery and replies. |
 | `app/assistant.js` | Assistant setting visibility, thread lifecycle and page status, and the shared `special` check for conversation threads. |
 | `app/boards.js` | Per-project kanban board store, groups, lane and group placement, and lifecycle hooks. |
@@ -57,6 +59,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/project-lead-actions.js` | Project lead action authorization, project-scoped reads and writes. |
 | `app/assistant-actions.js` | Personal assistant action authorization, reads and writes. |
 | `app/chat.js`, `threads.js`, `views.js` | Transcript assembly, thread lifecycle, and view data. |
+| `app/chat-cache.js` | Conditional `/chat` response cache (`ETag` / `If-None-Match` -> `304`), dependency proof validation, and public JSON privacy filtering (`serializeChatJson`). |
 | `app/live-restart.js` | Durable live-lead restart state machine, eligibility, attempt projection, delivery holds, and reconciliation. |
 | `app/routes.js`, `hub.js`, `API.md` | App HTTP dispatch, including Project tools forwarding, module composition, and the page-facing JSON contract. |
 | `app/names.js`, `agents.js` | Lead name allocation and the public agent tree and machine reachability view. |

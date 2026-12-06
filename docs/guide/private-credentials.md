@@ -10,7 +10,7 @@ machine and every operation the key enables, then paste the key there. The threa
 receive a status update. Follow the [administrator setup guide](../../secret-helper/README.md) if
 the machine needs enrollment.
 
-Source: `viewer/app/private-secrets.js:449`, `secret-helper/broker_state.py:737`
+Source: `viewer/app/private-secrets.js:461`, `secret-helper/broker_state.py:737`
 
 ### How long do codes and keys last?
 
