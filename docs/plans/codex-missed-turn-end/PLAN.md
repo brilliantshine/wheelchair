@@ -87,6 +87,13 @@ Empty.
 | Intent | minor | Machine-only polling could remove cross-service generation and receipt rules. | declined | The existing sequence fence only protects Send now and the legacy hub can process an old real completion as current. Queue dispatch and event acceptance also occur in separate services and can be replayed out of order. See `viewer/app/routes.js:1293-1299`, `viewer/app/sessions.js:697-717,857,928-939`, and `machine/service.js:2200-2222`. |
 | Intent | minor | A newer matched turn should recover without relying on the old boundary. | upheld | Recover a newer enrolled turn on its own evidence. A merely newer completed transcript record cannot establish input ownership. |
 
+### Round 2 — 2026-12-06
+
+**Changed since Round 1:** Explicit mixed-version opt-in and event routing. Separate a no-op or same-turn input from confirmed supersession, fence real and inferred ends, and persist the usage reading with completion. Resolve durable input receipts independently of delivery holds, including interrupted delivery across lead replacement.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 PR #328 added turn-end timing. The existing Antigravity fallback is an example of the polling seam. Neither implements Codex recovery.
