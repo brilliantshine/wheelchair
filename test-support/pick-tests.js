@@ -4,10 +4,10 @@ const path = require('node:path').posix;
 const { execFileSync } = require('node:child_process');
 
 const suites = [
-    ['viewer-node', 'node --test viewer/test/*.test.js'],
+    ['viewer-node', 'node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node --test viewer/test/*.test.js'],
     ['viewer-browser', 'npm --prefix viewer run test:browser'],
     ['machine', 'bash machine/test/run.sh'],
-    ['test-support', 'node --test test-support/test/*.test.js'],
+    ['test-support', 'node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/*.test.js'],
     ['sensitivity', 'bash sensitivity/test/run.sh'], ['codex', 'bash codex/test/run.sh'],
     ['install', 'bash install/test/run.sh'],
     ['sudo-helper', ['python3 -m unittest discover -s sudo-helper/test', 'bash sudo-helper/test/install-test.sh']],
@@ -126,7 +126,14 @@ try {
   const result = suites.flatMap(([suite, command]) => {
     const s = state.get(suite); if (!s.whole && !s.files.size) return [];
     const selected = s.whole ? [] : [...s.files].sort();
-    if (!s.whole) command = suite === 'viewer-browser' ? `npm --prefix viewer run test:browser -- ${selected.map(p => path.basename(p)).join(' ')}` : `node --test ${selected.join(' ')}`;
+    if (!s.whole) {
+      if (suite === 'viewer-browser') {
+        command = `npm --prefix viewer run test:browser -- ${selected.map(p => path.basename(p)).join(' ')}`;
+      } else {
+        const timeoutMs = suite === 'test-support' ? 600000 : 900000;
+        command = `node test-support/supervised-run.js --timeout-ms ${timeoutMs} --label ${suite} -- node --test ${selected.join(' ')}`;
+      }
+    }
     return [{ suite, command, files: selected, reason: [...s.reasons].sort().join(', ') }];
   });
   if (json) console.log(JSON.stringify({ changed, suites: result }, null, 2));

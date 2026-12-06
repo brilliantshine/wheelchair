@@ -79,7 +79,7 @@ The pre-push full-run requirement applies to `full` verification threads; `quick
 Run the checks for the area you changed (`node test-support/pick-tests.js --base <commit>`
 prints the commands that cover your change), then run the full set before handing off a
 cross-cutting change. `bash test-support/full-run.sh <log-dir>` runs the whole set below
-except `./install.sh`, plus `node --test test-support/test/*.test.js`, and writes `<log-dir>/summary.txt`:
+except `./install.sh`, plus `node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/*.test.js`, and writes `<log-dir>/summary.txt`:
 
 ```bash
 bash sensitivity/test/run.sh
@@ -91,7 +91,7 @@ bash sudo-helper/test/install-test.sh              # the helper's installer, aga
 python3 -m unittest discover -s secret-helper/test  # isolated private broker and HTTPS fixtures
 bash secret-helper/test/install-test.sh            # administrator setup fixture, against a temp root
 ./install.sh && ./install.sh   # canonical clone only; refused from a worktree
-node --test viewer/test/*.test.js
+npm --prefix viewer test
 npm --prefix viewer run test:browser
 ```
 
