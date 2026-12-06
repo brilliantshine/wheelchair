@@ -16,7 +16,9 @@ Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:6`, `co
 
 ### What happens when an account reaches its usage limit?
 
-The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching: the app can move a running session to another available Claude account, unless that role is held back by the **Keep for leads (%)** reserve. If no switch happens, the original account stays in place and automatically receives `Continue.` when its limit expires.
+The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching. The app can move a running session to another available Claude account unless that role is held back by the **Keep for leads (%)** reserve. If no switch happens, the original account stays in place and automatically receives `Continue.` when its limit expires.
+
+At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
 Source: `viewer/app/balancer.js:111-112`, `viewer/app/balancer.js:118`, `viewer/app/balancer.js:167`, `viewer/app/balancer.js:198`, `viewer/app/balancer.js:214`, `viewer/app/sessions.js:875-876`, `viewer/app/sessions.js:895`, `viewer/app/sessions.js:1268-1270`, `connectors/registry.json:21`
 
