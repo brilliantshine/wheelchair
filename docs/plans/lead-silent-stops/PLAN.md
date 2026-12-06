@@ -534,7 +534,7 @@ flowchart LR
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Trace bridge and machine receipt, tricky | Machine hook bridge, service, shared timing helper, machine router and machine fixtures | Standard (Gemini, gemini-4-hydrogen) | wc-f154b9755e94-worker | `node --test machine/test/char-hook.test.js machine/test/service.test.js machine/test/name-guard.test.js` | in_progress |
 | T2 | Trace saved hub application, tricky | Hub session event handling and viewer fixtures | Standard (Gemini, gemini-4-hydrogen) | wc-f154b9755e94-worker-3 | `node --test viewer/test/app-hub.test.js viewer/test/app-chat.test.js` | in_progress |
-| T3 | Document trace lookup and interpretation | Machine and viewer APIs and read-only lookup fixture | Standard (Gemini, gemini-4-hydrogen) | wc-f154b9755e94-worker-2 | Synthetic Codex rollout exact-match lookup and privacy check | pending |
+| T3 | Document trace lookup and interpretation | Machine and viewer APIs and read-only lookup fixture | Standard (Gemini, gemini-4-hydrogen, high) | wc-f154b9755e94-worker-4 | Synthetic Codex rollout exact-match lookup and privacy check | in_progress |
 
 ## Log
 
