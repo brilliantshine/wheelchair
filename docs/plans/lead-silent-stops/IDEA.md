@@ -5,28 +5,26 @@ mode: thorough
 created: 2026-12-05
 ---
 
-# Recover missed turn-end hooks
+# Trace delayed turn-end notifications
 
 ## What we're building
 
-Wheelchair should recover a missed turn-end notification after a normal chat send to a lead in an already-linked Claude or Codex session. It should do so while the hub and machine services stay running and the session record shows that same turn finished.
+Record when a Claude or Codex turn-end hook runs, when the machine first receives it, and when Wheelchair applies it. Use the same turn identifier at each point so we can follow a notification that takes longer than expected.
 
-## Why — the problem
+## Why
 
-An agent can finish a turn while Wheelchair still shows it as working. Messages can stay queued because Wheelchair is waiting for a notification that never arrived.
+We saw a Codex turn stay active in Wheelchair for 102 seconds after Codex recorded completion. Another turn took 47 seconds to clear while a worker result was waiting. The current records show the gaps but cannot say where the notifications spent that time.
 
 ## What good looks like
 
-- An eligible finished chat turn releases queued messages even when its usual notification is missing.
-- A late copy of a completion Wheelchair already recovered cannot end a newer turn or count twice, including after a restart.
-- Work continues normally while the agent is still busy, waiting for permission, or between steps.
+- When another turn clears late, its timing shows where the delay accumulated.
+- A turn-end notification sent straight through and one delivered from the offline spool can both be traced.
+- The log contains timestamps, event labels, and identifiers. It leaves chat and tool contents private.
 
 ## Not doing
 
-Automatic lead follow-through after a turn that Wheelchair has already recognized moved to the independent **Automatic lead follow-through** thread. That thread includes investigating read-only problem reports, asking before fixing them, and carrying chat, build, and PR work forward. Its source is the [pre-split plan](PLAN.md#decision-log) at commit `e3b65be0218a89c153ffb7a6c0349beabc390777`.
-
-Startup briefs, Send now, browser-terminal turns, agent-only messages, and resuming an interrupted recovery after a service restart are outside this first release.
+Automatic hook recovery or automatic lead follow-through. Automatic lead follow-through has its own thread. We will use the trace to identify the next fix.
 
 ## Constraints
 
-Use reliable evidence tied to the turn that actually ended. Preserve normal handling for sessions where recovery evidence is unavailable.
+Recording timing must leave hook delivery, retries, turn state, and queue behavior intact. Logging is best effort.
