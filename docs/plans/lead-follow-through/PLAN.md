@@ -87,6 +87,7 @@ Empty.
 | F39 | Require proof that the existing workflow can resume before transferring consent, and reconcile pending boundary actions by identity. | Partial edits, limit continuations and cancellation decisions need to survive a lost response or restart. | review-round-27 |
 | F40 | Switch to Two-part and review confirmed chat and consent decisions in the first release. | Collin wants everyday silent stops and ordinary restarts handled first, with service interruption and uncertain delivery hardening saved for later. | user |
 | F41 | Require positive delivery evidence, honor queued corrections on restart, and preserve consent and visibility across ordinary input paths. | Normal delivery and concurrency must not lose user decisions or expose private output. | review-round-28 |
+| F42 | Let the receiving lead acknowledge a trusted input during its turn and keep restart context informational. | Consent cards can appear during normal operation and queued user input takes priority even when it arrives during startup. | review-round-29 |
 
 F40 sets the current first-release boundary. Earlier decisions record the full design for the
 follow-ups where their scope was moved.
@@ -129,8 +130,12 @@ A bare success response, changed end sequence, or shared turn number cannot acti
 follow-through. Preserve the input and delivery history while evidence is unclear.
 This release does not retry an uncertain paste.
 
-Deliver the consent policy and the record ID through a trusted hidden trailer so leads that
-were already open can use it. Never treat user-authored marker text as an internal instruction.
+Deliver the consent policy, record ID and a fresh receipt proof through a trusted hidden trailer.
+The hub saves the proof bound to the exact input, submit attempt and current lead before delivery.
+For connectors without positive mid-turn evidence, the authenticated receiving lead returns that
+proof with its first linked disposition or card. Verify and consume it when activating the record
+and applying that operation together. Keep the proof out of public responses and restart context.
+A user-authored marker, stale lead or proof for another submit cannot activate the record.
 Track normal chat and explicit consent cards linked to the exact chat request by the producer.
 Save a pressed choice or card-box answer with the card ID and notification identity together.
 After confirmed delivery, classify the saved card-box text as consent only when it clearly
@@ -142,9 +147,9 @@ Skip remain with their existing handlers. Passive input and notices create no re
 A saved idea or stub follows the existing start path. If its first message is confirmed and
 eligible, track it once using its saved identity.
 
-Use an authenticated lead disposition for the exact record. While normal acknowledgement
-is pending, return a retryable status and wait for confirmation before applying a disposition
-or linked card. A completed public reply must
+Use an authenticated lead disposition for the exact record. A correctly proved operation
+can apply during the original turn. When no positive evidence is available, return a retryable
+status and preserve the input. A completed public reply must
 match the attributed output, and a completed action must match its persisted evidence.
 A logical wait names the precise consent card or existing dependency. Closing, retracting or
 replacing a linked card releases or updates that wait without authorizing any new action.
@@ -179,9 +184,11 @@ attributable turn to inspect prior work and complete what's due. If a possible s
 cannot be ruled out, retain the request for reconciliation without repeating it.
 
 In an ordinary lead restart, give the replacement the exact confirmed unfinished records,
-their dispositions, and remaining budgets in trusted restart context. When user input
-is queued at restart, the context is informational. The replacement must receive and handle
-that input before scheduling or acting on a recovery; a stop or correction applies first.
+their dispositions, and remaining budgets in informational restart context. The context cannot
+authorize effects. Resume through the same guarded queue path as ordinary recovery. Recheck
+queued user input under the thread lock immediately before dispatch, including messages that
+arrived while the replacement was starting. The replacement must handle a queued stop or
+correction before a recovery can act.
 Confirm prior delivery and any action evidence before resuming. Already answered or settled
 records appear only as history. Undispatched input, uncertain submits or unknown external effects follow existing
 delivery and user decision paths. Recheck the current owner before delivery so a stale lead
@@ -219,6 +226,9 @@ Test inconclusive submit success, typed consent from the card box and chat, a qu
 before actionable restart context, and a prior Done on a PR that has yet to receive the
 authorized edit. Cover a separately attributable read-only reconciliation after Send now
 and private output on both normal limit continuation paths.
+Cover a connector that cannot confirm submission before turn end, its authenticated
+same-input card or disposition with the receipt proof, and a correction queued after the
+replacement's context was generated but before recovery dispatch.
 
 - Chat, consent, restart, and queue: `node --test viewer/test/app-quiet.test.js viewer/test/app-hub.test.js viewer/test/app-handoff-restart.test.js`.
 - Public transcript and role contract: `node --test viewer/test/app-chat.test.js viewer/test/protocol-rules.test.js`. Check the lead prompt rendered by the machine.
@@ -755,11 +765,18 @@ Intent review reported no findings.
 
 ### Round 29 — 2026-12-06
 
-**Lanes:** Intent (waiting for an account) and mechanics (Gemini, gemini-4-neon).
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (Gemini, gemini-4-neon). Cross-family: no.
 
 **Changed since Round 28:** Require positive submit evidence, cover both typed consent
 routes, prioritize queued corrections on restart, verify workflow entry against the
 starting state, and preserve attribution on Send now and normal limit continuations.
+
+Intent review reported no findings.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| Mechanics | blocking | Connectors without submit checks cannot establish delivery for a linked operation before turn end (`machine/service.js:1740–1746,2182`). | upheld | Verify exact receipt proof from the authenticated receiving lead. |
+| Mechanics | major | A correction can arrive during startup after restart context was generated (`viewer/app/threads.js:381–386`, `viewer/app/sessions.js:683–700`). | upheld | Keep the context informational and give user input priority at recovery dispatch. |
 
 ## Prior Work
 
