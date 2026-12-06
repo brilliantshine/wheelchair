@@ -97,7 +97,7 @@ npm --prefix viewer run test:browser -- browser.spec.js
 
 ### Round 2 — 2026-12-06
 
-**Lanes:** pending.
+**Lanes:** intent gemini / gemini-4-neon, mechanics gpt / gpt-6.2-sol, cross-family yes.
 
 **Changed since Round 1:** Specify supervised viewer file selection and file-level timeout diagnostics, detached group registration and lock retention, Playwright cancellation and macOS checks, and verifier launch cancellation and restart recovery.
 
