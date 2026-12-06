@@ -162,7 +162,8 @@ function confirmDestinationFromEvidence(thread, target, evidence) {
   if (!target?.recovery?.reassess_destination || !evidence) return false;
   if (!evidenceMatchesActivePane(target, evidence)) return false;
   if (evidence.model !== target.model) return false;
-  if (target.effort && evidence.effort !== target.effort) return false;
+  const expectedEffort = target.effort || target.recovery.effort || target.source_effort || null;
+  if (expectedEffort && evidence.effort !== expectedEffort) return false;
   if (evidence.effort) target.source_effort = evidence.effort;
   if (target.last_switch) {
     target.last_switch.confirmed = true;

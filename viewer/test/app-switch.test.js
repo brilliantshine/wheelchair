@@ -686,3 +686,131 @@ test('protected recovery preserves assistant and project lead scope', async (t) 
     }
   }
 });
+
+test('ordinary switch POST rejection with attached downgrade_evidence establishes protected hold with queue and effort', async (t) => {
+  const c = await gptProtectedFixture(t, { effort: null });
+  const futureIso = new Date(Date.now() + 3600_000).toISOString();
+  const origCall = c.hub.call;
+  c.hub.call = async (machine, reqPath, method, body) => {
+    if (reqPath.endsWith('/switch')) {
+      const err = new Error('switch rejected');
+      err.status = 409;
+      throw err;
+    }
+    return origCall(machine, reqPath, method, body);
+  };
+
+  await sessions.enqueue(c.hub, c.thread, 'agent', 'queued input', 'user', false, { deliver: false });
+  const thread = await c.hub.thread(c.thread.id);
+  thread.sessions[0].active_submit_id = 'sub-in-flight';
+  await c.hub.save(thread);
+
+  // Trigger ordinary switch default-gpt -> second, then attach late downgrade_evidence
+  // before requestSwitch acquires the thread lock and executes POST /switch.
+  await c.hub.withThread(c.thread.id, async () => {
+    await sessions.event(c.hub, {
+      thread_id: c.thread.id,
+      session: 'agent',
+      type: 'turn-ended',
+      pane_generation: 1,
+      reading: { account: 'default-gpt', at: new Date().toISOString(), quota_bucket: 'ordinary', limited_until: futureIso },
+    });
+    assert.ok((await current(c)).switching, 'ordinary switch should be in flight');
+
+    await sessions.event(c.hub, {
+      thread_id: c.thread.id,
+      session: 'agent',
+      type: 'turn-ended',
+      pane_generation: 1,
+      model_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1, source_effort: 'high' },
+    });
+    assert.ok((await current(c)).switching?.downgrade_evidence, 'downgrade_evidence should be attached');
+  });
+
+  await waitFor(async () => !(await current(c)).switching);
+  const target = await current(c);
+  assert.equal(target.account, 'default-gpt');
+  assert.equal(target.source_effort, 'high');
+  assert.equal(target.limited_until, futureIso);
+  assert.equal(target.active_submit_id, 'sub-in-flight');
+  assert.deepEqual(target.queue.map((q) => q.text), ['queued input']);
+  assert.ok(target.recovery, 'protected recovery hold should be established');
+  assert.equal(target.recovery.source, 'default-gpt');
+  assert.equal(target.recovery.effort, 'high');
+  assert.equal(target.recovery.reassess_destination, false);
+  assert.equal((await usage.readings(c.hub))['default-gpt']?.quota_bucket, 'ordinary');
+});
+
+test('destination reassessment compares against recovered original effort when configured pin is blank', async (t) => {
+  const c = await gptProtectedFixture(t, { effort: null });
+  const futureIso = new Date(Date.now() + 3600_000).toISOString();
+
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'turn-ended',
+    pane_generation: 1,
+    reading: { account: 'default-gpt', at: new Date().toISOString(), quota_bucket: 'ordinary', limited_until: futureIso },
+  });
+  await waitFor(async () => (await current(c)).account === 'second');
+  const ordinaryId = (await current(c)).switching.id;
+
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'ready',
+    switch_id: ordinaryId,
+    pane_generation: 2,
+    model: 'gpt-6.1-sol',
+  });
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'turn-ended',
+    pane_generation: 2,
+    submission: { id: c.submits[0].submit_id, state: 'done' },
+  });
+
+  // Late downgrade evidence from source pane with source_effort 'high'.
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'turn-ended',
+    pane_generation: 1,
+    model_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1, source_effort: 'high' },
+  });
+  assert.equal((await current(c)).recovery?.reassess_destination, true);
+  assert.equal((await current(c)).recovery?.effort, 'high');
+
+  // Mismatch: destination runs assigned model at 'low'. Hold and 'high' must remain intact.
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'turn-ended',
+    pane_generation: 2,
+    model_evidence: { model: 'gpt-6.1-sol', effort: 'low', account: 'second', generation: 2 },
+  });
+  let target = await current(c);
+  assert.equal(target.recovery?.reassess_destination, true);
+  assert.equal(target.recovery?.effort, 'high');
+  assert.equal(target.source_effort, 'high');
+  assert.equal(target.last_switch?.confirmed, false);
+
+  await waitFor(async () => c.calls.filter((x) => x.path.endsWith('/switch')).length === 2);
+  const reassessCall = c.calls.filter((x) => x.path.endsWith('/switch'))[1];
+  assert.equal(reassessCall.body.effort, 'high');
+
+  // Matching evidence: destination runs assigned model at 'high' -> confirms and clears hold.
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'turn-ended',
+    pane_generation: 2,
+    model_evidence: { model: 'gpt-6.1-sol', effort: 'high', account: 'second', generation: 2 },
+  });
+  target = await current(c);
+  assert.equal(target.recovery, undefined);
+  assert.equal(target.source_effort, 'high');
+  assert.equal(target.last_switch?.confirmed, true);
+  assert.equal(target.last_switch?.effort, 'high');
+});

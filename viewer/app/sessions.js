@@ -820,6 +820,24 @@ async function restoreSwitchLimit(hub, target, account) {
   const reading = (await usage.readings(hub))[account];
   if (reading?.limited_until) target.limited_until = reading.limited_until;
 }
+async function rollbackOrdinarySwitch(hub, thread, target, fallbackFrom, receivedAt) {
+  const last = target.switches?.at(-1);
+  const from = target.switching?.from || fallbackFrom || (last?.to === target.switching?.to ? last.from : target.account);
+  const swDowngrade = target.switching?.downgrade_evidence;
+  target.account = from;
+  delete target.switching;
+  await restoreSwitchLimit(hub, target, from);
+  if (swDowngrade && leadRecovery.isProtectedLead(target)) {
+    await leadRecovery.beginHold(hub, thread, target, {
+      source: from,
+      since: swDowngrade.at || receivedAt || new Date().toISOString(),
+      generation: swDowngrade.generation ?? target.pane_generation ?? null,
+      effort: swDowngrade.effort ?? target.source_effort ?? target.effort ?? null,
+      retryAt: target.limited_until || null,
+      reassessDestination: false,
+    });
+  }
+}
 async function requestSwitch(hub, threadId, name, switchId, from, account, request) {
   await hub.withThread(threadId, async () => {
     const thread = await hub.thread(threadId);
@@ -835,7 +853,9 @@ async function requestSwitch(hub, threadId, name, switchId, from, account, reque
       target.account = account.id;
       (target.switches ||= []).push({ from, to: account.id, at: target.switching.at });
       await usage.recordChosen(hub, target.provider, account.id);
-    } else { delete target.switching; await restoreSwitchLimit(hub, target, from); }
+    } else {
+      await rollbackOrdinarySwitch(hub, thread, target, from);
+    }
     await hub.save(thread);
   });
 }
@@ -919,13 +939,14 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
     const ev = payload.model_evidence;
     if (ev.account && ev.generation != null && ev.account === target.account && (target.pane_generation == null || ev.generation === target.pane_generation)) {
       if (target.pane_generation == null) target.pane_generation = ev.generation;
-      if (ev.effort && ev.model === target.model) target.source_effort = ev.effort;
       if (leadRecovery.confirmDestinationFromEvidence(thread, target, ev)) {
         if (target.last_switch?.needs_carry_on) {
           delete target.last_switch.needs_carry_on;
           await enqueue(hub, thread, target.name, CARRY_ON, 'app', true, { save: false, deliver: false });
         }
         deliveryTargets.add(target.name);
+      } else if (!target.recovery && ev.effort && ev.model === target.model) {
+        target.source_effort = ev.effort;
       }
     }
   }
@@ -990,22 +1011,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
     if (target.switching?.protected || target.recovery?.attempt?.id === target.switching?.id) {
       await leadRecovery.reconcileFailure(hub, thread, target, payload.error || 'switch failed');
     } else {
-      const last = target.switches?.at(-1);
-      const from = target.switching?.from || (last?.to === target.switching.to ? last.from : target.account);
-      const swDowngrade = target.switching?.downgrade_evidence;
-      target.account = from;
-      delete target.switching;
-      await restoreSwitchLimit(hub, target, from);
-      if (swDowngrade && leadRecovery.isProtectedLead(target)) {
-        await leadRecovery.beginHold(hub, thread, target, {
-          source: from,
-          since: swDowngrade.at || receivedAt,
-          generation: swDowngrade.generation ?? target.pane_generation ?? null,
-          effort: swDowngrade.effort ?? null,
-          retryAt: target.limited_until || null,
-          reassessDestination: false,
-        });
-      }
+      await rollbackOrdinarySwitch(hub, thread, target, undefined, receivedAt);
     }
   }
   if (type === 'ready') {
