@@ -117,7 +117,7 @@ flowchart TD
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 | T1 | tricky — Build the responsive Features pipeline | viewer/pages/projects.html, projects.js, views.css, background.css | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker | Syntax, status/hub, name-guard, diff check | done |
-| T2 | tricky — Cover pipeline behavior on Chromium and Firefox | viewer/test/app-views.spec.js, app-ui.spec.js, background-rendering.spec.js | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-2 | Three browser specs and browser.spec.js | in_progress |
+| T2 | tricky — Cover pipeline behavior on Chromium and Firefox | viewer/test/app-views.spec.js, app-ui.spec.js, background-rendering.spec.js | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-2 | Three browser specs and browser.spec.js | done |
 | T3 | Update Projects Work guide and check source links | docs/guide/ | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-3 | Compare guide references with feature and merge-base source, diff check | done |
 | T4 | tricky — Preserve overflow focus at the phone breakpoint | viewer/pages/views.css | Light · gemini-4-hydrogen | wc-f02f12e21c05-worker-4 | Chromium/Firefox resize and collapse probe, diff check | done |
 
@@ -132,3 +132,7 @@ flowchart TD
 - 2026-12-05 — Choice: T3, navigation guide: Keep the concise navigation summary and update its shifted source references.
 - 2026-12-05 — Choice: T3, guide index: Add a short description after the existing Projects page link.
 - 2026-12-05 — T3 accepted (band: scout): Checked the Work answer and shifted source references. Polished the guide wording and trimmed whitespace from the pasted validation excerpt during integration. The committed diff check passed.
+- 2026-12-05 — Choice: T2, browser fixtures: Use route fixtures and captured polling callbacks for changes to feature data and selected projects.
+- 2026-12-05 — Choice: T2, keyboard scrolling test: Bound repeated ArrowRight input and stop when the trailing Merged stop enters the viewport.
+- 2026-12-05 — Choice: T2, coverage layout: Keep desktop and poll scenarios together in app-views, phone scenarios in app-ui, and saved appearance scenarios in background-rendering.
+- 2026-12-05 — T2 accepted (band: self): Reviewed the 554-line diff and test mapping. The exact worker command passed 202 cases with 28 existing viewport skips. Independent reruns covered the matrix in two invocations after the first runner was interrupted, and four repeated narrow desktop cases passed. Artifact checks passed all 122 cases.
