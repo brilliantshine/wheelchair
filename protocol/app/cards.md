@@ -196,14 +196,15 @@ To another session in the same thread, or, from a lead only, to another thread's
 
 The app types it into that session when its turn ends, as one message starting
 `[wc:from <your session name>]`. The thread hides it and the receiver's whole reply.
+For a same-thread `message`, a live recipient and non-lead roles retain their existing delivery and addressing. When `to` names an ended lead on the same thread, the app routes it to the thread's current live lead, or queues it at that addressed lead until the next restart if no lead is live; historical ownership records are preserved.
 A message to another thread's lead goes to that thread's latest live lead and carries `[thread <id>: <title>]` (the sender's thread) after the `[wc:from <session>]` marker. It may name any lead session of that thread you already know, live or ended; when none is live it is held for that thread's next lead and the receipt shows `"held":true`.
 A lead that sends 20 messages to one thread within an hour is paused with that thread until the user writes in the sending thread; the refusal says so.
 A worker's question to the lead, a sub-lead's report of a surviving gap and the app's
-"your session died" notices all travel this way.
+child turn-failure and `"your session died"` (session-ended) notices all travel this way; when their addressed starter is an ended lead, they likewise route to the current live lead or queue at that addressed lead until the next restart, with ownership kept historical.
 
 ### `result`
 
-A finished task, carrying its report. The app delivers it to the session that started you. Only a `result` marks a task finished: a turn
+A finished task, carrying its report. The app delivers it to the session that started you. Live starters and non-lead roles retain their existing delivery and addressing; if the starter was a lead that has ended, the `result` routes to the thread's current live lead, or queues at that addressed lead until the next restart if no lead is live, while historical ownership stays unchanged. Only a `result` marks a task finished: a turn
 ending never does.
 
 | Field | Type | Required | Meaning |

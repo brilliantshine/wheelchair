@@ -77,7 +77,7 @@ a commit without a message is refused.
   done thread, or a steps-only one before `done`, step 10). Never a worker: the sub-lead starts those.
 - You may stop only sessions your role started in this thread, which includes sessions
   started by an earlier lead that has since died. You stop the sub-lead, and each reviewer, verifier, mapper and researcher once its `result` arrives;
-  stop the designer when the mockups are agreed, or on restart. Reviewers and researchers run read-only in your thread's worktree; verifiers run in
+  stop the designer when the mockups are agreed, or on restart if its `PLAN.md` mockup assignment has ended. Reviewers and researchers run read-only in your thread's worktree; verifiers run in
   a throwaway copy; you do
   not clean those up.
 - A brief restricting ports, the network or commands must exempt the session's
@@ -1183,9 +1183,7 @@ If you yourself died, the app starts a new lead (the Restart button) and types
 carry on from the step you find. For a done thread, the restart rules for check cards are
 in step 10 (Check it yourself). Your reply to that message is shown, so say briefly that
 you are back and where things stand. Run `session list` and `session stop` any session
-whose purpose is gone, except a live researcher. Let any still-live researcher started by the dead lead finish: its report routes to the replacement lead (researchers started by a sub-lead route to the sub-lead). Stop your researcher once its `result` arrives; start a fresh researcher with a new `--attempt` only if it died or its report is missing. Stop any live designer, whose results would go to the dead lead. If "Agree the mockups"
-remains open, start a fresh designer briefed with the newest files and feedback from recent
-restart-context messages not yet reflected in a file. Then, for overlap questions (see "Overlap questions"):
+whose purpose is gone, except a live researcher (and keep a live designer whose `PLAN.md` mockup assignment remains open). Let any still-live researcher started by the dead lead finish: its report routes to the replacement lead (researchers started by a sub-lead route to the sub-lead). Stop your researcher once its `result` arrives; start a fresh researcher with a new `--attempt` only if it died or its report is missing. Keep a live designer when its `PLAN.md` mockup assignment ("Agree the mockups") remains open: continue its queue and follow the existing `result` and ordinary revision feedback workflow, since its `result` and same-thread messages route to the replacement lead. Stop any live designer whose `PLAN.md` mockup assignment has ended. Start a fresh designer briefed with the newest files and feedback from recent restart-context messages not yet reflected in a file only if "Agree the mockups" remains open and there is no suitable live designer. Then, for overlap questions (see "Overlap questions"):
 - For each overlap card with an actionable answer, no Done marker and no later overlap card for the same thread, act on it now. If status is no longer in the card window (rare), treat it as a late overlap.
 - An open overlap card with no actionable answer, where user messages in `recent_messages` after the card's post answer it, is resolved from the latest such message with a one-line note of that answer, then handled by "Settling an answer".
 - An open overlap card stays open and is not asked again. Facts the restart look finds about a waiting `Overlap with` Open Question update that entry before it is posted.
