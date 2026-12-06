@@ -234,6 +234,7 @@ PR #328 added turn-end timing. The existing Antigravity fallback is an example o
 | T5 | Preserve the existing submit-ID regression through legacy fallback | `viewer/test/app-hub.test.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | Approved viewer command | done |
 | T6 | Correlate genuine end generation with its provider turn | `connectors/codex/managed-turn.js`, `machine/test/codex-missed-turn-end.test.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | Approved machine command and connector export check | done |
 | T7 | Preserve the ordinary provider limit path | `viewer/app/sessions.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | `node --test viewer/test/app-switch.test.js` | done |
+| T8 | tricky — Bound actual rollout reads per request | `connectors/codex/managed-turn.js`, `machine/test/codex-missed-turn-end.test.js` | standard | — | Approved machine command and connector export check | pending |
 
 ## Log
 
@@ -267,3 +268,4 @@ PR #328 added turn-end timing. The existing Antigravity fallback is an example o
 - 2026-12-06 — T7 accepted. The genuine-switch suite initially failed because early settlement inserted Continue on an ordinary Gemini delivery. Scoped that settlement and new sequence tracking to managed turns, and required an ID and numeric sequence on prepared recovery replies. The same suite then passed 15 tests.
 - 2026-12-06 — T3 accepted (band: self). Reviewed and integrated the real hub and machine tests. The approved viewer command passed 170 tests. The later strengthened stale-response and missing-enrollment checks also passed on their own. The final fixture uses process-wide fake launch commands.
 - 2026-12-06 — Choice: T3, integration boundaries. Use an isolated machine proxy for the real hub's authenticated requests and read durable fixture state to assert event/ack order and private queue data while pending.
+- 2026-12-06 — Verification 1 found one must-fix read-budget gap. Both lanes passed the approved machine and hub commands. See REMEDIATION-1.md.
