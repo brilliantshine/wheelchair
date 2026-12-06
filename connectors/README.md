@@ -76,6 +76,7 @@ These are called only when present; they need no flag in the manifest.
 | `submitBaseline` | `submitBaseline(session, pane, options)` returns `{ bound, transcriptSize, wasBusy, wasIdle, inputBox, hasPendingText }` | Captures pre-submit state before pasting into tmux; optional `options` contains `{ midTurn }`. |
 | `submitCheck` | `submitCheck(session, pane, baseline, text, options)` returns `'accepted'`, `'pending-enter'`, `'dropped'`, or `'inconclusive'` | Checks whether the message was accepted, remains in the input box, was dropped, or cannot be determined; optional `options` contains `{ midTurn }`. |
 | `idleTurnState` | `idleTurnState(session, pane)` returns `{ state: 'idle-finished', event }`, `{ state: 'busy' }`, or `{ state: 'unknown' }` | Checks for a finished active turn during readiness polling; pass its event to `service.hook(session.name, event)`. |
+| `managedTurnBaseline`, `managedTurnPreSubmitCheck`, `managedTurnScan`, `managedTurnClassifyKey`, `managedTurnMatchHook` | `managedTurnBaseline(session, pane, text, key)` returns `{ file, dev, ino, boundary_offset, text_digest } \| null`; `managedTurnPreSubmitCheck(session, pane, state, key, options)` returns `{ status: 'ok' \| 'temporarily-blocked' \| 'superseded', reason? }`; `managedTurnScan(session, pane, state, key, options)` returns `{ outcome: 'complete' \| 'pending' \| 'superseded', turn_id?, reading?, usage_offset?, reason? }`; `managedTurnClassifyKey(session, pane, keys)` returns `'noop' \| 'submit' \| 'unknown' \| 'other'`; `managedTurnMatchHook(session, event, state, key)` returns boolean | Optional managed-turn recovery group (all five functions must be exported together when any is present): captures rollout/pane baseline and keyed digest, checks guard state before paste, incrementally scans bound rollout records for completed turns, classifies browser `Enter`/`C-m` no-ops, and correlates genuine hooks with enrolled turns. |
 | `sandboxWrapTool` | `sandboxWrapTool(command, { worktree, toolDir })` returns an argv array | Runs a folder tool inside the tool's sandbox confined to `worktree`, with `toolDir` as its working directory. |
 | `shellToolsOnly` | `shellToolsOnly(session)` returns a boolean | Whether folder scripts require shell calls. |
 | `keyedToolsReason` | `keyedToolsReason(session)` returns text or `null` | Why keyed folder tools cannot run in this session. |
@@ -182,11 +183,11 @@ it must stay bash 3.2 compatible.
 |---|---|---|
 | `parseChat` | `parseChat(raw, thread, sessionName)` returns chat items | Rendering a session's transcript in a thread. Turns the tool's transcript text into the shared item shape; `connectors/hub-common.js` has the helpers. |
 | `readReport` | `readReport(raw, payload)` returns `{ text, settled }` | Picking reviewer or verifier report text on delivery, and when the hub renders a thread. `settled: false` means the transcript has not caught up with the hook yet (Pi, when the entry named by `payload.entry_id` is absent); the delivery loop retries on its usual schedule and stops on the first settled read. |
+| `managedTurnRecovery` (optional) | boolean (`false` when omitted) | Enables hub-side managed-turn recovery enrollment for regular thread leads using this connector. |
 
 Optional manifest `report.useHookText` (default true) says whether the reviewer/verifier delivery loop first takes the
 report text from the hook payload; Pi sets it false. The hub never loads `machine.js`; code
-the hub needs must be in the manifest or `hub.js`. There are no optional hub members
-(`OPTIONAL.hub` and every capability's `hub` list are empty).
+the hub needs must be in the manifest or `hub.js`. `OPTIONAL.hub` lists `managedTurnRecovery`.
 
 ## The manifest (`manifest.js`)
 

@@ -202,6 +202,7 @@ function advanceManagedScan(scan, textDigest, key, options = {}) {
       scan.scan_offset += lineLen;
       scan.scanned_in_line = 0;
       if (scan.status === 'declined' || scan.superseded || scan.matched_aborted) return { caughtUp: false };
+      if (options.stopAtMatchedUser && scan.matched_user) return { caughtUp: false };
     }
     return { caughtUp: scan.scan_offset === stat.size && (scan.scanned_in_line || 0) === 0, transientError: false };
   } catch {
@@ -274,38 +275,19 @@ function createManagedTurnHelpers({ usageFrom }) {
       return { status: 'ok' };
     },
     managedTurnMatchHook(session, event, state, key) {
-      if (!state?.text_digest) return false;
+      if (!state?.scan || !state.text_digest || session.source_transcript !== state.scan.file) return false;
       const threadId = event['thread-id'] || event.thread_id;
       if (session.codex_thread_id && threadId && threadId !== session.codex_thread_id) return false;
-      const msgs = event['input-messages'] || event.input_messages;
-      if (Array.isArray(msgs) && typeof msgs[0] === 'string') {
-        return digestManagedText(key, msgs[0]) === state.text_digest;
-      }
       const turnId = event['turn-id'] || event.turn_id;
-      const file = state.scan?.file || session.source_transcript;
-      if (!turnId || !file) return false;
-      let fd;
-      try {
-        fd = fs.openSync(file, 'r');
-        const stat = fs.fstatSync(fd);
-        const start = Math.min(state.scan?.boundary_offset || 0, stat.size);
-        const len = stat.size - start;
-        if (len <= 0) return false;
-        const buf = readExact(fd, len, start);
-        for (const line of buf.toString('utf8').split('\n')) {
-          if (!line) continue;
-          let row; try { row = JSON.parse(line); } catch { continue; }
-          if (row?.type === 'event_msg' && row.payload?.type === 'item_completed' && row.payload.turn_id === turnId && row.payload.item?.type === 'UserMessage') {
-            const text = userMessageText(row.payload.item);
-            if (text !== null) return digestManagedText(key, text) === state.text_digest;
-          }
-        }
-      } catch {
-        return false;
-      } finally {
-        if (fd !== undefined) try { fs.closeSync(fd); } catch {}
-      }
-      return false;
+      if (typeof turnId !== 'string' || !turnId) return false;
+      // The hook confirms the end. The bound rollout identifies whose turn ended.
+      const scan = { ...state.scan };
+      const observation = advanceManagedScan(scan, state.text_digest, key, {
+        budgetBytes: DEFAULT_MAX_RECORD_BYTES,
+        stopAtMatchedUser: true,
+      });
+      return !observation.transientError && scan.status !== 'declined' && !scan.superseded &&
+        scan.matched_start && scan.matched_user && scan.matched_turn_id === turnId;
     },
   };
 }

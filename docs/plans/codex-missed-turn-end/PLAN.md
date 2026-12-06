@@ -230,8 +230,10 @@ PR #328 added turn-end timing. The existing Antigravity fallback is an example o
 | T1 | tricky — Codex rollout evidence and machine recovery | `machine/service.js`, `machine/lib/managed-turns.js`, `connectors/codex/`, `connectors/contract.js`, `machine/test/codex-missed-turn-end.test.js` | standard gemini-4-hydrogen | wc-9a0ded45f298-worker | Approved machine command and connector export check | done |
 | T2 | tricky — Hub queue recovery and delivery | `viewer/app/sessions.js`, `viewer/app/routes.js`, `viewer/app/views.js`, other viewer app modules only as needed | standard gemini-4-hydrogen | wc-9a0ded45f298-worker-2 | `node --test viewer/test/app-hub.test.js` | done |
 | T3 | tricky — Real hub/machine regression and upgrade orders | `viewer/test/app-codex-missed-turn-end.test.js` | standard gemini-4-hydrogen | wc-9a0ded45f298-worker-3 | Approved viewer command | in_progress |
-| T4 | Document recovery boundary and remap guide citations | `machine/API.md`, `viewer/app/API.md`, `docs/guide/`, `connectors/README.md` | standard gemini-4-hydrogen | wc-9a0ded45f298-worker-4 | `git diff --check` and guide citation audit | in_progress |
+| T4 | Document recovery boundary and remap guide citations | `machine/API.md`, `viewer/app/API.md`, `docs/guide/`, `connectors/README.md` | standard gemini-4-hydrogen | wc-9a0ded45f298-worker-4 | `git diff --check` and guide citation audit | done |
 | T5 | Preserve the existing submit-ID regression through legacy fallback | `viewer/test/app-hub.test.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | Approved viewer command | done |
+| T6 | Correlate genuine end generation with its provider turn | `connectors/codex/managed-turn.js`, `machine/test/codex-missed-turn-end.test.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | Approved machine command and connector export check | done |
+| T7 | Preserve the ordinary provider limit path | `viewer/app/sessions.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | `node --test viewer/test/app-switch.test.js` | done |
 
 ## Log
 
@@ -257,3 +259,9 @@ PR #328 added turn-end timing. The existing Antigravity fallback is an example o
 - 2026-12-06 — Choice: T2, acknowledgment fencing. Keep the most recent 20 handled generations and use the numeric turn-end sequence for ordering.
 - 2026-12-06 — Choice: T2, superseded guard. Allow an ambiguous same-ID receipt lookup and hold new ordinary sends until an authenticated boundary.
 - 2026-12-06 — T5 accepted. The existing hub regression now verifies all three ordered versioned-to-legacy request pairs, same-ID retry, a fresh ID on the next message, and actual paste results.
+- 2026-12-06 — T4 accepted (band: scout): reviewed `8606865e5` against the implemented machine and hub contract. Reran diff check and the audit of 1,078 guide citations. The remap updated 43 shifted references.
+- 2026-12-06 — Choice: T4, routing and guide. Added the managed-turn helper to the machine router and a dedicated Threads FAQ with the legacy exit-and-restart procedure.
+- 2026-12-06 — Choice: T4, citation remap. Mapped three citations intersecting changed hunks by their original claim after remapping unchanged source lines.
+- 2026-12-06 — T6 accepted. A genuine hook for another provider turn with the same text no longer claims the enrolled generation. The synthetic regression failed on the previous correlation and passed after `eb037c710`. The approved machine suite passed all 206 tests and connector export exited 0.
+- 2026-12-06 — Choice: T6, genuine correlation. Reuse the bounded rollout reader to identify the hook's provider turn before attaching a managed generation. A genuine hook still goes through ordinary event preparation when it cannot be correlated.
+- 2026-12-06 — T7 accepted. The genuine-switch suite initially failed because early settlement inserted Continue on an ordinary Gemini delivery. Scoped that settlement and new sequence tracking to managed turns, and required an ID and numeric sequence on prepared recovery replies. The same suite then passed 15 tests.

@@ -745,7 +745,7 @@ async function recoverManagedTurn(hub, thread, target) {
     return false;
   }
   const completion = result?.completion;
-  if (!completion || typeof completion !== 'object') return false;
+  if (!completion || !isValidGeneration(completion.delivery_id) || !Number.isInteger(completion.turn_end_seq)) return false;
   if (completion.type !== 'turn-ended' || completion.session !== target.name || completion.generation !== gen) return false;
   if (!target.live || !target.ready || target.turn_ended !== false || target.managed_turn_generation !== gen) return false;
   await event(hub, { ...completion, thread_id: thread.id }, new Date().toISOString(), { recovered: true, deliver: false, thread });
@@ -753,7 +753,7 @@ async function recoverManagedTurn(hub, thread, target) {
 }
 
 async function deliver(hub, thread, target, { midTurn = false } = {}) {
-  if (!midTurn) {
+  if (!midTurn && target.managed_turn_guard) {
     await settleExpiredLimit(hub, thread, target, { deliver: false });
   } else if (target.managed_turn_guard && await settleExpiredLimit(hub, thread, target, { deliver: false })) {
     return deliver(hub, thread, target, { midTurn: false });
@@ -1165,7 +1165,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const appliedLimit = Boolean(limit && Number.isFinite(Date.parse(limit)));
   const appliedTurnEnd = !staleTurnEnd && (turnEnded || type === 'turn-failed' || appliedLimit);
   if (appliedTurnEnd) {
-    if (Number.isInteger(payload.turn_end_seq)) {
+    if ((recovered || target.managed_turn_guard || target.managed_turn_generation || isValidGeneration(payload.generation)) && Number.isInteger(payload.turn_end_seq)) {
       target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, payload.turn_end_seq);
     }
     delete target.managed_turn_generation;
@@ -1491,7 +1491,7 @@ async function retryQueues(hub) {
       await hub.withThread(listedThread.id, async () => {
         const thread = await hub.thread(listedThread.id);
         for (const target of thread.sessions) {
-          await settleExpiredLimit(hub, thread, target, { deliver: false });
+          if (target.managed_turn_guard) await settleExpiredLimit(hub, thread, target, { deliver: false });
           if (canRecover(hub, thread, target)) await recoverManagedTurn(hub, thread, target);
           if (canDeliver(hub, thread, target)) await deliver(hub, thread, target);
         }
