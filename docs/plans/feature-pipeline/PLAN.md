@@ -116,4 +116,8 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
+| T1 | tricky — Build the responsive Features pipeline | viewer/pages/projects.html, projects.js, views.css, background.css | Standard | — | Syntax, status/hub, name-guard, diff check | pending |
+| T2 | tricky — Cover pipeline behavior on Chromium and Firefox | viewer/test/app-views.spec.js, app-ui.spec.js, background-rendering.spec.js | Standard | — | Three browser specs and browser.spec.js | pending |
+| T3 | Update Projects Work guide and check source links | docs/guide/ | Standard | — | Compare guide references with feature and merge-base source, diff check | pending |
+
 ## Log
