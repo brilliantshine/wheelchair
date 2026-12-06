@@ -119,7 +119,7 @@ flowchart TD
 | T1 | tricky — Build the responsive Features pipeline | viewer/pages/projects.html, projects.js, views.css, background.css | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker | Syntax, status/hub, name-guard, diff check | done |
 | T2 | tricky — Cover pipeline behavior on Chromium and Firefox | viewer/test/app-views.spec.js, app-ui.spec.js, background-rendering.spec.js | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-2 | Three browser specs and browser.spec.js | in_progress |
 | T3 | Update Projects Work guide and check source links | docs/guide/ | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-3 | Compare guide references with feature and merge-base source, diff check | in_progress |
-| T4 | tricky — Preserve overflow focus at the phone breakpoint | viewer/pages/views.css | Light · gemini-4-hydrogen | wc-f02f12e21c05-worker-4 | Chromium/Firefox resize and collapse probe, diff check | in_progress |
+| T4 | tricky — Preserve overflow focus at the phone breakpoint | viewer/pages/views.css | Light · gemini-4-hydrogen | wc-f02f12e21c05-worker-4 | Chromium/Firefox resize and collapse probe, diff check | done |
 
 ## Log
 - 2026-12-05 — Choice: T1, overflow controls: Use two directional buttons with a step of 65% of the region width or 220 px, whichever is larger.
@@ -128,3 +128,4 @@ flowchart TD
 - 2026-12-05 — Choice: T1, focus targets: Match rebuilt controls by stage and position and thread links by stage and thread ID.
 - 2026-12-05 — T1 accepted (band: self): Reviewed the 302-line diff and report, checked all seven mockup states, and reran syntax, status/hub (158 passed), name guard (2 passed) and diff checks. The isolated browser probe passed expanded-list overflow focus and empty-poll focus in Chromium and Firefox.
 - 2026-12-05 — Follow-up probe reproduced Chromium losing overflow control focus when crossing to the phone breakpoint. T4 owns the small CSS correction.
+- 2026-12-05 — T4 accepted (band: self): Reviewed the one-line CSS change. The isolated Chromium and Firefox probe confirmed focus moved to the rail on resize and returned to a visible Show all after collapse. Diff check passed.
