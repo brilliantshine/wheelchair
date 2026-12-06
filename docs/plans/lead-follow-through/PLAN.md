@@ -1032,6 +1032,14 @@ Intent review reported no findings.
 | Mechanics | major | A tracked lead-run fix can omit closure instructions at upgrade (`protocol/app/lead.md:602–607`, `CONTRIBUTING.md:69`). | upheld | Attach the closure and cleanup contract to the trusted input authorizing the fix. |
 | Mechanics | major | A stale limit can request a switch that replaces a newer active pane (`viewer/app/sessions.js:856–887`, `machine/service.js:1120–1125`). | upheld | Preserve the usage reading and hold without switching or arming a continuation from the stale boundary. |
 
+### Round 23 — 2026-12-05
+
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
+**Changed since Round 22:** Supersede an older Check only when a different-head Done is accepted,
+carry closure instructions on lead-run fixes, and keep stale account-limit readings from
+interrupting a newer active turn.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
