@@ -81,7 +81,7 @@ Keep application changes in the viewer. Update its router and API contract where
 
 ### Round 2
 
-**Lanes** Intent and mechanics. Providers to be recorded from session starts.
+**Lanes** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family review.
 
 **Changed since the previous round**
 
