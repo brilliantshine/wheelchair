@@ -68,6 +68,7 @@ Empty.
 | F20 | Persist verification evidence before pushing and keep decisions and dependency delivery bound across restart. | A successful push, pending submit, or late child result must stay actionable under the correct workflow. | review-round-10 |
 | F21 | Treat saved input, dependency outcomes and remote ancestry as authoritative through restart and export. | Keep a completed idea historical and distinguish pending delivery from active turns. | review-round-11 |
 | F22 | Use confirmed lifecycle and completion evidence even when a normal turn end or a public verification label is absent. | A stopped session or settled PR should not keep recovery work open. | review-round-12 |
+| F23 | Continue reviewing the agreed plan. | Collin chose Keep going after the latest review pause. | user |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -730,6 +731,11 @@ Intent review reported no findings.
 | Mechanics | major | A settled Quick repair can get a Full Check after restart when Done omits the public Quick claim. | upheld | Retain the governing level on the exact Done binding and use it after settlement. |
 | Mechanics | major | An unopened saved idea can start through Restart without ever tracking first delivery. | upheld | Share the tracked first-launch path across Open and Restart and narrow the legacy fallback. |
 
+### Round 13 — 2026-12-05
+
+**Changed since Round 12:** Use confirmed stop or absence after fencing a withdrawn submit.
+Retain the governing verification level after Done. Share first launch across Open and Restart.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
@@ -748,3 +754,4 @@ Intent review reported no findings.
 - 2026-12-05 Collin chose to keep the full scope after the third review. Review budget reset.
 - 2026-12-05 Collin chose to simplify the design while keeping the full scope. Review budget reset.
 - 2026-12-05 Collin chose to continue reviewing the simplified plan. Review budget reset.
+- 2026-12-05 Collin chose to continue after the next review pause. Review budget reset.
