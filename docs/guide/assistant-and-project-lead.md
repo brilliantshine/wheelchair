@@ -92,16 +92,16 @@ Source: `protocol/app/project-lead.md:52`, `protocol/app/lead.md:27`, `viewer/pa
 
 It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages. **Take back** is available for messages you typed while they are still waiting.
 
-Source: `viewer/pages/thread.js:1387`, `viewer/pages/thread.js:1402`, `viewer/pages/thread.js:2591`, `viewer/pages/thread.js:1397`, `viewer/pages/assistant-popup.js:249-261`, `viewer/pages/assistant-popup.js:501`, `viewer/app/sessions.js:695-696`
+Source: `viewer/pages/thread.js:1387`, `viewer/pages/thread.js:1402`, `viewer/pages/thread.js:2591`, `viewer/pages/thread.js:1397`, `viewer/pages/assistant-popup.js:249-261`, `viewer/pages/assistant-popup.js:501`, `viewer/app/sessions.js:723-724`
 
 ### What happens if a project lead stops unexpectedly?
 
 When wheelchair confirms that a project lead ended on its own and you have a message still waiting, it tries once to start a replacement and hands the queue to it. It does not retry if the replacement also stops with only messages it already tried, but a message you send later can trigger another attempt. It does nothing if you stopped the lead, turned **Project leads** off, the machine is merely unreachable, only a background grouping wake is waiting, or no message from you is queued. A start waiting for a free slot stays pending. Sending a message or **Restart** still works.
 
-Source: `viewer/app/sessions.js:1183`, `viewer/app/project-lead.js:245-256`, `viewer/app/project-lead.js:259-280`, `viewer/app/threads.js:340-355`
+Source: `viewer/app/sessions.js:1216`, `viewer/app/project-lead.js:245-256`, `viewer/app/project-lead.js:259-280`, `viewer/app/threads.js:340-355`
 
 ### Where do I see a failed start, and how do I restart?
 
 If the automatic start fails, the queue stays intact and the thread and the pop-up show **Could not start the lead** with the reason, still there after a reload. A newer failure from a message or Restart replaces the reason, and a successful start clears it. Press **Restart lead** in the thread, or **Restart** in the pop-up.
 
-Source: `viewer/app/project-lead.js:200-207`, `viewer/app/hub.js:347`, `viewer/app/hub.js:352`, `viewer/pages/thread.js:1158`, `viewer/pages/thread.js:1167`, `viewer/pages/assistant-popup.js:398`, `viewer/pages/assistant-popup.js:405`
+Source: `viewer/app/project-lead.js:200-207`, `viewer/app/hub.js:349`, `viewer/app/hub.js:354`, `viewer/pages/thread.js:1158`, `viewer/pages/thread.js:1167`, `viewer/pages/assistant-popup.js:398`, `viewer/pages/assistant-popup.js:405`

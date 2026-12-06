@@ -40,7 +40,7 @@ The app reads all pull requests once, without waiting for GitHub to finish its c
 
 Switching the setting off or changing the done card stops further merges; if some already merged, a notice lists the rest. If the app restarts mid-merge, it checks GitHub, records confirmed merges and reports the remaining pull requests rather than resuming them. See [multi-repo projects](multi-repo.md).
 
-Source: `viewer/app/auto-merge.js:127`, `viewer/app/auto-merge.js:142`, `viewer/app/auto-merge.js:149`, `viewer/app/auto-merge.js:152`, `viewer/app/auto-merge.js:155`, `viewer/app/auto-merge.js:159`, `viewer/app/auto-merge.js:170`, `viewer/app/auto-merge.js:177`, `viewer/app/auto-merge.js:183`, `viewer/app/auto-merge.js:185`, `viewer/app/auto-merge.js:188`, `viewer/app/hub.js:105`
+Source: `viewer/app/auto-merge.js:127`, `viewer/app/auto-merge.js:142`, `viewer/app/auto-merge.js:149`, `viewer/app/auto-merge.js:152`, `viewer/app/auto-merge.js:155`, `viewer/app/auto-merge.js:159`, `viewer/app/auto-merge.js:170`, `viewer/app/auto-merge.js:177`, `viewer/app/auto-merge.js:183`, `viewer/app/auto-merge.js:185`, `viewer/app/auto-merge.js:188`, `viewer/app/hub.js:107`
 
 ### What if I find a problem after done?
 
