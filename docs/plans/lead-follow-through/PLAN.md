@@ -799,8 +799,13 @@ Intent review reported no findings.
 
 ### Round 15 — 2026-12-05
 
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
 **Changed since Round 14:** Fence verifier starts after Skip, reconcile limit continuations before
 export, persist after-Done fix evidence before push, and treat settled presses as history on restart.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
