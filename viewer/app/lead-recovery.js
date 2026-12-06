@@ -7,7 +7,7 @@ const projectLead = require('./project-lead.js');
 const usage = require('./usage.js');
 const balancer = require('./balancer.js');
 
-const FALLBACK_WAIT_MS = 60_000;
+const FALLBACK_WAIT_MS = 3_600_000;
 const NEEDS_TITLE = 'Model recovery paused';
 const NEEDS_REASON = 'lead_recovery_failed';
 
@@ -54,14 +54,32 @@ function fallbackWaitIso() {
   return new Date(Date.now() + FALLBACK_WAIT_MS).toISOString();
 }
 
+function ordinaryResetFromReading(reading) {
+  if (!reading) return null;
+  const direct = futureIso(reading.limited_until);
+  if (direct) return direct;
+  const windows = ['five_hour', 'week'].map((k) => reading[k]).filter(Boolean);
+  const exhausted = windows
+    .filter((w) => w.used >= 100)
+    .map((w) => futureIso(w.resets_at))
+    .filter(Boolean)
+    .sort();
+  if (exhausted.length) return exhausted[0];
+  const anyReset = windows
+    .map((w) => futureIso(w.resets_at))
+    .filter(Boolean)
+    .sort();
+  return anyReset[0] || null;
+}
+
 async function resolveOrdinaryLimit(hub, accountId, reading) {
   if (reading?.quota_bucket === 'ordinary') {
-    const direct = futureIso(reading.limited_until);
+    const direct = ordinaryResetFromReading(reading);
     if (direct) return { limitedUntil: direct, quotaBucket: 'ordinary' };
   }
   if (typeof usage.recoveryReading === 'function' && accountId) {
     const persisted = await usage.recoveryReading(hub, accountId);
-    const fromPersisted = futureIso(persisted?.limited_until);
+    const fromPersisted = ordinaryResetFromReading(persisted);
     if (fromPersisted) return { limitedUntil: fromPersisted, quotaBucket: 'ordinary' };
   }
   return { limitedUntil: fallbackWaitIso(), quotaBucket: null };
