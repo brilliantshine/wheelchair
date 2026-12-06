@@ -89,7 +89,7 @@ created: 2026-12-06
 
 ### Round 2 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 1:** Automatic unsent finalization, completion and usage before queue release, ownership of buffered drafts, Send now ordering and retry intent, Archive gating, refreshed restart context, and an added targeted test command.
 
