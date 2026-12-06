@@ -443,7 +443,7 @@ html[data-theme-mode="light"] .activity-trail { stroke-opacity: .75; }
 .agents-path-legend { color: var(--dim); font-size: 12px; }
 .agents-path-legend::before { content: ''; display: inline-block; width: 14px; height: 3px; margin-right: 6px; vertical-align: middle; background: var(--warn); }
 @media (min-width: 900px) {
- .agents-view { height: calc(100vh - var(--nav-h)); display: flex; flex-direction: column; }
+ .agents-view { height: calc(100vh - var(--nav-h)); display: flex; flex-direction: column; --agents-tab-top: clamp(8px, calc(100vh - var(--nav-h) - 139px), 105px); }
  .agents-layout { flex: 1; min-height: 0; }
  .agents-view:not(.no-tree).list-collapsed .agents-sidebar { display: none; }
  .agents-view:not(.no-tree).list-collapsed .agents-layout { grid-template-columns: minmax(0,1fr) 380px; }
@@ -451,6 +451,7 @@ html[data-theme-mode="light"] .activity-trail { stroke-opacity: .75; }
  .agents-view:not(.no-tree).side-collapsed .agents-layout { grid-template-columns: 270px minmax(0,1fr); }
  .agents-view:not(.no-tree).list-collapsed.side-collapsed .agents-layout { grid-template-columns: minmax(0,1fr); }
  .agents-edge-list, .agents-edge-side { bottom: var(--agents-terminal-height, 0px); }
+ .agents-edge-list .col-toggle, .agents-edge-side .col-toggle { top: var(--agents-tab-top); }
  .agents-edge-list { left: 266px; width: 12px; }
  .agents-edge-list .col-toggle { left: 8px; }
  .agents-edge-list.is-collapsed { left: 0; width: 20px; }
@@ -461,7 +462,7 @@ html[data-theme-mode="light"] .activity-trail { stroke-opacity: .75; }
  .agents-edge-side.is-collapsed .col-toggle { right: 0; }
  .agents-view.no-tree .col-edge,
  .agents-view:has(.agents-terminal.full:not([hidden])) .col-edge { display: none; }
- .agents-terminal:not(.full) { max-height: calc(100vh - var(--nav-h) - 148px); }
+ .agents-terminal:not(.full) { max-height: calc(100vh - var(--nav-h) - var(--agents-tab-top) - 43px); }
  .agents-view:not(.no-tree).list-collapsed .agents-terminal:not(.full) { left: 0; }
  .agents-sidebar, .agents-side { overflow: auto; }
  .agents-main { display: flex; flex-direction: column; min-height: 0; padding-bottom: calc(28px + var(--agents-terminal-height, 0px)); }
