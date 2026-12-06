@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { freePort, makeDir, startServer } = require('./server.js');
 const { startMachine } = require('./app-machine.js');
+const { canonical, record } = require('../../app/completion-merges.js');
 
 async function seedThreads(context) {
   const origin = new URL(context.server.url).origin;
@@ -42,8 +43,13 @@ async function seedThreads(context) {
     Object.assign(stored, { worktree, slug });
     if (slug === 'verified-one') stored.cards.push({ kind: 'progress', stage: 'verify', phase: 'clean', at: '2026-01-01T00:00:00Z' });
     if (slug === 'done-one' || slug === 'merged-one') {
-      stored.cards.push({ kind: 'done', title: 'Done', head: 'a'.repeat(40), pr_url: 'https://github.com/o/r/pull/1', at: '2026-01-01T00:00:00Z' });
-      if (slug === 'merged-one') stored.cards.push({ kind: 'merged', pr_url: 'https://github.com/o/r/pull/1', at: '2026-01-02T00:00:00Z' });
+      const done = { kind: 'done', title: 'Done', head: 'a'.repeat(40), pr_url: 'https://github.com/o/r/pull/1', at: '2026-01-01T00:00:00Z' };
+      stored.cards.push(done);
+      if (slug === 'merged-one') {
+        const completion = canonical(stored);
+        record(stored, completion, [{ pr_url: done.pr_url, state: 'MERGED', head: done.head }]);
+        stored.cards.push({ kind: 'merged', pr_url: done.pr_url, completion_identity: completion.identity, at: '2026-01-02T00:00:00Z' });
+      }
     }
     await fs.writeFile(file, JSON.stringify(stored));
     made[slug] = stored;

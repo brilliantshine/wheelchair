@@ -16,7 +16,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages)
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
-- [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread)
+- [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Includes package archive checks.
 
 ## Plan modes
 
@@ -32,7 +32,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What do full quick and skip verification mean?](review-and-verification.md#what-do-full-quick-and-skip-verification-mean)
 - [What happens when verification finds a gap?](review-and-verification.md#what-happens-when-verification-finds-a-gap)
 - [What is Check it yourself?](review-and-verification.md#what-is-check-it-yourself)
-- [How do I skip post-verification?](review-and-verification.md#how-do-i-skip-post-verification)
+- [How do I skip post-verification?](review-and-verification.md#how-do-i-skip-post-verification) Includes skipping or withdrawing reopened post-verification.
 
 ## Cards and decisions
 
@@ -41,7 +41,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What does an approval card do?](cards.md#what-does-an-approval-card-do)
 - [What does Needs you mean?](cards.md#what-does-needs-you-mean)
 - [What are sudo reach and permit cards?](cards.md#what-are-sudo-reach-and-permit-cards)
-- [What does choice for you mean on the progress line?](cards.md#what-does-choice-for-you-mean-on-the-progress-line)
+- [What does choice for you mean on the progress line?](cards.md#what-does-choice-for-you-mean-on-the-progress-line) Includes keeping newer progress visible after an earlier merge.
 - [Can I see which build tasks are done?](cards.md#can-i-see-which-build-tasks-are-done) Includes how to read In progress.
 - [What do done check and merged cards tell me?](cards.md#what-do-done-check-and-merged-cards-tell-me)
 
@@ -50,9 +50,11 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What do the different agents do?](agents-and-models.md#what-do-the-different-agents-do)
 - [Which AI providers can I use?](agents-and-models.md#which-ai-providers-can-i-use)
 - [What happens when an account reaches its usage limit?](agents-and-models.md#what-happens-when-an-account-reaches-its-usage-limit)
+- [How do observed usage, the weekly forecast and actual limits differ?](agents-and-models.md#how-do-observed-usage-the-weekly-forecast-and-actual-limits-differ)
 - [How are models chosen?](agents-and-models.md#how-are-models-chosen)
 - [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)
 - [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals)
+- [What are Internal agents on the Agents tree?](agents-and-models.md#what-are-internal-agents-on-the-agents-tree)
 
 ## Personal assistant and project lead
 
@@ -103,8 +105,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 - [How many pull requests does a thread make?](pull-requests.md#how-many-pull-requests-does-a-thread-make)
 - [How do I turn on automatic merging?](pull-requests.md#how-do-i-turn-on-automatic-merging)
-- [When does the app try to merge?](pull-requests.md#when-does-the-app-try-to-merge)
-- [When does the app tell me it cannot merge automatically?](pull-requests.md#when-does-the-app-tell-me-it-cannot-merge-automatically)
+- [When does the app try to merge?](pull-requests.md#when-does-the-app-try-to-merge) Includes a Check after a confirmed merge.
+- [When does the app tell me it cannot merge automatically?](pull-requests.md#when-does-the-app-tell-me-it-cannot-merge-automatically) Includes how held needs are resolved.
 - [What does the app wait for on GitHub?](pull-requests.md#what-does-the-app-wait-for-on-github)
 - [What happens when a project has several pull requests?](pull-requests.md#what-happens-when-a-project-has-several-pull-requests)
 - [What if I find a problem after done?](pull-requests.md#what-if-i-find-a-problem-after-done)

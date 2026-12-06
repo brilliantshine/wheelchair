@@ -4,6 +4,7 @@ const path = require('node:path');
 const { currentStatus } = require('./views.js');
 const { collectNeeds, resolveThreadStatus } = require('./status.js');
 const { publicSession } = require('./sessions.js');
+const internalAgents = require('./internal-agents.js');
 
 function displayTitle(session, thread) {
   if (session.role === 'lead') return thread.title;
@@ -102,10 +103,16 @@ function buildAgents(threads, stages = {}, accounts = []) {
       (parent && parent !== nodes.get(s.name) ? parent : root).children.push(nodes.get(s.name));
     }
     const counts = { total: 0, working: 0, waiting: 0, not_started: 0, finished: 0, idle: 0 };
+    // Internal children hang under the managed session that observed them; they are visible only.
+    for (const s of visible) {
+      const internal = internalAgents.nodes(s);
+      for (const child of internal) { counts.total++; if (child.status === 'working') counts.working++; else if (child.status === 'finished') counts.finished++; else counts.unknown = (counts.unknown || 0) + 1; }
+      nodes.get(s.name).children.push(...internal);
+    }
     for (const s of visible) {
       const node = nodes.get(s.name);
       if (s.turn_ended !== true && !node.turn_started_at && s.created_at) node.turn_started_at = s.created_at;
-      node.children.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+      node.children.sort((a, b) => String(a.created_at || a.started_at || '').localeCompare(String(b.created_at || b.started_at || '')));
       let waiting = null;
       if (s.turn_ended === true) {
         const starter = leadNames.has(s.started_by) ? lead : sessions.find((item) => item.name === s.started_by);
@@ -133,7 +140,7 @@ function buildAgents(threads, stages = {}, accounts = []) {
     }
     const finished = !sessions.some((s) => s.live === true);
     const finishedAt = sessions.map((s) => s.ended_at).filter(Boolean).sort().pop();
-    return [{ ...(thread.package ? { package_items: require('./packages.js').itemStates(thread, byId).map(item => { const member = byId.get(item.thread_id); return { item_id: item.item_id, title: item.title, state: item.state, waiting_on: item.waiting_on, thread_id: item.thread_id, lead_name: member?.lead_name || null, stage: stages[item.thread_id] ?? null, archived: !!member?.archived }; }) } : {}), ...(thread.archived ? { archived: true, archived_at: thread.archived_at || null, updated_at: thread.updated_at || null } : {}), thread_id: thread.id, thread_title: thread.title, lead_name: thread.lead_name, machine: thread.machine, project: thread.multi_repo?.name || path.basename(thread.project || ''), stage: stages[thread.id] ?? null, finished, ...(finished && finishedAt ? { finished_at: finishedAt } : {}), question_paths, rounds: { review }, asides: (thread.asides || []).filter((a) => a.status === 'open').map((a) => ({ kind: 'aside', id: a.id, number: a.number, display_title: `Side conversation ${a.number}`, state: a.turn || a.pending?.length ? 'working' : 'idle' })), counts, session: root, children: root.children }];
+    return [{ ...(thread.package ? { package_items: require('./packages.js').itemStates(thread, byId).map(item => { const member = byId.get(item.thread_id); return { item_id: item.item_id, title: item.title, state: item.state, waiting_on: item.waiting_on, thread_id: item.thread_id, lead_name: member?.lead_name || null, stage: item.stage ?? stages[item.thread_id] ?? null, archived: !!member?.archived }; }) } : {}), ...(thread.archived ? { archived: true, archived_at: thread.archived_at || null, updated_at: thread.updated_at || null } : {}), thread_id: thread.id, thread_title: thread.title, lead_name: thread.lead_name, machine: thread.machine, project: thread.multi_repo?.name || path.basename(thread.project || ''), stage: stages[thread.id] ?? null, finished, ...(finished && finishedAt ? { finished_at: finishedAt } : {}), question_paths, rounds: { review }, asides: (thread.asides || []).filter((a) => a.status === 'open').map((a) => ({ kind: 'aside', id: a.id, number: a.number, display_title: `Side conversation ${a.number}`, state: a.turn || a.pending?.length ? 'working' : 'idle' })), counts, session: root, children: root.children }];
   });
 }
 

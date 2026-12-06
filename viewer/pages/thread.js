@@ -2102,7 +2102,7 @@
         if (running) { const dot = el('span', 'post-verify-dot'); dot.setAttribute('aria-hidden', 'true'); eyebrow.appendChild(dot); }
         eyebrow.appendChild(document.createTextNode('Post-verification'));
         box.appendChild(eyebrow);
-        if (!card.retracted_at) box.appendChild(el('h3', '', 'Post-verification ' + (running ? 'running' : card.state)));
+        if (!card.retracted_at || card.state === 'finished' || card.state === 'skipped') box.appendChild(el('h3', '', 'Post-verification ' + (running ? 'running' : card.state)));
         if (running) {
           box.appendChild(el('p', 'post-verify-copy', 'An agent is trying the “Check it yourself” steps. Done is waiting for it to finish.'));
           const actions = el('div', 'actions post-verify-actions');
@@ -2417,8 +2417,8 @@
       roadmap = el('div', 'card package-roadmap'); const heading = el('div', 'package-roadmap-heading'); heading.append(el('h3', '', 'Roadmap'), el('span', 'dim', summary.package.items.filter(i => ['merged', 'archived'].includes(i.state)).length + ' of ' + summary.package.items.length + ' done')); roadmap.append(heading, el('div', 'dim', 'Members in roadmap order'));
       for (const [index, item] of summary.package.items.entries()) {
         const member = packageSummaries.find(x => x.id === item.thread_id);
-        const state = item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : ({not_started:'Not started', stopped:'Stopped', merged:'Merged', archived:'Archived', away:'On another machine'})[item.state] || (member?.status ? (member.status.label || 'Not started') : member?.done_card ? 'Done' : packageStages[item.thread_id] || ({building:'Building', verifying:'Verifying', verified:'Verified'})[member?.progress_stage] || 'Idea');
-        const row = el('div', 'package-roadmap-row' + (item.state === 'archived' ? ' package-roadmap-archived' : '')); const tone = state === 'Done' || state === 'Merged' ? 'good' : (state || '').startsWith('Waiting') ? 'warn' : ['Building', 'Planning', 'Review', 'Verifying', 'Verified'].includes(state) ? 'accent' : 'muted'; row.append(el('span', 'package-roadmap-number', String(index + 1).padStart(2, '0')), el('span', 'package-roadmap-title', item.title), el('span', 'package-roadmap-state ' + tone, state));
+        const state = item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : ({not_started:'Not started', stopped:'Stopped', merged:'Merged', archived:'Archived', away:'On another machine'})[item.state] || (item.stage && ({idea:'Idea', planning:'Planning', review:'Review', ready:'Ready to build', building:'Building', verifying:'Verifying', verified:'Verified', awaiting_done:'Awaiting Done', done:'Done', merged:'Merged'}[item.stage] || item.stage)) || (member?.status ? (member.status.label || 'Not started') : member?.done_card ? 'Done' : packageStages[item.thread_id] || ({building:'Building', verifying:'Verifying', verified:'Verified'})[member?.progress_stage] || 'Idea');
+        const row = el('div', 'package-roadmap-row' + (item.state === 'archived' ? ' package-roadmap-archived' : '')); const tone = state === 'Done' || state === 'Merged' ? 'good' : (state || '').startsWith('Waiting') ? 'warn' : ['Building', 'Planning', 'Review', 'Verifying', 'Verified', 'Awaiting Done'].includes(state) ? 'accent' : 'muted'; row.append(el('span', 'package-roadmap-number', String(index + 1).padStart(2, '0')), el('span', 'package-roadmap-title', item.title), el('span', 'package-roadmap-state ' + tone, state));
         if (item.thread_id) { const link = el('a', '', 'Open'); link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.thread_id); row.appendChild(link); } roadmap.appendChild(row);
       }
     }

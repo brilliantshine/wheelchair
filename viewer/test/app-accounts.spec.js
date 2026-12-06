@@ -5,6 +5,8 @@
 // usage and sign-in routes are answered by page.route here (their own tests live in
 // app-usage.test.js and app-hub.test.js); the pages, the real server and the thread world are real.
 const { test, expect } = require('@playwright/test');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 const HOUR = 3600000;
@@ -93,6 +95,7 @@ async function noSideScroll(page) {
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 test.afterAll(async () => { await ctx?.close(); });
 
 const open = (page, hash) => page.goto(`${ctx.server.url}/app/settings#${hash}`);
@@ -321,7 +324,7 @@ for (const [label, size] of [['phone', { width: 375, height: 800 }], ['desktop',
       await expect(page.locator('.catview h1')).toHaveText('Usage and balancing');
       const claude = page.locator('.usage-prov[data-provider="claude"]');
       await expect(claude.locator('.usage-left')).toHaveText('40% left');
-      await expect(claude.locator('.usage-line.amber').first()).toContainText(/^Runs out \w+ (morning|afternoon|evening|night), before the first refill/);
+      await expect(claude.locator('.usage-line.amber').first()).toContainText(/^At this sustained pace, estimated to run out \w+ (morning|afternoon|evening|night), before the first refill/);
       await expect(claude).toContainText('Under your notify line');
       const gpt = page.locator('.usage-prov[data-provider="gpt"]');
       await expect(gpt).toContainText('All accounts paused');
@@ -332,6 +335,85 @@ for (const [label, size] of [['phone', { width: 375, height: 800 }], ['desktop',
       await expect(table.locator('tr[data-account="work"]')).toContainText('skipped: paused');
       await expect(table.locator('tr[data-account="default-claude"]')).toContainText('42%');
       await noSideScroll(page);
+    });
+
+    // The freshest weekly window (a newer probe) is 83% used while the snapshot's own week says 61%.
+    const probeUsage = (extra = {}) => {
+      const usage = usageBody();
+      const claude = usage.providers.claude;
+      claude.left = 0.17;
+      Object.assign(claude.accounts[0], { weekly: { used: 83, resets_at: iso(60 * HOUR) }, ...extra });
+      return usage;
+    };
+
+    test('the freshest weekly amount shows in the provider bar, the account row and the Accounts line', async ({ page }) => {
+      await mock(page, { usage: probeUsage() });
+      await open(page, 'usage');
+      const claude = page.locator('.usage-prov[data-provider="claude"]');
+      await expect(claude.locator('.usage-left')).toHaveText('17% left');
+      await claude.locator('.usage-toggle').click();
+      const row = claude.locator('tr[data-account="default-claude"]');
+      await expect(row.locator('td[data-label="Week used"]')).toHaveText('83%');
+      await expect(row.locator('td[data-label="Week used"] .meter')).toHaveAttribute('aria-label', '83% of the week window used');
+      await expect(row.locator('td[data-label="5-hour used"]')).toHaveText('42%');
+      await page.evaluate(() => { location.hash = 'providers'; });
+      const line = page.locator('.acct[data-account="default-claude"] .acct-usage');
+      // The week is the probe's; the snapshot's time belongs to the 5-hour part only.
+      await expect(line).toHaveText(/^5-hour 42% used \(as of [^)]+\) · week 83% used$/);
+      await expect(line).not.toContainText('61%');
+    });
+
+    test('an explicit null weekly means no weekly reading; an absent field falls back to the snapshot', async ({ page }) => {
+      const state = { usage: probeUsage({ weekly: null }) };
+      await mock(page, state);
+      await open(page, 'usage');
+      const claude = page.locator('.usage-prov[data-provider="claude"]');
+      await claude.locator('.usage-toggle').click();
+      const row = claude.locator('tr[data-account="default-claude"]');
+      await expect(row.locator('td[data-label="Week used"]')).toHaveText('–');
+      await expect(row.locator('td[data-label="Week resets"]')).toHaveText('–');
+      await page.evaluate(() => { location.hash = 'providers'; });
+      const line = page.locator('.acct[data-account="default-claude"] .acct-usage');
+      await expect(line).toHaveText(/^5-hour 42% used \(as of [^)]+\)$/);
+      // The same response without the field: legacy rows keep the snapshot's week and its time.
+      const legacy = usageBody();
+      delete legacy.providers.claude.accounts[0].weekly;
+      state.usage = legacy;
+      await page.reload();
+      await expect(line).toHaveText(/^5-hour 42% used · week 61% used · as of [^·]+$/);
+      await page.evaluate(() => { location.hash = 'usage'; });
+      await page.locator('.usage-prov[data-provider="claude"] .usage-toggle').click();
+      await expect(page.locator('tr[data-account="default-claude"] td[data-label="Week used"]')).toHaveText('61%');
+    });
+
+    test('a weekly-only value shows with no snapshot time', async ({ page }) => {
+      const usage = probeUsage({ reading: null });
+      await mock(page, { usage });
+      await open(page, 'providers');
+      await expect(page.locator('.acct[data-account="default-claude"] .acct-usage')).toHaveText('week 83% used');
+    });
+
+    test('a forecast-free week shows usage with no run-out line; the estimate says it depends on sustained pace', async ({ page }) => {
+      const usage = probeUsage();
+      Object.assign(usage.providers.claude, { amber: false, runs_out_at: null, below_notify: false });
+      const state = { usage };
+      await mock(page, state);
+      await open(page, 'usage');
+      const claude = page.locator('.usage-prov[data-provider="claude"]');
+      await expect(claude.locator('.usage-left')).toHaveText('17% left');
+      await expect(claude.locator('.usage-line.amber')).toHaveCount(0);
+      await expect(claude).not.toContainText('run out');
+      Object.assign(usage.providers.claude, { amber: true, runs_out_at: iso(30 * HOUR) });
+      await page.reload();
+      await expect(claude.locator('.usage-line.amber')).toContainText('At this sustained pace, estimated to run out');
+      await expect(claude.locator('.usage-line.amber')).toContainText('before the first refill');
+      await expect(claude).not.toContainText('Under your notify line');
+    });
+
+    test('the reserve hint covers the estimate and the current-left fallback', async ({ page }) => {
+      await mock(page, { settings: { reserved_provider: 'Claude' } });
+      await open(page, 'usage');
+      await expect(page.locator('.balancing')).toContainText('is estimated to have less than this left at refill (or, with no estimate and a known refill, has less than this left now)');
     });
 
     test('Usage says no reading yet when there is none', async ({ page }) => {
@@ -382,7 +464,7 @@ for (const [label, size] of [['phone', { width: 375, height: 800 }], ['desktop',
       await expect(page.locator('.balancing')).toContainText('Held back when GPT runs short');
       await page.locator('#bal-save').click();
       await expect(checkbox).toHaveAttribute('aria-label', 'Save Claude for leads');
-      await expect(page.locator('.balancing')).toContainText('When Claude is projected to have less than this left at refill');
+      await expect(page.locator('.balancing')).toContainText('When Claude is estimated to have less than this left at refill');
       state.settings.reserved_provider = null;
       await page.reload();
       await expect(checkbox).toHaveAttribute('aria-label', "Save the lead's provider for leads");
@@ -606,6 +688,54 @@ test.describe('nav dot', () => {
     await expect(page.locator('#app-nav .usage-dot')).toBeHidden();
     expect(state.calls.some((c) => c[1] === '/usage/seen')).toBe(true);
     await page.goto(`${ctx.server.url}/app/threads`);
+    await expect(page.locator('#app-nav .usage-dot')).toBeHidden();
+  });
+});
+
+test('persisted probes drive the real summary, Settings and forecast dot', async ({ page }) => {
+  const reset = iso(60 * HOUR);
+  const id = 'default-claude';
+  const week = { used: 60, resets_at: reset };
+  const runs = [[-5.95, 10], [-5.6, 20], [-3.1, 30], [-0.4, 45], [0, 60]].map(([hours, used]) => {
+    const at = iso(hours * HOUR - 10000);
+    return { used, first_at: at, last_at: at };
+  });
+  const file = path.join(ctx.state, 'usage.json');
+  const data = { readings: { [id]: { account: id, at: iso(-7 * HOUR), five_hour: { used: 42, resets_at: iso(2 * HOUR) }, week: { used: 20, resets_at: reset } } },
+    weekly_probes: { [id]: { at: runs.at(-1).last_at, week } }, weekly_history: { [id]: { resets_at: reset, runs } }, seen: {} };
+  await fs.writeFile(file, JSON.stringify(data));
+  await page.goto(`${ctx.server.url}/app/threads`);
+  await expect(page.locator('#app-nav .usage-dot')).toBeVisible();
+  await open(page, 'usage');
+  const claude = page.locator('.usage-prov[data-provider="claude"]');
+  await expect(claude.locator('.usage-left')).toHaveText('40% left');
+  await expect(claude).toContainText('At this sustained pace, estimated to run out');
+  await claude.locator('.usage-toggle').click();
+  await expect(claude.locator(`tr[data-account="${id}"] td[data-label="Week used"]`)).toHaveText('60%');
+  await page.evaluate(() => { location.hash = 'providers'; });
+  await expect(page.locator(`.acct[data-account="${id}"] .acct-usage`)).toContainText('week 60% used');
+  // Remove evidence and reset seen: the remaining capacity alone must not create a dot.
+  data.weekly_history = {};
+  data.seen = {};
+  await fs.writeFile(file, JSON.stringify(data));
+  await page.goto(`${ctx.server.url}/app/threads`);
+  await expect(page.locator('#app-nav .usage-dot')).toBeHidden();
+});
+
+test.describe('nav dot (forecast)', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
+  test('a forecast-only warning shows the dot, and it goes when the evidence goes', async ({ page }) => {
+    const usage = usageBody();
+    Object.assign(usage.providers.claude, { left: 0.8, amber: true, below_notify: false });
+    const state = { usage, dot: true };
+    await mock(page, state);
+    await page.goto(`${ctx.server.url}/app/threads`);
+    await expect(page.locator('#app-nav .usage-dot')).toBeVisible();
+    // The evidence ages out: no estimate, the same current amount, and the hub answers no dot.
+    Object.assign(usage.providers.claude, { amber: false, runs_out_at: null });
+    state.dot = false;
+    await page.reload();
     await expect(page.locator('#app-nav .usage-dot')).toBeHidden();
   });
 });

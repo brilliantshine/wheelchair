@@ -2584,19 +2584,27 @@ test('verification on remote thread uses cached status instead of local plan', a
   });
 });
 
-test('shownPins hides stale progress on merged threads and merged card unpins it', async () => {
+test('shownPins hides stale progress and keeps newer progress on merged threads', async () => {
   await withContext(async context => {
     const made = await thread(context), file = path.join(context.state, 'threads', `${made.id}.json`);
     const t = JSON.parse(await fs.readFile(file, 'utf8'));
-    const progress = { kind: 'progress', id: 'p', stage: 'build', created_at: '2026-01-03' };
+    const stale = { kind: 'progress', id: 'stale', stage: 'build', created_at: '2026-01-01' };
+    const newer = { ...stale, id: 'newer', created_at: '2026-01-04' };
     const url = 'https://github.com/o/r/pull/1';
-    t.cards.push({ kind: 'done', pr_url: url, created_at: '2026-01-01' }, progress, { kind: 'merged', pr_url: url, created_at: '2026-01-02' });
-    t.pinned.progress = progress; await fs.writeFile(file, JSON.stringify(t));
-    const chat = await api(context, `/threads/${made.id}/chat`);
+    t.cards.push(stale, { kind: 'done', pr_url: url, created_at: '2026-01-02' }, { kind: 'merged', pr_url: url, created_at: '2026-01-03' });
+    t.pinned.progress = stale;
+    await fs.writeFile(file, JSON.stringify(t));
+    let chat = await api(context, `/threads/${made.id}/chat`);
     assert.ok(!chat.body.pinned.some(c => c.kind === 'progress'));
+
+    t.cards.push(newer);
+    t.pinned.progress = newer;
     const { addCard } = require('../app/cards.js');
     addCard(t, { kind: 'merged', title: 'Merged', pr_url: url }, { system: true });
-    assert.equal(t.pinned.progress, undefined);
+    assert.equal(t.pinned.progress, newer);
+    await fs.writeFile(file, JSON.stringify(t));
+    chat = await api(context, `/threads/${made.id}/chat`);
+    assert.deepEqual(chat.body.pinned.filter(c => c.kind === 'progress').map(c => c.id), ['newer']);
   });
 });
 
@@ -3467,4 +3475,19 @@ test('sign-in requests: capacity loss clears the target despite an unknown fallb
     assert.equal(stored.sessions[0].sign_in_request.account, 'default-claude');
     assert.notEqual(stored.sessions[0].sign_in_request.card_id, cardId);
   });
+});
+
+test('usage event receipt time is captured before waiting for the thread lock', async (t) => {
+  const now = Date.now(); t.mock.timers.enable({ apis: ['Date'], now });
+  const hub = new Hub({ stateDir: await makeTemp('hub-receipt-') }); await hub.state.init();
+  const sessions = require('../app/sessions.js');
+  const originalEvent = sessions.event, originalRetry = sessions.retryWaiting;
+  let received;
+  try {
+    sessions.event = async (_hub, _payload, receipt) => { received = receipt; return {}; };
+    sessions.retryWaiting = async () => {};
+    hub.withThread = async (_id, callback) => { t.mock.timers.setTime(now + 60000); return callback(); };
+    await hub.event({ thread_id: 'queued', reading: { account: 'default-gpt' } });
+    assert.equal(received, new Date(now).toISOString());
+  } finally { sessions.event = originalEvent; sessions.retryWaiting = originalRetry; }
 });

@@ -6,6 +6,14 @@ const os = require('node:os');
 const { spawnSync, execFile } = require('node:child_process');
 const c = require('../common');
 const home = dir => path.resolve(dir || c.home('KIMI_CODE_HOME', '.kimi-code'));
+const trustTitle = /^[ \t]*Trust this (?:folder|project)\?[ \t]*\r?$/m;
+function trustChoices(pane) {
+  const title = trustTitle.exec(pane);
+  if (!title) return null;
+  const afterTitle = pane.slice(title.index + title[0].length);
+  return /^[ \t]*([❯›])?[ \t]*Trust and continue[ \t]*\r?\n[ \t]*([❯›])?[ \t]*Exit[ \t]*\r?$/m.exec(afterTitle);
+}
+
 function inspectCli() {
   const found = spawnSync('sh', ['-c', 'command -v kimi'], { encoding: 'utf8' });
   if (found.error || found.signal || (found.status !== 0 && found.status !== 1 && found.status !== 127)) {
@@ -109,6 +117,40 @@ async function usageProbe(dir, { timeout = 10000, url = USAGE_URL } = {}) {
   if (!five_hour && !week) throw new Error('no usage windows');
   return { five_hour, week, ...([five_hour, week].some(w => w && w.used >= 100) ? { reached: true } : {}) };
 }
+function compatibleWire(meta) {
+  if (meta?.type !== 'metadata') return false;
+  const parseVersion = value => typeof value === 'string' && /^\d+(?:\.\d+)*$/.test(value) ? value.split('.').map(BigInt) : null;
+  const parts = parseVersion(meta.protocol_version);
+  const min = meta.min_protocol_version === undefined ? [1n, 0n] : parseVersion(meta.min_protocol_version);
+  const ceiling = [1n, 5n];
+  let comparison = 0;
+  if (min) for (let i = 0; i < Math.max(min.length, ceiling.length); i++) {
+    const left = min[i] ?? 0n, right = ceiling[i] ?? 0n;
+    if (left !== right) { comparison = left < right ? -1 : 1; break; }
+  }
+  return !!(parts && parts[0] === 1n && min && comparison <= 0);
+}
+function internalAgentSource(session) {
+  const file = session.source_transcript, id = session.kimi_session_id, log = session.kimi_log_id;
+  if (typeof file !== 'string' || !path.isAbsolute(file) || !id || !log || !Number.isInteger(log.dev) || !Number.isInteger(log.ino)) return null;
+  const rel = path.relative(path.join(home(session.account_dir), 'sessions'), file).split(path.sep);
+  const safe = value => typeof value === 'string' && value !== '.' && value !== '..' && /^[A-Za-z0-9_-]+$/.test(value);
+  if (rel.length !== 5 || !safe(rel[0]) || !safe(rel[1]) || rel[1] !== id || rel[2] !== 'agents' || rel[3] !== 'main' || rel[4] !== 'wire.jsonl') return null;
+  const candidate = parts => Array.isArray(parts) && parts.length === 2 && safe(parts[0]) && parts[0] !== 'main' && parts[1] === 'wire.jsonl';
+  return {
+    root: path.dirname(path.dirname(file)), scope: home(session.account_dir), key: JSON.stringify([log.dev, log.ino]), depth: 2, anchor: { file, dev: log.dev, ino: log.ino }, candidate,
+    identify(row, parts) { return candidate(parts) && compatibleWire(row) ? { child_id: parts[0] } : null; },
+    evidence(row, child) {
+      if (!child || !safe(child.child_id) || row?.agentId !== child.child_id || !Number.isInteger(row.turnId) || typeof row.time !== 'number' || !Number.isFinite(row.time)) return null;
+      const date = new Date(row.time); if (!Number.isFinite(date.getTime())) return null;
+      let state;
+      if (row.type === 'turn.prompt') state = 'working';
+      else if (row.type === 'turn.ended') state = ['completed', 'cancelled', 'failed'].includes(row.reason) ? 'finished' : 'unknown';
+      else return null;
+      return { state, at: date.toISOString(), run_id: String(row.turnId) };
+    }
+  };
+}
 const bindings = new Map();
 function marker(value, name) {
   if (typeof value === 'string') return value.startsWith('[wc:role]') && value.split(/\r?\n/).includes(`Session: ${name}`);
@@ -139,16 +181,7 @@ async function findTranscript(session, dir) {
           const rows = text.split('\n').map(line => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean);
           const meta = rows.find(row => row.type === 'metadata');
           if (!meta) continue;
-          const parseVersion = value => typeof value === 'string' && /^\d+(?:\.\d+)*$/.test(value) ? value.split('.').map(BigInt) : null;
-          const parts = parseVersion(meta.protocol_version);
-          const min = meta.min_protocol_version === undefined ? [1n, 0n] : parseVersion(meta.min_protocol_version);
-          const ceiling = [1n, 5n];
-          let comparison = 0;
-          if (min) for (let i = 0; i < Math.max(min.length, ceiling.length); i++) {
-            const left = min[i] ?? 0n, right = ceiling[i] ?? 0n;
-            if (left !== right) { comparison = left < right ? -1 : 1; break; }
-          }
-          const compatible = parts && parts[0] === 1n && min && comparison <= 0;
+          const compatible = compatibleWire(meta);
           if (!compatible) {
             if (rows.some(row => marker(row, session.name))) throw Object.assign(new Error(`Kimi Code's log format changed (protocol ${meta.protocol_version}); update wheelchair`), { kimiFatal: true });
             continue;
@@ -258,6 +291,7 @@ const poller = {
   }
 };
 module.exports = {
+  internalAgentSource,
   shellToolsOnly() { return true; },
   keyedToolsByMachine() { return true; },
   checkVersion: (service, executable) => module.exports.checkKimiVersion.call(service, executable),
@@ -302,7 +336,9 @@ module.exports = {
   },
   validTranscript: (session, stat, offset) => stat.dev === session.kimi_log_id?.dev && stat.ino === session.kimi_log_id?.ino && stat.size >= offset && !session.end_reason,
   turnPoller: poller.turnPoller, bindTranscript: poller.kimiBinding, spoolWaiting: poller.kimiSpoolWaiting,
-  recognizePane(text) { const lines = text.split(/\r?\n/).map(line => line.trim()); return (/^\s*(?:Ask When Needed|Never Ask)\b/im.test(text) && /^\s*context:\s*\d+%/im.test(text)) || (lines.includes('Trust this folder?') && lines.some(line => /^(?:❯\s*)?Trust and continue$/.test(line)) && lines.some(line => /^(?:❯\s*)?Exit$/.test(line))); },
+  recognizePane(text) {
+    return (/^\s*(?:Ask When Needed|Never Ask)\b/im.test(text) && /^\s*context:\s*\d+%/im.test(text)) || Boolean(trustChoices(text));
+  },
   restartLossReason: () => 'Lost track of this Kimi Code session after a machine restart; restart it',
 
   stepVocabulary: c.stepVocabularies.codexStyle,
@@ -328,8 +364,13 @@ module.exports = {
     return { loaded: [], ...(warnings.length ? { warnings } : {}), argv: [context.kimiExecutable || resolveCli(), session.permission_mode === 'bypass' ? '--auto' : '--yolo', ...(input.model ? ['--model', input.model] : [])] };
   },
   firstMessage(input, promptPath, name) { return `[wc:role] Role: ${input.role}\nSession: ${name}\nRead ${promptPath} before responding: it holds your role rules and card rules. Read it again only if it is no longer in your context.\n\n${input.brief || input.first_message || ''}`; },
-  readyText(session, pane) { return /│\s*>/.test(pane) && pane.includes('context:') && !pane.includes('Trust this folder?'); },
-  answerPrompts(session, pane) { if (!pane.includes('Trust this folder?')) return null; if (/❯\s*Trust and continue/.test(pane)) return { step: 'trust', keys: ['Enter'] }; if (/❯\s*Exit/.test(pane)) return { step: 'trust-select', keys: ['Up'] }; return null; },
+  readyText(session, pane) { return /│\s*>/.test(pane) && pane.includes('context:') && !trustTitle.test(pane); },
+  answerPrompts(session, pane) {
+    const [, trustSelected, exitSelected] = trustChoices(pane) || [];
+    if (trustSelected && !exitSelected) return { step: 'trust', keys: ['Enter'] };
+    if (exitSelected && !trustSelected) return { step: 'trust-select', keys: ['Up'] };
+    return null;
+  },
   promptText(pane) {
     if (/│\s*>/.test(pane)) return false;
     const lines = pane.split('\n').filter(line => line.trim()).slice(-15)

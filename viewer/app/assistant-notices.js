@@ -1,7 +1,8 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
-const { collectNeeds, doneBoundary } = require('./status.js');
+const { collectNeeds, doneBoundary, resolveThreadStatus } = require('./status.js');
+const completion = require('./completion-merges.js');
 
 const reasons = {
   startup_stuck: 'Session stuck at startup', permission_prompt: 'Permission needed',
@@ -15,6 +16,47 @@ function waitCategory(reason) {
 function waitText(category) {
   return category === 'provider' ? 'Provider is left out in Settings' : category === 'models' ? 'Check provider settings in Models' : 'Lead is waiting to start';
 }
+
+function mergeText(snapshot, earlier, stage) {
+  const base = snapshot.prs.length > 1 ? 'Pull requests merged' : 'Pull request merged';
+  if (!earlier) return base;
+  const refs = snapshot.prs.map(({ pr_url }) => /^https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)$/.exec(pr_url))
+    .filter(Boolean).map(([, repo, number]) => `${repo}#${number}`).join(', ');
+  return `${base} for earlier work${refs ? ` (${refs})` : ''}${stage ? ` · ${stage} now` : ''}`;
+}
+
+function deriveCompletionNotices(before, after, add) {
+  if (after.package) return;
+  const current = completion.canonical(after);
+  const done = doneBoundary(after)?.card;
+  const accepted = done?.id && !(before.cards || []).some(c => c.id === done.id);
+  const previous = completion.canonical(before);
+  for (const [identity, evidence] of Object.entries(after._completion_evidence || {})) {
+    if (!evidence.merged || before._completion_evidence?.[identity]?.merged || evidence.historical) continue;
+    if (current?.identity === identity && accepted) continue;
+    if (completion.sameSnapshot(previous, evidence.snapshot) && completion.isMerged(before, previous)) continue;
+    const status = resolveThreadStatus(after);
+    const earlier = current?.identity !== identity || status.key !== 'merged';
+    add(`merge:${identity}`, mergeText(evidence.snapshot, earlier, status.label));
+  }
+  if (accepted) {
+    if (current && completion.isMerged(after, current)) add(`merge:${current.identity}`, mergeText(current, false));
+    else add(`done:${done.id}`, 'Lead posted Done');
+  }
+}
+
+const LIVE_FINISH = Symbol.for('wheelchair.packageLiveFinish');
+
+function derivePackageNotices(before, after, add) {
+  if (!after.package) return;
+  const finishedAt = after.package.finished_at;
+  if (!finishedAt) return;
+  if (after[LIVE_FINISH] !== finishedAt) return;
+  if (before?.package?.finished_at === finishedAt) return;
+  if (after._package_reconcile?.restored_finish_at === finishedAt) return;
+  add(`package-finish:${finishedAt}`, after.package.stopped_at ? 'Package stopped' : 'Package finished');
+}
+
 function derive(before, after, enabled, now) {
   const old = before || {};
   const saved = Array.isArray(old._assistant_notices) ? old._assistant_notices : [];
@@ -27,9 +69,8 @@ function derive(before, after, enabled, now) {
     ids.add(id); entries.push({ type: 'notice', id, at: new Date(now).toISOString(), text, thread: after.id, title: after.title || 'Untitled thread', project: after.project || null });
   };
   if (before && !after.assistant && !after.project_lead && !after.archived && !after.handed_off && !old.handed_off && !old.handoff_op && !after.handoff_op && !(after.stub && !(after.sessions || []).length)) {
-    const priorCards = new Set((old.cards || []).map(c => c.id));
-    const done = !after.package && doneBoundary(after)?.card;
-    if (done?.id && !priorCards.has(done.id)) add(`done:${done.id}`, 'Lead posted Done');
+    deriveCompletionNotices(old, after, add);
+    derivePackageNotices(old, after, add);
     const previousNeeds = new Set(collectNeeds(old).map(n => n.card_id));
     const newNeeds = collectNeeds(after).filter(n => n.card_id && !previousNeeds.has(n.card_id));
     const signInWaitSessions = new Set();

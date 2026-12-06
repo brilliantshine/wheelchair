@@ -2399,16 +2399,28 @@
 
   // ---- Accounts panel
 
+  // The chosen weekly window. `weekly` (when present, even as null) is the hub's freshest weekly
+  // value and wins; only a response without the field falls back to the snapshot's week.
+  const weeklyWindow = (a) => (a && Object.hasOwn(a, 'weekly') ? a.weekly : a?.reading?.week) || null;
+
   // One line on an account card; the bars and the per-account table are in Usage and balancing.
-  function usageLine(reading) {
+  function usageLine(a) {
+    const reading = a?.reading || null;
+    const additive = Boolean(a) && Object.hasOwn(a, 'weekly');
+    const week = weeklyWindow(a);
     const part = (label, w) => {
       if (!w) return null;
       const expired = w.resets_at && Date.parse(w.resets_at) <= Date.now();
       return `${label} ${pct(expired ? 0 : w.used)} used`;
     };
-    const parts = reading ? [part('5-hour', reading.five_hour), part('week', reading.week)].filter(Boolean) : [];
-    if (!parts.length) return 'no reading yet';
-    return [...parts, reading.at && 'as of ' + when(reading.at)].filter(Boolean).join(' · ');
+    const five = part('5-hour', reading?.five_hour);
+    const weekText = part('week', week);
+    if (!five && !weekText) return 'no reading yet';
+    const stamp = reading?.at && 'as of ' + when(reading.at);
+    // The snapshot time belongs to the snapshot's own windows. A weekly value from the separate
+    // field may be newer or older than it, so the time is attached to the 5-hour part alone.
+    if (additive) return [five && stamp ? `${five} (${stamp})` : five, weekText].filter(Boolean).join(' · ');
+    return [five, weekText, stamp].filter(Boolean).join(' · ');
   }
 
   // The read after an account change; the caller repaints Accounts once usage is read too.
@@ -2464,7 +2476,7 @@
         h('span', { class: 'mname', text: m }), h('span', { class: 'mstate ' + stateName(st), text: st && st.state === 'problem' ? st.text : (states[stateName(st)] || stateName(st)) }),
         st && st.warning && h('span', { class: 'mstate note', text: st.warning }),
         stateName(st) !== 'signed_in' && h('button', { type: 'button', class: 'small', text: 'Sign in', 'aria-label': `Sign in ${displayName} on ${m}`, 'data-focus': key('signin:' + m), onclick: () => openSignin(a, m) })))),
-      h('p', { class: 'hint acct-usage', text: usageLine(a.reading) }));
+      h('p', { class: 'hint acct-usage', text: usageLine(a) }));
 
     const edit = editing && editing.id === a.id ? editing.kind : null;
     if (edit === 'rename') {
@@ -2640,7 +2652,7 @@
     const provider = data.reserved_provider || "the lead's provider";
     return {
       save: `Save ${provider} for leads`,
-      margin: `When ${provider} is projected to have less than this left at refill, ticked roles go to another provider, or wait if there is none`,
+      margin: `When ${provider} is estimated to have less than this left at refill (or, with no estimate and a known refill, has less than this left now), ticked roles go to another provider, or wait if there is none`,
       held: `Held back when ${provider} runs short`,
     };
   }
@@ -2679,7 +2691,7 @@
     const lines = [];
     if (f.all_paused) lines.push(h('p', { class: 'usage-line', text: (f.accounts || []).length ? 'All accounts paused' : 'No accounts added' }));
     else if (left === null) lines.push(h('p', { class: 'usage-line dim', text: 'no reading yet' }));
-    if (f.amber && f.runs_out_at) lines.push(h('p', { class: 'usage-line amber', text: `Runs out ${dayPart(f.runs_out_at)}, before the first refill ${f.first_refill ? dayTime(f.first_refill) : ''}`.trim() }));
+    if (f.amber && f.runs_out_at) lines.push(h('p', { class: 'usage-line amber', text: `At this sustained pace, estimated to run out ${dayPart(f.runs_out_at)}, before the first refill ${f.first_refill ? dayTime(f.first_refill) : ''}`.trim() }));
     if (f.below_notify) lines.push(h('p', { class: 'usage-line amber', text: 'Under your notify line for this week.' }));
     const open = openProvider === provider;
     if (f.spend) {
@@ -2701,6 +2713,7 @@
     const head = h('tr', {}, ['Account', '5-hour used', '5-hour resets', 'Week used', 'Week resets', 'Why'].map((t) => h('th', { scope: 'col', text: t })));
     const rows = f.accounts.map((a) => {
       const r = a.reading || {};
+      const week = weeklyWindow(a);
       const cell = (label, text) => h('td', { 'data-label': label, text });
       const gone = (w) => !w || (w.resets_at && Date.parse(w.resets_at) <= Date.now());
       const used = (label, w, windowName) => {
@@ -2715,8 +2728,8 @@
         h('th', { scope: 'row', 'data-label': 'Account' }, accountDisplayName(a, f.accounts), a.next && h('span', { class: 'v-badge ok', text: 'next' })),
         used('5-hour used', r.five_hour, '5-hour'),
         cell('5-hour resets', r.five_hour && r.five_hour.resets_at && !gone(r.five_hour) ? when(r.five_hour.resets_at) : '–'),
-        used('Week used', r.week, 'week'),
-        cell('Week resets', r.week && r.week.resets_at && !gone(r.week) ? when(r.week.resets_at) : '–'),
+        used('Week used', week, 'week'),
+        cell('Week resets', week && week.resets_at && !gone(week) ? when(week.resets_at) : '–'),
         h('td', { 'data-label': 'Why', class: 'why', text: a.reason || '' }));
     });
     return h('div', { class: 'box' }, h('table', { class: 'tiers usage-table' }, h('thead', {}, head), h('tbody', {}, rows)));

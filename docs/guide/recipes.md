@@ -18,7 +18,7 @@ Source: `protocol/app/lead.md:224`, `protocol/app/cards-lead.md:16`, `protocol/a
 
 Start a separate thread for each piece of work, in the same project. Each thread gets its own worktree, a separate working copy, and branch, a separate line of changes. See [threads](threads.md#what-is-a-thread).
 
-Source: `viewer/pages/new.html:21`, `machine/service.js:810`
+Source: `viewer/pages/new.html:21`, `machine/service.js:818`
 
 ### How do I change several repositories together?
 
@@ -54,4 +54,4 @@ Source: `viewer/pages/settings.js:1243`, `viewer/pages/settings.js:1244`
 
 Approve it through a sudo card. Tell the lead what needs doing. The lead can present a sudo card with the exact command and why it is needed; read it and choose **Open to run**, **Decline**, or **Talk about it**. The separate root helper must be installed first. See [root command requests](sudo.md#how-does-an-agent-ask-to-run-a-root-command) and [sudo cards](sudo.md#what-can-i-do-with-a-sudo-card).
 
-Source: `protocol/app/lead.md:1052`, `protocol/app/cards-lead.md:306`, `protocol/app/cards-lead.md:319`, `protocol/app/cards-lead.md:325`
+Source: `protocol/app/lead.md:1060`, `protocol/app/cards-lead.md:311`, `protocol/app/cards-lead.md:324`, `protocol/app/cards-lead.md:330`

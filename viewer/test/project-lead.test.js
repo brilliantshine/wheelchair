@@ -1109,7 +1109,8 @@ test('package scoped detail refreshes referenced sibling states and rejects expo
   hub.machines = async () => ({ hub: { name: 'hub' } });
   const coordinator = { ...emptyThread({ machine: 'hub', project }), sessions: [{ name: 'coordinator-lead', role: 'lead', live: true }], package: { items: [] } };
   const sibling = { ...emptyThread({ machine: 'hub', project }), archived: true };
-  const member = { ...emptyThread({ machine: 'hub', project }), package_of: coordinator.id, package: { items: [{ id: 'sibling', title: 'Sibling', scope: '', needs: [], thread: sibling.id }] } };
+  const member = { ...emptyThread({ machine: 'hub', project }), package_of: coordinator.id, package_item: 'part', package: { items: [{ id: 'sibling', title: 'Sibling', scope: '', needs: [], thread: sibling.id }] } };
+  coordinator.package.items.push({ id: 'part', title: 'Part', scope: 'Member', needs: [], thread: member.id });
   for (const record of [coordinator, member, sibling]) await hub.save(record);
   const call = () => require('../app/packages.js').dispatch(hub, { calling_session: 'coordinator-lead', action: 'thread', thread: member.id });
   hub.chat = async () => ({ thread: member, items: [] });

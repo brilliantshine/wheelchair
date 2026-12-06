@@ -21,12 +21,13 @@ const CAPABILITIES = Object.fromEntries(Object.entries(members).map(([name, mach
 const PIN_MODEL = /^[a-z0-9][a-z0-9._/:-]*$/;
 // Keep aligned with machine/service.js EFFORTS and viewer/app/sessions.js checkEffort.
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const OPTIONAL = { machine: ['submitBaseline', 'submitCheck', 'idleTurnState', 'sandboxWrapTool', 'prepare', 'shellToolsOnly', 'keyedToolsReason', 'keyedToolsByMachine', 'sessionNameEnv', 'promptText', 'retryStartupEnter', 'onTurnEnded', 'loginCwd', 'loginPrompt', 'loginDone', 'codeNeedsPrompt', 'resolveCli', 'redact', 'stepVocabulary', 'bindTranscript', 'spoolWaiting', 'validTranscript', 'disableProjectServers', 'asideNewId', 'asidePrepare', 'asideMessage', 'asideProblem', 'stylePreviewArgv', 'recordLaunch', 'launchPath', 'launchContext', 'failureNote', 'beforeTurnEvent', 'loginResult', 'loginState', 'startupCheck', 'tmpEnv', 'versionObservation', 'checkPiVersion', 'piVersionStatus', 'checkKimiVersion', 'kimiLaunchPath', 'kimiVersionStatus'], hub: [] };
+const OPTIONAL = { machine: ['submitBaseline', 'submitCheck', 'idleTurnState', 'sandboxWrapTool', 'prepare', 'shellToolsOnly', 'keyedToolsReason', 'keyedToolsByMachine', 'sessionNameEnv', 'promptText', 'retryStartupEnter', 'onTurnEnded', 'loginCwd', 'loginPrompt', 'loginDone', 'codeNeedsPrompt', 'resolveCli', 'redact', 'stepVocabulary', 'bindTranscript', 'spoolWaiting', 'validTranscript', 'disableProjectServers', 'asideNewId', 'asidePrepare', 'asideMessage', 'asideProblem', 'stylePreviewArgv', 'recordLaunch', 'launchPath', 'launchContext', 'failureNote', 'beforeTurnEvent', 'internalAgentHook', 'internalAgentSource', 'loginResult', 'loginState', 'startupCheck', 'tmpEnv', 'versionObservation', 'checkPiVersion', 'piVersionStatus', 'checkKimiVersion', 'kimiLaunchPath', 'kimiVersionStatus'], hub: [] };
 function validate(manifest, half, mod) {
   const fail = member => { throw new Error(`${manifest.cli}: ${member}`); };
   if (half === 'machine' && ('submitBaseline' in mod || 'submitCheck' in mod) && (typeof mod.submitBaseline !== 'function' || typeof mod.submitCheck !== 'function')) fail('submitBaseline/submitCheck');
   if (half === 'machine' && manifest.capabilities.runtimeCompact && typeof mod.submitBaseline !== 'function') fail('submitBaseline');
   if (half === 'machine' && 'idleTurnState' in mod && typeof mod.idleTurnState !== 'function') fail('idleTurnState');
+  if (half === 'machine') for (const member of ['internalAgentHook', 'internalAgentSource']) if (member in mod && typeof mod[member] !== 'function') fail(member);
   if (half === 'machine' && 'provider' in mod) fail('provider');
   if (half === 'machine' && (manifest.stylePreview ? typeof mod.stylePreviewArgv !== 'function' : 'stylePreviewArgv' in mod)) fail('stylePreviewArgv');
   for (const member of REQUIRED[half]) if (typeof mod[member] !== 'function') fail(member);

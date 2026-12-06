@@ -99,9 +99,19 @@ test('created stubs and restart paths receive their intended lanes', async t => 
   const lane = async id => (await boards.getBoard(hub, { project })).items.find(i => i.id === id).lane;
   assert.equal(await lane(child.id), 'up_next');
   for (const [by, packageOf, expected] of [['assistant', null, 'up_next'], ['user', null, 'active'], ['user', parent.id, 'up_next']]) {
-    const stub = await seed(c, { stub: true, sessions: [], package_of: packageOf, context: 'work' });
+    const stub = await seed(c, { stub: true, sessions: [], context: 'work',
+      ...(packageOf ? { package_of: packageOf, package_item: 'part' } : {}),
+    });
+    if (packageOf) {
+      await hub.updateThread(packageOf, coordinator => {
+        coordinator.package = {
+          rev: 1, confirmed_rev: 1, finished_at: null,
+          items: [{ id: 'part', title: 'Part', scope: 'Work', needs: [], thread: stub.id }],
+        };
+      });
+    }
     await boards.moveItems(hub, { project, moves: [{ thread: stub.id, lane: 'someday' }] });
-    await hub.withThread(stub.id, () => threads.restartLead(hub, stub.id, by));
+    await hub.restartLead(stub.id, by);
     assert.equal(await lane(stub.id), expected);
   }
   const archived = await seed(c, { stub: true, sessions: [], archived: true });

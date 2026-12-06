@@ -19,9 +19,26 @@ function collectNeeds(thread) {
   }));
 }
 
+function cardIndex(cards, card) {
+  if (!card) return -1;
+  return card.id ? cards.findIndex((c) => c.id === card.id) : cards.indexOf(card);
+}
+
+function isNewerThanBoundary(thread, card, boundary = doneBoundary(thread)) {
+  if (!card) return false;
+  if (!boundary) return true;
+  const at = Date.parse(card.created_at || card.at) || 0;
+  if (at !== boundary.at) return at > boundary.at;
+  if (!boundary.card) return false;
+  const cards = thread.cards || [];
+  const idx = cardIndex(cards, card);
+  const bIdx = cardIndex(cards, boundary.card);
+  return idx !== -1 && bIdx !== -1 && idx > bIdx;
+}
+
 function activePostVerify(thread) {
   const boundary = doneBoundary(thread);
-  return (thread.cards || []).some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at && (!boundary || (Date.parse(c.created_at || c.at) || 0) > boundary.at));
+  return (thread.cards || []).some((c) => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at && isNewerThanBoundary(thread, c, boundary));
 }
 
 function isWorking(thread) {
@@ -45,28 +62,14 @@ function doneBoundary(thread) {
   return null;
 }
 
-function isMerged(thread, boundary = doneBoundary(thread)) {
-  if (!boundary) return false;
-  const importAt = thread.imported?.at ? Date.parse(thread.imported.at) : 0;
-  const cutoff = Math.max(boundary.at, importAt);
-  const multi = boundary.prs && boundary.prs.length > 0;
-  const mergedCard = (thread.cards || []).some((c) => c.kind === 'merged' && !c.retracted_at && !c.replaced
-    && (Date.parse(c.created_at || c.at) || 0) >= cutoff
-    && (!boundary.pr_url || !c.pr_url || c.pr_url === boundary.pr_url)
-    && (!multi || !c.prs || boundary.prs.filter((pr) => typeof pr.pr_url === 'string' && pr.pr_url.trim())
-      .every((pr) => c.prs.some((p) => p.pr_url === pr.pr_url))));
-  if (mergedCard) return true;
-  if (multi) return Boolean((boundary.pr_url && thread.merge_noticed_url === boundary.pr_url && (Date.parse(thread.merge_noticed_at) || 0) >= boundary.at)
-    || (boundary.head && thread.pr_states_head === boundary.head && boundary.prs.every((pr) => thread.pr_states?.[pr.pr_url] === 'MERGED')));
-  return Boolean(boundary.pr_url && thread.merge_noticed_url === boundary.pr_url);
-}
+function isMerged(thread) { return require('./completion-merges.js').isMerged(thread); }
 
 function activeProgress(thread, boundary = doneBoundary(thread)) {
   const pinned = thread.pinned?.progress;
   const progress = pinned && !pinned.replaced && !pinned.retracted_at ? pinned
     : [...(thread.cards || [])].reverse().find((c) => c.kind === 'progress' && !c.replaced && !c.retracted_at);
   if (!progress) return null;
-  return !boundary || (Date.parse(progress.created_at || progress.at) || 0) > boundary.at ? progress : null;
+  return isNewerThanBoundary(thread, progress, boundary) ? progress : null;
 }
 
 function progressStage(progress) {
@@ -91,8 +94,8 @@ function resolveThreadStatus(thread, planStatus) {
   let key = null;
   let label = null;
   if (activePostVerify(thread)) { key = 'verifying'; label = 'Verifying'; }
-  else if (merged) { key = 'merged'; label = 'Merged'; }
   else if (boundary && pStage) ({ key, label } = pStage);
+  else if (merged) { key = 'merged'; label = 'Merged'; }
   else if (boundary) { key = 'done'; label = 'Done'; }
   else if (pStage?.key === 'verified') { key = 'verified'; label = 'Verified'; }
   else if (normalizedPlan === 'done') {
@@ -108,4 +111,4 @@ function resolveThreadStatus(thread, planStatus) {
   return { key, label, group: key, tone, needs_you, needs_count, working, merged, done: Boolean(boundary), plan_status: normalizedPlan };
 }
 
-module.exports = { collectNeeds, isWorking, doneBoundary, isMerged, activeProgress, progressStage, resolveThreadStatus };
+module.exports = { collectNeeds, activePostVerify, isWorking, doneBoundary, isNewerThanBoundary, isMerged, activeProgress, progressStage, resolveThreadStatus };

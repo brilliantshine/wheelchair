@@ -51,7 +51,7 @@ test('archived reads use machine plan files with primary repo', async () => {
   } finally { f.restore(); }
 });
 test('merged polling waits for all PRs and retains prs on the card', async () => {
-  const f = await fixture('printf \'{"state":"MERGED"}\''); try {
+  const f = await fixture(`case "$3" in */1) h=${sha};; *) h=${sha2};; esac\nprintf '{"state":"MERGED","headRefOid":"%s"}' "$h"`); try {
     const t = record(); t.cards.push({ kind: 'done', prs, head: multi.compositeDoneHead(prs) }); await f.hub.save(t);
     await f.hub.pollMerged(); const fresh = await f.hub.thread(t.id); const card = fresh.cards.find(c => c.kind === 'merged');
     assert.equal(card.pr_url, prs[1].pr_url); assert.deepEqual(card.prs, prs);
@@ -309,7 +309,7 @@ test('an independent stub snapshots the current definition and falls back after 
 });
 test('merged poll discards results when the done head changes under the lock', async () => {
   const f = await fixture(); const signal = path.join(f.dir, 'signal'), release = path.join(f.dir, 'release'); try {
-    await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\ntouch '${signal}'\nwhile [ ! -f '${release}' ]; do sleep 0.02; done\nprintf '{"state":"MERGED"}'\n`, { mode: 0o755 });
+    await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\ntouch '${signal}'\nwhile [ ! -f '${release}' ]; do sleep 0.02; done\ncase "$3" in */1) h=${sha};; *) h=${sha2};; esac\nprintf '{"state":"MERGED","headRefOid":"%s"}' "$h"\n`, { mode: 0o755 });
     const t = record(); t.cards.push({ kind: 'done', prs, head: multi.compositeDoneHead(prs) }); await f.hub.save(t); const polling = f.hub.pollMerged(); await waitFile(signal);
     await f.hub.withThread(t.id, async () => { const fresh = await f.hub.thread(t.id); fresh.cards.push({ kind: 'done', prs, head: 'f'.repeat(40) }); await f.hub.save(fresh); });
     await fs.writeFile(release, ''); await polling; assert.equal((await f.hub.thread(t.id)).cards.some(c => c.kind === 'merged'), false);
@@ -401,6 +401,195 @@ test('partial manual merges persist states without posting merged', async () => 
   const f = await fixture(`case "$3" in */1) printf '{"state":"MERGED"}';; *) printf '{"state":"OPEN"}';; esac`); try {
     const t = record(); t.cards.push({ kind: 'done', prs, head: multi.compositeDoneHead(prs) }); await f.hub.save(t); await f.hub.pollMerged();
     let fresh = await f.hub.thread(t.id); assert.deepEqual(fresh.pr_states, { [prs[0].pr_url]: 'MERGED', [prs[1].pr_url]: 'OPEN' }); assert.equal(fresh.pr_states_head, t.cards[0].head); assert.equal(fresh.cards.some(c => c.kind === 'merged'), false);
-    await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\nprintf '{"state":"MERGED"}'\n`, { mode: 0o755 }); await f.hub.pollMerged(); fresh = await f.hub.thread(t.id); assert.ok(fresh.cards.some(c => c.kind === 'merged'));
+    await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\ncase "$3" in */1) h=${sha};; *) h=${sha2};; esac\nprintf '{"state":"MERGED","headRefOid":"%s"}' "$h"\n`, { mode: 0o755 }); await f.hub.pollMerged(); fresh = await f.hub.thread(t.id); assert.ok(fresh.cards.some(c => c.kind === 'merged'));
+  } finally { f.restore(); }
+});
+
+async function completionWatchFixture() {
+  const f = await fixture(`printf '%s\\n' "$3" >> "\${0%/*}/poll.log"
+cat "\${0%/*}/\${3##*/}.json"`);
+  const extra = { repo: 'three', pr_url: 'https://github.com/o/three/pull/3', head: 'c'.repeat(40) };
+  const t = record();
+  t.multi_repo.repos.push({ alias: extra.repo, path: '/three', default_branch: 'main', worktree: '/w/three', origin_slug: 'o/three' });
+  await f.hub.save(t);
+  await require('../app/settings').update(f.hub, settings => { settings.assistant = 'on'; settings.auto_merge = 'on'; });
+  const setView = (pr, state, head = pr.head) => fs.writeFile(
+    path.join(f.dir, 'bin', pr.pr_url.split('/').at(-1) + '.json'),
+    JSON.stringify({ state, headRefOid: head, headRefName: t.branch, baseRefName: 'main', mergeStateStatus: 'CLEAN', statusCheckRollup: [] })
+  );
+  const postDone = (entries, title = 'Ready') => {
+    f.hub.call = async () => ({ changed: entries.map(pr => pr.repo) });
+    return f.hub.acceptCard({ thread_id: t.id, session: 'lead', kind: 'done', title, can_do: ['Use'], left_as_is: [], prs: entries, verified: true });
+  };
+  for (const pr of [...prs, extra]) await setView(pr, 'OPEN');
+  return { ...f, extra, setView, postDone, log: path.join(f.dir, 'bin', 'poll.log') };
+}
+
+for (const timing of ['during the replacement gate', 'after replacement and restart']) {
+  test(`an earlier PR set can merge ${timing} with the added PR open`, async () => {
+    const f = await completionWatchFixture();
+    try {
+      await f.postDone(prs);
+      if (timing === 'during the replacement gate') {
+        for (const pr of prs) await f.setView(pr, 'MERGED');
+      }
+      const newer = await f.postDone([...prs, f.extra], 'Newer work');
+      let hub = f.hub;
+      if (timing === 'after replacement and restart') {
+        assert.equal((await hub.thread('test'))._completion_pending.length, 1);
+        await hub.close();
+        hub = new Hub({ stateDir: hub.stateDir, codeVersion: '' });
+        await hub.state.init();
+        for (const pr of prs) await f.setView(pr, 'MERGED');
+      }
+
+      await hub.updateThread('test', draft => {
+        draft.cards.push({ kind: 'needs', id: 'held-for-newer', title: 'Held', auto_merge: true, auto_merge_head: newer.head });
+      });
+      await hub.pollMerged();
+      await hub.pollMerged();
+      const saved = await hub.thread('test');
+      const mergeNotices = saved._assistant_notices.filter(n => n.text.startsWith('Pull requests merged'));
+      assert.deepEqual(mergeNotices.map(n => n.text), ['Pull requests merged for earlier work (o/one#1, o/two#2) · Done now']);
+      assert.equal(mergeNotices[0].thread, saved.id);
+      assert.equal(require('../app/status').isMerged(saved), false);
+      assert.equal(saved.cards.some(c => c.kind === 'merged'), false);
+      assert.equal(saved.cards.find(c => c.id === 'held-for-newer').answered, undefined);
+      assert.equal(saved.merge_noticed_url, undefined);
+      assert.equal(saved.pr_states[f.extra.pr_url], 'OPEN');
+      assert.equal(saved._completion_pending.length, 0);
+    } finally { f.restore(); }
+  });
+}
+
+test('one wrong merged head retires an earlier set even while another earlier PR is open', async () => {
+  const f = await completionWatchFixture();
+  try {
+    const earlier = await f.postDone(prs);
+    await f.postDone([prs[1], f.extra], 'Different repositories');
+    await f.setView(prs[0], 'MERGED', 'f'.repeat(40));
+    await f.hub.pollMerged();
+    const saved = await f.hub.thread('test');
+    assert.equal(saved._completion_pending.length, 0);
+    assert.equal(saved._completion_evidence[`done:${earlier.id}`].anyMismatch, true);
+    assert.equal(saved._assistant_notices.some(n => n.text.startsWith('Pull request')), false);
+    assert.equal((await fs.readFile(f.log, 'utf8')).split(prs[0].pr_url).length - 1, 2);
+    await f.hub.pollMerged();
+    assert.equal((await fs.readFile(f.log, 'utf8')).split(prs[0].pr_url).length - 1, 2);
+  } finally { f.restore(); }
+});
+
+test('matching earlier merge evidence preserves its attributable historical card without a new notice', async () => {
+  const f = await completionWatchFixture();
+  try {
+    await f.hub.updateThread('test', t => {
+      t.cards.push(
+        { id: 'historical-done', kind: 'done', head: multi.compositeDoneHead(prs), prs, at: '2025-01-01T00:00:00Z' },
+        { id: 'historical-merged', kind: 'merged', pr_url: prs[1].pr_url, prs, at: '2025-01-02T00:00:00Z' }
+      );
+    });
+    await f.postDone([...prs, f.extra], 'Additional work');
+    for (const pr of prs) await f.setView(pr, 'MERGED');
+    await f.hub.pollMerged();
+    const saved = await f.hub.thread('test');
+    assert.equal(saved._completion_pending.length, 0);
+    assert.equal(saved._completion_evidence['done:historical-done'].historical, true);
+    assert.equal(saved._assistant_notices.some(n => n.text.startsWith('Pull request')), false);
+    assert.deepEqual(saved.cards.filter(c => c.kind === 'merged').map(c => c.id), ['historical-merged']);
+    assert.equal(require('../app/status').isMerged(saved), false);
+  } finally { f.restore(); }
+});
+
+test('raw multi-PR merge bookkeeping runs once across missing heads, mismatches and a later matching Done', async () => {
+  const f = await completionWatchFixture();
+  const packages = require('../app/packages');
+  const original = packages.memberEvent;
+  const callbacks = [];
+  packages.memberEvent = async (hub, id, event, options) => {
+    if (event === 'merged') callbacks.push({ id, options });
+    return original(hub, id, event, options);
+  };
+  try {
+    const first = await f.postDone(prs);
+    await f.setView(prs[0], 'MERGED', null);
+    await f.setView(prs[1], 'MERGED');
+    await f.hub.pollMerged();
+    let saved = await f.hub.thread('test');
+    assert.equal(saved.merge_noticed_url, prs[1].pr_url);
+    assert.equal(saved._completion_evidence[`done:${first.id}`].pending, true);
+    assert.equal(saved._completion_sweeps?.[`done:${first.id}`], undefined);
+
+    const observed = [{ ...prs[0], head: 'f'.repeat(40) }, prs[1]];
+    await f.setView(observed[0], 'MERGED');
+    await f.hub.pollMerged();
+    saved = await f.hub.thread('test');
+    assert.equal(saved._completion_evidence[`done:${first.id}`].conflict, true);
+    assert.equal(require('../app/status').isMerged(saved), false);
+    assert.equal(saved.cards.some(c => c.kind === 'merged'), false);
+    const calls = await fs.readFile(f.log, 'utf8');
+    await f.hub.pollMerged();
+    assert.equal(await fs.readFile(f.log, 'utf8'), calls);
+
+    const second = await f.postDone(observed, 'Done at the merged head');
+    await f.hub.pollMerged();
+    saved = await f.hub.thread('test');
+    assert.equal(require('../app/status').isMerged(saved), true);
+    assert.equal(saved.cards.filter(c => c.kind === 'merged').length, 1);
+    assert.deepEqual(callbacks, [{ id: 'test', options: { force: true } }]);
+
+    await f.hub.updateThread('test', t => {
+      t.cards.push({ id: 'late-check', kind: 'check', head: second.head, steps: [{ agent: 'matched' }] });
+    });
+    const merger = require('../app/auto-merge');
+    merger.afterCheck(f.hub, 'test', 'late-check');
+    await merger.settled(f.hub);
+    saved = await f.hub.thread('test');
+    assert.equal(saved.auto_merge_attempts, undefined);
+    assert.equal(saved.cards.some(c => c.auto_merge), false);
+  } finally { packages.memberEvent = original; f.restore(); }
+});
+
+test('a previously reported primary PR does not hide a newer completion with an added member', async () => {
+  const f = await completionWatchFixture();
+  try {
+    for (const pr of prs) await f.setView(pr, 'MERGED');
+    await f.postDone(prs);
+    await f.hub.pollMerged();
+    assert.equal((await f.hub.thread('test')).merge_noticed_url, prs[1].pr_url);
+
+    await f.postDone([...prs, f.extra], 'Added a repository');
+    await f.hub.pollMerged();
+    let saved = await f.hub.thread('test');
+    assert.equal(require('../app/status').isMerged(saved), false);
+    assert.equal(saved.pr_states[f.extra.pr_url], 'OPEN');
+    assert.equal(saved.cards.filter(c => c.kind === 'merged').length, 1);
+
+    await f.setView(f.extra, 'MERGED');
+    await f.hub.pollMerged();
+    saved = await f.hub.thread('test');
+    assert.equal(require('../app/status').isMerged(saved), true);
+    assert.deepEqual(saved.cards.filter(c => c.kind === 'merged').map(c => c.prs.length), [2, 3]);
+    assert.deepEqual(saved._assistant_notices.map(n => n.text), ['Pull requests merged', 'Lead posted Done', 'Pull requests merged']);
+  } finally { f.restore(); }
+});
+
+
+test('partial outage preserves a wrong merged head without contaminating a replacement', async () => {
+  const f = await completionWatchFixture();
+  try {
+    const first = await f.postDone(prs);
+    await f.setView(prs[0], 'MERGED', 'f'.repeat(40));
+    await f.hub.pollMerged();
+    await fs.unlink(path.join(f.dir, 'bin', '1.json'));
+    await f.hub.pollMerged();
+    let saved = await f.hub.thread('test');
+    assert.equal(saved._completion_evidence[`done:${first.id}`].anyMismatch, true);
+    assert.equal(saved._completion_evidence[`done:${first.id}`].conflict, false);
+    await f.setView(prs[0], 'MERGED', 'f'.repeat(40));
+    const replacement = await f.postDone([prs[1], f.extra], 'Different set');
+    saved = await f.hub.thread('test');
+    assert.equal((saved._completion_pending || []).some(s => s.identity === `done:${first.id}`), false);
+    assert.equal(saved._completion_evidence[`done:${replacement.id}`].anyMismatch, false);
+    assert.equal(saved._completion_evidence[`done:${replacement.id}`].merged, false);
   } finally { f.restore(); }
 });

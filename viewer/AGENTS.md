@@ -18,6 +18,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/multi-repo.js` | Shared multi-repo identities, validation and primary-repo helpers. |
 | `app/state.js` | Hub-state paths, atomic JSON writes, per-file transaction queues, and thread persistence. `allThreads()` and `threadSnapshot(id)` serve shared, deep-frozen records from a stat-checked cache; code that mutates or saves reads with `thread(id)` (or clones the one record). |
 | `app/machine-client.js` | The authenticated client for machine-service routes, including JSON status and body pass-through. |
+| `app/completion-merges.js` | Completion snapshots and attribution of merge evidence. |
 | `app/status.js` | Canonical thread status, action needs, working state and finished boundaries. |
 | `app/cards.js`, `card.js` | Hub card handling, including hidden `resolve` and `retract` cards, and the agent-side card validator/CLI. |
 | `app/peer-log.js` | Peer message limits, log retention and held-queue cleanup. |
@@ -47,16 +48,18 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/assistant.js` | Assistant setting visibility, thread lifecycle and page status, and the shared `special` check for conversation threads. |
 | `app/boards.js` | Per-project kanban board store, groups, lane and group placement, and lifecycle hooks. |
 | `app/project-lead.js` | Project lead lifecycle, status, project identity and stopping sessions when switched off. |
-| `app/packages.js` | Package roadmap, member actions, notices and finishing. |
+| `app/package-completion.js` | Current merge evidence and reopened work for owned package members. |
+| `app/packages.js` | Package roadmap, member actions, and durable finish reconciliation. |
 | `app/project-lead-actions.js` | Project lead action authorization, project-scoped reads and writes. |
 | `app/assistant-actions.js` | Personal assistant action authorization, reads and writes. |
 | `app/chat.js`, `threads.js`, `views.js` | Transcript assembly, thread lifecycle, and view data. |
 | `app/routes.js`, `hub.js`, `API.md` | App HTTP dispatch, including Project tools forwarding, module composition, and the page-facing JSON contract. |
 | `app/names.js`, `agents.js` | Lead name allocation and the public agent tree and machine reachability view. |
+| `app/internal-agents.js` | Private provider child lifecycle and retention, with the opaque Internal tile projection used by the Agents tree. |
 | `app/providers.js` | Hub provider names, CLI mappings and labels, built from the connector manifests in `connectors/` (the user-facing names are Claude, GPT, Antigravity, Kimi Code and OpenRouter; provider ids and CLIs are in `connectors/README.md`). |
 | `app/harnesses.js` | Harness status, placement eligibility and first-run checklist. |
 | `app/balancer.js` | Provider and account placement, constraints and waiting decisions. |
-| `app/usage-poll.js` | Idle account usage polling and machine selection. |
+| `app/usage-poll.js` | Account usage polling, including live weekly forecast probes, and machine selection. |
 | `app/usage.js` | Account usage persistence, machine sign-in state, forecasts and ranking. |
 | `app/ready.js` | The Ready check before Start building: each machine reachable, on the hub's commit, and its CLIs logged in. |
 | `index.html` | The graph page, at `/wheelchair/?path=<graph>`; `/wheelchair/` with no path redirects to the app's Threads page. Holds the second copy of the box and group size constants the server's layout reserves room for |

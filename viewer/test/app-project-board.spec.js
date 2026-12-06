@@ -59,9 +59,18 @@ test('phone lanes collapse and preserve state on refresh', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 }); await open(page);
   await expect(page.getByRole('button', { name: 'Active', exact: true })).toHaveAttribute('aria-expanded', 'true');
   for (const name of ['Up next', 'Backlog', 'Someday']) await expect(page.getByRole('button', { name, exact: true })).toHaveAttribute('aria-expanded', 'false');
-  await page.getByRole('button', { name: 'Someday', exact: true }).click();
+  const someday = page.getByRole('button', { name: 'Someday', exact: true });
+  const chevron = someday.locator('.project-chevron');
+  await expect(chevron).toHaveCSS('transform', 'matrix(0, -1, 1, 0, 0, 0)');
+  await someday.focus();
+  await someday.press('Enter');
+  await expect(someday).toBeFocused();
+  await expect(chevron).toHaveCSS('transform', 'none');
+  await someday.press('Enter');
+  await expect(chevron).toHaveCSS('transform', 'matrix(0, -1, 1, 0, 0, 0)');
+  await someday.press('Enter');
   await page.evaluate(() => window.WCProjectBoard.refresh());
-  await expect(page.getByRole('button', { name: 'Someday', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(someday).toHaveAttribute('aria-expanded', 'true');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 test('empty project and project selection', async ({ page }) => {

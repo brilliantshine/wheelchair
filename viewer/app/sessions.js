@@ -220,7 +220,7 @@ function refreshProjectTools(thread) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, sign_in_request, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, ...value } = session;
   if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation');
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
@@ -803,13 +803,20 @@ async function requestCompact(hub, threadId, name, turnEndedAt, machine) {
     if (!accepted) await deliver(hub, thread, target);
   });
 }
-async function event(hub, payload) {
+async function event(hub, payload, receivedAt = new Date().toISOString()) {
   const thread = await hub.thread(payload.thread_id);
   thread.delivered_ids ||= [];
   if (payload.delivery_id && thread.delivered_ids.includes(payload.delivery_id)) {
     return { ok: true, duplicate: true };
   }
   const target = session(thread, payload.session);
+  if (payload.type === 'internal_agent') {
+    // Invalid, stale and duplicate evidence is accepted and ignored so delivery never wedges.
+    require('./internal-agents.js').ingest(target, payload);
+    if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
+    await hub.save(thread);
+    return { ok: true };
+  }
   if (payload.type === 'step' || payload.type === 'context') {
     await activityEvent(hub, thread, target, payload);
     if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
@@ -827,7 +834,7 @@ async function event(hub, payload) {
     target.last_turn_id = payload.turn_id;
   }
   if (payload.reading) {
-    await usage.record(hub, { ...payload.reading, machine: thread.machine });
+    await usage.record(hub, { ...payload.reading, machine: thread.machine }, { receivedAt });
   }
   const limit = type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
   const limitEnded = type === 'limit-hit' || Boolean(payload.reading?.limited_until);
@@ -835,7 +842,7 @@ async function event(hub, payload) {
     if (!staleTurnEnd) endTurn(target, new Date().toISOString());
     const readings = await usage.readings(hub);
     const prior = readings[target.account] || { account: target.account, machine: thread.machine, five_hour: null, week: null };
-    await usage.record(hub, { ...prior, at: new Date(Math.max(Date.now(), Date.parse(prior.at) + 1 || 0)).toISOString(), limited_until: limit });
+    await usage.record(hub, { ...prior, at: new Date(Math.max(Date.now(), Date.parse(prior.at) + 1 || 0)).toISOString(), limited_until: limit }, { receivedAt, limitOnly: true });
     target.limited_until = limit;
     if (target.live && !target.switching && connectors.byProvider(target.provider)?.capabilities.liveSwitch) {
       const selection = await chooseSwitch(hub, thread, target);
@@ -1076,6 +1083,7 @@ async function stopManagedSession(hub, thread, target) {
   target.ended_at = new Date().toISOString();
   endTurn(target, target.ended_at);
   target.live = false;
+  if (target.internal_agents?.length) require('./internal-agents.js').markRecovered(target, target.ended_at);
   target.status = 'stopped';
   target.compacting = false;
   delete target.compacting_since;
@@ -1164,6 +1172,7 @@ async function pollDead(hub) {
         for (const target of thread.sessions) {
           const remote = listed.find((item) => item.name === target.name);
           for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (remote?.[key] && remote[key] !== target[key]) { target[key] = remote[key]; changed = true; }
+          if (remote?.recovered === true && target.live && target.internal_agents?.length && require('./internal-agents.js').markRecovered(target)) changed = true;
         }
         if (!missing(thread, early).length) {
           if (changed) await hub.save(thread);
@@ -1187,6 +1196,7 @@ async function pollDead(hub) {
           target.ended_at = new Date().toISOString();
           endTurn(target, target.ended_at);
           target.live = false;
+          if (target.internal_agents?.length) require('./internal-agents.js').markRecovered(target, target.ended_at);
           target.status = 'ended';
           refreshProjectTools(thread);
           delete target.switching;
@@ -1203,19 +1213,28 @@ async function pollDead(hub) {
 }
 
 async function retryWaiting(hub) {
-  const waiting = (await hub.allThreads()).flatMap((t) => t.sessions.filter((s) => s.live && s.status === 'waiting').map((s) => ({ thread: t.id, name: s.name, at: s.created_at }))).sort((a, b) => a.at.localeCompare(b.at));
+  const threads = await hub.allThreads();
+  const waiting = threads.flatMap((t) => t.sessions.filter((s) => s.live && s.status === 'waiting').map((s) => ({ thread: t.id, name: s.name, role: s.role, package_of: t.package_of || null, at: s.created_at }))).sort((a, b) => a.at.localeCompare(b.at));
   for (const item of waiting) {
-    await hub.withThread(item.thread, async () => {
+    const retry = async () => {
       const thread = await hub.thread(item.thread);
       const target = thread.sessions.find((s) => s.name === item.name && s.live && s.status === 'waiting');
       if (target) {
+        if (target.role === 'lead' && thread.package_of) {
+          if (thread.archived) throw appError(409, 'this thread is archived');
+          await require('./threads.js').assertPackageMemberStartAllowed(hub, thread);
+        }
         let started;
         try { started = await startSession(hub, thread, { ...target.pending_start, _waiting: target }); }
         catch (error) { await projectLead.waitingStart(hub, thread.id, item.name, error).catch(() => {}); throw error; }
         await projectLead.waitingStart(hub, thread.id, item.name, null);
         if (thread.imported && started.role === 'lead' && started.status !== 'waiting') await deliver(hub, thread, started);
       }
-    }).catch(() => {});
+    };
+    const start = item.role === 'lead' && item.package_of
+      ? hub.withCoordinatedThread(item.thread, retry)
+      : hub.withThread(item.thread, retry);
+    await start.catch(() => {});
   }
 }
 async function releaseLimits(hub) {

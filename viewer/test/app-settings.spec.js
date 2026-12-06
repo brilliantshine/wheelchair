@@ -1066,6 +1066,27 @@ test.describe('one place for sign-in, usage and each draft', () => {
     expect(lines).toBeLessThan(1.5);
   });
 
+  test('the account card and the table show the freshest weekly window; null hides it and absent is the snapshot', async ({ page }) => {
+    const hour = (n) => new Date(Date.now() + n * 3600000).toISOString();
+    const body = usageBody('signed_in', ['hub'], { at: hour(-5), five_hour: { used: 42, resets_at: hour(2) }, week: { used: 61, resets_at: hour(60) } });
+    const [a] = body.providers.claude.accounts;
+    a.weekly = { used: 90, resets_at: hour(60) };
+    body.providers.claude.accounts.push({ ...a, id: 'cleared', name: 'Cleared', weekly: null }, { ...a, id: 'old', name: 'Old' });
+    delete body.providers.claude.accounts[2].weekly;
+    await page.route('**/api/usage', (r) => r.fulfill({ json: body }));
+    await openPage(page, context, '/app/settings#providers');
+    await expect(acct(page, 'default-claude').locator('.acct-usage')).toHaveText(/^5-hour 42% used \(as of [^)]+\) · week 90% used$/);
+    await expect(acct(page, 'cleared').locator('.acct-usage')).toHaveText(/^5-hour 42% used \(as of [^)]+\)$/);
+    await expect(acct(page, 'old').locator('.acct-usage')).toHaveText(/^5-hour 42% used · week 61% used · as of [^·]+$/);
+    await goTo(page, 'usage');
+    const claude = page.locator('.usage-prov[data-provider="claude"]');
+    await claude.locator('.usage-toggle').click();
+    const week = (id) => claude.locator(`tr[data-account="${id}"] td[data-label="Week used"]`);
+    await expect(week('default-claude')).toHaveText('90%');
+    await expect(week('cleared')).toHaveText('–');
+    await expect(week('old')).toHaveText('61%');
+  });
+
   test('the per-account table draws a bar for each window and account cards draw none', async ({ page }) => {
     const hour = (n) => new Date(Date.now() + n * 3600000).toISOString();
     const body = usageBody('signed_in', ['hub'], { at: hour(0), five_hour: { used: 42, resets_at: hour(2) }, week: { used: 61, resets_at: hour(60) } });
@@ -1182,7 +1203,7 @@ test.describe('one place for sign-in, usage and each draft', () => {
     await page.locator('#bal-leave').fill('33');
     await page.locator('#bal-save').click();
     await expect(page.locator('#bal-save-lead')).toHaveAttribute('aria-label', 'Save GPT for leads');
-    await expect(page.locator('.balancing')).toContainText('When GPT is projected to have less than this left at refill');
+    await expect(page.locator('.balancing')).toContainText('When GPT is estimated to have less than this left at refill');
     await expect(page.locator('.balancing')).toContainText('Held back when GPT runs short');
     await expect(page.locator('#bal-leave')).toHaveValue('33');
     expect(Object.keys(saved[0]).sort()).toEqual(['held_back', 'leave', 'margin', 'notify_below', 'save_for_leads', 'within']);
@@ -1216,7 +1237,7 @@ test.describe('one place for sign-in, usage and each draft', () => {
     await goTo(page, 'usage');
     await expect(page.locator('#bal-save-lead')).toHaveAttribute('aria-label', 'Save GPT for leads');
     await expect(page.locator('.balancing')).toContainText('Save GPT for leads');
-    await expect(page.locator('.balancing')).toContainText('When GPT is projected');
+    await expect(page.locator('.balancing')).toContainText('When GPT is estimated');
     await expect(page.locator('.balancing')).toContainText('Held back when GPT runs short');
     await expect(page.locator('#bal-leave')).toHaveValue('33');
   });

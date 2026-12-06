@@ -52,9 +52,12 @@ function uniqueName(board, name, except) {
 async function getBoard(hub, { machine, project }) {
   const resolved = await resolveProject(hub, machine, project);
   const board = boardOf(await load(hub), resolved.identityKey);
+  const allThreads = await hub.allThreads();
+  const byId = new Map(allThreads.map(t => [t.id, t]));
+  const { isUnlinkedPackageStub } = require('./threads.js');
   const items = [];
-  for (const t of await hub.allThreads()) {
-    if (t.archived || special(t) || await projectLead.identity(hub, resolved.registry, t.machine, t.project) !== resolved.identityKey) continue;
+  for (const t of allThreads) {
+    if (t.archived || special(t) || isUnlinkedPackageStub(t, byId) || await projectLead.identity(hub, resolved.registry, t.machine, t.project) !== resolved.identityKey) continue;
     const stub = isStub(t), stored = board.items[t.id];
     const status = statusMod.resolveThreadStatus(t, await views.readStatus(t, { isRemote: await remotePlan.isRemote(hub, t) }));
     items.push({ id: t.id, title: t.title || t.slug || t.id, lane: LANES.includes(stored?.lane) ? stored.lane : defaultLane(t), group: validGroup(board, stored?.group), group_explicit: Boolean(stored?.group_explicit), is_stub: stub, package_of: t.package_of || null, saving_files: Boolean(t.saving_files), stage: stub ? 'Saved for later' : status.needs_you ? 'Needs you' : (status.label || 'Active'), needs_you: Boolean(status.needs_you), waiting_on_parent: Boolean(t.waiting_on_parent), depends_on_parent: Boolean(t.depends_on_parent), ready: Boolean(t.ready), updated_at: t.updated_at || t.created_at || '', created_at: t.created_at || '' });
@@ -125,11 +128,15 @@ async function deleteGroup(hub, { machine, project, groupRef }) {
 async function moveItems(hub, { machine, project, moves, allowedIds }) {
   const resolved = await resolveProject(hub, machine, project);
   if (!Array.isArray(moves) || !moves.length || moves.length > 100 || moves.some(m => !m || typeof m.thread !== 'string' || !m.thread.trim() || (!Object.hasOwn(m, 'lane') && !Object.hasOwn(m, 'group')) || (Object.hasOwn(m, 'lane') && !LANES.includes(m.lane)) || (Object.hasOwn(m, 'if_auto') && typeof m.if_auto !== 'boolean') || (m.if_auto === true && (!Object.hasOwn(m, 'group') || Object.hasOwn(m, 'lane') || typeof m.group !== 'string' || !m.group.trim() || ['none', 'ungrouped'].includes(m.group.trim().toLowerCase()))))) throw appError(400, 'invalid moves');
+  const allThreads = await hub.allThreads();
+  const byId = new Map(allThreads.map(t => [t.id, t]));
+  const { isUnopenedStub, isUnlinkedPackageStub } = require('./threads.js');
   const threads = [];
   for (const m of moves) {
     if (allowedIds && !allowedIds.has(m.thread)) throw appError(403, 'that thread is in another project; ask your assistant');
     const t = await hub.threadSnapshot(m.thread); if (!t) throw appError(404, 'thread not found');
     if (special(t) || (t.archived && m.if_auto !== true)) throw appError(422, 'archived or special threads cannot be placed on the board');
+    if (isUnlinkedPackageStub(t, byId) && m.if_auto !== true) throw appError(422, 'unlinked package stubs cannot be placed on the board');
     if (await projectLead.identity(hub, resolved.registry, t.machine, t.project) !== resolved.identityKey) throw appError(allowedIds ? 403 : 422, allowedIds ? 'that thread is in another project; ask your assistant' : 'thread does not belong to this project');
     threads.push(t);
   }
@@ -143,7 +150,7 @@ async function moveItems(hub, { machine, project, moves, allowedIds }) {
       const existing = board.items[m.thread];
       if (m.if_auto === true) {
         const current = validGroup(board, existing?.group), lane = LANES.includes(existing?.lane) ? existing.lane : defaultLane(threads[i]);
-        if (!board.groups.length || current !== null || existing?.group_explicit === true || !require('./threads.js').isUnopenedStub(hub, threads[i])) {
+        if (!board.groups.length || current !== null || existing?.group_explicit === true || !isUnopenedStub(hub, threads[i]) || isUnlinkedPackageStub(threads[i], byId)) {
           return { thread_id: m.thread, lane, group: current, group_explicit: Boolean(existing?.group_explicit), skipped: true };
         }
         const group = resolveGroup(board, m.group); if (!group) throw appError(404, 'group not found');

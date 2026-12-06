@@ -6,7 +6,7 @@ A card is a panel in a thread, the conversation and work for one request. It sho
 
 Cards can ask a question, offer planning, request approval or help, show progress, or report done and check steps. The Post-verification card shows an agent trying the steps and offers **Skip**. **Your idea so far** collects your idea; the deferred list shows items saved for a follow-up or skipped in a proof of concept. You can also see pictures, diagrams, files, follow-up stubs, merged notices and lessons. A stub saves a starting point for another thread; a lesson is guidance saved for agents. A result passed between agents is not shown as a card.
 
-Source: `viewer/pages/thread.js:2103-2110`, `protocol/app/cards.md:46`, `protocol/app/cards.md:56`, `protocol/app/cards.md:66`, `protocol/app/cards.md:71`, `protocol/app/cards.md:134`, `protocol/app/cards.md:153`, `protocol/app/cards-lead.md:32`, `protocol/app/cards-lead.md:50`, `protocol/app/cards-lead.md:223`, `protocol/app/cards-lead.md:229`, `protocol/app/cards-lead.md:273`, `protocol/app/cards-lead.md:285`
+Source: `viewer/pages/thread.js:2103-2110`, `protocol/app/cards.md:46`, `protocol/app/cards.md:56`, `protocol/app/cards.md:66`, `protocol/app/cards.md:71`, `protocol/app/cards.md:134`, `protocol/app/cards.md:153`, `protocol/app/cards-lead.md:32`, `protocol/app/cards-lead.md:50`, `protocol/app/cards-lead.md:228`, `protocol/app/cards-lead.md:234`, `protocol/app/cards-lead.md:278`, `protocol/app/cards-lead.md:290`
 
 ### How do I answer a question?
 
@@ -24,17 +24,17 @@ Source: `protocol/app/cards-lead.md:85`, `protocol/app/cards-lead.md:86`, `proto
 
 **Needs you** points to work waiting for your attention, including a needs card when something is stuck or needs your decision. A lead's needs card offers **Keep going** and **Talk about it**. You can dismiss system needs cards except a permission or startup hold while its session is still held.
 
-Source: `viewer/pages/nav.js:129`, `protocol/app/cards-lead.md:98`, `protocol/app/cards-lead.md:100`, `protocol/app/cards-lead.md:143`, `protocol/app/cards.md:78`
+Source: `viewer/pages/nav.js:129`, `protocol/app/cards-lead.md:98`, `protocol/app/cards-lead.md:100`, `protocol/app/cards-lead.md:144`, `protocol/app/cards.md:78`
 
 ### What are sudo reach and permit cards?
 
 These cards ask you to decide whether to run a root command, allow a lead to talk to a lead in another project, or allow a thread to push its fix to someone else's pull request, a proposed change for review. 
 
-Source: `protocol/app/cards-lead.md:306`, `protocol/app/cards-lead.md:371`, `protocol/app/cards-lead.md:392`
+Source: `protocol/app/cards-lead.md:311`, `protocol/app/cards-lead.md:376`, `protocol/app/cards-lead.md:397`
 
 ### What does choice for you mean on the progress line?
 
-It means a choice is waiting for you. The line also shows build, plan review or verification progress. Pinned cards stay at the top until replaced by a new card of the same kind; an approval also unpins when **Start building** is accepted or the card is retracted. Progress unpins automatically when **Done** or **Merged** lands; the lead can also retract it when abandoning an after-done fix.
+It means a choice is waiting for you. The line also shows build, plan review or verification progress. Pinned cards stay at the top until replaced by a new card of the same kind; an approval also unpins when **Start building** is accepted or the card is retracted. Done closes its work and unpins its progress; a merge of earlier work keeps newer progress pinned; the lead can also retract it when abandoning an after-done fix.
 
 Source: `protocol/app/cards.md:96`, `protocol/app/cards.md:92`, `protocol/app/cards.md:73`, `protocol/app/cards.md:75`, `protocol/app/cards.md:87`, `protocol/app/cards.md:88`
 
@@ -46,6 +46,6 @@ Source: `protocol/app/cards.md:107-113`, `viewer/pages/thread.js:1966`, `viewer/
 
 ### What do done check and merged cards tell me?
 
-The Post-verification card appears before Done while an agent tries the steps; its **Skip** button skips that check. Done describes what you can do, what was left out and where to review the pull request, a proposed change for review. **Check it yourself** gives steps and expected results and says when an agent could not try a step or found it broken. A merged card appears when the pull request is merged; for multiple repositories it appears after all listed requests are merged.
+The Post-verification card appears before Done while an agent tries the steps; its **Skip** button skips that check. Done describes what you can do, what was left out and where to review the pull request, a proposed change for review. **Check it yourself** gives steps and expected results and says when an agent could not try a step or found it broken. A merged card appears when the completion’s pull requests are confirmed merged at their recorded commits; for multiple repositories all listed requests must match. A merge of earlier work keeps newer progress visible.
 
-Source: `viewer/pages/thread.js:2103-2110`, `protocol/app/cards-lead.md:172`, `protocol/app/cards-lead.md:173`, `protocol/app/cards-lead.md:174`, `protocol/app/cards-lead.md:211`, `protocol/app/cards-lead.md:213`, `protocol/app/cards-lead.md:223`, `protocol/app/cards-lead.md:224`
+Source: `viewer/pages/thread.js:2103-2110`, `protocol/app/cards-lead.md:177`, `protocol/app/cards-lead.md:178`, `protocol/app/cards-lead.md:179`, `protocol/app/cards-lead.md:216`, `protocol/app/cards-lead.md:218`, `protocol/app/cards-lead.md:228`, `protocol/app/cards-lead.md:229`
