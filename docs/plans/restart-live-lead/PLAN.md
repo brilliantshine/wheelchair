@@ -32,6 +32,7 @@ created: 2026-12-06
 | 14 | Keep queue recovery and safe Take back in scope. | Collin chose Keep going on the queue recovery card. | user |
 | 15 | Split broader terminal submit recovery into a follow-up. | Collin chose Split it off. Keep the restart stop and queue handoff here. | user |
 | 16 | Keep archive coordination and forwarded-event recovery in scope. | Collin chose Keep going on the restart cleanup card. | user |
+| 17 | Keep exact launch retry and the Archive and handoff boundaries in scope. | Collin chose Keep going on the restart retry card. | user |
 
 ## Spec
 
@@ -451,6 +452,15 @@ created: 2026-12-06
 | Mechanics | major | Same-name retry can rerun placement and show the wrong account or model. | upheld | Save and reuse the exact private machine start request. |
 | Mechanics | major | Capability alone can pass while the machine commit would reject replacement. | upheld | Apply the existing commit version gate before stop. |
 | Mechanics | minor | Pending restart guard did not name handoff's effects before checkout changes. | upheld | Guard export push and freeze and the import claim explicitly, with targeted coverage. |
+
+### Round 30 — 2026-12-06
+
+**Lanes:** Pending session placement.
+
+**Changed since Round 29:** Persist the exact machine launch body, run the existing version gate before stop, release and recheck the settings lock around Archive cleanup, and guard handoff effects before checkout changes.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
 
 ## Prior Work
 
