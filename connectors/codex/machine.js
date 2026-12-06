@@ -8,6 +8,7 @@ const loginEnv = dir => dir ? { CODEX_HOME: dir } : {};
 const { run } = require('../../machine/lib/usage-probe');
 const { DUPLICATE_HEADERS, serverLabel } = require('../../machine/lib/project-mcp');
 const { isWindowsProgram } = require('../../machine/lib/project-programs');
+const { PRIVATE_TOOLS_MARKER, PRIVATE_TOOLS_RESERVED } = require('../../machine/lib/private-secret');
 function classifyBucket(limitId, limitName) {
   const id = typeof limitId === 'string' ? limitId.trim() : '';
   const name = typeof limitName === 'string' ? limitName.trim() : '';
@@ -69,7 +70,11 @@ const tomlString = value => `"${String(value).replace(/[\\"\u0000-\u001f\u007f]/
 // The whole tmux command is one argument; Linux caps one argument at 128 KiB. Shell quoting can
 // grow the overrides about fourfold, so they are measured after quoting and dropped as a whole
 // when over budget, rather than letting the session fail to start.
+// The single machine-owned private-tools bridge gets separate bounded headroom so near-limit
+// project or folder entries cannot crowd it out while staying safely below the 128 KiB cap.
 const PROJECT_OVERRIDE_BUDGET = 64 * 1024;
+const PRIVATE_BRIDGE_HEADROOM = 8 * 1024;
+const SAFE_TMUX_ARG_LIMIT = 112 * 1024;
 const quotedLength = value => Buffer.byteLength(`'${String(value).replace(/'/g, `'\\''`)}'`, 'utf8') + 1;
 // Why Codex skips a server, or null. Shared by the launch and the project tools screen.
 function codexEntryReason(name, entry) {
@@ -477,6 +482,10 @@ module.exports = {
     const { args, warnings, tooLarge } = codexOverrides(context?.tools ? context.mcp : null, { ...context, primaryWorktree: session.primary_worktree });
     const extras = context?.tools ? context.extraServers || [] : [];
     const folderNames = [];
+    const baseArgvBytes = argv.reduce((sum, value) => sum + quotedLength(value), 0)
+      + (context?.resume ? quotedLength('resume') + quotedLength(session.codex_thread_id) : 0);
+    let projectBytes = args.reduce((sum, value) => sum + quotedLength(value), 0);
+    let privateBridgeAdded = false;
     {
       for (const extra of extras) {
         const reason = codexEntryReason(extra.name, extra.entry);
@@ -485,11 +494,21 @@ module.exports = {
         const folderArgs = folder.args;
         if (context.wsl && extra.windows) { const index = folderArgs.findIndex(arg => arg.startsWith(`mcp_servers.project_${extra.name}.env_vars=`)); if (index >= 0) folderArgs[index] = `mcp_servers.project_${extra.name}.env_vars=["WHEELCHAIR_WINDOWS_PROJECT","WSLENV"]`; }
         if (extra.folder === 'bridge') folderArgs.push('-c', `mcp_servers.project_${extra.name}.tool_timeout_sec=260`);
-        if (folder.tooLarge || [...args, ...folderArgs].reduce((sum, value) => sum + quotedLength(value), 0) > PROJECT_OVERRIDE_BUDGET) {
+        const extraBytes = folderArgs.reduce((sum, value) => sum + quotedLength(value), 0);
+        const isPrivateBridge = Boolean(extra && extra[PRIVATE_TOOLS_MARKER] === true && extra.name === PRIVATE_TOOLS_RESERVED && extra.folder === 'bridge');
+        if (isPrivateBridge && !privateBridgeAdded) {
+          if (folder.tooLarge || extraBytes > PRIVATE_BRIDGE_HEADROOM || baseArgvBytes + projectBytes + extraBytes > SAFE_TMUX_ARG_LIMIT) {
+            warnings.push({ names: [extra.name], text: `tool ${extra.name}: left out on Codex: over Codex's launch size limit` });
+            continue;
+          }
+          args.push(...folderArgs); folderNames.push(extra); privateBridgeAdded = true;
+          continue;
+        }
+        if (folder.tooLarge || projectBytes + extraBytes > PROJECT_OVERRIDE_BUDGET) {
           warnings.push({ names: [extra.name], text: `tool ${extra.name}: left out on Codex: over Codex's launch size limit` });
           continue;
         }
-        args.push(...folderArgs); folderNames.push(extra);
+        args.push(...folderArgs); folderNames.push(extra); projectBytes += extraBytes;
       }
     }
     argv.push(...args);

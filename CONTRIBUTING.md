@@ -88,6 +88,8 @@ bash install/test/run.sh
 bash machine/test/run.sh
 python3 -m unittest discover -s sudo-helper/test   # the root sudo helper, with shim runuser and sudo
 bash sudo-helper/test/install-test.sh              # the helper's installer, against a temp root
+python3 -m unittest discover -s secret-helper/test  # isolated private broker and HTTPS fixtures
+bash secret-helper/test/install-test.sh            # administrator setup fixture, against a temp root
 ./install.sh && ./install.sh   # canonical clone only; refused from a worktree
 node --test viewer/test/*.test.js
 npm --prefix viewer run test:browser

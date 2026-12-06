@@ -45,6 +45,8 @@ agents own neither tmux nor the machine secret.
 | `lib/tool-run.js` | Runs script tools and manages their process groups. |
 | `lib/mcp-stdio.js` | Standalone stdio MCP server and handshake helper. |
 | `lib/tool-bridge.js` | Exposes script tools through MCP. |
+| `lib/private-secret.js` | Machine UID socket client, Proposal v1 and `private_secret` card validation, and `/v1/private-secret` allowlisted hub relay. |
+| `lib/private-tool-bridge.js` | Exposes fixed `list` and `call` private tools through MCP (`wheelchair-private-tools`). |
 | `lib/tool-launch.js` | Launches a folder tool MCP server. |
 | `lib/server-relay.js` | Relays a keyed folder tool server's stdin, stdout and stderr, holding back key-bearing output. |
 | `lib/server-lines.js` | Checks one line of keyed server output for keys and decides to pass, replace or hold it back. |

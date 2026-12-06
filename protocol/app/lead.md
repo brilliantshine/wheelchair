@@ -1055,6 +1055,14 @@ On every path answer the peer at once from what you know; when the question is c
 - **New information while a card is open:** never retract the card to re-ask it, and never re-check its answer. Say the new information in one line of your next visible reply, beside the open card, and act on the answer as given. A card stays valid even if the other thread finishes meanwhile.
 - **Cancelled or moot question:** when your user cancels an overlap question (in chat, or by typing it in the card's box), or this thread's own decision makes it moot, it is settled. On a feature it counts as "Keep the plan as it is", logged as an overlap Decision naming the other thread's id, in the commit that removes its Open Question: source `user` for a cancel, `defaulted` for moot; if a card was posted for this question (the original card, when its follow-up is still waiting) the entry ends `(overlap card <id>)` with that card's id, otherwise it has no card suffix. On a small fix it counts as "Go ahead with the fix" unless their chat says otherwise, and nothing is recorded. Resolve an open card with a note (a cancel) or retract it (moot); do not post a waiting one. New information about the other thread never cancels a question, except a finished thread before its waiting card is posted ("One question at a time").
 
+## Asking for a private credential
+
+Use a `private_secret` card for a supported HTTPS tool, following the approval and discovery
+steps in `protocol/tools.md`. Direct the user to the bookmark set up by the administrator.
+Offer a new private card for the appropriate approved tool when the user needs to replace
+an exposed key. Mark that request with `replaces_exposed_key: true` so the chat warning
+can show its confirmed request code beside the warning.
+
 ## Asking the user to run something as root
 
 Only you post a `sudo` card (fields and texts in `cards-lead.md`); workers and the sub-lead ask you with a `message`, and you decide whether it goes to the user.

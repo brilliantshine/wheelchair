@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private secret entry — Mobile v2 (390×844)</title>
+<style>
+:root {
+  --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --panel-3: #181a1e;
+  --line: #2a2f38; --line-2: #3a3f48;
+  --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+  --accent: #5b9dd9; --accent-hi: #a9cdf0; --accent-ink: #0e1114;
+  --accent-soft: #1a2230; --accent-line: #3a5778; --accent-text: #7fb4e6;
+  --good-soft: #1d2a23; --good-line: #3f7a5c; --good-text: #8fd0ad;
+  --code-bg: #23262d;
+  --sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --panel-2: #edf0f4; --panel-3: #f2f4f7;
+    --line: #d8dee6; --line-2: #bfc8d4;
+    --ink: #161b22; --ink-2: #3d4754; --dim: #576371;
+    --accent: #2c6fb3; --accent-hi: #1b4a7a; --accent-ink: #ffffff;
+    --accent-soft: #eaf2fb; --accent-line: #9bc0e6; --accent-text: #225a94;
+    --good-soft: #e3f2ea; --good-line: #8bc7a7; --good-text: #1f6642;
+    --code-bg: #edf0f4;
+  }
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; width: 390px; height: 844px; overflow: hidden;
+  background: var(--bg); color: var(--ink);
+  font: 14.5px/1.45 var(--sans);
+}
+main {
+  width: 390px; height: 844px;
+  padding: 16px 14px 18px;
+  display: flex; flex-direction: column;
+}
+.trust-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 10px; border-radius: 8px;
+  background: var(--panel); border: 1px solid var(--line);
+  font-size: 12px; color: var(--ink-2);
+}
+.trust-origin {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+  font-family: var(--mono); font-size: 11.5px; color: var(--ink);
+}
+.trust-origin svg { flex: none; color: var(--good-text); }
+.signin-pill {
+  padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  background: var(--good-soft); border: 1px solid var(--good-line); color: var(--good-text);
+  white-space: nowrap;
+}
+.trust-hint {
+  margin: 5px 2px 0; font-size: 11.5px; color: var(--dim); line-height: 1.35;
+}
+
+.page-head {
+  display: flex; align-items: center; gap: 10px; margin-top: 12px;
+}
+.lock-badge {
+  width: 30px; height: 30px; border-radius: 8px;
+  background: var(--accent-soft); border: 1px solid var(--accent-line); color: var(--accent-text);
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+}
+h1 { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.25; }
+.context { margin: 2px 0 0; font-size: 12.5px; color: var(--dim); }
+
+h2 {
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--dim); margin: 14px 0 5px;
+}
+.dest-box {
+  padding: 11px 12px; border-radius: 10px;
+  background: var(--panel); border: 1px solid var(--line);
+  display: grid; grid-template-columns: 1fr 1fr; gap: 9px 10px;
+}
+.dest-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dest-row.span-2 { grid-column: 1 / -1; }
+.dest-label { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); }
+.dest-val { font-family: var(--mono); font-size: 12.5px; color: var(--ink); overflow-wrap: anywhere; }
+.dest-val.prose { font-family: var(--sans); font-size: 13px; color: var(--ink-2); }
+.expiry-box {
+  margin-top: 8px; padding: 8px 11px; border-radius: 8px;
+  background: var(--panel-3); border: 1px solid var(--line);
+  font-size: 12px; color: var(--ink-2); line-height: 1.4;
+}
+.expiry-box strong { color: var(--ink); font-weight: 600; }
+
+.form-card {
+  margin-top: 14px; padding: 13px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+}
+label { display: block; font-weight: 600; font-size: 13.5px; margin-bottom: 6px; }
+.input-wrap {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 6px 4px 11px;
+  background: var(--bg); border: 1.5px solid var(--accent-line); border-radius: 8px;
+  min-height: 44px;
+}
+.masked-dots {
+  flex: 1; min-width: 0;
+  font-family: var(--mono); font-size: 14px; letter-spacing: .12em; color: var(--ink);
+}
+.input-tool {
+  min-height: 34px; padding: 0 9px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink-2);
+  font: inherit; font-size: 12px; font-weight: 500;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.hint { margin: 7px 0 0; font-size: 12px; color: var(--dim); line-height: 1.4; }
+.status-note {
+  margin-top: 10px; padding: 8px 10px; border-radius: 8px;
+  background: var(--panel-3); border: 1px solid var(--line);
+  font-size: 12px; color: var(--ink-2); line-height: 1.38;
+}
+.form-actions {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+  margin-top: 13px;
+}
+.btn {
+  min-height: 44px; padding: 9px 14px; border-radius: 8px;
+  font: inherit; font-size: 14.5px; font-weight: 600;
+  border: 1px solid var(--line); background: transparent; color: var(--ink-2);
+  display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
+.footer-note {
+  margin-top: auto; padding-top: 10px;
+  font-size: 11.5px; color: var(--dim); line-height: 1.4;
+}
+</style>
+</head>
+<body>
+<main>
+  <!-- Page recognition & owner sign-in bar -->
+  <div class="trust-bar" aria-label="Private entry identity and sign-in">
+    <span class="trust-origin">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+        <rect x="3" y="7" width="10" height="7" rx="1.5"/>
+        <path d="M5 7V5a3 3 0 0 1 6 0v2"/>
+      </svg>
+      workstation · private entry
+    </span>
+    <span class="signin-pill">Owner signed in</span>
+  </div>
+  <p class="trust-hint">Verify your browser address matches your machine's private entry host. Sign-in is separate from the thread.</p>
+
+  <div class="page-head">
+    <div class="lock-badge" aria-hidden="true">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
+        <rect x="3" y="7" width="10" height="7" rx="1.5"/>
+        <path d="M5 7V5a3 3 0 0 1 6 0v2"/>
+      </svg>
+    </div>
+    <div>
+      <h1>Private secret entry</h1>
+      <p class="context">Requested by Atlas · Sync billing invoices</p>
+    </div>
+  </div>
+
+  <h2>Approved destination</h2>
+  <section class="dest-box" aria-label="Approved destination">
+    <div class="dest-row">
+      <span class="dest-label">Tool</span>
+      <span class="dest-val">invoice-sync</span>
+    </div>
+    <div class="dest-row">
+      <span class="dest-label">Machine</span>
+      <span class="dest-val">workstation</span>
+    </div>
+    <div class="dest-row">
+      <span class="dest-label">Approved API host</span>
+      <span class="dest-val">api.stripe.com</span>
+    </div>
+    <div class="dest-row">
+      <span class="dest-label">Key name</span>
+      <span class="dest-val">STRIPE_API_KEY</span>
+    </div>
+    <div class="dest-row span-2">
+      <span class="dest-label">Why</span>
+      <span class="dest-val prose">Read-only invoice lookup for the billing sync check</span>
+    </div>
+  </section>
+
+  <div class="expiry-box" aria-label="Credential expiry">
+    <strong>Credential expiry:</strong> Active for this approved tool until revoked or replaced (policy details shown here once set).
+  </div>
+
+  <form class="form-card" aria-label="Secret entry form">
+    <label for="secret-input">Secret value</label>
+    <div class="input-wrap" id="secret-input">
+      <span class="masked-dots" aria-label="Masked secret value">••••••••••••••••</span>
+      <button class="input-tool" type="button">Show</button>
+      <button class="input-tool" type="button">Clear</button>
+    </div>
+    <p class="hint">Paste the secret text here. It stays masked and is never written to chat or agent logs.</p>
+
+    <div class="status-note">
+      Only submission status returns to the thread and agent.
+    </div>
+
+    <div class="form-actions">
+      <button class="btn" type="button">Cancel</button>
+      <button class="btn primary" type="submit">Submit</button>
+    </div>
+  </form>
+
+  <p class="footer-note">
+    Not signed in or need to switch account? <a href="#" style="color:var(--accent-text);">Sign in again</a>
+  </p>
+</main>
+</body>
+</html>

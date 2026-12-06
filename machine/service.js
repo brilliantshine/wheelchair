@@ -52,6 +52,7 @@ const { pollSource: pollInternalAgentSource, closeDiscovery } = require('./lib/i
 const { createTmpCleanup, parsePositiveMs } = require('./lib/tmp-cleanup');
 const { buildProgress } = require('./lib/build-progress');
 const { nowIso, sanitizeIsoTimestamp, isTimingConsistent, sanitizeHookTiming, createAsyncTraceLogger } = require('./lib/hook-timing');
+const privateSecret = require('./lib/private-secret');
 
 const ROOT = path.resolve(__dirname, '..');
 const updateGit = require('./update-runner');
@@ -380,6 +381,7 @@ class MachineService {
     this.projectToolsState = new Map();
     this.projectToolsWrites = new Map();
     this.platform = process.platform;
+    this.privateSecretSocket = options.privateSecretSocket || null;
     this.stepReads = new Map();
     this.internalAgentWatchers = new Map();
     this.codexStepChunkSize = options.codexStepChunkSize || 8 * 1024 * 1024;
@@ -1415,7 +1417,8 @@ class MachineService {
     worktree = session.primary_worktree || worktree;
     const { wsl, mount } = this.win?.detected || { wsl: false, mount: '/mnt' };
     const read = session.assistant || session.project_lead ? { mcp: null, warnings: [], hash: null, dropped: [] } : await readProjectMcp(worktree, { wsl, mount, kernel: !!this.win?.detected?.kernel });
-    const { mcp, warnings } = read;
+    let { mcp } = read;
+    const { warnings } = read;
     const tools = TOOL_ROLES.has(input.role) && !session.assistant && !session.project_lead;
     const codexHome = adapter.sandboxed?.(session) ? (session.account_dir ? adapter.loginEnv(session.account_dir).CODEX_HOME : adapter.usual()) : null;
     const sandbox = tools && codexHome ? { cli: input.cli, codexHome } : undefined;
@@ -1427,7 +1430,7 @@ class MachineService {
     const readyFile = path.join(this.stateDir, 'win-ready', name);
     let commonDir = worktree;
     if (wrapFolderWindows) { const common = await commandAsync('git', ['-C', worktree, 'rev-parse', '--path-format=absolute', '--git-common-dir']); commonDir = common.ok && common.stdout.trim() || worktree; }
-    let folder = [], scriptRows = [], validScripts = [], keyedLines = [], hasValidScript = false;
+    let folder = [], scriptRows = [], validScripts = [], keyedLines = [], projectExtraServers = [], hasValidScript = false;
     if (tools) {
       if (!Object.hasOwn(session, 'shared_tools')) {
         const choice = input.shared_tools;
@@ -1502,11 +1505,23 @@ class MachineService {
         servers.push(folderTools.serverEntry(worktree, row, options));
       }
       const entries = [...(scriptRows.length ? [folderTools.bridgeEntry(worktree, scriptRows, { stateDir: this.stateDir, sandbox, ...(scriptRows.some(row => row.windows) ? { winReadyFile: readyFile } : {}) })] : []), ...servers];
-      context.extraServers = entries.filter(entry => {
+      projectExtraServers = entries.filter(entry => {
         if (!mcp?.names.includes(entry.name)) return true;
         folder.push({ names: [entry.name], text: `tool ${entry.name}: hidden by the .mcp.json server of the same name` });
         return false;
       });
+      context.extraServers = [...projectExtraServers];
+      if (this.platform === 'linux') {
+        if (mcp?.names.includes(privateSecret.PRIVATE_TOOLS_RESERVED)) {
+          if (Object.hasOwn(mcp.servers, privateSecret.PRIVATE_TOOLS_RESERVED)) {
+            const serversCopy = { ...mcp.servers };
+            delete serversCopy[privateSecret.PRIVATE_TOOLS_RESERVED];
+            mcp = { ...mcp, servers: serversCopy };
+          }
+          folder.push({ names: [privateSecret.PRIVATE_TOOLS_RESERVED], text: `${privateSecret.PRIVATE_TOOLS_RESERVED}: reserved for Wheelchair private tools; project declaration ignored` });
+        }
+        context.extraServers.push(privateSecret.privateToolsEntry({ socketPath: this.privateSecretSocket, sandbox }));
+      }
     }
     if (wsl && tools && mcp && !session.repos && connectors.manifest(input.cli).wrapProjectTools) {
       context.replaceEntries = wrapEntries({ servers: mcp.servers, wsl, mount,
@@ -1543,7 +1558,7 @@ class MachineService {
     const windowsTools = loaded.some(entry => entry.windows);
     const wrappedTools = loaded.some(entry => entry.wrapped);
     if (TOOL_ROLES.has(input.role)) for (const warning of [...warnings, ...(built.warnings || [])]) console.error(`${session.name}: project tools: ${warning.text}`);
-    if (tools) this.updateProjectTools(input, session, worktree, promptPath, rolePrompt, read, built, thread, programs, folder, context.extraServers, keyedLines);
+    if (tools) this.updateProjectTools(input, session, worktree, promptPath, rolePrompt, { ...read, mcp }, built, thread, programs, folder, projectExtraServers, keyedLines);
     adapters[input.cli].disableProjectServers?.(built, read.dropped);
     if (built.settingsPath) await atomicWrite(built.settingsPath, `${json(built.settings)}\n`);
     if (built.mcpConfig) {
@@ -3603,6 +3618,11 @@ class MachineService {
         try { return send(response, 200, await this.sudo.cancel(pathBits[2])); }
         catch (error) { if (!error.status) throw Object.assign(new Error('sudo helper unavailable'), { status: 503 }); throw error; }
       }
+      if (request.method === 'POST' && url.pathname === '/v1/private-secret') {
+        await this.authorize(request, 'hub');
+        const result = await privateSecret.handleHubAction(privateSecret.defaultSocketPath(this.privateSecretSocket), await bodyOf(request));
+        return send(response, result.status, result.body);
+      }
       if (url.pathname.startsWith('/v1/agent/')) {
         const agent = await this.authorize(request, 'agent');
         if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
@@ -3653,6 +3673,10 @@ class MachineService {
             if (error.status) throw error;
             throw Object.assign(new Error(`sudo helper not installed on ${os.hostname()}; the user installs it once with: sudo ${ROOT}/sudo-helper/install.sh`), { status: 503 });
           }
+        }
+        if (input.kind === 'private_secret') {
+          if (agent.role !== 'lead') throw Object.assign(new Error('only a lead may post a private_secret card'), { status: 403 });
+          privateSecret.validateCardPayload(input);
         }
         // Cards keep their order: anything still spooled from a hub outage goes first.
         const waiting = (await fsp.readdir(path.join(this.stateDir, 'spool', 'cards')).catch(() => [])).filter(f => f.endsWith('.json'));

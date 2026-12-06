@@ -117,7 +117,16 @@ test('interop off withholds marked tool and logs it for every CLI', async t => {
     for (const cli of ['claude', 'codex', 'agy']) {
       const name = `wc-off-${cli}`, session = await f.start(name, cli);
       const payload = fs.readFileSync(path.join(f.state, `argv-${name}`), 'utf8') + filesUnder(path.join(f.state, 'settings')) + filesUnder(path.join(f.state, 'agy-tools'));
-      assert(!payload.includes('http://localhost:1234/mcp')); assert(!session.command.includes('--mcp-config'));
+      assert(!payload.includes('http://localhost:1234/mcp'));
+      if (cli === 'claude' && f.service.platform === 'linux') {
+        assert(session.command.includes('--mcp-config'));
+        const cfg = JSON.parse(fs.readFileSync(path.join(f.state, 'settings', `${name}.mcp.json`), 'utf8')).mcpServers;
+        assert.deepEqual(Object.keys(cfg), ['wheelchair-private-tools']);
+        assert.match(cfg['wheelchair-private-tools'].args[0], /private-tool-bridge\.js$/);
+      } else {
+        assert(!session.command.includes('--mcp-config'));
+        if (f.service.platform === 'linux') { assert(payload.includes('wheelchair-private-tools')); assert(payload.includes('private-tool-bridge.js')); }
+      }
       assert(lines.some(line => line.includes(`${name}: project tools: tool: couldn't reach Windows (Windows bridge not available); left out of this session`)));
       if (cli === 'claude') assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.state, 'settings', `${name}.json`))).disabledMcpjsonServers, ['tool']);
     }
@@ -168,7 +177,16 @@ test('startup restores recorded ports even with interop off and new starts are w
   f.service.liveTmux = () => new Set(['wc-existing']); await f.service.win.startup();
   const socket = net.connect(port, '127.0.0.1'); await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('error', reject); }); socket.destroy();
   const error = console.error; console.error = () => {};
-  try { const session = await f.start('wc-restored-off', 'claude'); assert(!session.command.includes('--mcp-config')); assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.state, 'settings', `${session.name}.json`))).disabledMcpjsonServers, ['tool']); }
+  try {
+    const session = await f.start('wc-restored-off', 'claude');
+    if (f.service.platform === 'linux') {
+      assert(session.command.includes('--mcp-config'));
+      const cfg = JSON.parse(fs.readFileSync(path.join(f.state, 'settings', `${session.name}.mcp.json`), 'utf8')).mcpServers;
+      assert.deepEqual(Object.keys(cfg), ['wheelchair-private-tools']);
+      assert.match(cfg['wheelchair-private-tools'].args[0], /private-tool-bridge\.js$/);
+    } else assert(!session.command.includes('--mcp-config'));
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.state, 'settings', `${session.name}.json`))).disabledMcpjsonServers, ['tool']);
+  }
   finally { console.error = error; }
 });
 

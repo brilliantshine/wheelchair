@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Private secret entry</title>
+<link rel="stylesheet" href="./entry.css">
+</head>
+<body>
+<main id="app">
+  <header class="trust-bar" aria-label="Private entry identity and sign-in">
+    <div class="trust-left">
+      <span class="trust-origin">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <rect x="3" y="7" width="10" height="7" rx="1.5"/>
+          <path d="M5 7V5a3 3 0 0 1 6 0v2"/>
+        </svg>
+        <span id="trust-origin-label">trusted bookmark</span>
+      </span>
+      <span class="trust-sub">Independent private page — separate from thread sessions.</span>
+    </div>
+    <div class="trust-right">
+      <span id="signin-pill" class="signin-pill is-signed-out">Not signed in</span>
+      <button id="signout-btn" class="input-tool hidden" type="button">Sign out</button>
+    </div>
+  </header>
+
+  <div class="page-head">
+    <div class="head-left">
+      <div class="lock-badge" aria-hidden="true">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
+          <rect x="3" y="7" width="10" height="7" rx="1.5"/>
+          <path d="M5 7V5a3 3 0 0 1 6 0v2"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Private secret entry</h1>
+        <p id="page-context" class="context">Sign in on this origin before entering a request code.</p>
+      </div>
+    </div>
+    <span class="pill desktop-only">Status-only return</span>
+  </div>
+
+  <div id="global-banner" class="banner hidden" role="status" aria-live="polite"></div>
+
+  <!-- Owner Sign-In Gate -->
+  <section id="signin-section" class="panel-card" aria-label="Owner sign-in">
+    <div class="field-head">
+      <h2 class="section-title">Owner sign-in</h2>
+      <span class="dim-tag">In-memory session · reload signs out</span>
+    </div>
+    <p class="section-desc">Authenticate on this private page before entering a request code, reviewing proposals, or pasting a secret.</p>
+    <form id="signin-form" autocomplete="off">
+      <div class="field-label">
+        <label for="owner-credential">Owner credential</label>
+      </div>
+      <div class="input-wrap">
+        <input id="owner-credential" class="secret-field" type="password" autocomplete="off" spellcheck="false" placeholder="Enter owner credential" required>
+        <button id="toggle-owner-cred" class="input-tool" type="button">Show</button>
+      </div>
+      <div id="signin-error" class="inline-error hidden" role="alert"></div>
+      <div class="form-foot">
+        <span class="status-note">Session token stays in page memory only.</span>
+        <div class="form-actions">
+          <button id="signin-submit" class="btn primary" type="submit">Sign in as owner</button>
+        </div>
+      </div>
+    </form>
+  </section>
+
+  <!-- Signed-In Workspace -->
+  <div id="workspace" class="workspace hidden">
+    <div id="entry-stage" class="entry-stage">
+      <!-- Step 1: Request Code & Verified Destination -->
+      <section class="panel-card" aria-label="Request code and approved destination">
+        <form id="code-form" class="code-row" autocomplete="off">
+          <div class="code-label-row">
+            <label for="code-input" class="code-title">Request code</label>
+            <span id="request-expiry" class="exp-tag hidden"></span>
+          </div>
+          <div class="code-controls">
+            <div id="code-entry-wrap" class="code-input-row">
+              <input id="code-input" class="code-field" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. 7K4M-9P2X">
+              <button id="code-load-btn" class="input-tool" type="submit">Review</button>
+            </div>
+            <div id="code-locked-wrap" class="code-input-row hidden">
+              <span id="code-display" class="code-val"></span>
+              <button id="code-change-btn" class="input-tool" type="button">Change</button>
+            </div>
+          </div>
+        </form>
+
+        <div id="review-error" class="inline-error hidden" role="alert"></div>
+
+        <div id="dest-details" class="hidden">
+          <div class="dest-grid">
+            <div class="dest-row dest-row-tool">
+              <span class="dest-label">Tool</span>
+              <span id="dest-tool" class="dest-val"></span>
+            </div>
+            <div class="dest-row dest-row-origin">
+              <span class="dest-label">Approved host</span>
+              <span id="dest-origin" class="dest-val"></span>
+            </div>
+            <div class="dest-row dest-row-machine">
+              <span class="dest-label">Machine</span>
+              <span id="dest-machine" class="dest-val"></span>
+            </div>
+            <div class="dest-row dest-row-key">
+              <span class="dest-label">Key name</span>
+              <span id="dest-key-name" class="dest-val"></span>
+            </div>
+            <div class="dest-row span-full dest-row-ops">
+              <span id="dest-ops-label" class="dest-label">Allowed operation</span>
+              <div id="dest-ops-list" class="ops-list"></div>
+            </div>
+          </div>
+
+          <div id="lifecycle-note" class="lifecycle-note">
+            Supplied key stays available for up to <strong>8 hours</strong>, and clears on <strong>service restart or removal</strong>. Status only returns to the thread.
+          </div>
+        </div>
+      </section>
+
+      <!-- Step 2: Separate Masked Key Entry (only rendered when signed in + valid approved request) -->
+      <form id="secret-form" class="panel-card hidden" aria-label="Masked secret entry" autocomplete="off">
+        <div class="field-head">
+          <label for="secret-input">Secret value</label>
+          <span class="dim-tag">Pasted text · masked<span class="desktop-only"> · never written to chat or agent logs</span></span>
+        </div>
+        <div class="input-wrap">
+          <input id="secret-input" class="secret-field" type="password" autocomplete="off" spellcheck="false" placeholder="Paste secret value">
+          <button id="secret-toggle-btn" class="input-tool" type="button">Show</button>
+          <button id="secret-clear-btn" class="input-tool" type="button">Clear</button>
+        </div>
+        <div id="secret-error" class="inline-error hidden" role="alert"></div>
+        <div class="form-foot">
+          <span class="status-note desktop-only">Only submission status returns to the thread and agent.</span>
+          <div class="form-actions">
+            <button id="secret-cancel-btn" class="btn" type="button">Cancel</button>
+            <button id="secret-submit-btn" class="btn primary" type="submit">Submit</button>
+          </div>
+        </div>
+      </form>
+
+      <!-- Submission Receipt / Recovery Status -->
+      <section id="receipt-card" class="panel-card hidden" aria-label="Submission status receipt">
+        <div class="field-head">
+          <h2 class="section-title">Submission receipt</h2>
+          <span id="receipt-status-pill" class="signin-pill"></span>
+        </div>
+        <p id="receipt-summary" class="section-desc"></p>
+        <div id="receipt-meta" class="receipt-meta"></div>
+        <div id="receipt-recovery-actions" class="alt-actions hidden">
+          <button id="check-receipt-btn" class="btn primary" type="button">Check submission status</button>
+        </div>
+      </section>
+
+      <!-- Compact active key removal strip anchored near bottom of mobile 390x844 -->
+      <section id="mobile-active-strip" class="owner-strip mobile-only hidden" aria-label="Active key removal">
+        <div class="owner-strip-text">
+          <strong id="mobile-active-title"></strong>
+          <span id="mobile-active-meta"></span>
+        </div>
+        <button id="mobile-active-remove" class="btn small-danger" type="button">Remove</button>
+      </section>
+    </div>
+
+    <div class="state-divider">Owner gates, removal &amp; expiry states</div>
+
+    <div id="owner-grid" class="owner-sections">
+      <!-- 1. Owner Sign-In Status -->
+      <section id="signin-status-panel" class="alt-card" aria-label="Owner sign-in status">
+        <div class="alt-head">
+          <h3>1. Owner sign-in</h3>
+          <span class="signin-pill">Signed in</span>
+        </div>
+        <p class="row-sub">Owner session active in page memory only. Reloading or signing out clears access to codes, approvals, and keys.</p>
+        <div class="alt-actions">
+          <button id="overview-signout-btn" class="btn" type="button">Sign out</button>
+        </div>
+      </section>
+
+      <!-- 2. Destination Approval -->
+      <section id="proposals-panel" class="alt-card" aria-label="Destination approval">
+        <div class="alt-head">
+          <h3>2. Destination approval</h3>
+          <span id="proposals-count" class="dim-tag"></span>
+        </div>
+        <p class="row-sub approval-gate-note">The owner must approve the destination before the paste field appears.</p>
+        <div id="proposals-list" class="stack-list"></div>
+      </section>
+
+      <!-- 3. Active Keys & Expiry -->
+      <section id="tools-panel" class="alt-card" aria-label="Active keys and expiry">
+        <div class="alt-head">
+          <h3>3. Active keys &amp; expiry</h3>
+          <button id="refresh-overview-btn" class="input-tool" type="button">Refresh</button>
+        </div>
+        <div id="tools-list" class="stack-list"></div>
+      </section>
+    </div>
+
+    <!-- Recent Submissions (separately below the three owner overview panels) -->
+    <section id="receipts-panel" class="alt-card receipts-section" aria-label="Recent submissions">
+      <div class="alt-head">
+        <h3>Recent submissions</h3>
+        <span class="dim-tag">Status only</span>
+      </div>
+      <div id="receipts-list" class="stack-list"></div>
+    </section>
+  </div>
+</main>
+<script src="./entry.js"></script>
+</body>
+</html>

@@ -249,6 +249,8 @@ async function handle(hub, request, response, url, machineAuthenticated) {
 async function upload(hub, request, response, url, id) {
   const length = request.headers['content-length'];
   if (typeof length !== 'string' || !/^\d+$/.test(length) || Number(length) > UPLOAD_LIMIT) throw appError(413, 'missing or oversized content-length');
+  const name = url.searchParams.get('name') || '';
+  if (require('../pages/credential-guard.js').containsCredential(name)) throw appError(400, 'Remove the credential from the attachment name before uploading.');
   const thread = await hub.withThread(id, async () => {
     const current = await hub.thread(id);
     require('./handoff.js').refuseFrozen(hub, current);
@@ -257,7 +259,7 @@ async function upload(hub, request, response, url, id) {
     hub.uploadsInFlight.set(id, (hub.uploadsInFlight.get(id) || 0) + 1);
     return current;
   });
-  const query = new URLSearchParams({ thread_id: id, name: url.searchParams.get('name') || '', vouched: '1' });
+  const query = new URLSearchParams({ thread_id: id, name, vouched: '1' });
   try {
     const result = await hub.client.stream(thread.machine, `/v1/uploads?${query}`, 'POST', request);
     const chunks = [];
@@ -971,6 +973,10 @@ async function listThreads(hub, lean = true, options = {}) {
       for (const field of privateCompletionFields) delete thread[field];
       for (const field of packages.privateFields) delete thread[field];
       delete thread._assistant_notice_episodes;
+      delete thread.local_run_id;
+      delete thread.private_secret_admissions;
+      delete thread.private_secret_admissions_by_delivery;
+      delete thread.private_secret_notice_keys;
       if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: packages.itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
@@ -1171,6 +1177,13 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, await require('./threads.js').archivedGraph(hub, id, url.searchParams.get('file'), url.searchParams.has('dir') ? url.searchParams.get('dir') : undefined));
   }
   if (request.method === 'POST' && bits[2] === 'messages') {
+    if (body.text !== undefined && body.text !== null && typeof body.text !== 'string') {
+      throw appError(400, 'message text must be a string');
+    }
+    const messageText = typeof body.text === 'string' ? body.text : '';
+    if (require('../pages/credential-guard.js').containsCredential(messageText)) {
+      throw appError(400, 'Remove the credential from your message before sending. Use a private secret request card instead.');
+    }
     const result = await hub.withThread(id, async () => {
       const thread = await hub.thread(id);
       require('./handoff.js').refuseFrozen(hub, thread);
@@ -1202,6 +1215,9 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'stub-attachments') {
     if (!Array.isArray(body.paths) || body.paths.some(path => typeof path !== 'string' || !path.trim()) || (Object.hasOwn(body, 'done') && body.done !== true)) throw appError(400, 'invalid stub attachments');
+    if (body.paths.some(path => require('../pages/credential-guard.js').containsCredential(path))) {
+      throw appError(400, 'Remove the credential from your attachment name before saving. Use a private secret request card instead.');
+    }
     let stubSnapshot;
     const result = await hub.withThread(id, async () => {
       const thread = await hub.thread(id);
@@ -1232,6 +1248,10 @@ async function handleThreads(hub, request, response, url, bits, body) {
       const copy = { ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), sessions: thread.sessions.map(publicSession) };
       delete copy._assistant_notices;
       delete copy._assistant_notice_episodes;
+      delete copy.local_run_id;
+      delete copy.private_secret_admissions;
+      delete copy.private_secret_admissions_by_delivery;
+      delete copy.private_secret_notice_keys;
       for (const field of privateCompletionFields) delete copy[field];
       for (const field of require('./packages.js').privateFields) delete copy[field];
       return copy;

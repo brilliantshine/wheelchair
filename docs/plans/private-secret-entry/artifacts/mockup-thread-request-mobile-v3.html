@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private secret request — Thread v3 (390×844)</title>
+<style>
+:root {
+  --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --panel-3: #181a1e;
+  --line: #2a2f38; --line-2: #3a3f48;
+  --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+  --accent: #5b9dd9; --accent-ink: #0e1114; --accent-soft: #1a2230; --accent-line: #3a5778;
+  --accent-text: #7fb4e6; --accent-chip: #1f2b3a;
+  --good: #4ea87b; --good-soft: #1d2a23; --good-line: #3f7a5c; --good-text: #8fd0ad;
+  --warn: #d9a441; --warn-line: #5c4a24;
+  --bad: #c4645f; --bad-text: #e09a96; --bad-bg: #2a1a19;
+  --code-bg: #23262d;
+  --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --panel-2: #edf0f4; --panel-3: #f2f4f7;
+    --line: #d8dee6; --line-2: #bfc8d4;
+    --ink: #161b22; --ink-2: #3d4754; --dim: #576371;
+    --accent: #2c6fb3; --accent-ink: #ffffff; --accent-soft: #eaf2fb; --accent-line: #9bc0e6;
+    --accent-text: #225a94; --accent-chip: #e4eef9;
+    --good: #2d8659; --good-soft: #e3f2ea; --good-line: #8bc7a7; --good-text: #1f6642;
+    --warn: #a66f0c; --warn-line: #e4c686;
+    --bad: #b8423d; --bad-text: #a13430; --bad-bg: #fceeed;
+    --code-bg: #edf0f4;
+  }
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; width: 390px; height: 844px; overflow: hidden;
+  background: var(--bg); color: var(--ink);
+  font: 14px/1.45 var(--sans);
+}
+.phone { display: flex; flex-direction: column; width: 390px; height: 844px; }
+
+.app-nav {
+  display: flex; align-items: center; gap: 10px;
+  height: 44px; padding: 0 12px;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.logo {
+  width: 22px; height: 22px; border-radius: 6px;
+  background: var(--accent); color: var(--accent-ink);
+  display: flex; align-items: center; justify-content: center; flex: none;
+}
+.brand-name { font-weight: 700; font-size: 14px; letter-spacing: -.01em; }
+.spacer { flex: 1; }
+.nav-pill {
+  font-size: 11px; color: var(--dim); padding: 3px 9px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--bg);
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
+
+.thread-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; background: var(--bg); border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.back {
+  width: 28px; height: 36px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 20px; color: var(--ink-2); text-decoration: none; flex: none;
+}
+.title-block { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.thread-title-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.thread-title-line h1 {
+  margin: 0; font-size: 15px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lead-chip {
+  font-size: 11px; padding: 1px 7px; border-radius: 999px;
+  background: var(--accent-chip); border: 1px solid var(--accent-line); color: var(--accent-text);
+  white-space: nowrap;
+}
+.meta {
+  font-family: var(--mono); font-size: 11px; color: var(--dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.head-phone-controls { display: flex; align-items: center; gap: 6px; flex: none; }
+.btn {
+  font: inherit; font-size: 13px; min-height: 36px; padding: 6px 12px; border-radius: 8px;
+  border: 1px solid var(--line); background: transparent; color: var(--ink-2);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none;
+}
+.btn.small { min-height: 34px; padding: 4px 10px; font-size: 12px; }
+.btn.menu-btn { min-width: 36px; padding: 0; font-size: 18px; color: var(--ink); }
+.btn.primary {
+  background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600;
+}
+.btn.danger { color: var(--bad-text); border-color: var(--line); }
+
+.chat-wrap {
+  flex: 1; min-height: 0; overflow: hidden;
+  padding: 11px 12px; display: flex; flex-direction: column; gap: 10px;
+}
+
+.card {
+  background: var(--panel); border: 1.5px solid var(--line);
+  border-radius: 12px; padding: 11px 13px;
+}
+.eyebrow {
+  font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--dim);
+}
+.eyebrow.warn { color: var(--warn); }
+.eyebrow.bad { color: var(--bad-text); }
+.card h3 { margin: 0; font-size: 14.5px; font-weight: 600; line-height: 1.3; }
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.badge {
+  font-size: 11px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--dim); white-space: nowrap;
+}
+.badge.bad { color: var(--bad-text); border-color: var(--bad); background: var(--panel); }
+.badge.good { color: var(--good-text); border-color: var(--good-line); background: var(--good-soft); }
+
+/* Unrecognized destination */
+.card-blocked { border-color: var(--bad); background: var(--bad-bg); padding: 10px 12px; }
+.blocked-dest { margin-top: 4px; font-family: var(--mono); font-size: 11.5px; color: var(--ink); }
+.blocked-note { margin-top: 3px; font-size: 12px; color: var(--ink-2); line-height: 1.38; }
+
+/* Compact expired request */
+.card-expired { padding: 8px 12px; opacity: .82; }
+.expired-meta { margin-top: 2px; font-size: 12px; color: var(--dim); }
+
+/* Active approved request card */
+.card-secret { border-color: var(--warn-line); }
+.facts-grid {
+  margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px;
+  padding: 8px 10px; border-radius: 8px; background: var(--panel-3); border: 1px solid var(--line);
+}
+.fact-label {
+  font-size: 10px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
+  color: var(--dim);
+}
+.fact-val {
+  font-family: var(--mono); font-size: 12px; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.fact-row-full { grid-column: 1 / -1; }
+.code-box {
+  margin-top: 8px; padding: 8px 10px; border-radius: 8px;
+  background: var(--accent-soft); border: 1px solid var(--accent-line);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.req-code {
+  font-family: var(--mono); font-size: 14px; font-weight: 700; letter-spacing: .06em; color: var(--ink);
+}
+.req-exp { font-size: 11.5px; color: var(--ink-2); }
+.directions {
+  margin-top: 7px; font-size: 12px; color: var(--ink-2); line-height: 1.38;
+}
+.actions {
+  display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin-top: 9px;
+}
+.actions .btn { min-height: 38px; }
+
+.composer {
+  flex: none; padding: 8px 12px 12px;
+  background: var(--bg); border-top: 1px solid var(--line);
+}
+.send-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: end; }
+.ta-fake {
+  min-height: 44px; padding: 11px 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--dim);
+  font-size: 13px; display: flex; align-items: center;
+}
+.icon-btn {
+  width: 44px; height: 44px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink-2);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.send-btn {
+  width: 44px; height: 44px; border-radius: 10px;
+  border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+</style>
+</head>
+<body>
+<div class="phone">
+  <header class="app-nav">
+    <div class="logo" aria-hidden="true">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M3 8h10M8 3v10"/>
+      </svg>
+    </div>
+    <span class="brand-name">wheelchair</span>
+    <span class="spacer"></span>
+    <span class="nav-pill"><span class="dot"></span>workstation</span>
+  </header>
+
+  <div class="thread-head">
+    <a class="back" href="#" aria-label="Back">‹</a>
+    <div class="title-block">
+      <div class="thread-title-line">
+        <h1>Sync billing invoices</h1>
+        <span class="lead-chip">Lead: Atlas</span>
+      </div>
+      <div class="meta">billing-sync · main</div>
+    </div>
+    <div class="head-phone-controls">
+      <span class="btn small">Files</span>
+      <span class="btn small menu-btn" aria-label="Menu">⋯</span>
+    </div>
+  </div>
+
+  <main class="chat-wrap">
+    <!-- Unrecognized destination blocked before collection -->
+    <section class="card card-blocked" aria-label="Unrecognized destination blocked">
+      <div class="row-between">
+        <span class="eyebrow bad">Private entry unavailable</span>
+        <span class="badge bad">Needs owner approval</span>
+      </div>
+      <div class="blocked-dest">custom-webhook · api.unknown-vendor.example · POST /hooks</div>
+      <div class="blocked-note">Approve this destination on your trusted private-entry page before collecting a secret.</div>
+    </section>
+
+    <!-- Compact expired request (1h pending limit) -->
+    <section class="card card-expired" aria-label="Expired secret request">
+      <div class="row-between">
+        <span class="eyebrow">Private secret request</span>
+        <span class="badge">Expired (1h)</span>
+      </div>
+      <div class="expired-meta"><strong>invoice-sync</strong> · api.stripe.com · workstation</div>
+    </section>
+
+    <!-- Active approved request card -->
+    <section class="card card-secret" aria-label="Approved private secret request">
+      <div class="row-between">
+        <span class="eyebrow warn">Enter a secret privately</span>
+        <span class="badge good">Owner-approved</span>
+      </div>
+      <h3 style="margin-top:4px;">STRIPE_API_KEY for invoice-sync</h3>
+
+      <div class="facts-grid">
+        <div>
+          <div class="fact-label">Tool</div>
+          <div class="fact-val">invoice-sync</div>
+        </div>
+        <div>
+          <div class="fact-label">Machine</div>
+          <div class="fact-val">workstation</div>
+        </div>
+        <div>
+          <div class="fact-label">Approved host</div>
+          <div class="fact-val">api.stripe.com</div>
+        </div>
+        <div>
+          <div class="fact-label">Allowed op</div>
+          <div class="fact-val">GET /v1/invoices</div>
+        </div>
+      </div>
+
+      <div class="code-box">
+        <div>
+          <div class="fact-label">Request code</div>
+          <div class="req-code">7K4M-9P2X</div>
+        </div>
+        <span class="req-exp">Expires in 1h</span>
+      </div>
+
+      <div class="directions">
+        Open your trusted private-entry bookmark, sign in, and enter this code. The thread and agent receive status only.
+      </div>
+
+      <div class="actions">
+        <button class="btn primary" type="button">Copy request code</button>
+        <button class="btn danger" type="button">Decline</button>
+        <button class="btn" type="button">Talk about it</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="composer">
+    <div class="send-row">
+      <div class="ta-fake">Message Atlas…</div>
+      <div class="icon-btn" aria-label="Attach">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+          <path d="M11.5 4.5L6 10a2 2 0 0 1-2.8-2.8l6-6a3.2 3.2 0 0 1 4.5 4.5l-6.2 6.2a4.5 4.5 0 0 1-6.4-6.4L7 0"/>
+        </svg>
+      </div>
+      <div class="send-btn" aria-label="Send">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M8 13V3M3 7l5-4 5 4"/>
+        </svg>
+      </div>
+    </div>
+  </footer>
+</div>
+</body>
+</html>
