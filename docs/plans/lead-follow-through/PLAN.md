@@ -69,6 +69,7 @@ Empty.
 | F21 | Treat saved input, dependency outcomes and remote ancestry as authoritative through restart and export. | Keep a completed idea historical and distinguish pending delivery from active turns. | review-round-11 |
 | F22 | Use confirmed lifecycle and completion evidence even when a normal turn end or a public verification label is absent. | A stopped session or settled PR should not keep recovery work open. | review-round-12 |
 | F23 | Continue reviewing the agreed plan. | Collin chose Keep going after the latest review pause. | user |
+| F24 | Apply saved-start and exact completion rules across entry points and fix cycles. | First launch, a failed turn, and an after-Done fix need the same restart handling as a planned build. | review-round-13 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -182,6 +183,12 @@ browser-local actions and technical retries as new inputs. A passive context can
    behavior only for legacy threads where a lead previously started and no tracked first-input
    state exists. A first launch from either Open or Restart, including an authorized assistant
    action, uses the same tracked first-input start path.
+   Open and Restart use the saved attempt when it is pending, before checking for a live lead or
+   treating a session row as delivery. The existing retry timer reconciles every unresolved
+   saved start under the thread lock without another user action. On confirmed non-dispatch it can
+   retry the same request after checking current authority, including archive and parent constraints.
+   On confirmed launch it delivers the saved input once. Exempt unresolved rows from the dead
+   sweep until definitive launch or refusal. This also applies to saved replacements and verifiers.
    For each retained linked dependency, persist the new current lead as the recipient of future
    results, asks, failure, death and quiet escalation, regardless of the child's role. Move
    queued matching notices once using original event identities. Keep original starter and
@@ -355,10 +362,12 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   the new pushed head. A Check, post-verification Skip or proof that requires an exact head cannot
   carry to the descendant. If the branch diverged or cannot be verified, use the existing
   reconcile-or-ask path without falling back to the current verification setting.
-  Bind the governing verification level to the exact accepted Done head or all member heads
-  and retain it after settlement. Use this binding for Done-without-Check restart before any
-  fallback to current settings. Keep it distinct from the public Done verification claim,
-  which retains the existing exact-head evidence requirements and may be omitted.
+  For any tracked work that produces a Done, including after-Done fixes and Fix it now, save the
+  governing verification level with that Done's exact head or member heads atomically and keep
+  it after settlement. A fix uses its own cycle. Use the saved binding for Done-without-Check
+  restart before any fallback to current settings. Keep it distinct from the public Done
+  verification claim, which retains the existing exact-head evidence requirements and may be
+  omitted. Apply the restart rule across these tracked completion paths.
 - **Post-verification.** A running card suspends only while its exact-head bound verifier or saved
   launch is pending. Start the missing verifier on the existing card, reuse a valid active one,
   and retain its exact result through Finished, Done, and Check, including broken steps. Transfer
@@ -381,10 +390,11 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   workflow decision or an app or agent message.
   Withdrawal stops new follow-through for that receipt while retaining the machine claim and
   late event reconciliation. Before freezing the source, fence the original submit at the
-  machine against further dispatch. If the submit reached a live lead, wait for its normal
-  accepted turn end even if acknowledgement arrived late. After fencing, confirmed machine
-  stop or absence for that original session can clear the export hold without a normal end.
-  Preserve the interrupted turn as history and do not treat it as completed work. Keep export
+  machine against further dispatch. If the submit reached a live lead, require the exact
+  accepted generation's normal end or matching accepted terminal failure, even if acknowledgement
+  arrived late. After fencing, confirmed machine stop or absence for the original session can
+  clear the export hold too. Preserve interrupted outcomes as history. Neither failure nor
+  session retirement can trigger normal turn-end recovery or claim completion. Keep export
   blocked when a possible running turn cannot be ruled out or confirmed ended. Never infer withdrawal from an export attempt
   or replay the input.
   After ordinary chat has no recovery, queue entry, or active dependency left, its missing
@@ -482,6 +492,9 @@ while the lead is offline, and restart after a tracked saved idea already settle
 Test withdrawal followed by confirmed lead death before a normal end, the stored Quick level
 after a descendant Done omits the public verification claim, and first launch of a saved idea
 through the authorized assistant Restart action.
+Test saved starts before machine registration and after launch before input acknowledgement,
+matching turn failure after withdrawal, and an after-Done Quick fix whose public verification
+claim is absent and whose later restart uses the saved cycle instead of the new setting.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -742,6 +755,14 @@ Intent review reported no findings.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | major | A saved first launch can stay unresolved behind a live hub row. | upheld | Make Open, Restart and the timer reconcile the same saved attempt and exempt it from the dead sweep. |
+| Mechanics | major | A withdrawn accepted turn can fail while its session stays live, leaving export held. | upheld | Accept the exact terminal failure for export safety without arming normal recovery. |
+| Mechanics | major | An after-Done Quick fix can acquire an unwarranted Check after restart. | upheld | Save and honor the governing level for all tracked Done paths, including fixes after Done. |
+
+### Round 14 — 2026-12-05
+
+**Changed since Round 13:** Reconcile saved starts from Open, Restart and the retry timer. Use
+matching terminal failures to release export safely. Keep verification bindings for tracked fixes.
 
 ## Prior Work
 
