@@ -268,6 +268,8 @@ Show the succession links in order with the current lead on the right and earlie
 
 ### Round 12 — 2026-12-06
 
+**Lanes:** Intent gemini / gemini-4-neon. Mechanics gpt / gpt-6.2-sol. Cross-family yes.
+
 **Changed since Round 11:** Release durable Restart work atomically with gate success. Keep the startup lifecycle in charge before pane registration. Bound initialization and use cross-provider recovery after an initialization limit.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
