@@ -65,6 +65,7 @@ Empty.
 | F17 | Apply those rules to all saved starts, all unfinished work on export, and the verification cycle for the current PR head. | Archive, export and repair should not bypass the same evidence used in ordinary follow-through. | review-round-9 |
 | F18 | Continue reviewing the simplified plan with the agreed scope. | Collin chose Keep going after the review pause. | user |
 | F19 | Let an inconclusive, exhausted ordinary chat remain diagnostic history for export. | A missing receipt should not permanently block export when no actionable step or wait is recorded. | review-round-10 |
+| F20 | Persist verification evidence before pushing and keep decisions and dependency delivery bound across restart. | A successful push, pending submit, or late child result must stay actionable under the correct workflow. | review-round-10 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -173,6 +174,11 @@ browser-local actions and technical retries as new inputs. A passive context can
    rebind that same record to the acknowledged trusted restart context. If resolved later,
    deliver a trusted continuation with the same receipt to the already-running replacement.
    Unknown delivery stays in the original outbox. Completed inputs appear only as history.
+   For each retained linked dependency, persist the new current lead as the recipient of future
+   results, asks, failure, death and quiet escalation, regardless of the child's role. Move
+   queued matching notices once using original event identities. Keep original starter and
+   launch identity for audit and replay. When the existing restart rules replace a dependency,
+   release the ended wait or rebind it to the new attempt, according to the exact work still due.
 5. An account switch or limit-clear continuation binds existing pending or active records and their
    exact in-flight submit IDs before dispatch, including saved privacy and budgets. A limit event
    closes no obligation and arms no recovery. Once the original input is confirmed, either delivery
@@ -325,10 +331,14 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   terminal blocker such as a confirmed closed PR, require the existing terminal workflow condition
   and exact public explanation. A card wait does not count as terminal.
   If a PR repair produces the pushed head, use the exact-head verification outcome of the latest
-  repair cycle instead of inheriting the child's level. Persist the governing cycle and commits
-  with the handoff for restart and derive remaining Done and Check requirements from that cycle,
-  including existing multi-repo rules and exact-head Skip. Apply the existing loss-of-match
-  behavior if readiness advances the head.
+  repair cycle instead of inheriting the child's level. Before push, persist the repair cycle,
+  its verification level and outcome, and the exact planned pushed commits and branch or member
+  PR targets with the handoff. On restart, match the pending push record against the remote
+  head or heads using the existing PR readiness checks. Use the saved cycle for the confirmed
+  push even if its response was lost or the setting changed. If the push did not land, retain
+  its pending evidence and follow the existing repair and push rules. Derive remaining Done and
+  Check requirements from the governing cycle, including multi-repo rules and exact-head Skip.
+  Apply the existing loss-of-match behavior if readiness advances the head.
 - **Post-verification.** A running card suspends only while its exact-head bound verifier or saved
   launch is pending. Start the missing verifier on the existing card, reuse a valid active one,
   and retain its exact result through Finished, Done, and Check, including broken steps. Transfer
@@ -343,7 +353,12 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   source while unfinished tracked work would be discarded by the history-only export. This
   includes acknowledged chat requests, corrections, linked decisions and post-Done steps during
   quiet grace. Enforce the check in eligibility and immediately before freezing under the thread
-  lock. After ordinary chat has no recovery, queue entry, or active dependency left, its missing
+  lock. Include unresolved dispatch claims, including outbox entries whose late acceptance
+  could still activate work. Reconcile before export or let an explicit user withdrawal of
+  the exact pending input retire its right to activate work. Preserve uncertainty and the original
+  text as history, and treat any late acknowledgement for a withdrawn input as audit evidence
+  only. Never infer withdrawal from an export attempt or replay the input.
+  After ordinary chat has no recovery, queue entry, or active dependency left, its missing
   completion receipt alone does not block export. Treat it as diagnostic history and carry its
   original user text as usual, without implying delivery of an answer or reissuing the request.
   Continue to protect work with recorded authority for a specific step still due, a linked
@@ -429,6 +444,9 @@ the recovery grace for acknowledged ordinary work. Test a Quick build repaired u
 a Full build repaired under Quick or Skip.
 Test an idle thread with only exhausted, inconclusive ordinary chat remains exportable, while
 recorded actionable work and the existing pending checks still block export.
+Test export with a detached uncertain submit and later acceptance or explicit withdrawal,
+repair push success with a lost response and changed verification setting, and a mapper
+reporting only after lead replacement or being replaced under its existing restart rule.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -640,6 +658,15 @@ preserve ordinary outstanding work on export, and use the verification cycle for
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | major | Exhausted ordinary chat with a missing receipt can block export permanently. | upheld | Treat inconclusive exhausted chat as history when no recorded actionable step, queue entry, or wait remains. |
+| Mechanics | major | A successful repair push can lose its governing verification cycle before state is saved. | upheld | Save exact push evidence before dispatch and reconcile against remote heads after restart. |
+| Mechanics | major | An unresolved outbox submit can activate work after export freezes the source. | upheld | Include potential outstanding accepted work in the export gate and preserve a path to explicit withdrawal. |
+| Mechanics | major | A retained mapper can report to a former lead and strand its wait. | upheld | Bind future actionable delivery for all linked dependencies to the current lead, and release or rebind waits when replacing a child. |
+
+### Round 11 — 2026-12-05
+
+**Changed since Round 10:** Keep inconclusive exhausted chat exportable while protecting active
+work and unresolved dispatches. Persist exact verification and push evidence before dispatch.
+Transfer future notices and exact waits for every retained linked dependency.
 
 ## Prior Work
 
