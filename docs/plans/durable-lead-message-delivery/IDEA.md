@@ -25,7 +25,7 @@ The app can lose the reply that says a lead accepted input. If a service restart
 
 ## Not doing
 
-Account selection, machine preparation, succession fencing, and the Agents display belong to Switch lead accounts. Detection of a missing Codex completion belongs to Recover missed Codex turn endings. Archive recovery and Pi/OpenRouter receipt enrollment are follow-ups. Until then, Archive can ask the user to wait while delivery or its turn is unsettled, and Pi uses its existing delivery path.
+Account selection, machine preparation, succession fencing, and the Agents display belong to Switch lead accounts. Detection of a missing Codex completion belongs to Recover missed Codex turn endings. Archive recovery, Pi/OpenRouter receipt enrollment, and fuller recovery of interrupted account switches are follow-ups. An account switch can wait for the original pane’s receipt to settle. Until then, Archive can ask the user to wait while delivery or its turn is unsettled, and Pi uses its existing delivery path.
 
 ## Constraints
 
