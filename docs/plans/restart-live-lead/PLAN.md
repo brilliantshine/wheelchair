@@ -76,7 +76,7 @@ created: 2026-12-06
 
 ### Round 2 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 1:** Durable replacement and queue handoff, restart recovery after an unanswered start, successor routing for child activity, retaining an active designer on deliberate restart, and targeted validation.
 
