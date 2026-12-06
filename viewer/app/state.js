@@ -22,24 +22,58 @@ function json(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-async function atomicWrite(file, value, mode = 0o600, shouldPublish) {
+async function atomicWriteFile(file, value, mode = 0o600, shouldPublish, { captureStat = false } = {}) {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temporary = path.join(
     path.dirname(file),
     `.${path.basename(file)}.${crypto.randomUUID()}.tmp`,
   );
+  let handle = null;
   try {
     await fs.writeFile(temporary, value, { mode });
     await fs.chmod(temporary, mode);
+    let preStat = null;
+    if (captureStat) {
+      try {
+        handle = await fs.open(temporary, 'r');
+        preStat = await handle.stat({ bigint: true });
+      } catch {
+        if (handle) { await handle.close().catch(() => {}); handle = null; }
+        preStat = await fs.stat(temporary, { bigint: true }).catch(() => null);
+      }
+    }
     if (shouldPublish && !shouldPublish()) {
+      if (handle) { await handle.close().catch(() => {}); handle = null; }
       await fs.unlink(temporary).catch(() => {});
-      return false;
+      return { published: false, identity: null };
     }
     await fs.rename(temporary, file);
+    if (!captureStat) return { published: true, identity: null };
+    let verified = null;
+    try {
+      const hasHandle = Boolean(handle);
+      const ownStat = handle ? await handle.stat({ bigint: true }) : preStat;
+      const pathStat = await fs.stat(file, { bigint: true });
+      const expectedBytes = Buffer.isBuffer(value) ? value.byteLength : Buffer.byteLength(String(value));
+      if (sameRenamedInode(preStat, ownStat, pathStat, expectedBytes, { hasHandle })) {
+        verified = statIdentity(pathStat);
+      }
+    } catch {
+      verified = null;
+    } finally {
+      if (handle) { await handle.close().catch(() => {}); handle = null; }
+    }
+    return { published: true, identity: verified };
   } catch (error) {
+    if (handle) await handle.close().catch(() => {});
     await fs.unlink(temporary).catch(() => {});
     throw error;
   }
+}
+
+async function atomicWrite(file, value, mode = 0o600, shouldPublish) {
+  const result = await atomicWriteFile(file, value, mode, shouldPublish, { captureStat: false });
+  return result.published ? undefined : false;
 }
 
 async function readJson(file, fallback) {
@@ -86,8 +120,56 @@ function normalizeThread(record) {
   return record;
 }
 
+function freezeSnapshot(value) {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) freezeSnapshot(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function statIdentity(stat) {
+  const dev = typeof stat.dev === 'bigint' ? stat.dev : BigInt(stat.dev ?? 0);
+  const ino = typeof stat.ino === 'bigint' ? stat.ino : BigInt(stat.ino ?? 0);
+  const size = typeof stat.size === 'bigint' ? stat.size : BigInt(stat.size ?? 0);
+  const mtimeNs = stat.mtimeNs ?? BigInt(Math.trunc((stat.mtimeMs || 0) * 1e6));
+  const ctimeNs = stat.ctimeNs ?? BigInt(Math.trunc((stat.ctimeMs || 0) * 1e6));
+  return {
+    dev,
+    ino,
+    size,
+    mtimeNs,
+    ctimeNs,
+    mtimeMs: Number(stat.mtimeMs),
+    ctimeMs: Number(stat.ctimeMs),
+  };
+}
+
+function sameRenamedInode(preStat, ownStat, pathStat, expectedBytes, { hasHandle } = {}) {
+  if (!preStat || !ownStat || !pathStat) return false;
+  const pre = statIdentity(preStat);
+  const own = statIdentity(ownStat);
+  const pathId = statIdentity(pathStat);
+  if (own.dev !== pre.dev || own.ino !== pre.ino) return false;
+  if (own.size !== pre.size || own.size !== BigInt(expectedBytes)) return false;
+  if (own.mtimeNs !== pre.mtimeNs) return false;
+  if (pathId.dev !== own.dev || pathId.ino !== own.ino) return false;
+  if (pathId.size !== own.size || pathId.mtimeNs !== own.mtimeNs) return false;
+  if (hasHandle && pathId.ctimeNs !== own.ctimeNs) return false;
+  return true;
+}
+
+function sameStatIdentity(cached, stat) {
+  const next = statIdentity(stat);
+  return cached.dev === next.dev
+    && cached.ino === next.ino
+    && cached.size === next.size
+    && cached.mtimeNs === next.mtimeNs
+    && cached.ctimeNs === next.ctimeNs;
+}
+
 class State {
-  constructor(stateDir = DEFAULT_STATE, now = Date.now) {
+  constructor(stateDir = DEFAULT_STATE, now = Date.now, { maxCacheEntries = 64, maxCacheBytes = 32 * 1024 * 1024 } = {}) {
     this.now = now;
     this.dir = path.resolve(stateDir);
     this.threadsDir = path.join(this.dir, 'threads');
@@ -96,6 +178,98 @@ class State {
     this.settingsPath = path.join(this.dir, 'settings.json');
     this.writes = new Map();
     this.threadCache = new Map();
+    this.activeReads = new Map();
+    this.activeScans = new Set();
+    this.maxCacheEntries = Math.max(1, maxCacheEntries);
+    this.maxCacheBytes = Math.max(1024, maxCacheBytes);
+    this.cacheBytes = 0;
+  }
+
+  _invalidateFile(file) {
+    const readers = this.activeReads.get(file);
+    if (readers) {
+      for (const reader of readers) reader.stale = true;
+    }
+    for (const scan of this.activeScans) {
+      scan.touchedFiles.add(file);
+    }
+  }
+
+  _deleteCacheEntry(file) {
+    const existing = this.threadCache.get(file);
+    if (!existing) return;
+    this.cacheBytes = Math.max(0, this.cacheBytes - (existing.byteSize || 0));
+    this.threadCache.delete(file);
+  }
+
+  _pickEvictionVictim({ hotAllowed, preferArchived }) {
+    let coldArchived = null;
+    let coldAny = null;
+    let hotArchived = null;
+    let hotAny = null;
+    for (const [key, entry] of this.threadCache) {
+      if (!entry.hot) {
+        if (!coldAny) coldAny = key;
+        if (entry.archived && !coldArchived) coldArchived = key;
+      } else if (hotAllowed) {
+        if (!hotAny) hotAny = key;
+        if (entry.archived && !hotArchived) hotArchived = key;
+      }
+    }
+    if (preferArchived) return coldArchived || coldAny || (hotAllowed ? (hotArchived || hotAny) : null);
+    return coldAny || (hotAllowed ? hotAny : null);
+  }
+
+  _demoteOverflowHot() {
+    const maxHot = Math.max(1, Math.floor(this.maxCacheEntries * 0.75));
+    let hotCount = 0;
+    for (const entry of this.threadCache.values()) {
+      if (entry.hot) hotCount += 1;
+    }
+    if (hotCount <= maxHot) return;
+    for (const entry of this.threadCache.values()) {
+      if (!entry.hot) continue;
+      entry.hot = false;
+      hotCount -= 1;
+      if (hotCount <= maxHot) break;
+    }
+  }
+
+  _touchCacheEntry(file, entry, { promote = false } = {}) {
+    if (promote && !entry.hot) entry.hot = true;
+    this.threadCache.delete(file);
+    this.threadCache.set(file, entry);
+    if (promote) this._demoteOverflowHot();
+  }
+
+  _admitCacheEntry(file, entry) {
+    this._deleteCacheEntry(file);
+    if (entry.byteSize > this.maxCacheBytes) return;
+    while (this.threadCache.size >= this.maxCacheEntries || this.cacheBytes + entry.byteSize > this.maxCacheBytes) {
+      const victim = this._pickEvictionVictim({ hotAllowed: entry.hot, preferArchived: true });
+      if (!victim) return;
+      this._deleteCacheEntry(victim);
+    }
+    this.threadCache.set(file, entry);
+    this.cacheBytes += entry.byteSize;
+    if (entry.hot) this._demoteOverflowHot();
+  }
+
+  _publishCommittedSnapshot(file, snapshot, byteSize, identity) {
+    this._invalidateFile(file);
+    if (!identity) {
+      this._deleteCacheEntry(file);
+      return;
+    }
+    this._admitCacheEntry(file, {
+      ...identity,
+      byteSize,
+      checkedAt: Date.now(),
+      hubWritten: true,
+      hot: true,
+      archived: Boolean(snapshot.archived),
+      record: snapshot,
+    });
   }
 
   // Atomic replacement protects a single write; this queue protects the read-modify-write
@@ -177,10 +351,13 @@ class State {
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         await sessionBriefs.compactThreadSessions(this.dir, thread);
         thread.updated_at = new Date().toISOString();
-        if (await atomicWrite(file, json(thread), 0o600, shouldPublish) === false) return false;
-        this.threadCache.delete(file);
-        this.afterThreadWrite?.(thread);
-        if (afterDurable) afterDurable(thread, settings);
+        const payload = json(thread);
+        const writeResult = await atomicWriteFile(file, payload, 0o600, shouldPublish, { captureStat: true });
+        if (!writeResult.published) return false;
+        const snapshot = freezeSnapshot(normalizeThread(JSON.parse(payload)));
+        this._publishCommittedSnapshot(file, snapshot, Buffer.byteLength(payload), writeResult.identity);
+        this.afterThreadWrite?.(snapshot, { previous, settings });
+        if (afterDurable) afterDurable(snapshot, settings);
         return true;
       });
       if (!committed) return null;
@@ -205,9 +382,11 @@ class State {
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         await sessionBriefs.compactThreadSessions(this.dir, thread);
         thread.updated_at = new Date().toISOString();
-        await atomicWrite(file, json(thread));
-        this.threadCache.delete(file);
-        this.afterThreadWrite?.(thread);
+        const payload = json(thread);
+        const writeResult = await atomicWriteFile(file, payload, 0o600, undefined, { captureStat: true });
+        const snapshot = freezeSnapshot(normalizeThread(JSON.parse(payload)));
+        this._publishCommittedSnapshot(file, snapshot, Buffer.byteLength(payload), writeResult.identity);
+        this.afterThreadWrite?.(snapshot, { previous, settings });
       });
       return result;
     });
@@ -220,10 +399,17 @@ class State {
   async deleteThread(id) {
     const file = this.threadPath(id);
     return this.queued(file, async () => {
+      this._invalidateFile(file);
+      this._deleteCacheEntry(file);
       await fs.unlink(file).catch((error) => { if (error.code !== 'ENOENT') throw error; });
-      await fs.unlink(this.sentPath(id)).catch((error) => { if (error.code !== 'ENOENT') throw error; });
-      await sessionBriefs.removeThread(this.dir, id);
-      this.threadCache.delete(file);
+      try {
+        await fs.unlink(this.sentPath(id)).catch((error) => { if (error.code !== 'ENOENT') throw error; });
+        await sessionBriefs.removeThread(this.dir, id);
+      } finally {
+        this._invalidateFile(file);
+        this._deleteCacheEntry(file);
+        this.afterThreadDelete?.(id);
+      }
     });
   }
 
@@ -241,14 +427,20 @@ class State {
     return this.queued(file, async () => {
       const record = await readJson(file, null);
       if (!record) return { compacted: false, failed: false, thread: null };
+      const lastCommitted = normalizeThread(structuredClone(record));
       if (!Array.isArray(record.sessions) || !record.sessions.some((s) => sessionBriefs.needsCompaction(s, record))) {
-        return { compacted: false, failed: false, thread: record };
+        return { compacted: false, failed: false, thread: lastCommitted };
       }
       const { changed, failed } = await sessionBriefs.compactThreadSessions(this.dir, record);
-      if (!changed) return { compacted: false, failed, thread: record };
-      await atomicWrite(file, json(record), 0o600);
-      this.threadCache.delete(file);
-      return { compacted: true, failed, thread: record };
+      if (!changed) return { compacted: false, failed, thread: lastCommitted };
+      try {
+        await atomicWrite(file, json(record), 0o600);
+      } catch {
+        return { compacted: false, failed: true, thread: lastCommitted };
+      }
+      this._invalidateFile(file);
+      this._deleteCacheEntry(file);
+      return { compacted: true, failed, thread: normalizeThread(record) };
     });
   }
 
@@ -270,46 +462,108 @@ class State {
     return summary;
   }
 
-  async cachedThread(file) {
-    try {
-      const checkedAt = Date.now();
-      const stat = await fs.stat(file);
-      const cached = this.threadCache.get(file);
-      if (cached
-        && ['mtimeMs', 'ctimeMs', 'size', 'ino'].every((key) => cached[key] === stat[key])
-        && Math.max(cached.mtimeMs, cached.ctimeMs) < cached.checkedAt - SETTLE_MS) return cached.record;
-      this.threadCache.delete(file);
-      const record = normalizeThread(JSON.parse(await fs.readFile(file, 'utf8')));
-      const freeze = (value) => {
-        if (value && typeof value === 'object') {
-          for (const child of Object.values(value)) freeze(child);
-          Object.freeze(value);
+  async cachedThread(file, { scan = false } = {}) {
+    const maxAttempts = 4;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const token = { stale: false };
+      let readers = this.activeReads.get(file);
+      if (!readers) {
+        readers = new Set();
+        this.activeReads.set(file, readers);
+      }
+      readers.add(token);
+      try {
+        const checkedAt = Date.now();
+        const stat = await fs.stat(file, { bigint: true });
+        if (token.stale) {
+          const newer = this.threadCache.get(file);
+          if (newer && newer.hubWritten) {
+            this._touchCacheEntry(file, newer, { promote: !scan });
+            return newer.record;
+          }
+          if (attempt + 1 < maxAttempts) continue;
         }
-        return value;
-      };
-      freeze(record);
-      this.threadCache.set(file, { mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, size: stat.size, ino: stat.ino, checkedAt, record });
-      return record;
-    } catch (error) {
-      this.threadCache.delete(file);
-      if (error.code === 'ENOENT') return null;
-      throw error;
+        const cached = this.threadCache.get(file);
+        if (cached && sameStatIdentity(cached, stat)) {
+          const fresh = cached.hubWritten
+            || Math.max(cached.mtimeMs, cached.ctimeMs) < cached.checkedAt - SETTLE_MS;
+          if (fresh) {
+            this._touchCacheEntry(file, cached, { promote: !scan });
+            return cached.record;
+          }
+        }
+        if (cached && !token.stale) this._deleteCacheEntry(file);
+        const raw = await fs.readFile(file, 'utf8');
+        const parsed = normalizeThread(JSON.parse(raw));
+        if (!parsed || typeof parsed !== 'object') {
+          if (token.stale && attempt + 1 < maxAttempts) continue;
+          return null;
+        }
+        const record = freezeSnapshot(parsed);
+        if (token.stale) {
+          const newer = this.threadCache.get(file);
+          if (newer) return newer.record;
+          if (attempt + 1 < maxAttempts) continue;
+          return record;
+        }
+        this._admitCacheEntry(file, {
+          ...statIdentity(stat),
+          byteSize: Buffer.byteLength(raw),
+          checkedAt,
+          hubWritten: false,
+          hot: !scan,
+          archived: Boolean(record.archived),
+          record,
+        });
+        return record;
+      } catch (error) {
+        if (token.stale) {
+          if (attempt + 1 < maxAttempts) continue;
+          const newer = this.threadCache.get(file);
+          if (newer) return newer.record;
+          if (error.code === 'ENOENT') return null;
+          throw error;
+        }
+        this._deleteCacheEntry(file);
+        if (error.code === 'ENOENT') {
+          const name = path.basename(file, '.json');
+          if (/^[a-z0-9][a-z0-9-]*$/.test(name)) this.afterThreadDelete?.(name);
+          return null;
+        }
+        throw error;
+      } finally {
+        readers.delete(token);
+        if (readers.size === 0) this.activeReads.delete(file);
+      }
     }
+    return null;
   }
 
   async threadSnapshot(id) {
-    const thread = await this.cachedThread(this.threadPath(id));
+    const thread = await this.cachedThread(this.threadPath(id), { scan: false });
     if (!thread) throw appError(404, 'thread not found');
     return thread;
   }
 
   async allThreads() {
-    const names = await fs.readdir(this.threadsDir).catch(() => []);
-    const files = names.filter((name) => name.endsWith('.json')).map((name) => path.join(this.threadsDir, name));
-    const present = new Set(files);
-    for (const file of this.threadCache.keys()) if (!present.has(file)) this.threadCache.delete(file);
-    const threads = await Promise.all(files.map((file) => this.cachedThread(file)));
-    return threads.filter(Boolean).sort((left, right) => String(right.updated_at).localeCompare(String(left.updated_at)));
+    const scanToken = { touchedFiles: new Set() };
+    this.activeScans.add(scanToken);
+    try {
+      const names = await fs.readdir(this.threadsDir).catch(() => []);
+      const files = names.filter((name) => name.endsWith('.json')).map((name) => path.join(this.threadsDir, name));
+      const present = new Set(files);
+      for (const file of [...this.threadCache.keys()]) {
+        if (!present.has(file) && !scanToken.touchedFiles.has(file) && !this.writes.has(file)) {
+          this._deleteCacheEntry(file);
+          const name = path.basename(file, '.json');
+          if (/^[a-z0-9][a-z0-9-]*$/.test(name)) this.afterThreadDelete?.(name);
+        }
+      }
+      const threads = await Promise.all(files.map((file) => this.cachedThread(file, { scan: true })));
+      return threads.filter(Boolean).sort((left, right) => String(right.updated_at).localeCompare(String(left.updated_at)));
+    } finally {
+      this.activeScans.delete(scanToken);
+    }
   }
 
   async machines() {
