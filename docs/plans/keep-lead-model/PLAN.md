@@ -167,9 +167,14 @@ flowchart TD
 | T1 | Codex rollout evidence, quota parsing, and resume precedence | connectors/codex, connectors/README.md, machine/test/codex-lead-recovery.test.js | standard gemini-4-hydrogen | wc-8bab39972da9-worker | service, switch | in_progress |
 | T2 | tricky: Machine submission boundaries and durable protected respawn | machine | standard gemini-4-hydrogen | wc-8bab39972da9-worker-2 | service, switch, switch-http, name-guard, assistant, project-lead | in_progress |
 | T3 | tricky: Hub hold, queue reconciliation and switch replay | viewer/app/sessions.js, viewer/app/lead-recovery.js, viewer/AGENTS.md, viewer/app/API.md, viewer/test/app-switch.test.js | standard gemini-4-hydrogen | wc-8bab39972da9-worker-3 | app-switch, assistant, project-lead | in_progress |
-| T4 | Ordinary quota storage, probe, placement, and user guide | viewer/app/usage.js, viewer/app/usage-poll.js, viewer/app/balancer.js, viewer/test/app-usage.test.js, docs/guide | GPT gpt-6.2-sol | sub-lead | app-usage | in_progress |
+| T4 | Ordinary quota storage, probe, placement, and user guide | viewer/app/usage.js, viewer/app/usage-poll.js, viewer/app/balancer.js, viewer/test/app-usage.test.js, docs/guide | GPT gpt-6.2-sol | sub-lead | app-usage | done |
 
 ## Log
+
+- 2026-12-05 — T4 accepted. The usage suite passed 46 tests. A live recovery probe updates protected eligibility without replacing current usage or forecast history.
+- 2026-12-05 — Choice: T4, quota evidence. Persist ordinary windows, the latest permission observation and the last affirmative or negative decision independently. Explicit denial survives omitted or null permission until an ordinary probe affirms it.
+- 2026-12-05 — Choice: T4, dispatch eligibility. Reuse account ranking and preflight. Recheck the candidate’s signed-in state, current settings and the quota snapshot before returning a destination for retry.
+
 
 ### Codex behavior checked during planning
 
