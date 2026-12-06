@@ -47,6 +47,22 @@ const endedCheckedAt = new WeakMap();
 const ENDED_REVALIDATE_MS = 30_000;
 const EMPTY_HASH = createHash('sha256').update('').digest('hex');
 
+async function readLocalFallback(session, store, key, expectedEntry, thread, parsedKey, now) {
+  if (!session.transcript_path) return null;
+  const text = await fs.readFile(session.transcript_path, 'utf8').catch(() => '');
+  const latest = store.get(key);
+  if (latest !== expectedEntry) {
+    if (latest && latest.parsedKey === parsedKey) {
+      latest.lastRead = now();
+      return { items: latest.parsed };
+    }
+    return { items: module.exports.transcriptItems(session.cli, text, thread, session.name) };
+  }
+  if (!text) return null;
+  if (expectedEntry?.hash === EMPTY_HASH) store.delete(key);
+  return { items: module.exports.transcriptItems(session.cli, text, thread, session.name) };
+}
+
 async function sessionChatItems(hub, thread, session) {
   const key = `${thread.machine}/${session.name}`;
   const route = `/v1/sessions/${encodeURIComponent(session.name)}/transcript`;
@@ -56,12 +72,27 @@ async function sessionChatItems(hub, thread, session) {
   const ended = session.live === false && Boolean(session.ended_at);
   try {
     const entry = store.get(key);
-    if (ended && entry && entry.parsedKey === parsedKey && endedCheckedAt.has(entry) && now() - endedCheckedAt.get(entry) < ENDED_REVALIDATE_MS) { entry.lastRead = now(); return entry.parsed; }
+    if (ended && entry && entry.parsedKey === parsedKey && endedCheckedAt.has(entry) && now() - endedCheckedAt.get(entry) < ENDED_REVALIDATE_MS) {
+      if (entry.hash === EMPTY_HASH) {
+        const fallback = await readLocalFallback(session, store, key, entry, thread, parsedKey, now);
+        if (fallback) return fallback.items;
+      }
+      entry.lastRead = now();
+      return entry.parsed;
+    }
     const known = entry?.gen && entry.parsedKey === parsedKey ? `?known=${encodeURIComponent(`${entry.gen}:${entry.end}`)}` : '';
     let result = await hub.call(thread.machine, route + known, 'GET');
     if (result?.unchanged) {
       const current = store.get(key);
-      if (current && current.gen === result.gen && current.end === result.end) { current.lastRead = now(); if (ended) endedCheckedAt.set(current, now()); return current.parsed; }
+      if (current && current.gen === result.gen && current.end === result.end) {
+        if (current.hash === EMPTY_HASH) {
+          const fallback = await readLocalFallback(session, store, key, current, thread, parsedKey, now);
+          if (fallback) return fallback.items;
+        }
+        current.lastRead = now();
+        if (ended) endedCheckedAt.set(current, now());
+        return current.parsed;
+      }
       result = await hub.call(thread.machine, route, 'GET');
     }
     if (typeof result?.data === 'string') {
@@ -79,21 +110,8 @@ async function sessionChatItems(hub, thread, session) {
           if (ended) endedCheckedAt.set(current, now());
           return current.parsed;
         }
-        if (session.transcript_path) {
-          const text = await fs.readFile(session.transcript_path, 'utf8').catch(() => '');
-          const latest = store.get(key);
-          if (latest !== current) {
-            if (latest && latest.parsedKey === parsedKey) {
-              latest.lastRead = now();
-              return latest.parsed;
-            }
-            return module.exports.transcriptItems(session.cli, text || result.data, thread, session.name);
-          }
-          if (text) {
-            if (current?.hash === EMPTY_HASH) store.delete(key);
-            return module.exports.transcriptItems(session.cli, text, thread, session.name);
-          }
-        }
+        const fallback = await readLocalFallback(session, store, key, current, thread, parsedKey, now);
+        if (fallback) return fallback.items;
       }
       const hash = createHash('sha256').update(result.data).digest('hex');
       const parsed = current?.hash === hash && current.parsedKey === parsedKey

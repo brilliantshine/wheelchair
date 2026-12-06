@@ -1623,3 +1623,92 @@ test('held local fallback read on empty remote receipt does not clobber newer co
     fsPromises.readFile = origReadFile;
   }
 });
+
+test('local fallback appearing after cached remote empty invalidates ended TTL and live unchanged 304s', async () => {
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const fsPromises = require('node:fs/promises');
+  const dir = await makeTemp('chat-local-after-empty-');
+  const endedLocal = path.join(dir, 'ended.jsonl');
+  const liveLocal = path.join(dir, 'live.jsonl');
+
+  // 1. Ended lead with no-gen empty remote while local file is initially absent, then populated within 30s TTL
+  let now = 1_000;
+  let endedCalls = 0;
+  let decorateCalls = 0;
+  const endedThread = deepFreeze({
+    id: 't-local-ended',
+    machine: 'm',
+    sessions: [{ name: 'wc-t-local-ended-lead', role: 'lead', cli: 'claude', live: false, ended_at: '2026-01-01T00:00:00Z', transcript_path: endedLocal }],
+    cards: [],
+    pinned: {},
+    queues: {},
+  });
+  const hubEnded = {
+    now: () => now,
+    transcripts: new Map(),
+    threadSnapshot: async () => endedThread,
+    state: { settings: async () => null },
+    call: async () => {
+      endedCalls++;
+      return { offset: 0, data: '' };
+    },
+  };
+  const cache = new ChatResponseCache();
+  const decorate = () => { decorateCalls++; };
+
+  const e1 = await conditionalChat(hubEnded, 't-local-ended', { cache, decorate });
+  assert.equal(e1.status, 200);
+  assert.equal(endedCalls, 1);
+  assert.equal(decorateCalls, 1);
+
+  now += 5_000;
+  const e2 = await conditionalChat(hubEnded, 't-local-ended', { ifNoneMatch: e1.etag, cache, decorate });
+  assert.equal(e2.status, 304);
+  assert.equal(e2.cacheHit, true);
+  assert.equal(endedCalls, 1);
+  assert.equal(decorateCalls, 1);
+
+  await fsPromises.writeFile(endedLocal, lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'ended-local-appeared' } }]));
+  now += 5_000;
+  const e3 = await conditionalChat(hubEnded, 't-local-ended', { ifNoneMatch: e1.etag, cache, decorate });
+  assert.equal(e3.status, 200);
+  assert.equal(endedCalls, 1, 'still within 30s ended TTL, no extra machine call needed');
+  assert.equal(decorateCalls, 2);
+  assert.deepEqual(JSON.parse(e3.bodyBytes.toString('utf8')).items.map((i) => i.text), ['ended-local-appeared']);
+  assert.equal(hubEnded.transcripts.size, 0);
+
+  // 2. Live lead with file-backed empty (?known=g0:0 -> unchanged) while local file is initially empty, then populated
+  const liveRoutes = [];
+  const liveThread = deepFreeze({
+    id: 't-local-live',
+    machine: 'm',
+    sessions: [{ name: 'wc-t-local-live-lead', role: 'lead', cli: 'claude', live: true, transcript_path: liveLocal }],
+    cards: [],
+    pinned: {},
+    queues: {},
+  });
+  const hubLive = {
+    now: () => now,
+    transcripts: new Map(),
+    threadSnapshot: async () => liveThread,
+    state: { settings: async () => null },
+    call: async (_m, route) => {
+      liveRoutes.push(route);
+      return route.includes('?known=g0%3A0') ? { unchanged: true, gen: 'g0', end: 0 } : { offset: 0, data: '', gen: 'g0', end: 0 };
+    },
+  };
+
+  await fsPromises.writeFile(liveLocal, '');
+  const l1 = await conditionalChat(hubLive, 't-local-live', { cache });
+  assert.equal(l1.status, 200);
+  const l2 = await conditionalChat(hubLive, 't-local-live', { ifNoneMatch: l1.etag, cache });
+  assert.equal(l2.status, 304);
+  assert.equal(l2.cacheHit, true);
+  assert.equal(liveRoutes[1], '/v1/sessions/wc-t-local-live-lead/transcript?known=g0%3A0');
+
+  await fsPromises.writeFile(liveLocal, lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'live-local-appeared' } }]));
+  const l3 = await conditionalChat(hubLive, 't-local-live', { ifNoneMatch: l1.etag, cache });
+  assert.equal(l3.status, 200);
+  assert.deepEqual(JSON.parse(l3.bodyBytes.toString('utf8')).items.map((i) => i.text), ['live-local-appeared']);
+  assert.equal(hubLive.transcripts.size, 0);
+});
