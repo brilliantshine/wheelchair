@@ -1,6 +1,6 @@
 ---
 slug: codex-missed-turn-end
-status: implementing
+status: verifying
 created: 2026-12-06
 ---
 
