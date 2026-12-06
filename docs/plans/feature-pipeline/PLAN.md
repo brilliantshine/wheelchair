@@ -30,15 +30,15 @@ Empty. The Spec covers refresh, focus, and saved background behavior.
 ### Layout
 
 - Scope the redesign to Features in Projects → Work, including All projects. Use the existing nine stage names, order, counts, visible-thread rules, item order, project filtering, thread destinations, titles, status and waiting cues, and relative project/slug metadata. Keep the status API, status resolution, Needs you, group repositories, and Board behavior as they are.
-- At 900 CSS pixels and above, make the pipeline a single horizontal rail with a labeled stop and full count for every stage. A zero-count stop has no list or reserved card width. Place compact thread cards under each populated stop. Keep long titles and metadata readable by wrapping within cards. When the rail exceeds the panel width, give the Features region its own horizontal scroll with a visible overflow cue while more stages remain at its end. The page itself must fit the viewport. Ensure the scroll region can be operated with the keyboard, including when trailing offscreen stages have no thread links.
+- At 900 CSS pixels and above, make the pipeline a single horizontal rail with a labeled stop and full count for every stage. A zero-count stop has no list or reserved card width. Place compact thread cards under each populated stop. Keep long titles and metadata readable by wrapping within cards. When the rail exceeds the panel width, give the Features region its own horizontal scroll with a visible overflow cue while more stages remain at its end. The page itself must fit the viewport. Ensure the scroll region can be operated with the keyboard, including when trailing offscreen stages have no thread links. Make the overflow cue near the stage headings operable so mouse users can scroll in either direction after expanding a long list without first reaching its bottom scrollbar.
 - Below 900 CSS pixels, stack all labeled stops in order on a vertical rail, with compact empty stops and cards that fit within the Work panel. Use page scrolling for expanded lists at all viewport sizes.
-- When the current scope has zero feature threads, show the existing empty message after data loads. Use app theme tokens for the rail, dots, cards, text, and controls. Keep text legible with saved background images and preserve the compact empty stops and overflow rules with backgrounds enabled. Use the reference screens for layout and visual hierarchy. Their illustrative subtitles and control annotations are mockup notes, so remove the obsolete column explanation and keep the working UI copy concise.
+- When the current scope has zero feature threads, show the existing empty message once Features data is loaded and, for a selected project, its thread index has loaded. Use app theme tokens for the rail, dots, cards, text, and controls. Keep text legible with saved background images and preserve the compact empty stops and overflow rules with backgrounds enabled. Use the reference screens for layout and visual hierarchy. Their illustrative subtitles and control annotations are mockup notes, so remove the obsolete column explanation and keep the working UI copy concise.
 
 ### Crowded stages
 
 - Show the existing first three items in Done and Merged and the first four in other stages. A stage at or below its limit displays its full list without a toggle. A stage above its limit has a button below the preview labeled **Show all N**, with N equal to the stage's full count. Activating it displays all items in that stage's existing order. Provide **Show fewer** at the top and bottom of an expanded list so it can be closed from either end. Collapse restores the preview without changing any other stage. Expose the expanded state to assistive technology and distinguish the controls by stage in their accessible names.
 - Keep expansion state per selected project or All projects, and per stage, for the current page visit. A poll that changes data uses the latest counts and rows and keeps the user's expansion choice for a stage. When the stage drops to or below the preview limit, all rows fit and the toggle disappears. The saved choice applies again if the stage grows past the limit.
-- On expand, keep focus at the top of the expanded list on its **Show fewer** button. On collapse, return focus to that stage's **Show all N** button and keep it in view. If a poll rebuilds the list while it contains focus, keep the focused link or toggle when it is still present in the same stage. If that control disappears, move focus to the stage heading where available or the Features heading when the pipeline is empty. Avoid moving focus on updates when the user is elsewhere.
+- On expand, keep focus at the top of the expanded list on its **Show fewer** button. On collapse, return focus to that stage's **Show all N** button and keep it in view. If a poll rebuilds the list while it contains focus, keep the focused link or toggle when it is still present in the same stage. If that control disappears, move focus to the stage heading where available or the Features heading when the pipeline is empty. If the rail itself has focus and disappears, focus the Features heading. Avoid moving focus on updates when the user is elsewhere.
 
 ### Mockups
 
@@ -54,9 +54,9 @@ Empty. The Spec covers refresh, focus, and saved background behavior.
 
 ### Guide and validation
 
-- Update the relevant Projects guidance in `docs/guide/threads.md` and its index entry in `docs/guide/README.md` for the new navigation and controls. Check affected source references.
-- Run `npm --prefix viewer run test:browser -- app-views.spec.js app-ui.spec.js background-rendering.spec.js`. Update the existing assertions for the new layout and add coverage for the current stage order, compact empty stops, sparse and fully empty projects, crowded active and completed stages, opening and closing via keyboard, thread links, scope switching, live refresh while a list is open, narrow desktop scrolling without page overflow, phone stacking, and layout with a saved background. Keep this coverage on Chromium and Firefox.
-- Run `node --test viewer/test/app-status.test.js viewer/test/app-hub.test.js` to confirm status resolution and feature data still have their existing behavior.
+- Update the Projects Work guidance in `docs/guide/projects-and-tools.md` and its index entry in `docs/guide/README.md` for the new layout and controls. Check affected source references, including in `docs/guide/threads.md`.
+- Run `npm --prefix viewer run test:browser -- app-views.spec.js app-ui.spec.js background-rendering.spec.js`. Update the existing assertions for the new layout and add coverage for the current stage order, compact empty stops, sparse and fully empty projects, crowded active and completed stages, opening and closing via keyboard, thread links, scope switching, live refresh while a list is open, narrow desktop scrolling without page overflow, keyboard scrolling to trailing empty stops and use of the overflow cue while a long list is expanded, phone stacking, and layout with a saved background. Keep this coverage on Chromium and Firefox.
+- Run `node --test viewer/test/app-status.test.js viewer/test/app-hub.test.js` to confirm status resolution and feature data still have their existing behavior. Run `node --test machine/test/name-guard.test.js` for changes under `viewer/pages/`.
 
 ## Accepted Risks
 
@@ -77,6 +77,12 @@ Empty. The Spec covers refresh, focus, and saved background behavior.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | minor | A populated project can briefly look empty if Features data arrives before the thread index. | upheld | Gate the empty state on both responses for a selected project. |
+| Mechanics | minor | Focus can be lost when the focused scroll region disappears. | upheld | Restore focus to the Features heading. |
+| Mechanics | minor | The bottom scrollbar is hard to reach after expanding a busy stage. | upheld | Make the overflow cue near the stage headings operable. |
+| Mechanics | minor | Tests could miss that trailing empty stages are unreachable by keyboard. | upheld | Require a browser assertion for keyboard scrolling to those stages. |
+| Mechanics | minor | The viewer page picker includes the name-guard test. | upheld | Add its targeted command. |
+| Mechanics | minor | The guide's Projects page entry directly describes Work. | upheld | Update that entry and its index, and check references in the general navigation answer. |
 
 ## Prior Work
 
