@@ -103,6 +103,7 @@ test('native candidate completion cannot replace newer candidate or Remove', asy
   await page.evaluate(() => { window.imageGateKind = 'candidate'; }); await choose(page, 'old.png');
   await expect.poll(() => page.evaluate(() => window.imageHolds.length)).toBe(1);
   await choose(page, 'new.png'); await expect(page.getByText(/new.png/)).toBeVisible();
+  await expect(page.locator('.background-layer img')).toHaveCount(1);
   await page.evaluate(() => { window.newImage = document.querySelector('.background-layer img'); window.imageHolds.shift()(); });
   await expect(page.getByText(/new.png/)).toBeVisible();
   expect(await page.evaluate(() => document.querySelector('.background-layer img') === window.newImage)).toBe(true);
