@@ -722,14 +722,12 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     return false;
   }
   target.queue.shift();
-  if (protectedLead && next.source !== 'consultation') {
-    const subId = submitResult?.submission?.id;
-    const subState = submitResult?.submission?.state;
-    if (subState === 'done' || subState === 'aborted') {
-      if (target.active_submit_id === (subId || next.submit_id)) delete target.active_submit_id;
-    } else if (subId) {
-      target.active_submit_id = subId;
-    }
+  const receipt = protectedLead && next.source !== 'consultation' ? submitResult?.submission : null;
+  const terminalReceipt = receipt?.id === next.submit_id && ['done', 'aborted'].includes(receipt.state);
+  if (terminalReceipt) {
+    if (target.active_submit_id === receipt.id) delete target.active_submit_id;
+  } else if (receipt?.id) {
+    target.active_submit_id = receipt.id;
   }
   if (next.peer) require('./peer-log.js').append(thread, { at: new Date().toISOString(), ...next.peer, direction: 'received', text: next.text.slice(`[wc:from ${next.peer.session}] [thread ${next.peer.thread}: ${next.peer.title}] ${next.peer.question ? `[question ${next.peer.question}] ` : ''}`.length) });
   if (quiet.watched(target)) target.owes_reply = true;
@@ -738,9 +736,17 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   delete target.quiet_check_at;
   if (next.quiet === 'starter') { const about = thread.sessions.find(s => s.name === next.about); if (about) about.quiet_starter_at = new Date().toISOString(); }
   if (deliveredStyleVersion !== undefined) target.style_version = deliveredStyleVersion;
-  target.turn_ended = false;
-  target.turn_started_at = new Date().toISOString();
-  beginTurn(target, target.turn_started_at);
+  if (terminalReceipt) {
+    if (!target.active_submit_id) {
+      target.turn_ended_at = new Date().toISOString();
+      endTurn(target, target.turn_ended_at);
+      target.turn_ended = true;
+    }
+  } else {
+    target.turn_ended = false;
+    target.turn_started_at = new Date().toISOString();
+    beginTurn(target, target.turn_started_at);
+  }
   delete target.delivery_error;
   thread.queues ||= {};
   thread.queues[target.name] = target.queue;

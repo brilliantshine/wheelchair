@@ -110,6 +110,65 @@ const route = f => `/v1/sessions/${f.session.name}/switch`;
 const events = f => f.hub.calls.filter(c => c.path.endsWith('/events')).map(c => JSON.parse(c.body));
 const postSwitch = (f, input = f.input) => api(f.env, 'POST', route(f), input, hubHeader);
 
+test('overlapping protected switch posts with the same ID admit one respawn', { timeout: 30_000 }, async t => {
+  const f = await setup('codex', 'lead');
+  const machine = f.env.instance;
+  f.session.turn_active = false;
+  const tmuxBin = path.join(f.env.fake.bin, 'tmux');
+  await fs.writeFile(tmuxBin, (await fs.readFile(tmuxBin, 'utf8'))
+    .replace('  tmux:capture-pane)', '  tmux:display-message) echo 1001 ;;\n  tmux:capture-pane)'));
+  const body = { ...f.input, switch_id: 'overlap', protected: true, from: 'default-gpt', source_generation: 1 };
+
+  const checkIdle = machine.assertProtectedIdle.bind(machine);
+  const requestSwitch = machine.switchSession.bind(machine);
+  const runSwitch = machine.runSwitch.bind(machine);
+  let enterFirstCheck;
+  let enterSecondPost;
+  let release;
+  const inFirstCheck = new Promise(resolve => { enterFirstCheck = resolve; });
+  const inSecondPost = new Promise(resolve => { enterSecondPost = resolve; });
+  const idleGate = new Promise(resolve => { release = resolve; });
+  let postCount = 0;
+  const operations = [];
+  t.mock.method(machine, 'assertProtectedIdle', async (...args) => {
+    if (f.session.status === 'ready') {
+      enterFirstCheck();
+      await idleGate;
+    }
+    return checkIdle(...args);
+  });
+  t.mock.method(machine, 'switchSession', (...args) => {
+    const response = requestSwitch(...args);
+    if (++postCount === 2) enterSecondPost();
+    return response;
+  });
+  t.mock.method(machine, 'runSwitch', (...args) => {
+    const operation = runSwitch(...args);
+    operations.push(operation);
+    return operation;
+  });
+  t.after(async () => {
+    release();
+    await Promise.allSettled(operations);
+    await f.close();
+  });
+
+  const first = postSwitch(f, body);
+  await inFirstCheck;
+  const second = postSwitch(f, body);
+  await inSecondPost;
+  release();
+  const responses = await Promise.all([first, second]);
+  assert.deepEqual(responses.map(r => r.status), [202, 202]);
+  assert.deepEqual(responses.map(r => r.body.switch_id), ['overlap', 'overlap']);
+  await new Promise(resolve => setImmediate(resolve));
+  await Promise.all(operations);
+  assert.equal(operations.length, 1);
+  await machine.checkReady(f.session);
+  assert.equal((await log(f.env)).split('\n').filter(line => line.startsWith('tmux respawn-pane')).length, 1);
+  assert.equal(events(f).filter(event => event.type === 'ready' && event.switch_id === 'overlap').length, 1);
+});
+
 test('HTTP switch validates requests, holds hooks, and deduplicates running and completed requests', async () => {
   const f = await setup(); const original = f.env.instance.copyTranscript.bind(f.env.instance); let release; let copies = 0;
   const barrier = new Promise(resolve => { release = resolve; });

@@ -1110,7 +1110,9 @@ class MachineService {
   }
   async assertProtectedIdle(session, adapter) {
     const name = session.name;
-    if (session.compacting || session.prompt_open || session.turn_active || this.submitting?.has(name) || this.submitQueues?.has(name)) {
+    const busy = () => session.compacting || session.prompt_open || session.turn_active ||
+      this.submitting?.has(name) || this.submitQueues?.has(name);
+    if (busy()) {
       throw Object.assign(new Error('session is busy'), { status: 409 });
     }
     if (session.protected_submits && typeof adapter?.submissionOutcome === 'function') {
@@ -1135,7 +1137,7 @@ class MachineService {
         await this.persistSessions();
       }
     }
-    if (Object.keys(session.protected_submits || {}).length > 0 || session.protected_submit?.state === 'running' || Object.values(session.accepted_submits || {}).some(item => item.state === 'running')) {
+    if (busy() || Object.keys(session.protected_submits || {}).length > 0 || session.protected_submit?.state === 'running' || Object.values(session.accepted_submits || {}).some(item => item.state === 'running')) {
       throw Object.assign(new Error('session is busy'), { status: 409 });
     }
     let pane;
@@ -1144,6 +1146,17 @@ class MachineService {
     if (!this.readyText(session, pane) || /\besc to interrupt\b/i.test(pane)) throw Object.assign(new Error('session is busy'), { status: 409 });
   }
   async switchSession(name, input) {
+    this.switchRequests ||= new Map();
+    const previous = this.switchRequests.get(name) || Promise.resolve();
+    const request = previous.catch(() => {}).then(() => this.acceptSwitch(name, input));
+    this.switchRequests.set(name, request);
+    try {
+      return await request;
+    } finally {
+      if (this.switchRequests.get(name) === request) this.switchRequests.delete(name);
+    }
+  }
+  async acceptSwitch(name, input) {
     const session = this.managed(name), adapter = adapters[session.cli];
     if (!connectors.manifest(session.cli)?.capabilities.liveSwitch) die('unsupported cli');
     const isProtected = input?.protected === true;
@@ -1174,6 +1187,9 @@ class MachineService {
       if (input.from !== currentAccount || input.source_generation !== currentGeneration) throw Object.assign(new Error('stale switch source'), { status: 409 });
       if (session.status !== 'ready') throw Object.assign(new Error('session is busy'), { status: 409 });
       await this.assertProtectedIdle(session, adapter);
+      if (this.sessions[name] !== session || session.status !== 'ready' || session.end_reason) {
+        throw Object.assign(new Error('session is not running'), { status: 409 });
+      }
     }
     const resolvedModel = isProtected ? (input.model ?? session.model ?? null) : input.model;
     const resolvedEffort = !connectors.manifest(session.cli).models.efforts.length
@@ -1204,9 +1220,16 @@ class MachineService {
         snapshot,
       } : {}),
     };
+    const previousStatus = session.status;
     Object.defineProperty(session.switches, input.switch_id, { value: sw, enumerable: true, writable: true, configurable: true });
     session.status = 'switching';
-    await this.persistSessions();
+    try {
+      await this.persistSessions();
+    } catch (error) {
+      delete session.switches[input.switch_id];
+      if (session.status === 'switching' && !session.end_reason) session.status = previousStatus;
+      throw error;
+    }
     setImmediate(() => this.runSwitch(session, snapshot, input, dir).catch(error => this.log(error)));
     return { accepted: true, switch_id: input.switch_id, state: 'running' };
   }

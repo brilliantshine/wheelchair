@@ -382,6 +382,40 @@ test('protected recovery switches to second account, blocks sendNow/compaction w
   assert.equal(c.submits[1].text, 'queued before');
 });
 
+test('a terminal receipt for the recovery continuation releases the next queued message', async t => {
+  const c = await gptProtectedFixture(t, { effort: 'high' });
+  await sessions.enqueue(c.hub, c.thread, 'agent', 'next queued message', 'user', false, { deliver: false });
+  const baseCall = c.hub.call;
+  const continuationIds = [];
+  c.hub.call = async (machine, path, method, body) => {
+    if (method === 'POST' && path.endsWith('/submit') && body.text.startsWith('[wc:context switch]')) {
+      continuationIds.push(body.submit_id);
+      if (continuationIds.length === 1) throw new Error('continuation acknowledgement lost');
+      return { ok: true, duplicate: true, submission: { id: body.submit_id, state: 'done' } };
+    }
+    return baseCall(machine, path, method, body);
+  };
+  await c.hub.event({
+    thread_id: c.thread.id, session: 'agent', type: 'turn-ended', pane_generation: 1,
+    model_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1 },
+  });
+  await waitFor(() => c.calls.some(call => call.path.endsWith('/switch')));
+  const { switch_id } = c.calls.find(call => call.path.endsWith('/switch')).body;
+  await c.hub.event({
+    thread_id: c.thread.id, session: 'agent', type: 'ready', switch_id,
+    pane_generation: 2, model: 'gpt-6.1-sol', effort: 'high',
+  });
+  assert.equal(continuationIds.length, 1);
+  await sessions.retryQueues(c.hub);
+  assert.deepEqual(continuationIds, [continuationIds[0], continuationIds[0]]);
+  assert.equal((await current(c)).turn_ended, true);
+  assert.equal((await current(c)).active_submit_id, undefined);
+  await sessions.retryQueues(c.hub);
+  assert.deepEqual(c.submits.map(submission => submission.text), ['next queued message']);
+  const done = await c.hub.thread(c.thread.id);
+  assert.equal(done.sent.filter(entry => entry.submit_id === continuationIds[0]).length, 1);
+});
+
 test('ordinary reset timer ignores reserve bucket and retries on ordinary reset', async (t) => {
   const c = await gptProtectedFixture(t, { extra: false });
   const reserveFuture = new Date(Date.now() + 7200_000).toISOString();
