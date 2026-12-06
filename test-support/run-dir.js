@@ -13,12 +13,6 @@ let cleaned = false;
 const children = new Map();
 const callbacks = [];
 
-function killRecord(child, signal = 'SIGKILL') {
-  try {
-    process.kill(child.group ? -(child.pgid || child.pid) : child.pid, signal);
-  } catch {}
-}
-
 function isRecordStopped(child) {
   if (!child || !Number.isInteger(child.pid)) return true;
   return child.group ? ownership.isGroupStopped(child.pgid || child.pid) : ownership.isStopped(child.pid);

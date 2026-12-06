@@ -9,10 +9,11 @@ const ownership = require('./process-ownership');
 const registry = require('./supervised-registry');
 
 function parsePositiveInt(value, flag) {
-  if (!/^[1-9]\d*$/.test(String(value || ''))) {
-    throw new Error(`${flag} must be a positive integer`);
+  const number = Number(value);
+  if (!/^[1-9]\d*$/.test(String(value || '')) || number > 2_147_483_647) {
+    throw new Error(`${flag} must be an integer from 1 through 2147483647`);
   }
-  return Number(value);
+  return number;
 }
 
 function parseNonNegativeInt(value, flag) {
