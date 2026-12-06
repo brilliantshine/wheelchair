@@ -18,7 +18,7 @@ Both threads touch which model a lead uses when changing accounts. The other thr
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| W1 | Codex 0.172.0 contains a native Luna fallback prompt. | Find the supported way to prevent automatic downgrades for a GPT lead. Verify how a limit is reported when that setting is in effect. | Yes | Open |
+| W1 | Codex 0.172.0 can [change the model and effort automatically inside the TUI](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/tui/src/app/backend_banner_fallback.rs#L46-L112). | Find a supported way to prevent that change for a GPT lead and check how limits are reported with it in effect. The versioned config schema did not surface an obvious toggle. | Yes | Open |
 | W2 | Normal switchover passes the saved model, while the machine supplies the effort from its session record. | Verify explicit resume overrides against a rollout that records a different model. Check what model and effort are available after session recovery. | No | Open |
 
 ## Decision Log
