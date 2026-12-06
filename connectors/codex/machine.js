@@ -435,9 +435,10 @@ module.exports = {
     const { endOffset, records } = await scanRollout(file);
     if (endOffset <= 0) return {};
     const prevOffset = Math.min(session.usage_offset || 0, endOffset);
+    const usageStart = Math.max(prevOffset, getPaneBaselineOffset(session));
     let latestOrdinary = null, latestUnknown = null;
     for (const rec of records) {
-      if (rec.start < prevOffset) continue;
+      if (rec.start < usageStart) continue;
       const r = this.usageFrom(rec.row);
       if (!r) continue;
       if (r.quota_bucket === 'ordinary') latestOrdinary = r;
