@@ -10,14 +10,7 @@ created: 2026-12-05
 
 ## Open Questions
 
-### Q1. Keep the agreed scope or move peer-lead questions to a follow-up?
-
-- **Context:** The plan has reached the review limit. The recent changes preserve unfinished work and
-  protect private replies through restarts. Peer-lead questions add delivery and recovery across two
-  threads. Chat, build, PR, card, and restart follow-through stay in scope either way.
-- **Options:** Continue reviewing the agreed scope, or plan peer-lead question follow-through separately.
-- **Recommendation:** Keep the agreed scope. The latest fixes also cover ordinary requests, approvals,
-  and verifier results, which both scopes need.
+None.
 
 ## Watch List
 
@@ -62,6 +55,7 @@ Empty.
 | F7 | Resolve submit and dependent operations using proof for the individual input. | A shared turn ending or an operation still pending cannot establish delivery or consent. | review-round-2 |
 | F8 | Use the reviewed plan content as the approval revision and store restart inputs before launching a replacement. | Normal workflow bookkeeping must preserve approval, and an interrupted start must preserve the work the replacement needs. | review-round-3 |
 | F9 | Carry valid waits, results, and receipt links through account changes and replacement. Require exact output attribution when a turn combines private and ordinary work. | A change of session or account must preserve outstanding work and the privacy of internal messages. | review-round-3 |
+| F10 | Keep the agreed scope, including peer-lead questions. Continue reviewing the revised plan. | Collin chose to keep the behavior together after discussing a separate plan for peer questions. | user |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -608,6 +602,13 @@ Intent review reported no findings.
 | Mechanics | major | Dropping a held peer answer can leave its original ask suspended. | upheld | Save and reconcile an exact failed-delivery settlement. |
 | Mechanics | major | Public response passthrough can expose replayable requests or private context. | upheld | Filter internal state at the thread and session projections and test the complete payload. |
 
+### Round 4 — 2026-12-05
+
+**Changed since Round 3:** Match approval to reviewed content while preserving routine acceptance
+bookkeeping. Save restart context before launch and transfer verifier notices to the current lead.
+Carry pending work through account switches, settle dropped peer answers, and use exact attribution
+and public projections to protect private content.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
@@ -623,3 +624,4 @@ Intent review reported no findings.
 - 2026-12-05 Collin selected Thorough and confirmed the split scope.
 - 2026-12-05 Mapper checked the current branch and ran 90 focused tests. The split inherits
   the normal hook-to-hub path. The new follow-through runtime is unbuilt.
+- 2026-12-05 Collin chose to keep the full scope after the third review. Review budget reset.
