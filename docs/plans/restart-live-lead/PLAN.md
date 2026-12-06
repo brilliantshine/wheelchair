@@ -540,7 +540,7 @@ created: 2026-12-06
 
 ### Round 37 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 36:** Use a dedicated inner dispatch lock without changing the lock order of stub creation, package and handoff. Hold handoff until exact-session cleanup completes.
 
