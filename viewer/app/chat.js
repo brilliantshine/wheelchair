@@ -3,7 +3,7 @@
 // Spec "How the app reads and drives a session": transcript-to-chat assembly.
 const fs = require('node:fs/promises');
 const { createHash } = require('node:crypto');
-const { publicSession } = require('./sessions.js');
+const { publicQueues, publicSession } = require('./sessions.js');
 const { privateFields: privateCompletionFields } = require('./completion-merges.js');
 
 const connectors = require('../../connectors');
@@ -183,7 +183,7 @@ async function chatWithSnapshot(hub, id) {
     parent_pr_url: prOf(parent),
     ...(require('./multi-repo.js').isMultiRepoThread(parent) ? { parent_prs: require('./cards.js').currentDone(parent)?.prs } : {}),
   };
-  publicThread.queues = Object.fromEntries(Object.entries(thread.queues || {}).map(([name, queue]) => [name, queue.filter(entry => entry.source !== 'consultation')]));
+  publicThread.queues = publicQueues(thread.queues || {});
   publicThread.sent = (thread.sent || []).filter(entry => entry.source !== 'consultation');
   delete publicThread._assistant_notices;
   delete publicThread._assistant_notice_episodes;
