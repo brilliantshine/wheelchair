@@ -106,6 +106,7 @@ Empty.
 | Mechanics | minor | A stable ID can hide Take back for a message that definitively never reached the lead. | upheld | Gate Take back on delivery disposition and cover its API and browser paths. |
 
 ### Round 3 — 2026-12-06
+**Lanes:** gemini / gemini-4-neon (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 2:** Explicit regular-thread eligibility, versioned input paths, a durable browser input reservation, a replacement delivery barrier, and receipt-aware buffered draft and Take back behavior.
 
