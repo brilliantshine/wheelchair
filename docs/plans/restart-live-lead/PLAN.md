@@ -701,7 +701,7 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|---|
-| T1 | tricky — Confirm exact machine stop, launch and restart-context receipt | machine/ | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker | service and name guard | in_progress |
+| T1 | tricky — Confirm exact machine stop, launch and restart-context receipt | machine/ | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker | service and name guard | pending |
 | T2 | tricky — Coordinate restart acceptance, exact stop, replacement and recovery | viewer/app lifecycle, routes and projections, restart tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-2 | hub, Agents, handoff, project removal and restart tests | in_progress |
 | T3 | tricky — Add Agents restart and show thread queue hold | viewer/pages and app views/threads browser tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-3 | app-views and app-threads browser specs | in_progress |
 | T4 | tricky — Preserve queue entries, restart context and child routing | viewer/app queue, card and lifecycle integration after T2, dedicated queue tests | Standard (hub selects) | | lead messages, session meta, restart queue and hub tests | pending |
@@ -715,3 +715,4 @@ flowchart TD
 - 2026-12-06 — Choice: T6, viewer/app/lead-recipient.js: Use a same-thread recipient helper and a `reopen_designer` enqueue marker; the lead protocol remains the authority for when a live designer has an open assignment.
 - 2026-12-06 — T6 accepted (band: self): Re-ran app-restart-routing and app-lead-messages in the worker checkout. All 19 passed. Historical recipients and designer ownership survive routing. T4 still owns delivery-side reopening and child hook reports.
 - 2026-12-06 — T7 accepted (band: scout): Protocol rules passed 59/59 and diff check passed. The scout checked the new routing and designer semantics directly; the test suite checks existing protocol rules. No additional implementation choices.
+- 2026-12-06 — T1 acceptance found retirement could report success before a concurrent marker write completed or after that write failed. A fresh Standard/high attempt retains the reviewed machine changes and tests retirement durability.
