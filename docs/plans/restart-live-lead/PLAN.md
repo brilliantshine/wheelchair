@@ -367,7 +367,7 @@ created: 2026-12-06
 
 ### Round 23 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 22:** Keep pending paste ownership tied to the submit ID and prevent late receipts from changing newer turn state.
 
