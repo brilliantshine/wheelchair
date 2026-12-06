@@ -71,16 +71,7 @@
   // The thread list (left) and files panel (right) collapse on wide screens. Like the
   // pinned strip, a per-viewer convenience kept in this browser only.
   const shellEl = document.querySelector('.shell');
-  const edges = document.querySelectorAll('.col-edge');
-  const clearEdgeReveal = () => edges.forEach(edge => edge.classList.remove('touch-reveal'));
-  document.addEventListener('pointerdown', (e) => {
-    const edge = e.target.closest('.col-edge');
-    if (!edge) clearEdgeReveal();
-    else if (e.pointerType === 'touch' && !e.target.closest('.col-toggle')) {
-      clearEdgeReveal();
-      edge.classList.add('touch-reveal');
-    }
-  });
+  const clearEdgeReveal = () => window.WCEdgeTabs.clearReveal();
   let cachedThread = null;
   try {
     const cached = JSON.parse(sessionStorage.getItem('wheelchair.threadList') || 'null');

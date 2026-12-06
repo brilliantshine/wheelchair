@@ -1286,6 +1286,14 @@
 
   $('moved-dismiss').addEventListener('click', () => { movedNotice = false; refreshView(); });
 
+  window.WCEdgeTabs.bind({
+    button: 'home-side-collapse',
+    target: document.querySelector('.home'),
+    collapsedClass: 'side-collapsed',
+    storageKey: 'wheelchair.projects.sideCollapsed',
+    label: 'the projects and machines sidebar',
+  });
+
   if (params.has('from')) syncUrl();
   refreshView();
   loadFeatures();
