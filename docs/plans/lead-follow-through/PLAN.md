@@ -56,6 +56,7 @@ Empty.
 | F8 | Use the reviewed plan content as the approval revision and store restart inputs before launching a replacement. | Normal workflow bookkeeping must preserve approval, and an interrupted start must preserve the work the replacement needs. | review-round-3 |
 | F9 | Carry valid waits, results, and receipt links through account changes and replacement. Require exact output attribution when a turn combines private and ordinary work. | A change of session or account must preserve outstanding work and the privacy of internal messages. | review-round-3 |
 | F10 | Keep the agreed scope, including peer-lead questions. Continue reviewing the revised plan. | Collin chose to keep the behavior together after discussing a separate plan for peer questions. | user |
+| F11 | Apply the same continuation rules at each existing restart, limit, and peer delivery boundary. | The user's work and privacy need the same treatment whichever existing path resumes or ends a turn. | review-round-4 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -166,10 +167,12 @@ answer delivery IDs. Clear the pending settlement only after that thread durably
 Replaying a settlement is idempotent and cannot close another ask or submit another answer.
 A saved matching answer suspends reminder delivery for that ask while its delivery or settlement
 is pending. A definitive failure releases that specific wait.
-If archive or handoff removes a held linked answer, persist a failure settlement with that removal
-before completing the thread transition. Reconcile it back to the answering lead using the same
-question and answer delivery identities. Failure clears the wait and preserves the unsent outcome
-for handling, and must never be treated as acknowledgement or reopen a settled ask.
+If a peer route is definitively refused before recipient persistence, save a failure settlement with
+the pending transfer's terminal outcome. If archive or handoff removes a held linked answer after
+recipient persistence, save the failure settlement with that removal before completing the transition.
+In both cases reconcile the failure back to the answering lead using the same question and answer
+delivery identities. Failure clears the wait and preserves the unsent outcome for handling.
+It cannot count as acknowledgement or reopen a settled ask. A temporary route error is retried.
 
 Purely browser-local presses, passive notices and retries of delivery itself do not create obligations. The ID
 is derived from the queued message ID. Add it and short completion instructions to the text submitted to
@@ -236,13 +239,20 @@ trusted restart context, including when its message was already delivered. When 
 receives its restart context, rebind and arm the existing approval obligation on its acknowledged turn
 and carry over its remaining recovery budget. This does not open a fresh obligation for restart context.
 
-Persist a revision of the reviewed content, including IDEA scope and mode, the Spec, Deferred items,
-accepted risks, and approved mockups. Use the same revision and current approval identity on press,
-direct dispatch, retries, and replacement. The required Log line
+Persist an immutable snapshot of the reviewed content, including IDEA scope and mode, the Spec,
+Deferred items, accepted risks, and approved mockups. Use its revision and current approval identity
+to validate the press, direct first dispatch, and any first-launch retry. The required Log line
 `Build accepted: approval <card id>`, its commit, and later build status and task bookkeeping do
 not change that revision. A reviewed-content change, a pull-back or mode change, cancellation, or
 a superseding approval invalidates the prior authority under the existing workflow rules. Preserve
 the Step 7 acceptance record and Deferred lock before launch wherever required.
+
+After the first child is confirmed, a replacement checks the current build's binding to the original
+approval and the still-authorized reviewed scope. Existing verification rules can add verification
+Deferred items and Accepted Risks under that same build. Allow these documented additions without
+revising the original approval snapshot or requiring another user press. A scope or mode change or
+superseding approval still invalidates the prior build's authority. Use the same check for a retry
+of that replacement attempt.
 
 If an approval-linked child exists or is being reconciled, atomically transfer its actionable report,
 question, failure, quiet-escalation and death destination to the current lead. Keep the original saved
@@ -313,9 +323,11 @@ Keep the bound verifier, exact head or member commits, and its result and step e
 card resolution, Done, and Check. Update the role's restart rules for a tracked handoff. Reuse
 a live bound verifier, and use the matching recorded outcome after it returns, including after
 a finished card was saved. Start a replacement only when the normal retry rules require one.
-Transfer the active bound verifier's actionable result, failure and death delivery to the replacement
-lead and move already queued matching notices once. Preserve original starter and launch identity.
-On delivery wake the exact waiting handoff, including when the replacement already ended on the wait.
+Transfer the active bound verifier's actionable result, failure, death, and starter quiet-escalation
+delivery to the replacement lead and move already queued matching notices once. Preserve original
+starter and launch identity. For that verifier, the quiet detector selects the current recipient
+and links its escalation to the exact handoff. On delivery wake that work, including when the
+replacement already ended on the wait.
 Preserve recorded broken steps and their Fix it now action. Use the existing fallback for legacy
 cycles with no recoverable evidence and the existing stale-head and exact-head Skip handling.
 
@@ -363,6 +375,9 @@ account-switch continuation, or the existing continuation after a limit clears. 
 binding and preserve each receipt's budget and waits. Acknowledgement associates the continuation
 with the existing work. Its next normal accepted turn end can arm recovery, and its correctly
 attributed outcome can settle the original receipt. A limit event alone supplies neither.
+Both account-switch and limit-clear continuations inherit the originating receipt's publication
+rules. Apply the private or mixed-output rules before the connector's ordinary switch or reply
+rendering when the saved bindings identify private work.
 
 ### Delivery acknowledgement and machine restart
 
@@ -434,8 +449,12 @@ In mixed restart context or a generation shared by private recovery and ordinary
 positive per-output attribution to publish ordinary replies or steps. Generation or submit
 acceptance alone cannot attribute an output. Where the connector cannot distinguish them, keep
 ambiguous output private and leave the ordinary answer owed. Allow the lead to register a
-separately attributable exact public answer or resume the ordinary work through its own
-trusted continuation under the existing budget. Attribute nothing by timing alone.
+separately attributable exact public answer. Schedule any automatic ordinary recovery only after
+idle, on a trusted prompt containing ordinary receipts alone, with a saved output binding. A mixed
+initial, restart, or switch input is not that opportunity and does not spend the receipt's recovery
+budget. Leave unrelated private work in its own wait or continuation. Spend the one recovery
+attempt through the existing durable submit path for the separately attributable prompt, and
+keep a user-initiated Send now input tracked separately. Attribute nothing by timing alone.
 Exclude hidden continuation input, trusted trailers, receipt data and private tool arguments from
 public queue, sent, transcript, and export payloads. Use trusted metadata, with the original text
 preserved, to avoid dropping user-authored content that merely resembles a marker. Invalidate cached
@@ -512,6 +531,9 @@ Test lighter-mode and changed-plan approval bookkeeping, a crash after replaceme
 context delivery, a reused verifier returning after the replacement begins waiting, and mixed private
 and ordinary output. Cover account-switch and limit-clear continuation, an archived or handed-off peer
 dropping a held answer, and a full browser response containing internal launch and continuation state.
+Cover a replacement sub-lead after allowed verification additions, a reused quiet verifier, private
+output on both limit continuation routes, a definitive peer refusal before recipient queueing, and
+an ordinary receipt regaining an attributable answer opportunity after a mixed turn.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -615,6 +637,18 @@ Intent review reported no findings.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | major | Allowed verification additions can invalidate a replacement sub-lead's approval. | upheld | Verify the replacement against its original build binding and allow documented verification additions. |
+| Mechanics | major | A reused quiet verifier can escalate to its dead original starter. | upheld | Route the exact cycle's starter escalation to the current lead and wake the waiting handoff. |
+| Mechanics | major | Account-switch and limit-clear rendering can reveal private continuation output. | upheld | Apply saved receipt publication rules before the ordinary rendering path. |
+| Mechanics | major | A peer route may refuse an answer before the recipient stores it. | upheld | Record exact failure settlement when the pending transfer is definitively refused. |
+| Mechanics | major | A mixed-output turn can spend the ordinary receipt's recovery opportunity without a public answer. | upheld | Give ordinary recovery its own attributable prompt after idle and preserve its budget through mixed setup turns. |
+
+### Round 5 — 2026-12-05
+
+**Changed since Round 4:** Keep the original build approval valid after allowed verification
+additions. Route a reused verifier's quiet escalation to the replacement lead. Apply private
+publication rules to account-limit continuations and give ordinary recovery an attributable prompt.
+Settle peer answers refused before they reach the recipient queue.
 
 ## Prior Work
 
