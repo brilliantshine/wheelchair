@@ -709,7 +709,7 @@ flowchart TD
 | T6 | tricky — Route same-thread cards and record designer feedback eligibility | viewer/app/cards.js, lead recipient helper and routing tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-4 | restart routing and lead messages | done |
 | T7 | Update role rules for results and designer continuity | protocol/app/cards.md and protocol/app/lead.md | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-5 | protocol rules | done |
 | T8 | tricky — Guard restart-specific terminal events and account switching | viewer/app/sessions.js and restart queue/lifecycle tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-11 | restart queue and lifecycle tests | done |
-| R1 | tricky — Restore ordinary stale-event behavior | viewer/app/sessions.js and restart queue tests | Standard (Gemini) | | hub, switch and restart queue | pending |
+| R1 | tricky — Restore ordinary stale-event behavior | viewer/app/sessions.js and restart queue tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-12 | hub, switch and restart queue | in_progress |
 | R2 | tricky — Confirm exact retirement before settling | viewer/app/live-restart.js and lifecycle tests | Standard (Gemini) | | live restart, removal and handoff | pending |
 | R3 | tricky — Reconcile cancellation during unacknowledged launch | same isolated checkout and owner as R2 | Standard (Gemini) | | live restart, removal and handoff | pending |
 | R4 | tricky — Check compatibility before first resumed stop dispatch | same isolated checkout and owner as R2 | Standard (Gemini) | | live restart, removal and handoff | pending |
