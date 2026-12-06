@@ -1,0 +1,86 @@
+---
+slug: viewer-sluggishness
+status: ready-for-review
+created: 2026-12-06
+---
+
+# Fix viewer sluggishness
+
+**Idea** [IDEA.md](IDEA.md)
+
+## Open Questions
+
+None.
+
+## Watch List
+
+None.
+
+## Decision Log
+
+| # | Decision | Rationale | Source |
+|---|---|---|---|
+| 1 | Use the Thorough plan and fix all three slowdowns together. | Collin chose Thorough and confirmed the scope. | user |
+| 2 | Keep finished session briefs available on demand outside the thread record. Drop the duplicate launch prompt. | Keep the Agents screen’s existing access to briefs while taking large strings out of frequently read records. | defaulted |
+| 3 | Seed aside work from persisted threads once and maintain it through committed writes. Keep a bounded cache of immutable thread snapshots. | Restarts preserve pending work and idle scans no longer grow with the thread archive. | defaulted |
+| 4 | Use conditional chat requests with a validator tied to the full response and cheap dependency checks. | Idle tabs avoid full chat work while clients can still fetch recent updates and ordinary JSON. | defaulted |
+
+## Spec
+
+### 1. Compact session payloads safely
+
+- Keep launch, wait and recovery inputs for live sessions, waiting sessions, and any retryable or unanswered start. Recheck eligibility against the latest saved record under the existing ownership and write serialization. A finish that can still recover is ineligible until its recovery input is no longer needed.
+- Hub copies of the machine’s `pending_initial` duplicate the machine’s launch input. Remove the field for finished, non-recoverable sessions and omit it when copying machine session results into the hub where it has no consumer. Leave the machine service and its own saved input alone.
+- Move finished, non-recoverable sessions’ `brief` text into private hub storage outside `threads/`. Keep a compact reference in each thread session and preserve the existing display title, including the fallback derived from a brief. Keep the Agents “Read its brief” action and its authenticated route working with inline and relocated briefs. Keep prompt payloads out of public session/chat projections and out of handoff exports.
+- Write the brief durably before committing a thread reference or removing the inline copy. Use the thread’s state ownership and file queue so retries can reuse a saved brief and never replace a newer thread record with an older one. Keep inline text if relocation fails, and allow a later pass or write to retry. Clean up relocated briefs with existing permanent thread deletion, keeping them across archive, handoff freeze, and restart whenever the thread is retained.
+- Apply the cleanup on ordinary terminal writes and run one bounded, restart-safe sweep of existing thread files. Sweep archived and eligible legacy records too, keeping live and recoverable records intact. Avoid rewriting files with no eligible payload and preserve metadata, identifiers, timestamps and side effects unrelated to the cleanup. A failed or interrupted individual migration leaves that thread readable and does not prevent the rest from being compacted. Exercise this using isolated fixtures.
+- Validate with `node --test viewer/test/app-agents.test.js viewer/test/app-ended.test.js viewer/test/app-session-meta.test.js viewer/test/app-snapshot.test.js`. Cover terminal and waiting/retryable sessions, restart with existing oversized files, exact on-demand brief and title, repeated sweep, and failure before the reference is committed. Compare thread byte size before and after on a multi-session fixture and verify history is retained.
+
+### 2. Bound aside timer work and thread-cache churn
+
+- On hub initialization, seed pending aside and cancellation IDs from persisted state. Keep membership current through successful thread writes and deletion. The two-second tick reads/pumps only candidate IDs, with the same pending predicate, cancel sweep behavior, failure retry, non-overlap and shutdown handling as before. Include pending cancellations that belong to archived or handed-off threads. Seed without losing writes that occur during startup. Recover correctly when a candidate no longer exists. Ordinary thread storage and scans by other scheduled jobs keep their current contract.
+- Reuse a detached, immutable snapshot of the exact committed record immediately after a hub write. Publish it only on successful persistence and prevent stale concurrent reads or subsequent caller mutations from replacing or altering it. Preserve external replacement, edits, unlink detection and lock-free snapshot reads. A safe fast path for a known atomic hub write may bypass the settling window for its verified file identity, with the existing conservative freshness behavior for outside writes. Keep cache residency bounded across long lists and startup scans, including when records are large. Reuse immutable snapshot state where practical and avoid rereading, parsing or repeatedly freezing an unchanged committed record on subsequent polls.
+- Validate with `node --test viewer/test/app-snapshot.test.js viewer/test/app-asides.test.js viewer/test/app-hub.test.js`. Instrument isolated fixtures to show zero thread-directory listings and zero unrelated thread-file stats/reads from an idle aside tick across many stored threads, correct retries across writes and restart, and no JSON reread on repeated snapshots of a recent hub write. Cover external mutations with unchanged mtime and size, immutable snapshots, write failure/concurrency and bounded residency.
+
+### 3. Skip full chat work on unchanged polls
+
+- Keep the authenticated `GET /threads/:id/chat` JSON contract for callers without a validator. Give successful responses an ETag tied to the exact public representation, after route-specific stub fields and hub-derived handoff data are accounted for. Honor matching `If-None-Match` with an empty HTTP 304 response before assembling, serializing or hashing the large items/cards payload again. Keep private cache policy, access checks and error status intact. Bound the retained server cache by memory and discard entries when state is deleted or the process restarts.
+- Validate the cheap path against current inputs. Include authoritative thread changes, lead transcript generations or stable parsed-result identity including late writes and local fallback, settings, assistant notices, parent PR data, board, local/remote plan and document metadata, handoff data, stub fields and time-dependent projections such as command-start expiry. Continue existing remote-refresh and transcript revalidation work when due. For a dependency that cannot be checked safely, rebuild instead of returning an unproved 304. Use write-driven notice invalidation or another targeted equivalent so an unchanged assistant poll does not itself enumerate the thread archive. Ensure a concurrent refresh cannot publish newer dependency evidence with an older response. Normal conditional polls still check lead transcript freshness through the machine’s existing lightweight conditional read.
+- Send the last successfully applied validator from the thread page and the assistant/project-lead popup, keyed by conversation. A 304 keeps the prior data and skips JSON decoding and rendering of unchanged chat, including the thread’s full items/cards signatures. Preserve load/error behavior, out-of-order protection, local actions and optimistic UI, and independently fetched package summaries and stage changes. First loads, changed responses, and ordinary one-shot callers continue to work.
+- Validate with `node --test viewer/test/app-chat.test.js viewer/test/app-hub.test.js viewer/test/app-snapshot.test.js viewer/test/assistant.test.js` and `npm --prefix viewer run test:browser -- app-chat-stability.spec.js app-assistant-popup.spec.js`. Show that repeated conditional polls for a large fixture return empty 304 responses without invoking full assembly or full serialization and that the browser skips processing unchanged polls. Exercise transcript-only changes (including a late ended transcript), thread/card writes, changes without a write to the viewed thread, and command expiry. Verify that a changed response, a local UI action, and a package update are each rendered on their existing paths.
+
+Keep this in the viewer. Update the applicable viewer router and API contract where changes make existing text inaccurate.
+
+## Accepted Risks
+
+| Risk | Why accepted | Round |
+|------|--------------|-------|
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+
+## Review Rounds
+
+### Round 1
+
+**Lanes** Intent and mechanics. Providers to be recorded from session starts.
+
+**Changed since the previous round** First review covers the whole Spec.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
+## Prior Work
+
+| Spec item | State | Evidence (file:line) | Confidence |
+|-----------|-------|----------------------|------------|
+
+## Implementation Tasks
+
+| # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
+|---|-----------|--------------------|------|-----------|------------|--------|
+
+## Log
+
