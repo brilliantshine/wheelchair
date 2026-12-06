@@ -233,7 +233,7 @@ button[aria-expanded="false"] > .project-chevron { transform: rotate(-90deg); }
   .home { flex-direction: column; min-height: 0; }
   .home-side { order: 2; flex: none; border-right: 0; border-top: 1px solid var(--line); padding: 16px; }
   .home-main { gap: 22px; }
-  .stages-overflow, .overflow-fade { display: none !important; }
+  /* JS owns .stages-overflow and .overflow-fade visibility so resize can transfer focus before hiding */
   .stages-scroll { overflow: visible; padding-bottom: 0; }
   .stages { flex-direction: column; align-items: stretch; gap: 6px; padding-left: 24px; min-width: 0; width: 100%; }
   .stages::before { top: 12px; bottom: 12px; left: 7px; right: auto; width: 2px; height: auto; }
