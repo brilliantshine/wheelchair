@@ -701,7 +701,7 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|---|
-| T1 | tricky — Confirm exact machine stop, launch and restart-context receipt | machine/ | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-6 | service and name guard | in_progress |
+| T1 | tricky — Confirm exact machine stop, launch and restart-context receipt | machine/ | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-6 | service and name guard | done |
 | T2 | tricky — Coordinate restart acceptance, exact stop, replacement and recovery | viewer/app lifecycle, routes and projections, restart tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-7 | hub, Agents, handoff, project removal and restart tests | in_progress |
 | T3 | tricky — Add Agents restart and show thread queue hold | viewer/pages and app views/threads browser tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-3 | app-views and app-threads browser specs | in_progress |
 | T4 | tricky — Preserve queue entries, restart context and child routing | viewer/app queue, card and lifecycle integration after T2, dedicated queue tests | Standard (hub selects) | | lead messages, session meta, restart queue and hub tests | pending |
@@ -717,3 +717,7 @@ flowchart TD
 - 2026-12-06 — T7 accepted (band: scout): Protocol rules passed 59/59 and diff check passed. The scout checked the new routing and designer semantics directly; the test suite checks existing protocol rules. No additional implementation choices.
 - 2026-12-06 — T1 acceptance found retirement could report success before a concurrent marker write completed or after that write failed. A fresh Standard/high attempt retains the reviewed machine changes and tests retirement durability.
 - 2026-12-06 — T2 acceptance rejected separate permission-read and adoption saves, pre-boundary launch intent, and unfiltered machine receipt adoption. A fresh Standard/high attempt fixes those races and exercises exact running identity and replay before acceptance.
+- 2026-12-06 — Choice: T1, machine/service.js: Persist scoped restart-context receipts with a start sequence and an end sequence only for forwarded terminal events. Keep ordinary submit sequencing.
+- 2026-12-06 — Choice: T1, machine/service.js: Track retired identities in `retired-restarts.json` and share an in-flight retirement save. Keep immediate launch fencing and require disk confirmation before reporting `retired`.
+- 2026-12-06 — Choice: T1, machine/service.js: Add the model and restart attempt to the machine session record for exact identity checks at the hub.
+- 2026-12-06 — T1 accepted (band: self): Machine service and name guard checks passed 166/166 in my rerun. The two additional fake-service tests cover overlapping retirement writes and retry after the first write fails.
