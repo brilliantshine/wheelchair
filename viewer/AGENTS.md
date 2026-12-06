@@ -21,6 +21,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/completion-merges.js` | Completion snapshots and attribution of merge evidence. |
 | `app/status.js` | Canonical thread status, action needs, working state and finished boundaries. |
 | `app/cards.js`, `card.js` | Hub card handling, including hidden `resolve` and `retract` cards, and the agent-side card validator/CLI. |
+| `app/lead-recipient.js` | Same-thread delivery to a replacement lead and designer feedback eligibility. |
 | `app/peer-log.js` | Peer message limits, log retention and held-queue cleanup. |
 | `app/peers.js` | Same-machine peer and linked-thread discovery and lead summaries. |
 | `app/sessions.js`, `wc.js` | Session policy, queues, lifecycle events, and the agent-side CLI (including `wc.js git`, the git writes, and `wc.js screen`, the invisible-screen commands). |
