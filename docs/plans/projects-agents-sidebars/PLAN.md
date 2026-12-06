@@ -120,7 +120,7 @@ flowchart TD
 
 | T1 | Build shared Threads-style edge tabs and the Projects sidebar (tricky) | app.css, thread.css, thread.js, nav.js or a dedicated shared helper and its script tags, projects.html, projects.js, views.css Projects rules, app-ui.spec.js | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker | Targeted app-ui and app-threads browser specs | done |
 | T2 | Preserve package item selection and narrow tree navigation (tricky) | agents.js package selection and polling | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-2 | Existing app-packages and app-views browser specs | done |
-| T3 | Build Agents tabs, layout and terminal interactions (tricky) | agents.html, agents.js, views.css, shared nav.js cleanup, app-views.spec.js, app-packages.spec.js, firefox-specs.js | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-3 | Targeted Agents and packages browser specs | in_progress |
+| T3 | Build Agents tabs, layout and terminal interactions (tricky) | agents.html, agents.js, views.css, shared nav.js cleanup, app-views.spec.js, app-packages.spec.js, firefox-specs.js | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-3 | Targeted Agents and packages browser specs | done |
 | T4 | Update guide and remap affected source references (tricky) | docs/guide/ | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-4 | Source anchor and diff audit | in_progress |
 
 | T5 | Finish focused Agents browser assertions (tricky) | app-views.spec.js | Light | — | Agents sidebar cases in both browsers | pending |
@@ -139,3 +139,10 @@ flowchart TD
 - 2026-12-05 — Choice: T2, Agents URL history: replace the stale selection parameters in place and clear package selection during browser history navigation.
 - 2026-12-05 — Choice: T2, Agents narrow layout: update package details in place and keep the tree and its Leads action reachable alongside them.
 - 2026-12-05 — T4 drafts in parallel with T3. Its source remap waits for the integrated Agents code.
+- 2026-12-05 — T3 accepted (band: self). Reviewed Agents UI, terminal and test diffs. Reran app-views, app-agents-decks and app-packages with six Playwright workers: 247 passed, 34 existing skips. Repeated the Chromium question-path and breakpoint checks 12 times each after the initial redraw race was addressed. T5 covers the remaining precise assertions from Spec 3.
+- 2026-12-05 — Choice: T3, Agents storage: use `wheelchair.agents.listCollapsed` and `wheelchair.agents.sideCollapsed` on the persistent page wrapper.
+- 2026-12-05 — Choice: T3, Agents empty tree: use a no-tree class to keep the list accessible without writing preferences.
+- 2026-12-05 — Choice: T3, Agents divider and terminal layout: use 12px hover strips at the two grid boundaries and cap the visible terminal below the tabs.
+- 2026-12-05 — Choice: T3, Agents breakpoint: restore desktop zoom or remove inline zoom styles on a media-query change and keep the existing scheduled initial path redraw.
+- 2026-12-05 — Choice: T3, shared tab helper: remove unused callbacks and methods once Projects and Agents bind the helper.
+- 2026-12-05 — Choice: T3, browser regression placement: add package and Agents cases to the already listed app-views spec, keeping the Firefox list unchanged.
