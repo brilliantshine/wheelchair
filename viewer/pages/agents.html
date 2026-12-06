@@ -15,10 +15,20 @@
 <script src="/wheelchair/assets/pages/term-view.js" defer></script>
 <script src="/wheelchair/assets/pages/agents.js" defer></script>
 <header id="app-nav" data-current="agents"></header>
-<main class="view agents-view">
+<main class="view agents-view no-tree">
+  <div class="col-edge col-edge-left agents-edge-list">
+    <button type="button" id="agents-list-collapse" class="col-toggle" aria-controls="agents-list" aria-expanded="true" aria-label="Hide the leads list" title="Hide the leads list">
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5"/></svg>
+    </button>
+  </div>
   <p id="error" class="v-error" hidden></p>
   <div id="unreachable"></div>
   <div id="agents" class="agents-layout"></div>
+  <div class="col-edge col-edge-right agents-edge-side">
+    <button type="button" id="agents-side-collapse" class="col-toggle" aria-controls="agents-side" aria-expanded="true" aria-label="Hide the agent details panel" title="Hide the agent details panel">
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2.5 8 6 4.5 9.5"/></svg>
+    </button>
+  </div>
   <section id="agents-terminal" class="agents-terminal" hidden><div id="agents-resize" class="agents-resize" title="Drag to resize"></div><div class="agents-terminal-bar"><strong id="agents-terminal-title"></strong><span id="agents-terminal-status" class="agents-muted"></span><span id="agents-terminal-switch"></span><button id="agents-full">Full screen</button><button id="agents-pop">Pop out</button><button id="agents-close">Close</button></div><div id="agents-terminal-view" class="tv-view"></div></section>
   <dialog id="brief-dialog"><div class="brief-head"><strong>Brief</strong><button id="brief-close">Close</button></div><pre id="brief-text"></pre></dialog>
   <p id="empty" class="v-empty" hidden>No agents running.</p>

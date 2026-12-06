@@ -17,7 +17,12 @@
 <script src="/wheelchair/assets/pages/projects.js" defer></script>
 <header id="app-nav" data-current="projects"></header>
 <div class="home">
-  <nav class="home-side" aria-label="Projects and machines">
+  <div class="col-edge col-edge-left home-edge">
+    <button type="button" id="home-side-collapse" class="col-toggle" aria-controls="home-side" aria-expanded="true" aria-label="Hide the projects and machines sidebar" title="Hide the projects and machines sidebar">
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5"/></svg>
+    </button>
+  </div>
+  <nav id="home-side" class="home-side" aria-label="Projects and machines">
     <div class="side-title" id="side-projects-title">Projects</div>
     <div id="side-projects"></div>
     <div class="side-rule"></div>

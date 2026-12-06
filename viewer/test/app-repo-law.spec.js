@@ -16,7 +16,7 @@ async function mockSettings(page, initial = {}, extra = {}) {
   let saved = { ...initial }, rev = 1, calls = 0;
   await page.addInitScript(() => { const original = window.setInterval; window.__ticks = []; window.setInterval = (fn, ms, ...args) => { if (ms === 5000) window.__ticks.push(fn); return original(fn, ms, ...args); }; });
   await page.route('**/api/settings/revision', r => r.fulfill({ json: { settings: `boot:${rev}` } }));
-  await page.route('**/api/settings', r => { calls++; return r.fulfill({ json: { settings_revision: `boot:${rev}`, project_repo_law: saved, saved_dirs: [{ machine: 'hub', path: REPO }], ...extra } }); });
+  await page.route('**/api/settings/projects', r => { calls++; return r.fulfill({ json: { settings_revision: `boot:${rev}`, project_repo_law: saved, saved_dirs: [{ machine: 'hub', path: REPO }], ...extra } }); });
   return { get saved() { return saved; }, set saved(value) { saved = value; }, poll: async () => { rev++; await page.evaluate(() => window.__ticks.forEach(fn => fn())); await expect.poll(() => calls).toBeGreaterThan(1); } };
 }
 async function mockPut(page, state) {

@@ -55,6 +55,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How are models chosen?](agents-and-models.md#how-are-models-chosen)
 - [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)
 - [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals)
+- [Can I hide the Agents sidebars on desktop?](agents-and-models.md#can-i-hide-the-agents-sidebars-on-desktop)
 - [What are Internal agents on the Agents tree?](agents-and-models.md#what-are-internal-agents-on-the-agents-tree)
 
 ## Personal assistant and project lead
@@ -79,6 +80,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 - [What is a project?](projects-and-tools.md#what-is-a-project)
 - [What can I see on the Projects page?](projects-and-tools.md#what-can-i-see-on-the-projects-page) Includes the one-row desktop and vertical phone feature pipeline, crowded stage previews, and Show all / Show fewer controls.
+- [Can I hide the Projects sidebar on desktop?](projects-and-tools.md#can-i-hide-the-projects-sidebar-on-desktop)
 - [How do I use a different file as a project's repo law?](projects-and-tools.md#how-do-i-use-a-different-file-as-a-projects-repo-law)
 - [How do I search and manage the Projects Board?](projects-and-tools.md#how-do-i-search-and-manage-the-projects-board)
 - [How do I give agents tools?](projects-and-tools.md#how-do-i-give-agents-tools)
