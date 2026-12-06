@@ -715,7 +715,7 @@ flowchart TD
 | R4 | tricky — Check compatibility before first resumed stop dispatch | same isolated checkout and owner as R2 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-15 | live restart, removal and handoff | done |
 | R5 | tricky — Retain the old queue after ownership changes | same isolated checkout and owner as R2 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-15 | live restart, removal and handoff | done |
 | R6 | tricky — Restore this tab's Agents restart result after reload | viewer/pages/agents.js and browser tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-14 | live restart browser cases | done |
-| R7 | tricky — Preserve the replacement’s newer failure card | viewer/app/threads.js and restart queue tests | Standard (Gemini) | | restart queue and handoff | pending |
+| R7 | tricky — Preserve the replacement’s newer failure card | viewer/app/threads.js and restart queue tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-16 | restart queue and handoff | in_progress |
 | R8 | tricky — Retain work without suppressing settled liveness | viewer/app lifecycle and sessions, lifecycle tests | Standard (Gemini) | | restart queue, hub and lifecycle | pending |
 | R9 | tricky — Recheck ownership before first stop after a newer lead ended | same isolated checkout and owner as R8 | Standard (Gemini) | | restart queue, hub and lifecycle | pending |
 | R10 | tricky — Keep an unanswered exact stop pending after nonconfirmation | same isolated checkout and owner as R8 | Standard (Gemini) | | restart queue, hub and lifecycle | pending |
