@@ -114,7 +114,7 @@ Keep application changes in the viewer. Update its router and API contract where
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Compact finished session payloads and preserve brief access | Session persistence, brief API and session tests | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-3 | Spec 1 Node suites, restart and handoff suites | in_progress |
+| T1 | Compact finished session payloads and preserve brief access | Session persistence, brief API and session tests | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-3 | Spec 1 Node suites, restart and handoff suites | pending |
 | T2 | Index pending scheduled work and cache committed snapshots | Thread state and hub scheduling after T1 | Standard | — | Spec 2 Node suites | pending |
 | T3 | Build conditional chat validation and notice indexing | Chat modules, chat and assistant Node suites | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-5 | Chat and assistant Node suites | in_progress |
 | T6 | Integrate conditional responses and committed notice updates | Hub, chat route and HTTP fixtures after T2 and T3 | Standard | — | All Spec 3 Node suites | pending |
@@ -129,3 +129,4 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — T1 initial diff review (bigger-scout) found the existing deletion route bypassing cleanup, a replacement brief could alter the previously committed reference, and brief writes lacked sync ordering. The retry also integrates and tests current main recovery.
 - 2026-12-06 — T4 initial diff review (bigger-scout) identified overlapping action refresh ordering, popup full-payload traversal and thread replacement, and explicit package member dependencies. Retry also verifies the integration with main.
 - 2026-12-06 — Split the chat engine from its HTTP and persistence wiring. T3 owns disjoint files and can start while compaction is refined. T6 wires the finished engine after both the committed snapshot and notice change interfaces stabilize.
+- 2026-12-06 — T1 follow-up passed 108 independent checks. Self review found general hub writes gained sync work and could miss their hook after rename, and reference reuse needed to re-establish durability after a prior fsync failure. Final refinement limits sync to brief storage and explicitly retains live launch inputs.
