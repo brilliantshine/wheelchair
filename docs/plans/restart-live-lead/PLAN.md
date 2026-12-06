@@ -710,10 +710,10 @@ flowchart TD
 | T7 | Update role rules for results and designer continuity | protocol/app/cards.md and protocol/app/lead.md | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-5 | protocol rules | done |
 | T8 | tricky — Guard restart-specific terminal events and account switching | viewer/app/sessions.js and restart queue/lifecycle tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-11 | restart queue and lifecycle tests | done |
 | R1 | tricky — Restore ordinary stale-event behavior | viewer/app/sessions.js and restart queue tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-12 | hub, switch and restart queue | done |
-| R2 | tricky — Confirm exact retirement before settling | viewer/app/live-restart.js and lifecycle tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-15 | live restart, removal and handoff | in_progress |
-| R3 | tricky — Reconcile cancellation during unacknowledged launch | same isolated checkout and owner as R2 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-15 | live restart, removal and handoff | in_progress |
-| R4 | tricky — Check compatibility before first resumed stop dispatch | same isolated checkout and owner as R2 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-15 | live restart, removal and handoff | in_progress |
-| R5 | tricky — Retain the old queue after ownership changes | same isolated checkout and owner as R2 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-15 | live restart, removal and handoff | in_progress |
+| R2 | tricky — Confirm exact retirement before settling | viewer/app/live-restart.js and lifecycle tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-15 | live restart, removal and handoff | done |
+| R3 | tricky — Reconcile cancellation during unacknowledged launch | same isolated checkout and owner as R2 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-15 | live restart, removal and handoff | done |
+| R4 | tricky — Check compatibility before first resumed stop dispatch | same isolated checkout and owner as R2 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-15 | live restart, removal and handoff | done |
+| R5 | tricky — Retain the old queue after ownership changes | same isolated checkout and owner as R2 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-15 | live restart, removal and handoff | done |
 | R6 | tricky — Restore this tab's Agents restart result after reload | viewer/pages/agents.js and browser tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-14 | live restart browser cases | done |
 
 ## Log
@@ -751,3 +751,4 @@ flowchart TD
 - 2026-12-06 — R1 accepted (band: self): Restored ordinary stale-event metadata, error and limit behavior. A private restart-context event floor preserves the scoped replay guard. Re-ran hub, switch and restart queue tests, 186/186 passed.
 - 2026-12-06 — R3 acceptance found a race between the first project-marker read and the later admission read. Retain R2–R5’s passing changes and serialize the in-flight eligibility decision with marker publication before accepting the shared lane.
 - 2026-12-06 — R6 accepted (band: self): Persist the tab’s initiated attempt in sessionStorage and recheck only its matching ID after reload. Re-ran 28 live-restart browser tests in Chromium and Firefox. All passed, including other-tab isolation, lost replies and failure recovery after reload.
+- 2026-12-06 — R2–R5 accepted (band: self): Require exact retirement confirmation, cancel a permanently ineligible in-flight launch, order maintenance against temporary project-marker publication, recheck compatibility before the first stop, and retain queues when outgoing ownership is lost. Exact lifecycle, removal and handoff rerun passed 51/51.
