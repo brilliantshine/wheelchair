@@ -24,3 +24,7 @@ Gemini passed. GPT confirmed that the previous compatibility gaps were resolved 
 
 - R12 was assigned to `wc-8bab39972da9-worker-8`, Gemini gemini-4-hydrogen.
 - R13 was assigned to `wc-8bab39972da9-worker-7`, Gemini gemini-4-hydrogen.
+
+## Acceptance
+
+- R13 accepted (band: scout). The originating pane's validated explicit effort is optional on the event. A confirmed switch is used only for its matching destination account and generation. The acceptance command passed 90 tests, including evidence with and without explicit launch effort and delayed evidence from the preceding pane.
