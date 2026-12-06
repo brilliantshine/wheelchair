@@ -164,6 +164,8 @@ Show the succession links in order with the current lead on the right and earlie
 
 ### Round 5 — 2026-12-05
 
+**Lanes:** Intent gemini / gemini-4-neon. Mechanics gpt / gpt-6.2-sol. Cross-family yes.
+
 **Changed since Round 4:** Use one path for a hard limit during succession. Recheck eligibility and queued work before promoting. Use delivery receipts and preserve inherited assignments during successor restart. Gate terminal input and Send now until the first handoff prompt is accepted.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
