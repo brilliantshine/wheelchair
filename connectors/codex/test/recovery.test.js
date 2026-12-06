@@ -1,0 +1,198 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const codex = require('../machine');
+const { makeTempSync } = require('../../../test-support/run-dir');
+
+function writeRollout(root, accountId, threadId, rows) {
+  const file = path.join(root, accountId, 'sessions', '2026', '12', '05', `rollout-2026-12-05T00-00-00-${threadId}.jsonl`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, rows.map(r => typeof r === 'string' ? r : JSON.stringify(r)).join('\n') + '\n');
+  return file;
+}
+
+test('onTurnEnded extracts model_evidence independently of usage_offset and recovers source_effort', async () => {
+  const root = makeTempSync('wc-codex-rec-');
+  const acctDir = path.join(root, 'acct');
+  const file = writeRollout(root, 'acct', 'th-1', [
+    { timestamp: '2026-12-05T00:00:01Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't1' } },
+    { timestamp: '2026-12-05T00:00:02Z', type: 'turn_context', payload: { turn_id: 't1', model: 'gpt-6.1-sol', effort: 'high' } },
+    { timestamp: '2026-12-05T00:00:03Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: 't1' } },
+    { timestamp: '2026-12-05T00:00:04Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't2' } },
+    { timestamp: '2026-12-05T00:00:05Z', type: 'turn_context', payload: { turn_id: 't2', model: 'gpt-6-luna', effort: 'low' } },
+    { timestamp: '2026-12-05T00:00:06Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: 't2' } },
+    '{"truncated":',
+  ]);
+  // Remove trailing newline after truncated line to simulate partial write
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').slice(0, -1));
+
+  const session = { account_dir: acctDir, model: 'gpt-6.1-sol', codex_thread_id: 'th-1', source_transcript: file };
+  const r1 = await codex.onTurnEnded(session, { type: 'turn-ended', 'thread-id': 'th-1', 'turn-id': 't1' });
+  assert.deepEqual(r1.model_evidence, { model: 'gpt-6.1-sol', effort: 'high', source_effort: 'high' });
+
+  // Second offline hook for t2 still finds t2's turn_context and pre-downgrade source_effort even though usage_offset reached end
+  const r2 = await codex.onTurnEnded(session, { type: 'turn-ended', 'thread-id': 'th-1', 'turn-id': 't2' });
+  assert.deepEqual(r2.model_evidence, { model: 'gpt-6-luna', effort: 'low', source_effort: 'high' });
+});
+
+test('onTurnEnded handles hooks without turn-id only when newly read context is unambiguous and respects pane_baseline', async () => {
+  const root = makeTempSync('wc-codex-notid-');
+  const acctDir = path.join(root, 'acct');
+  const preRows = [
+    { timestamp: '2026-12-05T00:00:01Z', type: 'turn_context', payload: { turn_id: 't0', model: 'gpt-6-luna', effort: 'low' } },
+  ];
+  const file = writeRollout(root, 'acct', 'th-2', preRows);
+  const baselineOffset = fs.statSync(file).size;
+
+  fs.appendFileSync(file, [
+    JSON.stringify({ timestamp: '2026-12-05T00:00:02Z', type: 'turn_context', payload: { turn_id: 't1', model: 'gpt-reserve', effort: 'low' } }),
+  ].join('\n') + '\n');
+
+  const session = {
+    account_dir: acctDir,
+    model: 'gpt-6.1-sol',
+    codex_thread_id: 'th-2',
+    source_transcript: file,
+    pane_generation: 2,
+    pane_baseline: { generation: 2, offset: baselineOffset },
+  };
+  // With turn-id t0 (before baseline), scoped out
+  const rOld = await codex.onTurnEnded({ ...session, usage_offset: baselineOffset }, { type: 'turn-ended', 'thread-id': 'th-2', 'turn-id': 't0' });
+  assert.equal(rOld.model_evidence, undefined);
+
+  // Without turn-id, single new turn in newly read slice -> unambiguous, first-turn downgrade -> source_effort null
+  const rNew = await codex.onTurnEnded({ ...session, usage_offset: baselineOffset }, { type: 'turn-ended', 'thread-id': 'th-2' });
+  assert.deepEqual(rNew.model_evidence, { model: 'gpt-reserve', effort: 'low', source_effort: null });
+
+  // Two new turns without turn-id -> ambiguous -> omitted
+  fs.appendFileSync(file, JSON.stringify({ timestamp: '2026-12-05T00:00:03Z', type: 'turn_context', payload: { turn_id: 't2', model: 'gpt-6-luna', effort: 'low' } }) + '\n');
+  const rAmb = await codex.onTurnEnded({ ...session, usage_offset: baselineOffset }, { type: 'turn-ended', 'thread-id': 'th-2' });
+  assert.equal(rAmb.model_evidence, undefined);
+});
+
+test('submissionBoundary and correlation handle new turn, delayed hook, steering, unbound startup, and turn_aborted', async () => {
+  const root = makeTempSync('wc-codex-sub-');
+  const acctDir = path.join(root, 'acct');
+
+  // 1. Bound session: delayed hook from t1 must not settle Send Now for t2; t2 completes it
+  const file = writeRollout(root, 'acct', 'th-sub', [
+    { timestamp: '2026-12-05T00:00:01Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't1' } },
+    { timestamp: '2026-12-05T00:00:02Z', type: 'turn_context', payload: { turn_id: 't1', model: 'gpt-6-luna', effort: 'low' } },
+    { timestamp: '2026-12-05T00:00:03Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: 't1' } },
+  ]);
+  const session = { account_dir: acctDir, model: 'gpt-6.1-sol', codex_thread_id: 'th-sub', source_transcript: file, pane_generation: 1 };
+  const boundary = await codex.submissionBoundary(session, 'check status now', 'sub-1');
+  assert.equal(boundary.unbound, false);
+  assert.equal(boundary.offset, fs.statSync(file).size);
+
+  const delayed = await codex.onTurnEnded(session, { type: 'turn-ended', 'thread-id': 'th-sub', 'turn-id': 't1' });
+  assert.deepEqual(delayed.submission, { id: 'sub-1', state: 'running' });
+
+  fs.appendFileSync(file, [
+    JSON.stringify({ timestamp: '2026-12-05T00:00:04Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't2' } }),
+    JSON.stringify({ timestamp: '2026-12-05T00:00:05Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'check status now' }] } }),
+    JSON.stringify({ timestamp: '2026-12-05T00:00:06Z', type: 'turn_context', payload: { turn_id: 't2', model: 'gpt-6.1-sol', effort: 'medium' } }),
+    JSON.stringify({ timestamp: '2026-12-05T00:00:07Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: 't2' } }),
+  ].join('\n') + '\n');
+  const finished = await codex.onTurnEnded(session, { type: 'turn-ended', 'thread-id': 'th-sub', 'turn-id': 't2' });
+  assert.deepEqual(finished.submission, { id: 'sub-1', state: 'done' });
+
+  // 2. Steered running turn + turn_aborted ignoring older abort
+  const steerBoundary = await codex.submissionBoundary(session, 'steer this turn', 'sub-2');
+  fs.appendFileSync(file, [
+    JSON.stringify({ timestamp: '2026-12-05T00:00:08Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't3' } }),
+    JSON.stringify({ timestamp: '2026-12-05T00:00:09Z', type: 'event_msg', payload: { type: 'turn_aborted', turn_id: 't3' } }),
+  ].join('\n') + '\n');
+  // t3 aborted without consuming sub-2 -> still running
+  assert.deepEqual(await codex.submissionOutcome(session), { id: 'sub-2', state: 'running' });
+
+  fs.appendFileSync(file, [
+    JSON.stringify({ timestamp: '2026-12-05T00:00:10Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't4' } }),
+    JSON.stringify({ timestamp: '2026-12-05T00:00:11Z', type: 'event_msg', payload: { type: 'user_message', message: 'steer this turn' } }),
+  ].join('\n') + '\n');
+  assert.deepEqual(await codex.submissionOutcome(session), { id: 'sub-2', state: 'running' });
+  fs.appendFileSync(file, JSON.stringify({ timestamp: '2026-12-05T00:00:12Z', type: 'event_msg', payload: { type: 'turn_aborted', turn_id: 't4' } }) + '\n');
+  assert.deepEqual(await codex.submissionOutcome(session), { id: 'sub-2', state: 'aborted' });
+  assert.equal(steerBoundary.id, 'sub-2');
+
+  // 3. Unbound startup boundary bound on first [wc:role] completion
+  const unboundSession = { account_dir: acctDir, model: 'gpt-6.1-sol', pane_generation: 3 };
+  const ub = await codex.submissionBoundary(unboundSession, 'early send now', 'sub-3');
+  assert.equal(ub.unbound, true);
+  writeRollout(root, 'acct', 'th-unbound', [
+    { timestamp: '2026-12-05T00:00:01Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 'tu1' } },
+    { timestamp: '2026-12-05T00:00:02Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '[wc:role] start' }] } },
+    { timestamp: '2026-12-05T00:00:03Z', type: 'event_msg', payload: { type: 'user_message', message: 'early send now' } },
+    { timestamp: '2026-12-05T00:00:04Z', type: 'turn_context', payload: { turn_id: 'tu1', model: 'gpt-6.1-sol', effort: 'medium' } },
+    { timestamp: '2026-12-05T00:00:05Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: 'tu1' } },
+  ]);
+  const rUnbound = await codex.onTurnEnded(unboundSession, { type: 'turn-ended', 'thread-id': 'th-unbound', 'turn-id': 'tu1', 'input-messages': ['[wc:role] start'] });
+  assert.equal(unboundSession.codex_thread_id, 'th-unbound');
+  assert.equal(unboundSession.protected_submit.unbound, false);
+  assert.deepEqual(rUnbound.submission, { id: 'sub-3', state: 'done' });
+});
+
+test('usageFrom, onTurnEnded, and parseUsage classify ordinary, reserve, and bucketless readings', async () => {
+  const root = makeTempSync('wc-codex-quota-');
+  const acctDir = path.join(root, 'acct');
+  const ordLine = { timestamp: '2026-12-05T00:00:01Z', type: 'event_msg', payload: { type: 'token_count', rate_limits: { limit_id: 'codex', limit_name: null, primary: { used_percent: 25, window_minutes: 300, resets_at: 1800000000 } } } };
+  const resLine = { timestamp: '2026-12-05T00:00:02Z', type: 'event_msg', payload: { type: 'token_count', rate_limits: { limit_id: 'base_model_inference', limit_name: 'gpt-reserve', primary: { used_percent: 99, window_minutes: 300, resets_at: 1800005000 } } } };
+  const unkLine = { timestamp: '2026-12-05T00:00:03Z', type: 'event_msg', payload: { type: 'token_count', rate_limits: { primary: { used_percent: 50, window_minutes: 300, resets_at: 1800002000 } } } };
+
+  assert.equal(codex.usageFrom(ordLine).quota_bucket, 'ordinary');
+  assert.equal(codex.usageFrom(resLine).quota_bucket, 'reserve');
+  assert.equal(codex.usageFrom(unkLine).quota_bucket, 'unknown');
+
+  const file = writeRollout(root, 'acct', 'th-q', [ordLine, resLine, unkLine]);
+  const session = { account_dir: acctDir, codex_thread_id: 'th-q', source_transcript: file };
+  const res = await codex.onTurnEnded(session, { type: 'turn-ended', 'thread-id': 'th-q' });
+  assert.equal(res.reading.quota_bucket, 'ordinary');
+  assert.equal(res.reading.five_hour.used, 25);
+
+  // Reserve-only rollout chunk is filtered out
+  fs.appendFileSync(file, JSON.stringify(resLine) + '\n');
+  const resOnly = await codex.onTurnEnded(session, { type: 'turn-ended', 'thread-id': 'th-q' });
+  assert.equal(resOnly.reading, null);
+
+  // Probe classification
+  const probeMulti = codex.parseUsage({
+    result: {
+      ordinaryUsageAllowed: false,
+      rateLimits: { limitId: 'base_model_inference', limitName: 'gpt-reserve', primary: { windowDurationMins: 300, usedPercent: 10, resetsAt: 1800000000 } },
+      rateLimitsByLimitId: {
+        base_model_inference: { limitId: 'base_model_inference', limitName: 'gpt-reserve', primary: { windowDurationMins: 300, usedPercent: 10, resetsAt: 1800000000 } },
+        codex: { limitId: 'codex', primary: { windowDurationMins: 300, usedPercent: 100, resetsAt: 1800001000 } },
+      },
+    },
+  });
+  assert.equal(probeMulti.quota_bucket, 'ordinary');
+  assert.equal(probeMulti.ordinary_allowed, false);
+  assert.equal(probeMulti.five_hour.used, 100);
+
+  const probeLegacy = codex.parseUsage({
+    result: { rateLimits: { primary: { windowDurationMins: 300, usedPercent: 40, resetsAt: 1800000000 } } },
+  });
+  assert.equal(probeLegacy.quota_bucket, 'unknown');
+  assert.equal(Object.hasOwn(probeLegacy, 'ordinary_allowed'), false);
+
+  const probeNull = codex.parseUsage({
+    result: { ordinaryUsageAllowed: null, rateLimits: { limitId: 'codex', primary: { windowDurationMins: 300, usedPercent: 0, resetsAt: 1800000000 } } },
+  });
+  assert.equal(probeNull.quota_bucket, 'ordinary');
+  assert.equal(probeNull.ordinary_allowed, null);
+});
+
+test('command passes explicit model and effort on resume', () => {
+  const argv = codex.command(
+    { role: 'lead', model: 'gpt-6.1-sol' },
+    { name: 'wc-t-lead', codex_thread_id: 'th-r', effort: 'high' },
+    '/tmp/work',
+    { stateDir: '/tmp/state', tools: false, resume: true },
+  ).argv;
+  const mIdx = argv.indexOf('-m');
+  assert.ok(mIdx >= 0 && argv[mIdx + 1] === 'gpt-6.1-sol');
+  assert.ok(argv.includes('model_reasoning_effort=high'));
+  assert.deepEqual(argv.slice(-2), ['resume', 'th-r']);
+});
