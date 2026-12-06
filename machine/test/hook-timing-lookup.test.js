@@ -177,14 +177,30 @@ test('lookup validates Codex thread UUID vs turn UUID or decimal string and reje
     provider_turn_id: validTurn,
   }));
 
+  const maxDecimalTurn = '9'.repeat(32);
+  const overMaxDecimalTurn = '9'.repeat(33);
   const badTurnFile = writeRollout(dir, 'bad-turn-id.jsonl', [
     { timestamp: '2026-12-05T18:00:00.000Z', type: 'session_meta', payload: { id: validThread } },
+    { timestamp: '2026-12-05T18:00:00.500Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: maxDecimalTurn } },
     { timestamp: '2026-12-05T18:00:01.000Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: 'turn-1' } },
     { timestamp: '2026-12-05T18:00:02.000Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: '-1' } },
     { timestamp: '2026-12-05T18:00:03.000Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: '1.5' } },
-    { timestamp: '2026-12-05T18:00:04.000Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: '9'.repeat(129) } },
+    { timestamp: '2026-12-05T18:00:04.000Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: overMaxDecimalTurn } },
   ]);
-  for (const badTurn of ['turn-1', '-1', '1.5', '9'.repeat(129), '']) {
+  const rMax = runShellSnippet(command, {
+    rollout: badTurnFile,
+    provider_thread_id: validThread,
+    provider_turn_id: maxDecimalTurn,
+  });
+  assert.equal(rMax.status, 0);
+  assert.equal(rMax.stderr, '');
+  assert.deepEqual(JSON.parse(rMax.stdout.trim()), {
+    thread_id: validThread,
+    turn_id: maxDecimalTurn,
+    timestamp: '2026-12-05T18:00:00.500Z',
+  });
+
+  for (const badTurn of ['turn-1', '-1', '1.5', overMaxDecimalTurn, '']) {
     assertSilentFailure(runShellSnippet(command, {
       rollout: badTurnFile,
       provider_thread_id: validThread,
