@@ -39,7 +39,7 @@ created: 2026-12-06
 - Reuse normal restart placement, worktree, branch and restart context. Preserve saved files, commits and cards. An active turn is interrupted and may be incomplete.
 - Persist the restart intent before stopping the lead. Persist the replacement identity, fresh restart context and queue handoff before launching on the machine. After a lost launch response or hub restart, recover by reconciling the same identity under the thread lock. A stored start receipt alone is insufficient: confirm from the machine's current running state before reporting recovery success. When the running state is unknown, keep the attempt unresolved. Allocate a fresh name only after confirming the earlier attempt definitively stopped or never started. Sweep messages queued to ended leads since the initial handoff before delivering the recovered replacement's queue. A known start failure leaves the deliberate restart intent and queued messages available for ordinary stopped-lead retry. Concurrent or retried live requests with the old name cannot restart a replacement, including one that is waiting.
 - The restart operation stops only the targeted lead. Preserve other managed sessions' ownership records. Resolve a stopped lead addressed by a same-thread message, result card, reviewer/verifier report, child turn failure or child session-ended notice to the current live lead on that thread. If none is live, keep the notification in the addressed lead's queue for the next restart to transfer. Keep existing routing for live recipients and other roles.
-- Carry the deliberate-restart marker into the replacement's restart context, including when ordinary stopped-lead retry completes the same interruption. Update `protocol/app/lead.md` so this replacement preserves an existing live designer for the still-open mockup assignment. Feedback from the current lead can resume that designer's revision work without rewriting its historical starter. The replacement follows normal restart rules for review rounds, post-verification and obsolete assignments, where the outgoing lead may have consumed part of the result set.
+- Update `protocol/app/lead.md` so a replacement lead preserves an existing live designer for the still-open mockup assignment on any restart. Feedback from the current lead can resume that designer's revision work without rewriting its historical starter. The replacement follows normal restart rules for review rounds, post-verification and obsolete assignments, where the outgoing lead may have consumed part of the result set.
 - Update the page-facing restart API contract, the shared message and result routing rules in `protocol/app/cards.md`, and the Agents guide and guide index. If the machine API contract changes, update its matching API documentation.
 
 ### Validation
@@ -85,10 +85,20 @@ created: 2026-12-06
 |---|---|---|---|---|
 | Mechanics | major | New notifications can remain on the ended lead when a pending replacement is recovered. | upheld | Move late arrivals before delivering the recovered queue. |
 | Mechanics | major | A stored machine start receipt can refer to a process that has exited. | upheld | Require current machine running evidence when recovering a pending launch. |
-| Mechanics | major | Ordinary retry can drop deliberate restart context after a replacement failure. | upheld | Store the intent before stopping and carry it into the context on retry. |
+| Mechanics | major | Ordinary retry can drop deliberate restart context after a replacement failure. | upheld | Preserve the designer on ordinary retry as well, without a separate context marker. |
 | Mechanics | major | Other agents keeping their processes does not override the lead's review and check recovery rules. | downgraded | Clarify that the operation stops only the lead; the replacement follows existing review and check gates. No outstanding user decision or saved work depends on retaining a partial result set. |
 | Mechanics | minor | The replacement's design feedback can leave the designer marked finished. | upheld | Allow the current lead to reactivate that assignment without changing ownership. |
 | Mechanics | minor | Shared card rules still describe delivery to the original lead. | upheld | Update shared message and result rules. |
+| Intent | minor | Designer continuity can use existing forwarding for every restart. | upheld | Preserve open mockup assignments on any restart, without a separate context marker. |
+
+### Round 3 — 2026-12-06
+
+**Lanes:** Pending session placement.
+
+**Changed since Round 2:** Confirm the recovered machine session is still running, transfer late notifications, keep existing review and check recovery, preserve current designer assignments across all restart paths, and document notice routing.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
 
 ## Prior Work
 
