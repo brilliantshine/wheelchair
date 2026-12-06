@@ -1632,7 +1632,29 @@ test.describe('Agents sidebar collapse', () => {
     const closeBtn = page.locator('#agents-close');
     const fullBtn = page.locator('#agents-full');
     const popBtn = page.locator('#agents-pop');
+    const switchBtn = page.locator('#agents-terminal-switch .tv-switch');
     const main = page.locator('.agents-main');
+
+    const assertWithinViewport = async (locator, vh, label) => {
+      const box = await locator.boundingBox();
+      expect(box, `${label} should have a bounding box`).toBeTruthy();
+      expect(box.y, `${label} top should be >= 0`).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height, `${label} bottom should be <= ${vh}`).toBeLessThanOrEqual(vh);
+    };
+
+    const assertTabsAndDock = async (vh, stage) => {
+      await assertReachable(page, listTab, `list tab ${stage}`, listEdge);
+      await assertReachable(page, sideTab, `side tab ${stage}`, sideEdge);
+      for (const [loc, name] of [[switchBtn, 'typing switch'], [fullBtn, 'full screen'], [popBtn, 'pop out'], [closeBtn, 'close']]) {
+        await assertReachable(page, loc, `terminal ${name} ${stage}`);
+        await assertWithinViewport(loc, vh, `terminal ${name} ${stage}`);
+      }
+      const termBox = await term.boundingBox();
+      const listTabBox = await listTab.boundingBox();
+      const sideTabBox = await sideTab.boundingBox();
+      expect(termBox.y).toBeGreaterThan(listTabBox.y + listTabBox.height);
+      expect(termBox.y).toBeGreaterThan(sideTabBox.y + sideTabBox.height);
+    };
 
     // Left edge aligns with .agents-main when Leads open and goes to 0 when Leads closed.
     expect((await term.boundingBox()).x).toBe((await main.boundingBox()).x);
@@ -1659,33 +1681,30 @@ test.describe('Agents sidebar collapse', () => {
     const savedTall = await page.evaluate(() => Number(localStorage.getItem('agents-terminal-height')));
     expect(savedTall).toBeGreaterThan(450);
 
-    await assertReachable(page, listTab, 'list tab after tall drag', listEdge);
-    await assertReachable(page, sideTab, 'side tab after tall drag', sideEdge);
-    await assertReachable(page, fullBtn, 'terminal full screen after tall drag');
-    await assertReachable(page, popBtn, 'terminal pop out after tall drag');
-    await assertReachable(page, closeBtn, 'terminal close after tall drag');
-    expect((await term.boundingBox()).y).toBeGreaterThan((await listTab.boundingBox()).y + (await listTab.boundingBox()).height);
+    await assertTabsAndDock(800, 'after tall drag');
 
-    // Shorten viewport height: displayed dock shrinks so tabs & controls remain reachable, saved preference retained.
+    // Shorten viewport height to 480: displayed dock shrinks so tabs & controls remain reachable, saved preference retained.
     await page.setViewportSize({ width: 1280, height: 480 });
-    await assertReachable(page, listTab, 'list tab in short viewport', listEdge);
-    await assertReachable(page, sideTab, 'side tab in short viewport', sideEdge);
-    await assertReachable(page, fullBtn, 'terminal full screen in short viewport');
-    await assertReachable(page, popBtn, 'terminal pop out in short viewport');
-    await assertReachable(page, closeBtn, 'terminal close in short viewport');
-    expect((await term.boundingBox()).y).toBeGreaterThan((await listTab.boundingBox()).y + (await listTab.boundingBox()).height);
+    await assertTabsAndDock(480, 'in 480 viewport');
     expect(await page.evaluate(() => Number(localStorage.getItem('agents-terminal-height')))).toBe(savedTall);
 
-    // Reload in shorter viewport with tall saved preference, then grow back to 800px.
+    // Reload in 480 viewport with tall saved preference.
     await page.reload();
     await page.locator('[data-session="lead-a-worker"]').click();
     await page.getByRole('button', { name: 'Open terminal' }).click();
-    await assertReachable(page, listTab, 'list tab after short reload', listEdge);
-    await assertReachable(page, sideTab, 'side tab after short reload', sideEdge);
-    await assertReachable(page, fullBtn, 'terminal full screen after short reload');
-    await assertReachable(page, popBtn, 'terminal pop out after short reload');
-    await assertReachable(page, closeBtn, 'terminal close after short reload');
-    expect((await term.boundingBox()).y).toBeGreaterThan((await listTab.boundingBox()).y + (await listTab.boundingBox()).height);
+    await assertTabsAndDock(480, 'after 480 reload');
+    expect(await page.evaluate(() => Number(localStorage.getItem('agents-terminal-height')))).toBe(savedTall);
+
+    // Shrink already-open tall dock to 1280x220, then reload at 1280x220, then grow back to 800px.
+    await page.setViewportSize({ width: 1280, height: 220 });
+    await assertTabsAndDock(220, 'in 220 viewport');
+    expect(await page.evaluate(() => Number(localStorage.getItem('agents-terminal-height')))).toBe(savedTall);
+
+    await page.reload();
+    await page.locator('[data-session="lead-a-worker"]').click();
+    await page.getByRole('button', { name: 'Open terminal' }).click();
+    await assertTabsAndDock(220, 'after 220 reload');
+    expect(await page.evaluate(() => Number(localStorage.getItem('agents-terminal-height')))).toBe(savedTall);
 
     await page.setViewportSize({ width: 1280, height: 800 });
     expect((await term.boundingBox()).height).toBeGreaterThan(450);

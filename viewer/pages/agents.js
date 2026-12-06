@@ -41,9 +41,12 @@
   $('agents-full').onclick = () => panel.classList.toggle('full');
   $('agents-pop').onclick = () => { if (termName) window.open(`/wheelchair/app/terminal?name=${encodeURIComponent(termName)}`, '_blank'); closeTerm(); };
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && panel.classList.contains('full')) panel.classList.remove('full'); requestAnimationFrame(() => redrawPaths?.()); });
-  const maxTerminalHeight = () => Math.max(150, innerHeight - 212);
+  const maxTerminalHeight = () => {
+    const cap = parseFloat(getComputedStyle(panel).maxHeight);
+    return Number.isFinite(cap) && cap > 0 ? cap : Math.max(0, innerHeight - 212);
+  };
   try { const h = Number(localStorage.getItem('agents-terminal-height')); if (h >= 150) panel.style.height = `${h}px`; } catch (_) {}
-  $('agents-resize').onpointerdown = e => { const y = e.clientY, h = panel.getBoundingClientRect().height; e.target.setPointerCapture(e.pointerId); e.target.onpointermove = ev => { panel.style.height = `${Math.max(150, Math.min(maxTerminalHeight(), h + y - ev.clientY))}px`; }; e.target.onpointerup = ev => { e.target.onpointermove = null; try { localStorage.setItem('agents-terminal-height', String(parseInt(panel.style.height, 10))); } catch (_) {} }; };
+  $('agents-resize').onpointerdown = e => { const y = e.clientY, h = panel.getBoundingClientRect().height; e.target.setPointerCapture(e.pointerId); e.target.onpointermove = ev => { const cap = maxTerminalHeight(), minH = Math.min(150, cap); panel.style.height = `${Math.max(minH, Math.min(cap, h + y - ev.clientY))}px`; }; e.target.onpointerup = ev => { e.target.onpointermove = null; try { localStorage.setItem('agents-terminal-height', String(parseInt(panel.style.height, 10))); } catch (_) {} }; };
   $('brief-close').onclick = () => $('brief-dialog').close();
   const packageItemKey = item => item?.item_id ?? item?.thread_id ?? item?.title ?? null;
   function go(lead, agent, internal) { selectedPackageItem = null; pending = false; const u = new URL(location.href); u.hash = ''; if (lead) u.searchParams.set('lead', lead); else u.searchParams.delete('lead'); if (agent) u.searchParams.set('agent', agent); else u.searchParams.delete('agent'); if (internal) u.searchParams.set('internal', internal); else u.searchParams.delete('internal'); history.pushState(null, '', u); render(); }
