@@ -121,7 +121,7 @@ flowchart TD
 | T2 | Preserve package item selection and narrow tree navigation (tricky) | agents.js package selection and polling | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-2 | Existing app-packages and app-views browser specs | done |
 | T3 | Build Agents tabs, layout and terminal interactions (tricky) | agents.html, agents.js, views.css, shared nav.js cleanup, app-views.spec.js, app-packages.spec.js, firefox-specs.js | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-3 | Targeted Agents and packages browser specs | done |
 | T4 | Update guide and remap affected source references (tricky) | docs/guide/ | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-4 | Source anchor and diff audit | done |
-| T5 | Finish focused Agents browser assertions (tricky) | app-views.spec.js | Light / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-5 | Agents sidebar cases in both browsers | in_progress |
+| T5 | Finish focused Agents browser assertions (tricky) | app-views.spec.js | Light / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-5 | Agents sidebar cases in both browsers | done |
 
 ## Log
 
@@ -146,3 +146,6 @@ flowchart TD
 - 2026-12-05 — Choice: T3, browser regression placement: add package and Agents cases to the already listed app-views spec, keeping the Firefox list unchanged.
 - 2026-12-05 — T4 accepted (band: self). Reviewed the source-reference remappings from the comparison commit and checked 1,068 citations for valid ranges and both new index anchors for matching headings.
 - 2026-12-05 — Choice: T4, guide organization: add dedicated desktop sidebar questions beneath the existing Projects and Agents answers and link each from the guide index.
+- 2026-12-05 — T5 accepted (band: self). Reran all 14 sidebar cases across Chromium and Firefox. Reviewed direct dock-to-tree position, hit testing for the terminal controls, the linked agent/package/narrow sequence, and polling setup and route cleanup.
+- 2026-12-05 — Choice: T5, viewport test: wait for the actual worker node after narrow load before counting requests.
+- 2026-12-05 — Corrected the two new guide citations to end at the final shared helper boundary.
